@@ -217,6 +217,9 @@ internal fun OtherInstanceWindow(model: TrustModel, s: AppSnapshot, opened: Open
                 InstanceName(opened.inviteInstance)
                 Gap(10)
                 Say(opened.signOutLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // A stopped copy's backup line, and the way to its backup screen. The invitation stays open meanwhile:
+                // this window is drawn on the Sharing page, which the shell leaves for the vault page and its panel.
+                RestoredStopAsk(model, ask, s) {}
                 // How many changes made here the switch would lose, or what the last try to send them said.
                 UnsentLines(ask)
                 // A restore of a backup not finished on this computer: its record goes with the sign-out.

@@ -98,7 +98,7 @@ class SqliteVaultCacheLifecycleTest {
         cache.close()
 
         val raw = openSqlBox(path)
-        assertEquals(3, raw.userVersion) // migrations chain: v1→v2→v3 in one open
+        assertEquals(4, raw.userVersion) // migrations chain: v1→v2→v3→v4 in one open
         raw.close()
     }
 
@@ -147,7 +147,7 @@ class SqliteVaultCacheLifecycleTest {
         reopened.close()
 
         val raw = openSqlBox(path)
-        assertEquals(3, raw.userVersion)
+        assertEquals(4, raw.userVersion)
         raw.close()
     }
 

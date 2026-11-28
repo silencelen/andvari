@@ -120,6 +120,13 @@ object ContentCopy {
     }
 
     /**
+     * NEW: [count] saves a lock overtook in an earlier run of the app, told from the record at rest, which keeps their
+     * number and no name ([UnsavedAtLock]).
+     */
+    fun unsavedAtRest(count: Int): String =
+        if (count == 1) fillNames(CopyKey.UNSAVED_AT_REST_ONE) else fillNames(CopyKey.UNSAVED_AT_REST, number(count))
+
+    /**
      * An import cut short with nothing of it kept to send: [saved] items are on the server and [notSaved] are not, and
      * those are not sent later. [why] the refusal's own sentence when the import cannot simply be tried again (it comes
      * first), null when Retry imports the rest. Null when [saved] or [notSaved] is 0: the plain line says it then.
@@ -223,8 +230,22 @@ object ContentCopy {
         return out.toString()
     }
 
-    /** What a lock cut short, one sentence ([LockCut.line]); SAVE and IMPORT are said by [unsavedAtLock]. */
+    /**
+     * What a lock cut short, one sentence ([LockCut.line]); SAVE and IMPORT are said by [unsavedAtLock]. One told from
+     * the record at rest alone ([LockCut.named] false) is said without a name: by its counts (a save, an import), with
+     * "a vault" (the copies of a vault's items), or by its kind.
+     */
     fun lockCut(c: LockCut): String {
+        if (!c.named) when (c.kind) {
+            LockCutKind.SAVE -> return unsavedAtRest(c.total)
+            LockCutKind.MOVE -> return fillNames(CopyKey.LOCK_CUT_MOVE_AT_REST)
+            LockCutKind.ITEM_COPY -> return fillNames(CopyKey.LOCK_CUT_COPY_ITEM_AT_REST)
+            LockCutKind.ITEM_DELETE -> return fillNames(CopyKey.LOCK_CUT_DELETE_AT_REST)
+            LockCutKind.FILE -> return fillNames(CopyKey.LOCK_CUT_FILE_AT_REST)
+            LockCutKind.RESTORE -> return fillNames(CopyKey.LOCK_CUT_RESTORE_AT_REST)
+            LockCutKind.VERSION -> return fillNames(CopyKey.LOCK_CUT_VERSION_AT_REST)
+            LockCutKind.CSV_IMPORT, LockCutKind.VAULT_COPY, LockCutKind.PERSONAL_COPY -> Unit
+        }
         fun q(s: String) = if (s.isBlank()) Slot("an item with no name", named = false) else Slot(s, named = true)
         fun v(s: String) = if (s.isBlank()) Slot("a vault", named = false) else Slot(s, named = true)
         fun f(s: String) = if (s.isBlank()) Slot("a file with no name", named = false) else Slot(s, named = true)
@@ -413,10 +434,12 @@ object ContentCopy {
      * again and this device holds an invitation it can answer now, so its copy does not open; the line then says so, with
      * the vault's name ([vaultName], the plain words where it is not known here) and the day, in place of the reason and
      * the kept-until sentence. The day is named in [zone], this device's time zone as the content hands it in.
+     * [declinedAfterAccept]: the account left by its own decline's leave, which reached the server after the person
+     * accepted; that line stands in place of "You left" or "Your access was removed".
      */
     fun heldLine(
         reason: String, expungeAtMs: Long, ownedHere: Boolean = false, addedAgain: Boolean = false, vaultName: String = "",
-        zone: TimeZone = TimeZone.UTC,
+        zone: TimeZone = TimeZone.UTC, declinedAfterAccept: Boolean = false,
     ): String {
         if (addedAgain) {
             // The name comes from the server's invitation: one safe line, whatever a caller hands in (ItemText.label).
@@ -429,8 +452,8 @@ object ContentCopy {
             // The account's own delete is never "its owner's": it is the owner.
             ItemNotice.DELETED -> if (ownedHere) CopyKey.HELD_DELETED_BY_YOU else CopyKey.HELD_DELETED_BY_OWNER
             ItemNotice.PURGED -> if (ownedHere) CopyKey.HELD_PURGED_BY_YOU else CopyKey.HELD_PURGED_BY_OWNER
-            ItemNotice.LEFT -> CopyKey.HELD_LEFT
-            else -> CopyKey.HELD_ACCESS_REMOVED
+            ItemNotice.LEFT -> if (declinedAfterAccept) CopyKey.HELD_DECLINED_AFTER_ACCEPT else CopyKey.HELD_LEFT
+            else -> if (declinedAfterAccept) CopyKey.HELD_DECLINED_AFTER_ACCEPT else CopyKey.HELD_ACCESS_REMOVED
         }
         return fillNames(key, kept)
     }

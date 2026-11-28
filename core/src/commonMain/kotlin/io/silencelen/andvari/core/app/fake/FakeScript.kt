@@ -559,8 +559,12 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
      */
     var heldAsOperator: HeldOperator? = null
 
-    /** [heldAsOperator]'s account: its address, its server's name and address, and the changes not sent (null: not known). */
-    class HeldOperator(val email: String, val serverName: String, val origin: String, val unsentChanges: Int?)
+    /**
+     * [heldAsOperator]'s account: its address, its server's name and address, and the changes not sent (null: not known);
+     * [keptNoCopy]: this phone keeps no copy of it, its server's rules allowing none on devices
+     * ([io.silencelen.andvari.core.app.HeldOperatorAccount.keptNoCopy]).
+     */
+    class HeldOperator(val email: String, val serverName: String, val origin: String, val unsentChanges: Int?, val keptNoCopy: Boolean = false)
 
     /** The owner has no space left for another vault. */
     var noSpaceForVaults: Boolean = false
@@ -825,6 +829,27 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
     fun sessionEndedByServer() = app.endedByServer()
 
     /**
+     * The open account's copy stops at a jump of the server's change counter, as the engine's does after a restore of the
+     * server from an earlier backup: its content is read-only and sends nothing, the account's snapshot carries
+     * [io.silencelen.andvari.core.app.AccountSnapshot.restoredStop], the sign-out's check asks about the backup file
+     * (locked too), a computer's [io.silencelen.andvari.core.app.DesktopAppApi.keepOffCheck] asks the same, and the backup
+     * screen says so. A sign-out, "Forget this server" or [keepSignedInTurnedOff] ends it. Only while the vault is open.
+     */
+    fun jumpStopsTheCopy() = app.stopCopyAtJump()
+
+    /**
+     * On a computer, "Keep me signed in" was turned off while the vault is open: the copy goes on in memory, and a stop
+     * at a jump of the server's counter ([jumpStopsTheCopy]) ends with the copy at rest.
+     */
+    fun keepSignedInTurnedOff() = app.keepSignedInOff()
+
+    /**
+     * The copy at rest cannot be deleted (its file stays): the answer to the question before "Keep me signed in" goes off
+     * is FAILED, as the engine's where the platform could not delete the file.
+     */
+    var undeletableCopyAtRest: Boolean = false
+
+    /**
      * This device could not confirm its session with its server in time (as the engine's end where no try of a refresh is
      * left): kept like [sessionEndedByServer], and said as its own end
      * ([io.silencelen.andvari.core.app.LockedScreen.sessionNotConfirmed]).
@@ -839,8 +864,10 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
     fun handoverMadeThisAccountTheOperator() {
         val s = app.session ?: return
         if (app.takesSetupLinks) return
-        heldAsOperator = HeldOperator(s.account.email, s.server.name, s.server.origin, unsentChanges = null)
-        app.endSession(io.silencelen.andvari.core.app.FirstRunNotice.OPERATOR_NEEDS_COMPUTER)
+        // As the engine: what was not sent is counted while the vault is open (not while locked), and a server whose rules
+        // allow no copy on devices left this phone none.
+        heldAsOperator = HeldOperator(s.account.email, s.server.name, s.server.origin, unsentChanges = app.unsentAtHold(), keptNoCopy = !s.server.offlineCacheAllowed)
+        app.endSession(io.silencelen.andvari.core.app.FirstRunNotice.OPERATOR_NEEDS_COMPUTER, keepsStoppedCopy = true)
     }
 
     /** This device's pins for [server] are gone, as after "Forget this server". */

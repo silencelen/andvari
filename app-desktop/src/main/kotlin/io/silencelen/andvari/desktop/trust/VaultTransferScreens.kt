@@ -180,6 +180,14 @@ internal fun PassphraseStrength(passphrase: String) {
     }
 }
 
+/**
+ * The backup's files tick (with the names left out) is drawn for the account open now: not where its copy is stopped at a
+ * jump of the server's change counter ([io.silencelen.andvari.core.app.AccountSnapshot.restoredStop]), whose server is
+ * asked for no file; the export starts with the files left out, so a tick not drawn leaves every file out. A forked or
+ * offline copy keeps it.
+ */
+internal fun filesTickShown(account: io.silencelen.andvari.core.app.AccountSnapshot?): Boolean = account?.restoredStop.isNullOrEmpty()
+
 /** The slot for what the export screen says above its button. */
 private val EXPORT_SAID_SLOT = 64.dp
 
@@ -259,8 +267,10 @@ internal fun ExportPanel(model: TrustModel, c: VaultContent, v: ExportView) {
         Tick(UiText.Plain(ExportCopy.FORMULA_ACK), ack) { ack = it }
     }
     if (v.kind == ExportKind.BACKUP) {
-        Tick(UiText.ph(Placeholder.EXPORT_FILES, sizeText(v.attachmentBytes)), v.includeAttachments, enabled = !v.busy) { c.setExportAttachments(it) }
-        if (v.attachmentsLeftOut.isNotEmpty()) Text(v.attachmentsLeftOut.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+        if (filesTickShown(model.snapshots.collectAsState().value.account)) {
+            Tick(UiText.ph(Placeholder.EXPORT_FILES, sizeText(v.attachmentBytes)), v.includeAttachments, enabled = !v.busy) { c.setExportAttachments(it) }
+            if (v.attachmentsLeftOut.isNotEmpty()) Text(v.attachmentsLeftOut.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+        }
         SecretField(UiText.ph(Placeholder.EXPORT_PASSPHRASE), passphrase) { passphrase = it }
         PassphraseStrength(passphrase)
         SecretField(UiText.ph(Placeholder.EXPORT_PASSPHRASE_AGAIN), confirm) { confirm = it }

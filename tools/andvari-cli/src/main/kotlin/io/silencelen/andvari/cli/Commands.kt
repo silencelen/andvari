@@ -1082,8 +1082,12 @@ class Commands(private val c: Ctx) {
 
     private suspend fun append(s: AccountSession, vaultId: String?, action: LogAction): String {
         var tries = 0
+        // A new vault gets its id here, so that it can be asked for again after a "slow down": asked for the same id, the
+        // engine sends the first entry it holds for it again, byte for byte.
+        val act = if (action is LogAction.Create && action.vaultId == null)
+            action.copy(vaultId = io.silencelen.andvari.core.crypto.Bytes.uuidV4FromBytes(host.crypto.randomBytes(16))) else action
         while (true) {
-            when (val r = s.logs.append(vaultId, action)) {
+            when (val r = s.logs.append(vaultId, act)) {
                 is AppendOutcome.Appended -> { say("${arg(r.state.vaultId)}  seq ${r.state.headSeq}"); return r.state.vaultId }
                 is AppendOutcome.Refused -> {
                     val wait = r.retryAfterSeconds
@@ -1098,8 +1102,34 @@ class Commands(private val c: Ctx) {
                 AppendOutcome.VaultReadOnly -> throw CliError("this vault is read-only on this device (its history doesn't check out, or the server withheld it)")
                 AppendOutcome.HeadMoved -> if (tries++ < 3) { s.sync(); continue } else throw CliError("the vault changed meanwhile: try again")
                 AppendOutcome.ClockAhead -> throw CliError("your device's clock is ahead")
-                AppendOutcome.Pending -> throw if (vaultId == null) CliError(NEW_VAULT_WAITS, 1, KEY_CHANGE_WAITS) else heldError(s, vaultId)
+                is AppendOutcome.Pending -> {
+                    // A "slow down" is no knowledge of the change: it stays held, and after the server's wait the same bytes go
+                    // again, as often as before; nothing is signed for that. A new vault's by asking for its id again.
+                    val wait = r.retryAfterSeconds
+                    if (wait != null && tries++ < 3) {
+                        note("rate limited: waiting $wait s"); delay(wait * 1000)
+                        if (vaultId == null) continue
+                        sentAgain(s, vaultId, wait, tries)?.let { return it }
+                    }
+                    throw if (vaultId == null) CliError(NEW_VAULT_WAITS, 1, KEY_CHANGE_WAITS) else heldError(s, vaultId)
+                }
             }
+        }
+    }
+
+    /**
+     * The change held for [vaultId], paced by the server, sent again as it is ([HeldRepost]) until it is stored or the tries
+     * run out: the vault's id once stored, else null. A re-send that still waits names no wait of its own, so the first
+     * answer's [wait] is kept.
+     */
+    private suspend fun sentAgain(s: AccountSession, vaultId: String, wait: Long, triedBefore: Int): String? {
+        var tries = triedBefore
+        while (true) {
+            val held = s.logs.heldChange(vaultId) ?: return null
+            val again = s.logs.repostHeld(vaultId, held.hash)
+            if (again is HeldRepost.Stored) { say("${arg(again.state.vaultId)}  seq ${again.state.headSeq}"); return again.state.vaultId }
+            if (again != HeldRepost.Waiting || tries++ >= 3) return null
+            note("rate limited: waiting $wait s"); delay(wait * 1000)
         }
     }
 

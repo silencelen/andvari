@@ -84,6 +84,7 @@ class TrustModel(
         // A restore belongs to the content it was opened over: a lock, or another content, ends it on screen.
         if (restoreFlow.value?.content.let { it != null && it !== now }) restoreFlow.value = null
         quietly { keepFollows(s) }
+        quietly { keepOffFollows() }
         quietly { keepRefresh() }
         quietly { devicesFollowTheLink(s) }
         quietly { operator.onSnapshot(s) }
@@ -173,15 +174,80 @@ class TrustModel(
      * so that a kit which comes on show meanwhile and is wiped before the return is never said as the kit that was on the
      * screen ([io.silencelen.andvari.core.app.KitWipedNotice.unseen]).
      */
-    fun wentAway() = quietly { api.wentAway() }
+    fun wentAway() {
+        away = true
+        // A notice on show stops counting: nothing of the app is on the screen.
+        drawnNoticeSinceMs = null
+        quietly { api.wentAway() }
+    }
 
     /**
      * The window is on show again: a lock that fell due meanwhile comes first ([tick]: the idle limit, a kit's own, a late
      * tick), and only then is the shared code told that the app is back, so a kit never drawn is never said as seen.
+     * Focus that comes back to a window that was on the screen all along changes nothing of a notice's count.
      */
     fun cameBack() {
         tick()
+        if (away) {
+            away = false
+            // A notice still drawn counts again from zero.
+            if (drawnNoticeToken != null) drawnNoticeSinceMs = monotonicMs()
+        }
         returnedToForeground()
+    }
+
+    // ---- the content's notice on show ----
+
+    /** The window is minimised or hidden ([wentAway]) and has not come back ([cameBack]). */
+    private var away = false
+
+    /** The token ([ContentState.noticeToken]) of the notice the screens draw now. */
+    private var drawnNoticeToken: Long? = null
+
+    /** How many places draw that notice now ([noticeDrawn] less [noticeNotDrawn]). */
+    private var drawnNoticeBy = 0
+
+    /** When the present showing of that notice began, on [monotonicMs]'s clock; null while it does not count. */
+    private var drawnNoticeSinceMs: Long? = null
+
+    /** The notices reported as shown ([VaultContent.noticeShown]): each token once. */
+    private val noticesReported = HashSet<Long>()
+
+    /**
+     * The vault screens draw the content's notice [token]. Once it has stood there for [NOTICE_STOOD_MS] with no break,
+     * the window neither minimised nor hidden, the next [tick] reports it to the content ([VaultContent.noticeShown]),
+     * once. A lock, the session's end, the window minimised or hidden ([wentAway]), the screen being left
+     * ([noticeNotDrawn]) or another notice ends the showing, and the next showing counts from zero. Whether another
+     * window covers this one cannot be known here, so the count runs while the window is open. Every notice with a
+     * token is reported in this way.
+     */
+    fun noticeDrawn(token: Long) = quietly {
+        if (drawnNoticeToken != token) endNoticeShowing()
+        drawnNoticeToken = token
+        drawnNoticeBy++
+        if (drawnNoticeSinceMs == null && !away) drawnNoticeSinceMs = monotonicMs()
+    }
+
+    /** One place that drew the notice [token] does not any more ([noticeDrawn]); with none left, its showing ends. */
+    fun noticeNotDrawn(token: Long) = quietly {
+        if (drawnNoticeToken == token && --drawnNoticeBy <= 0) endNoticeShowing()
+    }
+
+    private fun endNoticeShowing() {
+        drawnNoticeToken = null
+        drawnNoticeBy = 0
+        drawnNoticeSinceMs = null
+    }
+
+    /** The notice on show has stood [NOTICE_STOOD_MS] on the open content: it is reported, once per token. */
+    private fun reportNoticeIfStood() {
+        val token = drawnNoticeToken ?: return
+        val since = drawnNoticeSinceMs ?: return
+        if (monotonicMs() - since < NOTICE_STOOD_MS) return
+        val c = contentFlow.value ?: return
+        if (c.state.noticeToken != token) return
+        if (!noticesReported.add(token)) return
+        c.noticeShown(token)
     }
 
     /**
@@ -309,6 +375,19 @@ class TrustModel(
     fun syncNow(): Job? {
         val c = contentFlow.value ?: return null
         return scope.launchOvertakable(::lockOvertook, fault) { c.refresh() }
+    }
+
+    /**
+     * The backup's panel over the open vault, as Settings' "Vault backup" opens it; the signed-in shell then shows the
+     * vault page, where the panel is drawn. What the content answered, where it did not open, is said in place. Nothing
+     * while the vault is locked. Asked from a stopped copy's questions: a sign-out's, and the one before "Keep me signed
+     * in" goes off.
+     */
+    fun openBackup(): Job? {
+        val c = contentFlow.value ?: return null
+        return scope.launchOvertakable(::lockOvertook, fault) {
+            sentence(c.openExport(io.silencelen.andvari.core.app.ExportKind.BACKUP))?.let { say(UiText.Plain(it)) }
+        }
     }
 
     // ---- the client policy ----
@@ -708,6 +787,8 @@ class TrustModel(
         val idle = lastActivity.elapsedMs()
         val late = lastTick.elapsedMs() >= LATE_TICK_MS
         lastTick.reset()
+        // A late tick means the app was not running: that time never counts as a notice on show (the lock follows).
+        if (late) drawnNoticeSinceMs = null else quietly { reportNoticeIfStood() }
         // A fault here is said, and the next tick comes all the same: the idle lock never stops ticking.
         val limit = kitLimited?.idleLockAfterMs ?: autoLockMs()
         // That kit: the shared code's warning, its own time before the limit.
@@ -893,14 +974,124 @@ class TrustModel(
             keepRefresh()
             return null
         }
+        return keepOff(ask = true)
+    }
+
+    /**
+     * The switch turned off, by the tick ([ask]: on a stopped computer the shared code's question comes first) or by the
+     * question's "Turn it off" (not [ask]: the question is not raised again).
+     */
+    private fun keepOff(ask: Boolean): Job? {
         // While the shared code owes the policy's removal of the copy, unticking deletes nothing ahead of it: the switch
-        // goes off by itself once the copy is gone ([keepFollows]); meanwhile the removal's own line is said.
+        // goes off by itself once the copy is gone ([keepFollows]); meanwhile the removal's own line is said. It comes
+        // first, before the question of a stopped copy too, and at that question's answer again.
         if (keepForbidden() && policyRemovalOwed()) {
-            say(contentFlow.value?.state?.removingLine?.let { UiText.Plain(it) } ?: UiText.ph(Placeholder.KEEP_FORBIDDEN))
+            val rule = if (api.snapshot.account?.restoredStop?.isNotEmpty() == true) Placeholder.KEEP_FORBIDDEN_STOPPED else Placeholder.KEEP_FORBIDDEN
+            say(contentFlow.value?.state?.removingLine?.let { UiText.Plain(it) } ?: UiText.ph(rule))
             return null
+        }
+        if (ask && keepOffAsks()) return null
+        // A stopped copy at rest with no question to ask: the store would refuse the switch-off, so nothing is switched;
+        // the switch reads on, and the person is told why (it goes with that copy).
+        if (keeping.stoppedCopyAtRest) {
+            val own = api.snapshot.account
+            var signedIn = own != null
+            var ownCopyStopped = own?.restoredStop?.isNotEmpty() == true
+            if (own == null && api.snapshot.locked != null) {
+                // Behind the lock screen no account is open: the sign-out's check tells, from what this device knows of the
+                // copy at rest, whether the locked account's own copy is the stopped one. Where it hands none, or reading it
+                // fails, whose copy it is cannot be told, and the first form is said.
+                val check = try {
+                    api.signOutCheck()
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    null
+                }
+                if (check != null) {
+                    signedIn = true
+                    ownCopyStopped = check.restoredStop
+                }
+            }
+            return staysOnStopped(keepStaysLine(signedIn = signedIn, ownCopyStopped = ownCopyStopped, unreadableRoad = false))
         }
         switchOff()
         return null
+    }
+
+    /** The switch stays on over a stopped copy at rest: it reads as the store has it, and why is said in place. */
+    private fun staysOnStopped(line: Placeholder): Job? {
+        keepFlow.value = keeping.on
+        say(UiText.ph(line))
+        return null
+    }
+
+    // ---- "Keep me signed in" turned off on a stopped computer ----
+
+    private val keepOffFlow = MutableStateFlow<io.silencelen.andvari.core.app.KeepOffCheck?>(null)
+
+    /**
+     * The question before "Keep me signed in" goes off on a computer whose copy at rest is stopped at a jump of the
+     * server's change counter, open or locked (the shared code's [io.silencelen.andvari.core.app.DesktopAppApi.keepOffCheck],
+     * decided on 23 November 2026: it asks about the backup file first, as the sign-out does): turning the switch off
+     * deletes this computer's copy. While on show; null otherwise. It goes, unanswered, once the shared code no longer
+     * hands it (a sign-out, the stop over); across a lock it stays, as the shared code still hands it.
+     */
+    val keepOffAsked: StateFlow<io.silencelen.andvari.core.app.KeepOffCheck?> get() = keepOffFlow
+
+    /**
+     * Whether the tick's switch-off waits for the question instead: true while it is up (raised now from the shared
+     * code's question, or up already, so a second click raises no second one), and where reading the question threw
+     * (said as a fault; nothing is switched off unasked). False where the shared code has nothing to ask.
+     */
+    private fun keepOffAsks(): Boolean {
+        if (keepOffFlow.value != null) return true
+        val asked = try {
+            api.keepOffCheck()
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            faulted(t)
+            return true
+        }
+        if (asked == null) return false
+        keepOffFlow.value = asked
+        return true
+    }
+
+    /** At every snapshot: the question on show follows the shared code's, and goes once it hands none. */
+    private fun keepOffFollows() {
+        if (keepOffFlow.value != null) keepOffFlow.value = api.keepOffCheck()
+    }
+
+    /** The question's way out: it goes, the switch stays on and nothing changes. */
+    fun keepOffStay() {
+        keepOffFlow.value = null
+    }
+
+    /** The question's way to the backup screen: it goes, the switch stays on, and the backup's panel opens ([openBackup]). */
+    fun keepOffBackup(): Job? {
+        keepOffFlow.value = null
+        return openBackup()
+    }
+
+    /**
+     * "Turn it off", from the question on show, open or locked: it goes. A policy's removal owed meanwhile comes first:
+     * its line, and nothing else ([keepOff]). Otherwise the shared code is given the person's answer to that very
+     * question ([io.silencelen.andvari.core.app.DesktopAppApi.keepOffConfirmed]), which deletes the stopped copy and ends
+     * the stop; only once it is done does the switch go off, as the tick turns it off, without the question again. Where
+     * the question is no longer the one the shared code hands, it is read again and asked again if one is handed; where the
+     * copy could not be deleted, or the call threw, that is said as a fault, and the switch stays on.
+     */
+    fun keepOffConfirmed(): Job? {
+        val check = keepOffFlow.value ?: return null
+        keepOffFlow.value = null
+        if (keepForbidden() && policyRemovalOwed()) return keepOff(ask = false)
+        return scope.launchOvertakable(::lockOvertook, fault) {
+            when (api.keepOffConfirmed(check)) {
+                io.silencelen.andvari.core.app.PlainResult.DONE -> keepOff(ask = false)
+                io.silencelen.andvari.core.app.PlainResult.STALE -> keepOffAsks()
+                else -> say(UiText.ph(Placeholder.SOMETHING_WENT_WRONG))
+            }
+        }
     }
 
     // ---- quitting over changes held in memory only ----
@@ -985,8 +1176,47 @@ class TrustModel(
             after(it)
         }
 
-    /** "Forget this server", confirmed: a person's own end when it ends the account kept here ([personEnded]). */
-    fun forgetServer(instance: InstanceSnapshot): Job = run({ this.instance.forgetServer(instance) }) { personEnded(it) }
+    /**
+     * "Forget this server", confirmed: a person's own end when it ends the account kept here ([personEnded]). Over a copy
+     * that stopped after the question was read the plain call forgets nothing and nothing is said: [after] sees
+     * [PlainResult.UNSENT_NOT_CONFIRMED] and the question reads the check anew ([forgetCheck]).
+     */
+    fun forgetServer(instance: InstanceSnapshot, after: (PlainResult) -> Unit = {}): Job =
+        runSaying(
+            { this.instance.forgetServer(instance) },
+            { if (it === PlainResult.UNSENT_NOT_CONFIRMED) null else UiText.forResult(it, api.retryAfterSeconds()) },
+        ) {
+            personEnded(it)
+            after(it)
+        }
+
+    /**
+     * What "Forget this server" for [instance] asks, read anew from the shared code: where a copy held there is stopped
+     * it needs the person's confirmation ([forgetServerConfirmed]) and carries the lines of the question. Null where the
+     * shared code hands none, or where reading it threw (a fault, said; the plain call then forgets nothing over a stop).
+     */
+    fun forgetCheck(instance: InstanceSnapshot): io.silencelen.andvari.core.app.ForgetServerCheck? =
+        try {
+            api.instance.forgetServerCheck(instance)
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            faulted(t)
+            null
+        }
+
+    /**
+     * "Forget this server", confirmed over [check] the question showed: a person's own end when it ends the account kept
+     * here ([personEnded]). Where [check] is no longer what the shared code hands, nothing is forgotten and nothing is
+     * said: [after] sees [PlainResult.STALE] and the question reads the check anew ([forgetCheck]).
+     */
+    fun forgetServerConfirmed(check: io.silencelen.andvari.core.app.ForgetServerCheck, after: (PlainResult) -> Unit = {}): Job =
+        runSaying(
+            { this.instance.forgetServerConfirmed(check) },
+            { if (it === PlainResult.STALE) null else UiText.forResult(it, api.retryAfterSeconds()) },
+        ) {
+            personEnded(it)
+            after(it)
+        }
 
     /** "Forget the server at the new address", confirmed: as [forgetServer]. */
     fun forgetServerAtNewAddress(card: InstanceCardState.Moved): Job = run({ this.instance.forgetServerAtNewAddress(card) }) { personEnded(it) }
@@ -1033,6 +1263,12 @@ class TrustModel(
     /** The person's answer to "could not read its settings": written as a new file; the unreadable one is kept aside. */
     fun answerKeepUnknown(on: Boolean) {
         val keep = on && !keepForbidden()
+        // "No" over a stopped copy at rest: the store keeps the settings as they are, unread, so the question stays up;
+        // why is said under it.
+        if (!keep && keeping.stoppedCopyAtRest) {
+            staysOnStopped(keepStaysLine(signedIn = api.snapshot.account != null || api.snapshot.locked != null, ownCopyStopped = false, unreadableRoad = true))
+            return
+        }
         keeping.answerUnknown(keep, if (keep) api.snapshot.account?.accountId else null)
         keepUnknownFlow.value = keeping.unknown
         keepFlow.value = keeping.on
@@ -1109,6 +1345,9 @@ class TrustModel(
             // The copy is the shared code's to send from, count and remove: the switch, the kept sign-in and the cache
             // files stay as they are until it is gone (then nothing of it is left for the switch to delete).
             if (policyRemovalOwed(s)) return
+            // A stopped copy at rest waits for its person's own end, and the operator's rule with it (decided on 23
+            // November 2026): the switch stays as it is, and nothing is said.
+            if (keeping.stoppedCopyAtRest) return
             switchOff()
             say(UiText.ph(Placeholder.KEEP_FORBIDDEN))
             return
@@ -1134,7 +1373,22 @@ class TrustModel(
 
         /** A tick this long after the previous one (they come once a second) means the app was not running: it locks. */
         const val LATE_TICK_MS: Long = 10L * 1000
+
+        /** How long the content's notice stands on the screen before it counts as told ([noticeDrawn]). */
+        const val NOTICE_STOOD_MS: Long = 10L * 1000
     }
+}
+
+/**
+ * The line said while the switch stays on over a stopped copy kept at rest. The answer given while the settings could not
+ * be read ([unreadableRoad]) says how to open the copy; otherwise the copy is the signed-in account's own, or no one is
+ * signed in (the first form), or it is another account's: an account is signed in here, open or behind the lock
+ * screen, and its own copy is not stopped.
+ */
+internal fun keepStaysLine(signedIn: Boolean, ownCopyStopped: Boolean, unreadableRoad: Boolean): Placeholder = when {
+    unreadableRoad -> Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE
+    signedIn && !ownCopyStopped -> Placeholder.KEEP_STAYS_ON_STOPPED_OTHER
+    else -> Placeholder.KEEP_STAYS_ON_STOPPED_OPEN
 }
 
 /**

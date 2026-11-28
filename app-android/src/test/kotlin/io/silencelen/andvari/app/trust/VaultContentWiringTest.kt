@@ -320,5 +320,8 @@ class VaultContentWiringTest {
         assertTrue(shell.contains("ActiveBackHandler(model, enabled = page != SignedInPage.VAULT) {\n        if (page == SignedInPage.SHARING && sharingVault != null) sharingVaultId = null else page = SignedInPage.VAULT"))
         assertFalse(src("UiText.kt").contains("VAULT_NOT_HERE_YET"))
         assertTrue(src("TrustSeam.kt").contains("cacheFiles = SqliteVaultCacheFiles("))
+        // The cache files get the existence check, so that the mark of a stop is read without making a file where no
+        // copy is (the shared code's SqliteCacheFilesStopMarkTest holds what the check does).
+        assertTrue(src("TrustSeam.kt").contains("AppFiles::remove,\n                    { path -> File(path).exists() },\n                ),"))
     }
 }

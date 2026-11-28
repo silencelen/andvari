@@ -35,8 +35,9 @@ import kotlin.test.assertTrue
  * 1. "a deleted item can be brought back from the trash" (why a restore is not the way to undo a deleted item);
  * 2. a device that shows a shared vault as frozen after a restore "leaves that state only by forgetting the server and
  *    signing in again";
- * 3. "forgetting the server drops what only that device held" (and signing in afresh then gives it everything the
- *    server holds).
+ * 3. "forgetting the server and signing in again, which also drops what only that device held" (the end of the same
+ *    sentence as 2); the case also shows that the device then holds exactly what the server holds, which the guide does
+ *    not say in that place.
  *
  * The device is the command-line tool's host over the shared engines. It keeps the item engine's records in memory for
  * the session it holds and its trust and log records in its durable device state, so its "forget this server" is the

@@ -69,11 +69,12 @@ internal fun AttentionCard(p: AccountPrompt, content: @Composable () -> Unit) {
  * the way to Settings' recovery section, where it is listed and cancelled.
  */
 @Composable
-private fun RecoveryRequestAlert(model: TrustModel, s: AppSnapshot, p: AccountPrompt.RecoveryRequest, openRecovery: () -> Unit) {
-    if (p.unreadable) {
-        Say(UiText.of(CopyKey.RECOVERY_REQUEST_UNREADABLE), color = MaterialTheme.colorScheme.error)
-        Second(UiText.ph(Placeholder.RECOVERY_SETTINGS), enabled = !s.busy) { openRecovery() }
-    }
+internal fun RecoveryRequestAlert(model: TrustModel, s: AppSnapshot, p: AccountPrompt.RecoveryRequest, openRecovery: () -> Unit) {
+    // On a copy stopped at a jump of the server's change counter: the Cancel still goes, said under the alert's line.
+    val offer = recoveryRequestAlertOffer(p)
+    offer.stoppedLine?.let { Say(UiText.of(it)) }
+    offer.unreadableLine?.let { Say(UiText.of(it), color = MaterialTheme.colorScheme.error) }
+    if (offer.recoverySettings) Second(UiText.ph(Placeholder.RECOVERY_SETTINGS), enabled = !s.busy) { openRecovery() }
     for (r in p.requests) {
         Quiet(requestDetailLine(p.rowLine, r))
         for (flag in requestFlags(r)) Say(UiText.of(flag), color = MaterialTheme.colorScheme.error)
@@ -84,7 +85,7 @@ private fun RecoveryRequestAlert(model: TrustModel, s: AppSnapshot, p: AccountPr
 }
 
 @Composable
-private fun PromptView(model: TrustModel, s: AppSnapshot, p: AccountPrompt, openSharing: () -> Unit, openRecovery: () -> Unit) {
+internal fun PromptView(model: TrustModel, s: AppSnapshot, p: AccountPrompt, openSharing: () -> Unit, openRecovery: () -> Unit) {
     // The card's head, as the current app's attention cards name what they ask.
     Say(promptLine(p), style = MaterialTheme.typography.titleSmall)
     Gap(6)
@@ -107,31 +108,47 @@ private fun PromptView(model: TrustModel, s: AppSnapshot, p: AccountPrompt, open
         is AccountPrompt.RecoveryRequest -> RecoveryRequestAlert(model, s, p, openRecovery)
         is AccountPrompt.RecoveryKeyChanged -> {
             var password by remember(p) { mutableStateOf("") }
+            val offer = recoveryKeyChangedOffer(p)
             Say(p.body)
-            MasterPasswordField(s, password) { password = it }
+            offer.stoppedLine?.let { Say(it) }
+            if (offer.passwordField) MasterPasswordField(s, password) { password = it }
             // "Turn off operator recovery" is the default.
-            Main(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_TURN_OFF), enabled = password.isNotEmpty() && !s.busy, busy = s.busy) {
-                val pw = password
-                model.run({ recovery.answerRecoveryKeyChanged(p, false, pw) }) { password = "" }
+            if (CopyKey.RECOVERY_KEY_CHANGED_TURN_OFF in offer.buttons) {
+                Main(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_TURN_OFF), enabled = password.isNotEmpty() && !s.busy, busy = s.busy) {
+                    val pw = password
+                    model.run({ recovery.answerRecoveryKeyChanged(p, false, pw) }) { password = "" }
+                }
             }
-            Second(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_KEEP), enabled = password.isNotEmpty() && !s.busy) {
-                val pw = password
-                model.run({ recovery.answerRecoveryKeyChanged(p, true, pw) }) { password = "" }
+            if (CopyKey.RECOVERY_KEY_CHANGED_KEEP in offer.buttons) {
+                Second(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_KEEP), enabled = password.isNotEmpty() && !s.busy) {
+                    val pw = password
+                    model.run({ recovery.answerRecoveryKeyChanged(p, true, pw) }) { password = "" }
+                }
             }
-            Quieter(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_LATER), enabled = !s.busy) { model.act { recovery.recoveryKeyChangedLater(p) } }
+            if (CopyKey.RECOVERY_KEY_CHANGED_LATER in offer.buttons) {
+                Quieter(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_LATER), enabled = !s.busy) { model.act { recovery.recoveryKeyChangedLater(p) } }
+            }
         }
         is AccountPrompt.KeepOperatorRecovery -> {
             var password by remember(p) { mutableStateOf("") }
+            val offer = keepOperatorRecoveryOffer(p)
+            offer.stoppedLine?.let { Say(it) }
             // "Not now" is the default: it sends nothing.
-            Main(UiText.of(CopyKey.KEEP_OPERATOR_NOT_NOW), enabled = !s.busy, busy = false) { model.act { recovery.keepOperatorRecoveryNotNow(p) } }
-            MasterPasswordField(s, password) { password = it }
-            Second(UiText.of(CopyKey.KEEP_OPERATOR_KEEP), enabled = password.isNotEmpty() && !s.busy) {
-                val pw = password
-                model.run({ recovery.answerKeepOperatorRecovery(p, true, pw) }) { password = "" }
+            if (CopyKey.KEEP_OPERATOR_NOT_NOW in offer.buttons) {
+                Main(UiText.of(CopyKey.KEEP_OPERATOR_NOT_NOW), enabled = !s.busy, busy = false) { model.act { recovery.keepOperatorRecoveryNotNow(p) } }
             }
-            Quieter(UiText.of(CopyKey.KEEP_OPERATOR_TURN_OFF), enabled = password.isNotEmpty() && !s.busy) {
-                val pw = password
-                model.run({ recovery.answerKeepOperatorRecovery(p, false, pw) }) { password = "" }
+            if (offer.passwordField) MasterPasswordField(s, password) { password = it }
+            if (CopyKey.KEEP_OPERATOR_KEEP in offer.buttons) {
+                Second(UiText.of(CopyKey.KEEP_OPERATOR_KEEP), enabled = password.isNotEmpty() && !s.busy) {
+                    val pw = password
+                    model.run({ recovery.answerKeepOperatorRecovery(p, true, pw) }) { password = "" }
+                }
+            }
+            if (CopyKey.KEEP_OPERATOR_TURN_OFF in offer.buttons) {
+                Quieter(UiText.of(CopyKey.KEEP_OPERATOR_TURN_OFF), enabled = password.isNotEmpty() && !s.busy) {
+                    val pw = password
+                    model.run({ recovery.answerKeepOperatorRecovery(p, false, pw) }) { password = "" }
+                }
             }
         }
         is AccountPrompt.ConnectionNotMade -> {

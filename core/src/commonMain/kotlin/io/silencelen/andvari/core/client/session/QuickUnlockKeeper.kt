@@ -113,6 +113,12 @@ class KeptPolicy internal constructor(
      * read, or when the server asked for less than the floor or more than the ceiling (the default is used then).
      */
     val kdfParams: io.silencelen.andvari.core.crypto.KdfParams? = null,
+    /**
+     * `lastJumpRev`, the number of the server's last jump of its change counter, served with these rules: null where the
+     * answer carried none (a server older than the field) or served it as no whole number. Before a rule that forbids
+     * copies acts on a copy, this number is held against the copy's own cursor (decided on 23 November 2026).
+     */
+    val lastJumpRev: Long? = null,
 )
 
 /**
@@ -126,12 +132,17 @@ class KeptPolicies(private val state: DeviceState) {
         val attachmentMaxBytes: Long, val itemAttachmentsMaxBytes: Long, val fetchedAtMs: Long,
         /** The policy's KDF cost; 0 in a record kept before it was kept. */
         val kdfOps: Long = 0, val kdfMemBytes: Long = 0,
+        /** The number of the server's last jump served with the rules; null where none was served, and in a record kept before it was kept. */
+        val lastJumpRev: Long? = null,
     )
 
     fun get(origin: String): KeptPolicy? {
         val text = state.get(KEY_PREFIX + origin) ?: return null
         val s = runCatching { WireJson.json.decodeFromString(Stored.serializer(), text) }.getOrNull() ?: return null
-        return KeptPolicy(s.autoLockSeconds, s.clipboardClearSeconds, s.offlineCacheAllowed, s.attachmentMaxBytes, s.itemAttachmentsMaxBytes, s.fetchedAtMs, fenced(s.kdfOps, s.kdfMemBytes))
+        return KeptPolicy(
+            s.autoLockSeconds, s.clipboardClearSeconds, s.offlineCacheAllowed, s.attachmentMaxBytes, s.itemAttachmentsMaxBytes, s.fetchedAtMs,
+            fenced(s.kdfOps, s.kdfMemBytes), s.lastJumpRev?.takeIf { it >= 0 },
+        )
     }
 
     /** The KDF cost when it lies within the client's fence (never below the floor, never above the ceiling); null otherwise. */
@@ -155,6 +166,7 @@ class KeptPolicies(private val state: DeviceState) {
             nowMs,
             p.kdfParams.ops,
             p.kdfParams.memBytes,
+            p.lastJumpRev,
         )
         state.set(KEY_PREFIX + origin, WireJson.json.encodeToString(Stored.serializer(), s))
         // On the thread that recorded it, before anything else is told: the keeper's keys at rest follow the policy now.
@@ -459,7 +471,7 @@ class QuickUnlockKeeper(
                     KeptUnlock.Unlocked -> QuickUnlockOutcome.UNLOCKED
                     KeptUnlock.Blocked -> QuickUnlockOutcome.BLOCKED
                     KeptUnlock.NoSession -> QuickUnlockOutcome.NO_SESSION
-                    // Another unlock ran, or a lock came meanwhile: nothing opened, and the key stays.
+                    // Another unlock ran, a lock came meanwhile, or the account was open already: nothing opened, and the key stays.
                     KeptUnlock.Stale -> QuickUnlockOutcome.NO_SESSION
                     // The account's keys are kept at the server only (a forbidding policy): no key at rest is of use.
                     is KeptUnlock.KeysAtServer -> {

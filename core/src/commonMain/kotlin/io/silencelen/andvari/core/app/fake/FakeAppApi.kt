@@ -416,7 +416,8 @@ open class FakeAppApi(
             // again, the copy the server's end left read-only opens writable and sends what waited.
             val f = lockedFor
             val same = f != null && (f === s || (f.server.origin == s.server.origin && f.account === s.account))
-            val again = lockedContent?.takeIf { same && (!it.state.serverStopped || lockedEnded) }?.let {
+            // A copy stopped at a jump of the server's counter opens again stopped, as the engine's does.
+            val again = lockedContent?.takeIf { same && (!it.serverStoppedOnCopy() || lockedEnded || it.stoppedAtJump) }?.let {
                 if (lockedEnded && !signedOutByServer) it.signedInAgain() else it.reopened()
             }
             if (again != null && !signedOutByServer) lockedEnded = false
@@ -533,7 +534,12 @@ open class FakeAppApi(
         script.quickUnlock && script.biometricAvailable && server.offlineCacheAllowed && !script.passwordDue &&
             (account.kitSaved || blockOn(server) != null)
 
-    override suspend fun quickUnlock(screen: LockedScreen): QuickUnlockResult {
+    override suspend fun quickUnlock(screen: LockedScreen): QuickUnlockResult = quickUnlockAs(screen, forFilling = false)
+
+    /** As the engine: [quickUnlock] for a surface that only fills (no kit is due on any account quick unlock opens). */
+    override suspend fun quickUnlockForFilling(screen: LockedScreen): QuickUnlockResult = quickUnlockAs(screen, forFilling = true)
+
+    private suspend fun quickUnlockAs(screen: LockedScreen, forFilling: Boolean): QuickUnlockResult {
         if (phase != AppPhase.LOCKED || snapshot.locked !== screen) return QuickUnlockResult.STALE
         pause()
         injected<QuickUnlockResult>()?.let { return it }
@@ -565,7 +571,7 @@ open class FakeAppApi(
             return QuickUnlockResult.IDENTITY_FAULT
         }
         // Nothing is sent, and no password is involved: the account's key opens what this device holds.
-        opened(server, account)
+        opened(server, account, forFilling)
         return QuickUnlockResult.DONE
     }
 
@@ -658,12 +664,17 @@ open class FakeAppApi(
     override fun waitingInMemory(): Int? {
         if (!copyInMemory) return script.waitingInMemory
         val c = (if (phase == AppPhase.UNLOCKED) contentNow else lockedContent) ?: return 0
-        return c.state.queued + c.state.held.sumOf { c.waitingChanges(it.vaultId).size }
+        // Read from the copy: a content a lock closed hands out the empty state.
+        return c.waitingOnCopy()
     }
 
     /** The policy's wipe took the kept account's copy ([FakeScript.policyCopyRemoved]): it goes on in memory. */
     internal var copyInMemory = false
 
+    /**
+     * As the engine: owed only from the policy's own record. A copy stopped at a jump does not read its server's rules, so
+     * a rule that forbids the copy, served while it is stopped, makes nothing owed: it waits for the sign-out by itself.
+     */
     override fun policyWipeOwed(origin: String, userId: String): Boolean = script.policyWipeOwed
 
     /**
@@ -675,20 +686,78 @@ open class FakeAppApi(
         val (server, account) = storedSession ?: return null
         val open = contentNow.takeIf { phase == AppPhase.UNLOCKED }
         val count = unsentHere()
-        val canSend = open != null && count != null && count > 0 && !open.state.serverStopped && !signedOutByServer
+        // As the engine: a copy stopped at a jump of the server's counter asks about the backup file, open or locked.
+        val restored = keptCopyStoppedAtJump()
+        val canSend = open != null && count != null && count > 0 && !open.state.serverStopped && !signedOutByServer && !restored
         val shown = checkShown
-        if (shown != null && shown.origin == server.origin && shown.userId == account.userId && shown.unsentChanges == count && shown.canSendFirst == canSend) {
+        if (shown != null && shown.origin == server.origin && shown.userId == account.userId && shown.unsentChanges == count && shown.canSendFirst == canSend &&
+            shown.restoredStop == restored
+        ) {
             return shown
         }
-        return io.silencelen.andvari.core.app.SignOutCheck(count, canSend, server.origin, account.userId).also { checkShown = it }
+        return io.silencelen.andvari.core.app.SignOutCheck(count, canSend, server.origin, account.userId, restored).also { checkShown = it }
     }
+
+    /** The kept account's copy, open or closed by a lock, is stopped at a jump of the server's counter. */
+    internal fun keptCopyStoppedAtJump(): Boolean =
+        (contentNow.takeIf { phase == AppPhase.UNLOCKED } ?: lockedContent)?.stoppedAtJump == true
+
+    /** [FakeScript.jumpStopsTheCopy]: the open copy stops. */
+    internal fun stopCopyAtJump() {
+        val c = contentNow.takeIf { phase == AppPhase.UNLOCKED } ?: return
+        c.stopAtJump()
+        publish()
+    }
+
+    /**
+     * [FakeScript.keepSignedInTurnedOff]: the copy at rest goes, and with it its stop; the vault goes on in memory, as the
+     * engine's does, in a new content (the stopped one is closed and stays stopped: one content never outlives its stop).
+     */
+    internal fun keepSignedInOff() {
+        // From now on this computer keeps no copy at rest: nothing is asked before the switch goes off again.
+        keptOff = true
+        val c = contentNow.takeIf { phase == AppPhase.UNLOCKED } ?: return
+        if (c.stoppedAtJump) {
+            contentSub?.close()
+            contentSub = null
+            c.close()
+            val n = c.withoutStop()
+            // Under a fork or "update required" the new content opens read-only, as at an unlock.
+            val server = contentFor?.server
+            if ((server != null && blockOn(server) == FakeCard.STOPPED) || contentHalted) n.stopServer()
+            contentNow = n
+            var first = true
+            contentSub = n.observe { if (first) first = false else if (contentNow === n) publish() }
+        }
+        publish()
+    }
+
+    /** [keepSignedInOff] ran: as on the engine, the vault goes on in memory and no copy is kept at rest. */
+    internal var keptOff = false
+
+    /**
+     * Locked, the answer to the question before "Keep me signed in" goes off: the copy a lock closed goes with its stop,
+     * as the engine's copy at rest does; the next unlock opens a content that is not stopped.
+     */
+    internal fun endLockedStopAtJump() {
+        val c = lockedContent.takeIf { phase == AppPhase.LOCKED } ?: return
+        if (c.stoppedAtJump) lockedContent = c.withoutStop()
+        publish()
+    }
+
+    /** [AccountSnapshot.restoredStop]'s lines: one list, so it is the same while the stop holds. */
+    private val restoredStopLines: List<io.silencelen.andvari.core.app.CopyLine> = listOf(
+        io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.RESTORED_STOPPED),
+        io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.RESTORED_KEEP_SAVES),
+        io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.RESTORED_ASK_OPERATOR),
+    )
 
     /**
      * The kept account's changes not sent, as the engine counts them for a sign-out and for a forgetting: from the open
      * content (the changes parked with held vaults too); none where its content was never made here; null (cannot tell)
      * for a copy kept closed.
      */
-    private fun unsentHere(): Int? {
+    internal fun unsentHere(): Int? {
         val open = contentNow.takeIf { phase == AppPhase.UNLOCKED }
         return when {
             open != null -> open.state.queued + open.state.held.sumOf { open.waitingChanges(it.vaultId).size }
@@ -696,6 +765,9 @@ open class FakeAppApi(
             else -> 0
         }
     }
+
+    /** As the engine at a hold as the operator's: the changes not sent, counted while the vault is open; null while locked. */
+    internal fun unsentAtHold(): Int? = if (phase == AppPhase.UNLOCKED) unsentHere() else null
 
     override suspend fun signOutConfirmed(check: io.silencelen.andvari.core.app.SignOutCheck): PlainResult {
         val now = signOutCheck() ?: return PlainResult.STALE
@@ -721,15 +793,19 @@ open class FakeAppApi(
 
     /**
      * As the engine: offered wherever the kept account's deletion has an outcome not known, in any phase but the start,
-     * with the changes not sent counted as a sign-out counts them (none open: "cannot tell"); a new object wherever what
-     * it says changed, so one shown before a lock no longer holds after it.
+     * with the changes not sent counted as a sign-out counts them (none open: "cannot tell"); carrying the stop where the
+     * kept copy is stopped at a jump of the server's counter (the forgetting is then that stop's own end, and asks about
+     * the backup file first); a new object wherever what it says changed, so one shown before a lock no longer holds after it.
      */
     override fun forgetAfterUnknownDeletionCheck(): io.silencelen.andvari.core.app.ForgetUnknownDeletion? {
         val (server, account) = storedSession?.takeIf { script.deletionOutcomeUnknown && phase != AppPhase.STARTING } ?: return null.also { forgetShown = null }
         val unsent = unsentHere()
+        val restored = keptCopyStoppedAtJump()
         val shown = forgetShown
-        if (shown != null && shown.origin == server.origin && shown.userId == account.userId && shown.unsentChanges == unsent) return shown
-        return io.silencelen.andvari.core.app.ForgetUnknownDeletion(account.email, label(server), server.origin, account.userId, unsent).also { forgetShown = it }
+        if (shown != null && shown.origin == server.origin && shown.userId == account.userId && shown.unsentChanges == unsent && shown.restoredStop == restored) {
+            return shown
+        }
+        return io.silencelen.andvari.core.app.ForgetUnknownDeletion(account.email, label(server), server.origin, account.userId, unsent, restored).also { forgetShown = it }
     }
 
     /** As the engine: exactly that account goes from this device, its copy with it; the server's pin stays. */
@@ -804,7 +880,8 @@ open class FakeAppApi(
             rememberedNewAccount = rememberedNotice(),
             kitWiped = kitWiped,
             policyWipe = policyWipeOnShow(),
-            // As the engine: owed for the kept account's own copy only, from the policy's record until the copy is gone.
+            // As the engine: owed for the kept account's own copy only, from the policy's record until the copy is gone. A
+            // copy stopped at a jump does not read its server's rules, so nothing becomes owed over it.
             policyWipeOwed = policyWipeOwedFor != null && policyWipeOwedFor == (session?.account ?: storedSession?.second)?.userId,
         )
         kept.keys.retainAll { it in usedSlots }
@@ -833,9 +910,11 @@ open class FakeAppApi(
 
     /**
      * The checks every `suspend` intent of the signed-in account starts with, then [body]: signed in and unlocked, a
-     * test's hold, an injected outcome, and a server that answers and is not stopped.
+     * test's hold, an injected outcome, and a server that answers and is not stopped. [asks]: the engine's intent sends its
+     * server a request the rule of a stopped copy refuses, so over the kept account's copy stopped at a jump it answers the
+     * stopped server's own refusal, as the engine does, and nothing of it happens.
      */
-    internal suspend inline fun <reified R> act(body: (FakeSession) -> R): R where R : Enum<R>, R : IntentResult {
+    internal suspend inline fun <reified R> act(asks: Boolean = false, body: (FakeSession) -> R): R where R : Enum<R>, R : IntentResult {
         if (session == null || phase != AppPhase.UNLOCKED) return troubled(Trouble.STALE)
         pause()
         injected<R>()?.let { return it }
@@ -852,6 +931,7 @@ open class FakeAppApi(
             publish()
         }
         trouble?.let { return troubled(it) }
+        if (asks && keptCopyStoppedAtJump()) return troubled(Trouble.SERVER_STOPPED)
         return body(s)
     }
 
@@ -1162,7 +1242,7 @@ open class FakeAppApi(
     }
 
     /** The session ends on this device; the journey starts again, at a first screen that says [notice] when given. */
-    internal fun endSession(notice: FirstRunNotice?, deleted: io.silencelen.andvari.core.app.AccountDeletedNotice? = null) {
+    internal fun endSession(notice: FirstRunNotice?, deleted: io.silencelen.andvari.core.app.AccountDeletedNotice? = null, keepsStoppedCopy: Boolean = false) {
         // As the engine: the account's move notes go with its session, kept or not.
         listOfNotNull(storedSession, session?.let { it.server to it.account }).forEach { (server, account) ->
             moveNotesKept.remove(server.origin + "|" + account.userId)
@@ -1182,6 +1262,26 @@ open class FakeAppApi(
         phase = AppPhase.ENTRY
         entryPart.reset(notice, deleted)
         publish()
+        // A copy stopped at a jump of the server's counter goes with the session's end, and its stop with it. That is the
+        // engine's answer where the end is the person's own confirmed act (the answered sign-out, "Forget this server", the
+        // forgetting after a deletion of unknown outcome, a confirmed deletion). Where [keepsStoppedCopy] (a phone holding
+        // an operator account), the engine keeps a stopped copy at rest, and so does the fake, until the removal
+        // ([removeHeldCopy]).
+        if (!keepsStoppedCopy && lockedContent?.stoppedAtJump == true) {
+            lockedContent = null
+            lockedFor = null
+        }
+    }
+
+    /**
+     * As the engine's removal of an account held as its server's operator: the copy this phone kept of it goes, stopped or
+     * not; false, and nothing changed, where the copy's file could not be deleted ([FakeScript.undeletableCopyAtRest]).
+     */
+    internal fun removeHeldCopy(keptNoCopy: Boolean): Boolean {
+        if (script.undeletableCopyAtRest && !keptNoCopy) return false
+        lockedContent = null
+        lockedFor = null
+        return true
     }
 
     /** Everything this device holds about [server]'s namespace goes: its pin with any block, and what it kept of its accounts. */
@@ -1338,19 +1438,25 @@ open class FakeAppApi(
         // alert is raised for them, saying the details cannot be shown.
         val unreadableAlert = (a.unreadableHelpRows > 0 || a.helpListUnread) && !a.unreadableHelpDismissed
         if (live.isNotEmpty() || unreadableAlert) {
-            prompts += keep("p:requests", live.joinToString { "${it.requestId}:${it.stage}:${it.fulfilled}" } + ":$unreadableAlert") {
-                AccountPrompt.RecoveryRequest(live.map(::requestRow), unreadable = unreadableAlert)
+            // As the engine: on a stopped copy the alert says under its line that the Cancel still goes, where there is a
+            // row to cancel.
+            val stopped = keptCopyStoppedAtJump()
+            val stoppedLine = if (stopped && live.isNotEmpty()) io.silencelen.andvari.core.app.CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP else null
+            prompts += keep("p:requests", live.joinToString { "${it.requestId}:${it.stage}:${it.fulfilled}" } + ":$unreadableAlert:$stoppedLine:$stopped") {
+                AccountPrompt.RecoveryRequest(live.map(::requestRow), unreadable = unreadableAlert, stoppedLine = stoppedLine, stopped = stopped)
             }
         }
+        // As the engine: on a stopped copy the operator recovery's questions say they can be answered after a sign-in again.
+        val answerLine = if (keptCopyStoppedAtJump()) io.silencelen.andvari.core.app.CopyKey.RECOVERY_ANSWER_AFTER_SIGN_IN else null
         // §6.7 Resume: offered at every unlock of the operator account, where a card can be signed (desktop only).
         if (takesSetupLinks && a.isOperator && !s.server.hasCard) {
             prompts += keep("p:setup", s.server.origin) { AccountPrompt.FinishServerSetup(s.server.origin) }
         }
         val optedIn = a.whoCanRecover == WhoCanRecover.ME_OR_OPERATOR && s.server.offersOperatorRecovery
         if (optedIn && a.recoveryKeyChangedUnsigned && !s.keyChangedLater) {
-            prompts += keep("p:keychanged", l.name + l.origin) { AccountPrompt.RecoveryKeyChanged(l) }
+            prompts += keep("p:keychanged", l.name + l.origin + ":$answerLine") { AccountPrompt.RecoveryKeyChanged(l, answerLine) }
         } else if (optedIn && a.userId !in ownMirrors && !s.keepOperatorNotNow && !a.recoveryKeyChangedUnsigned) {
-            prompts += keep("p:keepop", l.name + l.origin) { AccountPrompt.KeepOperatorRecovery(l) }
+            prompts += keep("p:keepop", l.name + l.origin + ":$answerLine") { AccountPrompt.KeepOperatorRecovery(l, answerLine) }
         }
         s.connectionNotMade?.let { n ->
             val retry = n.why == io.silencelen.andvari.core.app.ConnectResult.UNREACHABLE || n.why == io.silencelen.andvari.core.app.ConnectResult.NAME_NEEDED
@@ -1545,7 +1651,9 @@ open class FakeAppApi(
             email = a.email,
             accountId = a.accountId,
             operatorAccount = a.isOperator,
-            serverStopped = blockOn(s.server) == FakeCard.STOPPED || signedOutByServer,
+            // As the engine: forked, damaged (nothing can be sent through a pin record that does not decode), or a followed
+            // move whose platform data has not moved (nothing is sent there either).
+            serverStopped = blockOn(s.server) != null || signedOutByServer,
             signedOutByServer = signedOutByServer,
             sessionNotConfirmed = signedOutByServer && sessionNotConfirmed,
             endLine = if (signedOutByServer && sessionNotConfirmed) io.silencelen.andvari.core.app.CopyKey.SESSION_NOT_CONFIRMED_COPY_OPEN else null,
@@ -1610,6 +1718,7 @@ open class FakeAppApi(
             },
             moveNotes = shared.moveNotes(s),
             waitingNotices = shared.waitingNotices(s),
+            restoredStop = if (contentNow?.stoppedAtJump == true) restoredStopLines else emptyList(),
         )
     }
 
@@ -1772,6 +1881,39 @@ class FakeDesktopAppApi(
 
     private val console = FakeOperator(this)
     override val operatorApi: OperatorApi get() = console
+
+    private var keepOffShown: io.silencelen.andvari.core.app.KeepOffCheck? = null
+
+    /**
+     * As the engine: asked while the vault is open, and while locked, where the kept account's copy is stopped at a jump
+     * of the server's counter; the same object meanwhile.
+     */
+    override fun keepOffCheck(): io.silencelen.andvari.core.app.KeepOffCheck? {
+        if ((phase != AppPhase.UNLOCKED && phase != AppPhase.LOCKED) || !keptCopyStoppedAtJump()) return null
+        // As the engine: asked only where a copy is kept at rest, so not once the switch went off.
+        if (keptOff) return null
+        val (server, account) = storedSession ?: return null
+        // As the engine: whether it is asked locked, and the count as the sign-out counts it (null while locked).
+        val locked = phase == AppPhase.LOCKED
+        val count = unsentHere()
+        keepOffShown?.takeIf { it.origin == server.origin && it.userId == account.userId && it.locked == locked && it.unsentChanges == count }?.let { return it }
+        return io.silencelen.andvari.core.app.KeepOffCheck(server.origin, account.userId, locked, count).also { keepOffShown = it }
+    }
+
+    /**
+     * As the engine: the answer to the question on show ends the stop (the copy at rest goes), open or locked; STALE for
+     * another; FAILED where the copy's file could not be deleted ([FakeScript.undeletableCopyAtRest]).
+     */
+    override suspend fun keepOffConfirmed(check: io.silencelen.andvari.core.app.KeepOffCheck): PlainResult {
+        if (keepOffCheck() !== check) return PlainResult.STALE
+        keepOffShown = null
+        if (script.undeletableCopyAtRest) {
+            publish()
+            return PlainResult.FAILED
+        }
+        if (phase == AppPhase.UNLOCKED) keepSignedInOff() else endLockedStopAtJump()
+        return PlainResult.DONE
+    }
 
     /**
      * The fake has no item engine to restore into: no file opens here and no vault is open for a restore. The restore

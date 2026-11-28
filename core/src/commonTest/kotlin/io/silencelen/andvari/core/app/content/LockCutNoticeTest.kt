@@ -208,7 +208,8 @@ class LockCutNoticeTest {
         assertTrue(next.state.notice!!.contains(ContentCopy.unsavedAtLock(emptyList(), 200, 3)), next.state.notice)
         // LOCK_CUT_COPY's count, whatever its words: a lower bound, never an exact number.
         assertTrue(next.state.notice!!.contains("at least 1 of 3", ignoreCase = true), next.state.notice)
-        assertNull(next.reopened().state.notice, "said once")
+        next.noticeShown(next.state.noticeToken!!)
+        assertNull(next.reopened().state.notice, "said once, once the app reported it shown")
         // The device copy and the queue survived the lock.
         assertEquals("Kept, edited", next.itemDetail(id)?.name)
         assertEquals(1, next.state.queued)

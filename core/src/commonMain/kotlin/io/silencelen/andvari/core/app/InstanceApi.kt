@@ -191,8 +191,65 @@ interface InstanceApi {
      * that screen is up), or the one on [OpenedInvite.ServerChanged] ([PlainResult.STALE] for any other). So what is
      * forgotten is what the screen named: forgetting the server an opened invite named leaves this app signed in
      * where it is and only closes the invite.
+     *
+     * Where a copy this device holds there is stopped at a jump of the server's change counter, the forgetting asks as the
+     * sign-out does (decided on 26 November 2026): this answers [PlainResult.UNSENT_NOT_CONFIRMED] and nothing is
+     * deleted; the screen shows [forgetServerCheck]'s lines and the person confirms with [forgetServerConfirmed].
      */
     suspend fun forgetServer(instance: InstanceSnapshot): PlainResult
+
+    /**
+     * Before "Forget this server" for [instance] (one on show, as for [forgetServer]): whether the forgetting ends the stop
+     * of a copy held there, and how many changes made on this device go with it. Read it when the confirmation opens; it
+     * is the same object for as long as what it says holds. Null where [forgetServer] would answer STALE. Additive.
+     */
+    fun forgetServerCheck(instance: InstanceSnapshot): ForgetServerCheck?
+
+    /**
+     * "Forget this server" after the person's confirmation of [check], which the screen showed with its lines: as
+     * [forgetServer], and over a stopped copy too. [PlainResult.STALE] where [check] is no longer what [forgetServerCheck]
+     * says for that server (a lock, more changes, the server no longer on show): nothing is deleted; show the new check.
+     * Additive.
+     */
+    suspend fun forgetServerConfirmed(check: ForgetServerCheck): PlainResult
+}
+
+/**
+ * What "Forget this server" would delete that the server may no longer have ([InstanceApi.forgetServerCheck]): where a
+ * copy this device holds there is stopped at a jump of the server's change counter, the forgetting is that stop's own end
+ * and asks as the sign-out does ([SignOutCheck]). It carries the person's confirmation, so it is made only by the app
+ * interface.
+ */
+class ForgetServerCheck internal constructor(
+    internal val origin: String,
+    /**
+     * A copy this device holds at that server is stopped at a jump of the server's change counter: the forgetting needs the
+     * person's confirmation of this check ([InstanceApi.forgetServerConfirmed]).
+     */
+    val restoredStop: Boolean,
+    /**
+     * Where [restoredStop]: the changes made on this device that the server does not have and that go with the copy,
+     * counted as the sign-out counts them ([SignOutCheck.unsentChanges]); null where this device cannot tell (locked).
+     * 0 where the copy is not stopped (nothing is asked).
+     */
+    val unsentChanges: Int?,
+    /** The vault of the stopped copy is open, so a backup file can be made now. */
+    internal val open: Boolean,
+) {
+    /** The forgetting needs the person's confirmation of this check. */
+    val needsConfirmation: Boolean get() = restoredStop
+
+    /** Where [restoredStop], first: [CopyKey.RESTORED_KEEP_SAVES_FORGET], the question about a backup file; null otherwise. */
+    val restoredLine: CopyLine? get() = if (restoredStop) CopyLine.of(CopyKey.RESTORED_KEEP_SAVES_FORGET) else null
+
+    /** Where [restoredStop] and the vault is open: "Export an encrypted backup" is offered under [restoredLine]. */
+    val backupOffered: Boolean get() = restoredStop && open
+
+    /**
+     * Where [restoredStop], last: what goes with the copy, as the sign-out's check of a stopped copy says it
+     * ([SignOutCheck.line]), or that it cannot be counted while locked; null where nothing goes or nothing is asked.
+     */
+    val countLine: CopyLine? get() = if (restoredStop) stoppedCopyCountLine(unsentChanges) else null
 }
 
 /** What following a signed move came to (the engine's `InstanceTrust.followMove`). */
@@ -230,6 +287,9 @@ enum class MoveResult(override val trouble: Trouble? = null, override val senten
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE

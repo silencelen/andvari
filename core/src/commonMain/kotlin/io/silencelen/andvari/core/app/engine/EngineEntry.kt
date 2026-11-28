@@ -456,12 +456,16 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
         // What the confirmation said must hold still: the same earlier account, the same copy, the same count. Otherwise the
         // confirmation is shown again with what holds now, and nothing is forgotten.
         val now = app.earlierOffer(confirmation.origin, confirmation.email, confirmation.on, confirming = true, confirmation.servedUserId)
-        if (now != null && (now.earlierUserId != confirmation.earlierUserId || now.keptCopy != confirmation.keptCopy || now.unsentChanges != confirmation.unsentChanges)) {
+        if (now != null && (now.earlierUserId != confirmation.earlierUserId || now.keptCopy != confirmation.keptCopy || now.unsentChanges != confirmation.unsentChanges ||
+                now.restoredStop != confirmation.restoredStop)
+        ) {
             earlier = now
             app.publish()
             return ForgetEarlierResult.NOT_CONFIRMED
         }
-        val result = when (app.forgetEarlier(confirmation.origin, confirmation.emailNorm, confirmation.email, confirmation.earlierUserId)) {
+        // The confirmation that said the stopped copy goes is that stop's own end ([CopyRoad.StopEnd.forgettingTheEarlierAccount]).
+        val road = CopyRoad.StopEnd.forgettingTheEarlierAccount(confirmation)
+        val result = when (app.forgetEarlier(confirmation.origin, confirmation.emailNorm, confirmation.email, confirmation.earlierUserId, road)) {
             is ForgetEarlier.Forgotten -> ForgetEarlierResult.FORGOTTEN
             // The address came to name another account before the keeper's call: the confirmation no longer holds.
             // Where that account is the very one the server serves, nothing is left to confirm: said so (no offer stands then).
@@ -2010,6 +2014,7 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
         DeviceLinkScanResult.RATE_LIMITED -> ServerResult.RATE_LIMITED
         DeviceLinkScanResult.UPDATE_REQUIRED -> ServerResult.UPDATE_REQUIRED
         DeviceLinkScanResult.STALE -> ServerResult.STALE
+        DeviceLinkScanResult.SERVER_STOPPED -> ServerResult.SERVER_STOPPED
         DeviceLinkScanResult.NOT_A_DEVICE_LINK, DeviceLinkScanResult.FAILED -> ServerResult.FAILED
     }
 

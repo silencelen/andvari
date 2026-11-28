@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import io.silencelen.andvari.core.app.engine.SqliteVaultCacheFiles
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -21,6 +22,12 @@ import kotlin.test.assertTrue
  * the paths the first fix did not pin.
  */
 class SecondLookTest {
+    /** A real copy's database [name] in [dir] whose mark reads "not stopped", as the item engine leaves it. */
+    private fun healthyCopy(dir: File, name: String) {
+        dir.mkdirs()
+        SqliteVaultCacheFiles(dir.absolutePath) { true }.open(name, "0a0a0a0a-0000-4000-8000-000000000001").close()
+    }
+
     private val waiting = byteArrayOf(7)
 
     private fun tmp(): File = Files.createTempDirectory("andvari-look").toFile().also { it.deleteOnExit() }
@@ -30,7 +37,7 @@ class SecondLookTest {
         val h = DesktopHome(root, store, log = {}, keyStorePause = {})
         h.setKeepSignIn(true, keptFor)
         h.secureFile.replace(session)
-        File(h.cacheDir, "vault-abc.db").apply { parentFile.mkdirs(); writeText("rows") }
+        healthyCopy(h.cacheDir, "vault-abc.db")
         assertTrue(h.content.storage.record("kept-waiting").write(waiting))
     }
 
@@ -143,7 +150,7 @@ class SecondLookTest {
         val (api, m) = model(home)
         m.setKeepSignIn(true)
         home.secureFile.replace("""{"ovh.session":"{\"userId\":\"u\",\"origin\":\"https://vault.example\"}"}""")
-        File(home.cacheDir, "vault-abc.db").apply { parentFile.mkdirs(); writeText("rows") }
+        healthyCopy(home.cacheDir, "vault-abc.db")
         assertTrue(home.content.storage.record("kept-waiting").write(waiting))
         // The fake's sign-out reaches the first screen without touching this computer's store: a session still kept.
         m.signOut()
@@ -209,7 +216,7 @@ class SecondLookTest {
             }
             assertTrue(m.keepSignIn.value, "owed: as it was")
             // Another account's copy on this computer, beside this one's.
-            File(home.cacheDir, "vault-another-account.db").writeText("rows")
+            healthyCopy(home.cacheDir, "vault-another-account.db")
             // This account's removal is done and counted.
             api.script.policyCopyRemoved(notSent = 0)
             assertFalse(api.snapshot.policyWipeOwed, "the session's own account owes nothing")

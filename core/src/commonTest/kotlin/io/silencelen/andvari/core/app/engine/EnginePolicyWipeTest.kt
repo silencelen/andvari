@@ -60,6 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -124,6 +125,9 @@ class EnginePolicyWipeTest {
         val policyScript = ArrayList<suspend () -> Boolean?>()
         var onPolicy: (() -> Unit)? = null
         var pushDelay: (Int) -> Long = { 0L }
+
+        /** A push is answered only once this is completed (a test releases it); null holds nothing. */
+        var pushHold: CompletableDeferred<Unit>? = null
         var rev = 1L
         val items = ArrayList<SyncItem>()
         val taken = LinkedHashSet<String>()
@@ -169,6 +173,7 @@ class EnginePolicyWipeTest {
                     }
                     val wait = pushDelay(n)
                     if (wait > 0) delay(wait)
+                    pushHold?.await()
                     WireResult.Ok(decode(WireJson.json.encodeToString(PushResponse.serializer(), PushResponse(rev, results))), 200)
                 }
                 else -> instance.call(route, pathParams, query, bodyJson, authenticated, decode)
@@ -740,11 +745,19 @@ class EnginePolicyWipeTest {
     @Test fun aSignOutDuringTheAttemptWaitsForTheRun() = runBlocking<Unit> {
         val e = env()
         e.waiting(3)
-        e.server.pushDelay = { 300 }
+        val hold = CompletableDeferred<Unit>()
+        e.server.pushHold = hold
         e.flip()
         e.app.unlockNow()
+        // The run is started on the scope, so the test waits for it to take the lock; the push is held until released here.
+        withTimeout(5_000) { while (!e.app.policyWipe.lock.held) delay(5) }
         assertTrue(e.app.policyWipe.lock.held, "the run is under way")
-        assertEquals(PlainResult.DONE, e.app.signOutConfirmed(assertNotNull(e.app.signOutCheck())))
+        val check = assertNotNull(e.app.signOutCheck())
+        val signOut = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { e.app.signOutConfirmed(check) }
+        assertFalse(signOut.isCompleted, "the sign-out waits while the run holds its push")
+        assertTrue(e.app.policyWipe.lock.held, "the run still holds the lock")
+        hold.complete(Unit)
+        assertEquals(PlainResult.DONE, withTimeout(5_000) { signOut.await() })
         assertFalse(e.app.policyWipe.lock.held)
         assertEquals(3, e.server.taken.size, "the run sent all three before the sign-out went on")
         val notice = assertNotNull(e.app.snapshot.policyWipe)
@@ -801,8 +814,11 @@ class EnginePolicyWipeTest {
         assertEquals(3, assertNotNull(e.app.snapshot.policyWipe).notSent)
     }
 
-    /** Sequence 9. A copy that cannot be opened is "cannot tell", never "nothing lost"; the file is still removed. */
-    @Test fun aCopyThatCannotBeOpenedIsCannotTellNeverNothingLost() = runBlocking<Unit> {
+    /**
+     * Sequence 9. A copy that cannot be opened cannot say whether it stopped, so it may be a stopped one: the run leaves
+     * it as it is. Nothing is sent or counted, nothing is said of a removal, and the removal stays owed.
+     */
+    @Test fun aCopyThatCannotBeOpenedIsLeftAndItsRemovalStaysOwed() = runBlocking<Unit> {
         val e = env()
         e.waiting(2)
         // The forbidding policy is recorded while locked; then the file is damaged before the next opening.
@@ -813,10 +829,10 @@ class EnginePolicyWipeTest {
         e.server.down = false
         e.app.unlockNow()
         e.runEnds()
-        val notice = assertNotNull(e.app.snapshot.policyWipe)
-        assertTrue(notice.cannotTell)
-        assertEquals(CopyKey.POLICY_COPY_REMOVED_CANNOT_TELL, notice.lines[0].key)
-        assertTrue(e.cacheName() in e.files.deleted)
+        assertNull(e.app.snapshot.policyWipe, "nothing is said of a removal")
+        assertFalse(e.cacheName() in e.files.deleted, "the file is not removed")
+        assertTrue(e.server.taken.isEmpty(), "nothing is sent")
+        assertNull(assertNotNull(e.wipeMark(), "the removal stays owed").count, "nothing is counted")
     }
 
     /**
@@ -986,7 +1002,21 @@ class EnginePolicyWipeTest {
         e.runEnds()
     }
 
-    /** A sync that was running when the removal began ends refused, and the state stays as it was. */
+    /** One state a screen was handed while the copy is being removed: the state as it was, never a stopped server. */
+    private fun assertHandedStillRemoving(s: io.silencelen.andvari.core.app.content.ContentState, before: VaultSyncState, road: String) {
+        assertEquals(ContentCopy.REMOVING_LINE, s.removingLine, road)
+        assertFalse(s.serverStopped, road)
+        assertTrue(s.sync != VaultSyncState.STOPPED, "$road: not a stopped server")
+        assertEquals(before, s.sync, "$road: the state as it was")
+        assertTrue(s.items.all { it.editable }, "$road: Save stays offered")
+    }
+
+    /**
+     * A sync that was running when the removal began ends refused, and the state stays as it was. The removal closes the
+     * content once the sync has answered, and a closed content holds the empty state; so the case reads what a screen
+     * that still stands was handed: every state from the removal's beginning on, the last one among them, says the copy
+     * is being removed and keeps the sync state as it was.
+     */
     @Test fun aSyncRunningWhenTheRemovalBeginsLeavesTheStateAsItWas() = runBlocking<Unit> {
         val e = env()
         e.waiting(0)
@@ -996,6 +1026,9 @@ class EnginePolicyWipeTest {
         e.server.down = true
         assertEquals(ActionResult.Ok, c.saveLogin(null, login("Offline"), null))
         val before = c.state.sync
+        // A screen standing over the content: it keeps every state it is handed.
+        val handed = ArrayList<io.silencelen.andvari.core.app.content.ContentState>()
+        val watch = c.observe { handed += it }
         e.server.down = false
         // The sync's push is held; the run's own pushes longer, so the content stays open until the sync has answered
         // (with both held alike, a loaded machine let the run close the content first, and the sync answered NotDone).
@@ -1003,10 +1036,16 @@ class EnginePolicyWipeTest {
         e.server.pushDelay = { if (it == base) 300 else 1_500 }
         val sync = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { c.syncQuietly() }
         assertTrue(sync.isActive, "the sync waits on the server's answer")
+        val fromRemoval = handed.size
         e.server.forbid = true
         e.app.policies.fetch(e.app.clientFor(e.instance.origin), e.instance.now)
-        assertIs<ActionResult.Failed>(sync.await())
-        assertStillRemoving(c, before, "the sync")
+        // The sync's own answer says the copy is being removed, never that the server is stopped.
+        assertEquals(ActionResult.Failed(ContentCopy.COPY_BEING_REMOVED), sync.await(), "the sync's answer")
+        val removing = handed.drop(fromRemoval)
+        assertTrue(removing.isNotEmpty(), "the screen was handed the removal's states, but was handed none")
+        removing.forEachIndexed { i, s -> assertHandedStillRemoving(s, before, "the sync, state ${i + 1} of ${removing.size} handed") }
+        assertHandedStillRemoving(removing.last(), before, "the sync, the last state handed")
+        watch.close()
         e.runEnds()
     }
 

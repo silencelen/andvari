@@ -166,6 +166,13 @@ enum class CopyKey(
     RECOVERY_KEY_CHANGED_KEEP("Keep it with the new key"),
     RECOVERY_KEY_CHANGED_LATER("Later"),
 
+    /**
+     * [AccountPrompt.KeepOperatorRecovery.stoppedLine] and [AccountPrompt.RecoveryKeyChanged.stoppedLine]: under either
+     * question on a copy stopped at a jump of the server's change counter, whose answer would go to that server. Approved
+     * on 26 November 2026.
+     */
+    RECOVERY_ANSWER_AFTER_SIGN_IN("You can answer this after you sign out and sign in again."),
+
     /** §7.7: the recovery choice. */
     RECOVERY_QUESTION("How should this account be recovered if you forget your master password?"),
     RECOVERY_ONLY_ME("Only me"),
@@ -318,6 +325,12 @@ enum class CopyKey(
 
     /** §9.3 step 2, on every signed-in device of the account. */
     RECOVERY_REQUEST_ALERT("Someone asked the operator to reset your account. If this wasn't you, cancel it."),
+
+    /**
+     * [AccountPrompt.RecoveryRequest.stoppedLine], under the alert's line on a copy stopped at a jump of the server's
+     * counter: the Cancel is the one ask such a copy still sends (decided on 26 November 2026). Approved wording.
+     */
+    RECOVERY_REQUEST_CANCEL_OVER_STOP("You can still cancel it here, although andvari stopped using this server on this device."),
 
     /** §9.5: a setup link opened on a phone, which then does nothing else. */
     SETUP_LINK_NEEDS_COMPUTER("This link sets up a server's operator account. Open it in the andvari desktop app, or with andvari-cli operator enrol."),
@@ -508,6 +521,25 @@ enum class CopyKey(
     /** [HeldOperatorAccount.removeLine] when the device could not count what it had not sent. {0} the account's address. */
     OPERATOR_HELD_REMOVE_UNKNOWN("This deletes this phone's copy of {0}. Anything made on this phone that wasn't sent yet is lost, and this phone can't tell whether there is any. The account itself and everything already on the server stay."),
 
+    /**
+     * [HeldOperatorAccount.line] on a phone that keeps no copy ([HeldOperatorAccount.keptNoCopy]: the server's rules allow
+     * none on devices) and counted no change it had not sent. Approved on 26 November 2026. {0} the account's address,
+     * {1} the server's name, {2} its address.
+     */
+    OPERATOR_HELD_ON_PHONE_NO_COPY("{0} is now the operator account of {1} ({2}), and the operator account can't be used on a phone. This phone stopped using it and sends nothing with it. This server doesn't allow a copy on devices, so this phone kept none. Use the account in the andvari desktop app."),
+
+    /** As [OPERATOR_HELD_ON_PHONE_NO_COPY], where the phone counted more than one change not sent: {3} their number. */
+    OPERATOR_HELD_ON_PHONE_NO_COPY_LOST_MANY("{0} is now the operator account of {1} ({2}), and the operator account can't be used on a phone. This phone stopped using it and sends nothing with it. This server doesn't allow a copy on devices, so this phone kept none. {3} changes made on this phone that weren't sent yet were lost when it stopped. Use the account in the andvari desktop app."),
+
+    /** As [OPERATOR_HELD_ON_PHONE_NO_COPY], where the phone counted one change not sent. */
+    OPERATOR_HELD_ON_PHONE_NO_COPY_LOST_ONE("{0} is now the operator account of {1} ({2}), and the operator account can't be used on a phone. This phone stopped using it and sends nothing with it. This server doesn't allow a copy on devices, so this phone kept none. 1 change made on this phone that wasn't sent yet was lost when it stopped. Use the account in the andvari desktop app."),
+
+    /** As [OPERATOR_HELD_ON_PHONE_NO_COPY], where the phone could not count what it had not sent (it stopped while locked). */
+    OPERATOR_HELD_ON_PHONE_NO_COPY_LOST_UNKNOWN("{0} is now the operator account of {1} ({2}), and the operator account can't be used on a phone. This phone stopped using it and sends nothing with it. This server doesn't allow a copy on devices, so this phone kept none. Anything made on this phone that wasn't sent yet was lost when it stopped, and this phone can't tell whether there was any. Use the account in the andvari desktop app."),
+
+    /** [HeldOperatorAccount.removeLine] on a phone that keeps no copy, whatever it counted. Approved on 26 November 2026. {0} the account's address. */
+    OPERATOR_HELD_REMOVE_NO_COPY("This removes {0} from this phone. It kept no copy of it. The account itself and everything already on the server stay."),
+
     LIVE_UPDATES_NOT_CONNECTED("andvari isn't getting changes as they happen right now. Changes from your other devices show up the next time this vault syncs."),
 
     // ---- §3.13 "Move everything to a new vault" (the web's walk, as decided on 16 November 2026) ----
@@ -634,6 +666,18 @@ enum class CopyKey(
     /** [SignOutCheck.line] while the vault is locked. */
     SIGN_OUT_UNSENT_UNKNOWN("While the vault is locked, andvari can't tell whether changes made on this device haven't been sent yet. Any that haven't are lost when you sign out. Unlock first to see how many, and to send them."),
 
+    /**
+     * [SignOutCheck.line] while the vault is locked, where the copy is stopped at a jump of the server's change counter:
+     * this device cannot count what the server does not have. Approved on 26 November 2026.
+     */
+    RESTORED_UNSENT_UNKNOWN("While the vault is locked, andvari can't tell how many changes here the server doesn't have. Unlock first to see how many, and to make a backup file."),
+
+    /** [SignOutCheck.line] over a stopped copy: {0} changes made on this device that the server does not have. */
+    RESTORED_UNSENT_MANY("{0} changes made on this device aren't on the server. They go with this device's copy."),
+
+    /** As [RESTORED_UNSENT_MANY], for one change. */
+    RESTORED_UNSENT_ONE("1 change made on this device isn't on the server. It goes with this device's copy."),
+
     /** [SignOutCheck.sendFirstLabel]: the button. */
     SIGN_OUT_SEND_FIRST("Try sending them first"),
 
@@ -642,6 +686,52 @@ enum class CopyKey(
 
     /** [PlainResult.UNSENT_NOT_CONFIRMED], [ServerResult.UNSENT_NOT_CONFIRMED]. */
     UNSENT_NOT_CONFIRMED("You're still signed in. Some changes may not have been sent, so signing out needs you to confirm that they will be lost."),
+
+    /**
+     * [AccountSnapshot.restoredStop], first: this device's copy stopped at a jump of the server's change counter, as after
+     * a restore of the server from an earlier backup. Approved on 26 November 2026.
+     */
+    RESTORED_STOPPED("This server looks as if it was restored from an earlier backup, so andvari stopped using it on this device and took none of its items."),
+
+    /**
+     * [AccountSnapshot.restoredStop], second, and [SignOutCheck.restoredLine]: what to do before the sign-out that ends
+     * the stop. Approved on 26 November 2026.
+     */
+    RESTORED_KEEP_SAVES("This device may hold saves the server no longer has. To keep them, make a backup file before you sign out; it holds your items and the files you added here, but not files it would have to fetch from the server. Then sign out and sign in again to see what the server holds."),
+
+    /**
+     * [AccountSnapshot.restoredStop], third. Approved on 26 November 2026.
+     */
+    RESTORED_ASK_OPERATOR("If nobody told you about a restore, ask the operator before you sign out: the server may be misbehaving."),
+
+    /**
+     * [KeepOffCheck.line] while the vault is open: asked on a computer before "Keep me signed in" goes off while its copy is
+     * stopped at a jump of the server's counter. Approved on 26 November 2026.
+     */
+    RESTORED_KEEP_OFF_OPEN("Turning this off deletes this computer's copy, with saves the server may no longer have. To keep them, make a backup file first. It holds your items and the files you added here."),
+
+    /** [KeepOffCheck.line] while the vault is locked, as [RESTORED_KEEP_OFF_OPEN]. Approved on 26 November 2026. */
+    RESTORED_KEEP_OFF_LOCKED("Turning this off deletes this computer's copy, with saves the server may no longer have. To keep them, cancel, unlock and make a backup file first."),
+
+    /**
+     * [ForgetServerCheck.restoredLine]: what to do before "Forget this server" ends the stop of a copy stopped at a jump of
+     * the server's counter. Approved on 26 November 2026.
+     */
+    RESTORED_KEEP_SAVES_FORGET("This device may hold saves the server no longer has. To keep them, make a backup file before you forget this server; it holds your items and the files you added here, but not files it would have to fetch from the server. Then sign in again to see what the server holds."),
+
+    /**
+     * The sentence of [Trouble.SERVER_STOPPED]: an ask this device did not send because its copy is stopped at a jump of the
+     * server's counter. Approved on 26 November 2026.
+     */
+    RESTORED_NOT_ASKED("andvari didn't send this, because it stopped using this server on this device. Nothing was changed. You can do it after you sign out and sign in again."),
+
+    /**
+     * [io.silencelen.andvari.core.app.ExportView.offlineNote] on the backup screen of a copy stopped at a jump of the
+     * server's counter, in place of the line that the server could not be reached. Not worded and not approved: a gloss of
+     * what the line must say (that the backup holds this device's copy as it is now, saves the server may no longer have
+     * included, and that attached files are not fetched from a stopped server).
+     */
+    RESTORED_EXPORT_NOTE("⟦On the backup screen of a stopped copy: the backup holds this device's copy as it is now, saves the server may no longer have included; attached files are not fetched from a stopped server⟧", awaitingOwner = true),
 
     /**
      * [CodeResult.REQUEST_CANCELLED]: the right code for a request the server ended before its mailed code was typed.
@@ -698,6 +788,13 @@ enum class CopyKey(
 
     /** [AccountPrompt.RecoveryRequest.unreadable]. */
     RECOVERY_REQUEST_UNREADABLE("The server says someone asked the operator to reset this account, but this device couldn't read the request. Open Settings → Recovery to see it and cancel it, and tell the operator."),
+
+    /**
+     * [AccountPrompt.RecoveryRequest.unreadableLine] on a copy stopped at a jump of the server's change counter, with no
+     * button under it (its Settings that ask the server are hidden). Its ending was approved on 26 November 2026; its
+     * start is [RECOVERY_REQUEST_UNREADABLE]'s.
+     */
+    RECOVERY_REQUEST_UNREADABLE_STOPPED("The server says someone asked the operator to reset this account, but this device couldn't read the request, so it can't cancel it. Ask the operator to stop it."),
 
     /** [AccountPrompt.RecoveryRequest.wasMe]: the alert's second button. */
     RECOVERY_REQUEST_WAS_ME("This was me"),
@@ -802,6 +899,33 @@ enum class CopyKey(
 
     /** {0} the item. */
     LOCK_CUT_VERSION("The earlier version of “{0}” wasn't put back: the vault locked first. Put it back again from the item's history."),
+
+    // What a lock cut short in an earlier run of the app, told from the record this device keeps of it, which holds
+    // kinds and numbers and no name ([io.silencelen.andvari.core.app.content.UnsavedAtLock]).
+
+    /** One save a lock overtook before andvari was last closed; no item is named. */
+    UNSAVED_AT_REST_ONE("⟦One change made on this device before andvari was last closed wasn't saved: the vault locked first; this device no longer knows which item it was; make it again⟧", awaitingOwner = true),
+
+    /** {0} saves a lock overtook before andvari was last closed; no item is named. */
+    UNSAVED_AT_REST("⟦{0} changes made on this device before andvari was last closed weren't saved: the vault locked first; this device no longer knows which items they were; make them again⟧", awaitingOwner = true),
+
+    /** A move a lock cut short before andvari was last closed; no item and no vault is named. */
+    LOCK_CUT_MOVE_AT_REST("⟦Before andvari was last closed, the vault locked while an item was being moved into another vault, so the move may not have finished; this device no longer knows which item; check your vaults⟧", awaitingOwner = true),
+
+    /** A copy of one item a lock cut short before andvari was last closed; no item and no vault is named. */
+    LOCK_CUT_COPY_ITEM_AT_REST("⟦Before andvari was last closed, the vault locked while an item was being copied into another vault, so it may not have been copied; this device no longer knows which item; check your vaults⟧", awaitingOwner = true),
+
+    /** A delete a lock cut short before andvari was last closed; no item is named. */
+    LOCK_CUT_DELETE_AT_REST("⟦Before andvari was last closed, the vault locked while an item was being deleted, so it may still be there; this device no longer knows which item; check⟧", awaitingOwner = true),
+
+    /** A file a lock took while it was being added, before andvari was last closed; no file is named. */
+    LOCK_CUT_FILE_AT_REST("⟦Before andvari was last closed, a file wasn't added to an item: the vault locked while it was being added; this device no longer knows which file; add it again⟧", awaitingOwner = true),
+
+    /** A restore from the trash a lock cut short before andvari was last closed; no item is named. */
+    LOCK_CUT_RESTORE_AT_REST("⟦Before andvari was last closed, the vault locked while an item was being restored from the trash, so it may not have been; this device no longer knows which item; check the vault and the trash⟧", awaitingOwner = true),
+
+    /** An earlier version not put back because a lock came first, before andvari was last closed; no item is named. */
+    LOCK_CUT_VERSION_AT_REST("⟦Before andvari was last closed, an earlier version of an item wasn't put back: the vault locked first; this device no longer knows which item; put it back again from the item's history⟧", awaitingOwner = true),
 
     /** A held vault's line when this account, its owner, deleted it. {0} until when this device keeps the copy (a sentence). */
     HELD_DELETED_BY_YOU("You deleted this vault. {0}"),
@@ -946,6 +1070,9 @@ enum class CopyKey(
     /** [EarlierAccountKnown.confirmLines] without a kept copy where this device cannot count such changes: {0} the address. */
     REMADE_ACCOUNT_CONFIRM_SHARED_CANNOT_TELL("⟦No copy of the earlier account is kept here; andvari cannot tell whether changes to shared vaults made on this device under that account were sent, and any that were not are deleted with it and lost⟧", awaitingOwner = true),
 
+    /** [EarlierAccountKnown.confirmLines] where [EarlierAccountKnown.restoredStop], after the line about the copy. */
+    REMADE_ACCOUNT_CONFIRM_STOPPED_COPY("That copy goes too, with saves the server may no longer have. To keep them, cancel, open that account on this device with its master password, and make a backup file first."),
+
     /** [EarlierAccountKnown.confirmLines], last, always. */
     REMADE_ACCOUNT_CONFIRM_ALWAYS("⟦Always: this cannot be undone; if the account was not deleted and made again, forgetting means this device trusts whatever account the server gives it under this address from now on⟧", awaitingOwner = true),
 
@@ -1082,13 +1209,13 @@ enum class CopyKey(
     POLICY_CAPTURES_KEPT_SEALED("⟦In Settings, with the server's rules, on a phone: the server doesn't allow keeping data on this phone, but logins andvari catches are kept here, sealed, until you save or discard them; opening them needs the server⟧", awaitingOwner = true),
 
     /** The content's notice: one login andvari caught could not be read (opened) by the account, so it was removed. */
-    CAPTURES_UNREADABLE_REMOVED_ONE("⟦A content notice: 1 login andvari caught on this device could not be read, so it was removed; save it again if you need it⟧", awaitingOwner = true),
+    CAPTURES_UNREADABLE_REMOVED_ONE("andvari couldn't open 1 login it caught on this phone, so it removed it. Save it again if you need it."),
 
     /** As [CAPTURES_UNREADABLE_REMOVED_ONE], {0} of them. */
-    CAPTURES_UNREADABLE_REMOVED_MANY("⟦A content notice: {0} logins andvari caught on this device could not be read, so they were removed; save them again if you need them⟧", awaitingOwner = true),
+    CAPTURES_UNREADABLE_REMOVED_MANY("andvari couldn't open {0} logins it caught on this phone, so it removed them. Save them again if you need them."),
 
     /** As [CAPTURES_UNREADABLE_REMOVED_ONE], where how many is not known. */
-    CAPTURES_UNREADABLE_REMOVED("⟦A content notice, where the number is not known: some logins andvari caught on this device could not be read, so they were removed; save them again if you need them⟧", awaitingOwner = true),
+    CAPTURES_UNREADABLE_REMOVED("andvari couldn't open some logins it caught on this phone, so it removed them. Save them again if you need them."),
 
     /**
      * A change the person makes while this device's copy is being removed for the policy (the content's refusal): it
@@ -1298,16 +1425,24 @@ enum class CopyKey(
     /** A held vault's line when this account's access was removed. {0} as above. */
     HELD_ACCESS_REMOVED("Your access was removed. {0}"),
 
+    /**
+     * A held vault's line when this account left it by its own leave, signed for a decline, that reached the server after
+     * the person accepted the same invitation (decided on 25 November 2026), in place of [HELD_ACCESS_REMOVED] and
+     * [HELD_LEFT]. {0} as above. Approved on 25 November 2026.
+     */
+    HELD_DECLINED_AFTER_ACCEPT("You declined this vault earlier, and that answer reached the server after you accepted. Ask the vault's owner to add you again. {0}"),
+
     /** The sentence a held vault's line ends with: {0} the day this device stops keeping its copy ("November 19"). */
     HELD_KEPT_UNTIL("Kept on this device until {0}."),
 
     /**
      * A held vault's whole line while this account was added to it again and this device holds an invitation it can
-     * answer now, so its copy does not open (decided on 22 November 2026: closed for that stretch): it stands in the
-     * place of the reason and of [HELD_KEPT_UNTIL] together. {0} the vault, {1} the day this device stops keeping its
-     * copy, as [HELD_KEPT_UNTIL] gets it.
+     * answer now, so its copy does not open (approved on 22 November 2026: closed for that stretch; changed on
+     * 24 November 2026, so that it is true of a decline too): it stands in the place of the reason and of
+     * [HELD_KEPT_UNTIL] together. {0} the vault, {1} the day this device stops keeping its copy, as [HELD_KEPT_UNTIL]
+     * gets it.
      */
-    HELD_ADDED_AGAIN("You were added to “{0}” again. Until you accept, this device can't open the copy it kept. Accept before {1} to get it back. On that day it goes from this device."),
+    HELD_ADDED_AGAIN("You were added to “{0}” again. Until you answer, this device can't open the copy it kept. Accept before {1} to get it back, or decline to open the copy again. On that day it goes from this device."),
 
     /** {0} the vault. A notice: its owner deleted it, and its items left this device. */
     NOTICE_VAULT_DELETED("“{0}” was deleted by its owner. Its items were moved off this device."),
@@ -1700,6 +1835,9 @@ enum class CopyKey(
 
     /** [VaultActionResult.OTHER_CHANGE_WAITS]: nothing was signed or sent, because another change of the vault waits. No values. */
     WAITING_OTHER_CHANGE_FIRST("⟦Another change you made to this vault on this device is still waiting to be sent, so this one was not made: nothing was signed or sent for it; once the waiting change is settled or withdrawn, make this one again⟧", awaitingOwner = true),
+
+    /** [VaultActionResult.SENT_PLACE_READ_FIRST]: nothing was signed or sent, because an earlier change sent from here and let go of is not settled yet. No values. */
+    WAITING_SENT_PLACE_READ_FIRST("⟦This change was not made: nothing was signed or sent for it; an earlier change to this vault that this device sent and then stopped waiting for may already be made, and andvari must read the vault's history first; make this one again afterwards⟧", awaitingOwner = true),
 
     /**
      * [WaitingNotice.line]: an addition was not sent again because its contact is gone, has another key or is no longer

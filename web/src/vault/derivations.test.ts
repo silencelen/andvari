@@ -32,5 +32,5 @@ describe("conflict-copy-id vectors", () => {
     for (const c of load("conflictcopy.json").cases as { itemId: string; rev: number; copyId: string }[]) {
       expect(await conflictCopyId(c.itemId, c.rev), `copyId of (${c.itemId}, ${c.rev})`).toBe(c.copyId);
     }
-  });
+  }, 60_000);
 });

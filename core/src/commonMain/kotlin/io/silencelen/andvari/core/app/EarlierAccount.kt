@@ -58,6 +58,12 @@ class EarlierAccountKnown internal constructor(
      * made. Where the address comes to be tied to this very account, the offer is not made and its confirmation is not taken.
      */
     internal val servedUserId: String,
+    /**
+     * The copy of the earlier account this device keeps ([keptCopy]) stopped at a jump of the server's change counter: the
+     * forgetting this object confirms is that stop's own end, and deletes the copy with the saves the server may no longer
+     * have; [confirmLines] says so in a line of its own. Additive.
+     */
+    val restoredStop: Boolean = false,
 ) {
     val title: CopyKey get() = CopyKey.REMADE_ACCOUNT_TITLE
 
@@ -81,8 +87,9 @@ class EarlierAccountKnown internal constructor(
 
     /**
      * While [confirming], in this order: what goes; with [keptCopy], that its copy is deleted with how many changes were
-     * not sent (or that this device cannot tell); and always, that it cannot be undone and what it means if the account was
-     * not made again. Empty otherwise.
+     * not sent (or that this device cannot tell); with [restoredStop] too, that the stopped copy goes with the saves the
+     * server may no longer have ([CopyKey.REMADE_ACCOUNT_CONFIRM_STOPPED_COPY]); and always, that it cannot be undone and
+     * what it means if the account was not made again. Empty otherwise.
      */
     val confirmLines: List<CopyLine>
         get() {
@@ -101,7 +108,8 @@ class EarlierAccountKnown internal constructor(
                 1 -> CopyLine.of(CopyKey.REMADE_ACCOUNT_CONFIRM_COPY_ONE_UNSENT, email)
                 else -> CopyLine.of(CopyKey.REMADE_ACCOUNT_CONFIRM_COPY_UNSENT, email, n.toString())
             }
-            return listOfNotNull(CopyLine.of(CopyKey.REMADE_ACCOUNT_CONFIRM, email), copy, CopyLine.of(CopyKey.REMADE_ACCOUNT_CONFIRM_ALWAYS))
+            val stopped = if (keptCopy && restoredStop) CopyLine.of(CopyKey.REMADE_ACCOUNT_CONFIRM_STOPPED_COPY) else null
+            return listOfNotNull(CopyLine.of(CopyKey.REMADE_ACCOUNT_CONFIRM, email), copy, stopped, CopyLine.of(CopyKey.REMADE_ACCOUNT_CONFIRM_ALWAYS))
         }
 
     /** While [confirming]: the button that forgets ([EntryApi.forgetEarlierAccount]); null otherwise. */

@@ -243,6 +243,9 @@ enum class RecoveryChangeResult(override val trouble: Trouble? = null, override 
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE

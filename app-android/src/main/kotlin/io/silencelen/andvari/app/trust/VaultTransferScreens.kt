@@ -252,7 +252,7 @@ internal fun ImportView(c: VaultContent, state: ContentState, v: CsvImportView) 
  * read back the same is removed.
  */
 @Composable
-internal fun ExportPanel(c: VaultContent, v: ExportView) {
+internal fun ExportPanel(c: VaultContent, v: ExportView, copyStopped: Boolean = LocalRestoredStop.current) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var ack by remember(c, v.kind) { mutableStateOf(false) }
@@ -317,7 +317,7 @@ internal fun ExportPanel(c: VaultContent, v: ExportView) {
     AlertDialog(
         onDismissRequest = { if (idle) c.closeExport() },
         title = { Say(UiText.ph(if (v.kind == ExportKind.CSV) Placeholder.EXPORT_CSV else Placeholder.EXPORT_BACKUP)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { ExportBody(c, v, ack, { ack = it }, passphrase, { passphrase = it }, confirm, { confirm = it }, writing) } },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { ExportBody(c, v, copyStopped, ack, { ack = it }, passphrase, { passphrase = it }, confirm, { confirm = it }, writing) } },
         confirmButton = {
             TextButton(enabled = idle, onClick = {
                 ExternalExcursion.begin()
@@ -333,6 +333,8 @@ internal fun ExportPanel(c: VaultContent, v: ExportView) {
 private fun ExportBody(
     c: VaultContent,
     v: ExportView,
+    /** The copy is stopped at a jump of the server's counter ([backupFilesTickShown]). */
+    copyStopped: Boolean,
     ack: Boolean,
     onAck: (Boolean) -> Unit,
     passphrase: String,
@@ -358,11 +360,13 @@ private fun ExportBody(
         }
     }
     if (v.kind == ExportKind.BACKUP) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = v.includeAttachments, onCheckedChange = { c.setExportAttachments(it) }, enabled = !v.busy)
-            Say(Placeholder.EXPORT_FILES, sizeText(v.attachmentBytes))
+        if (backupFilesTickShown(v, copyStopped)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = v.includeAttachments, onCheckedChange = { c.setExportAttachments(it) }, enabled = !v.busy)
+                Say(Placeholder.EXPORT_FILES, sizeText(v.attachmentBytes))
+            }
+            if (v.attachmentsLeftOut.isNotEmpty()) Text(v.attachmentsLeftOut.joinToString(", "), style = MaterialTheme.typography.bodySmall)
         }
-        if (v.attachmentsLeftOut.isNotEmpty()) Text(v.attachmentsLeftOut.joinToString(", "), style = MaterialTheme.typography.bodySmall)
         SecretField(UiText.ph(Placeholder.EXPORT_PASSPHRASE).shown(), passphrase) { onPassphrase(it) }
         SecretField(UiText.ph(Placeholder.EXPORT_PASSPHRASE_AGAIN).shown(), confirm) { onConfirm(it) }
     }
@@ -370,6 +374,22 @@ private fun ExportBody(
     v.done?.let { Say(UiText.Plain(it)) }
     if (v.busy || writing) Say(Placeholder.WORKING)
 }
+
+/**
+ * The open account's copy is stopped at a jump of the server's change counter ([restoredStopHolds]), for the backup
+ * screen wherever it opens; provided around the signed-in screens, false everywhere else.
+ */
+internal val LocalRestoredStop = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** The account's copy is stopped at a jump of the server's change counter: the shared code hands its lines. */
+internal fun restoredStopHolds(account: io.silencelen.andvari.core.app.AccountSnapshot): Boolean = account.restoredStop.isNotEmpty()
+
+/**
+ * The backup's tick for attached files, and the names left out under it, are drawn: for a backup, unless the copy is
+ * stopped at a jump of the server's counter, which fetches no file from its server. The export starts with the tick off,
+ * so a tick that is not drawn leaves every file out. A forked or offline copy keeps the tick.
+ */
+internal fun backupFilesTickShown(v: ExportView, copyStopped: Boolean): Boolean = v.kind == ExportKind.BACKUP && !copyStopped
 
 /** What writing an export file came to. */
 internal enum class ExportWrite {

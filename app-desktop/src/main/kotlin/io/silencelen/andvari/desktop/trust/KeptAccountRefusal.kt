@@ -251,12 +251,15 @@ internal fun SignOutQuestion(model: TrustModel, kept: MasterPasswordPrompt?, s: 
     if (ask.second) return SecondConfirmation(ask, s, close)
     val unsent = ask.line != null || ask.said != null
     val restoring = unfinishedRestore(model)
+    // A copy stopped at a jump of the server's change counter: the question asks about a backup file first.
+    val restored = ask.restoredLine != null
     AlertDialog(
         onDismissRequest = close,
         title = { Say(Placeholder.SIGN_OUT_CONFIRM) },
-        text = if (kept == null && !unsent && !restoring) null else {
+        text = if (kept == null && !unsent && !restoring && !restored) null else {
             {
                 Column {
+                    RestoredStopAsk(model, ask, s, close)
                     if (kept != null) {
                         kept.email?.let { Say(UiText.Plain(it)) }
                         InstanceName(kept.instance, MaterialTheme.typography.bodyMedium)

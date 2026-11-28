@@ -210,6 +210,55 @@ export function carriesCredential(url: string, init: RequestInit): boolean {
   return /^\/api\/v[0-9]+\/(auth|recovery\/self)\//.test(path);
 }
 
+/**
+ * What a request is, for the stop of a copy after a jump of the server's counter (api/sends.ts leavesStoppedCopy): its
+ * [route], "METHOD /path" with the path below `/api/v1`, the one prefix the app builds (a path under any other prefix,
+ * or outside one, stays as it is), followed by the URL's query where it has one (from its `?`, a lone one included, up
+ * to a `#`), and for a renewing of the session's tokens the route of the request it is [behind] (null for any other
+ * request, and for a renewing behind none). The allowed rows carry no query, so a request with one matches none of them.
+ */
+export interface SentRoute {
+  readonly route: string;
+  readonly behind: string | null;
+}
+
+/** The {@link SentRoute} of a request to [url] by [method], behind [behind]. */
+export function sentRouteOf(url: string, method: string | undefined, behind: string | null = null): SentRoute {
+  let path: string;
+  let query = "";
+  try {
+    path = new URL(url, "http://relative.invalid").pathname;
+    // The query as written (URL.search drops a lone `?`): from the first `?` before any `#`.
+    const beforeFragment = url.split("#", 1)[0]!;
+    const q = beforeFragment.indexOf("?");
+    if (q >= 0) query = beforeFragment.slice(q);
+  } catch {
+    path = url; // a URL this client cannot read names no allowed route
+  }
+  return { route: `${(method ?? "GET").toUpperCase()} ${path.replace(/^\/api\/v1(?=\/)/, "")}${query}`, behind };
+}
+
+/**
+ * The accounts a flow under way names ([ApiClient.flowNames]): under the client's [binding] at that moment, which [road]
+ * it is, the account this browser's own record binds the typed address to ([typed], null: none), and the account the
+ * flow's login, registration or kit commit answered for ([answered], null until it answered).
+ */
+export interface FlowNames {
+  readonly binding: string | null;
+  readonly road: "sign_in" | "sign_up" | "kit_recovery";
+  readonly typed: string | null;
+  answered: string | null;
+}
+
+/** The event socket as the stop of a copy reads it: a read of `/events`, which no allowed row sends. */
+const EVENT_SOCKET: SentRoute = { route: "GET /events", behind: null };
+
+/** Throws {@link TrafficStoppedError} where [client]'s stop of a copy refuses [sent]; [wasSent] as at every place that raises it. */
+function refuseOverStoppedCopy(client: ApiClient, sent: SentRoute, wasSent: boolean): void {
+  const why = client.stoppedCopyGate?.(sent) ?? null;
+  if (why !== null) throw new TrafficStoppedError(why, wasSent);
+}
+
 /** A served answer as the v2 routes read it (api/wireclient.ts): the status and the body text, unparsed. */
 export interface RawAnswer {
   status: number;
@@ -635,6 +684,21 @@ export class ApiClient {
    */
   trafficGate?: (credentialed: boolean) => string | null;
 
+  /**
+   * The stop of a copy after a jump of the server's counter (vault/restorestop.ts), asked with the route of every
+   * request and of the event socket, before it leaves and again when its answer lands, after {@link trafficGate}'s
+   * second look: a non-null answer refuses it, as {@link trafficGate} does. The app wires it to the stopped account's
+   * list (ui/opensession.ts createWebContext): only the routes api/sends.ts allows leave.
+   */
+  stoppedCopyGate?: (sent: SentRoute) => string | null;
+
+  /**
+   * What a sign-in, a sign-up or a kit recovery under way names before this client is bound to its account
+   * (ui/tabsession.ts): read by the stop of a copy ({@link stoppedCopyGate}) only, and only while the client is still
+   * bound as it was when the flow named them.
+   */
+  flowNames: FlowNames | null = null;
+
   /** The live event sockets' closers, so a stop closes them at once ([cutLiveTraffic]). */
   private readonly liveSockets = new Set<() => void>();
 
@@ -659,14 +723,18 @@ export class ApiClient {
    * The one `fetch` of the web client: refused before it leaves, and its answer dropped, while traffic is stopped. It
    * follows no redirect: a redirect is an answer that is not the server's ({@link RedirectRefusedError}).
    */
-  private async send(url: string, init: RequestInit): Promise<Response> {
+  private async send(url: string, init: RequestInit, behind: string | null = null): Promise<Response> {
     // The limit of this request (when the client set one) learns when it leaves and when its answer's head came.
     const watch = init.signal ? this.watches.get(init.signal) : undefined;
     watch?.sending(bodyBytes(init.body));
+    // The stop of a copy reads the route ([behind]: the request a renewing is sent behind); it says nothing under a fork.
+    const sent = sentRouteOf(url, init.method, behind);
+    refuseOverStoppedCopy(this, sent, false);
     const credentialed = carriesCredential(url, init);
     this.assertTrafficAllowed(credentialed, false);
     const resp = await fetch(url, { ...init, redirect: "manual" });
     this.assertTrafficAllowed(credentialed, true); // §4.4: nothing from a forked origin is accepted, an answer already on its way included
+    refuseOverStoppedCopy(this, sent, true); // an answer on its way when the copy stopped is dropped unread
     watch?.progressed();
     if (isRedirect(resp)) throw new RedirectRefusedError(resp.status);
     return resp;
@@ -712,10 +780,10 @@ export class ApiClient {
    * tell apart, never its `401`, which reads as the session's end: [RefreshUnansweredError] (the session lives) or
    * [SessionNotConfirmedError] (ended here; its end was raised once already).
    */
-  private async afterRefresh(resp: Response): Promise<"resend" | Response> {
+  private async afterRefresh(resp: Response, behind: string): Promise<"resend" | Response> {
     let outcome: RefreshOutcome;
     try {
-      outcome = await this.tryRefresh();
+      outcome = await this.tryRefresh(undefined, behind);
     } catch (e) {
       if (e instanceof TrafficStoppedError) throw e; // §4.4: a stop, said as a stop
       throw new RefreshUnansweredError("unanswered", e); // no answer at all (a lost answer, a time limit, a redirect)
@@ -963,6 +1031,7 @@ export class ApiClient {
       // Optional deadline (account deletion): one signal for the request and its re-send, so the whole call is bounded.
       ...(signal ? { signal } : {}),
     });
+    const route = sentRouteOf(this.baseUrl + path, method).route; // what a renewing of the pair is sent behind
     if (resp.status === 401 && auth && attempt < MAX_AUTH_ATTEMPTS && this.tokens && this.boundUserId === bound) {
       // A refresh that completed while this request was in flight (another caller's
       // single-flight refresh, or a pair adopted from another tab) already replaced
@@ -972,7 +1041,7 @@ export class ApiClient {
       // carry that account's token. It goes out only while the tab is still bound to the account it was made for.
       // The window paused here runs again when the answer in hand is handed on without a re-send ([watched]).
       if (signal) this.watches.get(signal)?.waiting();
-      if ((await this.afterRefresh(resp)) === "resend" && this.boundUserId === bound) return this.rawSend(method, path, body, auth, attempt + 1, signal);
+      if ((await this.afterRefresh(resp, route)) === "resend" && this.boundUserId === bound) return this.rawSend(method, path, body, auth, attempt + 1, signal);
     }
     return resp;
   }
@@ -994,20 +1063,21 @@ export class ApiClient {
    * pair — a 502/503/429 is the server having a moment, and destroying the pair on
    * it would cascade into a false fleet-wide "revoked" sign-out.
    */
-  private tryRefresh(secondTryOf?: SecondTryOf): Promise<RefreshOutcome> {
-    this.refreshInFlight ??= this.refreshExclusive(secondTryOf).finally(() => {
+  private tryRefresh(secondTryOf?: SecondTryOf, behind: string | null = null): Promise<RefreshOutcome> {
+    // [behind]: the route of the request whose expired token set this renewing off (null: none, the tab's one more try).
+    this.refreshInFlight ??= this.refreshExclusive(secondTryOf, behind).finally(() => {
       this.refreshInFlight = null;
     });
     return this.refreshInFlight;
   }
 
-  private async refreshExclusive(secondTryOf?: SecondTryOf): Promise<RefreshOutcome> {
+  private async refreshExclusive(secondTryOf: SecondTryOf | undefined, behind: string | null): Promise<RefreshOutcome> {
     // Web Locks API (Chrome 69+/FF 96+/Safari 15.4+) serializes tabs. Where missing
     // (older browsers, non-window contexts) proceed unlocked — the persisted-pair
     // re-read in refreshNow still catches most cross-tab races, and in-tab callers
     // are already deduped by the shared promise.
     const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-    if (!locks?.request) return this.refreshNow(secondTryOf);
+    if (!locks?.request) return this.refreshNow(secondTryOf, behind);
     // `granted` disambiguates a rejected lock WAIT from a failure of refreshNow
     // itself: post-grant errors must propagate untouched (re-running refreshNow after
     // its own fetch timed out could replay a rotation that DID land server-side).
@@ -1018,7 +1088,7 @@ export class ApiClient {
         { signal: timeoutSignal(REFRESH_LOCK_WAIT_MS) },
         () => {
           granted = true;
-          return this.refreshNow(secondTryOf);
+          return this.refreshNow(secondTryOf, behind);
         },
       );
     } catch (e) {
@@ -1027,11 +1097,11 @@ export class ApiClient {
       // proceed WITHOUT cross-tab exclusion. Per-tab single-flight still holds and
       // the persisted re-read still runs; the worst case is a rare double-rotation —
       // strictly better than every tab stalling behind one wedged fetch.
-      return this.refreshNow(secondTryOf);
+      return this.refreshNow(secondTryOf, behind);
     }
   }
 
-  private async refreshNow(secondTryOf?: SecondTryOf): Promise<RefreshOutcome> {
+  private async refreshNow(secondTryOf: SecondTryOf | undefined, behind: string | null): Promise<RefreshOutcome> {
     const held = this.tokens;
     if (!held) return "dropped";
     const generation = this.generation; // W2: the pair this refresh may replace
@@ -1084,7 +1154,7 @@ export class ApiClient {
     const ticket: RefreshTicket = { spent: asked.refreshToken, owner: this.boundUserId, orphan: null, settled: false };
     this.refreshTicket = ticket;
     try {
-      const outcome = await this.refreshSend(asked, generation, ticket);
+      const outcome = await this.refreshSend(asked, generation, ticket, behind);
       if (outcome === "unanswered" && this.tokens?.refreshToken === asked.refreshToken) this.scheduleSecondTry(asked);
       return outcome;
     } catch (e) {
@@ -1134,15 +1204,19 @@ export class ApiClient {
     this.onRefreshRefused?.("not_confirmed");
   };
 
-  private async refreshSend(spending: Tokens, generation: number, ticket: RefreshTicket): Promise<RefreshOutcome> {
-    const resp = await this.send(this.baseUrl + "/api/v1/auth/refresh", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Andvari-Client": CLIENT_HEADER },
-      body: JSON.stringify({ refreshToken: spending.refreshToken }),
-      // A hung refresh must not wedge this tab's recovery — nor, via the web lock,
-      // every OTHER tab's (they queue behind us for up to REFRESH_LOCK_WAIT_MS).
-      signal: timeoutSignal(REFRESH_FETCH_TIMEOUT_MS),
-    });
+  private async refreshSend(spending: Tokens, generation: number, ticket: RefreshTicket, behind: string | null): Promise<RefreshOutcome> {
+    const resp = await this.send(
+      this.baseUrl + "/api/v1/auth/refresh",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Andvari-Client": CLIENT_HEADER },
+        body: JSON.stringify({ refreshToken: spending.refreshToken }),
+        // A hung refresh must not wedge this tab's recovery — nor, via the web lock,
+        // every OTHER tab's (they queue behind us for up to REFRESH_LOCK_WAIT_MS).
+        signal: timeoutSignal(REFRESH_FETCH_TIMEOUT_MS),
+      },
+      behind,
+    );
     // W2: the pair was dropped or replaced while this refresh was in flight — adopt nothing. Spec 03 §2: a
     // rotated pair that nobody adopts is a live session nobody holds, so it is ended by its own refresh token (the lock
     // that dropped the pair reads the result through [ticket]).
@@ -1319,7 +1393,7 @@ export class ApiClient {
     if (resp.status === 401 && attempt < MAX_AUTH_ATTEMPTS && this.tokens && this.boundUserId === bound) {
       if (this.tokens.accessToken !== used) return this.rawBytesSend(method, path, body, attempt + 1, signal);
       if (signal) this.watches.get(signal)?.waiting();
-      if ((await this.afterRefresh(resp)) === "resend" && this.boundUserId === bound) return this.rawBytesSend(method, path, body, attempt + 1, signal);
+      if ((await this.afterRefresh(resp, sentRouteOf(this.baseUrl + path, method).route)) === "resend" && this.boundUserId === bound) return this.rawBytesSend(method, path, body, attempt + 1, signal);
     }
     return resp;
   }
@@ -1465,12 +1539,16 @@ export class ApiClient {
       this.keepForNextSignIn(pair.refreshToken);
       return first;
     }
-    const refreshed = await this.send(this.baseUrl + "/api/v1/auth/refresh", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Andvari-Client": CLIENT_HEADER },
-      body: JSON.stringify({ refreshToken: pair.refreshToken }),
-      signal,
-    });
+    const refreshed = await this.send(
+      this.baseUrl + "/api/v1/auth/refresh",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Andvari-Client": CLIENT_HEADER },
+        body: JSON.stringify({ refreshToken: pair.refreshToken }),
+        signal,
+      },
+      sentRouteOf(this.baseUrl + "/api/v1/auth/logout", "POST").route, // the renewing inside the logout is behind it
+    );
     // Both the access and the refresh token refused: the session is already ended at the server (another tab of this
     // browser logged the device row out first). That is the confirmation a revoke wants, not
     // a failure to report; any other answer (5xx, 429, unreachable) stays unconfirmed.
@@ -1871,6 +1949,7 @@ export class ApiClient {
         // Tickets are single-use (spec 03 §6) — re-mint on every attempt.
         const t = await this.json<WsTicketResponse>("POST", "/api/v1/events/ticket");
         if (closed) return;
+        refuseOverStoppedCopy(this, EVENT_SOCKET, true);
         this.assertTrafficAllowed(true, true); // §4.4: the socket is traffic too (its ticket was minted with the bearer token, and that request went out)
         const sock = new WebSocket(this.baseUrl.replace(/^http/, "ws") + `/api/v1/events?ticket=${encodeURIComponent(t.ticket)}`);
         ws = sock;
@@ -1886,8 +1965,8 @@ export class ApiClient {
         };
         sock.onmessage = (ev) => {
           if (closed) return; // a frame after close()/revoked must not reset the ladder or fire onOpen (extension parity)
-          if (this.trafficGate?.(true) != null) {
-            close(); // §4.4: a frame from a forked origin is not accepted; the socket goes with it
+          if (this.trafficGate?.(true) != null || this.stoppedCopyGate?.(EVENT_SOCKET) != null) {
+            close(); // §4.4: a frame from a forked origin, or to a stopped copy, is not accepted; the socket goes with it
             return;
           }
           if (ev.data === "pong") {

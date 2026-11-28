@@ -569,6 +569,15 @@ interface VaultContent {
     fun dismissError()
 
     fun dismissNotice()
+
+    /**
+     * The notice whose [ContentState.noticeToken] is [token] stood on the app's screen (the app counts the time; the
+     * engine counts none). Only this marks what a notice of [ContentNoticeKind.LOCK] told as told: until it, a lock, an
+     * end or any other close of this content gives those lines back, and the next opening tells them again with the
+     * same counts. A report names its notice, so it never marks a later one; a second report, a token never given, or
+     * a closed content marks nothing and throws nothing. A notice of another kind has nothing to mark.
+     */
+    fun noticeShown(token: Long)
 }
 
 /**
@@ -646,6 +655,11 @@ class ContentState internal constructor(
      * needs no line of its own about these.
      */
     val lockCut: List<LockCut>,
+    /**
+     * [notice]'s token, for [VaultContent.noticeShown]: a new one with every new notice (also when its words are the same
+     * as the one before), never one an earlier notice had; null exactly when [notice] is.
+     */
+    val noticeToken: Long?,
     /**
      * This device's copy is being removed for the server's policy (the one try to send what waits runs, then the wipe):
      * the line to show where [serverStopped]'s line would be. Not a stopped server: [serverStopped] is false meanwhile, so

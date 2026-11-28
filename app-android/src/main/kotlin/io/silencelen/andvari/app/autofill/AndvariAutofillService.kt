@@ -176,7 +176,7 @@ class AndvariAutofillService : AutofillService() {
             AutofillSave.capture(TrustSeam.saveQueue(this), TrustSeam.crypto(this), creds, verifiedBrowser, AutofillSave.session(this), System.currentTimeMillis())
         }.getOrNull()
         runCatching { callback.onSuccess() }
-        outcome?.let { o -> runCatching { android.widget.Toast.makeText(applicationContext, saveWords(o).shown(), android.widget.Toast.LENGTH_SHORT).show() } }
+        outcome?.let { o -> runCatching { android.widget.Toast.makeText(applicationContext, caughtWords(o, copyIsStopped(this)).shown(), android.widget.Toast.LENGTH_SHORT).show() } }
     }
 
     private companion object {
@@ -184,6 +184,17 @@ class AndvariAutofillService : AutofillService() {
         fun nextRequestCode(): Int = requestCounter.getAndIncrement()
     }
 }
+
+/** Whether this phone's copy is stopped, as the sign-out question reads it (locked or open); false when it cannot be read. */
+internal fun copyIsStopped(context: android.content.Context): Boolean =
+    runCatching { copyIsStopped(TrustSeam.model(context).api) }.getOrDefault(false)
+
+internal fun copyIsStopped(api: io.silencelen.andvari.core.app.AppApi): Boolean =
+    runCatching { api.signOutCheck()?.restoredStop == true }.getOrDefault(false)
+
+/** The toast after a catch: a login kept on a stopped copy is saved only after signing out and in; otherwise [saveWords]. */
+internal fun caughtWords(o: AutofillSave.Outcome, copyStopped: Boolean): UiText =
+    if (o == AutofillSave.Outcome.QUEUED && copyStopped) UiText.ph(Placeholder.SAVE_QUEUED_COPY_STOPPED) else saveWords(o)
 
 /** What the person is told after "Save to andvari?" (a toast: the save UI has gone, and nothing else is on screen). */
 internal fun saveWords(o: AutofillSave.Outcome): UiText = when (o) {

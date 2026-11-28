@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,7 +108,9 @@ fun TrustApp(model: TrustModel) {
                     AppPhase.ENTRY -> s.entry?.let { EntryRouter(model, s, it) }
                     AppPhase.LOCKED -> s.locked?.let { LockScreen(model, s, it) }
                     AppPhase.UNLOCKED -> s.account?.let {
-                        AccountShell(model, s, it)
+                        // The backup screen, wherever it opens, learns here whether the copy is stopped at a jump of the
+                        // server's counter.
+                        CompositionLocalProvider(LocalRestoredStop provides restoredStopHolds(it)) { AccountShell(model, s, it) }
                         // The question for the name a link carries, over whichever screen asked for a link (§6.7).
                         LinkNameDialog(model, s)
                     }

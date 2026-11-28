@@ -119,6 +119,11 @@ class SessionVaultKeys(
         return vaultId != genesisVault && logs.heldWhileMemberAgain(vaultId)
     }
 
+    override fun declinedAfterAccept(vaultId: String): Boolean {
+        account.guard.check()
+        return vaultId != genesisVault && logs.declinedAfterAccept(vaultId)
+    }
+
     override fun logHead(vaultId: String): LogHeadStamp? {
         if (vaultId == genesisVault) return null
         val st = logs.status(vaultId) as? VaultLogStatus.Verified ?: return null

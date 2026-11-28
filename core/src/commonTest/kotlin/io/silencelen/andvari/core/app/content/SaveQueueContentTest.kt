@@ -137,7 +137,9 @@ class SaveQueueContentTest {
         assertEquals(ActionResult.Ok, c.readSaveQueue())
         assertEquals("shop.test", c.state.appliedSaves.single().host, "read and saved at the new address")
         assertEquals("s3cret", c.revealSecret(c.state.items.single().itemId, io.silencelen.andvari.core.app.SecretField.PASSWORD))
-        assertTrue(queue.map.isEmpty(), "the other account's entry is not this one's: removed at the read, as before")
+        // Written without a time outside, it is filed again with the read's time, its seal as it was.
+        val waiting = QueueEntries.decode(queue.map.values.single())!!
+        assertEquals("77777777-7777-4777-8777-777777777777" to "AAAA", waiting.userId to waiting.sealed, "the other account's entry is that account's: it waits, sealed, neither removed nor counted")
     }
 
     /**

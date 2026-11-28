@@ -69,10 +69,12 @@ internal fun requestFlagLines(r: RecoveryRequestRow): List<UiText> = requestFlag
  * The alert's lines above its rows: the alert itself, then, when the server says there is a request this device could
  * not read, [CopyKey.RECOVERY_REQUEST_UNREADABLE] (Settings' recovery screen is offered under it).
  */
-internal fun alertLines(p: AccountPrompt.RecoveryRequest): List<UiText> = alertLines(p.line, p.unreadable)
+internal fun alertLines(p: AccountPrompt.RecoveryRequest): List<UiText> =
+    alertLines(p.line, p.unreadableLine, p.stoppedLine)
 
-internal fun alertLines(line: CopyKey, unreadable: Boolean): List<UiText> =
-    listOfNotNull(UiText.of(line), if (unreadable) UiText.of(CopyKey.RECOVERY_REQUEST_UNREADABLE) else null)
+/** The alert's line; on a stopped copy, the line that the Cancel still goes ([stoppedLine]); then the unreadable line the prompt hands ([unreadableLine]). */
+internal fun alertLines(line: CopyKey, unreadableLine: CopyKey?, stoppedLine: CopyKey? = null): List<UiText> =
+    listOfNotNull(UiText.of(line), stoppedLine?.let { UiText.of(it) }, unreadableLine?.let { UiText.of(it) })
 
 /**
  * The alert for a request for the operator's help on this signed-in device (§9.3): the alert and, when the request
@@ -83,9 +85,11 @@ internal fun alertLines(line: CopyKey, unreadable: Boolean): List<UiText> =
 internal fun RecoveryRequestAlert(model: TrustModel, s: AppSnapshot, p: AccountPrompt.RecoveryRequest) {
     val lines = alertLines(p)
     Say(lines.first(), color = MaterialTheme.colorScheme.error)
-    if (p.unreadable) {
-        Say(lines[1], color = MaterialTheme.colorScheme.error)
-        Second(UiText.ph(Placeholder.RECOVERY_SETTINGS), enabled = !s.busy) { model.run({ recovery.openRecovery() }) }
+    // On a copy stopped at a jump of the server's change counter: the Cancel still goes, said under the alert's line.
+    if (p.stoppedLine != null) Say(lines[1])
+    if (p.unreadableLine != null) {
+        Say(lines.last(), color = MaterialTheme.colorScheme.error)
+        if (p.offersRecoverySettings) Second(UiText.ph(Placeholder.RECOVERY_SETTINGS), enabled = !s.busy) { model.run({ recovery.openRecovery() }) }
     }
     for (r in p.requests) {
         Quiet(alertRowLine(p, r))

@@ -254,7 +254,8 @@ class UnexpectedFaultsTest {
         assertTrue("LaunchedEffect(model) { model?.start() }" in main, "the start")
         assertTrue("model?.cameBack()" in main && "model?.wentAway()" in main && "model?.api?." !in main, "the window's focus, its minimising and hiding")
         val model = src("trust/TrustModel.kt")
-        assertTrue("fun returnedToForeground() = quietly { api.returnedToForeground() }" in model && "fun wentAway() = quietly { api.wentAway() }" in model)
+        assertTrue("fun returnedToForeground() = quietly { api.returnedToForeground() }" in model && "fun wentAway() {" in model &&
+            "        quietly { api.wentAway() }\n    }" in model)
         assertFalse("failure.caught(\"start\"" in main)
         val seam = src("trust/TrustSeam.kt")
         assertTrue("main = SwingMain + faults.handler," in seam, "the engine's scope")

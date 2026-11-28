@@ -111,7 +111,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
     /** The first screen's offers to finish a move the person put off until the next unlock ([unfinishedMoveLater]). */
     private val movesPutOff = HashSet<String>()
 
-    private class MoveRun(var name: String, val plannedId: String) {
+    private class MoveRun(var name: String, var plannedId: String) {
         var removed = false
         var newVaultId: String? = null
 
@@ -895,6 +895,15 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
 
     private fun io.silencelen.andvari.core.app.content.VaultContent?.isNullOrStopped(): Boolean = this == null || state.serverStopped
 
+    /**
+     * The answer of an ask refused before any request is tried, because the content is gone or its copy is stopped
+     * ([isNullOrStopped]). A copy stopped at a jump of the server's change counter answers the stop's own member, as the
+     * rule of a stopped copy answers a request it refuses ([stopAnswered]): the person can do it after signing out and in.
+     * Any other stop (a fork, a damaged pin) and no content answer FAILED.
+     */
+    private fun stoppedAnswer(v: EngineVault): VaultActionResult =
+        if (app.content != null && v.items.stoppedAtJump) VaultActionResult.SERVER_STOPPED else VaultActionResult.FAILED
+
     /** The shared vaults this account holds or is offered, by name (a vault with none last), the personal vault left out. */
     fun rows(): List<SharedVaultRow> {
         val v = vault() ?: return emptyList()
@@ -1271,6 +1280,9 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             // A change signed before is still waiting: nothing else is signed for the vault until it is settled, and this one
             // was neither signed nor sent. A step of a running move keeps the move's own answer (its stop says what waits).
             "append_pending" -> if (runOf == null) VaultActionResult.OTHER_CHANGE_WAITS else VaultActionResult.SENT_PENDING
+            // A change withdrawn here may already be made and the vault's history could not be read to tell: nothing was
+            // signed or sent. A step of a running move keeps the move's own answer here too (its stop says what waits).
+            StoredVaultLogs.PLACE_OPEN -> if (runOf == null) VaultActionResult.SENT_PLACE_READ_FIRST else VaultActionResult.SENT_PENDING
             "origin_stopped" -> VaultActionResult.FAILED
             MOVE_DELETE_WAITING_REASON -> VaultActionResult.MOVE_DELETE_WAITING
             // The head the caller checked is not the head any more: nothing was signed; read again.
@@ -1346,7 +1358,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         val v = vault() ?: return VaultActionResult.STALE to null
         if (!byMove && vaultId != null && moveDeleteWaiting(v, vaultId)) return VaultActionResult.MOVE_DELETE_WAITING to null
         if (app.content?.state?.removingLine != null) return VaultActionResult.REMOVING_COPY to null
-        if (app.content.isNullOrStopped()) return VaultActionResult.FAILED to null
+        if (app.content.isNullOrStopped()) return stoppedAnswer(v) to null
         if (departing && vaultId != null) v.beforeDeparture(vaultId)
         // A lock during the append's waits: the log engine signed and sent nothing more, and the intent
         // answers STALE.
@@ -1553,7 +1565,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         if (incoming[prompt.vaultId] !== prompt) return VaultActionResult.STALE
         val ask = adoptions[prompt.vaultId] as? Adoption.AskAccept ?: return VaultActionResult.STALE
         if (app.content?.state?.removingLine != null) return VaultActionResult.REMOVING_COPY
-        if (app.content.isNullOrStopped()) return VaultActionResult.FAILED
+        if (app.content.isNullOrStopped()) return stoppedAnswer(v)
         if (moveDeleteWaiting(v, prompt.vaultId)) return VaultActionResult.MOVE_DELETE_WAITING
         // A decline signs a `leave`: the item engine is told first, so the vault goes quietly.
         if (!accept) v.beforeDeparture(prompt.vaultId)
@@ -1902,9 +1914,18 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
 
         // 1. The new vault, made once, under the id this run chose: asked again for that id, the log engine re-posts a
         //    genesis it still holds byte for byte, answers one it verified as made, and signs one only when it holds
-        //    nothing for it (an earlier genesis the server refused). Never two vaults for one run.
+        //    nothing for it. Never two vaults for one run, and never two first entries for one id: where the first entry
+        //    of the id this run chose left this device and its place is still open (refused after the server looked, or
+        //    given up), the id is spent, and the new vault is made under a new one, kept with the run first.
         if (run.newVaultId == null) {
-            val (made, outcome) = act(null, LogAction.Create(run.name, run.plannedId))
+            var (made, outcome) = act(null, LogAction.Create(run.name, run.plannedId))
+            if (outcome is AppendOutcome.NotAllowed && outcome.reason == StoredVaultLogs.PLACE_OPEN) {
+                run.plannedId = Bytes.uuidV4FromBytes(app.crypto.randomBytes(16))
+                keepRun(v, from, run)
+                val again = act(null, LogAction.Create(run.name, run.plannedId))
+                made = again.first
+                outcome = again.second
+            }
             when (outcome) {
                 is AppendOutcome.Appended -> run.newVaultId = outcome.state.vaultId
                 AppendOutcome.Pending -> return stop(MoveStage.CREATE_VAULT, VaultActionResult.SENT_PENDING)
@@ -2414,6 +2435,9 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             changeWaiting(v, id) || (departed && id in open)
         }
         if (keep.size != ids.size) writeOwnDepartures(state, v.origin, me(v), keep)
+        // A departure forgotten here is not the one a wipe waiting since this process's start counted: a later departure
+        // from the same vault is noted anew, and stays with that wipe.
+        for (id in ids) if (id !in keep) app.policyWipe.departureSinceStart(v.origin, me(v), id)
     }
 
     /** A live item of [from] that is new since the run's copies, or at another revision than the one copied (F2). */
@@ -2493,17 +2517,22 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         }
 
         /**
-         * How many "Move everything" runs [userId] at [origin] keeps on this device unfinished, from the device state alone: every
-         * kept record but one whose old vault's deletion was seen stored (that move is over). A record that cannot be read
-         * is counted: what it stands for cannot be told finished.
+         * The unfinished "Move everything" runs of [userId] at [origin], for the count of what an end of the account, or a
+         * policy's wipe, drops with them ([dropMoves]): each kept record but one whose old vault's deletion was seen stored (that move is over),
+         * as one. A record holds what was copied, not what is left to copy, so one run is one change. Null where the list
+         * of keys or a record cannot be read now: the count cannot be made, and is never given smaller.
          */
-        internal fun unfinishedMoves(state: io.silencelen.andvari.core.client.DeviceState, origin: String, userId: String): Int {
+        internal fun unfinishedMovesCounted(state: io.silencelen.andvari.core.client.DeviceState, origin: String, userId: String): Int? {
             val prefix = "$MOVE_PREFIX$origin|$userId|"
-            val keys = runCatching { state.keys() }.getOrNull() ?: return 0
-            return keys.filter { it.startsWith(prefix) }.count { k ->
-                val text = runCatching { state.get(k) }.getOrNull() ?: return@count false
-                runCatching { moveJson.decodeFromString(MoveRecord.serializer(), text) }.getOrNull()?.storedOutside != true
+            val keys = runCatching { state.keys() }.getOrNull() ?: return null
+            var n = 0
+            for (k in keys) {
+                if (!k.startsWith(prefix)) continue
+                val text = runCatching { state.get(k) }.getOrElse { return null } ?: continue
+                val r = runCatching { moveJson.decodeFromString(MoveRecord.serializer(), text) }.getOrNull() ?: return null
+                if (!r.storedOutside) n++
             }
+            return n
         }
 
         /** Every move [userId] at [origin] kept on this device goes (its data left the device). */
@@ -2512,6 +2541,52 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             runCatching { state.set("$NOTES_PREFIX$origin|$userId", null) }
             val keys = runCatching { state.keys() }.getOrNull() ?: return
             for (k in keys) if (k.startsWith(prefix)) runCatching { state.set(k, null) }
+        }
+
+        /**
+         * What names one kept move record: the id its run chose for the new vault (a fresh run under the same old vault
+         * chooses a new one at random; a run carried on keeps its own), or, where the record cannot be read, its bytes.
+         */
+        private fun moveMark(text: String?): String? = text?.let { t ->
+            runCatching { moveJson.decodeFromString(MoveRecord.serializer(), t) }.getOrNull()?.let { "run:${it.plannedId}" } ?: "bytes:$t"
+        }
+
+        /**
+         * The records of [userId] at [origin] that an end of the account drops with its data ([dropMoves],
+         * [dropOwnDepartures]), as they stand now: each kept move by its key and [moveMark], the move notes by their
+         * bytes, the own departures by vault id. Null where they cannot be read now.
+         */
+        internal fun countedRecords(state: io.silencelen.andvari.core.client.DeviceState, origin: String, userId: String): CountedRecords? = runCatching {
+            val prefix = "$MOVE_PREFIX$origin|$userId|"
+            val keys = state.keys() ?: return null
+            val moves = keys.filter { it.startsWith(prefix) }.associateWith { moveMark(state.get(it)) }
+            val legacy = state.get(legacyOwnDeparturesKey(userId))
+            val departures = (parseIds(state.get(ownDeparturesKey(origin, userId))) + parseIds(legacy)).toSet()
+            CountedRecords(moves, state.get("$NOTES_PREFIX$origin|$userId"), departures, legacy)
+        }.getOrNull()
+
+        /**
+         * Of the kept moves of [userId] at [origin] (and their notes) only those in [counted] go: a record made since, or
+         * a fresh run under the same old vault, stays, and so do notes changed since.
+         */
+        internal fun dropMovesCounted(state: io.silencelen.andvari.core.client.DeviceState, origin: String, userId: String, counted: CountedRecords) {
+            val prefix = "$MOVE_PREFIX$origin|$userId|"
+            val notesKey = "$NOTES_PREFIX$origin|$userId"
+            runCatching { if (state.get(notesKey) == counted.notes) state.set(notesKey, null) }
+            val keys = runCatching { state.keys() }.getOrNull() ?: return
+            for (k in keys) {
+                if (!k.startsWith(prefix) || k !in counted.moves) continue
+                runCatching { if (moveMark(state.get(k)) == counted.moves[k]) state.set(k, null) }
+            }
+        }
+
+        /** Of the own departures of [userId] at [origin] only the vaults in [counted] go: a departure noted since stays. */
+        internal fun dropOwnDeparturesCounted(state: io.silencelen.andvari.core.client.DeviceState, origin: String, userId: String, counted: CountedRecords) {
+            runCatching {
+                val ids = parseIds(state.get(ownDeparturesKey(origin, userId)))
+                writeOwnDepartures(state, origin, userId, ids.filter { it !in counted.departures })
+            }
+            runCatching { if (state.get(legacyOwnDeparturesKey(userId)) == counted.legacyDepartures) state.set(legacyOwnDeparturesKey(userId), null) }
         }
 
         /**
@@ -2539,6 +2614,17 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         }
     }
 }
+
+/**
+ * The kept moves, move notes and own departures of one account as they stood when a copy counted earlier was put aside
+ * to wait for its wipe ([EngineSharedVaults.countedRecords]): what that wipe takes of them.
+ */
+internal class CountedRecords(
+    val moves: Map<String, String?>,
+    val notes: String?,
+    val departures: Set<String>,
+    val legacyDepartures: String?,
+)
 
 /**
  * A "Move everything" this device started and has not finished, kept on the device per account and old vault so that a

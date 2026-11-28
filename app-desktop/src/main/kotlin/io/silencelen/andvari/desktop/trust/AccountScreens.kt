@@ -226,11 +226,23 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
 }
 
 /**
- * The server is stopped on this computer (a fork, §4.4): the design's point 7 on the desktop. The only actions are
- * reading, export and "Forget this server" (with its question); Sign out, the Sharing page, the Settings page, sync and
- * the prompts are not offered. Locking stays (the menu's Lock and Ctrl+L): it sends nothing and closes the keys.
+ * The server is stopped on this computer (a fork, §4.4): the design's point 7 on the desktop. The actions are reading
+ * and "Forget this server" (with its question), and, over a copy stopped at a jump of the server's change counter whose
+ * vault is open, the backup beside the fork card ([forkKeepsTheBackup]); a session the server ended keeps its own card,
+ * whose "Sign out" asks about the backup file. Sign out (elsewhere), the Sharing page, the Settings page, sync and the
+ * prompts are not offered. Locking stays (the menu's Lock and Ctrl+L): it sends nothing and closes the keys.
  */
 internal fun forked(s: AppSnapshot): Boolean = s.instance?.card is InstanceCardState.Stopped || s.account?.serverStopped == true
+
+/**
+ * A stopped copy keeps its road to the backup file under a fork (decided on 23 November 2026: a backup file can be made
+ * from a stopped device): the backup is offered beside the fork card ([AttentionArea]) where the server is stopped on
+ * this computer ([forked], which leaves out the Settings page and its "Vault backup"), the copy is stopped at a jump of
+ * the server's change counter, its vault is [open] (a backup is made from the open vault), and the server did not end
+ * the session (that card's own sign-out question offers the backup already).
+ */
+internal fun forkKeepsTheBackup(s: AppSnapshot, account: AccountSnapshot, open: Boolean): Boolean =
+    forked(s) && account.restoredStop.isNotEmpty() && open && !account.signedOutByServer
 
 @Composable
 private fun SignedInPages(model: TrustModel, s: AppSnapshot, account: AccountSnapshot, wanted: SignedInPage, go: (SignedInPage) -> Unit) {
@@ -305,7 +317,14 @@ private fun AttentionArea(model: TrustModel, s: AppSnapshot, account: AccountSna
     } else if (account.serverStopped && s.instance?.card !is InstanceCardState.Stopped) {
         Say(CopyKey.CARD_FORK, color = MaterialTheme.colorScheme.error)
         s.instance?.let { ForgetServerButton(model, s, it) }
+    } else {
+        // A copy stopped at a jump of the server's change counter: its three lines, with no button (its ways on are a
+        // backup file and the sign-out, in Settings).
+        for (line in restoredStopLines(s, account)) Say(line, color = MaterialTheme.colorScheme.error)
     }
+    // Beside the fork card, a stopped copy's road to the backup file (the fork leaves out Settings and its "Vault backup").
+    val open = model.content.collectAsState().value != null
+    if (forkKeepsTheBackup(s, account, open)) Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !s.busy) { model.openBackup() }
     if (saidInPlace) SaidHere(model, s)
     // The one line after a sign-in about this computer's copy (it was sealed under another master password and now
     // follows the server's): once, until dismissed; a lock clears it too.
@@ -331,6 +350,20 @@ private fun AttentionArea(model: TrustModel, s: AppSnapshot, account: AccountSna
             if (account.recovery == null) model.run({ recovery.openRecovery() })
         }
     }
+}
+
+/**
+ * The three lines of a copy stopped at a jump of the server's change counter ([AccountSnapshot.restoredStop]), each as
+ * the shared code hands it and in its order, in [AttentionArea] above every signed-in page. A fork is said first, then a
+ * session the server ended, then this stop: where the account's server is stopped on this computer or its session was
+ * ended by the server, or the card is a fork or a damaged pin, those keep what they draw and the stop's lines are not
+ * drawn over them. Empty otherwise. The lines hold only as far as the mark in this computer's copy holds.
+ */
+internal fun restoredStopLines(s: AppSnapshot, account: AccountSnapshot): List<UiText> {
+    if (account.serverStopped || account.signedOutByServer) return emptyList()
+    val card = s.instance?.card
+    if (card is InstanceCardState.Stopped || card is InstanceCardState.Damaged) return emptyList()
+    return account.restoredStop.map { UiText.of(it) }
 }
 
 /**

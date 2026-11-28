@@ -287,9 +287,11 @@ class EnginePolicyCapturesTest {
         c.readSaveQueue()
         val st = c.state
         println("after the wipe: pending ${st.pendingSaves.map { it.host to it.reason }}, applied ${st.appliedSaves.map { it.host }}")
-        assertTrue("ask.test" in st.pendingSaves.map { it.host }, "the one that needs an answer is asked")
-        assertTrue(st.appliedSaves.any { it.host == "auto.test" } || st.pendingSaves.any { it.host == "auto.test" }, "the other is read too, never dropped")
-        assertTrue(e.queue.entries().isNotEmpty(), "what is not answered stays in the list")
+        // Both are new sites, so neither needs an answer: each is saved by itself, as over a server that serves what it
+        // keeps (the test below). A version the server took is held on the device at once, whatever the next sync serves.
+        assertEquals(listOf("ask.test", "auto.test"), st.appliedSaves.map { it.host }.sorted(), "both are read and saved, never dropped")
+        assertEquals(emptyList(), st.pendingSaves.map { it.host })
+        assertTrue(e.queue.entries().isEmpty(), "answered, so nothing stays in the list of caught logins")
     }
 
     /**
@@ -331,7 +333,9 @@ class EnginePolicyCapturesTest {
         assertEquals(VaultUnlockResult.DONE, e.app.unlockWith())
         val c = assertNotNull(e.app.content)
         c.readSaveQueue()
-        assertEquals(listOf("later.test"), c.state.pendingSaves.map { it.host })
+        // Read at the unlock: a new site needs no answer, so it is saved by itself.
+        assertEquals(listOf("later.test"), c.state.appliedSaves.map { it.host })
+        assertEquals(emptyList(), c.state.pendingSaves.map { it.host })
     }
 
     /** A caught login this account cannot open any more is said, with how many, never dropped without a word. */
@@ -339,8 +343,10 @@ class EnginePolicyCapturesTest {
         val e = env()
         e.wipedWith()
         e.app.lock()
-        val other = io.silencelen.andvari.core.app.QueuedSave(origin = e.instance.origin, userId = "11111111-2222-4333-8444-555555555555", sealed = Bytes.toB64(ByteArray(64) { it.toByte() }))
-        assertTrue(e.queue.add("s-0123456789abcdef0123456789abcdef", WireJson.json.encodeToString(io.silencelen.andvari.core.app.QueuedSave.serializer(), other).encodeToByteArray()))
+        // Filed for this account, with a seal it cannot open (an entry filed for another account is that account's, and is
+        // neither removed nor counted here: decided on 26 November 2026).
+        val unopenable = io.silencelen.andvari.core.app.QueuedSave(origin = e.instance.origin, userId = e.account().userId, sealed = Bytes.toB64(ByteArray(64) { it.toByte() }))
+        assertTrue(e.queue.add("s-0123456789abcdef0123456789abcdef", WireJson.json.encodeToString(io.silencelen.andvari.core.app.QueuedSave.serializer(), unopenable).encodeToByteArray()))
         assertEquals(VaultUnlockResult.DONE, e.app.unlockWith())
         val c = assertNotNull(e.app.content)
         c.readSaveQueue()

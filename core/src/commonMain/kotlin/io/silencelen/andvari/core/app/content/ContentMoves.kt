@@ -102,9 +102,19 @@ internal class ContentMoves(private val store: Store) {
         }
 
 
-        private companion object {
-            val json = Json { ignoreUnknownKeys = true }
-            val serializer = MapSerializer(String.serializer(), KeptMove.serializer())
+        companion object {
+            private val json = Json { ignoreUnknownKeys = true }
+            private val serializer = MapSerializer(String.serializer(), KeptMove.serializer())
+
+            /**
+             * The sealed plans [rest] with those of [mine] put after them, as a plan is kept (the later one of the same
+             * move stands), sealed again; null where either does not open or read.
+             */
+            internal fun joined(records: LocalRecords, rest: ByteArray, mine: ByteArray): ByteArray? {
+                val there = records.opened(LocalRecords.MOVES, rest) { json.decodeFromString(serializer, it) } ?: return null
+                val here = records.opened(LocalRecords.MOVES, mine) { json.decodeFromString(serializer, it) } ?: return null
+                return records.sealed(LocalRecords.MOVES, json.encodeToString(serializer, there + here))
+            }
         }
     }
 

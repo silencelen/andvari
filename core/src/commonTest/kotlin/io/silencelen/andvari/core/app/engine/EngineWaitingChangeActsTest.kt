@@ -435,6 +435,23 @@ class EngineWaitingChangeActsTest {
         assertNotNull(a.engine.state.get(StoredVaultLogs.recordKey(alice, vaultId, "pending")), "the first account's change stays held")
     }
 
+    /**
+     * The device's record of the adds it adopted a vault's key for goes with a sign-out, while the verified state stays: an
+     * accept after the next sign-in waits for a read of the history.
+     */
+    @Test fun aSignOutTakesTheRecordOfTheAddsAdoptedHere() = runBlocking<Unit> {
+        val front = Front()
+        val (server, a) = app(front)
+        open(a)
+        val alice = assertNotNull(a.keeper.session).userId
+        val vaultId = family(a, server)
+        val key = "ovh.log|$alice|adopted"
+        a.engine.state.set(key, "{\"$vaultId\":1}")
+        assertEquals(PlainResult.DONE, a.signOutConfirmed(assertNotNull(a.signOutCheck())))
+        assertNull(a.engine.state.get(key), "the record went with the sign-out")
+        assertNotNull(a.engine.state.get(StoredVaultLogs.recordKey(alice, vaultId, "state")), "the verified state stays")
+    }
+
     /** The stand-in acts only on the change it drew, in the opening it drew it in, as the engine. */
     @Test fun theStandInActsOnlyOnTheChangeItDrewInTheOpeningItDrewIt() = runBlocking<Unit> {
         val f = FakeScenes.at(FakeScene.VAULTS)
@@ -730,5 +747,76 @@ class EngineWaitingChangeActsTest {
         f.session!!.account.vaults.first { it.name == "Family" }.moveDeleteWaiting = true
         val fw = assertNotNull(f.snapshot.account!!.vaults.first { it.name == "Family" }.waiting)
         assertEquals(WaitingResult.MOVE_IN_PROGRESS, f.waits().deleteWaitingNow(fw))
+    }
+
+    /**
+     * A move whose new vault's first entry the server refused after it looked stops there, and the id the run chose is
+     * spent: the next run reads it, signs nothing for it, and makes the new vault under a new id. Before, it signed a
+     * second, different first entry for the same id.
+     */
+    @Test fun aMoveWhoseNewVaultsFirstEntryWasRefusedMakesItUnderANewIdAndNeverSignsTheOldOneAgain() = runBlocking<Unit> {
+        val front = Front()
+        val (server, a) = app(front)
+        open(a)
+        family(a, server)
+        val mark = front.posted.size
+        var refused = 0
+        front.answer = { if (it is LogEntry.Genesis && refused++ == 0) Ans.REFUSE else Ans.PASS }
+        assertEquals(VaultActionResult.DONE, a.vaults.openMoveEverything(a.row()))
+        val first = a.vaults.moveEverything(assertNotNull(a.snapshot.account!!.moving), "Family 2")
+        val spent = assertNotNull(front.posted.drop(mark).first { it.first is LogEntry.Genesis }.first).vaultId
+        a.vaults.closeMoveEverything()
+        assertEquals(VaultActionResult.DONE, a.vaults.openMoveEverything(a.row()))
+        val second = a.vaults.moveEverything(assertNotNull(a.snapshot.account!!.moving), "Family 2")
+        val made = a.snapshot.account!!.vaults.filter { !it.deleted && it.name == "Family 2" }.map { it.vaultId }
+        val firstEntries = front.posted.drop(mark).mapNotNull { it.first as? LogEntry.Genesis }.map { it.vaultId }
+        assertEquals(
+            listOf("first stopped" to true, "second" to VaultActionResult.DONE, "first entries for the spent id" to 1, "one new vault" to 1, "under another id" to true).toString(),
+            listOf("first stopped" to (first != VaultActionResult.DONE), "second" to second, "first entries for the spent id" to firstEntries.count { it == spent },
+                "one new vault" to made.size, "under another id" to (made.singleOrNull()?.let { it != spent } == true)).toString(),
+        )
+    }
+
+    /**
+     * The same move, whose next run makes the new vault under a new id: a lock ends that run while the new id's first entry
+     * is out, and the server stores it. The run after the unlock asks again for that same id, so the vault it stored is the
+     * move's new vault: no third id, and no second new vault for one move. The new id was kept with the run before its
+     * first send; kept only later, the run after the lock would start again from the spent id and make another vault.
+     */
+    @Test fun aMoveStoppedAfterTheFirstSendUnderItsNewIdAsksForThatIdAgainAndMakesNoSecondVault() = runBlocking<Unit> {
+        val front = Front()
+        val (server, a) = app(front)
+        open(a)
+        family(a, server)
+        val mark = front.posted.size
+        var firstEntries = 0
+        front.answer = {
+            if (it !is LogEntry.Genesis) Ans.PASS else when (firstEntries++) {
+                0 -> Ans.REFUSE
+                1 -> {
+                    a.lock()
+                    Ans.PASS
+                }
+                else -> Ans.PASS
+            }
+        }
+        assertEquals(VaultActionResult.DONE, a.vaults.openMoveEverything(a.row()))
+        val first = a.vaults.moveEverything(assertNotNull(a.snapshot.account!!.moving), "Family 2")
+        val spent = assertNotNull(front.posted.drop(mark).first { it.first is LogEntry.Genesis }.first).vaultId
+        a.vaults.closeMoveEverything()
+        assertEquals(VaultActionResult.DONE, a.vaults.openMoveEverything(a.row()))
+        val second = a.vaults.moveEverything(assertNotNull(a.snapshot.account!!.moving), "Family 2")
+        val sentUnder = front.posted.drop(mark).mapNotNull { it.first as? LogEntry.Genesis }.map { it.vaultId }.last()
+        assertEquals(VaultUnlockResult.DONE, a.unlock(a.snapshot.locked!!, strong))
+        assertEquals(VaultActionResult.DONE, a.vaults.openMoveEverything(a.row()))
+        val third = a.vaults.moveEverything(assertNotNull(a.snapshot.account!!.moving), "Family 2")
+        val made = a.snapshot.account!!.vaults.filter { !it.deleted && it.name == "Family 2" }.map { it.vaultId }
+        val ids = front.posted.drop(mark).mapNotNull { it.first as? LogEntry.Genesis }.map { it.vaultId }.distinct()
+        assertEquals(
+            listOf("first stopped" to true, "second" to VaultActionResult.STALE, "third" to VaultActionResult.DONE, "ids with a first entry" to 2,
+                "one new vault" to 1, "under the id sent before the lock" to true).toString(),
+            listOf("first stopped" to (first != VaultActionResult.DONE), "second" to second, "third" to third, "ids with a first entry" to ids.size,
+                "one new vault" to made.size, "under the id sent before the lock" to (made.singleOrNull() == sentUnder && sentUnder != spent)).toString(),
+        )
     }
 }

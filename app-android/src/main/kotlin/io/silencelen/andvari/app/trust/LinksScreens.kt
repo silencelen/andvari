@@ -257,6 +257,10 @@ private fun OpenedInviteBody(model: TrustModel, s: AppSnapshot, opened: OpenedIn
             val drawn = LocalDrawnAsk.current
             val ask = drawn ?: remember(model, opened) { model.switchAsk(opened).also { it.open() } }
             LaunchedEffect(s) { ask.refresh() }
+            // A copy stopped at a jump of the server's counter: the question about the backup file first. No backup
+            // button here: the backup is reached from Settings, after Cancel.
+            for (line in restoredLines(ask.check)) Say(line, color = MaterialTheme.colorScheme.error)
+            for (line in caughtLoginsLines(ask.check, phoneHoldsCaughtLogins(androidx.compose.ui.platform.LocalContext.current))) Say(line)
             UnsentLines(ask, s)
             Second(UiText.of(opened.switchLabel), enabled = !s.busy && !ask.sending) { ask.confirm() }
             SecondSignOutConfirm(ask, UiText.of(CopyKey.CANCEL)) { ask.back() }

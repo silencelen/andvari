@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -25,6 +27,7 @@ import io.silencelen.andvari.core.app.AddressMismatchFor
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.FirstRunNotice
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.JoinMode
@@ -488,23 +491,51 @@ internal fun CardRecordDamaged(origin: String) {
  */
 @Composable
 internal fun ForgetServerButton(model: TrustModel, s: AppSnapshot, instance: io.silencelen.andvari.core.app.InstanceSnapshot, quiet: Boolean = false) {
-    AskFirst(s, UiText.of(CopyKey.FORGET_THIS_SERVER), UiText.Plain(instance.label.name.ifEmpty { instance.label.origin } + "\n" + instance.label.origin), quiet) {
+    val state = remember { mutableStateOf(false) }
+    // The check is read while the question is up, and again whenever what is on show changes.
+    val check = if (state.value) model.api.instance.forgetServerCheck(instance)?.takeIf { it.needsConfirmation } else null
+    val (lines, offersBackup) = forgetCheckLines(check)
+    val content by model.content.collectAsState()
+    val backup = content?.let { rememberTransferActions(it) }
+    AskFirst(s, UiText.of(CopyKey.FORGET_THIS_SERVER), UiText.Plain(instance.label.name.ifEmpty { instance.label.origin } + "\n" + instance.label.origin), quiet,
+        state = state,
+        extra = {
+            lines.forEachIndexed { i, line ->
+                Say(UiText.of(line), color = MaterialTheme.colorScheme.error)
+                if (i == 0 && backup != null && offersBackup) {
+                    Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !s.busy) { state.value = false; backup.export(ExportKind.BACKUP) }
+                }
+            }
+        },
+    ) {
         // The person's own end of a session at that server, where one is open (Settings): what it overtakes is said as that.
-        model.personEnds()
-        model.run({ this.instance.forgetServer(instance) }, model::personEnded)
+        model.forgetServerRoad(instance, check) { state.value = true }
     }
 }
 
-/** A button whose act runs only from the question it opens: [what] as the title and the confirm, [detail] as its text. */
+/**
+ * What the question of "Forget this server" says under the server's name over a copy stopped at a jump of the server's
+ * counter, as the shared code hands it and in this order: the question about a backup file, then what goes with the copy
+ * (where something does); and whether the way to the backup screen stands between them. Nothing for any other copy.
+ */
+internal fun forgetCheckLines(check: io.silencelen.andvari.core.app.ForgetServerCheck?): Pair<List<io.silencelen.andvari.core.app.CopyLine>, Boolean> {
+    if (check == null || !check.needsConfirmation) return emptyList<io.silencelen.andvari.core.app.CopyLine>() to false
+    return listOfNotNull(check.restoredLine, check.countLine) to check.backupOffered
+}
+
+/**
+ * A button whose act runs only from the question it opens: [what] as the title and the confirm, [detail] as its text,
+ * then [extra]. The question is open while [state] is true.
+ */
 @Composable
-internal fun AskFirst(s: AppSnapshot, what: UiText, detail: UiText, quiet: Boolean, act: () -> Unit) {
-    var asking by remember { mutableStateOf(false) }
+internal fun AskFirst(s: AppSnapshot, what: UiText, detail: UiText, quiet: Boolean, state: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) }, extra: @Composable () -> Unit = {}, act: () -> Unit) {
+    var asking by state
     if (quiet) Quieter(what, enabled = !s.busy) { asking = true } else Second(what, enabled = !s.busy) { asking = true }
     if (asking) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { asking = false },
             title = { Say(what) },
-            text = { Say(detail) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Say(detail); extra() } },
             confirmButton = { androidx.compose.material3.TextButton(onClick = { asking = false; act() }) { Say(what) } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { asking = false }) { Say(CopyKey.CANCEL) } },
         )

@@ -35,9 +35,9 @@ interface KeptStorage {
  *
  * - **Allowed, with [disk]:** the records are files of [disk], under the account's own names.
  * - **Forbidden (or no [disk]):** whatever [disk] holds for the account is left untouched (only the policy's run, which
- *   counts it first, removes it: [keepingForWipe], [drop]), and this opening's records are kept in memory held HERE, so they outlive a lock (a save a lock cut short survives it) but never the process. Once an account's
- *   records are in memory they stay there until [drop], even if a later policy allows a cache: nothing kept under a
- *   forbidding policy is ever written to disk.
+ *   counts it first, removes it: [keepingForWipe], [drop]), and this opening's records are kept in memory held HERE, so they outlive a lock (a save a lock cut short survives it) but never the process. Once a later
+ *   policy allows a cache again, the next opening carries them to [disk] ([keeping]), so that nothing the person keeps
+ *   to finish then lives in memory only.
  * - **[drop]**, for one of the person's own acts only ([CopyDeletion]: sign-out, "Forget this server", account
  *   deletion, a policy that forbids an offline copy): every record of the account goes, on disk and in memory (the
  *   restore records only move into memory under such a policy), and the extensions' [queue] is emptied and their fill
@@ -56,7 +56,14 @@ class ContentStores(
      */
     private val fillSnapshots: FillSnapshotStore = FillSnapshotStore.None,
 ) {
-    private class Held {
+    /**
+     * An account's records in this process's memory. [beside]: made by an opening in memory while [disk] may hold the
+     * account's records at rest, which it never read; such a holder is not those records, so the policy's run counts and
+     * removes the records at rest and leaves this holder to its opening ([keepingForWipe], [drop]). An opening that the
+     * policy allows to keep a copy carries the holder's records to rest and lets it go ([toRest]); what could not be
+     * carried stays in it, beside the records at rest while those hold anything ([holdsAtRest]).
+     */
+    private class Held(var beside: Boolean = false) {
         val moves = InMemoryFillSnapshots()
         val keptSaves = InMemoryFillSnapshots()
         val files = InMemoryBlobs()
@@ -75,15 +82,67 @@ class ContentStores(
     /** Held by every reading and writing of the restore records, and by [drop] and [carry]: a write never lands after them. */
     private val restoreLock = SynchronizedObject()
 
-    /** Changes a lock overtook before they were kept, per account at one server: memory only, under every policy. */
+    /**
+     * Changes a lock overtook before they were kept, per account at one server, with their names in memory; beside each,
+     * its record of kinds and numbers ([UNSAVED]) on [disk] under every policy (it is no copy of anything in the vault),
+     * in memory where there is no [disk].
+     */
     private val unsaved = HashMap<String, UnsavedAtLock>()
 
-    /** The stores for [account] at [origin] under the policy as last read ([offlineCacheAllowed]; never read counts as false). */
-    fun keeping(account: OpenedAccount, origin: String, offlineCacheAllowed: Boolean): ContentKeeping {
+    /**
+     * Told the name ([ItemCacheNames.keptPrefix]) of a record of what a lock overtook once that record is removed, by
+     * whatever removes it; the host's list of such records drops it then. It is called under this class's locks, so it
+     * calls nothing of this class back.
+     */
+    internal var unsavedGone: ((String) -> Unit)? = null
+
+    private fun unsavedRecord(prefix: String): FillSnapshotStore {
+        val base = disk?.record("$prefix$UNSAVED") ?: InMemoryFillSnapshots()
+        return object : FillSnapshotStore by base {
+            override fun delete() {
+                base.delete()
+                unsavedGone?.invoke(prefix)
+            }
+        }
+    }
+
+    /** Whether what a lock overtook of [userId] at [origin] holds anything, in this process's holder or in its record. */
+    internal fun holdsUnsaved(origin: String, userId: String): Boolean = holdsUnsavedNamed(ItemCacheNames.keptPrefix(crypto, origin, userId))
+
+    /** [holdsUnsaved] by the record's name. */
+    internal fun holdsUnsavedNamed(prefix: String): Boolean = synchronized(restoreLock) {
+        (unsaved[prefix] ?: UnsavedAtLock(unsavedRecord(prefix))).holdsAny()
+    }
+
+    /**
+     * What a lock overtook under the record's name [prefix] goes, its holder and its record: the server it was kept at
+     * is forgotten, and the account is no longer one the host holds there (it signed out before).
+     */
+    internal fun dropUnsaved(prefix: String): Unit = synchronized(restoreLock) {
+        unsaved.remove(prefix)?.clear()
+        if (runCatching { disk?.record("$prefix$UNSAVED")?.delete() }.isSuccess) unsavedGone?.invoke(prefix)
+    }
+
+    /** The holder of [prefix]: the one this process holds, or one started from its record at rest. */
+    private fun unsavedOf(prefix: String): UnsavedAtLock = unsaved.getOrPut(prefix) { UnsavedAtLock(unsavedRecord(prefix)) }
+
+    /**
+     * The stores for [account] at [origin] under the policy as last read ([offlineCacheAllowed]; never read counts as
+     * false). Where the policy allows a copy and [carry] (not for a copy that stopped), the records this process holds
+     * for the account are carried to rest first ([toRest]), and once all of them lie there the opening is the records'
+     * at rest, as in a freshly started app.
+     */
+    fun keeping(account: OpenedAccount, origin: String, offlineCacheAllowed: Boolean, carry: Boolean = true): ContentKeeping {
         val prefix = ItemCacheNames.keptPrefix(crypto, origin, account.userId)
+        memory[prefix]?.let { h ->
+            if (offlineCacheAllowed && carry && disk != null && toRest(prefix, h, disk, LocalRecords(account, crypto))) memory.remove(prefix)
+        }
         val held = memory[prefix]
-        val lost = unsaved.getOrPut(prefix) { UnsavedAtLock() }
+        val lost = unsavedOf(prefix)
         if (!offlineCacheAllowed) runCatching { fillSnapshots.delete() }
+        // A holder that could not be carried stays beside the records at rest while they hold anything: this opening keeps
+        // its own records in it, and the policy's run still takes the records at rest ([keepingForWipe]).
+        if (offlineCacheAllowed && held != null) held.beside = disk != null && holdsAtRest(prefix)
         if (offlineCacheAllowed && disk != null && held == null) {
             return ContentKeeping(
                 account, disk.record("$prefix$MOVES"), disk.record("$prefix$KEPT_SAVES"), disk.blobs("$prefix$FILES"),
@@ -93,7 +152,7 @@ class ContentStores(
         // Nothing is removed before it is counted (decided on 2026-11-17): what [disk] holds for the account stays where
         // it is, unread by this opening, until the policy's own run counts and removes it ([drop]) or a policy that allows
         // a copy brings it back into use. This opening keeps its records in memory.
-        val h = held ?: Held().also { memory[prefix] = it }
+        val h = held ?: Held(beside = disk != null).also { memory[prefix] = it }
         return ContentKeeping(account, h.moves, h.keptSaves, h.files, h.applied, queue, fillSnapshots, lost)
     }
 
@@ -197,15 +256,68 @@ class ContentStores(
     }
 
     /**
+     * The records of [h] carried to rest under [prefix], each kind whole or not at all: where nothing of a kind lies at
+     * rest, the holder's record is written as it is; where something does, the two are joined as that kind's own store
+     * adds a record, the holder's the newer. A kind at rest that cannot be read is not written over, and a write that is
+     * refused leaves the holder's record of that kind where it is. True when the holder keeps nothing.
+     */
+    private fun toRest(prefix: String, h: Held, d: KeptStorage, records: LocalRecords): Boolean = synchronized(restoreLock) {
+        savesToRest(h, d.record("$prefix$KEPT_SAVES"), d.blobs("$prefix$FILES"), records)
+        recordToRest(h.moves, d.record("$prefix$MOVES")) { a, b -> ContentMoves.SealedStore.joined(records, a, b) }
+        recordToRest(h.applied, d.record("$prefix$APPLIED")) { a, b -> ContentSaves.joinedApplied(a, b) }
+        h.moves.bytes == null && h.keptSaves.bytes == null && h.files.ids().isEmpty() && h.applied.bytes == null
+    }
+
+    /**
+     * The holder's kept saves and the files they name: every file is put at rest first (the holder's standing for the
+     * same id), and they leave the holder only once the saves' record is written, so a save never names a file that is
+     * not beside it.
+     */
+    private fun savesToRest(h: Held, rest: FillSnapshotStore, files: BlobStore, records: LocalRecords) {
+        if (runCatching { files.idsStrict() }.isFailure) return
+        val put = h.files.ids().all { id -> h.files.get(id)?.let { runCatching { files.put(id, it) }.getOrDefault(false) } ?: true }
+        if (put && recordToRest(h.keptSaves, rest) { a, b -> ContentKeptSaves.joined(records, a, b) }) h.files.clear()
+    }
+
+    /** The holder's record [mine] written to [rest], or joined to what lies there; true when the holder keeps none of it. */
+    private fun recordToRest(mine: InMemoryFillSnapshots, rest: FillSnapshotStore, join: (ByteArray, ByteArray) -> ByteArray?): Boolean {
+        val bytes = mine.bytes ?: return true
+        val there = when (val r = rest.readKept()) {
+            is KeptRead.Read -> r.value
+            KeptRead.Locked, KeptRead.Unreadable -> return false
+        }
+        val joined = (if (there == null) bytes else join(there, bytes)) ?: return false
+        if (!runCatching { rest.write(joined) }.getOrDefault(false)) return false
+        mine.delete()
+        return true
+    }
+
+    /**
+     * Whether [disk] holds anything at rest under [prefix] of the kinds [keepingForWipe] hands the policy's run: kept
+     * moves, kept saves, their files, the list of automatic saves. A kind that cannot be read counts as holding something.
+     */
+    private fun holdsAtRest(prefix: String): Boolean {
+        val d = disk ?: return false
+        val kinds = listOf<() -> Boolean>(
+            { d.record("$prefix$MOVES").read() != null },
+            { d.record("$prefix$KEPT_SAVES").read() != null },
+            { d.blobs("$prefix$FILES").ids().isNotEmpty() },
+            { d.record("$prefix$APPLIED").read() != null },
+        )
+        return kinds.any { runCatching(it).getOrDefault(true) }
+    }
+
+    /**
      * The stores for [account] at [origin] while the server's policy forbids the copy and its wipe is owed: the records as
      * they are (the platform's files, or what this process holds in memory), so that the policy's run counts and tries
-     * what they hold before [drop] removes them. Nothing is removed here.
+     * what they hold before [drop] removes them. Nothing is removed here. A holder an opening in memory made beside the
+     * records at rest ([Held.beside]) is not taken: the records at rest are, and the holder waits for its opening.
      */
     fun keepingForWipe(account: OpenedAccount, origin: String): ContentKeeping {
         val prefix = ItemCacheNames.keptPrefix(crypto, origin, account.userId)
         val held = memory[prefix]
-        val lost = unsaved.getOrPut(prefix) { UnsavedAtLock() }
-        if (disk != null && held == null) {
+        val lost = unsavedOf(prefix)
+        if (disk != null && (held == null || held.beside)) {
             return ContentKeeping(
                 account, disk.record("$prefix$MOVES"), disk.record("$prefix$KEPT_SAVES"), disk.blobs("$prefix$FILES"),
                 disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost,
@@ -216,18 +328,33 @@ class ContentStores(
     }
 
     /**
-     * Every kept record of [userId] at [origin] goes, on disk and in memory, and the extensions' queue is emptied, for
-     * [why] (the person's act; a session the server ended has no [CopyDeletion] and never calls this). For a policy that
-     * forbids an offline copy the restore records are not deleted: they move into this process's memory.
+     * Every kept record of [userId] at [origin] goes, on disk and in memory, and of the extensions' queue what [caught]
+     * says, for [why] (the person's act; a session the server ended has no [CopyDeletion] and never calls this). For a
+     * policy that forbids an offline copy the restore records are not deleted: they move into this process's memory.
+     * For a sign-out and for such a policy, what a lock overtook ([UnsavedAtLock], with its record [UNSAVED]) stays too,
+     * and for such a policy a holder an opening in memory made beside the records at rest ([Held.beside]) stays as well.
+     * [caught] null leaves the extensions' queue as it is, its key too (the person stays signed in).
      */
+    fun drop(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo? = CaughtLoginsGo.ALL): Unit = drop(origin, userId, why, caught, memoryToo = true)
+
+    /**
+     * The wipe of a copy counted earlier, for a policy that forbids an offline copy: what [disk] holds of [userId] at
+     * [origin] goes as [drop] takes it, and the restore records move into memory as there. What this process holds in
+     * memory for the account (the records of an opening in memory, and the notes of what a lock overtook) is not part of
+     * that count: it stays as it is, for the open content to go on with and to finish.
+     */
+    fun dropAtRest(origin: String, userId: String): Unit = drop(origin, userId, CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY, null, memoryToo = false)
+
     @Suppress("UNUSED_PARAMETER")
-    fun drop(origin: String, userId: String, why: CopyDeletion): Unit = synchronized(restoreLock) {
+    private fun drop(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo?, memoryToo: Boolean): Unit = synchronized(restoreLock) {
         val prefix = ItemCacheNames.keptPrefix(crypto, origin, userId)
         // A policy's removal makes the content again: the list of automatic saves the person was shown (an opening may
         // have saved a caught login by itself just before) is taken across it, in this process's memory only, as every
-        // record kept under such a policy is; the next content reads it and keeps only what its new copy still holds.
+        // record kept under such a policy is; the next content reads it and keeps only what its new copy still holds. It is
+        // taken from wherever it lies: the holder's and the one at rest are joined as a carry joins them, the one at rest first.
         val shown = if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) null else {
-            runCatching { (memory[prefix]?.applied ?: disk?.record("$prefix$APPLIED"))?.read() }.getOrNull()
+            val mine = runCatching { memory[prefix]?.applied?.read() }.getOrNull()
+            runCatching { disk?.record("$prefix$APPLIED")?.read() }.getOrNull()?.let { rest -> mine?.let { ContentSaves.joinedApplied(rest, it) ?: it } ?: rest } ?: mine
         }
         // A policy's removal moves the account's restore records into this process's memory instead of deleting them
         // (decided on 23 November 2026): they hold no item and no readable key, and without them the same backup chosen
@@ -237,20 +364,37 @@ class ContentStores(
             val onDisk = disk?.let { all(it.record("$prefix$RESTORES")) }.orEmpty()
             onDisk + restoresHeld[prefix]?.let { all(it) }.orEmpty()
         }.getOrNull()?.takeIf { it.isNotEmpty() }
-        unsaved.remove(prefix)?.clear()
-        memory.remove(prefix)?.let { h ->
+        // What a lock overtook stays through a sign-out and a policy's removal, its holder and its record of kinds and
+        // counts with it (decided on 27 November 2026): the person was never told, and the next opening of the same
+        // account at the same server tells it. Forgetting the server or the account, or the account's deletion, takes it.
+        val keepsUnsaved = when (why) {
+            CopyDeletion.SIGNED_OUT, CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY -> true
+            CopyDeletion.FORGOT_SERVER, CopyDeletion.ACCOUNT_DELETED -> false
+        }
+        if (memoryToo && !keepsUnsaved) unsaved.remove(prefix)?.clear()
+        // A holder made beside the records at rest was not part of the policy's count ([keepingForWipe]): it stays.
+        val besideStays = why == CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY && memory[prefix]?.beside == true
+        if (memoryToo && !besideStays) memory.remove(prefix)?.let { h ->
             h.moves.delete()
             h.keptSaves.delete()
             h.files.clear()
             h.applied.delete()
         }
         restoresHeld.remove(prefix)?.delete()
-        disk?.let { deleteDisk(it, prefix) }
+        disk?.let { deleteDisk(it, prefix, keepsUnsaved) }
         // Logins the phone caught stay through a policy's wipe until the person answers them (decided on 2026-11-18):
-        // the sealed entries and the public key they are sealed to are not part of the copy.
-        if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) runCatching { queue.clear() }
+        // the sealed entries and the public key they are sealed to are not part of the copy. Otherwise [caught] says.
+        if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY && caught != null) {
+            when (caught) {
+                CaughtLoginsGo.ALL -> runCatching { queue.clear() }
+                CaughtLoginsGo.NONE -> runCatching { queue.publish(null) }
+                CaughtLoginsGo.THE_ACCOUNTS -> dropCaught(origin) { it == userId }
+                CaughtLoginsGo.THE_SERVERS -> dropCaught(origin) { true }
+            }
+        }
         runCatching { fillSnapshots.delete() }
-        if (shown != null) Held().also { memory[prefix] = it }.applied.write(shown)
+        // Records still held in memory are given the list too; their own is already part of it.
+        if (shown != null) (memory[prefix] ?: Held().also { memory[prefix] = it }).applied.write(shown)
         if (restores != null) write(InMemoryFillSnapshots().also { restoresHeld[prefix] = it }, restores)
     }
 
@@ -275,7 +419,17 @@ class ContentStores(
         val old = ItemCacheNames.keptPrefix(crypto, from, userId)
         val new = ItemCacheNames.keptPrefix(crypto, to, userId)
         if (old == new) return true
-        unsaved.remove(old)?.let { if (!unsaved.containsKey(new)) unsaved[new] = it }
+        // The holder goes with the records as it always did, its record at rest with it: one held under [new] already
+        // (in memory, or a record at rest that holds something) keeps its place, and the one from [old] is let go.
+        (unsaved.remove(old) ?: UnsavedAtLock(unsavedRecord(old))).let { moving ->
+            val there = unsaved[new] ?: UnsavedAtLock(unsavedRecord(new)).takeIf { it.holdsAny() }
+            if (there == null) {
+                moving.refile(unsavedRecord(new))
+                unsaved[new] = moving
+            } else {
+                moving.clear()
+            }
+        }
         memory.remove(old)?.let { held ->
             if (memory.containsKey(new)) {
                 memory[old] = held
@@ -335,6 +489,14 @@ class ContentStores(
         return runCatching { d.record("$prefix$KEPT_SAVES").read() != null }.getOrDefault(true)
     }
 
+    /** Whether a record of moves kept to be finished may be there for [userId] at [origin] (on disk or in memory), found without opening it. */
+    fun mayHoldKeptMoves(origin: String, userId: String): Boolean {
+        val prefix = ItemCacheNames.keptPrefix(crypto, origin, userId)
+        if (memory[prefix]?.moves?.bytes != null) return true
+        val d = disk ?: return false
+        return runCatching { d.record("$prefix$MOVES").read() != null }.getOrDefault(true)
+    }
+
     /**
      * Whether this process holds in memory, for [userId] at [origin], saves kept to be finished or moves kept to be
      * finished (found without opening them): what ending the app would lose besides the queue.
@@ -347,12 +509,35 @@ class ContentStores(
     /** True while the records of [userId] at [origin] are held in memory (tests, and a host's diagnostics). */
     fun inMemory(origin: String, userId: String): Boolean = ItemCacheNames.keptPrefix(crypto, origin, userId) in memory
 
-    private fun deleteDisk(disk: KeptStorage, prefix: String) {
+    /**
+     * The entries of the extensions' queue filed for an account at [origin] whose id [going] takes go; every other entry
+     * stays as it is, sealed (another account's, one of another server, and one that is not an entry at all, which the
+     * next read of the account it names judges). The published key goes only where it is a going account's own, or cannot
+     * be read. A queue that cannot be read now removes nothing (unknown is never empty).
+     */
+    private fun dropCaught(origin: String, going: (String) -> Boolean) {
+        val here = io.silencelen.andvari.core.client.OriginCanon.canonicalOrigin(origin)
+        val entries = try {
+            queue.entriesStrict()
+        } catch (e: Exception) {
+            null
+        }
+        for ((id, bytes) in entries.orEmpty()) {
+            val e = QueueEntries.decode(bytes) ?: continue
+            if (e.origin == here && going(e.userId)) runCatching { queue.remove(id) }
+        }
+        val published = runCatching { queue.publication() }.getOrNull() ?: return
+        val key = io.silencelen.andvari.core.app.SaveQueue.decodePublication(published)
+        if (key == null || (io.silencelen.andvari.core.client.OriginCanon.canonicalOrigin(key.origin) == here && going(key.userId))) runCatching { queue.publish(null) }
+    }
+
+    private fun deleteDisk(disk: KeptStorage, prefix: String, keepsUnsaved: Boolean) {
         runCatching { disk.record("$prefix$MOVES").delete() }
         runCatching { disk.record("$prefix$KEPT_SAVES").delete() }
         runCatching { disk.blobs("$prefix$FILES").clear() }
         runCatching { disk.record("$prefix$APPLIED").delete() }
         runCatching { disk.record("$prefix$RESTORES").delete() }
+        if (!keepsUnsaved) runCatching { unsavedRecord(prefix).delete() }
     }
 
     companion object {
@@ -364,5 +549,36 @@ class ContentStores(
 
         /** The suffix of the record of an account's backup restores ([restoreRecords]). */
         const val RESTORES = "-restores"
+
+        /** The suffix of the record of what a lock overtook ([UnsavedAtLock]): kinds and numbers only. */
+        const val UNSAVED = "-unsaved"
     }
+}
+
+/**
+ * Which of the logins the phone caught, waiting in the extensions' queue, go with an account's end ([ContentStores.drop]).
+ * A policy that forbids an offline copy takes none of them, whatever this says.
+ */
+enum class CaughtLoginsGo {
+    /** Every entry, whoever's, and the key. */
+    ALL,
+
+    /**
+     * None: the entries stay, sealed, for the account's next sign-in to offer; only the key goes, so nothing new is caught
+     * while signed out (the sign-out that ends a stop, decided on 24 November 2026).
+     */
+    NONE,
+
+    /**
+     * The entries of the account that goes; another account's stay, sealed, for its next sign-in, and the key goes only
+     * where it is the going account's own (a deletion the server confirmed, the forgetting of an earlier account: decided
+     * on 26 November 2026).
+     */
+    THE_ACCOUNTS,
+
+    /**
+     * The entries of every account of the server that goes; an account's at another server stay, and the key goes only
+     * where it is one of theirs ("Forget this server": decided on 26 November 2026).
+     */
+    THE_SERVERS,
 }

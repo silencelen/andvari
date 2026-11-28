@@ -31,7 +31,7 @@ const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const addedAgainText = (): string => (C as Record<string, unknown>).HELD_ADDED_AGAIN as string;
 
 /** A part of the owner's sentence that no other line of the list holds. */
-const UNTIL = "Until you accept";
+const UNTIL = "Until you answer";
 
 /** [s] as the drawn markup holds a text node: the five characters React escapes. */
 const asText = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
@@ -128,13 +128,15 @@ describe("the closed row of \"Recently removed\" says so, over a stub of the sto
     expect(typed).toContain("“$&amp; {0} {1}”");
   });
 
-  it("an invitation without a name: the sentence is filled as SHARE_ASK is filled for it", () => {
-    expect(askDraws("")).toBe("");
+  it("an invitation without a name: the row says \"a vault\" without quotes, as the phone and the computer say it", () => {
+    const unnamed = `You were added to a vault again. Until you answer, this device can't open the copy it kept. Accept before ${fmtDay(expungeAt)} to get it back, or decline to open the copy again. On that day it goes from this device.`;
     for (const invitationName of ["", undefined]) {
       const html = draw(storeWith(row({ addedAgain: true, canCopyOut: false, invitationName })));
-      expect(html).toContain(`>${closedLine("", expungeAt)}</div>`);
-      expect(html).not.toContain("(vault)” again");
+      expect(html, String(invitationName)).toContain(`>${asText(unnamed)}</div>`);
+      expect({ emptyQuotes: html.includes("“”"), rowName: html.includes("(vault)” again") }, String(invitationName)).toEqual({ emptyQuotes: false, rowName: false });
     }
+    // A name is never taken for the unnamed form: a vault named "a vault" keeps its quotes.
+    expect(draw(storeWith(row({ addedAgain: true, canCopyOut: false, invitationName: "a vault" })))).toContain(`>${closedLine("a vault", expungeAt)}</div>`);
   });
 });
 
@@ -142,7 +144,7 @@ describe("the owner's sentence is one sentence in both kinds of app", () => {
   it("the web's HELD_ADDED_AGAIN is the shared code's, letter for letter", () => {
     const core = readFileSync(fileURLToPath(new URL("../../../core/src/commonMain/kotlin/io/silencelen/andvari/core/app/AppCopy.kt", import.meta.url)), "utf8");
     const kotlin = /\bHELD_ADDED_AGAIN\("((?:[^"\\]|\\.)*)"\)/.exec(core)?.[1];
-    expect(kotlin).toBe("You were added to “{0}” again. Until you accept, this device can't open the copy it kept. Accept before {1} to get it back. On that day it goes from this device.");
+    expect(kotlin).toBe("You were added to “{0}” again. Until you answer, this device can't open the copy it kept. Accept before {1} to get it back, or decline to open the copy again. On that day it goes from this device.");
     expect(addedAgainText()).toBe(kotlin);
   });
 });

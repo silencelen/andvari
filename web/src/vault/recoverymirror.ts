@@ -1,7 +1,7 @@
 import type { KeyValue } from "../api/devicesecret";
 import { isHex64n, isMs } from "../crypto/trust/grammar";
 import type { RecoveryRecord } from "./accountdoc";
-import { type AccountStateStore, type StateWrite } from "./accountdocstore";
+import { type AccountStateStore, StateNotKeptError, type StateWrite } from "./accountdocstore";
 import { withRecovery } from "./accountdoc";
 
 /**
@@ -62,7 +62,15 @@ export async function recordRecoveryChoice(
     written = { posture: choice.posture, fp: choice.fp, at };
     return withRecovery(doc, written);
   };
-  const w = send ? await store.updateVia(change, send) : await store.update(change);
+  let w: StateWrite;
+  try {
+    w = send ? await store.updateVia(change, send) : await store.update(change);
+  } catch (e) {
+    // The server took the record and this browser's storage refused to keep it: whether the record is in force cannot
+    // be told here, so it is answered as a write whose outcome is not known (shown with a retry), and no mirror is set.
+    if (e instanceof StateNotKeptError) return { kind: "unknown", error: e.cause, sent: true };
+    throw e;
+  }
   if (w.kind === "written" && written !== null) writeMirror(storage, userId, written);
   if (w.kind === "unchanged" && w.document.recovery) {
     const r = w.document.recovery;

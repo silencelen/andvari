@@ -376,7 +376,7 @@ internal class FakePeople(private val app: FakeAppApi) : ContactsApi, LinksApi {
         app.publish()
     }
 
-    override suspend fun createConnectLink(shares: List<ShareChoice>, minutes: Int): LinkCreateResult = app.act { s ->
+    override suspend fun createConnectLink(shares: List<ShareChoice>, minutes: Int): LinkCreateResult = app.act(asks = true) { s ->
         if (minutes !in LinkLifetimes.SHORTEST_MINUTES..LinkLifetimes.CONNECT_LONGEST_MINUTES) return LinkCreateResult.BAD_LIFETIME
         // A link with shares is the person choosing each vault for whoever answers: only vaults this account owns.
         val owned = shares.all { c -> s.account.vaults.any { it.vaultId == c.vaultId && it.role == RoleInVault.OWNER && it.log == VaultLogState.VERIFIED } }
@@ -384,7 +384,7 @@ internal class FakePeople(private val app: FakeAppApi) : ContactsApi, LinksApi {
         make(s, OwnLinkKind.CONNECT, shares, minutes)
     }
 
-    override suspend fun createInvitation(minutes: Int): LinkCreateResult = app.act { s ->
+    override suspend fun createInvitation(minutes: Int): LinkCreateResult = app.act(asks = true) { s ->
         if (minutes !in LinkLifetimes.SHORTEST_MINUTES..LinkLifetimes.INVITATION_LONGEST_MINUTES) return LinkCreateResult.BAD_LIFETIME
         val allowed = s.account.isOperator || (s.server.kind == ServerKind.PRIVATE_SERVER && s.server.membersMayInvite)
         if (!allowed) return LinkCreateResult.NOT_ALLOWED
@@ -411,7 +411,7 @@ internal class FakePeople(private val app: FakeAppApi) : ContactsApi, LinksApi {
 
     override fun linkTimeLeftMs(link: OwnLinkRow): Long = own(link)?.let { it.expiresAtMs - app.nowMs } ?: 0L
 
-    override suspend fun revokeLink(link: OwnLinkRow): PlainResult = app.act {
+    override suspend fun revokeLink(link: OwnLinkRow): PlainResult = app.act(asks = true) {
         val found = own(link) ?: return PlainResult.STALE
         found.open = false
         app.publish()

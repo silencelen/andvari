@@ -19,6 +19,9 @@ import io.silencelen.andvari.core.client.session.TestKeyWrap
 import io.silencelen.andvari.core.crypto.KdfParams
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.model.wire.ClientPolicy
+import io.silencelen.andvari.core.client.net.WireResult
+import io.silencelen.andvari.core.model.wire.WireJson
+import io.silencelen.andvari.core.model.wire.WireRoute
 import io.silencelen.andvari.core.model.wire.SignupMode
 import io.silencelen.andvari.core.model.wire.SignupPolicy
 import kotlinx.coroutines.CompletableDeferred
@@ -93,7 +96,8 @@ class EnginePolicyQuickUnlockTest {
         e.wrap.promptUp = up
         val answer = async(start = CoroutineStart.UNDISPATCHED) { e.app.settings.turnOnQuickUnlock(setting) }
         assertEquals(1, e.wrap.prompts, "the prompt is on show")
-        // The policy is recorded while the prompt is up (as an answer of a read that was out is).
+        // The policy is recorded while the prompt is up (as an answer of a read that was out is); the server serves it.
+        e.server.override[WireRoute.CLIENT_POLICY] = WireResult.Ok(WireJson.json.encodeToString(ClientPolicy.serializer(), e.forbidding()), 200)
         e.app.policies.record(e.server.origin, e.forbidding(), e.server.now)
         up.complete(Unit)
         assertNotEquals(QuickEnrolResult.DONE, answer.await())

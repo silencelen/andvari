@@ -59,6 +59,16 @@ data class ClientPolicy(
     val canonicalOrigin: String? = null,
     /** DECORATIVE: rendered as a raw https URL only. */
     val selfHostDocsUrl: String? = null,
+    /**
+     * The number the server's restore command last moved its change counter to (decided on 26 November 2026, additive):
+     * the same number, from the same record and by the same rule as [SyncResponse.lastJumpRev], 0 where the command never
+     * ran on that database. It rides this answer, which needs no session, so that a device sees a jump before it follows
+     * a rule of this answer that forbids copies, also after the restore ended every session. Null when an older server
+     * sent none, and when what it sent is not a whole number from 0 to 2^53 - 1 ([LastJumpOrUnknown]): "not served".
+     * A server that lies can withhold or lower it; serving it too high only stops a device.
+     */
+    @Serializable(with = LastJumpOrUnknown::class)
+    val lastJumpRev: Long? = null,
 )
 
 /** `ClientPolicy.signup` (spec 03 §1.1): the effective mode, the cap state, and the sign-up form switches. */

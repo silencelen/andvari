@@ -419,7 +419,7 @@ describe("journey 6: the endings' call sequences are the screens' own", () => {
     inOrder(between(app, "const endByServer = useCallback(", "const endSession = useCallback("), [
       "clientRef.current?.cutLiveTraffic();",
       'p.store.freezeAsReadOnlyCopy("ended");',
-      "const end = endSessionByServer(clientRef.current, kind);",
+      'const end = endSessionByServer(clientRef.current, kind, stop === "not_read" ? held : null);',
       'if (end.kind === "sign_out") {',
       "await signOut(line, kind);",
     ]);
@@ -432,6 +432,6 @@ describe("journey 6: the endings' call sequences are the screens' own", () => {
       "await wipeVaultCache(held.session.userId).catch(() => {});",
       "clearSession();",
     ]);
-    inOrder(between(welcome, "export function PinStop(", "if (first.kind === \"blocked\")"), ["if (held) await forgetHeldSession(ctx, held);", "ctx.pins.forget(ctx.origin);", "clearSession();"]);
+    inOrder(between(welcome, "export function PinStop(", "if (first.kind === \"blocked\")"), ["const r = await forgetHeldSession(ctx, held);", "ctx.pins.forget(ctx.origin);", "clearSession();"]);
   });
 });

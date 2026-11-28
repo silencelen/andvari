@@ -1,5 +1,5 @@
 import type { KdfParams } from "../crypto/keys";
-import { type Json, type JsonObject, Reader } from "./decode";
+import { type Json, type JsonObject, Reader, WireShapeError } from "./decode";
 import type { AttachmentMeta, DeletedItemsResponse, ItemVersionsResponse, MutationResult, PushResponse } from "./types";
 import { UUID_RE } from "./wireids";
 
@@ -107,6 +107,21 @@ export interface ClientPolicyV2 {
   instanceName: string | null;
   canonicalOrigin: string | null;
   selfHostDocsUrl: string | null;
+  /**
+   * The number the server's counter was moved to by the last run of its restore command on its database, served with
+   * the rules as with a sync answer (vault/restorestop.ts): a whole number from 0 to 2^53 - 1. Null where the answer
+   * carries none (a server older than this) or any other value: not served, read by the sync's rule
+   * ({@link servedJumpRev}), and never a refusal of the rules that carry it.
+   */
+  lastJumpRev: number | null;
+}
+
+/**
+ * A served `lastJumpRev`, in the rules' answer and in a sync answer alike: a whole number from 0 to 2^53 - 1 is the
+ * number; anything else, and an absent field, is not served (null), and never refuses the answer that carries it.
+ */
+function servedJumpRev(v: unknown): number | null {
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
 }
 
 export function decodeClientPolicy(body: Json): ClientPolicyV2 {
@@ -137,6 +152,7 @@ export function decodeClientPolicy(body: Json): ClientPolicyV2 {
     instanceName: r.optStr(o.instanceName, "instanceName"),
     canonicalOrigin: r.optStr(o.canonicalOrigin, "canonicalOrigin"),
     selfHostDocsUrl: r.optStr(o.selfHostDocsUrl, "selfHostDocsUrl"),
+    lastJumpRev: servedJumpRev(o.lastJumpRev),
   };
 }
 
@@ -374,19 +390,38 @@ export interface RecoveryRequestSummary {
   platform: string;
 }
 
-export function decodeRecoveryRequests(body: Json): RecoveryRequestSummary[] {
+/** The account's list of requests as read: the rows that decoded, and how many rows did not ([unreadable]). */
+export interface RecoveryRequestList {
+  rows: RecoveryRequestSummary[];
+  unreadable: number;
+}
+
+/**
+ * Row by row, as the shared code reads the list: a row that does not decode (not an object, or any field malformed, the
+ * id outside `b64_16` included) is dropped and counted, and never hides the others. Only a body that is not a list is
+ * refused.
+ */
+export function decodeRecoveryRequests(body: Json): RecoveryRequestList {
   const r = new Reader("account/recovery-requests");
-  return r.arr(body, "body").map((raw, i) => {
-    const o = r.obj(raw, `[${i}]`);
-    return {
-      requestId: r.b64_16(o.requestId, `[${i}].requestId`),
-      state: r.str(o.state, `[${i}].state`),
-      createdAt: r.int(o.createdAt, `[${i}].createdAt`),
-      verifiedAt: r.int(o.verifiedAt, `[${i}].verifiedAt`),
-      holdEndsAt: r.int(o.holdEndsAt, `[${i}].holdEndsAt`),
-      platform: r.str(o.platform, `[${i}].platform`),
-    };
+  const rows: RecoveryRequestSummary[] = [];
+  let unreadable = 0;
+  r.arr(body, "body").forEach((raw, i) => {
+    try {
+      const o = r.obj(raw, `[${i}]`);
+      rows.push({
+        requestId: r.b64_16(o.requestId, `[${i}].requestId`),
+        state: r.str(o.state, `[${i}].state`),
+        createdAt: r.int(o.createdAt, `[${i}].createdAt`),
+        verifiedAt: r.int(o.verifiedAt, `[${i}].verifiedAt`),
+        holdEndsAt: r.int(o.holdEndsAt, `[${i}].holdEndsAt`),
+        platform: r.str(o.platform, `[${i}].platform`),
+      });
+    } catch (e) {
+      if (!(e instanceof WireShapeError)) throw e;
+      unreadable += 1;
+    }
   });
+  return { rows, unreadable };
 }
 
 export interface AccountDeleteBlockerV2 {
@@ -539,6 +574,11 @@ export interface SyncResponseV2 {
    * stateMayHaveMoved), so a bad value never skips a read.
    */
   accountStateSeq: number | null;
+  /**
+   * The number the server's counter was moved to by the last run of its restore command on its database (0 where it never
+   * ran). Null when the answer carried none, or one that is not a whole number from 0 to 2^53 - 1.
+   */
+  lastJumpRev: number | null;
 }
 
 /** One meter of spec 03 §14.4: whole numbers, at least 0. */
@@ -650,6 +690,7 @@ export function decodeSync(body: Json): { value: SyncResponseV2; refused: Reader
       recoveryRequests: o.recoveryRequests === undefined ? 0 : r.int(o.recoveryRequests, "recoveryRequests"),
       quota: readQuota(o.quota),
       accountStateSeq: typeof o.accountStateSeq === "number" && Number.isSafeInteger(o.accountStateSeq) && o.accountStateSeq >= 0 ? o.accountStateSeq : null,
+      lastJumpRev: servedJumpRev(o.lastJumpRev),
     },
     refused: r.refused,
   };

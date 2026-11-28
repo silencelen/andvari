@@ -59,7 +59,8 @@ class AppApiAccountTest {
         // The owner's decision of 2026-11-16, on the fake: the account is held on the first screen until the person removes it.
         val held = assertNotNull(app.on<EntryScreen.FirstRun>().heldAsOperator)
         assertEquals(CopyKey.OPERATOR_HELD_ON_PHONE, held.line.key)
-        assertEquals(CopyKey.OPERATOR_HELD_REMOVE_UNKNOWN, held.removeLine.key)
+        // As the engine: stopped while the vault was open, so what was not sent was counted.
+        assertEquals(CopyKey.OPERATOR_HELD_REMOVE_LOSES, held.removeLine.key)
         app.entry.dismissNotice(app.on())
         assertNotNull(app.on<EntryScreen.FirstRun>().heldAsOperator, "not taken away with the notice")
         assertEquals(PlainResult.DONE, await { app.entry.removeHeldOperatorAccount(held) })

@@ -45,7 +45,7 @@ import {
   type PasswordChangeRequestV2,
   type PreloginResponseV2,
   type RecoveryCommitRequestV2,
-  type RecoveryRequestSummary,
+  type RecoveryRequestList,
   type RecoverySelfSetupRequestV2,
   type RecoveryVerifyResponseV2,
   type RegisterRequestV2,
@@ -100,9 +100,10 @@ export class AnsweredCostRefusedError extends KdfPolicyError {
 
 /**
  * Told the pair a sign-in's own login, registration or kit recovery installed, at the moment it is installed: the flow
- * that made the call keeps it, so that its way out ends that session and no other (ui/tabsession.ts).
+ * that made the call keeps it, so that its way out ends that session and no other (ui/tabsession.ts), with the account
+ * the server answered for ([userId]), which the stop of a copy reads only to refuse.
  */
-export type SessionInstalled = (tokens: Tokens) => void;
+export type SessionInstalled = (tokens: Tokens, userId?: string) => void;
 
 /**
  * The session a sign-in replaces, named in its login (`replacesRefreshToken`, spec 03 §2): the refresh token this TAB
@@ -254,7 +255,7 @@ export class WireApi {
     // The account exists from here on: the answered session's pair is held first, so a caller that refuses the answer
     // (a cost outside the fence included) can end that session by its own token instead of leaving it open.
     this.transport.useSessionTokens({ accessToken: s.accessToken, refreshToken: s.refreshToken });
-    installed?.({ accessToken: s.accessToken, refreshToken: s.refreshToken });
+    installed?.({ accessToken: s.accessToken, refreshToken: s.refreshToken }, s.userId);
     this.assertAnsweredKdf(s.accountKeys.kdfParams, kept);
     this.device.remember(req.email, s.userId, s.deviceId);
     return s;
@@ -290,7 +291,7 @@ export class WireApi {
     // that a caller that refuses the answer (a cost outside the fence included) ends that session by its own token, and a
     // second try names the same row instead of making another.
     this.transport.useSessionTokens({ accessToken: s.accessToken, refreshToken: s.refreshToken });
-    installed?.({ accessToken: s.accessToken, refreshToken: s.refreshToken });
+    installed?.({ accessToken: s.accessToken, refreshToken: s.refreshToken }, s.userId);
     this.device.remember(email, s.userId, s.deviceId);
     this.assertAnsweredKdf(s.accountKeys.kdfParams, kept);
     return s;
@@ -409,7 +410,8 @@ export class WireApi {
     return this.ok("POST", "/account/totp/disable", { code, currentAuthKey });
   }
 
-  recoveryRequests(): Promise<RecoveryRequestSummary[]> {
+  /** The account's live requests, row by row: a row this browser cannot decode is dropped and counted (api/wire.ts). */
+  recoveryRequests(): Promise<RecoveryRequestList> {
     return this.call("GET", "/account/recovery-requests", undefined, decodeRecoveryRequests);
   }
 
@@ -438,7 +440,7 @@ export class WireApi {
     const s = kept.value;
     // The recovery is stored from here on: as at a registration, the pair is held first so a refused answer's session ends.
     this.transport.useSessionTokens({ accessToken: s.accessToken, refreshToken: s.refreshToken });
-    installed?.({ accessToken: s.accessToken, refreshToken: s.refreshToken });
+    installed?.({ accessToken: s.accessToken, refreshToken: s.refreshToken }, s.userId);
     this.assertAnsweredKdf(s.accountKeys.kdfParams, kept);
     this.device.remember(email, s.userId, s.deviceId);
     return s;

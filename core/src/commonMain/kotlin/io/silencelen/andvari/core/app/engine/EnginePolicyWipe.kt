@@ -89,7 +89,8 @@ internal class WipeLock {
  *    that allows ends the marks not yet made (the copy is used again). Nothing is removed there.
  * 2. A composition over an owed copy opens it as it is, halted: nothing new is taken in and a change is refused with its
  *    own line ([EngineVault.wipeOwed]); nothing is synced or pulled.
- * 3. The run ([run]), once per copy at a time under the [lock]: the count is taken from the copy first (a part that
+ * 3. The run ([run]), once per copy at a time under the [lock]: its first request reads the server's rules anew, and
+ *    with no answer nothing is sent or removed (the wipe stays owed); then the count is taken from the copy (a part that
  *    cannot be read is "cannot tell"); one pass through what waits with the kept session of the copy's own account,
  *    checked at each request, [wholeMs] for the whole and [requestMs] for each request; the outcomes per change.
  * 4. The count is kept with the mark; then the wipe; the mark ends only once the copy is gone ([PolicyWipeMarks]), and
@@ -106,11 +107,40 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
     var running: Job? = null
         private set
 
+    /** The read at a start or an opening that a counted copy's wipe waits for, if any (tests wait for it). */
+    var counting: Job? = null
+        private set
+
     private val marks: PolicyWipeMarks get() = PolicyWipeMarks(app.engine.state)
 
     /** The marks' writes, under one short lock: a policy is recorded on whichever thread read it, the rest on main. */
     private val marksLock = kotlinx.atomicfu.locks.SynchronizedObject()
     private fun <T> marking(body: PolicyWipeMarks.() -> T): T = kotlinx.atomicfu.locks.synchronized(marksLock) { marks.body() }
+
+    /**
+     * Per account, as (origin, user id): the kept moves and own departures that were there when this process's start put
+     * the wipe of a copy counted earlier aside to wait for the server's answer. That wipe takes only those; what an
+     * opening beside the counted copy began since stays. Held under [marksLock]; gone once that mark ends or is counted
+     * again.
+     */
+    private val countedAtStart = HashMap<Pair<String, String>, CountedRecords>()
+
+    private fun forgetCountedAtStart(origin: String, userId: String) {
+        kotlinx.atomicfu.locks.synchronized(marksLock) { countedAtStart.remove(origin to userId) }
+    }
+
+    /**
+     * The own departure from [vaultId] of the account was answered and forgotten since this process's start: a record
+     * of it noted later is not the one counted, and the wipe that waits leaves it.
+     */
+    fun departureSinceStart(origin: String, userId: String, vaultId: String) {
+        kotlinx.atomicfu.locks.synchronized(marksLock) {
+            val r = countedAtStart[origin to userId]
+            if (r != null && vaultId in r.departures) {
+                countedAtStart[origin to userId] = CountedRecords(r.moves, r.notes, r.departures - vaultId, r.legacyDepartures)
+            }
+        }
+    }
 
     /** A wipe is owed for this copy and its run has not counted it yet: a composition opens it halted for the run. */
     fun owed(origin: String, userId: String): Boolean = marks.mark(origin, userId)?.let { it.count == null } == true
@@ -133,22 +163,41 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         if (kept.offlineCacheAllowed) {
             // Lifted: what was owed and not made ends; the copy is used again. A notice of a copy already gone stays.
             marking { for (mark in marks().filter { it.origin == origin }) end(mark.origin, mark.userId) }
-            // The snapshot's answer whether a removal is owed follows the record at once.
-            app.scope.launch { app.publish() }
+            // The snapshot's answer whether a removal is owed follows the record at once. The open vault closed for a
+            // removal that no run is making opens again ([openLifted]); a run that is active meets the lift itself.
+            app.scope.launch {
+                if (running?.isActive != true) app.vault?.let { openLifted(origin, it.userId) }
+                app.publish()
+            }
             return
         }
         // A copy can be at rest here only where the policy kept before allowed one (or could not be read) and the
         // platform consents to keeping one: anywhere else there is nothing at rest to wipe.
         if (couldHoldCopy && app.engine.keepsAtRest()) {
-            val held = app.heldCopies()
-            marking { for ((o, u) in held) if (o == origin) owe(o, u) }
+            // The jump first: a copy that meets it in these rules' own number stops and owes nothing; one whose cursor
+            // cannot be read is left as it is.
+            val held = app.heldCopies().filter { it.first == origin }.associateWith { (o, u) -> jumpFirst(o, u, kept.lastJumpRev) }
+            marking {
+                for ((copy, met) in held) when (met) {
+                    JumpFirst.NOT_ABOVE -> owe(copy.first, copy.second)
+                    JumpFirst.STOPPED -> end(copy.first, copy.second)
+                    JumpFirst.CANNOT_TELL -> {}
+                }
+            }
         }
-        // The open vault of such a copy is closed to new changes at once, and the run starts.
+        // The open vault of such a copy is closed to new changes at once, and the run starts. Not on the run's own read:
+        // a run that ends with the removal still owed would start the next one at once, and that one would read again,
+        // without an end; such a removal waits for the next start, opening or record from elsewhere.
+        val own = ownRead
         app.scope.launch {
-            startIfOwed()
+            if (!own) startIfOwed()
             app.publish()
         }
     }
+
+    /** True while the run's own read of the rules is out ([run]): the record it makes starts no run ([recorded]). */
+    @kotlin.concurrent.Volatile
+    private var ownRead = false
 
     /** At an opening and after a policy was recorded: the run for the open account's copy, when its wipe is owed. */
     fun startIfOwed() {
@@ -156,6 +205,9 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         val s = app.keeper.session ?: return
         if (!owed(s.origin, s.userId)) return
         val v = app.vault?.takeIf { !it.closed && it.origin == s.origin && it.userId == s.userId }
+        // A copy stopped at a jump of the server's change counter: the policy waits for its sign-out (decided on 24
+        // November 2026, "the operator's rule waits for the sign-out"). Nothing of it is sent, closed or removed.
+        if (v != null && v.keptAtRest && v.items.stoppedAtJump) return
         if (app.phase == AppPhase.UNLOCKED) {
             // Not composed yet (a copy kept closed for a policy that could not be read): its composition starts the run.
             if (v == null) return
@@ -165,13 +217,33 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
             // Locked: the next opening runs it. A session its server ended sends nothing, so its wipe needs no opening.
             return
         }
-        running = app.scope.launch { run(s.origin, s.userId) }
+        val job = app.scope.launch { run(s.origin, s.userId) }
+        running = job
+        // A run that returned because another opening took the account hands the removal to that opening once it has
+        // ended. Only a new opening is handed anything, so a run that ends owing for any other reason starts none.
+        job.invokeOnCompletion {
+            if (!handOver) return@invokeOnCompletion
+            handOver = false
+            val from = handOverFrom
+            handOverFrom = null
+            app.scope.launch { if (app.vault.let { it != null && it !== from }) startIfOwed() }
+        }
     }
+
+    /** True when a run returned because another opening took the account ([run]): it hands the removal on. */
+    @kotlin.concurrent.Volatile
+    private var handOver = false
+
+    /** The vault of the opening that run ran for; null for a run that started with no opening. */
+    @kotlin.concurrent.Volatile
+    private var handOverFrom: EngineVault? = null
 
     /** What the run read from the copy before anything was sent or removed. */
     private class Read(
         val pending: List<io.silencelen.andvari.core.model.Mutation>, val notSendable: Int, val cannotTell: Boolean, val unopened: Boolean, val moves: Int,
         val kept: List<io.silencelen.andvari.core.app.content.ContentController.KeptChange>,
+        /** Plans of a move or a copy into another vault kept to finish: each one change that may or may not have arrived. */
+        val keptPlans: Int,
         /** The item engine's push that was out when the run began (the opening's own sync, say): its rows are its own. */
         val out: io.silencelen.andvari.core.client.items.ItemEngine.Outbound?,
         /** The open content over the copy, if any. */
@@ -179,8 +251,103 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
     )
 
     /** Step 3 and 4. */
+    /** The copy this run found not stopped, while the run holds the lock ([runningOver]). */
+    private var runningNotStopped: Pair<String, String>? = null
+
+    /**
+     * True while this run, which found the copy of [userId] at [origin] not stopped, holds the lock: its own sends are
+     * not held by the rule of a stopped copy ([EngineAppApi.copyStopOf]).
+     */
+    fun runningOver(origin: String, userId: String): Boolean = lock.held && runningNotStopped == (origin to userId)
+
     private suspend fun run(origin: String, userId: String) = lock.hold {
-        if (!owed(origin, userId)) return@hold
+        // Nothing owed when the run begins: a rule lifted since it was started opens the vault closed for it ([openLifted]).
+        if (!owed(origin, userId)) {
+            openLifted(origin, userId)
+            return@hold
+        }
+        // A stopped copy waits for its sign-out: no attempt, no count, no wipe, no notice ([startIfOwed]). A copy whose
+        // stop cannot be read may be a stopped one: it is left as it is, and the removal stays owed for the next try.
+        if (app.copyStopRead(origin, userId) != false) return@hold
+        runningNotStopped = origin to userId
+        try {
+            // The run's first request reads the server's rules (and the number of its last jump) anew: the number kept
+            // with the rules that owed this run may come from before the server was put back from a backup. Nothing is
+            // sent and nothing is removed until this read is answered.
+            val at = app.vault
+            // No answer within one request's limit: null (a sign-out that waits for the lock waits no longer). A record the
+            // store refuses throws here, as at every read of the rules, before anything is sent.
+            val fresh = withTimeoutOrNull(requestMs) {
+                ownRead = true
+                try {
+                    app.policies.fetch(app.clientFor(origin), app.engine.clock())
+                } finally {
+                    ownRead = false
+                }
+            }
+            // The answer may have lifted the rule, or stopped the copy, as it was recorded; a stop that cannot be read now
+            // leaves the copy as well. Nothing owed any more opens the vault closed for this removal again ([openLifted]).
+            if (!owed(origin, userId)) {
+                openLifted(origin, userId)
+                return@hold
+            }
+            if (app.copyStopRead(origin, userId) != false) return@hold
+            // Locked, or opened again, while the read was out: the opening that holds the account now, if it is another
+            // one, takes the removal up once this run has ended ([startIfOwed]); a lock waits for the next opening (a
+            // session its server ended needs no opening).
+            if (fresh != null && !sameOpening(at)) {
+                handOverFrom = at
+                handOver = true
+                return@hold
+            }
+            // The jump first: by the number this read answered; with no answer, by the number kept (it can stop the copy,
+            // never remove it).
+            when (jumpFirst(origin, userId, if (fresh != null) fresh.lastJumpRev else app.policies.get(origin)?.lastJumpRev)) {
+                JumpFirst.NOT_ABOVE -> if (fresh == null) return@hold
+                JumpFirst.STOPPED -> {
+                    marking { end(origin, userId) }
+                    app.publish()
+                    return@hold
+                }
+                JumpFirst.CANNOT_TELL -> return@hold
+            }
+            runOver(origin, userId)
+        } finally {
+            runningNotStopped = null
+        }
+    }
+
+    /**
+     * Nothing is owed for the copy of [userId] at [origin] any more, before anything was sent or removed (the rule was
+     * lifted, read by the run or by another read while no run is active): the open vault that was closed for this
+     * removal is composed again over the same copy at rest, as when the rule is lifted during the attempt. The
+     * composition is the true form: the closed vault's item engine stays halted, rings no bell and keeps its records for
+     * the removal, so only a new one takes changes, syncs and keeps them as under any rule that allows the copy.
+     *
+     * Its callers call it only where nothing is owed. It takes only the open vault of this account that is closed for the
+     * removal over its copy at rest (a copy that stopped at a jump is no longer closed for one, and a counted copy is never
+     * kept at rest again), and composes only where the copy's mark, read at rest as the composition reads it, says "not
+     * stopped", and where the jump served with the rules kept is not above the copy's cursor. A mark that says stopped or
+     * cannot be read leaves the vault as it is; a jump above the cursor stops the copy, as at every read of the rules that
+     * forbid copies, and one that cannot be told leaves it as it is: nothing of such a copy is sent. Once composed, the
+     * vault is no longer closed for a removal, so a second caller for the same lift composes nothing.
+     */
+    private fun openLifted(origin: String, userId: String) {
+        app.vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && it.keptAtRest && it.wipeOwed } ?: return
+        if (runCatching { app.engine.cacheFiles?.stopMarked(EngineVault.cacheName(app, origin, userId), userId) }.getOrNull() != false) return
+        if (jumpFirst(origin, userId, app.policies.get(origin)?.lastJumpRev) != JumpFirst.NOT_ABOVE) return
+        app.closeVaultForWipe()
+        app.reopenAfterWipe()
+        app.publish()
+    }
+
+    /** The opening the run began in is still the one: the same vault open, unlocked; or a session its server ended. */
+    private fun sameOpening(at: EngineVault?): Boolean {
+        if (app.keeper.session?.endedByServer == true) return true
+        return app.phase == AppPhase.UNLOCKED && at != null && app.vault === at && !at.closed
+    }
+
+    private suspend fun runOver(origin: String, userId: String) {
         val read = readCopy(origin, userId)
         var sent = 0
         var unsure = 0
@@ -343,7 +510,7 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
                 if (app.phase == AppPhase.UNLOCKED) app.reopenAfterWipe()
             }
             app.publish()
-            return@hold
+            return
         }
         // The whole limit struck with a request out: that request's changes may or may not have arrived.
         if (outOpen) unsure += outRows.size
@@ -358,9 +525,11 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
             keptReached++
         }
         notSent += kept.size - keptReached
+        unsure += read.keptPlans
         val count = PolicyWipeMarks.Count(notSent, unsure, read.cannotTell, 0, read.unopened, read.moves)
         // The count is kept before anything is removed.
         marking { counted(origin, userId, count) }
+        forgetCountedAtStart(origin, userId)
         wipe(origin, userId)
     }
 
@@ -406,10 +575,18 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         // Without the open content the kept saves cannot be read (they are sealed to the account): cannot tell, only where
         // a record of them is there (found without opening it). The known numbers are kept beside it.
         if (kept == null && app.mayHoldKeptRecords(origin, userId)) cannotTell = true
-        // "Move everything" runs not finished: their records go with the copy, so each is counted on its own.
-        val moves = EngineSharedVaults.unfinishedMoves(app.engine.state, origin, userId)
+        // Plans of a move or a copy into another vault kept to be finished: a plan is kept when its request got no answer
+        // or a lock cut it, so the server may hold that copy, or the whole move. The attempt does not finish them, and the
+        // wipe deletes them with the kept records, so each is one change that may or may not have arrived, never one not
+        // sent. Without the open content they cannot be read: cannot tell, only where a record of them is there.
+        val keptMoves = v?.content?.movesWaiting()
+        if (keptMoves == null && app.stores.mayHoldKeptMoves(origin, userId)) cannotTell = true
+        // "Move everything" runs not finished: their records go with the copy, so each is counted on its own. A record
+        // that cannot be read makes the count cannot tell, as at every end of the account.
+        val moves = EngineSharedVaults.unfinishedMovesCounted(app.engine.state, origin, userId)
+        if (moves == null) cannotTell = true
         val out = outNow?.takeIf { o -> rows.any { it.mutationId in o.mutationIds } }
-        return Read(rows, notSendable, cannotTell, q == null, moves, kept.orEmpty(), out, v?.content)
+        return Read(rows, notSendable, cannotTell, q == null, moves ?: 0, kept.orEmpty(), keptMoves ?: 0, out, v?.content)
     }
 
     /**
@@ -426,33 +603,145 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
             marks.gone(origin, userId, count)
             marking { end(origin, userId) }
         }
-        if (v != null && app.phase == AppPhase.UNLOCKED) app.reopenAfterWipe()
+        // A deletion that refused (a stop that cannot be read at the deletion) leaves the copy at rest with its count: the
+        // opening is composed in memory beside it, as after a wipe, and does not read that copy's stop again.
+        if (v != null && app.phase == AppPhase.UNLOCKED) app.reopenAfterWipe(besideCopy = !gone)
         app.publish()
     }
 
-    /** At a start: a counted copy whose wipe was not made is wiped now, while the kept policy still forbids it. */
-    fun atStart() {
+    /**
+     * At a start, and at an opening: a counted copy whose wipe was not made is wiped while the policy still forbids it,
+     * but never on the kept record alone: the number of the server's last jump kept with it may come from before the
+     * server was put back from a backup. What the kept record says at once is taken at once (a lifted policy ends the
+     * mark; a copy marked stopped, or stopped by the kept number, is not removed and nothing is owed of it). The wipe
+     * itself waits for an answer to a read of the server's rules made now ([countedRead]); the start or the opening goes
+     * on meanwhile, and the copy is not opened again in the while. [fromStart]: this is the process's start, and the kept
+     * moves and own departures there now are noted for each wipe put aside ([countedAtStart]).
+     */
+    fun atStart(fromStart: Boolean = false) {
+        val waiting = LinkedHashSet<String>()
         for (m in marks.marks()) {
             if (m.count == null) continue
             val p = app.policies.get(m.origin)
             when {
                 p == null -> {}
                 p.offlineCacheAllowed -> marking { end(m.origin, m.userId) }
-                else -> lock.now {
-                    if (app.dropCopyLocked(m.origin, m.userId)) {
-                        marks.gone(m.origin, m.userId, m.count)
-                        marking { end(m.origin, m.userId) }
+                // A copy marked stopped is not removed here: the rule waits for its sign-out, and nothing is owed of it.
+                app.copyStopped(m.origin, m.userId) -> marking { end(m.origin, m.userId) }
+                else -> when (jumpFirst(m.origin, m.userId, p.lastJumpRev)) {
+                    JumpFirst.STOPPED -> marking { end(m.origin, m.userId) }
+                    JumpFirst.CANNOT_TELL -> {}
+                    JumpFirst.NOT_ABOVE -> {
+                        if (fromStart) EngineSharedVaults.countedRecords(app.engine.state, m.origin, m.userId)?.let { r ->
+                            kotlinx.atomicfu.locks.synchronized(marksLock) { countedAtStart[m.origin to m.userId] = r }
+                        }
+                        waiting += m.origin
+                    }
+                }
+            }
+        }
+        if (waiting.isEmpty() || counting?.isActive == true) return
+        counting = app.scope.launch { countedRead(waiting) }
+    }
+
+    /**
+     * The read the wipes of [origins]' counted copies wait for: one read of each server's rules, within one request's
+     * limit, made outside the [lock] (a request is held while the lock is, and a sign-out does not wait for it). No
+     * answer: nothing is deleted and the marks stay, for the next start or opening that gets one. An answer, then under
+     * the lock: a lifted policy ends the mark; a copy stopped meanwhile, or whose place the answer's number lies above,
+     * stops and stays and nothing is owed of it; otherwise the wipe is made, with its notice. Nothing is sent.
+     */
+    private suspend fun countedRead(origins: Set<String>) {
+        // A record the store refuses throws here, as at every read of the rules, before anything is removed.
+        val answers = origins.mapNotNull { origin ->
+            withTimeoutOrNull(requestMs) { app.policies.fetch(app.clientFor(origin), app.engine.clock()) }?.let { origin to it }
+        }
+        if (answers.isEmpty()) return
+        lock.hold { decideCounted(answers) }
+        app.publish()
+    }
+
+    private fun decideCounted(answers: List<Pair<String, KeptPolicy>>) {
+        for ((origin, fresh) in answers) {
+            for (m in marks.marks()) {
+                if (m.origin != origin || m.count == null) continue
+                when {
+                    fresh.offlineCacheAllowed -> forget(m.origin, m.userId)
+                    app.copyStopped(m.origin, m.userId) -> forget(m.origin, m.userId)
+                    else -> when (jumpFirst(m.origin, m.userId, fresh.lastJumpRev)) {
+                        JumpFirst.STOPPED -> forget(m.origin, m.userId)
+                        JumpFirst.CANNOT_TELL -> {}
+                        JumpFirst.NOT_ABOVE -> wipeCounted(m)
                     }
                 }
             }
         }
     }
 
+    /**
+     * The wipe of a counted copy, made by the holder of the [lock]: the copy at rest goes; what an opening of this process
+     * holds in memory was not counted, and stays with that opening, and so do the kept moves and own departures begun
+     * since this process's start noted them ([countedAtStart]).
+     */
+    private fun wipeCounted(m: PolicyWipeMarks.Mark) {
+        val count = m.count ?: return
+        val counted = kotlinx.atomicfu.locks.synchronized(marksLock) { countedAtStart[m.origin to m.userId] }
+        if (app.dropCountedCopyLocked(m.origin, m.userId, counted)) {
+            marks.gone(m.origin, m.userId, count)
+            forget(m.origin, m.userId)
+        }
+    }
+
+    /** What the number of the server's last jump, served with its rules, says of one copy before a rule that forbids copies acts on it. */
+    internal enum class JumpFirst {
+        /** No number above the copy's cursor (none served, 0, a cursor of 0 or none, equal or below): the rule acts as before. */
+        NOT_ABOVE,
+
+        /** The number lies above the cursor: the copy is stopped now, as at a pull that met the jump. */
+        STOPPED,
+
+        /** The number lies above 0 and the copy's cursor cannot be read: the copy is left as it is. */
+        CANNOT_TELL,
+    }
+
+    /**
+     * Before a rule that forbids copies acts on the copy of [userId] at [origin] (decided on 23 November 2026: "No, the stop
+     * comes first: no copy goes without its person. A device looks for the jump before it reads the server's rules, and
+     * the operator's rule waits for the sign-out"): [lastJump], the number the rules' answer carried, is held against the
+     * copy's own cursor, read without the vault's key, from the vault open over the copy or else from the copy at rest.
+     * Above it, the copy stops by the same road as a jump met at a pull (its mark, then the halt), and stays.
+     */
+    private fun jumpFirst(origin: String, userId: String, lastJump: Long?): JumpFirst {
+        if (lastJump == null || lastJump <= 0) return JumpFirst.NOT_ABOVE
+        val open = app.vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && it.keptAtRest }
+        if (open != null) {
+            return when (runCatching { open.stopAtJumpInRules(lastJump) }.getOrNull()) {
+                true -> JumpFirst.STOPPED
+                false -> JumpFirst.NOT_ABOVE
+                null -> JumpFirst.CANNOT_TELL
+            }
+        }
+        val files = app.engine.cacheFiles ?: return JumpFirst.NOT_ABOVE
+        val cache = runCatching { files.open(EngineVault.cacheName(app, origin, userId), userId) }.getOrNull() ?: return JumpFirst.CANNOT_TELL
+        try {
+            val cursor = runCatching { cache.cursorRead() }.getOrNull() ?: return JumpFirst.CANNOT_TELL
+            if (cursor <= 0 || lastJump <= cursor) return JumpFirst.NOT_ABOVE
+            runCatching { io.silencelen.andvari.core.client.items.ItemStore(cache).setRestoredStop(cursor, lastJump) }.getOrNull() ?: return JumpFirst.CANNOT_TELL
+        } finally {
+            runCatching { cache.close() }
+        }
+        app.stopStaysAtRest(origin, userId)
+        return JumpFirst.STOPPED
+    }
+
     /** A followed move carried the copy of [userId] from [from] to [to]: what is owed or said of it follows it. */
     fun moved(from: String, to: String, userId: String, partly: Boolean) = marking { moved(from, to, userId, partly) }
 
     /** The account's server dropped this device's account by the person's own act: its mark goes with its copy. */
-    fun forget(origin: String, userId: String) = marking { end(origin, userId) }
+    fun forget(origin: String, userId: String) {
+        marking { end(origin, userId) }
+        forgetCountedAtStart(origin, userId)
+    }
 
     /** The account was deleted on this device, or forgotten with its server: nothing of it stays, its notice neither. */
     fun forgetNotice(origin: String, userId: String) = marks.dismiss(origin, userId)

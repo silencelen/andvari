@@ -301,7 +301,8 @@ sealed class KeptUnlock {
 
     /**
      * Not opened: another unlock is running, or a lock or the session's end came while this
-     * one ran. Whatever it opened is wiped; the vault stays locked.
+     * one ran. Whatever it opened is wiped; the vault stays locked. For a quick unlock ([SessionKeeper.unlockWithUvk])
+     * it also answers an account that is open already: nothing is tried or wiped, and the open account stays open.
      */
     data object Stale : KeptUnlock()
 
@@ -837,8 +838,39 @@ class SessionKeeper(
      * tokens stay on this device under a stop, so "Forget this server" or a later sign-out still finds them, and no
      * request carries them.
      */
-    private fun dial(origin: String, tokens: TokenSource?): WireClient =
-        guard.guard(AnswerWatch(transport.open(origin, tokens?.let { guard.guard(origin, it) })) { route, r -> answered(origin, route, r) })
+    private fun dial(origin: String, tokens: TokenSource?): WireClient = guard.guard(
+        io.silencelen.andvari.core.client.net.CopyStopGuard(
+            AnswerWatch(transport.open(origin, tokens?.let { guard.guard(origin, it) })) { route, r -> answered(origin, route, r) },
+            { holdsStoppedCopy(origin) },
+            { cancelOverStop },
+        ),
+    )
+
+    /**
+     * Whether the copy of the account the kept session holds at [origin] is stopped at a jump of the server's change
+     * counter, as the app says ([io.silencelen.andvari.core.app.engine.EngineAppApi.copyStopOf]): true, false, or null where
+     * the stop cannot be read. Null where no app asks (nothing is held).
+     */
+    internal var copyStop: ((origin: String, userId: String) -> Boolean?)? = null
+
+    /**
+     * The Cancel's switch ([io.silencelen.andvari.core.client.net.StoppedCopyRule.CANCEL_OVER_STOP]): the constant, always,
+     * outside the shared code's own tests.
+     */
+    internal var cancelOverStop: Boolean = io.silencelen.andvari.core.client.net.StoppedCopyRule.CANCEL_OVER_STOP
+
+    /**
+     * Read at every request of a client for [origin] (the clients outlive sessions): the rule of a stopped copy holds
+     * only where the kept session is at [origin] and that account's copy is stopped, or its stop cannot be read. A second
+     * account on this device, or another server, is not held. A session the server ended is not held either: what it
+     * still sends is the person's own sign-in again, and the session that sign-in takes is held from its first request.
+     */
+    private fun holdsStoppedCopy(origin: String): Boolean {
+        val s = stored ?: return false
+        if (s.origin != origin || s.endedByServer) return false
+        val ask = copyStop ?: return false
+        return ask(s.origin, s.userId) != false
+    }
 
     // ---- "Update required", per server, as its answers say (spec 03 §1.1) ----
 
@@ -1009,8 +1041,8 @@ class SessionKeeper(
 
     /**
      * Open the stored account with [password] (wiped here). Sends nothing. It never answers Unlocked without checking
-     * the password: keys found open are wiped first. One unlock at a time; a lock or an end meanwhile discards (and
-     * wipes) what it opened.
+     * the password. An account found open answers [KeptUnlock.Stale], right password or wrong: its keys stay open and
+     * nothing more opens. One unlock at a time; a lock or an end meanwhile discards (and wipes) what it opened.
      */
     fun unlock(password: CharArray): KeptUnlock {
         if (!unlocking.tryLock()) {
@@ -1038,6 +1070,12 @@ class SessionKeeper(
         if (s.keysAtServer) {
             password.fill('\u0000')
             return KeptUnlock.KeysAtServer(s.endedByServer)
+        }
+        // Open already (a quick unlock opened it while this password was on its way): it came too late. The open keys
+        // stay as they are, and the password is not tried against them, so the answer says nothing about it.
+        if (synchronized(keysLock) { open != null }) {
+            password.fill('\u0000')
+            return KeptUnlock.Stale
         }
         val gen = wipeOpenKeys()
         val pin = pinToOpenAgainst(s)
@@ -1121,6 +1159,8 @@ class SessionKeeper(
         if (s.heldAsOperator) return KeptUnlock.HeldAsOperator
         // A session its server ended keeps no token: nothing can be asked.
         if (s.endedByServer || s.accessToken.isEmpty()) return KeptUnlock.KeysAtServer(signInNeeded = true)
+        // Open already (another unlock opened it after [s] was read): too late, as in [unlockOnce]; nothing is asked.
+        if (synchronized(keysLock) { open != null }) return KeptUnlock.Stale
         val gen = wipeOpenKeys()
         val pin = pinToOpenAgainst(s) ?: return KeptUnlock.Blocked
         val r = clientFor(s.origin).call(WireRoute.ACCOUNT_KEYS) { WireJson.json.decodeFromString(AccountKeys.serializer(), it) }
@@ -1240,6 +1280,12 @@ class SessionKeeper(
             if (s.keysAtServer) {
                 uvk.fill(0)
                 return KeptUnlock.KeysAtServer(s.endedByServer)
+            }
+            // Open already (the password opened it while the prompt was up): it came too late. The open keys stay as
+            // they are, and the key handed here is not tried against them, so the answer says nothing about it.
+            if (synchronized(keysLock) { open != null }) {
+                uvk.fill(0)
+                return KeptUnlock.Stale
             }
             val gen = wipeOpenKeys()
             val pin = pinToOpenAgainst(s)

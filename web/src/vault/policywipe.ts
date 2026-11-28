@@ -1,7 +1,8 @@
 import { ApiError, TrafficStoppedError } from "../api/client";
 import type { Mutation, PushResponse } from "../api/types";
 import { decodeName } from "../crypto/trust/grammar";
-import { deleteCopy, readWaiting, type WaitingRead } from "./idbcache";
+import { deleteCopy, markCopyStopped, readWaiting, type WaitingRead } from "./idbcache";
+import { counterJumped, markRestoreStop, restoreStopped } from "./restorestop";
 
 /**
  * A server's policy that forbids the offline copy (decided on 2026-11-17): before this browser wipes the copy it keeps of
@@ -41,6 +42,18 @@ export class NotThisAccountError extends Error {
   }
 }
 
+/**
+ * A sender's refusal: the copy carries its own stop after a jump of the server's counter (vault/restorestop.ts), read
+ * from the copy as the batch is handed over, so nothing more of it is sent (the browser may have refused the mark
+ * outside the copy that the transport's gate reads).
+ */
+export class CopyStoppedError extends Error {
+  constructor() {
+    super("the copy stopped after a jump of the server's counter");
+    this.name = "CopyStoppedError";
+  }
+}
+
 /** The clock the attempt's limits run on (a test drives its own). */
 export interface PolicyWipeClock {
   now(): number;
@@ -60,11 +73,21 @@ export interface PolicyWipeLimits {
   readonly requestMs?: number;
   readonly attemptMs?: number;
   readonly deleteWaitMs?: number;
+  /** How long a held removal's read of the copy is waited for ({@link POLICY_HELD_READ_MS}). */
+  readonly heldReadMs?: number;
   readonly clock?: PolicyWipeClock;
 }
 
+/**
+ * How long the run of a removal held from an earlier run waits for its read of the copy: the bound of a start's read of
+ * the copy's own stop (ui/opensession.ts START_STOP_READ_MS). That read waits behind a deletion of the copy that another
+ * live tab asked for and a connection holds up; one that does not come back in time leaves the copy as it is for this
+ * run, the removal still owed.
+ */
+export const POLICY_HELD_READ_MS = 2_000;
+
 /** How the run of sends ended. */
-export type AttemptEnd = "done" | "no_session" | "not_this_account" | "failed" | "limit";
+export type AttemptEnd = "done" | "no_session" | "not_this_account" | "copy_stopped" | "failed" | "limit";
 
 export interface SentOnce {
   /** The changes the server's own answer says it took (applied, or a duplicate of one it had). */
@@ -183,6 +206,7 @@ export async function sendWaitingOnce(
     }
     if (outcome.kind === "error") {
       if (outcome.e instanceof NotThisAccountError) return { taken, unsure, requests: requests - 1, end: "not_this_account" };
+      if (outcome.e instanceof CopyStoppedError) return { taken, unsure, requests: requests - 1, end: "copy_stopped" };
       if (mayHaveArrived(outcome.e)) for (const m of batch) unsure.add(m.mutationId);
       return { taken, unsure, requests, end: "failed" }; // the first request that fails ends the run: no second try
     }
@@ -206,6 +230,11 @@ export async function sendWaitingOnce(
  * The sender asks [mayWrite] itself (the question {@link sendWaitingOnce} asks, ui/session.ts policyWipeQuestion): of each
  * batch it is handed, whoever hands it, only the changes the question allows in that same step are sent, and a batch it
  * holds back whole makes no request (it answers with no result for any change).
+ *
+ * Before each batch the copy's own stop after a jump of the server's counter is read again, from the copy (the browser
+ * may have refused the mark outside it, which the transport's gate reads): once the copy carries it, the batch is
+ * refused with {@link CopyStoppedError} and nothing more is sent. The checks above follow that read, in the step that
+ * hands the batch to the transport.
  */
 export function senderForCopy(
   client: { getTokens(): unknown; boundUserId: string | null },
@@ -216,10 +245,12 @@ export function senderForCopy(
   const holds = (): boolean => client.getTokens() !== null && client.boundUserId === userId;
   if (!holds()) return null;
   const may = allowedBy(mayWrite);
-  return (mutations, signal) => {
-    if (!holds()) return Promise.reject(new NotThisAccountError());
+  return async (mutations, signal) => {
+    const copy = await readWaiting(userId);
+    if (copy.kind === "read" && copy.stopped) throw new CopyStoppedError();
+    if (!holds()) throw new NotThisAccountError();
     const allowed = mutations.filter(may);
-    return allowed.length === 0 ? Promise.resolve({ rev: 0, results: [] }) : wire.pushMutations(allowed, { signal });
+    return allowed.length === 0 ? { rev: 0, results: [] } : wire.pushMutations(allowed, { signal });
   };
 }
 
@@ -536,23 +567,65 @@ export interface PolicyWipeRun {
  * Sends what waits in [userId]'s copy once, with [send] (see {@link sendWaitingOnce}), counts what could not be sent at
  * the moment of the wipe, keeps that with [server]'s name, and wipes the copy. A copy whose earlier wipe was not made
  * is not sent from again: only its wipe is tried again. The notice is marked to be said only when the copy is gone; a
- * wipe that is held up and made later tells {@link onPolicyWipeMadeLater}. Never throws.
+ * wipe that is held up and made later tells {@link onPolicyWipeMadeLater}. [jump] is the number of the server's last jump
+ * that came with the rules' answer forbidding the copy (null: none came), held against the copy's cursor before anything
+ * of it is sent or deleted ({@link metJumpInRules}). Never throws.
  */
-export function removeCopyForPolicy(userId: string, server: string, send: SendOnce | null, mayWrite: MayWrite, limits: PolicyWipeLimits = {}): Promise<PolicyWipeRun> {
-  return exclusiveForCopy(userId, () => runOnce(userId, server, send, mayWrite, limits));
+export function removeCopyForPolicy(userId: string, server: string, send: SendOnce | null, mayWrite: MayWrite, limits: PolicyWipeLimits = {}, jump: number | null = null): Promise<PolicyWipeRun> {
+  return exclusiveForCopy(userId, () => runOnce(userId, server, send, mayWrite, limits, jump));
 }
 
 /** [runOnceMarked] with [userId]'s copy closed for new changes while it runs, and after it while its wipe is held. */
-async function runOnce(userId: string, server: string, send: SendOnce | null, mayWrite: MayWrite, limits: PolicyWipeLimits): Promise<PolicyWipeRun> {
+async function runOnce(userId: string, server: string, send: SendOnce | null, mayWrite: MayWrite, limits: PolicyWipeLimits, jump: number | null): Promise<PolicyWipeRun> {
   if (policyForbidsCopy()) markCopyBeingRemoved(userId);
-  const r = await runOnceMarked(userId, server, send, mayWrite, limits);
+  const r = await runOnceMarked(userId, server, send, mayWrite, limits, jump);
   if (r.gone || (heldNotice(userId) === null && !deleting.has(userId))) clearCopyBeingRemoved(userId);
   return r;
 }
 
-async function runOnceMarked(userId: string, server: string, send: SendOnce | null, mayWrite: MayWrite, limits: PolicyWipeLimits): Promise<PolicyWipeRun> {
+/**
+ * A copy stopped after a jump of the server's counter (vault/restorestop.ts) is left as it is (decided on 23 November
+ * 2026: the stop comes first, no copy goes without its person, and the operator's rule waits for the sign-out): nothing
+ * of it is sent, it is not deleted, and no notice is kept or said. A removal of it held from an earlier run ends with
+ * its notice (nothing of the copy was lost), and so does the mark of a removal under way; a deletion this tab already
+ * asked of the browser cannot be taken back. The next policy read that forbids the copy meets the stop again.
+ */
+function leaveStoppedCopy(userId: string): PolicyWipeRun {
+  dropHeldPolicyWipes(localStorage, userId);
+  return { notice: null, gone: false, sent: null };
+}
+
+/** How a copy meets the number of the server's last jump that the rules' answer carried ({@link metJumpInRules}). */
+type JumpInRules = "as_today" | "stopped" | "cannot_tell";
+
+/**
+ * The number of the server's last jump of its change counter that came with the rules' answer ([jump]; null where the
+ * answer carried none), held against [userId]'s copy's own cursor as [w] read it, without the vault's key (decided on 23
+ * November 2026: a device looks for the jump before it reads the server's rules). Above the cursor, the copy takes its
+ * stop by the road of a jump met at a sync: the mark outside the copy (held for the tab where the storage refuses it),
+ * then the copy's own mark; it answers `stopped`. Where the copy cannot be read, or its cursor is not a number, and the
+ * number says the restore command ran, it cannot be told: the safe side is that the copy stays, not stopped
+ * (`cannot_tell`). No number, a number of 0, no copy, a cursor of 0 (a copy that never synced has nothing to compare, as
+ * at a sync), and a number not above the cursor: the rule acts as before (`as_today`).
+ */
+async function metJumpInRules(userId: string, w: WaitingRead, jump: number | null): Promise<JumpInRules> {
+  if (jump === null || jump === 0 || w.kind === "none") return "as_today";
+  if (w.kind === "unreadable" || w.cursor === null) return "cannot_tell";
+  if (!counterJumped(w.cursor, jump)) return "as_today";
+  const mark = { at: Date.now(), cursor: w.cursor, served: jump };
+  markRestoreStop(userId, mark);
+  if (!(await markCopyStopped(userId, mark))) console.warn("the stop's mark was not written into the offline copy (the mark outside it and the unmoved cursor still hold)");
+  return "stopped";
+}
+
+/** A copy left as it is by this run without a stop (its cursor could not be read): a removal already owed stays owed. */
+const LEFT_AS_IT_IS: PolicyWipeRun = { notice: null, gone: false, sent: null };
+
+async function runOnceMarked(userId: string, server: string, send: SendOnce | null, mayWrite: MayWrite, limits: PolicyWipeLimits, jump: number | null): Promise<PolicyWipeRun> {
   const clock = limits.clock ?? realClock;
   const deadline = clock.now() + (limits.attemptMs ?? POLICY_WIPE_ATTEMPT_LIMIT_MS);
+  // This browser's own stop of the account, outside the copy (it also makes a copy that cannot be read a stopped one).
+  if (restoreStopped(userId)) return leaveStoppedCopy(userId);
   const held = heldNotice(userId);
   if (held !== null) {
     // A policy read since then allows the copy (read again under the lock): the pending wipe and its notice end, and
@@ -561,14 +634,35 @@ async function runOnceMarked(userId: string, server: string, send: SendOnce | nu
       dropHeldPolicyWipes(localStorage, userId);
       return { notice: null, gone: false, sent: null };
     }
+    // The copy's own stop, read where this tab holds no deletion of it (an open would wait behind that deletion): a copy
+    // that took its stop since the earlier run is left as it is. A mark that says the removal is held up counts only
+    // with this tab's own deletion: one left by a tab that closed holds nothing up, and its deletion is not pending.
+    // Another live tab's deletion is not known here, and the read waits behind it: within a bound, past which the copy
+    // is left as it is for this run (nothing is sent, nothing is deleted, and the removal stays owed with its notice).
+    if (!deleting.has(userId)) {
+      const now = await readWithin(userId, limits.heldReadMs ?? POLICY_HELD_READ_MS);
+      if (now === null) return { notice: null, gone: false, sent: null };
+      if (now.kind === "read" && now.stopped) return leaveStoppedCopy(userId);
+      const met = await metJumpInRules(userId, now, jump);
+      if (met === "stopped") return leaveStoppedCopy(userId);
+      if (met === "cannot_tell") return LEFT_AS_IT_IS;
+    }
     // An earlier run counted this copy and could not wipe it: nothing is sent again, the wipe is tried again.
     const gone = await wipe(userId, limits);
     return { notice: gone ? held : null, gone, sent: null };
   }
   const first = await readWaiting(userId);
   if (first.kind === "none") return { notice: null, gone: true, sent: null }; // no copy, or another run wiped it: nothing is said
+  // The copy carries its own stop (the browser may have refused the mark outside it): it is left as it is.
+  if (first.kind === "read" && first.stopped) return leaveStoppedCopy(userId);
+  // The jump's number in the rules' answer, before anything of the copy is sent or deleted.
+  const met = await metJumpInRules(userId, first, jump);
+  if (met === "stopped") return leaveStoppedCopy(userId);
+  if (met === "cannot_tell") return LEFT_AS_IT_IS;
   const sent = first.kind === "read" ? await sendWaitingOnce(first.pending, send, mayWrite, { requestMs: limits.requestMs, deadline, clock }) : null;
   const atWipe = first.kind === "read" ? await readWaiting(userId) : first;
+  // The copy took its stop while the attempt ran (a sync of another tab met the jump): it is not deleted all the same.
+  if (atWipe.kind === "read" && atWipe.stopped) return { ...leaveStoppedCopy(userId), sent };
   // The copy vanished under the run all the same (a wipe that did not take the lock, such as a store's own clean-up of a
   // copy it cannot write): what waited in it is counted from this run's own first read and what the server took since,
   // never as "nothing was lost".
@@ -576,6 +670,19 @@ async function runOnceMarked(userId: string, server: string, send: SendOnce | nu
   keepPolicyWipeNotice(userId, notice, false);
   const gone = await wipe(userId, limits);
   return { notice: gone ? notice : null, gone, sent };
+}
+
+/** [userId]'s copy read as {@link readWaiting} reads it, or null when the read does not come back within [ms]. */
+async function readWithin(userId: string, ms: number): Promise<WaitingRead | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([readWaiting(userId), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Wipes the copy; marks its notice to be said when it is gone, now or when what held it up ends. */
@@ -627,7 +734,7 @@ export function dropHeldPolicyWipes(storage: Store = localStorage, only?: string
  * made are tried again (nothing is sent), and their notices become sayable once their copies are gone. Only while the
  * policy still forbids the copy: when it no longer does, the held wipes end ({@link dropHeldPolicyWipes}). Never throws.
  */
-export async function retryHeldPolicyWipes(limits: PolicyWipeLimits = {}, storage: Store = localStorage): Promise<void> {
+export async function retryHeldPolicyWipes(limits: PolicyWipeLimits = {}, storage: Store = localStorage, jump: number | null = null): Promise<void> {
   if (!policyForbidsCopy()) {
     dropHeldPolicyWipes(storage);
     return;
@@ -640,5 +747,5 @@ export async function retryHeldPolicyWipes(limits: PolicyWipeLimits = {}, storag
   } catch {
     return;
   }
-  for (const copy of copies) await removeCopyForPolicy(copy, "", null, NOTHING_MAY_BE_WRITTEN, limits);
+  for (const copy of copies) await removeCopyForPolicy(copy, "", null, NOTHING_MAY_BE_WRITTEN, limits, jump);
 }

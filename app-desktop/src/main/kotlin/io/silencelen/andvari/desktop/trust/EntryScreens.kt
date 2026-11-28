@@ -22,6 +22,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.FirstRunNotice
 import io.silencelen.andvari.core.app.InstanceCardState
@@ -441,14 +443,61 @@ internal fun forgetDeletesLine(instance: InstanceSnapshot): UiText =
  * the dialog's dismiss; Escape and a click outside also cancel). Only its own confirm forgets.
  */
 @Composable
-internal fun ForgetServerQuestion(model: TrustModel, instance: InstanceSnapshot, close: () -> Unit) =
+internal fun ForgetServerQuestion(model: TrustModel, instance: InstanceSnapshot, close: () -> Unit) {
+    // Read again at every lock and unlock, and after an answer that said the check no longer held.
+    val content by model.content.collectAsState()
+    var reread by remember { mutableStateOf(0) }
+    val check = remember(instance, content, reread) { model.forgetCheck(instance) }?.takeIf { it.needsConfirmation }
+    val unfinished: @Composable () -> Unit = {
+        // The account signed in at this server: a restore of a backup not finished here goes with what is forgotten.
+        if (model.api.snapshot.instance?.label?.origin == instance.label.origin) UnfinishedRestoreLine(model)
+    }
+    if (check == null) {
+        ForgetQuestion(
+            named = { InstanceName(instance.label) },
+            line = forgetDeletesLine(instance),
+            close = close,
+            more = unfinished,
+            // The copy may have stopped since the check was read: the question stays up until the answer, and reads it anew then.
+            confirmFirst = true,
+        ) {
+            model.forgetServer(instance) { if (it === PlainResult.UNSENT_NOT_CONFIRMED) reread++ else close() }
+        }
+        return
+    }
     ForgetQuestion(
         named = { InstanceName(instance.label) },
-        line = forgetDeletesLine(instance),
         close = close,
-        // The account signed in at this server: a restore of a backup not finished here goes with what is forgotten.
-        more = { if (model.api.snapshot.instance?.label?.origin == instance.label.origin) UnfinishedRestoreLine(model) },
-    ) { model.forgetServer(instance) }
+        lines = {
+            for (part in forgetParts(check, content != null)) when (part) {
+                is ForgetPart.Said -> Say(part.line)
+                ForgetPart.Backup -> Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !model.api.snapshot.busy) {
+                    close()
+                    model.openBackup()
+                }
+            }
+            unfinished()
+        },
+        // Only this confirmation forgets; the question stays up until the answer says the check held.
+        confirmFirst = true,
+    ) {
+        model.forgetServerConfirmed(check) { if (it === PlainResult.STALE) reread++ else close() }
+    }
+}
+
+/** One part of the question over a stopped copy, in the order it is drawn. */
+internal sealed interface ForgetPart {
+    data class Said(val line: CopyLine) : ForgetPart
+    data object Backup : ForgetPart
+}
+
+/** What the question draws of the shared code's check: its line, the way to the backup while the vault is open, then what goes with the copy. */
+internal fun forgetParts(check: io.silencelen.andvari.core.app.ForgetServerCheck, contentOpen: Boolean): List<ForgetPart> = buildList {
+    check.restoredLine?.let { add(ForgetPart.Said(it)) }
+    if (check.backupOffered && contentOpen) add(ForgetPart.Backup)
+    check.countLine?.let { add(ForgetPart.Said(it)) }
+
+}
 
 /** "Remove" of an operator's account held here, behind the shared code's confirmation line ([HeldOperatorAccount.removeLine]). */
 @Composable
@@ -468,19 +517,32 @@ private fun HeldOperatorRemoval(model: TrustModel, s: AppSnapshot, held: io.sile
 
 /** The question's shape, for this server and for the one this computer knows at a move's new address. */
 @Composable
-private fun ForgetQuestion(named: @Composable () -> Unit, line: UiText = UiText.ph(Placeholder.FORGET_DELETES_COPY), close: () -> Unit, more: @Composable () -> Unit = {}, forget: () -> Unit) {
+private fun ForgetQuestion(
+    named: @Composable () -> Unit,
+    line: UiText = UiText.ph(Placeholder.FORGET_DELETES_COPY),
+    close: () -> Unit,
+    more: @Composable () -> Unit = {},
+    lines: (@Composable () -> Unit)? = null,
+    confirmFirst: Boolean = false,
+    forget: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = close,
         title = { Say(CopyKey.FORGET_THIS_SERVER) },
         text = {
             Column {
                 named()
-                Say(line)
-                more()
+                if (lines != null) {
+                    lines()
+                } else {
+                    Say(line)
+                    more()
+                }
             }
         },
         dismissButton = { DialogButton(UiText.of(CopyKey.CANCEL), onClick = close) },
-        confirmButton = { DialogButton(UiText.of(CopyKey.FORGET_THIS_SERVER)) { close(); forget() } },
+        // [confirmFirst]: the question stays up until the answer to the confirmation comes (it may say the check no longer holds).
+        confirmButton = { DialogButton(UiText.of(CopyKey.FORGET_THIS_SERVER)) { if (!confirmFirst) close(); forget() } },
     )
 }
 

@@ -17,8 +17,8 @@ import kotlin.test.assertTrue
 /**
  * What this device remembers of a decline given to an invitation to a vault whose kept copy it holds (decided on
  * 24 November 2026): the decline keeps the copy open for the add it answered, as an answer the server refused does, and
- * the memory ends as that one's ends. An accept whose outcome is not known keeps the copy closed after the next sync,
- * and a decline after it opens the copy; whatever the syncs after a decline bring, the copy stays open for its add; a
+ * the memory ends as that one's ends. An accept whose outcome is not known opens the copy too, also after the next sync,
+ * and a decline after it keeps it open; whatever the syncs after a decline bring, the copy stays open for its add; a
  * later add is asked afresh and closes the copy; a trust engine started afresh remembers nothing; and an adoption ends
  * the memory. Each decline here is one whose record and leave are not known, so nothing but the memory opens the copy.
  *
@@ -112,17 +112,17 @@ class KeptCopyDeclineMemoryTest {
     }
 
     /**
-     * An accept whose outcome is not known keeps the copy closed after the next sync (decided on 24 November 2026: whether
-     * it should open the copy is not built); a decline after it, whose record and leave are not known, opens the copy, and
-     * three syncs later it is still open and the same add is still there to be answered.
+     * An accept whose outcome is not known opens the copy for its add, as a decline does, also after the next sync, where
+     * the same add is asked again (decided on 24 November 2026); a decline after it, whose record and leave are not known,
+     * keeps the copy open, and three syncs later it is still open and the same add is still there to be answered.
      */
     @Test
-    fun anAcceptNotKnownStaysClosedAndADeclineNotKnownAfterItOpensTheCopy() = runBlocking<Unit> {
+    fun anAcceptNotKnownOpensTheCopyAndADeclineNotKnownAfterItKeepsItOpen() = runBlocking<Unit> {
         val a = asked()
         a.acceptNotKnown("the accept")
         a.assertOpen("the accept not known, before the next sync")
         a.sync()
-        a.assertClosed("the accept not known, after the next sync")
+        a.assertOpen("the accept not known, after the next sync")
         a.assertAskedAgain("the accept not known, after the next sync")
         a.declineNotKnown("the decline")
         a.assertOpen("the decline not known")

@@ -23,7 +23,10 @@ class PolicyWipeMarks(private val state: DeviceState) {
     class Count(
         /** Changes that could not be sent (refused, never reached, held as refused, parked, kept saves not finished). */
         val notSent: Int,
-        /** Changes whose request went out and got no answer in time: they may or may not have arrived. */
+        /**
+         * Changes whose request went out and got no answer in time, and plans of a move or a copy into another vault kept
+         * to finish: they may or may not have arrived.
+         */
         val unsure: Int,
         /** Part of the copy could not be read: how many were lost cannot be told (never said as none). */
         val cannotTell: Boolean,

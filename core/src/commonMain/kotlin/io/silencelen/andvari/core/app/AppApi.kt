@@ -139,9 +139,19 @@ interface FastUnlock {
  * surface would show. This one makes no kit: the vault opens for filling, nothing is sent about the kit, and the kit is
  * left to the app's next opening ([AccountSnapshot.kitDueAtOpening]): quick unlock stays off until a kit is confirmed,
  * so the app's next unlock is with the master password and shows the fresh kit then.
+ *
+ * Neither unlock of this surface marks what its opening says as seen: the surface shows none of it, so a line about a
+ * change that was not saved stays for the app's own next opening to tell.
  */
 interface UnlockForFilling {
     suspend fun unlockForFilling(screen: LockedScreen, password: String): VaultUnlockResult
+
+    /**
+     * The quick unlock of the surface that only fills: [AppApi.quickUnlock], with the same answers and the same refusals.
+     * That surface reports no notice shown, so what its opening takes to say goes back when it closes. It reaches no account whose kit is not confirmed (quick unlock
+     * stays off until one is), so it makes no kit either.
+     */
+    suspend fun quickUnlockForFilling(screen: LockedScreen): QuickUnlockResult
 }
 
 interface AppApi {
@@ -269,7 +279,8 @@ interface AppApi {
     /**
      * How many changes made on this device wait to be sent and are held in memory only (a device that keeps nothing at
      * rest: a desktop without "Keep me signed in", or any device under a policy that forbids the copy). A lock keeps
-     * them, sealed, and they are sent after the next unlock; ending the app loses them. Before the app ends by the
+     * them, sealed, and they are sent after the next unlock; the server's end of the session keeps them too, and they
+     * are sent after the next sign-in of the same account (a sign-out drops them); ending the app loses them. Before the app ends by the
      * person's own act (quitting it), when this is above 0, ask first with the number, as a sign-out does. 0 when none.
      * It counts everything that waits in memory: the queue, and the saves and moves kept to be finished. Null when that
      * cannot be told now (locked, with such kept records in memory, which stay sealed until the next unlock): then ask
@@ -378,6 +389,25 @@ interface DesktopAppApi : AppApi {
 
     /** "Restore a backup", over the vault open now (the desktop's alone). */
     val restores: BackupRestoreApi
+
+    /**
+     * The question before "Keep me signed in on this computer" goes off while the vault open now keeps a copy at rest that
+     * stopped at a jump of the server's change counter: turning it off deletes that copy now (and with it the stop). Where
+     * it is not null, show [KeepOffCheck.line] and turn the switch off only on the person's confirmation, as the sign-out
+     * asks ([AppApi.signOutCheck]); the switch-off itself is as before ([io.silencelen.andvari.core.app.engine.EngineAppApi.atRestConsentChanged]
+     * before the files are deleted). The same object while that holds; null otherwise (nothing to ask). Additive.
+     */
+    fun keepOffCheck(): KeepOffCheck?
+
+    /**
+     * The person's answer to [check] ([keepOffCheck], the question on show): "Turn it off". The stop ends here: the vault
+     * goes on in memory from what the server holds, and the changes that waited in the copy go with it, as at a sign-out
+     * (decided on 26 November 2026; [KeepOffCheck.countLine] said how many), and the stopped copy at rest is deleted (decided on 24
+     * November 2026: a stopped copy goes only by its person's own end). Call it before the switch goes off; a stopped copy
+     * at rest that no answer reached stays, and the switch with it. DONE once the copy is gone; STALE where [check] is no
+     * longer the question on show (ask again); FAILED where the copy could not be deleted. Additive.
+     */
+    suspend fun keepOffConfirmed(check: KeepOffCheck): PlainResult
 }
 
 /** Where the app is, at the top. */
@@ -685,6 +715,9 @@ enum class QuickUnlockResult(override val trouble: Trouble? = null, override val
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -712,6 +745,9 @@ enum class VaultUnlockResult(override val trouble: Trouble? = null, override val
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
 
     // The three below carry no trouble: each is this intent's own reason, said by its sentence.
 
@@ -776,6 +812,13 @@ enum class Trouble {
 
     /** Anything else. Nothing the server sent is shown for it. */
     FAILED,
+
+    /**
+     * This device's copy of the account is stopped at a jump of its server's change counter, and the ask is not one a
+     * stopped copy sends ([io.silencelen.andvari.core.client.net.StoppedCopyRule]): nothing was sent. Its sentence is
+     * [CopyKey.RESTORED_NOT_ASKED]. Additive.
+     */
+    SERVER_STOPPED,
 }
 
 /**
@@ -801,6 +844,9 @@ enum class PlainResult(override val trouble: Trouble? = null, override val sente
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
 
     /**
      * [AppApi.signOut] without the person's second confirmation while changes made on this device were not sent, or
@@ -829,20 +875,88 @@ class SignOutCheck internal constructor(
     val canSendFirst: Boolean,
     internal val origin: String,
     internal val userId: String,
+    /**
+     * This device's copy of the account stopped at a jump of the server's change counter
+     * ([AccountSnapshot.restoredStop]): the sign-out that ends the stop deletes the copy, with the saves the server may no
+     * longer have, so it asks about a backup file first ([restoredLine]). Read from the open copy, or while locked from
+     * what this device knows of the copy at rest. Additive.
+     */
+    val restoredStop: Boolean = false,
 ) {
-    /** The act needs the person's second confirmation of this check: changes would be lost, or this device cannot tell. */
-    val needsConfirmation: Boolean get() = unsentChanges != 0
+    /**
+     * The act needs the person's second confirmation of this check: changes would be lost, or this device cannot tell, or
+     * the copy is stopped at a jump of the server's counter ([restoredStop]: its saves may be what the server no longer has).
+     */
+    val needsConfirmation: Boolean get() = unsentChanges != 0 || restoredStop
 
-    /** The line of that confirmation; null when nothing waits. */
+    /**
+     * Where [restoredStop]: [CopyKey.RESTORED_KEEP_SAVES], the question about a backup file, shown before [line]; null
+     * otherwise. Additive.
+     */
+    val restoredLine: CopyLine? get() = if (restoredStop) CopyLine.of(CopyKey.RESTORED_KEEP_SAVES) else null
+
+    /**
+     * The line of that confirmation; null when nothing waits. Over a copy stopped at a jump of the server's counter
+     * ([restoredStop]) it counts what goes with the copy, or says that it cannot count while locked (decided on
+     * 26 November 2026).
+     */
     val line: CopyLine?
         get() = when (unsentChanges) {
-            null -> CopyLine.of(CopyKey.SIGN_OUT_UNSENT_UNKNOWN)
+            null -> CopyLine.of(if (restoredStop) CopyKey.RESTORED_UNSENT_UNKNOWN else CopyKey.SIGN_OUT_UNSENT_UNKNOWN)
             0 -> null
-            else -> CopyLine.of(CopyKey.SIGN_OUT_UNSENT_LOST, unsentChanges.toString())
+            1 -> if (restoredStop) CopyLine.of(CopyKey.RESTORED_UNSENT_ONE) else CopyLine.of(CopyKey.SIGN_OUT_UNSENT_LOST, "1")
+            else -> if (restoredStop) CopyLine.of(CopyKey.RESTORED_UNSENT_MANY, unsentChanges.toString()) else CopyLine.of(CopyKey.SIGN_OUT_UNSENT_LOST, unsentChanges.toString())
         }
 
     /** The button for [AppApi.sendBeforeSignOut], where [canSendFirst]. */
     val sendFirstLabel: CopyLine? get() = if (canSendFirst) CopyLine.of(CopyKey.SIGN_OUT_SEND_FIRST) else null
+}
+
+/**
+ * What turning "Keep me signed in" off on a computer would delete that the server may no longer have
+ * ([DesktopAppApi.keepOffCheck]): the copy at rest stopped at a jump of the server's change counter. It carries the
+ * person's confirmation, so it is made only by the app interface.
+ */
+class KeepOffCheck internal constructor(
+    internal val origin: String,
+    internal val userId: String,
+    /**
+     * Asked while the vault is locked: this computer cannot count what goes, and no backup file can be made until the
+     * vault is unlocked. Additive.
+     */
+    val locked: Boolean = false,
+    /**
+     * The changes made on this computer that the server does not have and that go with the copy, counted as the sign-out
+     * counts them ([SignOutCheck.unsentChanges]); null where it cannot tell (locked). Additive.
+     */
+    val unsentChanges: Int? = null,
+) {
+    /**
+     * The question to show before the switch goes off: [CopyKey.RESTORED_KEEP_OFF_LOCKED] while [locked], else
+     * [CopyKey.RESTORED_KEEP_OFF_OPEN].
+     */
+    val line: CopyLine get() = CopyLine.of(if (locked) CopyKey.RESTORED_KEEP_OFF_LOCKED else CopyKey.RESTORED_KEEP_OFF_OPEN)
+
+    /** "Export an encrypted backup" is offered under [line], before [countLine]: the vault is open. Additive. */
+    val backupOffered: Boolean get() = !locked
+
+    /**
+     * Last: what goes with the copy, as the sign-out's check of a stopped copy says it ([SignOutCheck.line]), or that it
+     * cannot be counted while locked; null where nothing goes. Additive.
+     */
+    val countLine: CopyLine? get() = stoppedCopyCountLine(unsentChanges)
+}
+
+/**
+ * The line that counts what goes with a copy stopped at a jump of the server's counter, as [SignOutCheck.line] gives it
+ * there: the count ([CopyKey.RESTORED_UNSENT_ONE], [CopyKey.RESTORED_UNSENT_MANY]), or [CopyKey.RESTORED_UNSENT_UNKNOWN]
+ * where it cannot be counted (null); none where nothing goes. For [KeepOffCheck] and [ForgetServerCheck].
+ */
+internal fun stoppedCopyCountLine(unsentChanges: Int?): CopyLine? = when (unsentChanges) {
+    null -> CopyLine.of(CopyKey.RESTORED_UNSENT_UNKNOWN)
+    0 -> null
+    1 -> CopyLine.of(CopyKey.RESTORED_UNSENT_ONE)
+    else -> CopyLine.of(CopyKey.RESTORED_UNSENT_MANY, unsentChanges.toString())
 }
 
 /** [AppApi.sendBeforeSignOut]. */

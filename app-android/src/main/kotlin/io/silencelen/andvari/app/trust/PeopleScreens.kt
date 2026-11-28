@@ -56,29 +56,33 @@ private fun PromptView(model: TrustModel, s: AppSnapshot, p: AccountPrompt) {
         is AccountPrompt.RecoveryRequest -> RecoveryRequestAlert(model, s, p)
         is AccountPrompt.RecoveryKeyChanged -> {
             var password by remember(p) { mutableStateOf("") }
+            val offer = recoveryKeyChangedOffer(p)
             Say(p.body)
-            MasterPasswordField(s, password) { password = it }
+            offer.line?.let { Say(it) }
+            if (offer.passwordField) MasterPasswordField(s, password) { password = it }
             // "Turn off operator recovery" is the default.
-            Main(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_TURN_OFF), enabled = password.isNotEmpty() && !s.busy, busy = s.busy) {
+            if (CopyKey.RECOVERY_KEY_CHANGED_TURN_OFF in offer.buttons) Main(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_TURN_OFF), enabled = password.isNotEmpty() && !s.busy, busy = s.busy) {
                 val pw = password
                 model.run({ recovery.answerRecoveryKeyChanged(p, false, pw) }) { password = "" }
             }
-            Second(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_KEEP), enabled = password.isNotEmpty() && !s.busy) {
+            if (CopyKey.RECOVERY_KEY_CHANGED_KEEP in offer.buttons) Second(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_KEEP), enabled = password.isNotEmpty() && !s.busy) {
                 val pw = password
                 model.run({ recovery.answerRecoveryKeyChanged(p, true, pw) }) { password = "" }
             }
-            Quieter(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_LATER), enabled = !s.busy) { model.act { recovery.recoveryKeyChangedLater(p) } }
+            if (CopyKey.RECOVERY_KEY_CHANGED_LATER in offer.buttons) Quieter(UiText.of(CopyKey.RECOVERY_KEY_CHANGED_LATER), enabled = !s.busy) { model.act { recovery.recoveryKeyChangedLater(p) } }
         }
         is AccountPrompt.KeepOperatorRecovery -> {
             var password by remember(p) { mutableStateOf("") }
+            val offer = keepOperatorOffer(p)
+            offer.line?.let { Say(it) }
             // "Not now" is the default: it sends nothing.
-            Main(UiText.of(CopyKey.KEEP_OPERATOR_NOT_NOW), enabled = !s.busy, busy = false) { model.act { recovery.keepOperatorRecoveryNotNow(p) } }
-            MasterPasswordField(s, password) { password = it }
-            Second(UiText.of(CopyKey.KEEP_OPERATOR_KEEP), enabled = password.isNotEmpty() && !s.busy) {
+            if (CopyKey.KEEP_OPERATOR_NOT_NOW in offer.buttons) Main(UiText.of(CopyKey.KEEP_OPERATOR_NOT_NOW), enabled = !s.busy, busy = false) { model.act { recovery.keepOperatorRecoveryNotNow(p) } }
+            if (offer.passwordField) MasterPasswordField(s, password) { password = it }
+            if (CopyKey.KEEP_OPERATOR_KEEP in offer.buttons) Second(UiText.of(CopyKey.KEEP_OPERATOR_KEEP), enabled = password.isNotEmpty() && !s.busy) {
                 val pw = password
                 model.run({ recovery.answerKeepOperatorRecovery(p, true, pw) }) { password = "" }
             }
-            Quieter(UiText.of(CopyKey.KEEP_OPERATOR_TURN_OFF), enabled = password.isNotEmpty() && !s.busy) {
+            if (CopyKey.KEEP_OPERATOR_TURN_OFF in offer.buttons) Quieter(UiText.of(CopyKey.KEEP_OPERATOR_TURN_OFF), enabled = password.isNotEmpty() && !s.busy) {
                 val pw = password
                 model.run({ recovery.answerKeepOperatorRecovery(p, false, pw) }) { password = "" }
             }
@@ -92,6 +96,22 @@ private fun PromptView(model: TrustModel, s: AppSnapshot, p: AccountPrompt) {
         is AccountPrompt.FinishServerSetup -> {}
     }
 }
+
+/**
+ * What one of the two operator-recovery questions offers: its buttons by key in the order they are drawn, whether the
+ * master password field is drawn, and the line under the question (null where there is none).
+ */
+internal class RecoveryPromptOffer(val buttons: List<CopyKey>, val passwordField: Boolean, val line: CopyKey?)
+
+/** The recovery key's change: on a stopped copy only the button that sends nothing, under the stopped line. */
+internal fun recoveryKeyChangedOffer(p: AccountPrompt.RecoveryKeyChanged): RecoveryPromptOffer =
+    if (p.stoppedLine != null) RecoveryPromptOffer(listOf(CopyKey.RECOVERY_KEY_CHANGED_LATER), false, p.stoppedLine)
+    else RecoveryPromptOffer(listOf(CopyKey.RECOVERY_KEY_CHANGED_TURN_OFF, CopyKey.RECOVERY_KEY_CHANGED_KEEP, CopyKey.RECOVERY_KEY_CHANGED_LATER), true, null)
+
+/** Whether the operator may keep the account's recovery: on a stopped copy only the button that sends nothing, under the stopped line. */
+internal fun keepOperatorOffer(p: AccountPrompt.KeepOperatorRecovery): RecoveryPromptOffer =
+    if (p.stoppedLine != null) RecoveryPromptOffer(listOf(CopyKey.KEEP_OPERATOR_NOT_NOW), false, p.stoppedLine)
+    else RecoveryPromptOffer(listOf(CopyKey.KEEP_OPERATOR_NOT_NOW, CopyKey.KEEP_OPERATOR_KEEP, CopyKey.KEEP_OPERATOR_TURN_OFF), true, null)
 
 /** The one-tap list "People you've connected with": every row ticked, "Use these on this device" and "Later". */
 @Composable

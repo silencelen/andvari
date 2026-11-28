@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -151,7 +153,7 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
             }
             importing != null -> ImportView(c, state, importing)
             exporting != null -> ExportPanel(model, c, exporting)
-            trash != null -> TrashView(c, state, trash)
+            trash != null -> TrashView(model, c, state, trash)
             history != null -> HistoryView(model, c, state, history)
             e != null -> ItemEditor(model, c, state, e, e.itemId?.let { id -> guardedRead(null, null) { c.itemDetail(id) } }) { editing = null }
             detail != null -> ItemDetailView(model, c, state, detail, onEdit = { editing = Editing(detail.type, detail.itemId) }) { open = null }
@@ -317,7 +319,10 @@ internal val SEARCH_ROW_MIN_WIDTH = 600.dp
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun VaultItemsList(model: TrustModel, c: VaultContent, state: ContentState, header: @Composable () -> Unit, onNew: (String) -> Unit, onOpen: (String) -> Unit) {
+internal fun VaultItemsList(
+    model: TrustModel, c: VaultContent, state: ContentState, header: @Composable () -> Unit, onNew: (String) -> Unit,
+    listState: LazyListState = rememberLazyListState(), onOpen: (String) -> Unit,
+) {
     // As the current app's: fresh at each unlock (a filter that outlived a session would read as missing items).
     var typeFilter by remember(c) { mutableStateOf<String?>(null) }
     var vaultFilter by remember(c) { mutableStateOf<String?>(null) }
@@ -325,7 +330,7 @@ private fun VaultItemsList(model: TrustModel, c: VaultContent, state: ContentSta
     val shown = listRows(state, typeFilter, vaultFilter, sort)
     // Every login's health in one pass, kept by the shared code until the items, their uses or the verdicts change.
     val health = guardedRead(null, emptyMap()) { c.itemHealth() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
         item(key = "attention") { Column(Modifier.fillMaxWidth()) { header() } }
         stickyHeader(key = "search") {
             // The page's own colour (the window's surface), so the held search box hides the rows scrolling under it.
@@ -347,7 +352,8 @@ private fun VaultItemsList(model: TrustModel, c: VaultContent, state: ContentSta
                 for (line in closedVaultLines(state, vaultFilter)) Say(UiText.Plain(line), color = MaterialTheme.colorScheme.error)
                 // The content's error and its notice, in the current app's error bar and notice bar; core's notice, among
                 // them what a lock cut short, by kind and with counts (noticeKind LOCK).
-                ContentSaid(c, state)
+                // The model is told it is drawn only while the list stands at its very top: scrolled at all, it may be out of view.
+                ContentSaid(model, c, state, told = !listState.canScrollBackward)
                 // A copy or a move that went on although it looked short of space, on sizes a co-member declared: the server decides.
                 spaceLine(state, informational = true)?.let { Quiet(UiText.of(it)) }
                 // Whatever the content reports is shown; nothing is invented.
@@ -511,14 +517,29 @@ internal fun sharedMark(item: ItemSummary): UiText? = when {
 
 /**
  * The content's error, in the current app's error bar, and its notice: in the notice bar, or in the error bar when it
- * is not a success ([noticeIsWarning]), so "the server did not do it" never reads as done.
+ * is not a success ([noticeIsWarning]), so "the server did not do it" never reads as done. While the notice is drawn
+ * and [told], the model is told ([NoticeOnShow]); a place where the line may be scrolled out of view passes false.
  */
 @Composable
-internal fun ContentSaid(c: VaultContent, state: ContentState) {
+internal fun ContentSaid(model: TrustModel, c: VaultContent, state: ContentState, told: Boolean = true) {
     state.error?.let { ErrorBar(UiText.Plain(it)) { c.dismissError() } }
     state.notice?.let {
+        if (told) state.noticeToken?.let { token -> NoticeOnShow(model, token) }
         if (noticeIsWarning(state.noticeKind)) ErrorBar(UiText.Plain(it)) { c.dismissNotice() }
         else NoticeBar(UiText.Plain(it)) { c.dismissNotice() }
+    }
+}
+
+/**
+ * The notice [token] is drawn here: the model is told from now until the notice changes or the screen that draws it is
+ * left ([TrustModel.noticeDrawn], [TrustModel.noticeNotDrawn]). The model counts the time and knows whether the window
+ * is minimised or hidden; a frame drawn again tells it nothing new.
+ */
+@Composable
+internal fun NoticeOnShow(model: TrustModel, token: Long) {
+    DisposableEffect(model, token) {
+        model.noticeDrawn(token)
+        onDispose { model.noticeNotDrawn(token) }
     }
 }
 
@@ -1218,7 +1239,7 @@ internal fun trashRowName(t: TrashItemView): UiText = when {
  * with restore and delete forever where the content allows them, the latter behind a confirmation.
  */
 @Composable
-private fun TrashView(c: VaultContent, state: ContentState, rows: List<TrashItemView>) {
+internal fun TrashView(model: TrustModel, c: VaultContent, state: ContentState, rows: List<TrashItemView>) {
     val scope = rememberWorkScope()
     var answer by remember(c) { mutableStateOf<String?>(null) }
     var purging by remember(c) { mutableStateOf<String?>(null) }
@@ -1227,7 +1248,8 @@ private fun TrashView(c: VaultContent, state: ContentState, rows: List<TrashItem
     answer?.let { ErrorBar(UiText.Plain(it)) { answer = null } }
     // A restore or a delete for good the server answered as done and did not perform is said here, where the next
     // read of the trash finds it, as a warning (NOT_DONE_ON_SERVER), never as a success.
-    ContentSaid(c, state)
+    // The trash sits in a column that scrolls: the line may be out of view, so the model is not told it is drawn here.
+    ContentSaid(model, c, state, told = false)
     if (rows.isEmpty()) Say(Placeholder.VAULT_EMPTY)
     rows.forEach { t ->
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {

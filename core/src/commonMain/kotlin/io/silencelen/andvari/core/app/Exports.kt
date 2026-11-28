@@ -72,11 +72,15 @@ internal class ExportSession(val kind: ExportKind, val lines: List<ExportVault>,
     fun order(): List<String> = lines.map { it.vaultId }.filter { it in included || it == personalId }
 }
 
-internal fun exportView(s: ExportSession, csv: ExportCsv.Warnings?, logins: Int, items: Int, plan: AttachmentPlan?): ExportView {
+/** [counts]: each vault's count as the file will hold it, in place of the lines' own counts; a vault it lacks holds none. */
+internal fun exportView(s: ExportSession, csv: ExportCsv.Warnings?, logins: Int, items: Int, plan: AttachmentPlan?, counts: Map<String, Int>? = null): ExportView {
     fun bucket(title: String, names: List<String>) = ImportBucketView(title, names.size, names.take(ExportCopy.NAMES_SHOWN).map(ExportCopy::safeName))
     return ExportView(
         kind = s.kind,
-        vaults = s.lines.map { ExportVaultView(it.vaultId, it.name, it.vaultId == s.personalId, it.itemCount, it.vaultId in s.included || it.vaultId == s.personalId) },
+        vaults = s.lines.map {
+            val n = if (counts == null) it.itemCount else counts[it.vaultId] ?: 0
+            ExportVaultView(it.vaultId, it.name, it.vaultId == s.personalId, n, it.vaultId in s.included || it.vaultId == s.personalId)
+        },
         offlineNote = s.offlineNote,
         count = if (s.kind == ExportKind.CSV) logins else items,
         warnings = if (csv == null) emptyList() else listOf(

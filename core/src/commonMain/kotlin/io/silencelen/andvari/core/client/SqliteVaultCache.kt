@@ -7,6 +7,10 @@ import io.silencelen.andvari.core.model.WireVault
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
 
@@ -31,6 +35,10 @@ class SqliteVaultCache(private val db: SqlBox, private val accountUserId: String
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val idList = ListSerializer(String.serializer())
 
+    /** How many savepoints are open inside the box's transaction; each one's name is its depth. Declared before the
+     *  first open's form steps use it. */
+    private var savepoints = 0
+
     init {
         migrate()
         // Same-file/different-account sanity (defense in depth on top of per-user names):
@@ -42,7 +50,8 @@ class SqliteVaultCache(private val db: SqlBox, private val accountUserId: String
             db.tx {
                 db.exec("DELETE FROM items"); db.exec("DELETE FROM grants"); db.exec("DELETE FROM vaults")
                 db.exec("DELETE FROM queue"); db.exec("DELETE FROM kv")
-                db.exec("DELETE FROM held"); db.exec("DELETE FROM consumed_delete_ids"); db.exec("DELETE FROM transfer_seq")
+                db.exec("DELETE FROM held"); db.exec("DELETE FROM held_rows")
+                db.exec("DELETE FROM consumed_delete_ids"); db.exec("DELETE FROM transfer_seq")
                 db.exec("INSERT INTO kv(key,value) VALUES('userId',?)", accountUserId)
             }
         }
@@ -103,12 +112,101 @@ class SqliteVaultCache(private val db: SqlBox, private val accountUserId: String
             db.tx { db.exec("ALTER TABLE vaults ADD COLUMN wireJson TEXT") }
             db.userVersion = 3
         }
+        if (db.userVersion == 3) {
+            // v4: no stored value grows with the number of items. A held vault kept every item and every parked write
+            // inside its one `held.json`, and the quarantined rows were one list in one client-state value: on Android,
+            // whose cursor reads one row through a window of fixed size, one such row past the window could no longer be
+            // read at all, and every sync stopped there. Now a held vault's items and parked writes are rows of
+            // `held_rows`, and each quarantined row is a client-state entry of its own. The step splits what the older
+            // form holds at the JSON level, element by element and in order, so nothing is dropped; it reads each old
+            // value in pieces, so a value larger than any window still moves. Idempotent: a stop before the version is
+            // written does the step again over a form it has already split, which changes nothing.
+            //
+            // Each value moves under a savepoint of its own. A value that cannot be moved now (the step runs out of
+            // memory on it, or any other failure) is left exactly as it was, the others move, the store opens, and the
+            // form stays 3, so that the next open tries that value again. A value that is not JSON at all is no such
+            // failure: it can never move, it is left as it is, and the form becomes 4.
+            var allMoved = true
+            db.tx {
+                db.exec(
+                    """CREATE TABLE IF NOT EXISTS held_rows(vaultId TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL,
+                       json TEXT NOT NULL, PRIMARY KEY(vaultId, kind, n))""",
+                )
+                for (vaultId in db.query("SELECT vaultId FROM held") { it.string(0)!! }) {
+                    if (!moved { splitHeld(vaultId) }) allMoved = false
+                }
+                if (!moved(::splitQuarantine)) allMoved = false
+            }
+            if (allMoved) db.userVersion = 4
+        }
     }
+
+    /** Run one value's step of the v4 move under a savepoint: true when it went through, false when it was left as it was. */
+    private fun moved(step: () -> Unit): Boolean = try {
+        underSavepoint(step)
+        true
+    } catch (e: Throwable) {
+        // Not swallowed: the value stays in the older form and the form number stays, so the next open tries again.
+        false
+    }
+
+    private fun splitHeld(vaultId: String) {
+        val obj = wholeText("held", "json", "vaultId", vaultId)?.let(::jsonObject) ?: return
+        val items = obj[HELD_ITEMS] as? JsonArray
+        val parked = obj[HELD_PARKED] as? JsonArray
+        if (items.isNullOrEmpty() && parked.isNullOrEmpty()) return
+        items?.forEachIndexed { n, el -> putHeldRow(vaultId, HELD_ITEMS, n, el.toString()) }
+        parked?.forEachIndexed { n, el -> putHeldRow(vaultId, HELD_PARKED, n, el.toString()) }
+        val header = JsonObject(obj + mapOf(HELD_ITEMS to JsonArray(emptyList()), HELD_PARKED to JsonArray(emptyList())))
+        db.exec("UPDATE held SET json=? WHERE vaultId=?", header.toString(), vaultId)
+    }
+
+    /** The quarantined rows: one list in one value before, one entry per row now, in order. */
+    private fun splitQuarantine() {
+        val quarantineKey = "cs:" + VaultCache.QUARANTINE_KEY
+        val quarantined = wholeText("kv", "value", "key", quarantineKey)?.let { jsonElement(it) as? JsonArray } ?: return
+        quarantined.forEachIndexed { n, el ->
+            db.exec("INSERT OR REPLACE INTO kv(key,value) VALUES(?,?)", "cs:" + VaultCache.quarantineKey(n), el.toString())
+        }
+        db.exec("DELETE FROM kv WHERE key=?", quarantineKey)
+    }
+
+    /**
+     * The whole TEXT of [column] in the row of [table] whose [keyColumn] is [key], read in pieces of [PIECE_CHARS]
+     * characters, each far under any cursor window: a value larger than the window still reads. Null when no row.
+     */
+    private fun wholeText(table: String, column: String, keyColumn: String, key: String): String? {
+        val length = db.query("SELECT length($column) FROM $table WHERE $keyColumn=?", key) { it.long(0) }.firstOrNull() ?: return null
+        val out = StringBuilder()
+        var at = 1L
+        while (at <= length) {
+            out.append(db.query("SELECT substr($column, $at, $PIECE_CHARS) FROM $table WHERE $keyColumn=?", key) { it.string(0) }.firstOrNull().orEmpty())
+            at += PIECE_CHARS
+        }
+        return out.toString()
+    }
+
+    /** [text] as JSON; null only when it is not JSON. Every other failure (running out of memory among them) is thrown. */
+    private fun jsonElement(text: String): JsonElement? = try {
+        json.parseToJsonElement(text)
+    } catch (e: SerializationException) {
+        null
+    }
+
+    private fun jsonObject(text: String): JsonObject? = jsonElement(text) as? JsonObject
+
+    private fun putHeldRow(vaultId: String, kind: String, n: Int, text: String) =
+        db.exec("INSERT OR REPLACE INTO held_rows(vaultId,kind,n,json) VALUES(?,?,?,?)", vaultId, kind, n, text)
 
     private fun kv(key: String): String? =
         db.query("SELECT value FROM kv WHERE key=?", key) { it.string(0) }.firstOrNull()
 
     override fun cursor(): Long = lock.withLock { kv("cursor")?.toLongOrNull() ?: 0L }
+
+    override fun cursorRead(): Long? = lock.withLock {
+        val kept = kv("cursor")
+        if (kept == null) 0L else kept.toLongOrNull()?.takeIf { it >= 0 }
+    }
 
     // Root cause A, A5: client state rides the same kv table under a "cs:" prefix. clear() resets only
     // the cursor, so a resync keeps the account-state high-water mark (a rollback guard that a resync
@@ -118,6 +216,23 @@ class SqliteVaultCache(private val db: SqlBox, private val accountUserId: String
     override fun setClientState(key: String, value: String?): Unit = lock.withLock {
         if (value == null) db.exec("DELETE FROM kv WHERE key=?", "cs:$key")
         else db.exec("INSERT OR REPLACE INTO kv(key,value) VALUES(?,?)", "cs:$key", value)
+    }
+
+    // A family is the keys from "cs:<prefix>" up to the key just past every key that starts with it (the prefix with its
+    // last character raised by one): TEXT comparisons only, as the box's contract asks.
+    override fun clientStates(prefix: String): List<Pair<String, String>> = lock.withLock {
+        db.query("SELECT key,value FROM kv WHERE key>=? AND key<? ORDER BY key", "cs:$prefix", "cs:" + pastPrefix(prefix)) { r ->
+            r.string(0)!!.removePrefix("cs:") to r.string(1)!!
+        }
+    }
+
+    override fun clearClientStates(prefix: String): Unit = lock.withLock {
+        db.exec("DELETE FROM kv WHERE key>=? AND key<?", "cs:$prefix", "cs:" + pastPrefix(prefix))
+    }
+
+    private fun pastPrefix(prefix: String): String {
+        require(prefix.isNotEmpty()) { "a family needs a prefix" }
+        return prefix.dropLast(1) + (prefix.last() + 1)
     }
 
     override fun setCursor(rev: Long): Unit = lock.withLock {
@@ -200,7 +315,54 @@ class SqliteVaultCache(private val db: SqlBox, private val accountUserId: String
         db.exec("INSERT OR REPLACE INTO kv(key,value) VALUES('cursor','0')")
     }
 
-    override fun atomically(block: () -> Unit): Unit = lock.withLock { db.tx(block) }
+    /** How deep the calls of [atomically] on this thread are; only the outermost opens the box's transaction. */
+    private var txDepth = 0
+
+    // Re-entrant: a write that is several statements (a held vault and its rows, the quarantined rows) runs in a
+    // transaction of its own when its caller has none, and inside its caller's when it has one, under a savepoint: a
+    // block that throws leaves none of its own writes behind, whatever its caller then does (a caller that catches the
+    // failure and commits commits what came before the block, and nothing of it). Not the box's own nesting: the
+    // desktop's and the iPhone's boxes do not nest transactions, and the Android box's nested transaction fails the
+    // whole outer one instead.
+    override fun atomically(block: () -> Unit): Unit = lock.withLock {
+        if (txDepth > 0) {
+            txDepth++
+            try {
+                underSavepoint(block)
+            } finally {
+                txDepth--
+            }
+        } else {
+            txDepth++
+            try {
+                db.tx(block)
+            } finally {
+                txDepth--
+            }
+        }
+    }
+
+    /**
+     * Run [block] inside the box's open transaction under a savepoint of its own: when it throws, every write it made
+     * is undone and the transaction goes on as it was before the block; the failure is thrown on.
+     */
+    private fun <T> underSavepoint(block: () -> T): T {
+        val name = "sp" + (++savepoints)
+        try {
+            db.exec("SAVEPOINT $name")
+            try {
+                val result = block()
+                db.exec("RELEASE $name")
+                return result
+            } catch (t: Throwable) {
+                db.exec("ROLLBACK TO $name")
+                db.exec("RELEASE $name")
+                throw t
+            }
+        } finally {
+            savepoints--
+        }
+    }
 
     override fun evictDecrypted(): Unit = lock.withLock { items.clear() } // durable rows kept
 
@@ -239,31 +401,58 @@ class SqliteVaultCache(private val db: SqlBox, private val accountUserId: String
         }
     }
 
+    override fun queueInOrder(): List<Pair<Mutation, Boolean>> = lock.withLock {
+        db.query("SELECT json, staged FROM queue ORDER BY seq") { r ->
+            json.decodeFromString(Mutation.serializer(), r.string(0)!!) to (r.int(1) != 0)
+        }
+    }
+
     // ---- vault lifecycle (spec 03 §11) — durable: the holding area's retention promise
     // and the replay floors must survive process restarts. NOT wiped by [clear] (like the
     // queue: safety state a 410 resync must not erase).
 
-    override fun putHeld(held: HeldVaultRecord): Unit = lock.withLock {
+    // A held vault is one `held` row (the record without its items and parked writes) and one `held_rows` row per item
+    // and per parked write, in order (v4): no row grows with the number of items.
+
+    override fun putHeld(held: HeldVaultRecord): Unit = atomically {
+        val id = held.vault.vaultId
         db.exec(
             "INSERT OR REPLACE INTO held(vaultId,json,expungeAt) VALUES(?,?,?)",
-            held.vault.vaultId, json.encodeToString(HeldVaultRecord.serializer(), held), held.expungeAt,
+            id, json.encodeToString(HeldVaultRecord.serializer(), held.copy(items = emptyList(), parked = emptyList())), held.expungeAt,
         )
+        db.exec("DELETE FROM held_rows WHERE vaultId=?", id)
+        held.items.forEachIndexed { n, row -> putHeldRow(id, HELD_ITEMS, n, json.encodeToString(WireItem.serializer(), row)) }
+        held.parked.forEachIndexed { n, m -> putHeldRow(id, HELD_PARKED, n, json.encodeToString(Mutation.serializer(), m)) }
     }
 
     override fun getHeld(vaultId: String): HeldVaultRecord? = lock.withLock {
-        db.query("SELECT json FROM held WHERE vaultId=?", vaultId) { r ->
+        val header = db.query("SELECT json FROM held WHERE vaultId=?", vaultId) { r ->
             json.decodeFromString(HeldVaultRecord.serializer(), r.string(0)!!)
-        }.firstOrNull()
+        }.firstOrNull() ?: return@withLock null
+        withRows(header, db.query("SELECT kind,json FROM held_rows WHERE vaultId=? ORDER BY kind, n", vaultId) { r -> r.string(0)!! to r.string(1)!! })
     }
 
     override fun heldVaults(): List<HeldVaultRecord> = lock.withLock {
-        db.query("SELECT json FROM held") { r ->
-            json.decodeFromString(HeldVaultRecord.serializer(), r.string(0)!!)
+        val rows = HashMap<String, MutableList<Pair<String, String>>>()
+        db.query("SELECT vaultId,kind,json FROM held_rows ORDER BY vaultId, kind, n") { r ->
+            rows.getOrPut(r.string(0)!!) { ArrayList() }.add(r.string(1)!! to r.string(2)!!)
         }
+        db.query("SELECT json FROM held") { r -> json.decodeFromString(HeldVaultRecord.serializer(), r.string(0)!!) }
+            .map { withRows(it, rows[it.vault.vaultId].orEmpty()) }
     }
 
-    override fun removeHeld(vaultId: String): Unit = lock.withLock {
+    /** [header] with its items and parked writes from [rows] (kind, json), after any the header still holds itself. */
+    private fun withRows(header: HeldVaultRecord, rows: List<Pair<String, String>>): HeldVaultRecord {
+        if (rows.isEmpty()) return header
+        return header.copy(
+            items = header.items + rows.filter { it.first == HELD_ITEMS }.map { json.decodeFromString(WireItem.serializer(), it.second) },
+            parked = header.parked + rows.filter { it.first == HELD_PARKED }.map { json.decodeFromString(Mutation.serializer(), it.second) },
+        )
+    }
+
+    override fun removeHeld(vaultId: String): Unit = atomically {
         db.exec("DELETE FROM held WHERE vaultId=?", vaultId)
+        db.exec("DELETE FROM held_rows WHERE vaultId=?", vaultId)
     }
 
     override fun addConsumedDeleteId(deleteId: String): Unit = lock.withLock {
@@ -281,7 +470,34 @@ class SqliteVaultCache(private val db: SqlBox, private val accountUserId: String
     override fun setLastVerifiedTransferSeq(vaultId: String, seq: Long): Unit = lock.withLock {
         db.exec("INSERT OR REPLACE INTO transfer_seq(vaultId,seq) VALUES(?,?)", vaultId, seq)
     }
+
+    private companion object {
+        /** The `held_rows.kind` of a held item, and the field of the held record its items were kept in before v4. */
+        const val HELD_ITEMS = "items"
+
+        /** The `held_rows.kind` of a parked write, and the field of the held record they were kept in before v4. */
+        const val HELD_PARKED = "parked"
+
+        /** How many characters of an old value one query of the v4 step reads: at most 1 MiB in UTF-8. */
+        const val PIECE_CHARS = 262_144L
+    }
 }
 
 /** Factory: open (or create) the per-account durable cache at [path]. */
 fun sqliteVaultCache(path: String, userId: String): VaultCache = SqliteVaultCache(openSqlBox(path), userId)
+
+/**
+ * Whether the durable cache at [path] carries the mark of a stop at a jump of the server's change counter (the client
+ * state [io.silencelen.andvari.core.client.items.ItemStore.RESTORED_STOP], kept as [SqliteVaultCache.clientState] keeps
+ * it): read straight from the database, without the account check, the migration or any table being made. False where
+ * the database holds no client state at all; null where it cannot be read.
+ */
+internal fun sqliteRestoredStopMarked(path: String): Boolean? = runCatching {
+    val db = openSqlBox(path)
+    try {
+        val kv = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='kv'") { it.string(0) }
+        kv.isNotEmpty() && db.query("SELECT value FROM kv WHERE key=?", "cs:" + io.silencelen.andvari.core.client.items.ItemStore.RESTORED_STOP) { it.string(0) }.isNotEmpty()
+    } finally {
+        db.close()
+    }
+}.getOrNull()

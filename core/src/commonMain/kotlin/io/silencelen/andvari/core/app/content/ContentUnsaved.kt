@@ -1,7 +1,14 @@
 package io.silencelen.andvari.core.app.content
 
+import io.silencelen.andvari.core.app.FillSnapshotStore
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
 
 /** What [ContentState.notice] is about, so an app can tell its notices apart without reading the sentence. */
 enum class ContentNoticeKind {
@@ -86,6 +93,12 @@ class LockCut internal constructor(
     /** COPY and IMPORT: how many were done (at least), of [total]; 0 otherwise. */
     val done: Int,
     val total: Int,
+    /**
+     * False for one told from the record at rest alone ([UnsavedAtLock]): an earlier run of the app noted it and kept
+     * its kind and counts, never its name, so [name] and [target] are "" and the line says it without one. A SAVE of
+     * this kind stands for [total] saves.
+     */
+    internal val named: Boolean = true,
 ) {
     /** The sentence for this one ([ContentState.notice] joins them). */
     val line: String get() = ContentCopy.lockCut(this)
@@ -99,11 +112,23 @@ class LockCut internal constructor(
  * would have been told has gone, so the next unlock's content says it instead ([ContentState.notice], of kind
  * [ContentNoticeKind.LOCK], each in [ContentState.lockCut]).
  *
- * Held in this process's memory only, never written anywhere: an item's name (never a secret of it), a file's or a
- * vault's name, and counts. One per account at one server ([ContentStores]), so another account never sees it; gone
- * when the app is, said once, and dropped with the account's other kept records ([ContentStores.drop]).
+ * Held in this process's memory with its names: an item's name (never a secret of it), a file's or a vault's name, and
+ * counts. One per account at one server ([ContentStores]), so another account never sees it; said until the app
+ * reports its notice shown, and dropped with the account's other kept records when the person forgets the server or
+ * the account, or the account is deleted ([ContentStores.drop]); a sign-out or a policy's removal of the copy keeps it.
+ *
+ * Beside it, [rest] keeps kinds and numbers only, so that an app the system ends while it is locked still tells it at
+ * the next opening: how many saves were not kept, an import's kept and lost, and for each piece of other work cut
+ * short its kind, done and total. No name of an item, a file or a vault, and no item's id. It is written before the
+ * call that notes something returns, and holds everything this holder still has to tell and everything [taken] gave
+ * out that is neither reported shown ([shown]) nor given back ([giveBack]). A holder made in a new process starts
+ * from it: what it holds is told from the counts alone, and since this process never held their names, nothing is
+ * counted twice. A record that cannot be read counts as holding nothing; nothing throws.
  */
-class UnsavedAtLock internal constructor() {
+class UnsavedAtLock internal constructor(
+    /** The record at rest of this holder ([ContentStores.UNSAVED]); null: none, this holder alone. */
+    private var rest: FillSnapshotStore? = null,
+) {
     private val lock = SynchronizedObject()
     /** The items whose save was not kept, by item ([save]'s key), each with its label: items are counted, not names. */
     private val names = LinkedHashMap<String, String>()
@@ -112,6 +137,16 @@ class UnsavedAtLock internal constructor() {
     private var importLost = 0
     private val cuts = ArrayList<LockCut>()
 
+    /** Saves an earlier run of the app noted, read from [rest]: a number, with no name and no item. */
+    private var restSaves = 0
+
+    /** What [taken] gave out that is neither reported shown ([shown]) nor given back ([giveBack]): kept in [rest] until then. */
+    private val out = ArrayList<Taken>()
+
+    init {
+        synchronized(lock) { load() }
+    }
+
     /**
      * A save of the item named [name] was not kept. [item] tells items apart (its id, or a new item's minted id): two
      * items with the same name, or two with no name, are two changes; a second save of the same item is one. Null: an
@@ -119,33 +154,70 @@ class UnsavedAtLock internal constructor() {
      */
     internal fun save(name: String, item: String? = null) = synchronized(lock) {
         names[item ?: "unkeyed|${unkeyed++}"] = ItemText.label(name)
+        persist()
     }
 
     /** An import kept [kept] of its items and not [lost] more. */
     internal fun import(kept: Int, lost: Int) = synchronized(lock) {
         importKept += kept
         importLost += lost
+        persist()
     }
 
     /** Work of [kind] a lock cut short ([LockCut]). */
     internal fun cut(kind: LockCutKind, name: String, target: String = "", done: Int = 0, total: Int = 0) = synchronized(lock) {
         val label = if (kind == LockCutKind.FILE) name else ItemText.label(name)
         cuts += LockCut(kind, label, target, done, total)
+        persist()
     }
 
-    /** What to tell the person, once, and each thing in it: null when nothing was lost or cut short. */
+    /**
+     * What to tell the person, once, and each thing in it: null when nothing was lost or cut short. It stays in [rest]
+     * until it is reported shown ([shown]) or given back ([giveBack]).
+     */
     internal fun taken(): Taken? = synchronized(lock) {
-        if (names.isEmpty() && importLost == 0 && cuts.isEmpty()) return@synchronized null
+        if (names.isEmpty() && restSaves == 0 && importLost == 0 && cuts.isEmpty()) return@synchronized null
         val all = ArrayList<LockCut>()
         names.values.forEach { all += LockCut(LockCutKind.SAVE, it, "", 0, 0) }
+        if (restSaves > 0) all += LockCut(LockCutKind.SAVE, "", "", 0, restSaves, named = false)
         if (importLost > 0) all += LockCut(LockCutKind.CSV_IMPORT, "", "", importKept, importKept + importLost)
         all += cuts
-        val said = listOf(ContentCopy.unsavedAtLock(names.values.toList(), importKept, importLost)).filter { it.isNotEmpty() } + cuts.map { it.line }
+        val saves = listOf(
+            ContentCopy.unsavedAtLock(names.values.toList(), 0, 0),
+            if (restSaves > 0) ContentCopy.unsavedAtRest(restSaves) else "",
+            ContentCopy.unsavedAtLock(emptyList(), importKept, importLost),
+        )
+        val said = saves.filter { it.isNotEmpty() } + cuts.map { it.line }
+        val t = Taken(said.joinToString(" "), all, LinkedHashMap(names), importKept, importLost, cuts.toList(), restSaves)
         names.clear()
         importKept = 0
         importLost = 0
         cuts.clear()
-        Taken(said.joinToString(" "), all)
+        restSaves = 0
+        out += t
+        t
+    }
+
+    /**
+     * [t], taken by an opening that closed before the person was shown it, waits again for the next opening, with
+     * nothing counted twice: a save of an item noted again since is one change, under its newer label.
+     */
+    internal fun giveBack(t: Taken) = synchronized(lock) {
+        out.removeAll { it === t }
+        t.names.forEach { (item, label) -> if (item !in names) names[item] = label }
+        importKept += t.importKept
+        importLost += t.importLost
+        restSaves += t.restSaves
+        cuts.addAll(0, t.rawCuts)
+        persist()
+    }
+
+    /**
+     * The notice that said [t] was reported shown: exactly what [t] held leaves [rest]; anything noted after [t] was
+     * built stays, to be told by the next notice.
+     */
+    internal fun shown(t: Taken) = synchronized(lock) {
+        if (out.removeAll { it === t }) persist()
     }
 
     /** [taken]'s sentence alone. */
@@ -156,7 +228,94 @@ class UnsavedAtLock internal constructor() {
         importKept = 0
         importLost = 0
         cuts.clear()
+        restSaves = 0
+        out.clear()
+        persist()
     }
 
-    internal class Taken(val text: String, val cuts: List<LockCut>)
+    /** True when this holder has anything to tell or anything told and not yet reported. */
+    internal fun holdsAny(): Boolean = synchronized(lock) {
+        names.isNotEmpty() || restSaves > 0 || importKept > 0 || importLost > 0 || cuts.isNotEmpty() || out.isNotEmpty()
+    }
+
+    /**
+     * The account's records moved to another name ([ContentStores.carry]): the record at rest is written at [to] and
+     * then removed from where it was.
+     */
+    internal fun refile(to: FillSnapshotStore) = synchronized(lock) {
+        val from = rest
+        rest = to
+        persist()
+        if (from != null && from !== to) runCatching { from.delete() }
+    }
+
+    /** [rest] read into this holder; a record that is not there, or cannot be read, holds nothing. */
+    private fun load() {
+        val held = runCatching { rest?.read()?.let { decode(it) } }.getOrNull() ?: return
+        restSaves = held.saves
+        importKept = held.importKept
+        importLost = held.importLost
+        held.cuts.forEach { (kind, done, total) -> cuts += LockCut(kind, "", "", done, total, named = false) }
+    }
+
+    /**
+     * [rest] made to say what this holder holds, in kinds and numbers: every item noted once (one noted again since its
+     * notice was taken is one change, as [giveBack] counts it), the saves of an earlier run, the import's counts and
+     * each cut. Nothing to say removes it. A write that fails is not thrown: the holder in memory still tells it.
+     */
+    private fun persist() {
+        val store = rest ?: return
+        val items = LinkedHashSet<String>()
+        out.forEach { items += it.names.keys }
+        items += names.keys
+        val saves = items.size + restSaves + out.sumOf { it.restSaves }
+        val kept = importKept + out.sumOf { it.importKept }
+        val lost = importLost + out.sumOf { it.importLost }
+        val all = out.flatMap { it.rawCuts } + cuts
+        if (saves == 0 && kept == 0 && lost == 0 && all.isEmpty()) {
+            runCatching { store.delete() }
+            return
+        }
+        runCatching { store.write(encode(AtRest(saves, kept, lost, all.map { Triple(it.kind, it.done, it.total) }))) }
+    }
+
+    /** [text] and [cuts] are what is said; the rest is what [giveBack] puts back as it was. */
+    internal class Taken(
+        val text: String,
+        val cuts: List<LockCut>,
+        val names: Map<String, String>,
+        val importKept: Int,
+        val importLost: Int,
+        val rawCuts: List<LockCut>,
+        /** Saves of an earlier run, told by their number alone. */
+        val restSaves: Int = 0,
+    )
+
+    /** The record at rest: kinds and numbers only. */
+    internal class AtRest(val saves: Int, val importKept: Int, val importLost: Int, val cuts: List<Triple<LockCutKind, Int, Int>>)
+
+    internal companion object {
+        /** `{"saves":n,"importKept":n,"importLost":n,"cuts":[["KIND",done,total],…]}` */
+        fun encode(r: AtRest): ByteArray = JsonObject(
+            mapOf(
+                "saves" to JsonPrimitive(r.saves),
+                "importKept" to JsonPrimitive(r.importKept),
+                "importLost" to JsonPrimitive(r.importLost),
+                "cuts" to JsonArray(r.cuts.map { (k, d, t) -> JsonArray(listOf(JsonPrimitive(k.name), JsonPrimitive(d), JsonPrimitive(t))) }),
+            ),
+        ).toString().encodeToByteArray()
+
+        /** [bytes] as a record, or null where anything in it is not as [encode] writes it. */
+        fun decode(bytes: ByteArray): AtRest? = runCatching {
+            val o = Json.parseToJsonElement(bytes.decodeToString()) as JsonObject
+            fun count(e: JsonElement?): Int = (e as JsonPrimitive).also { require(!it.isString) }.int.also { require(it >= 0) }
+            val cuts = (o["cuts"] as JsonArray).map { e ->
+                val a = e as JsonArray
+                require(a.size == 3)
+                val kind = (a[0] as JsonPrimitive).also { require(it.isString) }.content
+                Triple(LockCutKind.entries.first { it.name == kind }, count(a[1]), count(a[2]))
+            }
+            AtRest(count(o["saves"]), count(o["importKept"]), count(o["importLost"]), cuts)
+        }.getOrNull()
+    }
 }

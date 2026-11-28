@@ -159,6 +159,13 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
     }
 
     override suspend fun forgetServer(instance: InstanceSnapshot): PlainResult {
+        // As the engine: a stopped copy there goes only after the person confirmed the check (decided on 26 November 2026).
+        if (forgetServerCheck(instance)?.needsConfirmation == true) return PlainResult.UNSENT_NOT_CONFIRMED
+        return forgetServerNow(instance)
+    }
+
+    /** The forgetting itself, once the rule above is met. */
+    private suspend fun forgetServerNow(instance: InstanceSnapshot): PlainResult {
         if (onShow().none { it === instance }) return PlainResult.STALE
         app.pause()
         app.injected<PlainResult>()?.let { return it }
@@ -183,9 +190,35 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
         return PlainResult.DONE
     }
 
+    /** The check last handed out: the same object while what it says holds. */
+    private var forgetShown: io.silencelen.andvari.core.app.ForgetServerCheck? = null
+
+    /**
+     * As the engine: where the kept account's copy at that server is stopped at a jump of the server's counter, the check
+     * carries the stop and the count as the sign-out counts it (null while locked); otherwise it asks nothing.
+     */
+    override fun forgetServerCheck(instance: InstanceSnapshot): io.silencelen.andvari.core.app.ForgetServerCheck? {
+        if (onShow().none { it === instance }) return null
+        val origin = instance.label.origin
+        val stopped = app.storedSession?.first?.origin == origin && app.keptCopyStoppedAtJump()
+        val count = if (stopped) app.unsentHere() else 0
+        val open = stopped && app.phase == AppPhase.UNLOCKED
+        val s = forgetShown
+        if (s != null && s.origin == origin && s.restoredStop == stopped && s.unsentChanges == count && s.open == open) return s
+        return io.silencelen.andvari.core.app.ForgetServerCheck(origin, stopped, count, open).also { forgetShown = it }
+    }
+
+    /** As the engine: only the check on show, for a server on show, lets a stopped copy there go. */
+    override suspend fun forgetServerConfirmed(check: io.silencelen.andvari.core.app.ForgetServerCheck): PlainResult {
+        val instance = onShow().firstOrNull { it.label.origin == check.origin } ?: return PlainResult.STALE
+        if (forgetServerCheck(instance) !== check) return PlainResult.STALE
+        forgetShown = null
+        return forgetServerNow(instance)
+    }
+
     // ---- devices ----
 
-    override suspend fun openDevices(): PlainResult = app.act { s ->
+    override suspend fun openDevices(): PlainResult = app.act(asks = true) { s ->
         s.devicesOpen = true
         app.publish()
         PlainResult.DONE
@@ -209,7 +242,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
         ProofResult.DONE
     }
 
-    override suspend fun setRequireLink(enabled: Boolean, password: String): ProofResult = app.act { s ->
+    override suspend fun setRequireLink(enabled: Boolean, password: String): ProofResult = app.act(asks = true) { s ->
         if (password != s.account.password) return ProofResult.WRONG_PASSWORD
         app.script.proofRefusal(ProofResult.KEYS_NOT_KNOWN_HERE, ProofResult.PROOF_REFUSED)?.let { return it }
         s.account.requireLink = enabled
@@ -219,7 +252,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
         ProofResult.DONE
     }
 
-    override suspend fun startDeviceLink(): PlainResult = app.act { s ->
+    override suspend fun startDeviceLink(): PlainResult = app.act(asks = true) { s ->
         if (app.script.linkTooMany) {
             // As the engine: refused as one of too many requests, said as that with the wait; no link is made or shown.
             app.script.linkTooMany = false
@@ -349,7 +382,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
 
     // ---- recovery ----
 
-    override suspend fun openRecovery(): PlainResult = app.act { s ->
+    override suspend fun openRecovery(): PlainResult = app.act(asks = true) { s ->
         s.recoveryOpen = true
         app.publish()
         PlainResult.DONE
@@ -389,7 +422,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
         app.publish()
     }
 
-    override suspend fun turnOffOperatorRecovery(screen: RecoveryScreen, password: String): RecoveryChangeResult = app.act { s ->
+    override suspend fun turnOffOperatorRecovery(screen: RecoveryScreen, password: String): RecoveryChangeResult = app.act(asks = true) { s ->
         if (app.snapshot.account?.recovery !== screen) return RecoveryChangeResult.STALE
         if (password != s.account.password) return RecoveryChangeResult.WRONG_PASSWORD
         app.script.proofRefusal(RecoveryChangeResult.KEYS_NOT_KNOWN_HERE, RecoveryChangeResult.PROOF_REFUSED)?.let { return it }
@@ -405,7 +438,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
         app.ownMirrors += s.account.userId
     }
 
-    override suspend fun makeKit(password: String): RecoveryChangeResult = app.act { s ->
+    override suspend fun makeKit(password: String): RecoveryChangeResult = app.act(asks = true) { s ->
         if (password != s.account.password) return RecoveryChangeResult.WRONG_PASSWORD
         app.script.proofRefusal(RecoveryChangeResult.KEYS_NOT_KNOWN_HERE, RecoveryChangeResult.PROOF_REFUSED)?.let { return it }
         // A kit made now names the server's address as it is: one asked for after a move is no longer due.
@@ -452,7 +485,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
 
     // ---- two-step sign-in ----
 
-    override suspend fun openTwoStep(): PlainResult = app.act { s ->
+    override suspend fun openTwoStep(): PlainResult = app.act(asks = true) { s ->
         s.twoStepOpen = true
         s.twoStepPending = null
         app.publish()
@@ -542,7 +575,9 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
         TwoStepResult.DONE
     }
 
-    override suspend fun cancelRecoveryRequest(request: RecoveryRequestRow): PlainResult = app.act { s ->
+    // As the engine: the Cancel is refused over a stopped copy only while the rule's switch for it is off.
+    override suspend fun cancelRecoveryRequest(request: RecoveryRequestRow): PlainResult =
+        app.act(asks = !io.silencelen.andvari.core.client.net.StoppedCopyRule.CANCEL_OVER_STOP) { s ->
         val found = s.account.helpRequests.firstOrNull { it.requestId == request.requestId } ?: return PlainResult.STALE
         // The veto is a statement this account's key signs; the request dies.
         found.stage = OperatorHelpStage.VETOED
@@ -595,7 +630,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
 
     // ---- the master password, and deleting the account ----
 
-    override suspend fun changeMasterPassword(current: String, replacement: String): PasswordChangeResult = app.act { s ->
+    override suspend fun changeMasterPassword(current: String, replacement: String): PasswordChangeResult = app.act(asks = true) { s ->
         if (current != s.account.password) return PasswordChangeResult.WRONG_PASSWORD
         app.script.proofRefusal(PasswordChangeResult.KEYS_NOT_KNOWN_HERE, PasswordChangeResult.PROOF_REFUSED)?.let { return it }
         if (!FakeText.strongEnough(replacement)) return PasswordChangeResult.WEAK_PASSWORD
@@ -620,7 +655,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
         before.deletionRetrying = false
         before.deletionUnknown = false
         app.publish()
-        return app.act { s ->
+        return app.act(asks = true) { s ->
             s.deletionPlanned = true
             app.publish()
             PlainResult.DONE

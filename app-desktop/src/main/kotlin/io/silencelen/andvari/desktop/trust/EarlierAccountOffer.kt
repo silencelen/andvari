@@ -64,9 +64,19 @@ internal fun EarlierAccountOffer(model: TrustModel, s: AppSnapshot) {
     }
 }
 
-/** The second step of forgetting after a deletion whose outcome is not known: its confirmation, then what goes unsent. */
+/**
+ * The second step of forgetting after a deletion whose outcome is not known: where the copy is stopped, the check's
+ * backup line first, then its confirmation, then what goes unsent.
+ */
 internal fun forgetUnknownConfirmLines(check: io.silencelen.andvari.core.app.ForgetUnknownDeletion): List<UiText> =
-    listOf(UiText.of(check.confirmLine), UiText.of(check.unsentLine))
+    listOfNotNull(check.restoredLine?.let { UiText.of(it) }, UiText.of(check.confirmLine), UiText.of(check.unsentLine))
+
+/**
+ * The way to the backup screen is offered in the second step where the check carries the stop and the vault is open, so
+ * that the backup can be made from it; on the lock screen and the first screen nothing is open.
+ */
+internal fun forgetUnknownBackupOffered(model: TrustModel, check: io.silencelen.andvari.core.app.ForgetUnknownDeletion): Boolean =
+    check.restoredLine != null && model.content.value != null
 
 /**
  * After a deletion whose outcome is not known (the deletion's screen, the lock screen, the first screen): the shared
@@ -85,7 +95,19 @@ internal fun ForgetUnknownDeletionOffer(model: TrustModel, s: AppSnapshot) {
             Second(UiText.of(check.offerLine), enabled = !s.busy) { model.askToForgetAfterUnknownDeletion(check) }
             return@Column
         }
-        for (line in forgetUnknownConfirmLines(check)) Say(line, color = MaterialTheme.colorScheme.error)
+        // Read so that a lock (the content gone) or an unlock draws the second step again.
+        model.content.collectAsState().value
+        val lines = forgetUnknownConfirmLines(check)
+        val offerBackup = forgetUnknownBackupOffered(model, check)
+        for ((i, line) in lines.withIndex()) {
+            Say(line, color = MaterialTheme.colorScheme.error)
+            if (i == 0 && offerBackup) {
+                Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !s.busy) {
+                    model.keepAfterUnknownDeletion()
+                    model.openBackup()
+                }
+            }
+        }
         Second(UiText.of(CopyKey.CANCEL), enabled = !s.busy) { model.keepAfterUnknownDeletion() }
         Second(UiText.ph(Placeholder.FORGET_UNKNOWN_CONFIRM), enabled = !s.busy) { model.forgetAfterUnknownDeletion(check) }
     }

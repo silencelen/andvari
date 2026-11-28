@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.app.AskOperatorResult
 import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.ComparisonResult
 import io.silencelen.andvari.core.app.ConnectResult
+import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
@@ -47,6 +48,7 @@ internal object OutcomeWords {
         Trouble.RATE_LIMITED -> counted(retryAfterSeconds.coerceAtLeast(1).toLong(), Placeholder.TROUBLE_RATE_LIMITED, Placeholder.TROUBLE_RATE_LIMITED_ONE)
         Trouble.UPDATE_REQUIRED -> UiText.ph(Placeholder.TROUBLE_UPDATE_REQUIRED)
         Trouble.FAILED -> UiText.ph(Placeholder.TROUBLE_FAILED)
+        Trouble.SERVER_STOPPED -> UiText.of(CopyKey.RESTORED_NOT_ASKED)
     }
 
     /** An intent's own refusal with no sentence of the design's: its placeholder, or null when the table has none. */

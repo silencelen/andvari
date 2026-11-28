@@ -24,7 +24,9 @@ import {
   LOG_UNKNOWN_CREATE,
   LOG_UNKNOWN_UNREAD,
   RESEND_DELETE_ASK_GIVEN_UP,
+  RESTORED_NOT_ASKED,
 } from "./copy";
+import { RESTORE_STOP } from "../vault/restorestop";
 
 /**
  * What the person reads when the signed vault log did not take a sharing action (design §3.7), or has not answered it.
@@ -50,7 +52,8 @@ export function logActionText(e: LogActionError | ChangeNotStoredError): string 
   const o = e.outcome;
   switch (o.kind) {
     case "not_sent":
-      return LOG_NOT_SENT;
+      // The stop of a copy after a jump of the server's counter: loading the page again does not help there.
+      return o.reason === RESTORE_STOP ? RESTORED_NOT_ASKED : LOG_NOT_SENT;
     case "read_only":
       // A leave of a vault frozen before it: what the server's answer said, the one thing this browser can know of it.
       if (o.leave === "stored") return LOG_LEAVE_FROZEN_TAKEN;

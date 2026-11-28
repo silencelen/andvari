@@ -1,4 +1,4 @@
-import type { ApiClient, Tokens } from "../api/client";
+import type { ApiClient, FlowNames, Tokens } from "../api/client";
 import type { ReplacedSession, Replaces, SessionInstalled } from "../api/wireclient";
 import { isUuid } from "../api/wireids";
 import { revokeSessionBestEffort, SESSION_STORAGE_KEY, type Session, unconfirmedRefreshes } from "./session";
@@ -92,25 +92,54 @@ export interface SignInFlow {
   readonly given: () => string | null;
 }
 
-function newFlow(kind: SignInFlow["kind"]): SignInFlow {
+function newFlow(kind: SignInFlow["kind"], answered: (userId: string) => void = () => {}): SignInFlow {
   let given: string | null = null;
   return {
     kind,
-    installed: (t: Tokens) => {
+    installed: (t: Tokens, userId?: string) => {
       given = t.refreshToken;
+      if (userId !== undefined) answered(userId);
     },
     given: () => given,
+  };
+}
+
+/** Which flow names an address, and the account this browser's own record binds it to (null: none). */
+export interface TypedAddress {
+  readonly road: FlowNames["road"];
+  readonly typed: string | null;
+}
+
+/**
+ * A step of a sign-up or a kit recovery that sends before its flow binds the client ([beginSignIn]): the client names
+ * [named]'s account under its binding now, so that the stop of a copy after a jump of the server's counter refuses what
+ * this step sends for a stopped account (ui/opensession.ts). Returns the function that takes the name away again.
+ */
+export function nameTypedAddress(client: Pick<ApiClient, "boundUserId"> & Partial<Pick<ApiClient, "flowNames">>, named: TypedAddress): () => void {
+  const names: FlowNames = { binding: client.boundUserId, road: named.road, typed: named.typed, answered: null };
+  client.flowNames = names;
+  return () => {
+    if (client.flowNames === names) client.flowNames = null;
   };
 }
 
 /**
  * Every sign-in, registration and kit recovery starts here, before anything is sent: it binds the client to a
  * placeholder until the account is checked ([pendingSignInBinding]) and returns the flow's own record. [abandonSignIn]
- * then ends only the pair that this flow's own call was given.
+ * then ends only the pair that this flow's own call was given. Under that placeholder the client names the account the
+ * typed address is bound to here ([named]; a sign-in without one), and later the account the flow's call answered for,
+ * so that the stop of a copy after a jump of the server's counter knows them (ui/opensession.ts).
  */
-export function beginSignIn(client: Pick<ApiClient, "boundUserId">): SignInFlow {
+export function beginSignIn(client: Pick<ApiClient, "boundUserId"> & Partial<Pick<ApiClient, "flowNames">>, given?: TypedAddress): SignInFlow {
+  // Without [given], the name a form made for this flow just before ([nameTypedAddress]) under the binding replaced here.
+  const before = client.flowNames;
+  const named: TypedAddress = given ?? (before != null && before.binding === client.boundUserId ? { road: before.road, typed: before.typed } : { road: "sign_in", typed: null });
   client.boundUserId = pendingSignInBinding();
-  return newFlow("sign_in");
+  const names: FlowNames = { binding: client.boundUserId, road: named.road, typed: named.typed, answered: null };
+  client.flowNames = names;
+  return newFlow("sign_in", (userId) => {
+    names.answered = userId;
+  });
 }
 
 /**
@@ -178,7 +207,8 @@ export function replacedSession(client: Pick<ApiClient, "boundUserId" | "getToke
 
 /** One sign-in form ([signInForm]): each submit starts its flow here and is told the session it replaces. */
 export interface SignInForm {
-  submit(): { readonly flow: SignInFlow; readonly replaces: Replaces | null };
+  /** [typed]: the account this browser's own record binds the typed address to, or null; absent: the form's name made just before ([beginSignIn]). */
+  submit(typed?: string | null): { readonly flow: SignInFlow; readonly replaces: Replaces | null };
 }
 
 /**
@@ -190,10 +220,10 @@ export interface SignInForm {
  * client holds another pair, or none (a login of this form replaced it, a way out ended it), nothing is named. A submit
  * that finds the client bound to an account again reads it afresh.
  */
-export function signInForm(client: Pick<ApiClient, "boundUserId" | "getTokens" | "holdsSessionOf">, keptAcrossLock: (userId: string) => boolean): SignInForm {
+export function signInForm(client: Pick<ApiClient, "boundUserId" | "getTokens" | "holdsSessionOf"> & Partial<Pick<ApiClient, "flowNames">>, keptAcrossLock: (userId: string) => boolean): SignInForm {
   let found: Replaces | null = null;
   return {
-    submit() {
+    submit(typed?: string | null) {
       const now = replacedSession(client, keptAcrossLock);
       if (now !== null || isUuid(client.boundUserId)) found = now;
       else if (found !== null) {
@@ -201,7 +231,7 @@ export function signInForm(client: Pick<ApiClient, "boundUserId" | "getTokens" |
         // Kept tokens (a list) are named only while the client holds no pair, which [replacedSession] reads afresh.
         found = held !== null && !isKeptList(found) && client.holdsSessionOf(found.refreshToken) ? { userId: found.userId, refreshToken: held.refreshToken } : null;
       }
-      return { flow: beginSignIn(client), replaces: found };
+      return { flow: beginSignIn(client, typed === undefined ? undefined : { road: "sign_in", typed }), replaces: found };
     },
   };
 }
@@ -324,6 +354,22 @@ export function dropHeldPair(client: Pick<ApiClient, "getTokens" | "setTokens"> 
     client.setTokens(null);
   } catch {
     /* the in-memory pair is already gone (ApiClient.setTokens clears it before its hook runs) */
+  }
+}
+
+/**
+ * {@link dropHeldPair} where the session record may now hold ANOTHER pair of the same account (another tab signed it in
+ * afresh): the client lets go of its pair with its binding put aside for that moment, so that its persistence hook writes
+ * nothing into the record; the binding is then given back, so that a pair the client adopts afterwards is kept as before.
+ */
+export function dropHeldPairLeavingRecord(client: (Pick<ApiClient, "getTokens" | "setTokens"> & { boundUserId: string | null }) | null): void {
+  if (client === null) return;
+  const bound = client.boundUserId;
+  client.boundUserId = pendingSignInBinding();
+  try {
+    dropHeldPair(client);
+  } finally {
+    client.boundUserId = bound;
   }
 }
 

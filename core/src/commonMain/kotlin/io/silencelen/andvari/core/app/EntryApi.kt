@@ -792,7 +792,17 @@ class ForgetUnknownDeletion internal constructor(
      * changes to shared vaults; null: this device cannot tell. Additive.
      */
     val unsentChanges: Int? = null,
+    /**
+     * This device's copy of the account stopped at a jump of the server's change counter ([AccountSnapshot.restoredStop]):
+     * the forgetting this object confirms is that stop's own end, and deletes the copy with the saves the server may no
+     * longer have, so the confirmation asks about a backup file first ([restoredLine]) and offers the way to it, as the
+     * sign-out's does. The logins caught beside the copy wait on for the account's next sign-in. Additive.
+     */
+    val restoredStop: Boolean = false,
 ) {
+    /** Where [restoredStop]: [CopyKey.RESTORED_KEEP_SAVES], the question about a backup file, shown before [unsentLine]; null otherwise. Additive. */
+    val restoredLine: CopyLine? get() = if (restoredStop) CopyLine.of(CopyKey.RESTORED_KEEP_SAVES) else null
+
     val offerLine: CopyLine get() = CopyLine.of(CopyKey.DELETION_UNKNOWN_FORGET_OFFER)
     val confirmLine: CopyLine get() = CopyLine.of(CopyKey.DELETION_UNKNOWN_FORGET_CONFIRM, email, instance.name, instance.origin)
 
@@ -835,11 +845,34 @@ class HeldOperatorAccount internal constructor(
      * device could not count them (it was stopped while locked, and counting would need the vault opened).
      */
     val unsentChanges: Int?,
+    /**
+     * This phone keeps no copy of the account: its server's rules, as last read, allow none on devices, so the vault was
+     * held in memory only, and what waited in it was gone when the phone stopped using the account (decided on
+     * 26 November 2026). False where a copy may be at rest (a copy from before the rule that waits to be deleted, a
+     * stopped copy, a policy record that cannot be read): [line] and [removeLine] then say that the copy stays. Additive.
+     */
+    val keptNoCopy: Boolean = false,
 ) {
-    val line: CopyLine get() = CopyLine.of(CopyKey.OPERATOR_HELD_ON_PHONE, email, instance.name, instance.origin)
+    /**
+     * The first screen's card. Where [keptNoCopy]: that this phone kept none, then what it counted was lost ([unsentChanges]:
+     * many, one, or that it could not count; nothing more where it counted none).
+     */
+    val line: CopyLine
+        get() = when {
+            !keptNoCopy -> CopyLine.of(CopyKey.OPERATOR_HELD_ON_PHONE, email, instance.name, instance.origin)
+            unsentChanges == null -> CopyLine.of(CopyKey.OPERATOR_HELD_ON_PHONE_NO_COPY_LOST_UNKNOWN, email, instance.name, instance.origin)
+            unsentChanges == 0 -> CopyLine.of(CopyKey.OPERATOR_HELD_ON_PHONE_NO_COPY, email, instance.name, instance.origin)
+            unsentChanges == 1 -> CopyLine.of(CopyKey.OPERATOR_HELD_ON_PHONE_NO_COPY_LOST_ONE, email, instance.name, instance.origin)
+            else -> CopyLine.of(CopyKey.OPERATOR_HELD_ON_PHONE_NO_COPY_LOST_MANY, email, instance.name, instance.origin, unsentChanges.toString())
+        }
+
+    /** The confirmation before [EntryApi.removeHeldOperatorAccount]; where [keptNoCopy], the same line whatever was counted. */
     val removeLine: CopyLine
-        get() = if (unsentChanges == null) CopyLine.of(CopyKey.OPERATOR_HELD_REMOVE_UNKNOWN, email)
-        else CopyLine.of(CopyKey.OPERATOR_HELD_REMOVE_LOSES, email, unsentChanges.toString())
+        get() = when {
+            keptNoCopy -> CopyLine.of(CopyKey.OPERATOR_HELD_REMOVE_NO_COPY, email)
+            unsentChanges == null -> CopyLine.of(CopyKey.OPERATOR_HELD_REMOVE_UNKNOWN, email)
+            else -> CopyLine.of(CopyKey.OPERATOR_HELD_REMOVE_LOSES, email, unsentChanges.toString())
+        }
 }
 
 /** What was being opened when a server's card named another address ([EntryScreen.AddressMismatch]). */
@@ -1592,6 +1625,9 @@ enum class InviteResult(override val trouble: Trouble? = null, override val sent
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -1675,6 +1711,9 @@ enum class ServerResult(override val trouble: Trouble? = null, override val sent
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -1714,6 +1753,9 @@ enum class SignUpStartResult(override val trouble: Trouble? = null, override val
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -1745,6 +1787,9 @@ enum class CodeResult(override val trouble: Trouble? = null, override val senten
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -1838,6 +1883,9 @@ enum class CreateAccountResult(override val trouble: Trouble? = null, override v
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -1919,6 +1967,9 @@ enum class SignInAnswer(override val trouble: Trouble? = null, override val sent
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -1952,6 +2003,9 @@ enum class DeviceLinkScanResult(override val trouble: Trouble? = null, override 
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -2029,6 +2083,9 @@ enum class LinkPasswordResult(override val trouble: Trouble? = null, override va
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -2078,6 +2135,9 @@ enum class KitScanResult(override val trouble: Trouble? = null, override val sen
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -2132,6 +2192,9 @@ enum class KitRecoverResult(override val trouble: Trouble? = null, override val 
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -2299,6 +2362,9 @@ enum class ReplacePasswordResult(override val trouble: Trouble? = null, override
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE
@@ -2321,6 +2387,9 @@ enum class AskOperatorResult(override val trouble: Trouble? = null, override val
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE

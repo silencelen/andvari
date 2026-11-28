@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { unsentLine } from "./copy";
+import { restoreStopped } from "../vault/restorestop";
+import { RESTORED_KEEP_SAVES, unsentLine } from "./copy";
 import { Announcer, Msg } from "./Msg";
-import { offlineCopyStamp, unsentChangeCount } from "./session";
+import { offlineCopyStamp, offlineCopyStopped, unsentChangeCount } from "./session";
 
 /**
  * H135: the sign-out confirm, in the house's INLINE two-step idiom.
@@ -54,17 +55,34 @@ export function unsentArmStep(armed: UnsentAsk | null, next: UnsentAsk | null): 
  * is unit-pinned without a DOM — the repo's node-env test posture. [sendFirst]: the line that says how to try sending
  * unsent changes first from where the person is (shown only when there are any, or this browser cannot tell).
  */
+/**
+ * Whether the account's copy here stopped after a jump of the server's counter (vault/restorestop.ts): the localStorage
+ * mark, or the copy's own. The sign-out's probe, and "Forget this server"'s (Welcome.tsx forgetServerAsk).
+ */
+export async function copyStoppedHere(userId: string): Promise<boolean> {
+  return restoreStopped(userId) || (await offlineCopyStopped(userId));
+}
+
 export async function signOutAsk(
   userId: string | null,
   probes?: {
     unsent?: (userId: string) => Promise<number | null>;
     durable?: (userId: string) => Promise<boolean>;
+    /** Whether the account's copy here stopped after a jump of the server's counter (vault/restorestop.ts). */
+    stopped?: (userId: string) => Promise<boolean>;
   },
   sendFirst?: string,
 ): Promise<UnsentAsk | null> {
   if (!userId) return null; // no session to lose anything from
   const unsentProbe = probes?.unsent ?? unsentChangeCount;
   const durableProbe = probes?.durable ?? (async (u: string) => (await offlineCopyStamp(u)) !== null);
+  const stoppedProbe = probes?.stopped ?? copyStoppedHere;
+  let stopped = false;
+  try {
+    stopped = await stoppedProbe(userId);
+  } catch {
+    stopped = false; // a stop that cannot be read is not said: the ask is then the ordinary one
+  }
   let unsent: number | null;
   try {
     unsent = await unsentProbe(userId);
@@ -80,7 +98,11 @@ export async function signOutAsk(
   }
   if (unsent === 0 && !durable && !durableFailed) return null;
   const line = unsentLine(unsent);
-  const text = [SIGN_OUT_QUESTION, line, line !== undefined ? sendFirst : undefined].filter(Boolean).join(" ");
+  // A stopped copy asks about the backup file first (decided on 24 November 2026).
+  const parts = stopped ? [RESTORED_KEEP_SAVES, SIGN_OUT_QUESTION, line] : [SIGN_OUT_QUESTION, line];
+  // A stopped copy never sends its changes, so it is not told how to try sending them first.
+  if (!stopped && line !== undefined) parts.push(sendFirst);
+  const text = parts.filter(Boolean).join(" ");
   return { text, unsent };
 }
 

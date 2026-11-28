@@ -215,9 +215,10 @@ export type AppendOutcome =
   | { readonly kind: "pending"; readonly vaultId: string; readonly known: HeldKnown; readonly listRead?: false }
   /**
    * This browser's traffic gate refused the frame's FIRST post before it left the browser (its record of the server was
-   * forgotten or found forked meanwhile): nothing was sent, nothing changed, and nothing is held.
+   * forgotten or found forked meanwhile, or the copy stopped after a jump of the server's counter): nothing was sent,
+   * nothing changed, and nothing is held. [reason] is the gate's (the stop's: vault/restorestop.ts RESTORE_STOP).
    */
-  | { readonly kind: "not_sent"; readonly vaultId: string }
+  | { readonly kind: "not_sent"; readonly vaultId: string; readonly reason: string }
   /** Another entry was verified at this position: nothing of ours is pending; the caller may sign afresh. */
   | { readonly kind: "head_moved"; readonly vaultId: string }
   /**
@@ -1729,7 +1730,7 @@ export class VaultLogStore {
       if (e instanceof TrafficStoppedError && !e.sent) {
         if (!first) return held(before);
         this.clearIfHeld(p);
-        return { kind: "not_sent", vaultId: p.vaultId };
+        return { kind: "not_sent", vaultId: p.vaultId, reason: e.reason };
       }
       // It may have arrived: "cannot tell", unless the server's own answer already said it is stored.
       if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) return held(before === "stored" ? "stored" : "unknown");

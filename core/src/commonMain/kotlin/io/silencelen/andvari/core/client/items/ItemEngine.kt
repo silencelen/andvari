@@ -81,6 +81,12 @@ class ItemEngine(
     private val crypto: CryptoProvider,
     private val clock: () -> Long,
     private val log: CoreLog = CoreLog.Silent,
+    /**
+     * Told of each `/sync` answer at the moment it passed the test for a jump of the server's counter, before anything
+     * else of it is used; never of an answer that stops this engine there. The app's session records from it what the
+     * event bell's rings are measured against and the account's count of recovery requests.
+     */
+    private val answerPassed: (SyncResponse) -> Unit = {},
 ) {
     private val store = ItemStore(cache)
     private val codec = ItemCodec(crypto)
@@ -106,15 +112,49 @@ class ItemEngine(
 
     private var haltedFlag = false
 
-    /** True once the origin is stopped (its card chain forked, or its pin is damaged or gone): traffic and writes are over for this engine. */
+    /** The copy's mark of a stop at a jump of the server's counter: read from the cache once per engine, then kept. */
+    private var jumpStopped: Boolean? = null
+
+    /**
+     * True when this copy stopped at a jump of the server's change counter ([JUMP_NOTICED]): a pull found the served
+     * number far above this device's cursor, as after a restore of the server from a backup, took nothing of that answer
+     * and wrote a mark into the copy. The mark lasts through a restart, a lock, an unlock and a resync, and goes only
+     * with the copy; an engine over a marked copy is [halted] from its start.
+     */
+    val stoppedAtJump: Boolean
+        get() = jumpStopped ?: (store.restoredStop() != null).also { jumpStopped = it }
+
+    /**
+     * True once the origin is stopped (its card chain forked, or its pin is damaged or gone), or the copy stopped at a jump
+     * of the server's counter ([stoppedAtJump]): traffic and writes are over for this engine.
+     */
     val halted: Boolean
         get() {
-            if (!haltedFlag && gate.stopped()) haltedFlag = true
+            if (!haltedFlag && (stoppedAtJump || gate.stopped())) haltedFlag = true
             return haltedFlag
         }
 
     /** Stop all traffic and all writes for good; reading what the cache holds goes on. */
     fun halt() { haltedFlag = true }
+
+    /**
+     * The number of the server's last jump of its change counter, served with the server's rules (`GET /client-policy`),
+     * held against this copy's cursor before a rule that forbids copies acts on the copy (decided on 23 November 2026: "A
+     * device looks for the jump before it reads the server's rules"). Where it lies above the cursor (by the test a pull
+     * uses), the copy stops as at a pull that met the jump: the mark first, in its own transaction, then the halt. True
+     * where the copy is stopped now (or was before); false where the number is not above the cursor (a cursor of 0, a copy
+     * that never had an answer, included); null where the cursor cannot be read.
+     */
+    fun stopAtServedJump(lastJump: Long): Boolean? {
+        if (stoppedAtJump) return true
+        val since = store.cursorRead() ?: return null
+        if (!jumped(since, lastJump)) return false
+        store.atomically { store.setRestoredStop(since, lastJump) }
+        jumpStopped = true
+        haltedFlag = true
+        log.warn(EVENT_STOPPED_AT_JUMP, "the server's rules carried a jump of its change counter above this device's cursor")
+        return true
+    }
 
     /**
      * Asked before anything is sent or written: the pin's state now, never a remembered answer. An engine that closed,
@@ -221,6 +261,45 @@ class ItemEngine(
     /** itemIds with a queued put or delete: the list's "pending sync" mark. */
     fun pendingSyncItemIds(): Set<String> = store.pending().mapTo(LinkedHashSet()) { it.itemId }
     fun hasPendingSync(itemId: String): Boolean = store.pending().any { it.itemId == itemId }
+
+    /**
+     * The changes the server refused that wait, set aside, for a later pull to judge them ([VaultCache.markStagedDenied]),
+     * which [items] does not show: each put as the item its change carries, decrypted under its vault's key, at the
+     * revision this device holds of the item (0 for a new one). A deletion carries no version of its item and is left
+     * out, as is a put whose vault this device cannot open now. Sends nothing and changes nothing.
+     *
+     * Only a refused put that is the latest change of its item this device holds: the queue's rows, waiting and refused
+     * together, are read in the order they were made, and a refused put with a later waiting row of the same item (a put
+     * or a deletion) or a later refused put is left out, as [items] already shows the later one. A refused deletion
+     * changes nothing here, so it leaves out no earlier put.
+     */
+    fun refusedChanges(): List<VaultItem> = latestRefusedPuts().mapNotNull { m ->
+        val up = m.item
+        if (m.op != MutationOp.PUT || up == null || keys.access(m.vaultId) == null) return@mapNotNull null
+        runCatching {
+            val row = SyncItem(m.itemId, m.vaultId, 0, 0, clock(), false, false, up.formatVersion, up.attachmentIds, up.blob)
+            withKey(m.vaultId) { vk -> codec.open(vk, row) }?.let { doc -> VaultItem(m.itemId, m.vaultId, store.getItem(m.itemId)?.rev ?: 0L, clock(), doc) }
+        }.getOrNull()
+    }
+
+    /**
+     * The rows of [itemId] in the durable queue now, waiting and refused together, in the order they were made: each one's
+     * id and the envelope a put carries. A row keeps its id when it is made again (a refused row returned to waiting), so
+     * the ids tell which rows were there at a given moment where their order cannot. Sends nothing and changes nothing.
+     */
+    internal fun queueRowsOf(itemId: String): List<QueueRow> =
+        store.queueInOrder().filter { it.first.itemId == itemId }.map { (m, _) -> QueueRow(m.mutationId, m.item?.blob) }
+
+    /** [refusedChanges]' rows: for each item, its last queue row in enqueue order (refused deletions skipped) when that row is a refused put. */
+    private fun latestRefusedPuts(): List<Mutation> {
+        val last = LinkedHashMap<String, Pair<Mutation, Boolean>>()
+        for ((m, refused) in store.queueInOrder()) {
+            if (refused && m.op == MutationOp.DELETE) continue
+            last.remove(m.itemId)
+            last[m.itemId] = m to refused
+        }
+        return last.values.filter { (m, refused) -> refused && m.op == MutationOp.PUT }.map { it.first }
+    }
 
     private fun overlayPending(base: List<VaultItem>, only: String? = null): List<VaultItem> {
         val pending = store.pending()
@@ -336,7 +415,10 @@ class ItemEngine(
         // Under a stopped origin the cache is read and never changed: ask before the first row is touched.
         val readOnly = halted
         keys.reopen(store.vaults(), store.grants())
-        if (readOnly) log.warn(EVENT_HALTED, "the origin's pin is not in force: reading the cache only")
+        if (readOnly) {
+            if (stoppedAtJump) log.warn(EVENT_STOPPED_AT_JUMP, "this copy stopped at a jump of the server's change counter: reading the cache only")
+            else log.warn(EVENT_HALTED, "the origin's pin is not in force: reading the cache only")
+        }
         readable.clear()
         decryptCached(null, null)
         staged.clear()
@@ -428,6 +510,20 @@ class ItemEngine(
             answer = transport.pull(0)
         }
         val served = answer.orStop()
+        // The server's restore command ran since this device last synced: the number of its last jump, served with the
+        // answer, lies above this device's cursor. The same test on both roads (a delta, or the full list after a 410),
+        // before anything of the answer is used (the rollback guard, the trust engine, any row). The mark is written into
+        // the copy first, in its own transaction; then the engine halts as any halt does. Nothing of the answer is
+        // applied, no full list is asked for and nothing more is sent. Every device with a copy stops: it does not try to
+        // tell whether it holds anything newer than the server.
+        if (jumped(since, served.lastJumpRev)) {
+            store.atomically { store.setRestoredStop(since, served.rev) }
+            jumpStopped = true
+            haltedFlag = true
+            log.warn(EVENT_STOPPED_AT_JUMP, "the server's change counter jumped since this device last synced: nothing of the answer was taken")
+            throw Stop(ItemFailure.Halted)
+        }
+        answerPassed(served)
         // Rollback guards before anything is applied or reported (spec 05 T1, spec 03 §4): an older page is never
         // taken as the truth, local newer state is kept, and the person is warned once.
         // A rev is global and only grows: a snapshot below the cursor is a rollback even when a resync was demanded (H9).
@@ -741,6 +837,14 @@ class ItemEngine(
         return reinstated
     }
 
+    /**
+     * Whether the server's restore command ran since this device last synced: the device's cursor [cursor] is above zero
+     * (a device with no place of its own yet has nothing to compare), the number of the server's last jump [lastJump] was
+     * served (null: an older server, or a value that cannot be one), and that number is above the cursor. Nothing else
+     * of the answer decides it, not the size of its `rev`'s step.
+     */
+    private fun jumped(cursor: Long, lastJump: Long?): Boolean = cursor > 0 && lastJump != null && lastJump > cursor
+
     private fun opened(vk: ByteArray, row: SyncItem): VaultItem? =
         runCatching { VaultItem(row.itemId, row.vaultId, row.rev, row.updatedAt, codec.open(vk, row)) }.getOrNull()
 
@@ -905,6 +1009,7 @@ class ItemEngine(
             id, name, h.reason, h.items.size, h.parked.size, h.expungeAt, readable = keys.withKey(id) { true } == true,
             ownedHere = h.grant?.let { it.userId == userId && it.role == VaultAccess.ROLE_OWNER } == true,
             addedAgain = keys.heldClosedAsMemberAgain(id),
+            declinedAfterAccept = keys.declinedAfterAccept(id),
         )
     }
 
@@ -1107,8 +1212,14 @@ class ItemEngine(
                     if (r.status == MutationStatus.CONFLICT && m.op == MutationOp.PUT && si == null && r.serverItemOmitted == true && nr != null) {
                         displacedFromHistory(m, nr)?.let { displaced += it }
                     }
-                    // Any other definitive outcome, a status this client does not know included, removes the row.
-                    store.dequeue(m.mutationId)
+                    // Any other definitive outcome, a status this client does not know included, removes the row. A
+                    // version the server took is written into the store in the same transaction (decided on 2026-11-23):
+                    // a save taken just before the server failed, or before it was put back from a backup, is then
+                    // still held on this device.
+                    store.atomically {
+                        if (r.status == MutationStatus.APPLIED || (r.status == MutationStatus.CONFLICT && m.op == MutationOp.PUT)) takenAtOnce(m, nr)
+                        store.dequeue(m.mutationId)
+                    }
                     pendingDocCache.remove(m.mutationId)
                 }
             }
@@ -1127,6 +1238,40 @@ class ItemEngine(
         val v = versions.filter { it.rev < winnerRev && it.blob.isNotEmpty() }.maxByOrNull { it.rev } ?: return null
         val row = SyncItem(m.itemId, m.vaultId, v.rev, 0, v.archivedAt, false, false, v.formatVersion, emptyList(), v.blob)
         return Displaced(row, winnerRev, m.vaultId)
+    }
+
+    /**
+     * The version [m] put, which the server took at [newItemRev], written into the store as the next pull would write
+     * it; a delete the server took drops the row and keeps its envelope for the trash, as a served tombstone does. A row
+     * the store already holds at that number or later stays. A delete the server takes with no number (the item was not
+     * on the server: one a restored server never had) drops the row too. Before this, a taken save waited for the next
+     * pull to reach the store, and one taken just before the server failed was held nowhere on the device.
+     */
+    private fun takenAtOnce(m: Mutation, newItemRev: Long?) {
+        val rev = newItemRev?.takeIf { it > 0 }
+        if (rev == null && m.op != MutationOp.DELETE) return
+        val held = store.getItem(m.itemId)
+        if (rev != null && held != null && held.rev >= rev) return
+        when (m.op) {
+            MutationOp.PUT -> {
+                if (rev == null) return
+                val up = m.item ?: return
+                val now = clock()
+                val row = SyncItem(m.itemId, m.vaultId, rev, now, now, false, false, up.formatVersion, up.attachmentIds, up.blob)
+                val open = try {
+                    withKey(m.vaultId) { opened(it, row) }
+                } catch (e: KeysGoneException) {
+                    null // locked meanwhile: the envelope is kept, and opens at the next unlock
+                }
+                store.upsertItem(row, open)
+            }
+            MutationOp.DELETE -> {
+                val row = store.envelopes().firstOrNull { it.itemId == m.itemId && it.vaultId == m.vaultId && !it.deleted } ?: return
+                if (rev != null && row.rev >= rev) return
+                store.keepTrashed(listOf(row))
+                store.deleteItem(m.itemId)
+            }
+        }
     }
 
     /** Durably drop one definitively refused row; dropping it IS the revert, since the overlay reads the queue. */
@@ -1447,6 +1592,10 @@ class ItemEngine(
                 onProgress?.invoke(++done, uploads.size)
             }
         }
+        // The envelope of the put this save sent, once the server applied it ([SavedItem.sealed]).
+        var sent: String? = null
+        // The row this save's put left in the durable queue, where it was not applied ([SavedItem.queued]).
+        var waits: Mutation? = null
         val outcome = syncMutex.withLock {
             // The uploads and the mutex are waits: a lock in them seals nothing.
             live()
@@ -1457,9 +1606,9 @@ class ItemEngine(
             if (folded != null) dequeueFolded(folded)
             // Sealed; push queues it before its first wait.
             queued()
-            sendOrQueue(m, folded) ?: reconcileAfterWrite(m)
+            sendOrQueue(m, folded)?.also { waits = m } ?: reconcileAfterWrite(m).also { sent = m.item?.blob }
         }
-        SavedItem(id, outcome)
+        SavedItem(id, outcome, sent, waits?.mutationId, waits?.item?.blob)
     }
 
     /**
@@ -1505,10 +1654,14 @@ class ItemEngine(
      * The same holds for a failure that is not a verdict on the row (a session the server ended, a rate limit, a server
      * fault): the drain leaves the row queued, and on a durable cache it stays there and goes at a later sync, so it is
      * answered as kept ([Written.KEPT_SESSION_ENDED], [Written.KEPT_TOO_MANY_REQUESTS], [Written.KEPT_SERVER_FAULT]),
-     * never as failed. On a cache that dies with the session it is taken out too: the person was told the save failed, so it
-     * must not land later out of sight, nor be counted as a change waiting to be sent, nor go at the next lock unsaid.
-     * The earlier unsent puts of the item that [m] folded ([folded]) are put back as they were: the change that failed is
-     * the person's latest one only, and never takes an earlier change still waiting down with it.
+     * never as failed. On a cache that dies with the session it is taken out too while the content is open: the person is
+     * told the save failed, so it must not land later out of sight, nor be counted as a change waiting to be sent, nor go
+     * at the next lock unsaid. The earlier unsent puts of the item that [m] folded ([folded]) are put back as they were:
+     * the change that failed is the person's latest one only, and never takes an earlier change still waiting down with
+     * it. Where a lock or the server's end of the session closed the copy while [m] was on its way, the copy's queue was
+     * already kept with [m] in it (EngineAppApi.keepWaitingAtLock), and the closed content says nothing of it at once (a
+     * delete is said at the next opening as one that may not have landed): what this does to the closed copy's queue
+     * then changes nothing that is kept.
      */
     private suspend fun sendOrQueue(m: Mutation, folded: FoldedPuts? = null): Written? {
         try {
@@ -1583,7 +1736,11 @@ class ItemEngine(
      * cache that dies with the session nothing of the import stays queued behind the failure: its rows still waiting are
      * taken out, so they are never sent later out of the person's sight, nor dropped unsaid at the next lock; a lock does
      * the same with what it finds waiting. Either way the result stays the failure, and [onStopped] hears what the import
-     * came to ([ImportStopped]) before it is answered.
+     * came to ([ImportStopped]) before it is answered. Where a lock or the server's end of the session closed the copy
+     * while a batch was on its way, that batch was kept with the copy's queue first (as [sendOrQueue] says), and the
+     * closed content says nothing at once. When the rest of the plan was never sealed, the import ends as a lock does,
+     * with [LockedBeforeKept] carrying how many were sealed (all of them kept), so the next opening says how many were
+     * saved and how many were not, as on a durable cache; when every batch was sealed, nothing is said.
      */
     suspend fun importAll(
         items: List<CsvImport.PlannedItem>,
@@ -1593,6 +1750,9 @@ class ItemEngine(
     ): ItemResult<Unit> {
         // How many of [items] were sealed and queued here: a lock stops the rest, and says how many were kept.
         var kept = 0
+        // A lock or the server's end closed a copy held in memory while a batch was on its way: its host kept the copy's
+        // queue, that batch in it, so every row sealed so far is kept, and only the rest is said as not saved.
+        var keptByTheClose = false
         val ids = items.mapTo(HashSet()) { it.itemId }
         try {
             return guard {
@@ -1617,6 +1777,10 @@ class ItemEngine(
                             push(batch)
                         } catch (e: Stop) {
                             keptFor = if (store.durable) Written.keptFor(e.why) else null
+                            if (keptFor == null && (closedFlag || !keys.keysLive) && kept < items.size) {
+                                keptByTheClose = true
+                                throw LockedBeforeKept(kept)
+                            }
                             if (keptFor == null) {
                                 onStopped?.invoke(importStopped(ids, items.size, kept, null))
                                 throw e
@@ -1642,6 +1806,7 @@ class ItemEngine(
                 }
             }
         } catch (e: KeysGoneException) {
+            if (keptByTheClose) throw e
             // What waits in a queue that dies with the session goes with the lock: it is said as not saved, never as kept.
             val left = kept - runCatching { takeOutOfMemoryQueue(ids) }.getOrDefault(0)
             if (left >= items.size || (e is LockedBeforeKept && left == kept)) throw e
@@ -2399,6 +2564,9 @@ class ItemEngine(
 
         /** [CoreLog] event: the engine started on an origin whose pin is forked, damaged or gone. */
         const val EVENT_HALTED = "item_engine_halted"
+
+        /** [CoreLog] event: a pull met a jump of the server's change counter and stopped, or the engine started over a copy that did. */
+        const val EVENT_STOPPED_AT_JUMP = "item_engine_stopped_at_jump"
     }
 }
 
@@ -2448,3 +2616,6 @@ object ItemCacheNames {
     private fun namespace(crypto: CryptoProvider, origin: String, userId: String): String =
         Bytes.toHexLower(crypto.sha256("$origin|$userId".encodeToByteArray())).take(32)
 }
+
+/** One row of an item in the durable queue ([ItemEngine.queueRowsOf]): its id, and the envelope a put carries (null for a deletion). */
+internal class QueueRow(val id: String, val sealed: String?)

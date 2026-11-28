@@ -14,6 +14,7 @@ import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ServerSocketFactory
 import javax.net.ssl.KeyManagerFactory
@@ -33,6 +34,9 @@ internal class WsTestServer(private val tls: SSLContext? = null, private val scr
     val port: Int get() = ss.localPort
     val accepted = AtomicInteger()
     val handshakes = AtomicInteger()
+
+    /** Counted down once the first TLS handshake has completed on the server's side: a test waits on it, it never sleeps for it. */
+    val firstHandshake = CountDownLatch(1)
     val failures = CopyOnWriteArrayList<Throwable>()
 
     init {
@@ -48,9 +52,10 @@ internal class WsTestServer(private val tls: SSLContext? = null, private val scr
                     try {
                         s.use {
                             if (it is SSLSocket) {
-                                it.soTimeout = 10_000
+                                it.soTimeout = SERVER_READ_MS
                                 it.startHandshake()
                                 handshakes.incrementAndGet()
+                                firstHandshake.countDown()
                             }
                             script(Peer(it))
                         }
@@ -156,6 +161,12 @@ internal class WsTestServer(private val tls: SSLContext? = null, private val scr
     }
 
     companion object {
+        /**
+         * How long the server waits for a client's bytes in the handshake and in the upgrade's head. It only ends a
+         * connection that nobody will ever use; a machine that is busy for a while must not outlast it.
+         */
+        const val SERVER_READ_MS = 120_000
+
         const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
         fun key(head: String): String = Regex("(?im)^Sec-WebSocket-Key: *(\\S+)").find(head)!!.groupValues[1]

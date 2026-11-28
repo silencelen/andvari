@@ -10,7 +10,7 @@ import { initSodium } from "../crypto/sodium";
 import { Account } from "../vault/account";
 import { openVaultCache } from "../vault/idbcache";
 import type { SettingsSession } from "../vault/settingsflow";
-import { READ_ONLY_COPY_REFUSED, ReadOnlyCopyError } from "../vault/store";
+import { READ_ONLY_COPY_REFUSED, READ_ONLY_RESTORED_REFUSED, ReadOnlyCopyError } from "../vault/store";
 import { KIT_ROTATE_SESSION_ENDED, KIT_ROTATE_TITLE, KIT_ROTATE_WRONG_PASSWORD } from "./copy";
 import { RotateKitCard } from "./KitCard";
 import { kitRotateText } from "./reauthtext";
@@ -79,6 +79,9 @@ describe("Settings: the kit card and the password change's own keys", () => {
     const storeTs = readFileSync(here("../vault/store.ts"), "utf8");
     expect(storeTs).toMatch(/\/\*\*\n \* (?:PLACEHOLDER |Approved wording \(decided on [0-9-]+\): )[^]*?\*\/\nexport const READ_ONLY_COPY_REFUSED = /);
     expect(new ReadOnlyCopyError().message).toBe(READ_ONLY_COPY_REFUSED);
+    // Its neighbour, a stopped copy's refusal after a jump of the server's counter: marked in the comment just above it.
+    expect(storeTs).toMatch(/\/\*\*\n \* (?:PLACEHOLDER |Approved wording \(decided on [0-9-]+\): )(?:(?!\*\/)[^])*\*\/\nexport const READ_ONLY_RESTORED_REFUSED = /);
+    expect(new ReadOnlyCopyError("restored").message).toBe(READ_ONLY_RESTORED_REFUSED);
   });
 
   it("a password change rekeys the offline copy from the change's own keys, without a fetch", async () => {

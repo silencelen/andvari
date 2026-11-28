@@ -151,6 +151,27 @@ internal fun stoppedLine(model: TrustModel, s: AppSnapshot, account: AccountSnap
 }
 
 /**
+ * The lines above an open vault whose copy stopped at a jump of the server's change counter
+ * ([AccountSnapshot.restoredStop]): each as the shared code hands it, in its order. Empty where [restoredStopSaid] says
+ * something else is said first.
+ */
+internal fun restoredStopLines(s: AppSnapshot, account: AccountSnapshot): List<UiText> =
+    if (restoredStopSaid(account.serverStopped, account.signedOutByServer, s.instance?.card)) account.restoredStop.map { UiText.of(it) } else emptyList()
+
+/**
+ * Where several stops hold, a fork is said first, then a session the server ended, then the stop at a jump of the
+ * counter. The first two keep exactly what they draw ([stoppedLine], the server's card), and this stop's lines are drawn
+ * only where none of them holds.
+ */
+internal fun restoredStopSaid(serverStopped: Boolean, signedOutByServer: Boolean, card: InstanceCardState?): Boolean = when {
+    serverStopped -> false
+    signedOutByServer -> false
+    card is InstanceCardState.Stopped -> false
+    card is InstanceCardState.Damaged -> false
+    else -> true
+}
+
+/**
  * The open vault's one quiet line while live updates are not connected ([AccountSnapshot.liveUpdates]'s line, which the
  * shared code clears the moment a socket opens); null otherwise. Never a dialog, an error or a badge.
  */
@@ -234,6 +255,8 @@ private fun AccountLines(model: TrustModel, s: AppSnapshot, account: AccountSnap
     run {
         s.instance?.let { InstanceCard(model, s, it) }
         stoppedLine(model, s, account)?.let { Say(it, color = MaterialTheme.colorScheme.error) }
+        // A copy stopped at a jump of the server's counter: the shared code's three lines, where neither line above holds.
+        for (line in restoredStopLines(s, account)) Say(line, color = MaterialTheme.colorScheme.error)
         SaidHere(model, s)
         // A link for the server this account is on was not used (NOT_USABLE_SIGNED_IN): the owner's words (entry 7), in
         // place, until dismissed.

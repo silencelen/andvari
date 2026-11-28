@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.SendFirstResult
@@ -31,6 +32,9 @@ import io.silencelen.andvari.core.app.SignOutCheck
 //   button opens a second confirmation, and only that one signs out ([AppApi.signOutConfirmed] with the check it
 //   showed, or [io.silencelen.andvari.core.app.LinksApi.switchInstanceConfirmed]).
 // - Locked: the line says this phone cannot tell, and the second confirmation is still asked.
+// - A copy stopped at a jump of the server's counter: the confirmation asks about the backup file first (decided on
+//   23 November 2026), unlocked and locked ([SignOutCheck.restoredLine]), and offers the backup screen while the vault
+//   is open. Where that is all it asks about, its sign-out button signs out with the check it showed.
 // - A check that no longer holds when the person confirms (another change, a lock): the shared code answers
 //   UNSENT_NOT_CONFIRMED, nothing is deleted, and the first confirmation opens again with the new check.
 
@@ -102,14 +106,41 @@ class SignOutAsk internal constructor(
     val asksTwice: Boolean get() = check?.needsConfirmation == true
 
     /**
-     * The sign-out button. On the first confirmation: signs out when nothing waits, otherwise opens the second one. On
-     * the second: signs out with the check it showed.
+     * The open vault's content, the backup screen's own; null while the vault is locked or the account is signed out
+     * (the kept account's copy is not open).
+     */
+    internal val backupContent: io.silencelen.andvari.core.app.content.VaultContent? get() = model.content.value
+
+    /**
+     * The first confirmation offers the backup screen: the check asks about the backup file of a copy stopped at a jump
+     * of the server's counter ([SignOutCheck.restoredLine]) and the vault is open. Not on the switch's screen: while an
+     * invitation is open it is the whole signed-in screen, so a backup opened from it would not be seen.
+     */
+    internal val offersBackup: Boolean get() = !switching && check?.restoredLine != null && backupContent != null
+
+    /** The backup button: the confirmation closes, nothing is deleted, and [open] opens the backup screen. */
+    internal fun backupFirst(open: () -> Unit) {
+        if (!offersBackup) return
+        close()
+        open()
+    }
+
+    /**
+     * The sign-out button. On the first confirmation: signs out when nothing waits; where the check asks only about the
+     * backup file of a stopped copy (its line stood first in this confirmation, and no count's line follows), signs out
+     * with that check; otherwise opens the second one. On the second: signs out with the check it showed.
      */
     fun confirm() {
         val c = check
         when (step) {
             Step.SECOND -> if (c != null) go { confirmed(this, c) } else go(plain)
-            else -> if (c?.needsConfirmation == true) step = Step.SECOND else go(plain)
+            else -> if (c == null || !c.needsConfirmation) {
+                go(plain)
+            } else if (c.line == null && c.restoredLine != null) {
+                go { confirmed(this, c) }
+            } else {
+                step = Step.SECOND
+            }
         }
     }
 
@@ -152,6 +183,20 @@ class SignOutAsk internal constructor(
  */
 internal val LocalDrawnAsk = androidx.compose.runtime.staticCompositionLocalOf<SignOutAsk?> { null }
 
+/**
+ * What a first confirmation says before anything else: the shared code's question about the backup file of a copy
+ * stopped at a jump of the server's counter ([SignOutCheck.restoredLine]), as handed; nothing for any other copy.
+ */
+internal fun restoredLines(check: SignOutCheck?): List<UiText> = listOfNotNull(check?.restoredLine?.let { UiText.of(it) })
+
+/** Whether this phone holds a login caught by autofill, readable locked and open; false when it cannot be read. */
+internal fun phoneHoldsCaughtLogins(context: android.content.Context): Boolean =
+    runCatching { TrustSeam.saveQueue(context).entries().isNotEmpty() }.getOrDefault(false)
+
+/** The line that says where caught logins stand: only over a stopped copy (the backup line is there) that holds one. */
+internal fun caughtLoginsLines(check: SignOutCheck?, queueHoldsEntry: Boolean): List<UiText> =
+    if (queueHoldsEntry && restoredLines(check).isNotEmpty()) listOf(UiText.ph(Placeholder.SIGN_OUT_CAUGHT_LOGINS_KEPT)) else emptyList()
+
 /** What "try sending them first" answered, said inside the confirmation; null when it sent everything. */
 internal fun sendAnswerWords(r: SendFirstResult?): UiText? = r?.let { UiText.forResult(it, 0) }
 
@@ -177,6 +222,10 @@ internal fun UnsentLines(ask: SignOutAsk, s: AppSnapshot) {
  */
 @Composable
 internal fun SignOutConfirm(ask: SignOutAsk, s: AppSnapshot, title: UiText, warning: UiText?, dismiss: UiText, body: UiText? = null) {
+    // The backup screen of a stopped copy opens as Settings' own export does, from here and not from inside the
+    // confirmation, which closes when it is asked; what the opening answered stands under the sign-out button.
+    val backup = ask.backupContent?.let { rememberTransferActions(it) }
+    backup?.answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
     when (ask.step) {
         SignOutAsk.Step.CLOSED -> Unit
         SignOutAsk.Step.FIRST -> AlertDialog(
@@ -185,6 +234,13 @@ internal fun SignOutConfirm(ask: SignOutAsk, s: AppSnapshot, title: UiText, warn
             text = {
                 // It scrolls: at the largest font the lines and "try sending them first" do not fit a phone's height.
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    // A copy stopped at a jump of the server's counter: the question about the backup file comes first,
+                    // and while the vault is open the way to the backup screen right under it.
+                    for (line in restoredLines(ask.check)) Say(line, color = MaterialTheme.colorScheme.error)
+                    if (backup != null && ask.offersBackup) {
+                        Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !s.busy) { ask.backupFirst { backup.export(ExportKind.BACKUP) } }
+                    }
+                    for (line in caughtLoginsLines(ask.check, phoneHoldsCaughtLogins(androidx.compose.ui.platform.LocalContext.current))) Say(line)
                     body?.let { Say(it) }
                     warning?.let { Say(it, color = MaterialTheme.colorScheme.error) }
                     UnsentLines(ask, s)

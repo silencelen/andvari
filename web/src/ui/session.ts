@@ -5,6 +5,7 @@ import { idbSupported, openVaultCache, readWaiting, type VaultCache, vaultDbName
 import { clearCopyBeingRemoved, detachPolicyWipeNotice, dropHeldPolicyWipes, exclusiveForCopy, markCopyBeingRemoved, type MayWrite, ORG_CACHE_OFF_KEY, releaseCopiesAfterLift, type PolicyWipeLimits, type PolicyWipeNotice, removeCopyForPolicy, type SendOnce } from "../vault/policywipe";
 import { boundAccountAt, forgetEarlierRecords, forgetSelfIdentity, forgettingMarks, markForgetting, rememberNextAt, selfIdentityPinKey, unmarkForgetting } from "../vault/selfidentity";
 import { emailNorm } from "../crypto/trust/grammar";
+import { clearRestoreStop, restoreStopped } from "../vault/restorestop";
 import type { CopyKeeper, CopyWrite, SessionKeys } from "../vault/settingsflow";
 
 /**
@@ -488,11 +489,16 @@ export async function wipeVaultCache(userId: string): Promise<void> {
   markWipeOwed(userId);
   // A second review: a wipe that lands while a server's policy counts what waits in the copy made that count "nothing was
   // lost". Every wipe of a copy takes the lock the policy's run takes, so it waits for that run, and the run for it.
+  let gone = false;
   await exclusiveForCopy(userId, async () => {
     const cache = await openVaultCache(userId);
     await cache.wipe();
+    // The deletion never fails loudly (idbcache's deleteDb): a deletion the browser refused, or a copy that could not be
+    // opened to be wiped (a stopped one is never deleted for that), leaves the copy where it was. The wipe then stays owed,
+    // and is made again at the next start (finishOwedWipes) and before the copy is opened again (opensession.ts copyHere).
+    gone = (await readWaiting(userId)).kind === "none";
   });
-  clearWipeOwed(userId);
+  if (gone) clearWipeOwed(userId);
 }
 
 /** One device-wide key per copy whose wipe was asked for in this browser and not yet made; its value is only a time. */
@@ -768,6 +774,45 @@ export async function forgetEarlierAccount(email: string, userId: string, shown:
   return r.why === "open" ? { kind: "account_open" } : { kind: "open_cannot_tell" };
 }
 
+/** The card that forgets the account with its session ({@link removeStoppedCopy}): the refresh token of the pair it holds
+ *  (null: it holds none), and how that pair is dropped. */
+export type HeldForgetting = { readonly refreshToken: string | null; readonly dropPair: () => void };
+
+/**
+ * The first screen's way out of a copy stopped after a jump of its server's counter (decided on 26 November 2026), the
+ * person's "Remove the copy" under the refusal of a kit's recovery or a sign-up for the address bound to [userId]: what
+ * the person's sign-out removes of it, in "Forget this server"'s order (Welcome.tsx forgetHeldSession): the copy's wipe,
+ * then its stop. The address's binding and the device record stay, and nothing is sent. Under the account's lock, as a
+ * forgetting of an earlier account takes it: where a tab of this browser has the account open (or its session record is
+ * this account's), `account_open`, and where the browser has no Web Locks, `open_cannot_tell`; nothing is removed then,
+ * and the first screen says its own line for each (copy.ts STOPPED_COPY_NOT_REMOVED_OPEN and _CANNOT_TELL), not those of
+ * "Forget the earlier account".
+ *
+ * "Forget this server" on a card that holds the account's session (Welcome.tsx forgetHeldSession) removes the copy here
+ * too, with [held]: a session record that is that card's own, which it forgets with the copy (a card holds no account
+ * lock, App.tsx holds it only while the vault is open), is not refused. It is the card's own where it names the account
+ * with the card's refresh token, or with none where the card holds none (a session the server ended); a record of the
+ * account with another pair, written meanwhile by another tab that signed the account in, is refused as above. Every
+ * other refusal stays. The card's pair is dropped under the lock, before the wipe, so a refusal leaves the session as it was.
+ */
+export async function removeStoppedCopy(userId: string, held?: HeldForgetting): Promise<"removed" | "account_open" | "open_cannot_tell"> {
+  const refused = (): boolean => {
+    const s = loadSession();
+    if (s?.userId !== userId) return false;
+    return held === undefined || (s.tokens?.refreshToken ?? null) !== held.refreshToken;
+  };
+  if (refused()) return "account_open";
+  const r = await whileNotOpen(userId, async (): Promise<boolean> => {
+    if (refused()) return false;
+    held?.dropPair();
+    await wipeVaultCache(userId).catch(() => {});
+    clearRestoreStop(userId);
+    return true;
+  });
+  if (r.ran) return r.value ? "removed" : "account_open";
+  return r.why === "open" ? "account_open" : "open_cannot_tell";
+}
+
 /**
  * At each start of the app: every forgetting begun and not finished is finished where its first removal was made (the
  * address no longer names that account) and this browser keeps no session of that account; otherwise its mark is dropped
@@ -906,6 +951,17 @@ function lsRemove(key: string): void {
 export function webCacheEnabled(userId: string): boolean {
   if (!idbSupported()) return false;
   if (lsGet(ORG_CACHE_OFF_KEY) !== null) return false; // org policy: false ⇒ never cache (§E.4)
+  return copyChosenHere(userId);
+}
+
+/**
+ * The gate of {@link webCacheEnabled} without the server's rule: IndexedDB is usable, this device has not opted out, and
+ * this user opted in here. A copy stopped after a jump of the server's counter that exists here is still found where that
+ * rule or this choice closes the gate (ui/opensession.ts copyHere): the stop comes first, and the rule waits for the
+ * person's sign-out.
+ */
+export function copyChosenHere(userId: string): boolean {
+  if (!idbSupported()) return false;
   if (lsGet(CACHE_OPT_OUT_KEY) !== null) return false; // per-device opt-out (§E.3.2)
   return lsGet(cacheOptInKey(userId)) !== null; // explicit per-(device, user) opt-in only (§5.4.1)
 }
@@ -1051,13 +1107,15 @@ export function declineCacheNudge(): void {
  * what is to be said now that the copy is gone, or null (no copy; another run wiped it; or the wipe is not made yet, and
  * is said when it is). Without [sent] (no server to name) the copy is wiped and nothing is said. [sent.mayWrite] is
  * asked for every change at the moment its request is handed to the transport ({@link policyWipeQuestion}); a change it
- * holds back is counted as not sent.
+ * holds back is counted as not sent. [jump] is the number of the server's last jump that the same answer carried (null
+ * where it carried none): a copy that has not met that jump takes its stop instead and stays (vault/policywipe.ts).
  */
 export async function applyOrgOfflineCachePolicy(
   allowed: boolean,
   userId: string | null,
   sent: { send: SendOnce | null; server: string; mayWrite: MayWrite } | null = null,
   limits: PolicyWipeLimits = {},
+  jump: number | null = null,
 ): Promise<PolicyWipeNotice | null> {
   const before = loadSession(); // A14 F5: the pair follows the gate, like the device toggle
   if (allowed) {
@@ -1074,11 +1132,17 @@ export async function applyOrgOfflineCachePolicy(
   // From this moment only THIS account's copy is closed for new changes (a tab of another account goes on as before).
   markCopyBeingRemoved(userId);
   if (sent === null) {
+    // A copy stopped after a jump of the server's counter is left as it is, as on the road below (decided on 23 November
+    // 2026: no copy goes without its person): this browser's own stop, else the copy's own mark.
+    if (restoreStopped(userId) || (await offlineCopyStopped(userId))) {
+      clearCopyBeingRemoved(userId);
+      return null;
+    }
     await wipeVaultCache(userId);
     clearCopyBeingRemoved(userId);
     return null;
   }
-  return (await removeCopyForPolicy(userId, sent.server, sent.send, sent.mayWrite, limits)).notice;
+  return (await removeCopyForPolicy(userId, sent.server, sent.send, sent.mayWrite, limits, jump)).notice;
 }
 
 /**
@@ -1151,6 +1215,48 @@ export async function offlineCopyStamp(userId: string): Promise<{ lastSyncAt: nu
       /* already closed */
     }
   }
+}
+
+/**
+ * Whether this device's copy of `userId` carries the stop after a jump of the server's counter (vault/restorestop.ts;
+ * the copy's own mark, the frozen idbcache §B.2 row kv:restoreStop), read as {@link offlineCopyStamp} reads its stamp:
+ * through a non-creating open, never minting a database. False where there is no copy, no mark, or the read fails.
+ */
+export async function offlineCopyStopped(userId: string): Promise<boolean> {
+  const db = await openIfExists(vaultDbName(userId));
+  if (!db) return false;
+  try {
+    const kv = db.transaction("kv", "readonly").objectStore("kv");
+    const row = await new Promise<unknown>((resolve, reject) => {
+      const r = kv.get("restoreStop");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error ?? new Error("IndexedDB read failed"));
+    });
+    return typeof row === "object" && row !== null && typeof (row as { value?: unknown }).value === "object" && (row as { value?: unknown }).value !== null;
+  } catch {
+    return false;
+  } finally {
+    try {
+      db.close();
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+/**
+ * Whether a database of `userId`'s copy exists on this device, asked through a non-creating open (as
+ * {@link offlineCopyStopped} asks): never minting a database. False where there is none or the open fails.
+ */
+export async function offlineCopyExists(userId: string): Promise<boolean> {
+  const db = await openIfExists(vaultDbName(userId));
+  if (!db) return false;
+  try {
+    db.close();
+  } catch {
+    /* already closed */
+  }
+  return true;
 }
 
 /**

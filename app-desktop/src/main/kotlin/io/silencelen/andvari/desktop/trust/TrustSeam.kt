@@ -156,6 +156,13 @@ interface SignInKeeping {
     fun answerUnknown(on: Boolean, account: String?) = set(on, account)
 
     /**
+     * A copy at rest on this computer is stopped at a jump of the server's change counter. While so, the switch does not
+     * go off by [set] or [answerUnknown]: it goes with that copy, by a sign-out or by the answer to the shared code's
+     * question before "Keep me signed in" goes off.
+     */
+    val stoppedCopyAtRest: Boolean get() = false
+
+    /**
      * Whether this computer's key store can wrap the kept session now (note N2). False means the switch asks first: a
      * file only your account can read, or not kept.
      */
@@ -203,6 +210,8 @@ internal class HomeSignInKeeping(private val home: DesktopHome) : SignInKeeping 
     override fun set(on: Boolean, account: String?) = home.setKeepSignIn(on, account)
 
     override fun answerUnknown(on: Boolean, account: String?) = home.answerUnreadablePrefs(on, account)
+
+    override val stoppedCopyAtRest: Boolean get() = home.stoppedCopyAtRest()
 
     override fun keyStoreReady(): Boolean = home.secureFile.keyStoreReady()
 

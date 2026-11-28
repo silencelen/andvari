@@ -60,6 +60,17 @@ export type StateWrite =
   | { readonly kind: "refused"; readonly code: string };
 
 /**
+ * The server took a write of the account state, and this browser's storage then refused to keep it (a full storage, a
+ * storage the browser blocks). The storage's own error is the [cause], and its message is this error's message.
+ */
+export class StateNotKeptError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "StateNotKeptError";
+  }
+}
+
+/**
  * Whether a pull may find the account state changed (spec 03 §4 `accountStateSeq`, as the shared code decides it):
  * always without a served counter or without one held here; with both, unless they are equal. A counter below the one
  * held (a lie, or a server rolled back) or above it is read, never skipped.
@@ -257,11 +268,9 @@ export class AccountStateStore {
       const sealed = this.sealDoc(doc);
       if (sealed.length > this.limits.sealedChars) return { kind: "refused", code: ACCOUNT_STATE_FULL };
       const cas = Number(this.storage.get(this.kCas) ?? "0");
+      let w: AccountStateResponseV2;
       try {
-        const w = await send({ sealedState: sealed, baseSeq: Number.isSafeInteger(cas) ? cas : 0 });
-        this.keep(doc, w.seq);
-        this.storage.set(this.kSeen, "1");
-        return { kind: "written", document: doc };
+        w = await send({ sealedState: sealed, baseSeq: Number.isSafeInteger(cas) ? cas : 0 });
       } catch (e) {
         if (e instanceof ApiError && e.code === "stale_state") continue;
         // Nothing left the browser (its traffic gate stopped the write before it was sent): nothing changed.
@@ -272,6 +281,16 @@ export class AccountStateStore {
         // answer the gate dropped, a 5xx.
         return { kind: "unknown", error: e, sent: true };
       }
+      // The server took the write. Keeping it here stands outside the catch: storage that refuses to keep it throws to
+      // the caller, as the apps' account state does, and is never read as a write whose outcome is not known. It throws
+      // as a StateNotKeptError, so that a caller can tell this refusal from every other failure.
+      try {
+        this.keep(doc, w.seq);
+        this.storage.set(this.kSeen, "1");
+      } catch (e) {
+        throw new StateNotKeptError(e);
+      }
+      return { kind: "written", document: doc };
     }
     return { kind: "contended" };
   }

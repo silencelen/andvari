@@ -241,27 +241,25 @@ describe("a kept copy while this browser shows an invitation to its vault that i
     await copiesOut(bob, old);
   });
 
-  it("an answer whose outcome is not known (cut off after it went out, or never sent): open, and no vault the account may use, until the next pull asks again; then closed", async () => {
-    freshDb();
-    const { alice, bob, old } = await family(await openVaultCache(BOB));
-    await askedAgain(alice, bob, old);
-    const wire = wireOf(bob);
-    const put = wire.putAccountState!;
-    const read = wire.accountState!;
-    wire.putAccountState = () => Promise.reject(new Error("the answer was cut off"));
-    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
-    expect({ gate: gateOf(bob, old), live: liveOf(bob, old) }).toEqual({ gate: OPEN, live: NOT_LIVE });
-    wire.putAccountState = put;
-    await bob.store.sync();
-    expect(asksOf(bob, old)).toHaveLength(1);
-    expect({ gate: gateOf(bob, old), live: liveOf(bob, old) }).toEqual({ gate: CLOSED, live: NOT_LIVE });
-    // Never sent: the account state could not be read before the write.
-    wire.accountState = () => Promise.reject(new TypeError("offline"));
-    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unreachable" });
-    expect({ gate: gateOf(bob, old), live: liveOf(bob, old) }).toEqual({ gate: OPEN, live: NOT_LIVE });
-    wire.accountState = read;
-    await bob.store.sync();
-    expect({ asks: asksOf(bob, old).length, gate: gateOf(bob, old), live: liveOf(bob, old) }).toEqual({ asks: 1, gate: CLOSED, live: NOT_LIVE });
+  it("an accept whose outcome is not known (cut off after it went out, or never sent): open, and no vault the account may use, also after the next pull, which asks again (decided on 24 November 2026)", async () => {
+    for (const half of ["cut off", "never sent"] as const) {
+      freshDb();
+      const { alice, bob, old } = await family(await openVaultCache(BOB));
+      await askedAgain(alice, bob, old);
+      const wire = wireOf(bob);
+      const put = wire.putAccountState!;
+      const read = wire.accountState!;
+      if (half === "cut off") wire.putAccountState = () => Promise.reject(new Error("the answer was cut off"));
+      // Never sent: the account state could not be read before the write.
+      else wire.accountState = () => Promise.reject(new TypeError("offline"));
+      expect(await bob.shared.answer(asksOf(bob, old)[0]!, true), half).toMatchObject({ kind: "not_recorded", reason: half === "cut off" ? "unknown" : "unreachable" });
+      const answered = { gate: gateOf(bob, old), live: liveOf(bob, old) };
+      wire.putAccountState = put;
+      wire.accountState = read;
+      await bob.store.sync();
+      const pulled = { asks: asksOf(bob, old).length, gate: gateOf(bob, old), live: liveOf(bob, old) };
+      expect({ answered, pulled }, half).toEqual({ answered: { gate: OPEN, live: NOT_LIVE }, pulled: { asks: 1, gate: OPEN, live: NOT_LIVE } });
+    }
   });
 
   it("withdrawn while asked: open as soon as the removal is verified, before any pull; the copy keeps its first day", async () => {
@@ -541,20 +539,21 @@ describe("an answer whose write the server refused opens the kept copy for that 
     expect({ asks: asksOf(bob, old).length, gate: gateOf(bob, old), live: liveOf(bob, old) }).toEqual({ asks: 1, gate: OPEN, live: NOT_LIVE });
   });
 
-  it("this browser's own traffic stop: a write it refused before sending is a refusal (open for that add); one it sent and whose answer it dropped is not known (closed again once asked)", async () => {
-    freshDb();
-    const { alice, bob, old } = await family(await openVaultCache(BOB));
-    await askedAgain(alice, bob, old);
-    const back = writesRefused(bob, () => new TrafficStoppedError("the origin's pin is forked", true));
-    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
-    await bob.store.sync();
-    const sent = { asks: asksOf(bob, old).length, gate: gateOf(bob, old) };
-    back();
-    writesRefused(bob, () => new TrafficStoppedError("the origin's pin is forked", false));
-    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "traffic_stopped" });
-    await bob.store.sync();
-    const notSent = { asks: asksOf(bob, old).length, gate: gateOf(bob, old) };
-    expect({ sent, notSent }).toEqual({ sent: { asks: 1, gate: CLOSED }, notSent: { asks: 1, gate: OPEN } });
+  it("this browser's own traffic stop: a write it refused before sending is a refusal (open for that add); one it sent and whose answer it dropped is not known, and opens the copy for that add too (decided on 24 November 2026)", async () => {
+    // Each half on a browser of its own, so that neither answer opens the copy for the other.
+    const half = async (sent: boolean, reason: string) => {
+      freshDb();
+      const { alice, bob, old } = await family(await openVaultCache(BOB));
+      await askedAgain(alice, bob, old);
+      const back = writesRefused(bob, () => new TrafficStoppedError("the origin's pin is forked", sent));
+      expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason });
+      back();
+      await bob.store.sync();
+      return { asks: asksOf(bob, old).length, gate: gateOf(bob, old) };
+    };
+    const sent = await half(true, "unknown");
+    const notSent = await half(false, "traffic_stopped");
+    expect({ sent, notSent }).toEqual({ sent: { asks: 1, gate: OPEN }, notSent: { asks: 1, gate: OPEN } });
   });
 
   it("refused for one add, then bob removed and added again with an invitation he can answer: closed afresh", async () => {
@@ -658,6 +657,239 @@ describe("an answer whose write the server refused opens the kept copy for that 
   });
 });
 
+/** No answer to the account state's write: the browser cannot tell whether it was stored. */
+const NO_ANSWER = (): unknown => new Error("no answer in time");
+
+describe("an accept whose outcome this browser cannot tell opens the kept copy for that add, as a decline does (decided on 24 November 2026)", () => {
+  beforeAll(async () => {
+    await initSodium();
+  });
+
+  it("not known: open across two pulls that each ask the same add again, never a vault the account may use, and the copy-out goes", async () => {
+    freshDb();
+    const { alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    expect(gateOf(bob, old)).toEqual(CLOSED);
+    const add = asksOf(bob, old)[0]!.addSeq;
+    const back = writesRefused(bob, NO_ANSWER);
+    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
+    back();
+    const pulls: unknown[] = [];
+    for (let i = 0; i < 2; i++) {
+      await bob.store.sync();
+      pulls.push({ asks: asksOf(bob, old).map((a) => a.addSeq), gate: gateOf(bob, old), live: liveOf(bob, old) });
+    }
+    expect(pulls).toEqual([
+      { asks: [add], gate: OPEN, live: NOT_LIVE },
+      { asks: [add], gate: OPEN, live: NOT_LIVE },
+    ]);
+    await copiesOut(bob, old);
+    expect(liveOf(bob, old)).toEqual(NOT_LIVE);
+  });
+
+  it("the accept stored after all, its answer lost, and the account state then unreadable for a pull: that pull asks again and the copy is open, and the item is copied out; the next pull takes the accept, the vault is back and its row goes, and the copied item is in the personal vault and in the vault (the owner's price: a limit, not mended)", async () => {
+    freshDb();
+    const { server, alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    const wire = wireOf(bob);
+    const put = wire.putAccountState!;
+    const read = wire.accountState!;
+    wire.putAccountState = async (...a: unknown[]) => {
+      await put.apply(wire, a);
+      throw new Error("the answer was cut off");
+    };
+    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
+    wire.putAccountState = put;
+    wire.accountState = () => Promise.reject(new Error("no answer in time"));
+    await bob.store.sync().catch(() => {});
+    expect({ asks: asksOf(bob, old).length, gate: gateOf(bob, old), live: liveOf(bob, old) }).toEqual({ asks: 1, gate: OPEN, live: NOT_LIVE });
+    await copiesOut(bob, old);
+    wire.accountState = read;
+    await bob.store.sync();
+    const taken = { listed: listed(bob.store, old), key: bob.account.hasVault(old), held: heldOf(bob), items: namesIn(bob, old), personal: personalNames(bob) };
+    // The adoption a pull brings takes the copy's record from rest too, and a reload shows no row for it beside the live vault.
+    const atRest = (await heldAtRest(old)) !== undefined;
+    const reloaded = await browser(server, bob.person, bob.contacts, { cache: await openVaultCache(BOB), again: bob.profile });
+    expect({ taken, atRest, reloaded: { listed: listed(reloaded.store, old), held: heldOf(reloaded) } }).toEqual({
+      taken: { listed: true, key: true, held: [], items: ["bank"], personal: ["bank"] },
+      atRest: false,
+      reloaded: { listed: true, held: [] },
+    });
+  });
+
+  it("the accept stored after all, taken by a later pull: nothing of the copy stays at rest, after that pull and the next; a reload draws no row for it before its first pull, online or offline, so its items are not offered to copy out a second time", async () => {
+    freshDb();
+    const { server, alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    const wire = wireOf(bob);
+    const put = wire.putAccountState!;
+    const read = wire.accountState!;
+    wire.putAccountState = async (...a: unknown[]) => {
+      await put.apply(wire, a);
+      throw new Error("the answer was cut off");
+    };
+    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
+    wire.putAccountState = put;
+    wire.accountState = () => Promise.reject(new Error("no answer in time"));
+    await bob.store.sync().catch(() => {});
+    await copiesOut(bob, old);
+    wire.accountState = read;
+    await bob.store.sync();
+    const adopting = { listed: listed(bob.store, old), held: heldOf(bob), atRest: (await heldAtRest(old)) !== undefined };
+    await bob.store.sync();
+    const later = { held: heldOf(bob), atRest: (await heldAtRest(old)) !== undefined };
+    const online = await browser(server, bob.person, bob.contacts, { cache: await openVaultCache(BOB), again: bob.profile, sync: false });
+    const reloaded = { listed: listed(online.store, old), held: heldOf(online), row: rowOf(online, old), items: namesIn(online, old) };
+    server.tamper = () => {
+      throw new TypeError("offline");
+    };
+    const offline = await browser(server, bob.person, bob.contacts, { cache: await openVaultCache(BOB), again: bob.profile, sync: false });
+    await offline.store.sync().catch(() => {});
+    const whileOffline = { held: heldOf(offline), row: rowOf(offline, old) };
+    server.tamper = null;
+    expect({ adopting, later, reloaded, whileOffline }).toEqual({
+      adopting: { listed: true, held: [], atRest: false },
+      later: { held: [], atRest: false },
+      reloaded: { listed: true, held: [], row: undefined, items: ["bank"] },
+      whileOffline: { held: [], row: undefined },
+    });
+  });
+
+  it("not known, then a reload over the offline copy, online and offline: closed at once, before any pull", async () => {
+    freshDb();
+    const { server, alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    const back = writesRefused(bob, NO_ANSWER);
+    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
+    back();
+    expect(gateOf(bob, old)).toEqual(OPEN);
+    const online = await browser(server, bob.person, bob.contacts, { cache: await openVaultCache(BOB), again: bob.profile, sync: false });
+    const beforeAnyPull = { asks: asksOf(online, old).length, gate: gateOf(online, old), live: liveOf(online, old) };
+    server.tamper = () => {
+      throw new TypeError("offline");
+    };
+    const offline = await browser(server, bob.person, bob.contacts, { cache: await openVaultCache(BOB), again: bob.profile, sync: false });
+    await offline.store.sync().catch(() => {});
+    const whileOffline = { asks: asksOf(offline, old).length, gate: gateOf(offline, old), live: liveOf(offline, old) };
+    server.tamper = null;
+    expect({ beforeAnyPull, whileOffline }).toEqual({
+      beforeAnyPull: { asks: 1, gate: CLOSED, live: NOT_LIVE },
+      whileOffline: { asks: 1, gate: CLOSED, live: NOT_LIVE },
+    });
+  });
+
+  it("not known for one add, then bob removed and added again with an invitation he can answer: closed afresh", async () => {
+    freshDb();
+    const { alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    const first = asksOf(bob, old)[0]!.addSeq;
+    const back = writesRefused(bob, NO_ANSWER);
+    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
+    back();
+    expect(gateOf(bob, old)).toEqual(OPEN);
+    await alice.store.removeVaultMember(old, BOB);
+    await bob.store.sync();
+    expect(gateOf(bob, old)).toEqual(OPEN);
+    await addBobAgain(alice, bob, old);
+    expect(asksOf(bob, old).map((a) => a.addSeq)).not.toContain(first);
+    expect({ asks: asksOf(bob, old).length, gate: gateOf(bob, old), live: liveOf(bob, old) }).toEqual({ asks: 1, gate: CLOSED, live: NOT_LIVE });
+  });
+
+  it("not known in one tab: the other tab does not learn it and stays closed until its own answer; not known there too, it opens", async () => {
+    freshDb();
+    const { server, alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    const tabB = await browser(server, bob.person, bob.contacts, { cache: await openVaultCache(BOB), again: bob.profile });
+    expect(gateOf(tabB, old)).toEqual(CLOSED);
+    const back = writesRefused(tabB, NO_ANSWER);
+    expect(await tabB.shared.answer(asksOf(tabB, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
+    back();
+    await tabB.store.sync();
+    await bob.store.sync();
+    expect({ tabB: gateOf(tabB, old), tabA: gateOf(bob, old), asksA: asksOf(bob, old).length, asksB: asksOf(tabB, old).length }).toEqual({ tabB: OPEN, tabA: CLOSED, asksA: 1, asksB: 1 });
+    writesRefused(bob, NO_ANSWER);
+    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
+    expect(gateOf(bob, old)).toEqual(OPEN);
+  });
+
+  it("the second and third try: not known, not known again, refused, then an accept that throws on storage: open after each answer and after the pull after it, and the copy-out goes", async () => {
+    freshDb();
+    const { alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    expect(gateOf(bob, old)).toEqual(CLOSED);
+    const seen: unknown[] = [];
+    for (const error of [NO_ANSWER, NO_ANSWER, FULL]) {
+      const back = writesRefused(bob, error);
+      const a = await bob.shared.answer(asksOf(bob, old)[0]!, true);
+      back();
+      seen.push({ answered: a.kind, gate: gateOf(bob, old) });
+      await bob.store.sync();
+      seen.push({ asks: asksOf(bob, old).length, gate: gateOf(bob, old), live: liveOf(bob, old) });
+    }
+    const storage = bob.profile.storage;
+    const set = storage.set;
+    storage.set = () => {
+      throw new Error("QuotaExceededError");
+    };
+    try {
+      const a = await bob.shared.answer(asksOf(bob, old)[0]!, true).then((x) => x.kind, () => "threw");
+      seen.push({ answered: a, gate: gateOf(bob, old) });
+    } finally {
+      storage.set = set;
+    }
+    await bob.store.sync();
+    seen.push({ asks: asksOf(bob, old).length, gate: gateOf(bob, old), live: liveOf(bob, old) });
+    const afterPull = { asks: 1, gate: OPEN, live: NOT_LIVE };
+    expect(seen).toEqual([
+      { answered: "not_recorded", gate: OPEN },
+      afterPull,
+      { answered: "not_recorded", gate: OPEN },
+      afterPull,
+      { answered: "not_recorded", gate: OPEN },
+      afterPull,
+      { answered: "threw", gate: OPEN },
+      afterPull,
+    ]);
+    await copiesOut(bob, old);
+    expect(liveOf(bob, old)).toEqual(NOT_LIVE);
+  });
+
+  it("not known, then a lock and an unlock (a new session over the same copy, then its first pull): closed again, with one invitation", async () => {
+    freshDb();
+    const { server, alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    const back = writesRefused(bob, NO_ANSWER);
+    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
+    back();
+    await bob.store.sync();
+    expect(gateOf(bob, old)).toEqual(OPEN);
+    const unlocked = await browser(server, bob.person, bob.contacts, { cache: await openVaultCache(BOB), again: bob.profile });
+    expect({ asks: asksOf(unlocked, old).length, gate: gateOf(unlocked, old), live: liveOf(unlocked, old) }).toEqual({ asks: 1, gate: CLOSED, live: NOT_LIVE });
+  });
+
+  it("an adoption ends what the session remembers of an accept not known: not known, then accepted and taken; the acceptance served away and the same add asked again directly: closed, as a session that never saw the accept not known decides it", async () => {
+    freshDb();
+    const { server, alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    const add = asksOf(bob, old)[0]!.addSeq;
+    const back = writesRefused(bob, NO_ANSWER);
+    expect(await bob.shared.answer(asksOf(bob, old)[0]!, true)).toMatchObject({ kind: "not_recorded", reason: "unknown" });
+    back();
+    await bob.store.sync();
+    expect({ asks: asksOf(bob, old).map((a) => a.addSeq), gate: gateOf(bob, old) }).toEqual({ asks: [add], gate: OPEN });
+    expect((await bob.shared.answer(asksOf(bob, old)[0]!, true)).kind).toBe("adopted");
+    // The acceptance is taken out of the account's record (served away), before the pull that puts the copy back.
+    await bob.shared.accountState.update((doc) => ({ ...doc, accepted: new Map([...doc.accepted].filter(([v]) => v !== old)) }));
+    expect(await bob.shared.onSharedVault(old, null)).toMatchObject({ kind: "ask", addSeq: add });
+    const fresh = await browser(server, bob.person, bob.contacts, { cache: await openVaultCache(BOB), again: bob.profile, sync: false });
+    const row = server.grantRowOf(old, BOB);
+    fresh.shared.noteGrantRow(old, { wrappedVk: "", signedGrant: row.signedGrant ?? null, rev: row.rev });
+    expect(await fresh.shared.onSharedVault(old, null)).toMatchObject({ kind: "ask", addSeq: add });
+    expect({ here: bob.shared.heldClosedByAsk(old), fresh: fresh.shared.heldClosedByAsk(old) }).toEqual({ here: true, fresh: true });
+    expect(gateOf(bob, old)).toEqual(CLOSED);
+  });
+});
+
 /** [who]'s server answers every request [name] with [error] from now on. */
 function wireRefuses(who: Browser, name: string, error: () => unknown): void {
   wireOf(who)[name] = () => Promise.reject(error());
@@ -714,7 +946,41 @@ describe("a decline opens the kept copy for its add, whatever the server and thi
     ["a 500 with an error body", () => new ApiError(500, "internal", "boom")],
     ["no answer to any write", () => new Error("no answer in time")],
   ] as const) {
-    it(`${label}: an accept whose outcome is not known is closed again at its sync; a decline opens the copy and it stays open at that sync and the pulls after it, and on its day its item is in the personal vault`, async () => {
+    it(`${label}, decline first: the decline opens the closed copy, also at its sync, and its copy-out goes; an accept after it, its outcome not known, keeps the copy open at that sync and the pulls after it, and on its day its item is in the personal vault, once`, async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const t0 = Date.now();
+      vi.setSystemTime(t0);
+      freshDb();
+      const { alice, bob, old } = await family(await openVaultCache(BOB));
+      await askedAgain(alice, bob, old);
+      expect(gateOf(bob, old)).toEqual(CLOSED);
+      const day = rowOf(bob, old)!.expungeAt;
+      wireRefuses(bob, "putAccountState", error);
+      wireRefuses(bob, "appendLog", error);
+      const decline = { ...(await answeredAsTheScreenDoes(bob, old, false)), copyOut: await copyOutTried(bob, old) };
+      // Copied out once at the decline: after that only the gate is read, so that the count on the copy's day is exact.
+      const accept = await answeredAsTheScreenDoes(bob, old, true);
+      const personal = personalNames(bob);
+      const pulls: unknown[] = [];
+      for (let i = 0; i < 2; i++) {
+        await bob.store.sync().catch(() => {});
+        pulls.push({ asks: asksOf(bob, old).length, gate: gateOf(bob, old), live: liveOf(bob, old) });
+      }
+      vi.setSystemTime(day);
+      await bob.store.sync().catch(() => {});
+      expect({ decline, accept, personal, pulls, atDay: { held: heldOf(bob), personal: personalNames(bob), live: liveOf(bob, old) } }).toEqual({
+        decline: { kind: "declined", beforeSync: OPEN, afterSync: OPEN, asks: 1, live: NOT_LIVE, copyOut: "copied:1" },
+        accept: { kind: "not_recorded:unknown", beforeSync: OPEN, afterSync: OPEN, asks: 1, live: NOT_LIVE },
+        personal: ["bank"],
+        pulls: [
+          { asks: 1, gate: OPEN, live: NOT_LIVE },
+          { asks: 1, gate: OPEN, live: NOT_LIVE },
+        ],
+        atDay: { held: [], personal: ["bank"], live: NOT_LIVE },
+      });
+    });
+
+    it(`${label}, accept first: an accept whose outcome is not known opens the closed copy, also at its sync (decided on 24 November 2026), and its copy-out goes; a decline after it keeps the copy open at that sync and the pulls after it, and on its day its item is in the personal vault, once`, async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       const t0 = Date.now();
       vi.setSystemTime(t0);
@@ -725,7 +991,8 @@ describe("a decline opens the kept copy for its add, whatever the server and thi
       wireRefuses(bob, "putAccountState", error);
       wireRefuses(bob, "appendLog", error);
       const accept = { ...(await answeredAsTheScreenDoes(bob, old, true)), copyOut: await copyOutTried(bob, old) };
-      const decline = { ...(await answeredAsTheScreenDoes(bob, old, false)), copyOut: await copyOutTried(bob, old) };
+      // Copied out once at the accept: after that only the gate is read, so that the count on the copy's day is exact.
+      const decline = await answeredAsTheScreenDoes(bob, old, false);
       const personal = personalNames(bob);
       const pulls: unknown[] = [];
       for (let i = 0; i < 2; i++) {
@@ -735,8 +1002,8 @@ describe("a decline opens the kept copy for its add, whatever the server and thi
       vi.setSystemTime(day);
       await bob.store.sync().catch(() => {});
       expect({ accept, decline, personal, pulls, atDay: { held: heldOf(bob), personal: personalNames(bob), live: liveOf(bob, old) } }).toEqual({
-        accept: { kind: "not_recorded:unknown", beforeSync: OPEN, afterSync: CLOSED, asks: 1, live: NOT_LIVE, copyOut: "HeldClosedWhileAskedError" },
-        decline: { kind: "declined", beforeSync: OPEN, afterSync: OPEN, asks: 1, live: NOT_LIVE, copyOut: "copied:1" },
+        accept: { kind: "not_recorded:unknown", beforeSync: OPEN, afterSync: OPEN, asks: 1, live: NOT_LIVE, copyOut: "copied:1" },
+        decline: { kind: "declined", beforeSync: OPEN, afterSync: OPEN, asks: 1, live: NOT_LIVE },
         personal: ["bank"],
         pulls: [
           { asks: 1, gate: OPEN, live: NOT_LIVE },
@@ -780,6 +1047,64 @@ describe("a decline opens the kept copy for its add, whatever the server and thi
       again: "adopted",
       after: { listed: true, items: ["bank"], held: [] },
     });
+  });
+
+  /**
+   * The server takes the answer's write of the account state, and then this browser's storage refuses from that moment
+   * on, the write that keeps the new record first: [run] answers as the person does while it refuses. Storage writes
+   * again once [run] is done.
+   */
+  async function storedThenStorageRefuses<T>(bob: Browser, run: () => Promise<T>): Promise<T> {
+    const storage = bob.profile.storage;
+    const set = storage.set;
+    const wire = wireOf(bob);
+    const put = wire.putAccountState!;
+    wire.putAccountState = async (...a: unknown[]) => {
+      const r = await put.apply(wire, a);
+      storage.set = () => {
+        throw new Error("QuotaExceededError");
+      };
+      return r;
+    };
+    try {
+      return await run();
+    } finally {
+      storage.set = set;
+      wire.putAccountState = put;
+    }
+  }
+
+  it("the server takes the accept's write, then storage refuses the write that keeps the new record: the accept throws and the copy stays closed, its copy-out is refused and copies nothing; with storage writing again, the next pull takes the accept and the vault is back with its item", async () => {
+    freshDb();
+    const { alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    expect(gateOf(bob, old)).toEqual(CLOSED);
+    const right = await storedThenStorageRefuses(bob, async () => {
+      const answered = await bob.shared.answer(asksOf(bob, old)[0]!, true).then(
+        (a) => (a.kind === "not_recorded" ? `${a.kind}:${a.reason}` : a.kind),
+        () => "threw",
+      );
+      return { answered, gate: gateOf(bob, old), copyOut: await copyOutTried(bob, old), personal: personalNames(bob) };
+    });
+    await bob.store.sync();
+    const next = { listed: listed(bob.store, old), key: bob.account.hasVault(old), held: heldOf(bob), items: namesIn(bob, old), personal: personalNames(bob) };
+    expect({ right, next }).toEqual({
+      right: { answered: "threw", gate: CLOSED, copyOut: "HeldClosedWhileAskedError", personal: [] },
+      next: { listed: true, key: true, held: [], items: ["bank"], personal: [] },
+    });
+  });
+
+  it("the same road for a decline: what is so (the decline throws, the copy is open, and no leave reaches the log)", async () => {
+    freshDb();
+    const { server, alice, bob, old } = await family(await openVaultCache(BOB));
+    await askedAgain(alice, bob, old);
+    expect(gateOf(bob, old)).toEqual(CLOSED);
+    const logBefore = server.logs.get(old)!.length;
+    const right = await storedThenStorageRefuses(bob, async () => {
+      const answered = await bob.shared.answer(asksOf(bob, old)[0]!, false).then((a) => a.kind, () => "threw");
+      return { answered, gate: gateOf(bob, old) };
+    });
+    expect({ right, leaves: server.logs.get(old)!.length - logBefore }).toEqual({ right: { answered: "threw", gate: OPEN }, leaves: 0 });
   });
 
   it("the server says \"stored\" to the decline's leave and never serves it, and answers the record's write with a 500: open after the decline's sync, which asks the same add again", async () => {

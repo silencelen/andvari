@@ -409,7 +409,8 @@ describe("design §4.4: no credential goes to an origin without a pin in force",
     expect(forget.indexOf("ctx.client.setTokens(null);")).toBeLessThan(forget.indexOf("wipeVaultCache("));
     expect(forget).not.toMatch(/logout|revoke/i);
     const stop = welcome.slice(welcome.indexOf("function PinStop("), welcome.indexOf("function HeldCopyUnlock("));
-    expect(stop.indexOf("if (held) await forgetHeldSession(ctx, held);"), "Forget this server drops the held pair before the pin goes").toBeLessThan(stop.indexOf("ctx.pins.forget(ctx.origin);"));
+    expect(stop.indexOf("const r = await forgetHeldSession(ctx, held);"), "Forget this server drops the held pair before the pin goes").toBeGreaterThan(-1);
+    expect(stop.indexOf("const r = await forgetHeldSession(ctx, held);"), "Forget this server drops the held pair before the pin goes").toBeLessThan(stop.indexOf("ctx.pins.forget(ctx.origin);"));
     // App's boot dials nothing for it: no policy probe.
     const app = readFileSync(join(PROD_ROOT, "ui/App.tsx"), "utf8");
     expect(app).toContain("if (!heldWithoutPin(session, ctxRef.current)) await loadPolicy();");

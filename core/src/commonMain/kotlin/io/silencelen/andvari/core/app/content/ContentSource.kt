@@ -35,6 +35,12 @@ import io.silencelen.andvari.core.client.items.Written
 internal interface ContentSource {
     /** Traffic and writes are over for good (a forked pin); reading goes on. */
     val halted: Boolean
+
+    /**
+     * The copy stopped at a jump of the server's change counter ([ItemEngine.stoppedAtJump]): [halted] too, and its
+     * backup screen says so in place of the line that the server could not be reached. False by default.
+     */
+    val restoredStop: Boolean get() = false
     val personalVaultId: String?
 
     /** Rebuild the working set from this device's copy; sends nothing. */
@@ -42,6 +48,12 @@ internal interface ContentSource {
     fun items(): List<VaultItem>
     fun item(itemId: String): VaultItem?
     fun pendingSyncItemIds(): Set<String>
+
+    /** [ItemEngine.refusedChanges]; a source that sets no refused change aside has none. */
+    fun refusedChanges(): List<VaultItem> = emptyList()
+
+    /** [ItemEngine.queueRowsOf]; a source with no durable queue rows to tell apart has none. */
+    fun queueRowsOf(itemId: String): List<io.silencelen.andvari.core.client.items.QueueRow> = emptyList()
 
     /**
      * The items whose change this device sent and the server refused for good since the last call, with the refusal
@@ -130,11 +142,14 @@ internal interface ContentSource {
 /** [ContentSource] over the item engine of the new session. */
 internal class EngineContentSource(private val engine: ItemEngine) : ContentSource {
     override val halted: Boolean get() = engine.halted
+    override val restoredStop: Boolean get() = engine.stoppedAtJump
     override val personalVaultId: String? get() = engine.personalVaultId
     override suspend fun hydrate() = engine.hydrate()
     override fun items(): List<VaultItem> = engine.items()
     override fun item(itemId: String): VaultItem? = engine.item(itemId)
     override fun pendingSyncItemIds(): Set<String> = engine.pendingSyncItemIds()
+    override fun refusedChanges(): List<VaultItem> = engine.refusedChanges()
+    override fun queueRowsOf(itemId: String): List<io.silencelen.andvari.core.client.items.QueueRow> = engine.queueRowsOf(itemId)
     override fun takeRefusedForGood(): Map<String, io.silencelen.andvari.core.client.items.ItemFailure> = engine.takeRefusedForGood()
     override var beforeDrain: io.silencelen.andvari.core.client.items.BeforeDrain?
         get() = engine.beforeDrain

@@ -300,16 +300,29 @@ internal class ContentSaves(
         }
         settle()
         val now = wallMs()
+        // Another account's entries go 30 days after the time outside their seal, unopened: an account nobody signs in
+        // to again keeps none for ever, nor any that an end of another account left in place.
+        SaveQueue.ageOthers(queue, crypto, entries, origin, records.userId, now)
         val vault = logins()
         var unreadable = false
         removedUnread = 0
         val opened = ArrayList<Pair<String, CapturedLogin>>()
+        val seals = HashSet<String>()
+        val here = OriginCanon.canonicalOrigin(origin)
         for ((id, bytes) in entries) {
+            // An entry filed for another account (another id, or this id at another server) is that account's: it waits,
+            // sealed, for its next sign-in, neither removed nor counted here (decided on 26 November 2026).
+            val outside = QueueEntries.decode(bytes)
+            if (outside != null && (outside.userId != records.userId || outside.origin != here)) continue
             val login = open(origin, bytes, now)
             if (login == null) {
                 // Said and counted ([removedUnread]), never dropped without a word.
                 unreadable = true
                 removedUnread++
+                runCatching { queue.remove(id) }
+            } else if (outside != null && !seals.add(outside.sealed)) {
+                // A second entry with the same seal (a filing again whose removal failed) is the same login: it is
+                // offered once, through the first, and this copy goes.
                 runCatching { queue.remove(id) }
             } else {
                 opened += id to login
@@ -601,10 +614,7 @@ internal class ContentSaves(
             KeptRead.Locked -> throw LockedNow()
             KeptRead.Unreadable -> throw UnreadableNow()
         }
-        val stored = text?.let {
-            runCatching { json.decodeFromString(Stored.serializer(), it) }.getOrNull()
-                ?: runCatching { Stored(json.decodeFromString(ListSerializer(String.serializer()), it)) }.getOrNull()
-        }
+        val stored = text?.let(::storedOf)
         val read = LinkedHashMap<String, AppliedRecord>()
         // A file that is not a list at all is removed and said, as every record this version cannot read.
         var unreadable = if (text != null && stored == null) 1 else 0
@@ -657,6 +667,20 @@ internal class ContentSaves(
         const val MAX_LISTED = 200
         const val CLOCK_SKEW_MS = 2 * 60 * 1000L
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        private fun storedOf(text: String): Stored? = runCatching { json.decodeFromString(Stored.serializer(), text) }.getOrNull()
+            ?: runCatching { Stored(json.decodeFromString(ListSerializer(String.serializer()), text)) }.getOrNull()
+
+        /**
+         * The list of automatic saves [rest] with the records and holds of [mine] after its own, as the list reads them
+         * (the later record of one id stands) and stores them (the last [MAX_LISTED]); null where either is not a list.
+         */
+        internal fun joinedApplied(rest: ByteArray, mine: ByteArray): ByteArray? {
+            val there = storedOf(rest.decodeToString()) ?: return null
+            val here = storedOf(mine.decodeToString()) ?: return null
+            val joined = Stored((there.records + here.records).takeLast(MAX_LISTED), (there.held + here.held).distinct().takeLast(MAX_LISTED))
+            return json.encodeToString(Stored.serializer(), joined).encodeToByteArray()
+        }
 
         /** NEW: the personal vault is frozen, failed or withheld here, or the server is stopped. */
         const val PERSONAL_NOT_WRITABLE = "Your personal vault can't be written on this device right now, so nothing is saved by itself. Check this one and save it later."

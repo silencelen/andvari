@@ -243,10 +243,11 @@ describe.skipIf(skip !== null)("journey 2: settings, recovery and deletion on a 
     expect(verified.status).toBe(200);
     // The signed-in browser finds the request and cancels it with a statement signed by the account's key.
     const live = await listRecoveryRequests(s);
-    expect(live?.map((q) => q.requestId)).toEqual([requestId]);
+    expect(live?.rows.map((q) => q.requestId)).toEqual([requestId]);
+    expect(live?.unreadable).toBe(0);
     expect((await home.wire.sync(0)).recoveryRequests).toBe(1);
     expect(await vetoRecoveryRequest(s, requestId, inst.now())).toEqual({ kind: "vetoed" });
-    expect(await listRecoveryRequests(s)).toEqual([]);
+    expect(await listRecoveryRequests(s)).toEqual({ rows: [], unreadable: 0 });
 
     const off = await setRecoveryPosture(s, state, home.storage, { posture: "private" }, P3, inst.now());
     expect(off).toMatchObject({ kind: "done", value: { posture: "private", fp: NONE } });

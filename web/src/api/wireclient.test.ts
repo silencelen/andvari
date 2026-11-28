@@ -3,7 +3,8 @@ import { initSodium } from "../crypto/sodium";
 import { ApiClient, ApiError } from "./client";
 import { DEVICE_KEY, DeviceIdentity, memoryStorage } from "./devicesecret";
 import { AnsweredCostRefusedError, BAD_RESPONSE, WireApi } from "./wireclient";
-import { decodeSync } from "./wire";
+import { WireShapeError } from "./decode";
+import { decodeRecoveryRequests, decodeSync } from "./wire";
 
 /** The v2 routes the web calls (spec 03 §0.2): the exact bodies it sends and the strictness of what it reads. */
 
@@ -315,5 +316,28 @@ describe("decodeSync", () => {
     expect(() =>
       decodeSync({ rev: 1, full: true, vaults: [{ vaultId: U1, type: "shared", rev: 1, metaBlob: "m", createdAt: 1, logHead: { seq: 2, hash: "ZZ" } }], grants: [], items: [], removedGrants: [] }),
     ).toThrow(/logHead.hash/);
+  });
+});
+
+describe("decodeRecoveryRequests", () => {
+  beforeAll(async () => {
+    await initSodium(); // the ids' grammar decodes them
+  });
+  const good = { requestId: "AAECAwQFBgcICQoLDA0ODw", state: "holding", createdAt: 1, verifiedAt: 2, holdEndsAt: 3, platform: "android" };
+
+  it("reads row by row: a row that does not decode is dropped and counted, and never hides the good row beside it", () => {
+    const { createdAt: _left, ...noCreatedAt } = good;
+    for (const [label, bad] of [
+      ["an id of 21 characters", { ...good, requestId: good.requestId.slice(0, 21) }],
+      ["no createdAt", noCreatedAt],
+      ["not an object", "a row"],
+    ] as const) {
+      expect(decodeRecoveryRequests([bad, good] as never), label).toEqual({ rows: [good], unreadable: 1 });
+    }
+    expect(decodeRecoveryRequests([good]), "every row read").toEqual({ rows: [good], unreadable: 0 });
+  });
+
+  it("a body that is not a list is refused", () => {
+    expect(() => decodeRecoveryRequests({ requests: [good] })).toThrow(WireShapeError);
   });
 });

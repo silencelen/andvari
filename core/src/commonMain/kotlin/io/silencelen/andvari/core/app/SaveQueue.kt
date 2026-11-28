@@ -1,5 +1,7 @@
 package io.silencelen.andvari.core.app
 
+import io.silencelen.andvari.core.app.content.QueueEntries
+import io.silencelen.andvari.core.app.content.QueueEntry
 import io.silencelen.andvari.core.client.Account
 import io.silencelen.andvari.core.client.OriginCanon
 import io.silencelen.andvari.core.crypto.Bytes
@@ -14,9 +16,14 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class SaveKeyPublication(val v: Int = SaveQueue.VERSION, val origin: String, val userId: String, val identityPub: String)
 
-/** One queued save as it is kept: who it is for, and the login sealed to that account's key. No plaintext. */
+/**
+ * One queued save as it is kept: who it is for, the login sealed to that account's key, and outside the seal the time
+ * it was caught ([caughtAtMs], unix milliseconds). No plaintext. The outside time is not protected: it decides only
+ * for an entry the account reading the queue cannot open ([SaveQueue.ageOthers]); an account's own entry is judged by
+ * the time inside its seal. An entry written before entries carried a time has none.
+ */
 @Serializable
-data class QueuedSave(val v: Int = SaveQueue.VERSION, val origin: String, val userId: String, val sealed: String)
+data class QueuedSave(val v: Int = SaveQueue.VERSION, val origin: String, val userId: String, val sealed: String, val caughtAtMs: Long? = null)
 
 /** What is inside the seal. It names its account again, so an entry moved to another account's queue does not open as theirs. */
 @Serializable
@@ -117,7 +124,14 @@ enum class SaveQueued {
 object SaveQueue {
     const val VERSION = 1
     const val MAGIC = "andvari-queued-save-v1"
+    /** How many entries one account (an id at a server) may have waiting: another account's entries never count. */
     const val MAX_ENTRIES = 50
+
+    /**
+     * How many entries a store lists at most, whoever they are for: the bound against a writer that fills the directory
+     * (iOS, where the Safari extension writes too). Room for the [MAX_ENTRIES] of ten accounts.
+     */
+    const val MAX_STORED = 500
     const val MAX_ENTRY_BYTES = 8 * 1024
     const val MAX_FIELD_CHARS = 1024
     const val MAX_SITE_CHARS = 2048
@@ -163,11 +177,13 @@ object SaveQueue {
         if (password.isEmpty() || password.length > MAX_FIELD_CHARS || username.length > MAX_FIELD_CHARS || site.isBlank() || site.length > MAX_SITE_CHARS) {
             return SaveQueued.REFUSED
         }
-        if (store.entries().size >= MAX_ENTRIES) return SaveQueued.REFUSED
+        // The limit counts the published account's own entries: another account's never refuse a login caught for it.
+        val own = store.entries().values.count { b -> QueueEntries.decode(b)?.let { it.userId == key.userId && it.origin == key.origin } == true }
+        if (own >= MAX_ENTRIES) return SaveQueued.REFUSED
         val bytes = runCatching {
             val plain = json.encodeToString(CapturedLogin.serializer(), CapturedLogin(origin = key.origin, userId = key.userId, site = site, username = username, password = password, capturedAtMs = nowMs, source = source))
             val sealed = crypto.sealTo(Bytes.fromB64(key.identityPub), plain.encodeToByteArray())
-            json.encodeToString(QueuedSave.serializer(), QueuedSave(origin = key.origin, userId = key.userId, sealed = Bytes.toB64(sealed))).encodeToByteArray()
+            json.encodeToString(QueuedSave.serializer(), QueuedSave(origin = key.origin, userId = key.userId, sealed = Bytes.toB64(sealed), caughtAtMs = nowMs)).encodeToByteArray()
         }.getOrNull() ?: return SaveQueued.REFUSED
         if (bytes.size > MAX_ENTRY_BYTES) return SaveQueued.REFUSED
         repeat(ID_ATTEMPTS) {
@@ -176,6 +192,44 @@ object SaveQueue {
             if (store.add(id, bytes)) return SaveQueued.QUEUED
         }
         return SaveQueued.REFUSED
+    }
+
+    /**
+     * At a read of the queue by the account [userId] at [origin]: the [entries] of [store] filed for another account
+     * (another id, or this id at another server) go by age, unopened. One whose outside time is [MAX_AGE_MS] or more
+     * before [nowMs] is removed; an outside time later than [nowMs] counts as [nowMs], so a clock set back removes
+     * nothing early. One with no outside time (written before entries carried one, or whose time is no number) is filed
+     * again under a new id with [nowMs] as its time and its seal as it was, and goes [MAX_AGE_MS] after this read; where
+     * that write fails it stays as it is and the next read tries again. Where an entry of the same account with the
+     * same seal already has a time (a filing whose removal failed), the one without a time is only removed, so copies
+     * never grow. An outside time below zero counts as long past. The account's own entries are not touched here:
+     * the time inside their seal judges them when they are opened, whatever their outside says. An entry whose outside
+     * names no account is left to the caller. Never throws.
+     */
+    fun ageOthers(store: SaveQueueStore, crypto: CryptoProvider, entries: Map<String, ByteArray>, origin: String, userId: String, nowMs: Long) {
+        val here = runCatching { OriginCanon.canonicalOrigin(origin) }.getOrNull() ?: return
+        val decoded = entries.mapNotNull { (id, bytes) -> QueueEntries.decode(bytes)?.let { id to it } }
+        val timed = HashSet<Triple<String, String, String>>()
+        for ((_, e) in decoded) if (e.caughtAtMs != null) timed += Triple(e.origin, e.userId, e.sealed)
+        for ((id, e) in decoded) {
+            if (e.userId == userId && e.origin == here) continue
+            val at = e.caughtAtMs
+            if (at == null) {
+                val seal = Triple(e.origin, e.userId, e.sealed)
+                if (seal in timed) {
+                    runCatching { store.remove(id) }
+                    continue
+                }
+                val stamped = QueueEntries.encode(QueueEntry(origin = e.origin, userId = e.userId, sealed = e.sealed, carriedFrom = e.carriedFrom, caughtAtMs = nowMs))
+                if (stamped.size <= MAX_ENTRY_BYTES && QueueEntries.addNew(store, crypto, stamped)) {
+                    timed += seal
+                    runCatching { store.remove(id) }
+                }
+            } else if (at < 0 || (nowMs > at && nowMs - at >= MAX_AGE_MS)) {
+                // Both sides are at least zero here, so the difference cannot overflow.
+                runCatching { store.remove(id) }
+            }
+        }
     }
 
     /**

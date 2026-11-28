@@ -135,6 +135,13 @@ interface VaultKeySource {
      */
     fun heldClosedAsMemberAgain(vaultId: String): Boolean = false
 
+    /**
+     * True when this account left [vaultId] by its own leave, signed for a decline, that reached the server after the
+     * person accepted the same invitation (decided on 25 November 2026). Reads only. Nothing in this version produces it
+     * (decided on 26 November 2026).
+     */
+    fun declinedAfterAccept(vaultId: String): Boolean = false
+
     /** The verified head to stamp into an item written to [vaultId]; null for the personal vault and for any vault that is not verified. */
     fun logHead(vaultId: String): LogHeadStamp?
 

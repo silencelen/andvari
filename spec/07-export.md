@@ -198,12 +198,16 @@ v1 rules). Plaintext = UTF-8 JSON:
 - Items that cannot be decrypted (newer `formatVersion` — spec 02 §3 fail-closed —
   or a missing VK) are **skipped and enumerated**, never silently omitted and never
   fatal. Tombstones are naturally excluded; conflict-flagged items export as-is.
+- `items` are the items as this device holds them: its changes waiting to be sent
+  laid over them, and the saves it keeps to finish (a save whose new files the server
+  is not known to hold) included, each as the item it would be finished as.
 
 ### 2.5 Sections 1..N — attachments (opt-in)
 
 Byte-format **identical to spec 02 §6 server blobs**: secretstream, same chunking,
 keyed by the manifest's fresh per-attachment `fileKey`. Producers fetch + decrypt
-each attachment via the normal client path, then re-encrypt to its section
+each attachment via the normal client path, or read and decrypt the device's own
+set-aside copy of a file a kept save names (no download), then re-encrypt to its section
 one-at-a-time (bounded memory); consumers verify/extract with the standard
 attachment decrypt. v1 caps **total embedded plaintext at 64 MiB** (Android heap and
 V8 string math; over-cap attachments are skipped **by name** — `attachmentsOverCap`).

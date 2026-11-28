@@ -180,7 +180,17 @@ internal class EngineDevices(private val app: EngineAppApi) : DevicesApi {
 
     // ---- intents ----
 
-    override suspend fun openDevices(): PlainResult {
+    // The intents answer the stopped server's own refusal where the rule of a stopped copy refused a request ([stopAnswered]).
+    override suspend fun openDevices(): PlainResult = stopAnswered { openDevicesAsked() }
+    override suspend fun revokeDevice(device: DeviceRow, password: String): ProofResult = stopAnswered { revokeDeviceAsked(device, password) }
+    override suspend fun setRequireLink(enabled: Boolean, password: String): ProofResult = stopAnswered { setRequireLinkAsked(enabled, password) }
+    override suspend fun startDeviceLink(): PlainResult = stopAnswered { startDeviceLinkAsked() }
+    override suspend fun submitDeviceDigits(screen: DeviceLinkHost.TypeDigits, digits: String): DigitsResult = stopAnswered { submitDeviceDigitsAsked(screen, digits) }
+    override suspend fun approveWithPassword(screen: DeviceLinkHost.Approvable, password: String): ProofResult = stopAnswered { approveWithPasswordAsked(screen, password) }
+    override suspend fun approveWithBiometrics(screen: DeviceLinkHost.Approvable, reason: String?): ProofResult = stopAnswered { approveWithBiometricsAsked(screen, reason) }
+    override suspend fun cancelDeviceLink(): PlainResult = stopAnswered { cancelDeviceLinkAsked() }
+
+    private suspend fun openDevicesAsked(): PlainResult {
         if (!unlocked()) return PlainResult.STALE
         val s = settings() ?: return PlainResult.STALE
         val g = ++generation
@@ -212,7 +222,7 @@ internal class EngineDevices(private val app: EngineAppApi) : DevicesApi {
 
     private fun onShow(): DevicesScreen? = app.snapshot.account?.devices?.takeIf { open && unlocked() }
 
-    override suspend fun revokeDevice(device: DeviceRow, password: String): ProofResult {
+    private suspend fun revokeDeviceAsked(device: DeviceRow, password: String): ProofResult {
         val screen = onShow() ?: return ProofResult.STALE
         if (screen.devices.none { it === device }) return ProofResult.STALE
         // This device signs out instead. A device that is not live is still offered: one that signed out or sat idle is
@@ -229,7 +239,7 @@ internal class EngineDevices(private val app: EngineAppApi) : DevicesApi {
         return result
     }
 
-    override suspend fun setRequireLink(enabled: Boolean, password: String): ProofResult {
+    private suspend fun setRequireLinkAsked(enabled: Boolean, password: String): ProofResult {
         onShow() ?: return ProofResult.STALE
         if (password.isEmpty()) return ProofResult.WRONG_PASSWORD
         val est = app.keeper.established ?: return ProofResult.STALE
@@ -395,7 +405,7 @@ internal class EngineDevices(private val app: EngineAppApi) : DevicesApi {
         return next is ExistingStep.Shown || next is ExistingStep.ClaimFixed
     }
 
-    override suspend fun startDeviceLink(): PlainResult {
+    private suspend fun startDeviceLinkAsked(): PlainResult {
         if (!unlocked() || app.vault?.signedOutByServer == true) return PlainResult.STALE
         dropHost()
         host = null
@@ -431,7 +441,7 @@ internal class EngineDevices(private val app: EngineAppApi) : DevicesApi {
 
     override fun deviceLinkTimeLeftMs(): Long = if (hostStep == null) 0L else (hostDeadline - nowMono()).coerceAtLeast(0L)
 
-    override suspend fun submitDeviceDigits(screen: DeviceLinkHost.TypeDigits, digits: String): DigitsResult {
+    private suspend fun submitDeviceDigitsAsked(screen: DeviceLinkHost.TypeDigits, digits: String): DigitsResult {
         val s = hostStep as? ExistingStep.TypeDigits
         if (!unlocked() || host !== screen || s == null) return DigitsResult.STALE
         val g = hostGeneration
@@ -449,7 +459,7 @@ internal class EngineDevices(private val app: EngineAppApi) : DevicesApi {
         }
     }
 
-    override suspend fun approveWithPassword(screen: DeviceLinkHost.Approvable, password: String): ProofResult {
+    private suspend fun approveWithPasswordAsked(screen: DeviceLinkHost.Approvable, password: String): ProofResult {
         val s = hostStep as? ExistingStep.Approvable
         if (!unlocked() || host !== screen || s == null) return ProofResult.STALE
         if (password.isEmpty()) return ProofResult.WRONG_PASSWORD
@@ -496,7 +506,7 @@ internal class EngineDevices(private val app: EngineAppApi) : DevicesApi {
      * this check, a lockout, the periodic password due) the master password is asked; a lock overtaking the prompt
      * approves nothing. Nothing is sent before the approval itself.
      */
-    override suspend fun approveWithBiometrics(screen: DeviceLinkHost.Approvable, reason: String?): ProofResult {
+    private suspend fun approveWithBiometricsAsked(screen: DeviceLinkHost.Approvable, reason: String?): ProofResult {
         val s = hostStep as? ExistingStep.Approvable
         if (!unlocked() || host !== screen || s == null) return ProofResult.STALE
         val g = hostGeneration
@@ -519,7 +529,7 @@ internal class EngineDevices(private val app: EngineAppApi) : DevicesApi {
         }
     }
 
-    override suspend fun cancelDeviceLink(): PlainResult {
+    private suspend fun cancelDeviceLinkAsked(): PlainResult {
         val s = hostStep
         if (!unlocked() || s == null) return PlainResult.STALE
         hostGeneration++

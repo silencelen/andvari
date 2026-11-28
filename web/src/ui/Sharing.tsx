@@ -7,7 +7,8 @@ import { quotaShortText } from "./quotatext";
 import { ChangeNotStoredError, type DeletedVaultInfo, type DiscardOutcome, HeldKeyGoneError, type IncomingTransfer, LogActionError, type MoveMember, type MoveResult, MoveStoppedError, MoveWaitingError, OldVaultFrozenError, type UnfinishedMove, type VaultInfo, type VaultStore } from "../vault/store";
 import type { Roster, RosterRow } from "../vault/sharedlogs";
 import { LogAddMember } from "./LogAddMember";
-import { MOVE_WAITING_REFUSED, HELD_ADDED_AGAIN, HELD_DELETED_BY_ME, HELD_COPIED, HELD_COPIED_NO_FILES, HELD_COPIED_UNREADABLE, HELD_COPY, HELD_COPY_ATTACHMENTS, HELD_COPY_OUT_OF_SPACE, HELD_NO_KEY, HELD_REMOVE_CONFIRM, REMOVE_FROM_THIS_DEVICE,CHECK_WHAT_YOU_COPY, DELETED_NOTE_ALONE, OFFER_REFUSED, ROLE_CHANGE_ASK, ROLE_CHANGE_CONFIRM, ROLE_CHANGE_READER, ROLE_CHANGE_RUNNING, ROLE_CHANGE_WRITER, MOVE_CANNOT_ADD, MOVE_CHANGED_MEANWHILE, MOVE_DISCARD_FAILED, MOVE_DISCARDED, MOVE_DISCARDED_SAME_NAME, MOVE_DONE, MOVE_DONE_ALONE, MOVE_DONE_KEPT, MOVE_EVERYTHING, MOVE_KEPT_MEMBERS_DIFFER, MOVE_INTRO, MOVE_INTRO_STAYS, MOVE_KEEPS_OLD, MOVE_KEPT_STAYS, MOVE_NAME, MOVE_NEEDS_SPACE, MOVE_NOBODY, MOVE_NOT_MOVED, MOVE_NOT_MOVED_STAYS, MOVE_PROGRESS, MOVE_REMOVING, MOVE_RESUME, MOVE_STOPPED_ADD, MOVE_STOPPED_COPY, MOVE_STOPPED_DELETE, MOVE_STOPPED_DELETE_HELD, MOVE_STOPPED_DELETE_WAITING, MOVE_STOPPED_START, MOVE_UNCOPYABLE, MOVE_FINISH, MOVE_UNFINISHED, MOVE_UNNAMED_OLD, MOVE_UNNAMED_VAULT, MOVE_WAITING_LOCKED, MOVE_WAITING_PANEL, OWNER_OUT_OF_SPACE, MOVE_STOPPED_DELETE_STORED, MOVE_STOPPED_REMOVE_HELD, MOVE_STOPPED_ADD_HELD, MOVE_DISCARD_WAITING, LOG_NOT_SENT, RENAME_UNKNOWN, MOVE_KEEPS_OLD_WAITING, MOVE_CHANGED_MOVED_ON, MOVE_CHANGED_AFTER_READ, MOVE_DONE_BANNER, MOVE_DONE_ALONE_BANNER, MOVE_DONE_NO_DAY, MOVE_DONE_ALONE_NO_DAY, MOVE_DONE_BANNER_NO_DAY, MOVE_DONE_ALONE_BANNER_NO_DAY, DELETED_NOTE_NO_DAY, DELETED_NOTE_ALONE_NO_DAY, MOVE_DISCARD_KEPT, MOVE_DISCARD_UNREAD, MOVE_DISCARD_NOT_HELD, MOVE_DISCARD_HOLDERS, MOVE_DISCARD_HOLDERS_UNNAMED, MOVE_DISCARD_HOLDERS_FOUND, MOVE_DISCARD_HOLDERS_FOUND_UNNAMED, MOVE_DISCARD_HOLDERS_FOUND_UNREAD, MOVE_DISCARD_HOLDERS_FOUND_UNREAD_UNNAMED, MOVE_DISCARDED_BEFORE_START, MOVE_STOPPED_START_REMOVED, MOVE_STOPPED_COPY_REMOVED, MOVE_STOPPED_ADD_REMOVED, MOVE_STOPPED_ADD_HELD_REMOVED } from "./copy";
+import { MOVE_WAITING_REFUSED, heldAddedAgainLine, HELD_INTRO, HELD_DELETED_BY_ME, HELD_COPIED, HELD_COPIED_NO_FILES, HELD_COPIED_UNREADABLE, HELD_COPY, HELD_COPY_ATTACHMENTS, HELD_COPY_OUT_OF_SPACE, HELD_NO_KEY, HELD_REMOVE_CONFIRM, REMOVE_FROM_THIS_DEVICE,CHECK_WHAT_YOU_COPY, DELETED_NOTE_ALONE, OFFER_REFUSED, ROLE_CHANGE_ASK, ROLE_CHANGE_CONFIRM, ROLE_CHANGE_READER, ROLE_CHANGE_RUNNING, ROLE_CHANGE_WRITER, MOVE_CANNOT_ADD, MOVE_CHANGED_MEANWHILE, MOVE_DISCARD_FAILED, MOVE_DISCARDED, MOVE_DISCARDED_SAME_NAME, MOVE_DONE, MOVE_DONE_ALONE, MOVE_DONE_KEPT, MOVE_EVERYTHING, MOVE_KEPT_MEMBERS_DIFFER, MOVE_INTRO, MOVE_INTRO_STAYS, MOVE_KEEPS_OLD, MOVE_KEPT_STAYS, MOVE_NAME, MOVE_NEEDS_SPACE, MOVE_NOBODY, MOVE_NOT_MOVED, MOVE_NOT_MOVED_STAYS, MOVE_PROGRESS, MOVE_REMOVING, MOVE_RESUME, MOVE_STOPPED_ADD, MOVE_STOPPED_COPY, MOVE_STOPPED_DELETE, MOVE_STOPPED_DELETE_HELD, MOVE_STOPPED_DELETE_WAITING, MOVE_STOPPED_START, MOVE_UNCOPYABLE, MOVE_FINISH, MOVE_UNFINISHED, MOVE_UNNAMED_OLD, MOVE_UNNAMED_VAULT, MOVE_WAITING_LOCKED, MOVE_WAITING_PANEL, OWNER_OUT_OF_SPACE, MOVE_STOPPED_DELETE_STORED, MOVE_STOPPED_REMOVE_HELD, MOVE_STOPPED_ADD_HELD, MOVE_DISCARD_WAITING, LOG_NOT_SENT, RENAME_UNKNOWN, MOVE_KEEPS_OLD_WAITING, MOVE_CHANGED_MOVED_ON, MOVE_CHANGED_AFTER_READ, MOVE_DONE_BANNER, MOVE_DONE_ALONE_BANNER, MOVE_DONE_NO_DAY, MOVE_DONE_ALONE_NO_DAY, MOVE_DONE_BANNER_NO_DAY, MOVE_DONE_ALONE_BANNER_NO_DAY, DELETED_NOTE_NO_DAY, DELETED_NOTE_ALONE_NO_DAY, MOVE_DISCARD_KEPT, MOVE_DISCARD_UNREAD, MOVE_DISCARD_NOT_HELD, MOVE_DISCARD_HOLDERS, MOVE_DISCARD_HOLDERS_UNNAMED, MOVE_DISCARD_HOLDERS_FOUND, MOVE_DISCARD_HOLDERS_FOUND_UNNAMED, MOVE_DISCARD_HOLDERS_FOUND_UNREAD, MOVE_DISCARD_HOLDERS_FOUND_UNREAD_UNNAMED, MOVE_DISCARDED_BEFORE_START, MOVE_STOPPED_START_REMOVED, MOVE_STOPPED_COPY_REMOVED, MOVE_STOPPED_ADD_REMOVED, MOVE_STOPPED_ADD_HELD_REMOVED, RESTORED_NOT_ASKED } from "./copy";
+import { RESTORE_STOP } from "../vault/restorestop";
 import { fill, OFFER_IN_ACCEPT, OFFER_IN_ACCEPTING, OFFER_IN_BODY, OFFER_IN_DECLINE, OFFER_IN_OWNER_UNKNOWN, OFFER_IN_TITLE, OFFER_IN_UNTIL, OFFER_SIGNED, OWNERSHIP_OFFER_ASK, REMOVE_MEMBER_DOES_NOT, OWNERSHIP_OFFER_BODY, OWNERSHIP_OFFER_OPEN, OWNERSHIP_OFFER_TITLE, ROSTER_FROZEN, ROSTER_MAY_BE_INCOMPLETE, ROSTER_NONE, ROSTER_STALE, ROSTER_UNVERIFIED } from "./copy";
 import { answerLimitText, UNREACHABLE } from "./errors";
 import { fmtDay } from "./format";
@@ -1049,7 +1050,8 @@ function UndecryptableGrantsWarning({ store }: { store: VaultStore }) {
 export function renameErrorText(e: unknown): string {
   const limit = answerLimitText(e);
   if (limit !== null) return limit;
-  if (e instanceof TrafficStoppedError && !e.sent) return LOG_NOT_SENT;
+  // Kept from leaving: by the stop of a copy after a jump of the server's counter its own line, by any other gate's reason the gate's.
+  if (e instanceof TrafficStoppedError && !e.sent) return e.reason === RESTORE_STOP ? RESTORED_NOT_ASKED : LOG_NOT_SENT;
   if (e instanceof MoveWaitingError || e instanceof LogActionError) return friendlyError(e);
   if (e instanceof ApiError && !(e instanceof TrafficStoppedError) && e.status >= 400 && e.status < 500) return friendlyError(e);
   if (e instanceof ApiError || e instanceof TypeError || (typeof e === "object" && e !== null && ["AbortError", "TimeoutError"].includes(String((e as { name?: unknown }).name)))) return RENAME_UNKNOWN;
@@ -1311,7 +1313,8 @@ function IncomingTransferCard({ offer, store, client, onChanged }: { offer: Inco
 // ---- recently deleted (restore, spec 03 §11) ----
 
 /** IA P8: the holding area — vaults this account lost access to, a sealed local copy kept for
- *  a while (recovery is automatic on restore/re-add); mirrors Android's "Recently removed".
+ *  a while (its items come back on a restore, or once the person accepts being added again); mirrors Android's
+ *  "Recently removed".
  *  Derived from store.heldVaults() each render. Its one action is the copy-out of §3.8. */
 export function RecentlyRemoved({ store, hide }: { store: VaultStore; hide: string[] }) {
   // A vault the deleter can still RESTORE (RecentlyDeleted, above) hides its sealed-copy twin
@@ -1321,9 +1324,10 @@ export function RecentlyRemoved({ store, hide }: { store: VaultStore; hide: stri
   if (held.length === 0) return null;
   // Design §3.8: every line names the day the copy leaves this device (30 days from the verification), never the
   // vault's purge time. While the copy is closed for an invitation its person can answer, the line says so, with the
-  // vault's name as the invitation names it, filled as plain text (decided on 22 and 23 November 2026).
+  // vault's name as the invitation names it, filled as plain text (decided on 22 and 23 November 2026), and with the
+  // plain words of the phone and the computer where it names none (decided on 24 November 2026).
   const line = (h: { reason: string; verified: boolean; byMe: boolean; expungeAt: number; addedAgain?: boolean; invitationName?: string }): string => {
-    if (h.addedAgain === true) return fill(HELD_ADDED_AGAIN, h.invitationName ?? "", fmtDay(h.expungeAt));
+    if (h.addedAgain === true) return heldAddedAgainLine(h.invitationName, fmtDay(h.expungeAt));
     if (h.reason === "deleted" && h.verified && h.byMe) return fill(HELD_DELETED_BY_ME, fmtDay(h.expungeAt));
     if (h.reason === "deleted" && h.verified) return `deleted by its owner · kept sealed until ${fmtDay(h.expungeAt)}`;
     if (h.reason === "left") return `you left · kept until ${fmtDay(h.expungeAt)}`;
@@ -1333,11 +1337,7 @@ export function RecentlyRemoved({ store, hide }: { store: VaultStore; hide: stri
   return (
     <div className="sheet">
       <h2>Recently removed</h2>
-      <p className="muted" style={{ marginTop: 0 }}>
-        Vaults this account lost access to. A sealed copy is kept on this device for a while in
-        case of a mistake — if the vault is restored or you're re-added, everything (including
-        unsynced edits) comes back on its own.
-      </p>
+      <p className="muted" style={{ marginTop: 0 }}>{HELD_INTRO}</p>
       {held.map((h) => (
         <div key={h.vaultId} className="field" style={{ marginBottom: 8 }}>
           <div>“{h.name}”</div>

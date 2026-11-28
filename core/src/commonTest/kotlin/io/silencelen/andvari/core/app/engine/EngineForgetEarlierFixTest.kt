@@ -143,7 +143,6 @@ class EngineForgetEarlierFixTest {
         val secure = MemoryDeviceState()
         val d = device(server, state, secure)
         val a = remadeAfterSignOut(server, d)
-        toConfirmation(d, server)
         // Another account at the same server, and the same user id at another server where this device never held it.
         val b = "0b6f0c2e-6c1d-4c8e-9a51-3f1d2c7e8a90"
         val o = server.origin
@@ -161,6 +160,7 @@ class EngineForgetEarlierFixTest {
             }
         }
         for (u in listOf(a, b)) for (k in listOf("ovh.acct|$u|checkpoint", "ovh.log|$u|v1|3", "ovh.rmirror|$u", "ovh.escrowfp|$u", "ovh.items|$u|lost")) state.set(k, "1")
+        toConfirmation(d, server)
         val before = all(state)
         val secureBefore = all(secure)
         // What names the earlier account at this server: every record planted for it, the address's record, its identity record.
@@ -199,7 +199,6 @@ class EngineForgetEarlierFixTest {
         val secure = MemoryDeviceState()
         val d = device(server, state, secure)
         val a = remadeAfterSignOut(server, d)
-        toConfirmation(d, server)
         // Another account at the same server; no other server has anything under the earlier account's id.
         val b = "0b6f0c2e-6c1d-4c8e-9a51-3f1d2c7e8a90"
         val o = server.origin
@@ -215,6 +214,7 @@ class EngineForgetEarlierFixTest {
             }
         }
         for (u in listOf(a, b)) for (k in listOf("ovh.acct|$u|checkpoint", "ovh.log|$u|v1|3", "ovh.rmirror|$u", "ovh.escrowfp|$u", "ovh.items|$u|lost")) state.set(k, "1")
+        toConfirmation(d, server)
         val before = all(state)
         val secureBefore = all(secure)
         // What names the earlier account: every record planted for it, the address's record, its identity record.

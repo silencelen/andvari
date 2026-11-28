@@ -35,9 +35,11 @@ import {
   LOG_UNKNOWN_ADD_UNREAD,
   LOG_UNKNOWN_CREATE,
   LOG_UNKNOWN_UNREAD,
+  RESTORED_NOT_ASKED,
   SHARE_ANSWER_UNKNOWN,
   SHARE_NOT_RECORDED,
 } from "../ui/copy";
+import { RESTORE_STOP } from "./restorestop";
 import { heldNoticeText, heldWaitingText } from "../ui/heldtext";
 import { logActionText } from "../ui/logactiontext";
 import { shareAnswerText } from "../ui/SharedPrompts";
@@ -395,6 +397,19 @@ describe("after a change to a shared vault, the outcome said is the outcome know
         const out = await logs.append(vaultId, ACTION[kind]);
         expect(out.kind).toBe("not_sent");
         expect(lineFor(out, kind)).toBe(LOG_NOT_SENT);
+        expect(server.posts).toBe(posts);
+        expect(logs.pendingVaults()).toEqual([]);
+      });
+
+      it("the stop of a copy after a jump of the server's counter, before anything left the browser: not sent, with the stop's reason and its own line", async () => {
+        const server = new LogServer();
+        server.install();
+        const { logs, vaultId } = await ready(server, kind);
+        const posts = server.posts;
+        server.gate = RESTORE_STOP;
+        const out = await logs.append(vaultId, ACTION[kind]);
+        expect(out).toMatchObject({ kind: "not_sent", reason: RESTORE_STOP });
+        expect(lineFor(out, kind)).toBe(RESTORED_NOT_ASKED);
         expect(server.posts).toBe(posts);
         expect(logs.pendingVaults()).toEqual([]);
       });

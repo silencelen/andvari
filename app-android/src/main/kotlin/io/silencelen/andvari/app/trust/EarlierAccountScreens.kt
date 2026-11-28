@@ -12,6 +12,7 @@ import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EarlierAccountKnown
+import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.NewAccountRememberedNotice
 
 // "Forget the earlier account on this device" (decided on 2026-11-17). This phone remembers, for an address at a
@@ -66,8 +67,17 @@ internal fun EarlierAccountOffer(model: TrustModel, s: AppSnapshot, offer: Earli
 internal fun ForgetUnknownDeletionOffer(model: TrustModel, s: AppSnapshot, section: String? = null) {
     val check = model.forgetUnknownCheck() ?: return
     val asked by model.forgetUnknownAsked.collectAsState()
+    val content by model.content.collectAsState()
+    // The backup screen of a stopped copy opens as Settings' own export does; it forgets and closes nothing here.
+    val backup = content?.let { rememberTransferActions(it) }
     Gap(8)
-    for (line in forgetUnknownLines(check, confirming = asked === check)) Say(line)
+    forgetUnknownLines(check, confirming = asked === check).forEachIndexed { i, line ->
+        Say(line)
+        if (i == 0 && asked === check && forgetUnknownOffersBackup(check, backup != null)) {
+            Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !s.busy) { backup?.export(ExportKind.BACKUP) }
+        }
+    }
+    backup?.answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
     Gap(8)
     if (asked === check) {
         Second(UiText.ph(Placeholder.FORGET_UNKNOWN_DELETION_CONFIRM), enabled = !s.busy) { model.forgetUnknownDeletion(section) }
@@ -77,9 +87,16 @@ internal fun ForgetUnknownDeletionOffer(model: TrustModel, s: AppSnapshot, secti
     }
 }
 
-/** The second step's lines: the confirmation, then how many changes not sent go (or that this phone cannot tell). The offer itself is its button. */
+/**
+ * The second step's lines: where the copy is stopped, the question about a backup file first, then the confirmation, then
+ * how many changes not sent go (or that this phone cannot tell). The offer itself is its button.
+ */
 internal fun forgetUnknownLines(check: io.silencelen.andvari.core.app.ForgetUnknownDeletion, confirming: Boolean): List<UiText> =
-    if (confirming) listOf(UiText.of(check.confirmLine), UiText.of(check.unsentLine)) else emptyList()
+    if (confirming) listOfNotNull(check.restoredLine?.let { UiText.of(it) }) + listOf(UiText.of(check.confirmLine), UiText.of(check.unsentLine)) else emptyList()
+
+/** The way to the backup screen is offered under the restored line: the check carries the stop and the vault's content is open. */
+internal fun forgetUnknownOffersBackup(check: io.silencelen.andvari.core.app.ForgetUnknownDeletion?, vaultOpen: Boolean): Boolean =
+    check?.restoredLine != null && vaultOpen
 
 /** After a forgetting, the next account under the address was taken here: said once above any screen, until dismissed. */
 @Composable

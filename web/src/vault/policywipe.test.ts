@@ -655,6 +655,60 @@ describe("item 2 (c): a wipe that could not be made is not said as made", () => 
   });
 });
 
+describe("a held wipe whose deletion this tab already asked of the browser", () => {
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", webStorage());
+    vi.stubGlobal("sessionStorage", webStorage());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is tried again by the next run at once: the copy is not read behind this tab's own deletion, whose read would wait for its whole bound and try nothing", async () => {
+    const U = "34343434-3434-4343-8343-343434343434";
+    await copyWith(U, rows(2));
+    // A connection that ignores the versionchange (no self-close): the deletion stays blocked while it is open.
+    const blocker = await new Promise<IDBDatabase>((resolve) => {
+      const r = indexedDB.open(vaultDbName(U));
+      r.onsuccess = () => resolve(r.result);
+    });
+    const real = indexedDB;
+    let deletes = 0;
+    vi.stubGlobal(
+      "indexedDB",
+      new Proxy(real, {
+        get(t, k) {
+          if (k === "deleteDatabase")
+            return (name: string) => {
+              deletes++;
+              return t.deleteDatabase(name);
+            };
+          const v = Reflect.get(t, k, t) as unknown;
+          return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+        },
+      }),
+    );
+    const told = vi.fn();
+    const stop = onPolicyWipeMadeLater(told);
+    try {
+      expect(await applyOrgOfflineCachePolicy(false, U, { send: async (b) => all(b), server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50 })).toBeNull();
+      expect(deletes, "the first run asked the deletion, which is held up").toBe(1);
+      // The policy is read again while this tab's deletion still waits. The read's bound is far longer than the case:
+      // a run that read the copy here would wait behind the deletion for all of it, and try no wipe.
+      const again = vi.fn();
+      const run = applyOrgOfflineCachePolicy(false, U, { send: again, server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50, heldReadMs: 600_000 });
+      await vi.waitFor(() => expect(deletes, "the wipe is tried again").toBe(2), { timeout: 10_000, interval: 5 });
+      expect(await run, "not said as made").toBeNull();
+      expect(again, "nothing is sent again").not.toHaveBeenCalled();
+      blocker.close(); // what held it up ends
+      await vi.waitFor(() => expect(told).toHaveBeenCalled());
+      expect(await exists(U)).toBe(false);
+      expect(takePolicyWipeNotice()).toEqual({ server: "Family", unsent: 0, unsure: 0 });
+    } finally {
+      stop();
+      blocker.close();
+    }
+  }, 30_000);
+});
+
 describe("a held wipe is tried again only while the policy still forbids the copy", () => {
   beforeEach(() => {
     vi.stubGlobal("localStorage", webStorage());
@@ -803,6 +857,31 @@ describe("a sign-out's own wipe is finished even if the tab is closed while it w
     expect(await cachedAccountKeys(U), "the owed wipe is made before the copy is read").toBeNull();
     expect(await unsentChangeCount(U), "the old queue is gone").toBe(0);
     expect(session.owedWipes()).toEqual([]);
+  });
+
+  it("a wipe whose deletion the browser refuses stays owed while the copy is there, and the next start finishes it", async () => {
+    const U = "54545454-5454-4545-8545-545454545454";
+    await copyWith(U, rows(2));
+    const session = await import("../ui/session");
+    const f = indexedDB as unknown as { deleteDatabase: (n: string) => unknown };
+    const del = f.deleteDatabase.bind(f);
+    // The deletion's request ends in an error, as a browser's may (its storage refused, or the database is in use).
+    f.deleteDatabase = () => {
+      const r: { onerror?: () => void; onsuccess?: () => void } = {};
+      setTimeout(() => r.onerror?.(), 0);
+      return r;
+    };
+    try {
+      await session.wipeVaultCache(U); // App.signOut's wipe, or any other
+      expect(await exists(U), "the browser kept the copy").toBe(true);
+      expect(session.owedWipes(), "so the wipe is still owed").toEqual([U]);
+      expect(session.wipeIsOwed(U)).toBe(true);
+    } finally {
+      f.deleteDatabase = del;
+    }
+    await session.finishOwedWipes(); // the next start of the app in this browser
+    expect(await exists(U), "the copy is gone").toBe(false);
+    expect(session.owedWipes(), "nothing is owed any more").toEqual([]);
   });
 
   it("a removal held up by a connection that does not close is marked as such, stays so at the next policy read, and the mark goes with the copy", async () => {

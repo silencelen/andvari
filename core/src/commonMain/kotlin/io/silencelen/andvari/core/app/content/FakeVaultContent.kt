@@ -62,10 +62,21 @@ class FakeVaultContent private constructor(
     /**
      * The next unlock's content, after this one [close]d on a lock: a new instance, as the engine's is, over the same
      * pretend server and the same device copy, so everything seeded, saved, queued or deleted is still there; and what
-     * a lock cut short here is said there once ([ContentState.notice] of kind [ContentNoticeKind.LOCK]), as the real one
-     * says it. The editor's open files, an open trash, history or import do not carry over (they do not on the engine).
+     * a lock cut short here is said there ([ContentState.notice] of kind [ContentNoticeKind.LOCK]), as the real one says
+     * it: and what this one said and no report marked ([VaultContent.noticeShown]) is said there again, with the same
+     * counts, as on the engine. The editor's open files, an open trash, history or import do not carry over (they do not
+     * on the engine).
      */
-    fun reopened(): FakeVaultContent = FakeVaultContent(fake, keeping, held)
+    fun reopened(): FakeVaultContent {
+        controller.giveBackUnseen()
+        return FakeVaultContent(fake, keeping, held)
+    }
+
+    /** As the engine's: what this content said and no report marked ([VaultContent.noticeShown]) waits for the next opening. */
+    override fun close() {
+        controller.giveBackUnseen()
+        controller.close()
+    }
 
     /**
      * The server ended the session (design §4.4: a refused refresh, a revoked session): this copy stays as it is, with
@@ -76,6 +87,44 @@ class FakeVaultContent private constructor(
     fun endedByServer() {
         fake.endedByServer = true
         controller.publish()
+    }
+
+    /**
+     * The copy stops at a jump of the server's change counter, as the engine's does after a restore of the server: read-only,
+     * nothing sent, its backup screen saying so; it stays stopped through a lock, an unlock and [signedInAgain], and ends
+     * only with the copy ([withoutStop]).
+     */
+    fun stopAtJump() {
+        fake.restoredStop = true
+        controller.publish()
+    }
+
+    /**
+     * The copy that held the stop goes (on a computer, "Keep me signed in" turned off): what goes on is a new content over
+     * the same pretend server and device copy, not stopped, as the engine composes a new one in memory. This content stays
+     * stopped: one content never outlives its stop. Called on this content closed (by a lock, or by the caller first), so
+     * that it draws nothing more. The changes that waited in the copy, queued or parked with a held vault, go with it, as
+     * at a sign-out (decided on 26 November 2026); this pretend copy is also the pretend server, so the items they changed
+     * stay as they are.
+     */
+    internal fun withoutStop(): FakeVaultContent {
+        fake.queue.clear()
+        fake.held.clear()
+        fake.restoredStop = false
+        return reopened()
+    }
+
+    /** [stopAtJump] holds. */
+    val stoppedAtJump: Boolean get() = fake.restoredStop
+
+    /**
+     * The server ends the session while the next save, delete or import is on its way: [end] runs then (a test passes
+     * the app's own end, `FakeScript.sessionEndedByServer`), and the change stays in this copy's queue, as the engine's
+     * copy in memory keeps it, for the sign-in again to send. Of an import, only its first batch was on its way: the
+     * rest is said at the next opening as not saved, with the count, as on the engine.
+     */
+    fun endSessionAtNextSend(end: () -> Unit) {
+        fake.endsSessionAtNextSend = end
     }
 
     /** Signed in again to the same account at the same server, after [endedByServer]: the same copy, writable, as [reopened]. */
@@ -183,6 +232,18 @@ class FakeVaultContent private constructor(
     fun waitingChanges(vaultId: String): Set<String> = fake.waitingChanges(vaultId)
 
     /**
+     * The pretend server is stopped on this copy, as [ContentState.serverStopped] says it while the content is open, read
+     * from the copy itself: the fake app asks it of a content a lock closed, whose state is empty.
+     */
+    internal fun serverStoppedOnCopy(): Boolean = fake.halted && !fake.removingForPolicy()
+
+    /**
+     * The changes this copy holds unsent, as [ContentState.queued] and [waitingChanges] of each vault in
+     * [ContentState.held] count them while the content is open, read from the copy itself (also once a lock closed it).
+     */
+    internal fun waitingOnCopy(): Int = fake.pendingSyncItemIds().size + fake.heldVaults().sumOf { fake.waitingChanges(it.vaultId).size }
+
+    /**
      * A shared vault this account deleted [daysAgo] days ago, in its 7-day grace, on the owner's "Recently deleted"
      * list. With [verified] false the server lists it but this device's log does not show the deletion: the content
      * leaves it out. Answers its id.
@@ -237,6 +298,17 @@ class FakeVaultContent private constructor(
     fun seed(vaultId: String, doc: ItemDoc): String {
         val id = fake.freshId()
         fake.live[id] = VaultItem(id, vaultId, 1, fake.nowMs, doc)
+        controller.publish()
+        return id
+    }
+
+    /**
+     * A change of the item [itemId] to [doc] (a new item where null) that the pretend server refused, set aside as the
+     * engine sets such a change aside for a later pull to judge it: it is not among the items on show. Its item's id.
+     */
+    fun changeRefused(vaultId: String, itemId: String?, doc: ItemDoc): String {
+        val id = itemId ?: fake.freshId()
+        fake.refused += FakeContentSource.Queued(id, vaultId, doc)
         controller.publish()
         return id
     }
@@ -421,6 +493,9 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
     val vaults = LinkedHashMap<String, Vault>().also { it[FakeVaultContent.PERSONAL_VAULT_ID] = Vault("Personal", true, VaultAccess.ROLE_OWNER, VaultStanding.VERIFIED) }
     val live = LinkedHashMap<String, VaultItem>()
     val queue = ArrayList<Queued>()
+
+    /** The changes the pretend server refused, set aside for a later pull to judge them ([FakeVaultContent.changeRefused]). */
+    val refused = ArrayList<Queued>()
     val noticeList = ArrayList<ItemNotice>()
     var offline = false
     /** The server's card chain forked ([FakeVaultContent.stopServer]): for good. */
@@ -429,13 +504,22 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
     /** The server ended the session ([FakeVaultContent.endedByServer]) until a sign-in again: read-only meanwhile. */
     var endedByServer = false
 
+    /** Run once, while the next save, delete or import is on its way: the server ends the session ([FakeVaultContent.endSessionAtNextSend]). */
+    var endsSessionAtNextSend: (() -> Unit)? = null
+
     /** The copy is being removed for the server's policy ([FakeVaultContent.removingForPolicy]): nothing new is taken in. */
     var removingForPolicy = false
 
     override fun removingForPolicy(): Boolean = removingForPolicy
 
-    /** Nothing is sent and nothing is written: a fork, a session the server ended, or a copy being removed. */
-    val stopped: Boolean get() = forked || endedByServer || removingForPolicy
+    /** The copy stopped at a jump of the server's change counter ([FakeVaultContent.stopAtJump]) until the copy goes. */
+    override var restoredStop = false
+
+    /**
+     * Nothing is sent and nothing is written: a fork, a session the server ended, a copy being removed, or a copy stopped
+     * at a jump of the server's counter.
+     */
+    val stopped: Boolean get() = forked || endedByServer || removingForPolicy || restoredStop
     var nextFailure: ItemFailure? = null
     var rollbackNext = false
     var syncCount = 0
@@ -467,6 +551,11 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
     }
 
     override fun pendingSyncItemIds(): Set<String> = queue.mapTo(LinkedHashSet()) { it.itemId }
+
+    /** As the engine: each refused put set aside ([refused]) as the item it carries; a deletion carries none. */
+    override fun refusedChanges(): List<VaultItem> = refused.mapNotNull { q ->
+        q.doc?.let { VaultItem(q.itemId, q.vaultId, live[q.itemId]?.rev ?: 0, nowMs, it) }
+    }
 
     /** The fake's queue is sent whole or not at all: the server never refuses a change of it for good. */
     override fun takeRefusedForGood(): Map<String, ItemFailure> = emptyMap()
@@ -850,6 +939,17 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         unreachable()?.let { return ItemResult.Failed(it) }
         val target = vaultId ?: personal ?: return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.NO_PERSONAL_VAULT))
         refusal(target)?.let { return ItemResult.Failed(ItemFailure.NotAllowed(it)) }
+        endsSessionAtNextSend?.let { end ->
+            endsSessionAtNextSend = null
+            // The server ends the session while the first batch is on its way, as on the engine's copy in memory: that
+            // batch stays queued; the rest was never sealed, and the import ends as a lock does, with how many were
+            // kept, so the next opening says how many were saved and how many were not.
+            val batch = items.take(io.silencelen.andvari.core.client.items.ItemEngine.SERVER_BATCH_MAX)
+            batch.forEach { queue.add(Queued(it.itemId, target, it.doc)) }
+            end()
+            if (batch.size < items.size) throw io.silencelen.andvari.core.client.items.LockedBeforeKept(batch.size)
+            return ItemResult.Failed(ItemFailure.Refused(io.silencelen.andvari.core.model.wire.WireErrors.REFRESH_REUSE, 401))
+        }
         var done = 0
         for (p in items) {
             // The planned id doubles as the mutation id: a replay of the same plan lands each item once.
@@ -900,6 +1000,16 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
      * gets through sends what waited before it too, so nothing is left waiting behind it.
      */
     private fun sendOrQueue(q: Queued): ItemResult<Written> {
+        endsSessionAtNextSend?.let { end ->
+            endsSessionAtNextSend = null
+            // The server ends the session while this write is on its way: the write stays queued, as the engine's copy
+            // in memory keeps it, and its sending fails as the engine's does there (the refused refresh). The content is
+            // closed by then, so a save says nothing, and a delete is said at the next opening as one that may still be
+            // there, as on the engine.
+            queue.add(q)
+            end()
+            return ItemResult.Failed(ItemFailure.Refused(io.silencelen.andvari.core.model.wire.WireErrors.REFRESH_REUSE, 401))
+        }
         scripted()?.let { return ItemResult.Failed(it) }
         if (offline) {
             queue.add(q)

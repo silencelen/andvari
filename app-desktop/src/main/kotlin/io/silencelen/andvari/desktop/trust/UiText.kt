@@ -133,7 +133,7 @@ internal fun reusedLine(others: Int): UiText =
 enum class Placeholder(val gloss: String, val words: String? = null) {
     // ---- generic ----
     RESERVED_COPY("reserved copy key"),
-    REFUSAL("result without wording"),
+    REFUSAL("result without wording", words = "andvari couldn't do that."),
     TROUBLE("trouble without wording"),
     TROUBLE_UNREACHABLE("the server did not answer: check the connection and try again"),
     TROUBLE_TOO_MANY("the server refused this as one of too many requests for now: try again after (the wait); never “unreachable”"),
@@ -670,6 +670,11 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     KEEP_UNKNOWN("andvari could not read its settings on this computer, so nothing kept was used or deleted; keep the sign-in here?", words = "andvari couldn't read its settings on this computer, so it hasn't used or removed anything it kept. Keep your sign-in on this computer?"),
     KEEP_UNKNOWN_YES("keep it on this computer", words = "Keep it on this computer"),
     KEEP_UNKNOWN_NO("do not keep it here (deletes what is kept)", words = "Remove it from this computer"),
+    KEEP_STAYS_ON_STOPPED("“keep me signed in” stays on while a copy stopped after a server restore is kept on this computer: it goes with that copy, by a sign-out or by “Turn it off” after its question"),
+    KEEP_STAYS_ON_STOPPED_OPEN("“keep me signed in” stays on over a stopped copy that is the open account's own or has no account open: it goes by a sign-out or “Turn it off”", words = "“Keep me signed in” stays on while this computer keeps the copy andvari stopped using. It goes off when you sign out, or when you choose Turn it off."),
+    KEEP_STAYS_ON_STOPPED_UNREADABLE("the same, said under the question about settings that could not be read: the first sentence, then how to open the copy", words = "“Keep me signed in” stays on while this computer keeps the copy andvari stopped using. To open that copy, choose Keep it on this computer, then start andvari again."),
+    KEEP_STAYS_ON_STOPPED_OTHER("“keep me signed in” stays on because the stopped copy kept here is another account's; it goes off when that account signs out here", words = "“Keep me signed in” stays on because this computer keeps another account's copy that andvari stopped using. It goes off when that account signs out here."),
+    KEEP_FORBIDDEN_STOPPED("the server does not allow a copy on devices, but the stopped copy is kept until the sign-out", words = "This server doesn't allow a copy on devices, but andvari keeps this computer's copy until you sign out, because it stopped using this server."),
     KEEP_NO_KEY_STORE("this computer has no key store to lock the kept sign-in with, so it would be kept in a file that only your account on this computer can read; keep it that way?"),
     KEEP_NO_KEY_STORE_FILE("keep it in that file"),
     KEEP_NO_KEY_STORE_NOT("do not keep me signed in"),
@@ -708,7 +713,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     KEPT_ACCOUNT_SIGN_OUT_FIRST("this computer keeps (account) on (server) ((origin)), which its server signed out; sign out of it first", words = "This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of that account first, then try again."),
     KEPT_ACCOUNT_NOT_CONFIRMED_SIGN_OUT_FIRST("this computer keeps (account) on (server) ((origin)); sign out of it first (the shared code's line for its unconfirmed session follows)"),
     KEPT_ACCOUNT_UNNAMED("an account whose address this computer does not know", words = "an account whose address this computer doesn't know"),
-    FORGET_UNKNOWN_CONFIRM("button on the confirmation, after a deletion whose outcome is not known: forget this account on this computer now (the confirmation's lines are above it)"),
+    FORGET_UNKNOWN_CONFIRM("button on the confirmation, after a deletion whose outcome is not known: forget this account on this computer now (the confirmation's lines are above it)", words = "Forget it on this computer"),
     KEPT_ACCOUNT_SIGN_OUT_DELETES("signing it out deletes its copy on this computer, with any changes not yet sent", words = "Signing out removes it from this device. Changes that haven't synced are lost, and that can't be undone. Your account on the server is not affected."),
 
     // ---- the session keeper's other reasons (the check of 2026-11-17) ----

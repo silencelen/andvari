@@ -490,18 +490,32 @@ internal fun SettingsSections(model: TrustModel, s: AppSnapshot, account: Accoun
     // Each section is a card, as in the current app's Settings, in its order: the backups, then autofill, quick unlock
     // and two-step sign-in; what the current app has no card for (storage, devices, recovery, the password, the
     // server's policy, deleting the account) is drawn the same way after them.
+    // A copy stopped at a jump of the server's counter asks that server nothing more: the cards that would ask it are
+    // left out ([askingSectionsOffered]); the backup and the sign-out stay.
     VaultBackupSection(model)
     StorageSection(model)
     SettingsCard { AutofillTrustSection() }
     SettingsCard { QuickUnlockSection(model, s, account.quickUnlock) }
-    SettingsCard { TwoStepSection(model, s, account.twoStep) }
-    SettingsCard { DevicesSection(model, s, account) }
-    SettingsCard { RecoverySection(model, s, account) }
-    if (!account.serverStopped) SettingsCard { ChangePasswordSection(model, s, account) }
+    askingSectionsLeftOutNote(account)?.let { Say(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (askingSectionsOffered(account)) SettingsCard { TwoStepSection(model, s, account.twoStep) }
+    if (askingSectionsOffered(account)) SettingsCard { DevicesSection(model, s, account) }
+    if (askingSectionsOffered(account)) SettingsCard { RecoverySection(model, s, account) }
+    if (askingSectionsOffered(account) && !account.serverStopped) SettingsCard { ChangePasswordSection(model, s, account) }
     SettingsCard { PolicySection(account.policy) }
-    SettingsCard { DeleteAccountSection(model, s, account) }
+    if (askingSectionsOffered(account)) SettingsCard { DeleteAccountSection(model, s, account) }
     PhoneCheckSection()
 }
+
+/**
+ * Settings offers the cards that would ask the server (two-step sign-in, devices, recovery, the password change, the
+ * account's deletion): not while the copy is stopped at a jump of the server's change counter ([restoredStopHolds]),
+ * whose server may have been put back from an earlier backup.
+ */
+internal fun askingSectionsOffered(account: AccountSnapshot): Boolean = !restoredStopHolds(account)
+
+/** The note drawn above the first card that is left out, only where [askingSectionsOffered] is false. */
+internal fun askingSectionsLeftOutNote(account: AccountSnapshot): UiText? =
+    if (askingSectionsOffered(account)) null else UiText.ph(Placeholder.SETTINGS_ASKING_LEFT_OUT)
 
 /**
  * The test build only: a way to the check of this phone's crypto against the specification's test vectors

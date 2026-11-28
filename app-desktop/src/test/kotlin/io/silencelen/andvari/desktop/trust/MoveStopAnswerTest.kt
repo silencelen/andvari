@@ -47,11 +47,15 @@ class MoveStopAnswerTest {
         VaultActionResult.MOVE_DELETE_WAITING to Under.SENTENCE,
         VaultActionResult.REMOVING_COPY to Under.SENTENCE,
         VaultActionResult.OTHER_CHANGE_WAITS to Under.SENTENCE,
+        VaultActionResult.SENT_PLACE_READ_FIRST to Under.SENTENCE,
         VaultActionResult.STALE to Under.TROUBLE,
         VaultActionResult.UNREACHABLE to Under.TROUBLE,
         VaultActionResult.RATE_LIMITED to Under.TROUBLE,
         VaultActionResult.UPDATE_REQUIRED to Under.TROUBLE,
         VaultActionResult.FAILED to Under.TROUBLE,
+        // The copy is stopped at a jump of the server's change counter and nothing was sent: the shared code's line of an
+        // ask that was not sent.
+        VaultActionResult.SERVER_STOPPED to Under.SENTENCE,
     )
 
     /** The answers the shared line of a stop at a frozen old vault says itself, so that nothing is drawn under it. */
@@ -107,7 +111,7 @@ class MoveStopAnswerTest {
                 assertTrue(result.sentence == null && result.trouble == null, "$where, ${result.name}")
                 val ph = assertIs<UiText.Ph>(line, "$where, ${result.name}")
                 assertEquals(Placeholder.REFUSAL, ph.placeholder, "$where, ${result.name}")
-                assertTrue(line.shown().contains("VaultActionResult.${result.name}"), "$where: it names the answer, ${line.shown()}")
+                assertTrue("VaultActionResult.${result.name}" in ph.args, "$where: it is handed the answer's name, ${ph.args}")
             }
             Under.NOTHING -> error("handled above")
         }

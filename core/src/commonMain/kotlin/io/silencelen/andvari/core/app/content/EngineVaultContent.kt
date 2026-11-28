@@ -39,6 +39,9 @@ class EngineVaultContent private constructor(private val controller: ContentCont
     /** [ContentController.keptChangesForAttempt]. */
     internal fun keptChangesForAttempt() = controller.keptChangesForAttempt()
 
+    /** [ContentController.giveBackUnseen]. */
+    internal fun giveBackUnseen() = controller.giveBackUnseen()
+
     /** [ContentController.settled]. */
     internal suspend fun settled() = controller.settled()
 }

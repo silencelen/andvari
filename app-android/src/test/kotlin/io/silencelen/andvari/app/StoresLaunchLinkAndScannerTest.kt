@@ -75,8 +75,9 @@ class StoresLaunchLinkAndScannerTest {
         assertEquals(3, records.cleared, "an account deletion")
         // Wired at the person's acts (sign-out, "Forget this server" on every card and in Settings through the one
         // ForgetServerButton, account deletion), not at a session the server ended.
-        val wired = listOf("trust/AccountScreens.kt", "trust/EntryScreens.kt").sumOf { Regex("personEnded").findAll(code(it)).count() }
-        assertEquals(1, wired, "Forget this server")
+        val screens = listOf("trust/AccountScreens.kt", "trust/EntryScreens.kt")
+        assertEquals(0, screens.sumOf { Regex("personEnded").findAll(code(it)).count() }, "no screen ends the records itself")
+        assertEquals(1, screens.sumOf { Regex("model\\.forgetServerRoad\\(").findAll(code(it)).count() }, "Forget this server")
         // The deletion's answer goes through the model, which ends the records on DONE, as does every
         // sign-out (Settings, the lock screen, the kept account from the journey), through the one confirmation.
         assertTrue(code("trust/SettingsScreens.kt").contains("model.deletionAnswered(it)"))
@@ -84,7 +85,10 @@ class StoresLaunchLinkAndScannerTest {
         assertTrue(model.contains("fun deletionAnswered(r: io.silencelen.andvari.core.app.DeletionResult) {") && model.contains("        personEnded(r)\n"))
         assertTrue(model.contains("fun signOutAsk(): SignOutAsk = SignOutAsk(this, { signOut() }, { signOutConfirmed(it) }) { personEnded(it) }"))
         assertTrue(code("trust/AccountScreens.kt").contains("model.signOutAsk()") && code("trust/KeptAccountScreens.kt").contains("model.signOutAsk()"))
-        assertTrue(code("trust/EntryScreens.kt").contains("model.run({ this.instance.forgetServer(instance) }, model::personEnded)"))
+        assertTrue(code("trust/EntryScreens.kt").contains("model.forgetServerRoad(instance, check) { state.value = true }"))
+        val road = model.substringAfter("internal fun forgetServerRoad(").substringBefore("\n    }\n")
+        assertEquals(1, Regex("personEnded\\(r\\)").findAll(road).count(), "the road ends with the person's own act")
+        assertTrue("this.instance.forgetServerConfirmed(confirmed)" in road && "this.instance.forgetServer(instance)" in road)
         assertTrue(code("trust/AccountScreens.kt").contains("ForgetServerButton(model, s, instance, quiet = true)"))
     }
 

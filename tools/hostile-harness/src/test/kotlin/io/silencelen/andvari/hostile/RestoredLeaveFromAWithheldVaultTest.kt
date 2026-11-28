@@ -114,7 +114,7 @@ class RestoredLeaveFromAWithheldVaultTest {
                 "bob a member on the server" to true,
             ).toString(),
             listOf(
-                "outcome" to left::class.simpleName,
+                "outcome" to left.toString().substringBefore('('),
                 "held" to (held != null),
                 "syncs sent" to sentAtSyncs,
                 "after syncs" to afterSyncs,

@@ -81,6 +81,27 @@ class RecoveryAlertAndMoveTest {
         assertTrue(src("PeopleScreens.kt").contains("is AccountPrompt.RecoveryRequest -> RecoveryRequestAlert(model, s, p)"))
     }
 
+    /**
+     * On a copy stopped at a jump of the server's change counter the alert's Cancel still goes (decided on 26 November
+     * 2026), and the shared code's line saying so is drawn under the alert's line.
+     */
+    @Test
+    fun onAStoppedCopyTheAlertSaysUnderItsLineThatTheCancelStillGoes() {
+        val (api, m) = at(FakeScene.RECOVERY)
+        assertNotNull(api.script.someoneAsksOperator(AppPlatform.IOS))
+        api.script.jumpStopsTheCopy()
+        val p = assertNotNull(api.alert(), "the alert stands over the stopped copy")
+        assertEquals(
+            listOf(UiText.of(CopyKey.RECOVERY_REQUEST_ALERT).shown(), UiText.of(CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP).shown()),
+            alertLines(p).map { it.shown() },
+            "the alert's line, then the line that the Cancel still goes",
+        )
+        val view = src("RecoverySettingsScreens.kt").substringAfter("fun RecoveryRequestAlert(").substringBefore("\n}\n")
+        assertTrue(view.indexOf("if (p.stoppedLine != null) Say(lines[1])") in 0 until view.indexOf("if (p.unreadableLine != null)"), "drawn under the alert's line")
+        m.run({ recovery.cancelRecoveryRequest(p.requests.single()) })
+        assertNull(api.alert(), "the Cancel went: ${m.said.value?.text?.shown()}")
+    }
+
     @Test
     fun eachFlagAndTheUnreadableCaseSayTheSharedCodesSentence() {
         assertEquals(
@@ -89,7 +110,7 @@ class RecoveryAlertAndMoveTest {
         )
         assertEquals(listOf(UiText.of(CopyKey.RECOVERY_REQUEST_HOLD_CUT_SHORT).shown()), requestFlagLines(false, true, false).map { it.shown() })
         assertTrue(requestFlagLines(false, false, false).isEmpty())
-        val unreadable = alertLines(CopyKey.RECOVERY_REQUEST_ALERT, unreadable = true).map { it.shown() }
+        val unreadable = alertLines(CopyKey.RECOVERY_REQUEST_ALERT, unreadableLine = CopyKey.RECOVERY_REQUEST_UNREADABLE).map { it.shown() }
         assertEquals(listOf(UiText.of(CopyKey.RECOVERY_REQUEST_ALERT).shown(), UiText.of(CopyKey.RECOVERY_REQUEST_UNREADABLE).shown()), unreadable)
         // Settings' list shows the same flags under each request.
         assertTrue(src("RecoverySettingsScreens.kt").substringAfter("fun RecoverySection(").contains("requestFlagLines(r)"))

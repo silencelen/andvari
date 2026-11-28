@@ -185,7 +185,37 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         }
     }
 
-    override suspend fun followMove(card: InstanceCardState.Moved): MoveResult {
+    // The intents answer the stopped server's own refusal where the rule of a stopped copy refused a request ([stopAnswered]).
+    override suspend fun followMove(card: InstanceCardState.Moved): MoveResult = stopAnswered { followMoveAsked(card) }
+    override suspend fun finishMove(move: UnfinishedMove): MoveResult = stopAnswered { finishMoveAsked(move) }
+    override suspend fun forgetServerAtNewAddress(card: InstanceCardState.Moved): PlainResult = stopAnswered { forgetServerAtNewAddressAsked(card) }
+    override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult = stopAnswered { acceptKindChangeAsked(card) }
+    override suspend fun forgetServer(instance: InstanceSnapshot): PlainResult = stopAnswered { forgetServerAsked(instance) }
+    override suspend fun forgetServerConfirmed(check: io.silencelen.andvari.core.app.ForgetServerCheck): PlainResult = stopAnswered { forgetServerConfirmedAsked(check) }
+
+    // ---- "Forget this server" over a stopped copy asks as the sign-out does (decided on 26 November 2026) ----
+
+    /** The check last handed out: the same object while what it says holds, so a confirmation of it stays valid. */
+    private var forgetShown: io.silencelen.andvari.core.app.ForgetServerCheck? = null
+
+    override fun forgetServerCheck(instance: InstanceSnapshot): io.silencelen.andvari.core.app.ForgetServerCheck? {
+        if (app.phase == AppPhase.STARTING || onShow().none { it === instance }) return null
+        val origin = instance.label.origin
+        val (stopped, count, open) = app.stopForForgetting(origin)
+        val s = forgetShown
+        if (s != null && s.origin == origin && s.restoredStop == stopped && s.unsentChanges == count && s.open == open) return s
+        return io.silencelen.andvari.core.app.ForgetServerCheck(origin, stopped, count, open).also { forgetShown = it }
+    }
+
+    /** [forgetServerConfirmed]: only the check on show for a server on show lets a stopped copy there go. */
+    private suspend fun forgetServerConfirmedAsked(check: io.silencelen.andvari.core.app.ForgetServerCheck): PlainResult {
+        val instance = onShow().firstOrNull { it.label.origin == check.origin } ?: return PlainResult.STALE
+        if (forgetServerCheck(instance) !== check) return PlainResult.STALE
+        forgetShown = null
+        return forgetServerNow(instance)
+    }
+
+    private suspend fun followMoveAsked(card: InstanceCardState.Moved): MoveResult {
         val origin = originOf(card) ?: return MoveResult.STALE
         val moved = when (val status = app.cardStatuses[origin]) {
             is CardStatus.Moved -> status
@@ -278,7 +308,7 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         app.entryFlow.serverSettled(from)
     }
 
-    override suspend fun finishMove(move: UnfinishedMove): MoveResult {
+    private suspend fun finishMoveAsked(move: UnfinishedMove): MoveResult {
         val instance = onShow().firstOrNull { it.unfinishedMove === move } ?: return MoveResult.STALE
         return finish(instance.label.origin, move.fromOrigin)
     }
@@ -311,13 +341,13 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         }
     }
 
-    override suspend fun forgetServerAtNewAddress(card: InstanceCardState.Moved): PlainResult {
+    private suspend fun forgetServerAtNewAddressAsked(card: InstanceCardState.Moved): PlainResult {
         val origin = originOf(card) ?: return PlainResult.STALE
         if (!card.alreadyPinnedThere) return PlainResult.STALE
         val there = card.toOrigin
         // Never the session's own server from here: that one is forgotten as itself.
         if (app.keeper.session?.origin == there) return PlainResult.STALE
-        forgetOrigin(there)
+        forgetOrigin(there, road = CopyRoad.StopEnd.forgettingTheServer(card))
         app.sweepAccounts()
         // The move is judged again from the chain, now that nothing stands at the new address.
         val status = app.working { app.trust.refresh(origin) }
@@ -326,7 +356,7 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         return PlainResult.DONE
     }
 
-    override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult {
+    private suspend fun acceptKindChangeAsked(card: InstanceCardState.KindChanged): PlainResult {
         val origin = originOf(card) ?: return PlainResult.STALE
         val changed = app.cardStatuses[origin] as? CardStatus.KindChanged ?: return PlainResult.STALE
         return app.working {
@@ -357,14 +387,16 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
     /**
      * The pin of [origin], with its fork or damage mark, and everything this binding kept about it go from this device:
      * "Forget this server", and a confirmed deletion of an account there ([accounts] the ones whose records go by name).
+     * [road]: the person's forgetting of the server ([CopyRoad.StopEnd.forgettingTheServer]), or a deletion's, by which a
+     * stopped copy held there stays ([EngineAppApi.deleteCopyAtRest]).
      */
-    internal fun forgetOrigin(origin: String, accounts: Collection<String> = emptyList(), tied: Collection<String> = emptyList()) {
+    internal fun forgetOrigin(origin: String, accounts: Collection<String> = emptyList(), tied: Collection<String> = emptyList(), road: CopyRoad = CopyRoad.Other(io.silencelen.andvari.core.client.items.CopyDeletion.FORGOT_SERVER)) {
         // Read before anything goes: the accounts the sweep's own rule knows apart from this server keep what is kept by
         // their id, as an account another server ties does ([AccountSweep.knownApartFrom]).
         val knownElsewhere = app.knownApartFrom(origin, null)
         // The person's own act (design §4.4): the cache files and kept records of every account held there go, then
         // the engine's per-origin wipe takes the pin and every record kept under the origin and its accounts.
-        val held = app.dropHeldAt(origin)
+        val held = app.dropHeldAt(origin, road)
         // A request for an operator's help kept for this server goes too, judged by the pin before the wipe takes it:
         // forgetting a server forgets what this device holds for it. `pinForForget`, not `pinFor`:
         // the latter answers null under a fork, and a forked server's request kept under an older address would stay.
@@ -379,8 +411,15 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         app.kitMarksForgotten(origin)
     }
 
-    override suspend fun forgetServer(instance: InstanceSnapshot): PlainResult {
+    private suspend fun forgetServerAsked(instance: InstanceSnapshot): PlainResult {
         if (app.phase == AppPhase.STARTING || onShow().none { it === instance }) return PlainResult.STALE
+        // A stopped copy held there goes only after the person confirmed the check that asked about the backup file.
+        if (forgetServerCheck(instance)?.needsConfirmation != false) return PlainResult.UNSENT_NOT_CONFIRMED
+        return forgetServerNow(instance)
+    }
+
+    /** The forgetting itself, once the rule above is met. */
+    private suspend fun forgetServerNow(instance: InstanceSnapshot): PlainResult {
         val origin = instance.label.origin
         app.kitFlow.drop()
         val session = app.keeper.session
@@ -391,9 +430,11 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
             app.endVault(null)
             app.keeper.forget(forgetIdentity = false)
         }
-        forgetOrigin(origin, listOfNotNull(session?.userId?.takeIf { ownSession }))
-        // The server is told nothing. The journey that led here is over either way.
-        app.sessionGone()
+        val road = CopyRoad.StopEnd.forgettingTheServer(instance)
+        forgetOrigin(origin, listOfNotNull(session?.userId?.takeIf { ownSession }), road = road)
+        // The server is told nothing. The journey that led here is over either way. The session's own account was this
+        // server's: what its end takes is what the forgetting takes (the logins caught for that server's accounts only).
+        if (ownSession) app.sessionGone(road = road) else app.sessionGone()
         // Then what is kept by the id of an account this device no longer knows anywhere goes ([AccountSweep]).
         app.sweepAccounts()
         return PlainResult.DONE

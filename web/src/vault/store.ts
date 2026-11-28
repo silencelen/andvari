@@ -2,7 +2,7 @@ import type { ApiClient } from "../api/client";
 import { answerLimitOf, ApiError } from "../api/client";
 import type { QuotaUse } from "../api/wire";
 import { copySize, QuotaShortError, quotaRoom, sealedBlobLength, storedAttachmentSize } from "./quota";
-import { sanitizeSync } from "../api/wireids";
+import { type Refusal, sanitizeSync } from "../api/wireids";
 import type {
   AttachmentMeta,
   AttachmentRef,
@@ -46,9 +46,10 @@ import { itemLogHead } from "./itemhead";
 import type { AppendOpts, AppendOutcome, HeldChange, HeldKnown, LogAction, LogStatus, MoveRecord, ResendOutcome, WatchFinding } from "./logstore";
 import { VAULT_META_MOVE_OF } from "./logstore";
 import type { VaultState } from "../crypto/trust/vaultlog";
-import { heldRowKey, NullCache, type PullBatch, type QueuedPreEdit, type VaultCache } from "./idbcache";
+import { heldRowKey, NullCache, type PullBatch, type QueuedPreEdit, readWaiting, type VaultCache } from "./idbcache";
 import { SessionClosedError, type SessionFence } from "./sessionfence";
 import { CopyBeingRemovedError, copyIsBeingRemoved, copyRemovalBlocked } from "./policywipe";
+import { counterJumped, markRestoreStop, restoreStopped } from "./restorestop";
 
 /**
  * H37's fold, and (R32) everything needed to UNDO it.
@@ -803,14 +804,43 @@ export const READ_ONLY_COPY_REFUSED = "Not saved: this server's identity changed
  */
 export const READ_ONLY_ENDED_REFUSED = "Not saved: the server signed this browser out, so this copy is read-only until you sign in again. You can still read, copy and export it.";
 
-/** Why a session is a read-only copy (design §4.4): its pin is forked, or the server ended the session. */
-export type ReadOnlyReason = "forked" | "ended";
+/**
+ * PLACEHOLDER (24 November 2026): what a write says on a browser that stopped after a jump of the server's counter (the
+ * server was put back from a backup; vault/restorestop.ts). A draft, not approved. Must say: nothing can be saved in this
+ * browser now, and what ends that: signing out, then signing in again.
+ */
+export const READ_ONLY_RESTORED_REFUSED = "⟦Nothing can be saved here until you sign out and sign in again.⟧";
+
+/**
+ * Why a session is a read-only copy (design §4.4): its pin is forked, the server ended the session, or the server's
+ * counter jumped since this copy last synced (`restored`, vault/restorestop.ts).
+ */
+export type ReadOnlyReason = "forked" | "ended" | "restored";
+
+/** Which reason a later freeze may not replace: a fork says more than a jump, and a jump more than an ended session. */
+const READ_ONLY_RANK: Record<ReadOnlyReason, number> = { ended: 0, restored: 1, forked: 2 };
 
 /** A write on a read-only copy (design §4.4): nothing is written, sent or accepted. */
 export class ReadOnlyCopyError extends Error {
   constructor(readonly reason: ReadOnlyReason = "forked") {
-    super(reason === "ended" ? READ_ONLY_ENDED_REFUSED : READ_ONLY_COPY_REFUSED);
+    super(reason === "ended" ? READ_ONLY_ENDED_REFUSED : reason === "restored" ? READ_ONLY_RESTORED_REFUSED : READ_ONLY_COPY_REFUSED);
     this.name = "ReadOnlyCopyError";
+  }
+}
+
+/**
+ * The sync that met a jump of the server's counter (vault/restorestop.ts): nothing of its answer was taken, the cursor
+ * did not move, and the session is now the read-only copy with the reason `restored`. Typed so the vault's sync path
+ * absorbs it as a failed sync, and distinct from {@link SyncIntegrityError}: this one does not retry.
+ */
+export class ServerCounterJumpedError extends Error {
+  readonly code = "counter_jumped";
+  constructor(
+    readonly cursor: number,
+    readonly served: number,
+  ) {
+    super(`the server's counter jumped from ${cursor} to ${served}: nothing of its answer was taken, and nothing more is sent`);
+    this.name = "ServerCounterJumpedError";
   }
 }
 
@@ -890,6 +920,7 @@ export class VaultStore {
    *  makes these readable without a re-pull. Memory only; every entry is ciphertext. */
   private missingVkWire = new Map<string, WireItem>();
   private _lastSyncAt: number | null = null;
+  private _recoveryRequestsCounted = -1;
 
   // ---- vault lifecycle state (spec 03 §11) ----
   /** Soft-hidden removed vaults (ciphertext-only), keyed by vaultId — the holding area. */
@@ -935,11 +966,12 @@ export class VaultStore {
    * Under a forked pin, or after the server ended the session (design §4.4), the copy stays readable (read, copy,
    * fill, export), but nothing is sent to the origin, nothing from it is accepted and nothing is written: sync does
    * nothing, every write refuses with {@link ReadOnlyCopyError}, and the store's transports refuse every call. One way
-   * only: a frozen session never thaws. A fork found in an ended copy replaces the reason (the fork says more).
+   * only: a frozen session never thaws. A later reason replaces an earlier one only where it says more: a fork replaces
+   * a jump or an ended session, and a jump an ended session (READ_ONLY_RANK).
    */
   freezeAsReadOnlyCopy(reason: ReadOnlyReason = "forked"): void {
     this.readOnlyCopy = true;
-    if (this.readOnlyReason !== "forked") this.readOnlyReason = reason;
+    if (this.readOnlyReason === null || READ_ONLY_RANK[reason] > READ_ONLY_RANK[this.readOnlyReason]) this.readOnlyReason = reason;
     const refuse = new Proxy({}, { get: () => () => Promise.reject(new ReadOnlyCopyError(this.readOnlyReason ?? "forked")) });
     this.api = refuse as ApiClient;
     this.wire = refuse as ItemWire;
@@ -1023,7 +1055,57 @@ export class VaultStore {
   }
 
   private assertWritable(): void {
+    this.followRestoreStop();
     if (this.readOnlyCopy) throw new ReadOnlyCopyError(this.readOnlyReason ?? "forked");
+  }
+
+  /** Whether this session is the read-only copy of a stop after a jump of the server's counter. */
+  private stoppedForRestore(): boolean {
+    return this.readOnlyReason === "restored";
+  }
+
+  /**
+   * Whether this account's copy stopped after a jump of the server's counter, in this tab or another (the localStorage
+   * mark, read synchronously; vault/restorestop.ts). A store that finds it freezes as the read-only copy, if it was not.
+   */
+  private followRestoreStop(): boolean {
+    if (!restoreStopped(this.account.userId)) return false;
+    this.freezeAsReadOnlyCopy("restored");
+    return true;
+  }
+
+  /**
+   * {@link followRestoreStop}, and the copy's own mark as well: read under the copy's lock before a queue is sent or a pull
+   * is committed, so a stop another tab made is honoured even where its localStorage mark is gone. A copy found carrying
+   * its mark raises the localStorage mark again.
+   */
+  private async restoreStopMarked(): Promise<boolean> {
+    if (this.followRestoreStop()) return true;
+    if (!this.cache.durable) return false;
+    const kept = await this.cache.restoreStop().catch(() => null);
+    if (kept === null) return false;
+    this.freezeAsReadOnlyCopy("restored");
+    markRestoreStop(this.account.userId, kept);
+    return true;
+  }
+
+  /**
+   * The answer of a pull from [cursor] is at [served], a jump of the server's counter (vault/restorestop.ts): nothing of
+   * it is taken. The store freezes first (nothing more leaves this tab), then the localStorage mark is written (every
+   * tab's transport refuses from then on), then the copy's own mark, under the copy's lock, so a queue another tab is
+   * sending under that lock is either sent before the stop or not at all. Always throws {@link ServerCounterJumpedError}.
+   */
+  private async stopAtJump(cursor: number, served: number): Promise<never> {
+    const mark = { at: Date.now(), cursor, served };
+    console.warn(`sync stopped: the server's counter jumped from ${cursor} to ${served}; nothing of its answer was taken, and nothing more is sent from this browser`);
+    this.freezeAsReadOnlyCopy("restored");
+    markRestoreStop(this.account.userId, mark);
+    try {
+      if (!(await this.withCacheLock(() => this.cache.setRestoreStop(mark)))) console.warn("the stop's mark was not written into the offline copy (the localStorage mark and the unmoved cursor still hold)");
+    } catch (e) {
+      console.warn("the stop's mark was not written into the offline copy (the localStorage mark and the unmoved cursor still hold)", e);
+    }
+    throw new ServerCounterJumpedError(cursor, served);
   }
 
   /**
@@ -1174,6 +1256,15 @@ export class VaultStore {
     return this._lastSyncAt;
   }
 
+  /**
+   * The count of the account's live requests for the operator's help (spec 03 §4, `recoveryRequests`) that the last
+   * pull this session applied was served with; -1 before one was applied. The vault's alert reads the account's list
+   * again where it differs from what the last read of the list stands for (ui/recoveryalert.ts).
+   */
+  get recoveryRequestsCounted(): number {
+    return this._recoveryRequestsCounted;
+  }
+
   /** True while a DURABLE cache is attached — false on NullCache (per-device opt-out,
    *  unsupported IndexedDB, or post-demotion). The §B.5 cache-less signal for the UI. */
   get cacheDurable(): boolean {
@@ -1206,6 +1297,15 @@ export class VaultStore {
    *  parked with a vault held back, never the number of held vaults, which would say too few (session.ts
    *  unsentChangeCount reads the same from IndexedDB while locked). */
   async unsentChangeCount(): Promise<number> {
+    // After the database closed under this store (demoted by its onClosed, nothing deleted by that), the copy may still
+    // hold the queue the NullCache no longer sees: it is counted from the copy as it is, as session.ts unsentChangeCount
+    // counts it while locked. No copy left (its deletion closed it): the store's own count, as before; a copy that
+    // can't be read: this throws, so that the question says this browser can't tell.
+    if (this.closedUnderStore) {
+      const w = await readWaiting(this.account.userId);
+      if (w.kind === "unreadable") throw new Error("this browser's copy can't be read to count its unsent changes");
+      if (w.kind === "read") return w.pending.length + w.staged.length + w.parked;
+    }
     let parked = 0;
     for (const h of this.holding.values()) parked += Array.isArray(h.parked) ? h.parked.length : 0;
     return (await this.queuedMutationCount()) + parked;
@@ -1297,9 +1397,12 @@ export class VaultStore {
      */
     private wire: ItemWire = noItemWire(),
   ) {
-    // A10: a served row with a malformed id was dropped at the wire (api/wireids.ts); say so once per pull.
+    // A served row with a malformed id was dropped at the wire (api/wireids.ts); say so once per pull. The refusals
+    // of a sync answer are held until that answer has passed the test of a jump of the server's counter (pullOnce): a
+    // browser that stops there takes nothing of the answer, its notice included.
     this.api.onRefusedIds = (endpoint, refused) => {
-      this.pushNotice({ id: this.account.newItemId(), vaultId: "", vaultName: "", kind: "bad-id", parkedCount: refused.length, reason: endpoint });
+      if (endpoint === "sync" && this.heldSyncRefusals !== null) this.heldSyncRefusals.push(refused);
+      else this.noticeRefusedIds(endpoint, refused);
     };
     // CR-01 (compliance 2026-07-15): the moment this cache's IndexedDB connection closes out
     // from under us — a browser-forced close (eviction/corruption) or a sibling tab / session-
@@ -1307,8 +1410,14 @@ export class VaultStore {
     // NullCache so a closed handle can never linger with durable=true and silently swallow
     // (black-hole) an offline write. Set on construction; demoteCache re-points nothing (the
     // NullCache it swaps in never fires onClosed).
-    this.cache.onClosed = () => this.demoteCache();
+    this.cache.onClosed = () => {
+      if (this.cache.durable) this.closedUnderStore = true;
+      this.demoteCache();
+    };
   }
+
+  /** The database closed under this store ([VaultCache.onClosed]) and the store let go of it: see {@link unsentChangeCount}. */
+  private closedUnderStore = false;
 
   /**
    * CR-01 (breaker #1): sever the live store from a cache whose IndexedDB connection has CLOSED.
@@ -1483,6 +1592,7 @@ export class VaultStore {
    */
   private async logAction(vaultId: string | null, action: LogAction, opts: AppendOpts = {}): Promise<Extract<AppendOutcome, { kind: "appended" } | { kind: "pending" }>> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     // Design §3.13 as decided on 2026-11-17: while a move's deletion of [vaultId] waits, nothing else is signed on its
     // log; only the move itself re-posts that deletion, through the log's own held-frame call.
     if (opts.forMove !== true || action.kind !== "delete") this.refuseIfMoveWaiting(vaultId);
@@ -1549,6 +1659,10 @@ export class VaultStore {
     // The question to join a vault again says how many changes made before its removal wait here: the ones its held
     // copy keeps, which a yes sends again (the reinstate re-queues them).
     shared.attachWaitingCount((vaultId) => this.holding.get(vaultId)?.parked.length ?? 0);
+    // An answer to a share is refused on a stopped copy, also where only the copy keeps the stop's mark (another tab's).
+    shared.beforeAnswer = async () => {
+      if (await this.restoreStopMarked()) this.assertWritable();
+    };
     this.account.attachLogRoles(
       (vaultId) => shared.logs.roleOf(vaultId),
       // A vault whose move's deletion waits is read-only here (design §3.13 as decided on 2026-11-17): nothing is sealed
@@ -2244,11 +2358,17 @@ export class VaultStore {
    */
   async sync(): Promise<void> {
     if (this.closed) return; // A locked or signed-out session syncs nothing
+    if (this.followRestoreStop()) return; // stopped after a jump of the server's counter, here or in another tab
     if (this.readOnlyCopy) return; // §4.4: nothing is sent to a forked origin, and nothing from it is accepted
+    // Another tab's stop, where only the copy keeps its mark: read before the pin is refreshed (which sends). A session
+    // with no copy has no such mark, and its refresh starts at once, as before.
+    if (this.cache.durable && (await this.restoreStopMarked())) return;
     await this.pinChecked();
     if (this.readOnlyCopy) return; // the refresh found a fork: nothing queued is sent
     await this.flushQueue();
+    if (this.stoppedForRestore()) return; // another tab's stop, found under the copy's lock
     await this.pull();
+    if (this.stoppedForRestore()) return; // a stop found at this pull's commit: nothing more is sent
     // H38 (audit 2026-09-13): a bell that rang DURING that pull joined it and got a snapshot
     // fetched before the bell's commit. If the bell's rev is still ahead of the cursor the
     // change is not here yet — pull once more (a fresh single-flight cycle, since the joined
@@ -2359,6 +2479,7 @@ export class VaultStore {
   }
 
   private async pullOnce(): Promise<void> {
+    if (this.followRestoreStop()) return; // nothing is asked of the server once this account's copy stopped
     const since = this.cursor;
     // Epoch guard (breaker #3, core SyncEngine.pull #0 belt): stamp the START of this pull
     // BEFORE anything is fetched. surfaceStagedDenials only classifies a denial once a pull
@@ -2374,19 +2495,38 @@ export class VaultStore {
     }
     let resyncing = false;
     let resp;
+    // The wire reports the answer's refused ids before it returns the answer: held here until the test of a jump below.
+    const refusals: Refusal[][] = [];
+    this.heldSyncRefusals = refusals;
     try {
-      resp = await this.wire.sync(since);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 410) {
-        // Fetch the replacement snapshot FIRST (core SyncEngine parity): the working
-        // set is wiped only once the full response is in hand, so a failed or
-        // rejected refetch never leaves an emptied store behind.
-        resyncing = true;
-        resp = await this.wire.sync(0);
-      } else {
-        throw e;
+      try {
+        resp = await this.wire.sync(since);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 410) {
+          // Fetch the replacement snapshot FIRST (core SyncEngine parity): the working
+          // set is wiped only once the full response is in hand, so a failed or
+          // rejected refetch never leaves an emptied store behind.
+          resyncing = true;
+          resp = await this.wire.sync(0);
+        } else {
+          throw e;
+        }
       }
+    } catch (e) {
+      this.heldSyncRefusals = null;
+      for (const r of refusals) this.noticeRefusedIds("sync", r);
+      throw e;
     }
+    this.heldSyncRefusals = null;
+
+    // A run of the server's restore command since this copy last synced: the answer serves the number of its last jump,
+    // `lastJumpRev`, above this copy's cursor (vault/restorestop.ts). Tested on both roads (a delta, or the full list
+    // after a 410), and whatever shape the answer has, before anything of the answer is used, the guards below included;
+    // this is the one place the field is read. Nothing of the answer is taken (its refused ids are not noticed either);
+    // the session stops, and its mark keeps the cursor and the answer's rev. Only a browser with its offline copy stops:
+    // one without it starts every session at zero and takes what the server holds.
+    if (this.cache.durable && counterJumped(since, resp.lastJumpRev)) await this.stopAtJump(since, resp.rev);
+    for (const r of refusals) this.noticeRefusedIds("sync", r);
 
     // Rollback guards BEFORE anything is applied (F31, mirrors core SyncEngine.pull /
     // spec 05 T1: warn, never overwrite local newer state; spec 03 §4). A non-full
@@ -2650,6 +2790,9 @@ export class VaultStore {
     // clear the holding record, re-enqueue parked mutations for replay, mark the deleteId
     // consumed, and notice it. Runs AFTER items apply so replay sees current state.
     const replayMutations: Mutation[] = [];
+    // Whether this pull put a held copy back: its removal at rest is this browser's own decision, which no other tab's
+    // commit of the same answer carries (see commitPull).
+    let putBack = false;
     // A held log-governed vault whose key the log adopted again (an answered re-add) is back, whether or not this pull
     // re-delivered its grant row.
     for (const id of this.holding.keys()) if (this.logGoverns(id) && this.account.hasVault(id)) reinstated.add(id);
@@ -2660,6 +2803,7 @@ export class VaultStore {
       // adoption above. Until then the grant row alone is no restore: the copy stays held and nothing is replayed.
       if (this.logGoverns(vaultId) && !this.account.hasVault(vaultId)) continue;
       this.holding.delete(vaultId);
+      putBack = true;
       ops.push((b) => b.removeHeld(vaultId)); // §D.1 holding-area move, disk twin
       if (held.deleteId) {
         const consumed = held.deleteId;
@@ -2787,6 +2931,8 @@ export class VaultStore {
     this.heldNotedInPull.clear();
     const syncedAt = Date.now();
     this._lastSyncAt = syncedAt;
+    // The account's count of live requests for the operator's help (spec 03 §4), from the answer this pull applied.
+    this._recoveryRequestsCounted = typeof resp.recoveryRequests === "number" && Number.isSafeInteger(resp.recoveryRequests) && resp.recoveryRequests >= 0 ? resp.recoveryRequests : -1;
     // §D.1 ordering: the cursor is the LAST write of the tx (nothing on disk ever claims a
     // rev its rows don't have), plus the lastSyncAt stamp hydrate restores (§D.4).
     ops.push((b) => {
@@ -2807,7 +2953,7 @@ export class VaultStore {
     // the top, BEFORE the resync reset) rides along for the contiguity guard: this
     // response is a delta over (since, resp.rev] and may only land on a disk whose
     // cursor is ≥ since.
-    await this.commitPull(ops, resp.rev, since, resyncing, resp.full);
+    await this.commitPull(ops, resp.rev, since, resyncing, resp.full, putBack);
     // From here the removal's rule has run in this session on what the server served now (see pulledInThisSession).
     this.pulledThisSession = true;
 
@@ -2868,6 +3014,9 @@ export class VaultStore {
   private async flushQueueOnce(): Promise<void> {
     const displaced: Displaced[] = []; // PDD-1: (losing serverItem, winner rev)
     for (;;) {
+      // Read under the copy's lock before each batch: a stop another tab made after a jump of the server's counter sends
+      // nothing more of this queue (vault/restorestop.ts).
+      if (await this.restoreStopMarked()) return;
       // A queued change of a vault this browser may not write to now stays queued, unsent: until the removal's rule has
       // run (it then goes with the vault's held copy, as a removed person's unsent changes do, moveToHolding), or until
       // a withheld vault's log has been read through. A frozen vault's change is never sent.
@@ -3225,6 +3374,19 @@ export class VaultStore {
   }
 
   async hydrate(): Promise<void> {
+    // A copy that stopped after a jump of the server's counter (vault/restorestop.ts) is frozen before anything else, so
+    // nothing of it is sent: by its own mark (which then raises the localStorage mark again, after a closed browser lost
+    // it) or by the localStorage mark (which then writes the copy's own mark again).
+    const keptStop = await this.cache.restoreStop().catch(() => null);
+    const markedStop = restoreStopped(this.account.userId);
+    if (keptStop !== null || markedStop) {
+      this.freezeAsReadOnlyCopy("restored");
+      if (keptStop !== null && !markedStop) markRestoreStop(this.account.userId, keptStop);
+      if (keptStop === null && this.cache.durable) {
+        const cursor = await this.cache.cursor().catch(() => 0);
+        await this.cache.setRestoreStop({ at: Date.now(), cursor, served: 0 }).catch(() => false);
+      }
+    }
     // Security review 2026-10, branch A11 (c12): the cached rows run the SAME wire id grammar a live /sync answer does
     // (api/wireids.ts). A row a pre-A10 server planted with a malformed id would otherwise reach the throwing
     // trust-record encoders and abort this hydrate and every later sync until sign-out. Such a row is dropped here,
@@ -3434,7 +3596,12 @@ export class VaultStore {
    *    the same server rows contiguously, so nothing is lost; this tab's memory keeps
    *    ITS OWN cursor at resp.rev, so its next pull re-fetches the gap and rows hidden
    *    by the skipped commit reappear (breaker #7 convergence — the durable twin of
-   *    the F31 monotonic-cursor guard).
+   *    the F31 monotonic-cursor guard). Not where [putBack] holds and the answer served
+   *    nothing past its base, the cursor at rest being that base (since = rev = disk):
+   *    there is no row a sibling could have committed, and the commit carries this tab's
+   *    own decision, a held copy put back after an answered re-add (its removal at rest
+   *    and its items as live rows). Skipped, the copy would stay at rest and be drawn
+   *    again under "Recently removed" at every reload, until its day.
    *  - contiguity guard — a DELTA whose base (`since`) is ahead of the disk cursor
    *    would stamp a cursor whose (disk, since] rows disk lacks: rows a strict-delta
    *    server never re-sends once the cursor passes them, so tombstoned items would
@@ -3458,6 +3625,7 @@ export class VaultStore {
     since: number,
     resyncing: boolean,
     full: boolean,
+    putBack: boolean,
   ): Promise<void> {
     if (!this.cache.durable) {
       // NullCache (opt-out, unsupported IndexedDB, post-demotion): keep the ONE code
@@ -3480,8 +3648,15 @@ export class VaultStore {
         // is monotonic (Repo.kt currentRev), so a resync snapshot's rev is always >= any
         // concurrent delta's base — no gap can form. Accepted best-effort residual (§D.5); it
         // would need a Byzantine server serving inconsistent revs across connections.
+        // A copy that stopped after a jump of the server's counter (in another tab, after this pull began) takes nothing
+        // more: the commit is refused, and this store freezes (vault/restorestop.ts).
+        if (await this.restoreStopMarked()) {
+          outcome = "refused";
+          return;
+        }
         const disk = await this.cache.cursor(); // a rejecting read is itself a non-landing — nothing below could be trusted
-        if (!resyncing && disk >= rev) {
+        const ownDecisionOnly = putBack && since === rev && disk === rev;
+        if (!resyncing && disk >= rev && !ownDecisionOnly) {
           outcome = "skipped"; // §D.5.1 cursor-skip — a sibling already committed these rows
           return;
         }
@@ -4056,6 +4231,14 @@ export class VaultStore {
     }
   }
 
+  /** The refused ids of the sync answer a pull is waiting for, held until that answer passed the test of a jump. */
+  private heldSyncRefusals: Refusal[][] | null = null;
+
+  /** One `bad-id` notice for the rows of [endpoint]'s answer dropped at the wire for a malformed id. */
+  private noticeRefusedIds(endpoint: string, refused: Refusal[]): void {
+    this.pushNotice({ id: this.account.newItemId(), vaultId: "", vaultName: "", kind: "bad-id", parkedCount: refused.length, reason: endpoint });
+  }
+
   private pushNotice(n: LifecycleNotice): void {
     // Collapse a repeat notice for the same vault+kind (idempotent re-pulls). Two held changes that did not happen are two
     // notices (each goes with its own settled record).
@@ -4397,6 +4580,9 @@ export class VaultStore {
     vaultId?: string,
   ): Promise<void> {
     this.assertWritable();
+    // The copy's own mark too, before anything is uploaded or queued: a stop another tab made whose localStorage mark
+    // the browser's storage refused (vault/restorestop.ts). The refusal is the same as for any write of a stopped copy.
+    if (await this.restoreStopMarked()) this.assertWritable();
     this.refuseWhileCopyIsRemoved();
     const existing = itemId ? this.itemsById.get(itemId) : undefined;
     // Save guard (design §6): an edit to an itemId we no longer hold must NOT silently teleport
@@ -4621,6 +4807,7 @@ export class VaultStore {
    */
   async restoreDeleted(itemId: string, vaultId: string, doc: ItemDoc): Promise<void> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     this.refuseIfMoveWaiting(vaultId);
     // A deleted item's attachment BLOBS were hard-unlinked at tombstone (applyDelete) — only the
     // item ciphertext is archived, never attachment blobs. So a restore MUST drop the old
@@ -4641,6 +4828,7 @@ export class VaultStore {
   /** Item undelete (F49): "Delete forever" — hard-delete a tombstoned item (+ its versions). */
   async purgeDeleted(itemId: string, vaultId: string): Promise<void> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     // Design §3.13 as decided on 2026-11-17 (core WriteClosed's "delete for good"): nothing is changed in a vault whose
     // move's deletion waits. The vault is the one the trash listed the item in, or the one the caller names.
     this.refuseIfMoveWaiting(vaultId);
@@ -4703,6 +4891,7 @@ export class VaultStore {
     destinationVaultId?: string,
   ): Promise<void> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     const vaultId = destinationVaultId ?? this.personalVaultOrRefuse();
     this.refuseIfMoveWaiting(vaultId);
     this.refuseUnlessMayWrite(vaultId);
@@ -4757,9 +4946,14 @@ export class VaultStore {
     const fileKey = fileKeyOf(ref.fileKey);
     if (fileKey === null) throw new DamagedAttachmentError();
     try {
+      // Another tab's stop, where only the copy keeps its mark: read beside the request (so it never delays it) and asked
+      // once the answer is here, before anything of it is opened. A request already on its way may leave; its answer is
+      // dropped, and the store freezes as the stopped copy.
+      const marked = this.restoreStopMarked();
       const bytes = await this.wire.downloadAttachment(ref.id);
       // A lock or a sign-out during the download opens nothing.
       if (this.closed) throw new SessionClosedError();
+      if (await marked) this.assertWritable();
       // Asked again now that the answer is here, before the file is opened: a removal carried out while the answer was on
       // its way (a sync, another tab) leaves the vault's key working for nothing, and nothing of it is handed out, to any
       // caller (the item view, a backup's attachments, a copy's files).
@@ -4780,6 +4974,7 @@ export class VaultStore {
    */
   async remove(itemId: string): Promise<void> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     this.refuseWhileCopyIsRemoved();
     // The item is read through the guarded read, and the vault asked before anything is queued: an item a screen kept
     // from before its vault's log moved is refused as a save is, never deleted.
@@ -4968,6 +5163,7 @@ export class VaultStore {
    */
   async copyHeldToPersonal(vaultId: string, onProgress?: (done: number, total: number) => void): Promise<{ copied: number; attachmentsLeftOut: number; unreadable: number }> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     const personal = this.personalVaultOrRefuse();
     const held = this.holding.get(vaultId);
     const shared = this.shared;
@@ -5061,6 +5257,7 @@ export class VaultStore {
    */
   async copySetAsideToPersonal(vaultId: string, onProgress?: (done: number, total: number) => void): Promise<{ copied: number; attachmentsLeftOut: number; unreadable: number }> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     const personal = this.personalVaultOrRefuse();
     const rec = this.setAside.get(vaultId);
     if (rec === undefined) throw new HeldKeyGoneError();
@@ -5306,6 +5503,7 @@ export class VaultStore {
    *  auto-resyncs and retries ONCE on top of the fresh row (never a silent last-write-wins). */
   async renameVault(vaultId: string, newName: string, retry = true): Promise<void> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     this.refuseIfMoveWaiting(vaultId);
     const vault = this.vaultsById.get(vaultId);
     if (!vault) throw new Error("vault not found");
@@ -5382,6 +5580,7 @@ export class VaultStore {
 
   async runGesture(g: MoveGesture, onProgress?: (done: number, total: number) => void, finalSync = true): Promise<number | null> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     // A gesture a screen kept from before the log moved is asked again: the target, and the source where it is deleted,
     // must be writable now, and the source is read through the guarded read.
     this.refuseUnlessMayWrite(g.targetVaultId);
@@ -5510,6 +5709,7 @@ export class VaultStore {
 
   async copyAllToPersonal(vaultId: string, onProgress?: (done: number, total: number) => void): Promise<{ copied: number }> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     // A11 (c08): with no personal vault in force there is no "Personal" to copy into: refuse with the §4.3 copy
     // ("Choose a vault for this item.") instead of sealing under vault "" (which surfaced as a crypto error).
     const personal = this.personalVaultOrRefuse();
@@ -5699,6 +5899,7 @@ export class VaultStore {
    */
   async sendHeldDeletion(vaultId: string): Promise<{ purgeAt: number | null }> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     const logs = this.shared?.logs;
     if (logs === undefined || !this.logGoverns(vaultId)) throw NOT_LOG_GOVERNED();
     // A freeze drops the vault's held deletion, which was sent when it was signed: nothing may be said of whether it was
@@ -5821,6 +6022,8 @@ export class VaultStore {
    */
   async resendHeldChanges(): Promise<ResendOutcome[]> {
     if (this.shared === null) return [];
+    // A copy stopped after a jump of the server's counter sends nothing, held log changes included (vault/restorestop.ts).
+    if (this.followRestoreStop() || this.stoppedForRestore()) return [];
     const logs = this.shared.logs;
     // A held deletion of a stopped move's half-made vault is never sent from here, unread: it goes to the half-made vaults
     // due, which the sync that follows reads first ({@link discardDueHalfMade}): sent only where the vault holds nothing
@@ -5962,6 +6165,7 @@ export class VaultStore {
    */
   async copyLateIntoMove(vaultId: string, onProgress?: (done: number, total: number) => void): Promise<{ copied: number; attachmentsLeftOut: number; unreadable: number }> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     const logs = this.shared?.logs;
     const held = this.holding.get(vaultId);
     const rec = logs?.moveRecord(vaultId) ?? null;
@@ -6092,6 +6296,7 @@ export class VaultStore {
    */
   async moveEverything(vaultId: string, req: { name: string; add: readonly string[]; removing?: string | null }, onProgress?: (done: number, total: number) => void): Promise<MoveResult> {
     this.assertWritable();
+    if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     const removing = req.removing ?? null;
     // Spec 03 §14.4: the check for space reads the quota of a FRESH sync, and the plan is made on what it pulled. A sync
     // that fails is the answer: nothing is checked on an older value, and nothing starts.

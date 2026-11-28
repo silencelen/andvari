@@ -236,7 +236,7 @@ class KeptMarkAndSharedCodeRowsTest {
     @Test
     fun theForgettingAfterAnUnknownDeletionIsDrawnWhereTheOutcomeIsUnknownWithTwoButtonsOfOneWeight() {
         val view = main("trust/EarlierAccountScreens.kt").substringAfter("internal fun ForgetUnknownDeletionOffer(").substringBefore("\n}\n")
-        assertEquals(3, Regex("Second\\(").findAll(view).count(), "the offer; at the second step two of the same weight")
+        assertEquals(4, Regex("Second\\(").findAll(view).count(), "the offer; at the second step two of the same weight, and the way to the backup screen of a stopped copy")
         assertFalse(Regex("Main\\(|Button\\(|focusRequester|onKeyEvent|BackHandler").containsMatchIn(view), "none default, focused or bound to a key")
         assertTrue("model.forgetUnknownCheck() ?: return" in view, "read at every drawing")
         assertTrue("if (locked.deletionOutcomeUnknown) ForgetUnknownDeletionOffer(model, s)" in main("trust/AccountScreens.kt"))

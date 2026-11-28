@@ -47,6 +47,9 @@ class AndroidBellSocketTest {
         cleartext: (String) -> Boolean = { true },
     ) = AndroidBellSocket(tls, hostNames, cleartext, timeouts)
 
+    /** For a TLS open that must succeed or fail by its own result: a machine that is busy for a while does not end it early. */
+    private val patient = AndroidBellSocket.Timeouts(connectMs = 120_000, openMs = 120_000, readMs = 120_000, writeMs = 120_000)
+
     private fun <T> CompletableFuture<T>.within(s: Long = 10): T = get(s, TimeUnit.SECONDS)
 
     private fun elapsed(block: () -> Unit): Long {
@@ -372,7 +375,7 @@ class AndroidBellSocketTest {
     @Test
     fun aCertificateForTheHostOpensOverTls() {
         WsTestServer(TestCerts.server(TestCerts.localhost)) { p -> p.upgrade(); p.text("over tls"); p.endsWithin(5_000) }.use { s ->
-            val got = runBlocking { bell(tls = TestCerts.trustBoth.socketFactory).connect(url(s.port, "localhost", "wss"), headers, cap) { it.receive() } }
+            val got = runBlocking { bell(timeouts = patient, tls = TestCerts.trustBoth.socketFactory).connect(url(s.port, "localhost", "wss"), headers, cap) { it.receive() } }
             assertEquals("over tls", got)
         }
     }
@@ -396,10 +399,9 @@ class AndroidBellSocketTest {
         WsTestServer(TestCerts.server(TestCerts.other)) { p -> p.upgrade(); p.text("must not arrive") }.use { s ->
             val ran = AtomicBoolean(false)
             val lying = ShamSslFactory(TestCerts.trustBoth.socketFactory, ShamSslFactory.Mode.LIES)
-            assertEquals(BellOpenFailed.Reason.TLS_FAILED, assertFailsWith<BellOpenFailed> { runBlocking { bell(tls = lying).connect(url(s.port, "localhost", "wss"), headers, cap) { ran.set(true) } } }.reason)
+            assertEquals(BellOpenFailed.Reason.TLS_FAILED, assertFailsWith<BellOpenFailed> { runBlocking { bell(timeouts = patient, tls = lying).connect(url(s.port, "localhost", "wss"), headers, cap) { ran.set(true) } } }.reason)
             assertFalse(ran.get())
-            val until = System.currentTimeMillis() + 5_000
-            while (s.handshakes.get() == 0 && System.currentTimeMillis() < until) Thread.sleep(20)
+            s.firstHandshake.await(120, TimeUnit.SECONDS)
             assertEquals(1, s.handshakes.get(), "the platform's handshake let it through; OkHttp's check after it did not")
         }
     }

@@ -41,7 +41,7 @@ class HeldOperatorOnPhoneTest {
         val held = assertNotNull(first.heldAsOperator)
         assertEquals(FakeScenes.EMAIL, held.email)
         assertEquals(CopyKey.OPERATOR_HELD_ON_PHONE, held.line.key)
-        assertEquals(CopyKey.OPERATOR_HELD_REMOVE_UNKNOWN, held.removeLine.key, "stopped while it could not count what was not sent")
+        assertEquals(CopyKey.OPERATOR_HELD_REMOVE_LOSES, held.removeLine.key, "stopped while the vault was open: what was not sent was counted")
 
         // Dismissing the notice leaves the held account on the screen: it stands until the person removes it.
         m.act { entry.dismissNotice(first) }

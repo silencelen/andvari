@@ -18,10 +18,11 @@ class AccountSnapshot internal constructor(
     /** This is the instance's operator account, which holds no everyday data (§9.1). */
     val operatorAccount: Boolean,
     /**
-     * The server is stopped on this device: its chain forked ([InstanceCardState.Stopped], §4.4). The vault is open
+     * The server is stopped on this device: its chain forked ([InstanceCardState.Stopped], §4.4), its pin record no
+     * longer decodes ([InstanceCardState.Damaged]), or the server ended the session ([signedOutByServer]). The vault is open
      * from this device's own copy and **nothing can be saved**: nothing is sent to that server, accepted from it or
-     * written, and every intent that would need it answers [Trouble.FAILED]. Show [CopyKey.CARD_FORK] with what is
-     * readable, and [CopyKey.FORGET_THIS_SERVER], which also deletes this copy ([InstanceApi.forgetServer]).
+     * written, and every intent that would need it answers [Trouble.FAILED]. Show the card's own lines ([CopyKey.CARD_FORK]
+     * under a fork) with what is readable, and [CopyKey.FORGET_THIS_SERVER], which also deletes this copy ([InstanceApi.forgetServer]).
      */
     val serverStopped: Boolean,
     /** What waits for the person's answer, in the order to show it. */
@@ -138,6 +139,20 @@ class AccountSnapshot internal constructor(
      * that waits for the person's word and was looked at is asked about on its row ([WaitingChange.asksForWord]). Additive.
      */
     val waitingNotices: List<WaitingNotice> = emptyList(),
+    /**
+     * This device's copy of the account stopped at a jump of the server's change counter, as after a restore of the server
+     * from an earlier backup: a pull found the served number far above this device's cursor, took nothing of it, and
+     * marked the copy. Nothing is sent to that server or taken from it, the copy stays readable, and a backup file can be
+     * made from it. Its three lines in order, to show together ([CopyKey.RESTORED_STOPPED], [CopyKey.RESTORED_KEEP_SAVES],
+     * [CopyKey.RESTORED_ASK_OPERATOR]); empty when the copy open now is not stopped. The same list while it holds.
+     *
+     * It is a fact of the copy and is set whatever else holds; it never sets [serverStopped]. Where [serverStopped] for a
+     * forked chain, or [signedOutByServer], holds too, the apps show first the fork, then the session the server ended,
+     * then this stop. The stop ends only with the copy: a sign-out ([AppApi.signOutCheck] asks about the backup file
+     * first), "Forget this server", and on a computer turning "Keep me signed in" off
+     * ([DesktopAppApi.keepOffCheck]). It holds only as far as the mark in the copy holds. Additive.
+     */
+    val restoredStop: List<CopyLine> = emptyList(),
 )
 
 /**
@@ -387,9 +402,32 @@ sealed class AccountPrompt {
          * screen. Additive.
          */
         val unreadable: Boolean = false,
+        /**
+         * On a copy stopped at a jump of the server's change counter, the line said under [line]: the Cancel still goes
+         * ([CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP]). Null where the copy is not stopped. Additive.
+         */
+        val stoppedLine: CopyKey? = null,
+        /** The copy is stopped at a jump of the server's change counter: [unreadableLine] says so, with no button under it. Additive. */
+        val stopped: Boolean = false,
     ) : AccountPrompt() {
         /** The alert's line (approved wording). */
         val line: CopyKey get() = CopyKey.RECOVERY_REQUEST_ALERT
+
+        /**
+         * Where [unreadable]: the line said with the alert. On a stopped copy [CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED]
+         * (this device can't cancel it; ask the operator), with no button under it; otherwise
+         * [CopyKey.RECOVERY_REQUEST_UNREADABLE], with the way to Settings' recovery screen ([offersRecoverySettings]). Null
+         * where the request could be read. Additive.
+         */
+        val unreadableLine: CopyKey?
+            get() = when {
+                !unreadable -> null
+                stopped -> CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED
+                else -> CopyKey.RECOVERY_REQUEST_UNREADABLE
+            }
+
+        /** Whether the way to Settings' recovery screen is offered under [unreadableLine]: never on a stopped copy. Additive. */
+        val offersRecoverySettings: Boolean get() = unreadable && !stopped
 
         /**
          * Under each row: when it was made ({0}), the kind of device it came from as the server says it ({1}), when the
@@ -408,7 +446,14 @@ sealed class AccountPrompt {
      * [CopyKey.RECOVERY_KEY_CHANGED_KEEP] and [CopyKey.RECOVERY_KEY_CHANGED_LATER]; turning off and keeping both
      * need the master password. (The engine's `EscrowDecision.UnsignedChange`.)
      */
-    class RecoveryKeyChanged internal constructor(val instance: InstanceLabel) : AccountPrompt() {
+    class RecoveryKeyChanged internal constructor(
+        val instance: InstanceLabel,
+        /**
+         * On a copy stopped at a jump of the server's change counter, the line said under [body]
+         * ([CopyKey.RECOVERY_ANSWER_AFTER_SIGN_IN]): the answer would go to that server. Null otherwise. Additive.
+         */
+        val stoppedLine: CopyKey? = null,
+    ) : AccountPrompt() {
         val title: CopyLine get() = CopyLine.of(CopyKey.RECOVERY_KEY_CHANGED_TITLE, instance.name, instance.origin)
         val body: CopyKey get() = CopyKey.RECOVERY_KEY_CHANGED_BODY
     }
@@ -420,7 +465,14 @@ sealed class AccountPrompt {
      * again at the next unlock), [CopyKey.KEEP_OPERATOR_KEEP] and [CopyKey.KEEP_OPERATOR_TURN_OFF]; both changes need
      * the master password. (The engine's `EscrowDecision.AskOwnMirror`.)
      */
-    class KeepOperatorRecovery internal constructor(val instance: InstanceLabel) : AccountPrompt() {
+    class KeepOperatorRecovery internal constructor(
+        val instance: InstanceLabel,
+        /**
+         * On a copy stopped at a jump of the server's change counter, the line said under [question]
+         * ([CopyKey.RECOVERY_ANSWER_AFTER_SIGN_IN]): the answer would go to that server. Null otherwise. Additive.
+         */
+        val stoppedLine: CopyKey? = null,
+    ) : AccountPrompt() {
         val question: CopyLine get() = CopyLine.of(CopyKey.KEEP_OPERATOR_QUESTION, instance.name, instance.origin)
     }
 

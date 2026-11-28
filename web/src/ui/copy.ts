@@ -52,6 +52,117 @@ export const FORKED_COPY_OPEN = "Open the copy in this browser";
 /** Approved wording (decided on 2026-11-17): there is no copy to open. */
 export const FORKED_NO_COPY = "There's no copy of this account in this browser to open.";
 /**
+ * Approved wording (decided on 26 November 2026): the first line of a browser whose copy stopped after a jump of the
+ * server's counter (vault/restorestop.ts), above the vault and on the unlock card, and the first screen's refusal of the
+ * kit's recovery and of the sign-up for its address.
+ */
+export const RESTORED_STOPPED = "This server looks as if it was restored from an earlier backup, so andvari stopped using it on this device and took none of its items.";
+/**
+ * Approved wording (decided on 26 November 2026): the second line of a stopped copy, under {@link RESTORED_STOPPED}, and
+ * the first line of its sign-out ask. The browser's backup file holds the items, not their attached files.
+ */
+export const RESTORED_KEEP_SAVES = "This device may hold saves the server no longer has. To keep them, make a backup file before you sign out; it holds your items, not their attached files. Then sign out and sign in again to see what the server holds.";
+/** Approved wording (decided on 26 November 2026): the third line of a stopped copy, under {@link RESTORED_KEEP_SAVES}. */
+export const RESTORED_ASK_OPERATOR = "If nobody told you about a restore, ask the operator before you sign out: the server may be misbehaving.";
+/**
+ * Approved wording (decided on 26 November 2026): the app bar's status of a stopped copy, in place of the sync's own
+ * states: it syncs nothing, and sends only the routes a stopped copy still sends (api/sends.ts).
+ */
+export const RESTORED_STATUS = "andvari stopped using this server on this device";
+/**
+ * Approved wording (decided on 26 November 2026): where the stop of a copy after a jump of the server's counter kept a
+ * change from leaving (a rename, a sharing action of the signed vault log), in place of {@link LOG_NOT_SENT}, whose way
+ * on, loading the page again, does not help there.
+ */
+export const RESTORED_NOT_ASKED = "andvari didn't send this, because it stopped using this server on this device. Nothing was changed. You can do it after you sign out and sign in again.";
+
+// ---- The first screen's way out of a stopped copy: under the refusal of the kit's recovery or of the sign-up ----
+
+/** Approved wording (decided on 26 November 2026): the button under {@link RESTORED_STOPPED} where the first screen refuses the kit's recovery or the sign-up of a stopped account's address. */
+export const STOPPED_COPY_REMOVE = "Remove this browser's copy";
+/**
+ * Approved wording (decided on 26 November 2026): that button's question, first paragraph. {0} the address that was
+ * typed. The count of changes not sent follows it ({@link unsentLine}), then {@link STOPPED_COPY_REMOVE_KEEP_HINT}.
+ */
+export const STOPPED_COPY_REMOVE_ASK = "Remove this browser's copy of {0}? Without your master password, andvari can't open it, so no backup file can be made from it. What only this copy holds is lost, such as saves the server may no longer have. Nothing is sent to the server.";
+/** Approved wording (decided on 26 November 2026): the question's last paragraph. */
+export const STOPPED_COPY_REMOVE_KEEP_HINT = "If you may still remember your password, keep the copy: it opens with your master password, and then you can make a backup file.";
+/** Approved wording (decided on 26 November 2026): the question's first button, which closes it and removes nothing. */
+export const STOPPED_COPY_KEEP = "Keep it";
+/** Approved wording (decided on 26 November 2026): the question's second button, which removes the copy. */
+export const STOPPED_COPY_REMOVE_CONFIRM = "Remove the copy";
+/**
+ * Approved wording (decided on 26 November 2026): after "Remove the copy", where the removal can't run because another
+ * tab of this browser has the account open. Nothing is removed and nothing is sent.
+ */
+export const STOPPED_COPY_NOT_REMOVED_OPEN = "This browser's copy wasn't removed, because andvari has this account open in another tab of this browser. Nothing was sent to the server. Close that tab, then try again.";
+/**
+ * Approved wording (decided on 26 November 2026): after "Remove the copy", where the removal can't run because this
+ * browser can't tell whether another tab has the account open (it has no Web Locks). Nothing is removed and nothing is sent.
+ */
+export const STOPPED_COPY_NOT_REMOVED_CANNOT_TELL = "This browser's copy wasn't removed, because this browser can't tell whether andvari has this account open in another tab. Nothing was sent to the server. To remove it, clear this site's data in the browser; that removes every account andvari keeps in this browser.";
+/** Approved wording (decided on 26 November 2026): after the removal. On "Create an account" its first two sentences only ({@link withoutLastSentence}). */
+export const STOPPED_COPY_REMOVED = "This browser's copy is removed. Nothing was sent to the server. You can go on with your recovery kit.";
+
+// ---- The alert of a request for the operator's help (design §9.3 step 2), drawn above every view of the vault ----
+
+/** Approved wording (decided on 26 November 2026): the alert's line, while the account has a request the person did not mark as theirs. */
+export const RECOVERY_ALERT = "Someone asked the operator to reset your account. If this wasn't you, cancel it.";
+/** Approved wording (decided on 26 November 2026): the button under each request of the alert, which sends that request's Cancel. */
+export const RECOVERY_ALERT_CANCEL = "Cancel";
+/** Approved wording (decided on 26 November 2026): directly under {@link RECOVERY_ALERT}, on a copy stopped after a jump of the server's counter only. */
+export const RECOVERY_ALERT_STOPPED = "You can still cancel it here, although andvari stopped using this server on this device.";
+/**
+ * The shared code's `CopyKey.RECOVERY_REQUEST_DETAILS`, word for word: the phone's words as they stand, not yet put to the
+ * owner for the browser. Under the alert's line, one per request: {0} when it was asked, {1} the kind of device the server
+ * says, {2} when the wait ends.
+ */
+export const RECOVERY_REQUEST_DETAILS = "Asked on {0}, from a device the server says is {1}. The wait ends on {2}. After that, the operator will be asked to help whoever made this request set a new master password for this account.";
+/** The shared code's `CopyKey.RECOVERY_REQUEST_ANSWERED`, word for word. Under a request the operator already answered. */
+export const RECOVERY_REQUEST_ANSWERED = "The operator has already answered this request, so whoever made it can set a new master password now. If it wasn't you, cancel it now.";
+/** The shared code's `CopyKey.RECOVERY_REQUEST_HOLD_CUT_SHORT`, word for word. Under a request whose wait the server cut short. */
+export const RECOVERY_REQUEST_HOLD_CUT_SHORT = "The server says this request's wait ends sooner than the 7 days every request must wait. This device can't stop that. If it wasn't you, cancel it and tell the operator.";
+/**
+ * The shared code's `CopyKey.RECOVERY_REQUEST_CANCEL_NOT_TAKEN`, word for word: the phone's words as they stand, not yet put
+ * to the owner for the browser. Under a request the server said it cancelled and still lists.
+ */
+export const RECOVERY_REQUEST_CANCEL_NOT_TAKEN = "The server said this request was cancelled, but it still lists it. Try again, and tell the operator.";
+/**
+ * The shared code's `CopyKey.RECOVERY_REQUEST_WAS_ME`, word for word: the phone's words as they stand, not yet put to the
+ * owner for the browser. The alert's second button, kept in this browser only.
+ */
+export const RECOVERY_REQUEST_WAS_ME = "This was me";
+/**
+ * Approved wording (decided on 26 November 2026): under the alert's line, with no button, where a request is listed with
+ * a state or a kind of device this browser doesn't know, or a row of the list could not be read, or the last sync counted
+ * more requests than the list holds.
+ */
+export const RECOVERY_REQUEST_UNREADABLE_HERE = "The server says someone asked the operator to reset this account, but this device couldn't read the request, so it can't cancel it. Ask the operator to stop it.";
+/**
+ * Approved wording (decided on 26 November 2026): under the alert's line, in place of {@link RECOVERY_REQUEST_UNREADABLE_HERE},
+ * where a read of the list failed while a request is listed or after a sync counted one, a Cancel's own read included;
+ * the requests shown before keep their Cancel.
+ */
+export const RECOVERY_REQUESTS_NOT_READ = "The server says someone asked the operator to reset this account, but this device couldn't read the list of requests just now. If a request shown here wasn't you, cancel it. If none is shown and it wasn't you, ask the operator to stop it.";
+/**
+ * PLACEHOLDER (26 November 2026): under the alert, after a Cancel the server answered 404 `request_unknown`. Must say:
+ * the server says it doesn't know this request, so nothing was cancelled; if it is still shown here, ask the operator
+ * to stop it.
+ */
+export const RECOVERY_CANCEL_REQUEST_UNKNOWN = "⟦The server says it doesn't know this request, so nothing was cancelled. If it is still shown here, ask the operator to stop it.⟧";
+/**
+ * PLACEHOLDER (26 November 2026): under the alert, after a Cancel refused as `bad_statement` (the server's 400 for the
+ * signed statement, or this browser's own failure to sign it). Must say: this device's cancel was refused, so the request
+ * wasn't cancelled; ask the operator to stop it.
+ */
+export const RECOVERY_CANCEL_REFUSED = "⟦This device's cancel was refused, so the request wasn't cancelled. Ask the operator to stop it.⟧";
+/**
+ * PLACEHOLDER (26 November 2026): under the alert, after a Cancel the server answered 426. Must say: this version of
+ * andvari is too old for this server, so the request wasn't cancelled; load the page again to update andvari, then
+ * cancel it.
+ */
+export const RECOVERY_CANCEL_UPDATE_REQUIRED = "⟦This version of andvari is too old for this server, so the request wasn't cancelled. Load this page again to update andvari, then cancel it.⟧";
+/**
  * Approved entry 12 (CARD_RECORD_DAMAGED), title and body: this browser's pin record of the origin does not decode, and
  * (as core's engine shows its orphan) a kept session whose origin holds no pin record. {0} the origin. Two paragraphs,
  * split at the line break. Its one button is {@link FORGET_THIS_SERVER}.
@@ -178,6 +289,54 @@ export const UNSENT_SEND_FIRST_FAILED = "Not every change could be sent. The one
 export const FORGET_ARMED_LABEL = "Forget and lose unsent changes";
 /** Approved wording (decided on 2026-11-17): beside it, the button that leaves things as they are. */
 export const FORGET_KEEP = "Keep this server";
+
+// ---- "Forget this server" over a copy stopped after a jump of the server's counter (decided on 26 November 2026: it
+// first asks, with the way to a backup file and the count of the changes not sent). The sign-out's own question names
+// signing out, so it is not said here. The count follows each question ({@link unsentLine}) where there are any.
+
+/**
+ * PLACEHOLDER (26 November 2026): the first click of "Forget this server" on the fork card, where this browser keeps a
+ * session and its copy stopped after a jump of the server's counter, and the copy can be opened here read-only. Must
+ * say: this browser's copy may hold saves the server no longer has; to keep them, make a backup file first, and the way
+ * to it (open the copy in this browser with the button above, then export); the file holds the items, not their
+ * attached files; forgetting this server then removes the copy from this browser; nothing is sent to the server.
+ */
+export const FORGET_STOPPED_EXPORT_FIRST = "⟦This browser's copy may hold saves the server no longer has. To keep them, make a backup file before you forget this server: open the copy in this browser, then export it; the file holds your items, not their attached files. Forget this server then removes the copy from this browser. Nothing is sent to the server.⟧";
+/**
+ * PLACEHOLDER (26 November 2026): the first click of "Forget this server" under a damaged record of the server, or a
+ * kept session with no record of it, where this browser keeps a session whose copy stopped after a jump of the server's
+ * counter. No copy can be opened there. Must say: this browser's copy may hold saves the server no longer has; it can't
+ * be opened from this screen, so no backup file can be made from it here; forgetting this server removes the copy from
+ * this browser, and what only the copy holds is lost; nothing is sent to the server.
+ */
+export const FORGET_STOPPED_NO_BACKUP = "⟦This browser's copy may hold saves the server no longer has. It can't be opened from this screen, so no backup file can be made from it here. Forget this server removes the copy from this browser, and what only the copy holds is lost. Nothing is sent to the server.⟧";
+/**
+ * PLACEHOLDER (26 November 2026): the "Forget this server" button once armed over such a stopped copy, where no change
+ * was counted as not sent (or this browser can't tell), in place of {@link FORGET_ARMED_LABEL}, which names unsent
+ * changes. Must say: the second click forgets the server and removes this browser's copy.
+ */
+export const FORGET_STOPPED_ARMED_LABEL = "⟦Forget and remove the copy⟧";
+/**
+ * PLACEHOLDER (26 November 2026): on the fork card where this browser keeps no session, in place of
+ * {@link FORGET_DELETES_COPY}: forgetting the server there removes this browser's record of it only. Must say: Forget
+ * this server removes this browser's record of the server, so that it can be connected to again; what andvari keeps in
+ * this browser for accounts on it stays; the account on the server is not affected.
+ */
+export const FORGET_KEEPS_COPIES = "⟦Forget this server removes this browser's record of it, so that you can connect again. What andvari keeps in this browser for accounts on this server stays. Your account on the server is not affected.⟧";
+/**
+ * PLACEHOLDER (26 November 2026): the second paragraph of approved entry 12 ({@link CARD_RECORD_DAMAGED}) where this
+ * browser keeps no session, in its place: forgetting the server there removes this browser's record of it only, so the
+ * entry's "removes this server's data from this device, including changes that hadn't synced" is not said. Must say:
+ * what the entry's second paragraph says of an older version (update it) and of Forget this server (choose it, then
+ * connect again); that this removes this browser's record of the server, and what andvari keeps in this browser for
+ * accounts on it stays; the account on the server is not affected.
+ */
+export const CARD_RECORD_DAMAGED_FORGET_NO_SESSION = "⟦If you went back to an older version of andvari, update it. Otherwise choose Forget this server and connect again. That removes this browser's record of this server; what andvari keeps in this browser for accounts on it stays. Your account on the server is not affected.⟧";
+
+/** The paragraphs of {@link STOPPED_COPY_REMOVE}'s question for [email], with today's count of [unsent] changes not sent (null: cannot tell). */
+export function stoppedCopyRemoveAsk(email: string, unsent: number | null): string[] {
+  return [fill(STOPPED_COPY_REMOVE_ASK, email), unsentLine(unsent), STOPPED_COPY_REMOVE_KEEP_HINT].filter((l): l is string => l !== undefined);
+}
 
 /** The line for [unsent] changes not sent: null = this browser cannot tell; none for 0. */
 export function unsentLine(unsent: number | null): string | undefined {
@@ -1199,14 +1358,33 @@ export const HELD_COPIED = "Copied {0} to your personal vault.";
 export const HELD_COPIED_NO_FILES = "Not copied: {0}, which the server no longer sends to this browser.";
 /** Approved wording (decided on 2026-11-17): after HELD_COPIED, items that could not be opened. {0} the count ("1 item"). */
 export const HELD_COPIED_UNREADABLE = "Not copied: {0} that this browser can't open.";
+/**
+ * Approved wording (decided on 24 November 2026): the intro of "Recently removed", above its list. A vault added back
+ * comes back only once the person accepts, and an item deleted or moved in the vault meanwhile can stay out.
+ */
+export const HELD_INTRO = "Vaults this account lost access to. A sealed copy is kept on this device for a while in case of a mistake. If the vault is restored, or you are added again and accept, its items come back with your unsynced edits; an item deleted or moved in the vault meanwhile can stay out.";
 /** Approved wording (decided on 2026-11-17): a held vault whose key this browser no longer holds (kept before the key was), so nothing can be copied out. */
 export const HELD_NO_KEY = "This browser no longer has this vault's key, so its items can't be copied out here.";
 /**
- * Approved wording (decided on 22 November 2026; core AppCopy.HELD_ADDED_AGAIN, byte for byte): the line of a vault in
- * "Recently removed" while this browser shows an invitation to it that its person can answer, so the copy is closed.
- * {0} the vault's name as the invitation names it, {1} the day the copy leaves this device.
+ * Approved wording (approved on 22 November 2026 and changed on 24 November 2026; core AppCopy.HELD_ADDED_AGAIN, byte
+ * for byte, "this device" included): the line of a vault in "Recently removed" while this browser shows an invitation
+ * to it that its person can answer, so the copy is closed. {0} the vault's name as the invitation names it, {1} the day
+ * the copy leaves this device. Filled by {@link heldAddedAgainLine}.
  */
-export const HELD_ADDED_AGAIN = "You were added to “{0}” again. Until you accept, this device can't open the copy it kept. Accept before {1} to get it back. On that day it goes from this device.";
+export const HELD_ADDED_AGAIN = "You were added to “{0}” again. Until you answer, this device can't open the copy it kept. Accept before {1} to get it back, or decline to open the copy again. On that day it goes from this device.";
+/**
+ * The plain words that stand in {@link HELD_ADDED_AGAIN} where the invitation names no vault, without the sentence's
+ * quotes: the words the phone and the computer use there (core ContentCopy.heldLine).
+ */
+export const HELD_ADDED_AGAIN_NO_NAME = "a vault";
+/**
+ * {@link HELD_ADDED_AGAIN} filled with [vaultName] and [day] in one pass, as plain text. With no name ("" or none) the
+ * sentence's quoted slot gives way to {@link HELD_ADDED_AGAIN_NO_NAME}, as on the phone and the computer.
+ */
+export function heldAddedAgainLine(vaultName: string | undefined, day: string): string {
+  if (vaultName === undefined || vaultName === "") return fill(HELD_ADDED_AGAIN.replace("“{0}”", "{0}"), HELD_ADDED_AGAIN_NO_NAME, day);
+  return fill(HELD_ADDED_AGAIN, vaultName, day);
+}
 /**
  * PLACEHOLDER (the wording page's proposal PQ7): copying a held vault's items into the personal vault refused because the
  * person's account is out of space. Never OWNER_OUT_OF_SPACE's "this vault's owner": the held vault may be someone else's.

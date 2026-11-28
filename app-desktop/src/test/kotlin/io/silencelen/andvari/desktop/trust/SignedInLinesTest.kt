@@ -37,7 +37,7 @@ class SignedInLinesTest {
         assertEquals(listOf(line), closedVaultLines(state, vault.vaultId))
         assertEquals(line, closedLineOf(state, vault.vaultId))
         state.vaults.firstOrNull { it.vaultId != vault.vaultId }?.let { other -> assertTrue(closedVaultLines(state, other.vaultId).isEmpty()) }
-        assertTrue(body("VaultItemsScreens.kt", "private fun VaultItemsList(").contains("closedVaultLines(state, vaultFilter)"))
+        assertTrue(body("VaultItemsScreens.kt", "internal fun VaultItemsList(").contains("closedVaultLines(state, vaultFilter)"))
         assertTrue(body("VaultItemsScreens.kt", "private fun ItemDetailView(").contains("closedLineOf(state, d.vaultId)"))
     }
 

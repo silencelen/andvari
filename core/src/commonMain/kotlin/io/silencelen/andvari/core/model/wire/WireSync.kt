@@ -44,6 +44,8 @@ data class SyncResponse(
      */
     @Serializable(with = CounterOrUnknown::class)
     val accountStateSeq: Long? = null,
+    @Serializable(with = LastJumpOrUnknown::class)
+    val lastJumpRev: Long? = null,
 )
 
 /**
@@ -61,6 +63,32 @@ object CounterOrUnknown : kotlinx.serialization.KSerializer<Long?> {
         val p = decoder.decodeJsonElement() as? kotlinx.serialization.json.JsonPrimitive ?: return null
         if (p.isString || p is kotlinx.serialization.json.JsonNull) return null
         return p.content.toLongOrNull()?.takeIf { it >= 0 }
+    }
+
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Long?) {
+        encoder.encodeSerializableValue(plain, value)
+    }
+}
+
+/**
+ * The decoder of [SyncResponse.lastJumpRev], the number at which the server's restore command last moved its change
+ * counter: a JSON number that is a whole number from 0 to 2^53 - 1 is that number; anything else (a string, a fraction, a
+ * negative number, 2^53 or more, `null`, an object, an array, a boolean) is null, "not served", and never fails the answer
+ * that carries it.
+ */
+object LastJumpOrUnknown : kotlinx.serialization.KSerializer<Long?> {
+    private val plain = Long.serializer().nullable
+
+    /** The largest number the field can carry: 2^53 - 1, the largest whole number every client reads exactly. */
+    private const val LARGEST = (1L shl 53) - 1
+
+    override val descriptor: kotlinx.serialization.descriptors.SerialDescriptor = plain.descriptor
+
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Long? {
+        if (decoder !is kotlinx.serialization.json.JsonDecoder) return decoder.decodeSerializableValue(plain)?.takeIf { it in 0..LARGEST }
+        val p = decoder.decodeJsonElement() as? kotlinx.serialization.json.JsonPrimitive ?: return null
+        if (p.isString || p is kotlinx.serialization.json.JsonNull) return null
+        return p.content.toLongOrNull()?.takeIf { it in 0..LARGEST }
     }
 
     override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Long?) {

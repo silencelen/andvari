@@ -53,6 +53,7 @@ import io.silencelen.andvari.core.client.items.HeldCopied
 import io.silencelen.andvari.core.client.items.HeldPick
 import io.silencelen.andvari.core.client.items.ItemFailure
 import io.silencelen.andvari.core.client.items.QuotaCheck
+import io.silencelen.andvari.core.client.items.SavedItem
 import io.silencelen.andvari.core.client.items.TrashActionDone
 import io.silencelen.andvari.core.client.items.VaultClosedReason
 import io.silencelen.andvari.core.trust.TrustGrammar
@@ -163,6 +164,15 @@ internal class ContentController(
     private fun limits(): AttachmentLimitsView = host.attachmentLimits()
 
     private var closed = false
+
+    /**
+     * What this content took from [unsaved] to say, each with the token of the notice that said it
+     * ([ContentState.noticeToken]), until the app reports that notice shown ([noticeShown]): a content that closes before
+     * that gives it back ([giveBackUnseen]), so the next opening says it again with the same counts. Declared before the
+     * first state, which is built (and takes) as this object is made. Read and written where [build] runs, as the rest of
+     * its state.
+     */
+    private val takenUnseen = ArrayList<Pair<Long, UnsavedAtLock.Taken>>()
     private var opened = false
     private var revision = 0L
     private var query = ""
@@ -186,12 +196,17 @@ internal class ContentController(
     private var notice: String? = null
     private var noticeKind: ContentNoticeKind? = null
     private var lockCut: List<LockCut> = emptyList()
+    private var noticeToken = 0L
 
-    /** [text] becomes the notice, of [kind] ([ContentState.noticeKind]); [cuts] only with [ContentNoticeKind.LOCK]. */
+    /**
+     * [text] becomes the notice, of [kind] ([ContentState.noticeKind]); [cuts] only with [ContentNoticeKind.LOCK]. Each
+     * notice gets a token of its own ([ContentState.noticeToken]), never given before in this process.
+     */
     private fun say(text: String, kind: ContentNoticeKind, cuts: List<LockCut> = emptyList()) {
         notice = text
         noticeKind = kind
         lockCut = cuts
+        noticeToken = nextNoticeToken()
     }
 
     /** The editors whose save runs now, by item id ([NEW_ITEM] for a new one): a second tap is not a second save. */
@@ -224,7 +239,7 @@ internal class ContentController(
     /** Import and export, with their screens' sessions. */
     private val ports = ContentPorts(
         source, crypto, host, { vaultsForNewItems() }, { vaultName(it) }, { kept, lost -> unsaved.import(kept, lost) },
-        owned = { ownedHere(it) }, checked = { said(it) },
+        owned = { ownedHere(it) }, checked = { said(it) }, keptForBackup = { keptForBackup() },
     )
 
     /** Vault health, its screen and the session's breach verdicts. */
@@ -238,6 +253,8 @@ internal class ContentController(
     override val states: StateFlow<ContentState> get() = flow
 
     override fun observe(listener: (ContentState) -> Unit): Subscription {
+        // Closed, the content hands nothing to a listener, not even the empty state: there is nothing more to follow.
+        if (closed) return NO_SUBSCRIPTION
         val key = nextListener++
         listeners[key] = listener
         listener(flow.value)
@@ -248,13 +265,24 @@ internal class ContentController(
         }
     }
 
+    /**
+     * A content that is closed hands out nothing of its opening: a screen that kept this object past a lock, a sign-out
+     * or a sign-in to another account reads the empty state through [state] and [states] from now on. Its listeners are
+     * let go without being told: a screen that still stands keeps what it drew until its host takes it away, and reads
+     * no empty vault into it (no "every item is gone", no lost "busy" of a change the lock overtook).
+     */
     override fun close() {
         closed = true
+        flow.value = closedState()
         listeners.clear()
         draft?.wipe()
         draft = null
         trashRead = null
         historyRead = null
+        // A history read still out answers after the close: its token no longer matches, so nothing of it is kept.
+        historyToken++
+        // A bin read still out answers after the close: its token no longer matches, so it keeps nothing and checks no record.
+        trashToken++
         deletedVaultsRead = null
         usedAt.clear()
         // A lock is not a cancel: kept moves and kept saves stay in the host's storage for the next unlock.
@@ -265,10 +293,33 @@ internal class ContentController(
         healthPart.close()
     }
 
+    /**
+     * The app reports that the notice of [token] stood on its screen: what that notice said of [unsaved] is told, and is
+     * not said again. Only this marks it; reading the content, a step's return or a lock marks nothing. A token of an
+     * earlier or a later notice, one never given, a second report, or a closed content: nothing is marked.
+     */
+    override fun noticeShown(token: Long) {
+        if (closed) return
+        takenUnseen.filter { it.first == token }.forEach { unsaved.shown(it.second) }
+        takenUnseen.removeAll { it.first == token }
+    }
+
+    /**
+     * This content closes, or gives way to the next one: what it took to say and no notice of it was reported shown
+     * waits again for the next opening. A second call gives nothing back twice.
+     */
+    internal fun giveBackUnseen() {
+        takenUnseen.forEach { unsaved.giveBack(it.second) }
+        takenUnseen.clear()
+    }
+
     // ---- state ----
 
     private fun build(): ContentState {
-        if (!closed) unsaved.taken()?.let { say(it.text, ContentNoticeKind.LOCK, it.cuts) }
+        if (!closed) unsaved.taken()?.let {
+            say(it.text, ContentNoticeKind.LOCK, it.cuts)
+            takenUnseen += noticeToken to it
+        }
         // Halted for the policy's wipe is not a stopped server: the writes stay offered and each says why it is refused.
         val removing = source.halted && host.removingForPolicy()
         val stopped = source.halted && !removing
@@ -293,6 +344,7 @@ internal class ContentController(
             notice = notice,
             noticeKind = if (notice == null) null else noticeKind,
             lockCut = if (notice == null) emptyList() else lockCut,
+            noticeToken = if (notice == null) null else noticeToken,
             trash = trashRead?.let(::trashViews),
             history = historyRead?.let { (id, versions) -> historyView(id, versions) },
             attachmentDraft = draft?.let(::draftView),
@@ -301,7 +353,7 @@ internal class ContentController(
                 // A copy closed because its person was added again cannot read its own name: the open invitation's is used.
                 // Either name passes the server or a co-member: shown as one safe line, in the entry and in its line alike.
                 val name = ItemText.label((if (h.addedAgain) host.openInvitationName(h.vaultId) else null) ?: h.name.orEmpty())
-                HeldVaultRow(h.vaultId, name, ContentCopy.heldLine(h.reason, h.expungeAt, h.ownedHere, h.addedAgain, name, host.timeZone()), h.itemCount, h.readable, h.expungeAt)
+                HeldVaultRow(h.vaultId, name, ContentCopy.heldLine(h.reason, h.expungeAt, h.ownedHere, h.addedAgain, name, host.timeZone(), h.declinedAfterAccept), h.itemCount, h.readable, h.expungeAt)
             },
             copying = copying,
             csvImport = ports.importView(),
@@ -315,6 +367,44 @@ internal class ContentController(
             removingLine = if (removing) ContentCopy.REMOVING_LINE else null,
         )
     }
+
+    /**
+     * The state of a closed content: no item, no vault, no line and no screen of the opening. Its sync is NOT_YET, so a
+     * host that waits for an opening's first sync never takes a closed content for a synced one. Its revision is the last
+     * one: a closed content publishes nothing new.
+     */
+    private fun closedState(): ContentState = ContentState(
+        revision = flow.value.revision,
+        items = emptyList(),
+        query = "",
+        vaults = emptyList(),
+        vaultNotices = emptyList(),
+        sync = VaultSyncState.NOT_YET,
+        queued = 0,
+        serverStopped = false,
+        syncing = false,
+        busy = false,
+        error = null,
+        notice = null,
+        trash = null,
+        history = null,
+        attachmentDraft = null,
+        upload = null,
+        held = emptyList(),
+        copying = null,
+        csvImport = null,
+        exporting = null,
+        health = null,
+        pendingSaves = emptyList(),
+        appliedSaves = emptyList(),
+        deletedVaults = null,
+        space = null,
+        storage = null,
+        noticeKind = null,
+        lockCut = emptyList(),
+        noticeToken = null,
+        removingLine = null,
+    )
 
     /** A new state, to the flow and every listener; nothing once closed. */
     internal fun publish() {
@@ -745,10 +835,20 @@ internal class ContentController(
             if (!kept.putBlob(ref.id, sealed)) return ActionResult.Failed(ContentCopy.FILE_NOT_SET_ASIDE)
             d.keptFiles += ref.id
         }
+        // What of its item waits in the queue now, refused or not: a row made later is told apart from these ([keptOlder]).
+        val rows = itemId?.let { source.queueRowsOf(it) }.orEmpty()
+        val keptId = d.keptId ?: freshId(crypto)
+        // The other saves of its item kept to finish now: older than this one, whose landing does not make it the older.
+        val earlier = if (itemId == null) emptyList() else when (val r = kept.load()) {
+            is KeptRead.Read -> r.value.filter { it.newItemId == itemId && it.id != keptId }.map { it.id }
+            KeptRead.Locked, KeptRead.Unreadable -> emptyList()
+        }
         val save = KeptSave(
-            id = d.keptId ?: freshId(crypto), itemId = itemId, newItemId = itemId ?: d.newItemId, vaultId = home,
+            id = keptId, itemId = itemId, newItemId = itemId ?: d.newItemId, vaultId = home,
             baseRev = existing?.rev ?: 0L, doc = doc.copy(attachments = doc.attachments.filter { it.id !in d.removed } + d.added),
             newFiles = d.added.map { it.id }, removedFiles = d.removed.toList(),
+            before = rows.map { it.id }, beforeSeals = rows.mapNotNull { r -> r.sealed?.let(::sealDigest) },
+            keptBefore = earlier,
         )
         when (kept.keep(save)) {
             ContentKeptSaves.Kept.KEPT -> Unit
@@ -816,7 +916,9 @@ internal class ContentController(
         if (closed) return null
         val all = (kept.load() as? KeptRead.Read)?.value ?: return null
         for (p in all) {
-            if (p.newItemId !in waitingPuts || p.newFiles.isEmpty() || landed(p)) continue
+            // A save not handed to the queue yet sends its own files when it is finished: a waiting change of its item is
+            // another's (an earlier save of it), and the file would go up twice.
+            if (p.queuedAt == null || p.newItemId !in waitingPuts || p.newFiles.isEmpty() || landed(p)) continue
             for (id in p.newFiles) {
                 val now = wallMs()
                 val at = keptFileSentAt[id]
@@ -840,7 +942,7 @@ internal class ContentController(
      * file the server no longer holds is not one of them: the files set aside here go up again when it is finished afresh.
      */
     private fun giveUpRefusedKeptSaves() {
-        refusalSaid = false
+        refusalSaid.clear()
         if (closed) return
         noteRefusedForGood()
         val all = (kept.load() as? KeptRead.Read)?.value ?: return
@@ -858,8 +960,9 @@ internal class ContentController(
                 continue
             }
             this.kept.forget(p.id)
-            say(ContentCopy.keptSaveGivenUp(p.doc.name.ifBlank { "An item" }, p.itemId == null, p.newFiles.size, ContentCopy.forFailure(why, ContentCopy.During.SAVE)), ContentNoticeKind.KEPT_SAVE)
-            refusalSaid = true
+            val line = ContentCopy.keptSaveGivenUp(p.doc.name.ifBlank { "An item" }, p.itemId == null, p.newFiles.size, ContentCopy.forFailure(why, ContentCopy.During.SAVE))
+            say(line, ContentNoticeKind.KEPT_SAVE)
+            if (line !in refusalSaid) refusalSaid += line
         }
     }
 
@@ -889,8 +992,11 @@ internal class ContentController(
     /** Refusals for good taken from the engine and not yet written with their kept saves ([noteRefusedForGood]). */
     private val refusedUnjudged = LinkedHashMap<String, ItemFailure>()
 
-    /** This sync's [giveUpRefusedKeptSaves] said a kept save given up: a line that a save is done does not cover it. */
-    private var refusalSaid = false
+    /**
+     * The lines of the kept saves this sync's [giveUpRefusedKeptSaves] gave up, in the order they were given up: the last
+     * line of the finish that follows names them, and a line that a save is done never covers them.
+     */
+    private val refusalSaid = ArrayList<String>()
 
     /** After a sync: a kept save whose queued change has landed goes, with its files ([queuedLanded]). */
     private fun settleQueuedKeptSaves() {
@@ -908,9 +1014,83 @@ internal class ContentController(
     }
 
     /**
+     * Whether [p] is older than what happened to its item since it was kept ([current]: the item as this device holds it),
+     * judged alike by [finishKept], [keptChange] and [keptForBackup]: a row of its item made after it was kept is in the
+     * queue, refused or not; or the item's revision moved by something other than a row that was there before it. A row
+     * that was there before it is older than the save, which is then the later one. A record of a build before
+     * [KeptSave.before] reads as before: any change of its item that waits, or a revision moved, makes the save the older.
+     */
+    private fun keptOlder(p: KeptSave, current: VaultItem?): Boolean {
+        val itemId = p.itemId
+        if (current == null || itemId == null) return false
+        val before = p.before ?: return current.rev != p.baseRev || itemId in source.pendingSyncItemIds()
+        if (source.queueRowsOf(itemId).any { it.id !in before }) return true
+        return current.rev != p.baseRev && !movedByBefore(p)
+    }
+
+    /** The server holds [p]'s item as one of the rows that waited before [p] put it ([KeptSave.beforeSeals]). */
+    private fun movedByBefore(p: KeptSave): Boolean {
+        if (p.beforeSeals.isEmpty()) return false
+        val sealed = serverRow(p.newItemId)?.blob ?: return false
+        return sealDigest(sealed) in p.beforeSeals
+    }
+
+    /**
+     * [p] landed: each other kept save of its item that was kept after it ([KeptSave.keptBefore]), and is among [to]
+     * where that is given, takes the digest of the row [p] itself put ([sealed]: the envelope the device sealed and sent,
+     * [SavedItem.sealed]) among its [KeptSave.beforeSeals], and stays the later one while the server holds the item so.
+     * Never the row the device holds after the pull that follows the write: a change of another device that pull brought
+     * in makes those saves the older ones. No envelope, or a record that cannot be written, leaves them the older ones.
+     */
+    private fun landedBefore(p: KeptSave, sealed: String?, to: Set<String>? = null) {
+        if (sealed == null) return
+        val all = (kept.load() as? KeptRead.Read)?.value ?: return
+        val seal = sealDigest(sealed)
+        for (q in all) {
+            if (q.id == p.id || q.keptBefore?.contains(p.id) != true || (to != null && q.id !in to) || seal in q.beforeSeals) continue
+            kept.keep(q.afterLanding(seal))
+        }
+    }
+
+    /**
+     * [p]'s change was handed to the durable queue: each other kept save of its item that was kept after it, and is among
+     * [to] where that is given (the same saves as [landedBefore]), takes the row that change's put made ([saved]'s
+     * [SavedItem.queued], as the put itself says it) among its [KeptSave.before], and the digest of the envelope it
+     * carries among its [KeptSave.beforeSeals]: the person's own earlier save, waiting or landed later, does not make
+     * those saves the older ones. Any other row of the item, an edit queued while the put ran included, is not taken for
+     * it. A put that made no row passes nothing on. A record of a build before [KeptSave.before] reads as before.
+     */
+    private fun queuedBefore(p: KeptSave, saved: SavedItem, to: Set<String>? = null) {
+        if (p.itemId == null) return
+        val made = listOfNotNull(saved.queued?.let { io.silencelen.andvari.core.client.items.QueueRow(it, saved.queuedSealed) })
+        if (made.isEmpty()) return
+        val all = (kept.load() as? KeptRead.Read)?.value ?: return
+        for (q in all) {
+            if (q.id == p.id || q.keptBefore?.contains(p.id) != true || (to != null && q.id !in to)) continue
+            val before = q.before ?: continue
+            val rows = made.map { it.id }.filter { it !in before }
+            val seals = made.mapNotNull { r -> r.sealed?.let(::sealDigest) }.filter { it !in q.beforeSeals }
+            if (rows.isEmpty() && seals.isEmpty()) continue
+            kept.keep(q.afterQueued(rows, seals))
+        }
+    }
+
+    /**
+     * The kept saves of [p]'s item kept after it that are not older than what happened to the item since ([keptOlder],
+     * with [current] as the device holds it now): those that a files-only landing of [p] passes its seal on to. One that
+     * is already the older one (another device's change is held) stays so.
+     */
+    private fun keptAfterAndLater(p: KeptSave, current: VaultItem): Set<String> {
+        val all = (kept.load() as? KeptRead.Read)?.value ?: return emptySet()
+        return all.filter { q -> q.id != p.id && q.keptBefore?.contains(p.id) == true && !keptOlder(q, current) }.mapTo(HashSet()) { it.id }
+    }
+
+    private fun sealDigest(sealed: String): String = Bytes.toHexLower(crypto.sha256(sealed.encodeToByteArray()))
+
+    /**
      * Finish a save a lock cut short, after a sync: its new files go up under their ids, then the item. A save older than
-     * what happened since (the item's revision moved, or an edit of it waits to be sent: round-10 review 5) adds only its
-     * new files to the item as it is now; nothing else of it is applied, the files it took off included.
+     * what happened since ([keptOlder]) adds only its new files to the item as it is now; nothing else of it is applied,
+     * the files it took off included.
      */
     private suspend fun finishKept(p: KeptSave): KeptEnd {
         val refs = p.doc.attachments.associateBy { it.id }
@@ -932,18 +1112,33 @@ internal class ContentController(
         if (landed(p)) return KeptEnd.Finished(filesOnly = false, removalsNotKept = false, outcome = Written.APPLIED)
         val current = p.itemId?.let { source.item(it) }
         val waiting = p.itemId != null && p.itemId in source.pendingSyncItemIds()
-        return if (current != null && (current.rev != p.baseRev || waiting)) {
+        return if (current != null && keptOlder(p, current)) {
             val added = p.doc.attachments.filter { it.id in p.newFiles }
             val files = current.doc.attachments.filter { it.id !in p.newFiles } + added
             val removalsNotKept = current.doc.attachments.any { it.id in p.removedFiles }
+            // Judged before this put: the saves kept after it that are the later ones over the item as it is now.
+            val later = keptAfterAndLater(p, current)
             when (val r = source.save(p.itemId, current.doc.copy(attachments = files), p.vaultId, emptyList(), null, null, null)) {
-                is ItemResult.Ok -> KeptEnd.Finished(filesOnly = true, removalsNotKept = removalsNotKept, outcome = r.value.outcome)
+                is ItemResult.Ok -> {
+                    // Landing with its files only, or waiting in the queue so, does not make the saves kept after it the older ones.
+                    if (r.value.outcome == Written.APPLIED) landedBefore(p, r.value.sealed, later) else queuedBefore(p, r.value, later)
+                    KeptEnd.Finished(filesOnly = true, removalsNotKept = removalsNotKept, outcome = r.value.outcome)
+                }
                 is ItemResult.Failed -> KeptEnd.Failed(r.why)
             }
         } else {
-            val r = source.save(p.itemId, p.doc, p.vaultId, emptyList(), null, if (p.itemId == null) p.newItemId else null, if (p.itemId != null && !waiting) p.baseRev else null)
+            // The later one: over the rows that waited before it (folded into this put), or over the revision one of them
+            // moved the item to; from the revision it was edited from otherwise.
+            val moved = current != null && current.rev != p.baseRev
+            // Moved, or waiting in the queue, by a change made before it: the files that change put on the item and this
+            // save did not take off stay (an earlier save kept to finish, whose files this save's editor never saw).
+            val doc = finishedDoc(p, current, older = false, keepHeld = overHeldChange(p, current))
+            val r = source.save(p.itemId, doc, p.vaultId, emptyList(), null, if (p.itemId == null) p.newItemId else null, if (p.itemId != null && !waiting && !moved) p.baseRev else null)
             when (r) {
-                is ItemResult.Ok -> KeptEnd.Finished(filesOnly = false, removalsNotKept = false, outcome = r.value.outcome)
+                is ItemResult.Ok -> {
+                    if (r.value.outcome == Written.APPLIED) landedBefore(p, r.value.sealed) else queuedBefore(p, r.value)
+                    KeptEnd.Finished(filesOnly = false, removalsNotKept = false, outcome = r.value.outcome)
+                }
                 is ItemResult.Failed -> KeptEnd.Failed(r.why)
             }
         }
@@ -970,9 +1165,15 @@ internal class ContentController(
         kept.sweep(draft?.added?.mapTo(HashSet()) { it.id }.orEmpty())
         if (all.isEmpty() || source.halted) return
         var done = 0
-        var filesOnly: Pair<String, Boolean>? = null
-        for (p in all) {
+        // The line of each save of this finish whose content was not kept or that was given up, in the order they ended,
+        // each line once: the saves given up by a refusal at this same sync first.
+        val lost = ArrayList<String>(refusalSaid)
+        val lostBefore = lost.size
+        fun lose(line: String) { if (line !in lost) lost += line }
+        for (read in all) {
             if (closed) return
+            // As kept now: an earlier save of its item that landed in this loop may have added to it ([landedBefore]).
+            val p = (kept.load() as? KeptRead.Read)?.value?.let { now -> now.firstOrNull { it.id == read.id } ?: continue } ?: read
             if (draft?.keptId == p.id) continue // its editor is open: its own Save finishes it
             val name = p.doc.name.ifBlank { "An item" }
             if (p.queuedAt != null) {
@@ -999,34 +1200,40 @@ internal class ContentController(
                         // stays kept with its files until the item has landed, and the line says when it goes.
                         kept.keep(p.queued(serverRow(p.newItemId)?.rev ?: 0L))
                         say(waits, ContentNoticeKind.KEPT_SAVE)
+                        // Handed to the queue with its files only: its content is not kept, said as for one answered.
+                        if (r.filesOnly) lose(ContentCopy.filesOnly(name, r.removalsNotKept))
                     } else {
                         kept.forget(p.id)
-                        if (r.filesOnly && filesOnly == null) filesOnly = name to r.removalsNotKept
+                        if (r.filesOnly) lose(ContentCopy.filesOnly(name, r.removalsNotKept))
                         done++
                     }
                 }
                 KeptEnd.FileMissing -> {
                     if (closed) return
                     kept.forget(p.id)
-                    say(ContentCopy.keptSaveGivenUp(name, p.itemId == null, p.newFiles.size, ContentCopy.KEPT_FILE_NOT_ON_DEVICE), ContentNoticeKind.KEPT_SAVE)
+                    val line = ContentCopy.keptSaveGivenUp(name, p.itemId == null, p.newFiles.size, ContentCopy.KEPT_FILE_NOT_ON_DEVICE)
+                    say(line, ContentNoticeKind.KEPT_SAVE)
+                    lose(line)
                 }
                 is KeptEnd.Failed -> {
                     if (closed) return
                     if (givenUp(r.why)) {
                         kept.forget(p.id)
-                        say(ContentCopy.keptSaveGivenUp(name, p.itemId == null, p.newFiles.size, ContentCopy.forFailure(r.why, ContentCopy.During.SAVE)), ContentNoticeKind.KEPT_SAVE)
+                        val line = ContentCopy.keptSaveGivenUp(name, p.itemId == null, p.newFiles.size, ContentCopy.forFailure(r.why, ContentCopy.During.SAVE))
+                        say(line, ContentNoticeKind.KEPT_SAVE)
+                        lose(line)
                     } else {
                         say(ContentCopy.savedLater(name, r.why), ContentNoticeKind.KEPT_SAVE)
                     }
                 }
             }
         }
-        // A save let go by a refusal at this same sync stays said: "done" never covers a save that was lost.
-        if (done > 0 && !refusalSaid) {
-            val f = filesOnly
+        // The last line names every save of this finish whose content was not kept and every save given up (a refusal at
+        // this same sync's included), joined in the order they ended: "done" never covers a save that was lost.
+        if (done > 0 || lost.size > lostBefore) {
             say(
                 when {
-                    f != null -> ContentCopy.filesOnly(f.first, f.second)
+                    lost.isNotEmpty() -> lost.joinToString(" ")
                     done == 1 -> ContentCopy.KEPT_SAVE_DONE
                     else -> "$done ${ContentCopy.KEPT_SAVES_DONE}"
                 },
@@ -1753,11 +1960,15 @@ internal class ContentController(
         if (copying != null) return@action ActionResult.Failed(ContentCopy.COPY_RUNNING)
         if (source.halted) return@action ActionResult.Failed(stoppedLine)
         val personal = source.personalVaultId ?: return@action ActionResult.Failed(ContentCopy.NO_PERSONAL_VAULT)
-        val held = source.heldVaults().firstOrNull { it.vaultId == vaultId }
+        val heldBefore = source.heldVaults().firstOrNull { it.vaultId == vaultId }
         // The personal vault is the account's own: the copy is checked on a fresh sync before anything is sent.
-        val docs = (if (held != null) source.heldItems(vaultId) else source.items().filter { it.vaultId == vaultId }).map { it.doc }
+        val docs = (if (heldBefore != null) source.heldItems(vaultId) else source.items().filter { it.vaultId == vaultId }).map { it.doc }
         freshGate(source.copySize(docs, fileMax(), null), SpaceFor.INTO_PERSONAL, personal)?.let { return@action it }
         if (closed) return@action ActionResult.NotDone(null)
+        // The kept copy as that sync left it. A sync that took the vault back (an accept stored after all, read at last)
+        // took its copy with it: nothing is copied and nothing is said, and the vault is in the list again.
+        val held = if (heldBefore != null) source.heldVaults().firstOrNull { it.vaultId == vaultId } else null
+        if (heldBefore != null && held == null) return@action ActionResult.NotDone(null)
         copying = CopyProgressView(vaultId, 0, held?.itemCount ?: source.items().count { it.vaultId == vaultId })
         publish()
         val progress: (Int, Int) -> Unit = { done, total ->
@@ -2051,7 +2262,8 @@ internal class ContentController(
         val r = runSync()
         val offline = r !is ActionResult.Ok && (sync == VaultSyncState.OFFLINE || source.halted)
         if (r is ActionResult.Failed && !offline) return@action r // a refused sync is said, never exported over
-        ports.openExport(kind, offline)
+        // A copy stopped at a jump of the server's counter says so, not that the server could not be reached.
+        ports.openExport(kind, offline, restored = offline && source.restoredStop)
         ActionResult.Ok
     }
 
@@ -2154,10 +2366,10 @@ internal class ContentController(
         if (closed) return null
         val all = (kept.load() as? KeptRead.Read)?.value ?: return null
         val pending = source.pendingSyncItemIds()
-        return all.filter { (it.queuedAt == null || it.newItemId !in pending) && !landed(it) }.map { keptChange(it, pending) }
+        return all.filter { (it.queuedAt == null || it.newItemId !in pending) && !landed(it) }.map { keptChange(it) }
     }
 
-    private fun keptChange(p: KeptSave, pending: Set<String>): KeptChange {
+    private fun keptChange(p: KeptSave): KeptChange {
         val refs = p.doc.attachments.associateBy { it.id }
         val files = ArrayList<Pair<String, ByteArray>>()
         for (id in p.newFiles) {
@@ -2166,8 +2378,8 @@ internal class ContentController(
             files += id to sealed
         }
         val current = p.itemId?.let { source.item(it) }
-        val older = current != null && (current.rev != p.baseRev || p.itemId in pending)
-        val doc = if (older) current!!.doc.copy(attachments = current.doc.attachments.filter { it.id !in p.newFiles } + p.doc.attachments.filter { it.id in p.newFiles }) else p.doc
+        val older = keptOlder(p, current)
+        val doc = finishedDoc(p, current, older, overHeldChange(p, current))
         val base = if (older) current!!.rev else p.baseRev
         val mutationId = Bytes.uuidV4FromBytes(crypto.sha256("kept-save|${p.id}|$base".encodeToByteArray()))
         val put = try {
@@ -2176,6 +2388,88 @@ internal class ContentController(
             null // locked: nothing is sealed, and the save counts as not sent
         }
         return KeptChange(p.newItemId, p.vaultId, files, put)
+    }
+
+    /**
+     * The item [p] would be finished as ([finishKept]): a save older than what happened since ([older], [keptOlder]) adds
+     * only its new files to the item as it is now ([current]). A later one over an item that a change made before it
+     * moved or has waiting in the queue ([keepHeld]) keeps the files [current] holds that it did not name or take off
+     * (an earlier save kept to finish, whose files this save's editor never saw); its own document otherwise.
+     */
+    private fun finishedDoc(p: KeptSave, current: VaultItem?, older: Boolean, keepHeld: Boolean = false): ItemDoc = when {
+        current == null -> p.doc
+        older -> current.doc.copy(attachments = current.doc.attachments.filter { it.id !in p.newFiles } + p.doc.attachments.filter { it.id in p.newFiles })
+        keepHeld -> {
+            val named = p.doc.attachments.mapTo(HashSet()) { it.id }
+            p.doc.copy(attachments = p.doc.attachments + current.doc.attachments.filter { it.id !in named && it.id !in p.removedFiles })
+        }
+        else -> p.doc
+    }
+
+    /** Whether a later save [p] goes over a change made before it ([finishedDoc]'s keepHeld): [current] moved, or a change of it waits. */
+    private fun overHeldChange(p: KeptSave, current: VaultItem?): Boolean =
+        current != null && (current.rev != p.baseRev || (p.itemId != null && p.itemId in source.pendingSyncItemIds()))
+
+    /**
+     * The saves kept to finish that a backup file holds (spec 07 §2.4, decided on 26 November 2026): those counted by
+     * [keptSavesWaiting] that the server does not hold with their files, each as the item it would be finished as, and the
+     * files every kept save set aside here (a save whose change waits in the queue is in the items already; its files are
+     * here too). Null when there are none, or they cannot be read now (locked, or a record this version cannot read).
+     */
+    private fun keptForBackup(): KeptForBackup? {
+        if (closed) return null
+        val all = (kept.load() as? KeptRead.Read)?.value ?: return null
+        if (all.isEmpty()) return null
+        val pending = source.pendingSyncItemIds()
+        // The changes refused and set aside that a backup file takes (a stopped copy's only, as the file's own items).
+        val refused by lazy { if (source.restoredStop) source.refusedChanges().associateBy { it.itemId } else emptyMap() }
+        val waiting = all.filter { (it.queuedAt == null || it.newItemId !in pending) && !landed(it) }
+        // Of several saves of one item, the one made last stands for the item (the others' files come in through
+        // [withEarlierFiles]): never the last in the record, where a save kept again moves to the end. A record of a build
+        // before [KeptSave.keptBefore] tells no order, and reads as before: the last in the record.
+        val items = waiting.groupBy { it.newItemId }.values.map { saves ->
+            saves.withIndex().maxWith(compareBy({ madeAfter(it.value, all) }, { it.index })).value
+        }.map { p ->
+            val current = p.itemId?.let { source.item(it) }
+            val older = keptOlder(p, current)
+            // The older one goes over the latest change of its item this device holds, a refused one included.
+            val over = if (older && p.before != null) refused[p.newItemId] ?: current else current
+            val doc = finishedDoc(p, over, older)
+            // An older one also takes the files of the saves before it, each laid over the item as a finish lays them.
+            VaultItem(p.newItemId, current?.vaultId ?: p.vaultId, current?.rev ?: 0L, current?.updatedAt ?: wallMs(), withEarlierFiles(p, doc, all, current))
+        }
+        val named = all.flatMapTo(HashSet()) { it.newFiles }
+        return KeptForBackup(items) { id -> if (id in named) (kept.blob(id) as? KeptRead.Read)?.value else null }
+    }
+
+    /** How many of the other saves of [q]'s item in [all] were kept before it ([KeptSave.keptBefore]): its place in the order made. */
+    private fun madeAfter(q: KeptSave, all: List<KeptSave>): Int =
+        all.count { it.id != q.id && it.newItemId == q.newItemId && q.keptBefore?.contains(it.id) == true }
+
+    /**
+     * [doc], the later save [p] as a backup file holds it, with the new files of the earlier saves of its item kept to
+     * finish ([KeptSave.keptBefore], in the order they were kept) that [p] did not name or take off, as [finishKept] gives
+     * them to it after those saves finished: one that is not the older one keeps of the files before it those it names and
+     * did not take off, and adds its own; an older one ([keptOlder], judged against [current]) only adds its own. [p] may
+     * itself be the older one: its [doc] is then the item as this device holds it with [p]'s own files.
+     */
+    private fun withEarlierFiles(p: KeptSave, doc: ItemDoc, all: List<KeptSave>, current: VaultItem?): ItemDoc {
+        val ids = p.keptBefore ?: return doc
+        // In the order made, as the later save is picked: by [madeAfter] among the saves that still wait (a note's length
+        // also counts saves given up long ago), the place in the record deciding a tie (the sort is stable).
+        val earlier = all.filter { it.id in ids && it.newItemId == p.newItemId }.sortedBy { madeAfter(it, all) }
+        var files = emptyList<AttachmentRef>()
+        for (q in earlier) {
+            val own = q.doc.attachments.filter { it.id in q.newFiles }
+            files = if (keptOlder(q, current)) files.filter { it.id !in q.newFiles } + own else {
+                val named = q.doc.attachments.mapTo(HashSet()) { it.id }
+                val before = files.mapTo(HashSet()) { it.id }
+                q.doc.attachments.filter { it.id in q.newFiles || it.id in before } + files.filter { it.id !in named && it.id !in q.removedFiles }
+            }
+        }
+        val named = doc.attachments.mapTo(HashSet()) { it.id }
+        val added = files.filter { it.id !in named && it.id !in p.removedFiles }
+        return if (added.isEmpty()) doc else doc.copy(attachments = doc.attachments + added)
     }
 
     override suspend fun syncQuietly(): ActionResult {
@@ -2297,8 +2591,19 @@ internal class ContentController(
         const val CARD_NUMBER_MAX_DIGITS = 19
         const val NEW_ITEM = "new"
 
+        /** What [observe] answers once closed: nothing was registered, so closing it does nothing. */
+        private val NO_SUBSCRIPTION: Subscription = object : Subscription {
+            override fun close() {}
+        }
+
         /** Releases of one item closer together than this are one use ([used]). */
         const val USE_WINDOW_MS = 60_000L
+
+        private val tokens = kotlinx.atomicfu.locks.SynchronizedObject()
+        private var lastNoticeToken = 0L
+
+        /** A notice's token ([say]): one counter for every content of the process, so no two notices share one. */
+        fun nextNoticeToken(): Long = kotlinx.atomicfu.locks.synchronized(tokens) { ++lastNoticeToken }
 
         /**
          * A kept file this unlock put on the server less than this long ago is not sent again before a drain: the server

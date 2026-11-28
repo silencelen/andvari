@@ -1,4 +1,5 @@
 import type { ApiClient, SessionEndKind } from "../api/client";
+import { restoreStopped } from "../vault/restorestop";
 import { fill, KEPT_CHANGES_MANY, KEPT_CHANGES_ONE, SESSION_NOT_CONFIRMED, SIGN_IN_ENDED_KEPT, UNSENT_LOST_NOT_CONFIRMED, UNSENT_LOST_NOT_CONFIRMED_ONE, unsentLine } from "./copy";
 import { clearLockRevoke, clearTabTokens, endedUnconfirmedInThisDocument, loadSession, noteEndedUnconfirmed, saveSession, type Session, tokensKeptAcrossLock, unconfirmedRefresh } from "./session";
 
@@ -24,10 +25,18 @@ export type ServerEnd =
   /** No offline copy for the account (or no session record): the ordinary sign-out. */
   | { readonly kind: "sign_out" };
 
-export function endSessionByServer(client: Pick<ApiClient, "setTokens"> | null, kind?: SessionEndKind): ServerEnd {
+/**
+ * [stopNotReadFor]: the account whose copy's stop App's endByServer could not read within its bound (opensession.ts
+ * serverEndStopWithin). An end of that account's session is then made as over a stopped copy, whatever the gate says: the
+ * pair goes and the session record stays; nothing of the copy is deleted, so that what a browser storage does can never
+ * have a copy deleted at an end the server orders. Another account's id, or none, changes nothing.
+ */
+export function endSessionByServer(client: Pick<ApiClient, "setTokens"> | null, kind?: SessionEndKind, stopNotReadFor: string | null = null): ServerEnd {
   const s = loadSession();
   if (kind === "unconfirmed" && s !== null) noteEndedUnconfirmed(s.userId);
-  if (s === null || !tokensKeptAcrossLock(s.userId)) return { kind: "sign_out" };
+  // A copy stopped after a jump of the server's counter is kept whatever the gate says: only its person's sign-out ends
+  // the stop and takes the copy (decided on 23 November 2026). So is a copy whose stop could not be read in time.
+  if (s === null || (!tokensKeptAcrossLock(s.userId) && !restoreStopped(s.userId) && stopNotReadFor !== s.userId)) return { kind: "sign_out" };
   return { kind: "kept", session: dropPair(client, s, kind === "unconfirmed") };
 }
 
@@ -114,10 +123,13 @@ export function sessionEndLine(kind: SessionEndKind): string {
 /**
  * The line of a sign-out that deletes this browser's copy (App signOut) about the changes it held unsent: for a session
  * that expired, the count and that it expired; for a session this browser could not confirm, the count in a line of its
- * own ({@link UNSENT_LOST_NOT_CONFIRMED}), never "expired". [notice] first where there is one.
+ * own ({@link UNSENT_LOST_NOT_CONFIRMED}), never "expired"; for a session the server revoked, the count of changes lost
+ * with this browser's copy ({@link unsentLine}: a browser whose copy is no longer chosen still holds its queue until this
+ * sign-out deletes it). [notice] first where there is one.
  */
 export function lostChangesLine(kind: "user" | SessionEndKind, notice: string | undefined, unsynced: number): string | undefined {
-  if (unsynced <= 0 || (kind !== "expired" && kind !== "unconfirmed")) return notice;
+  if (unsynced <= 0 || kind === "user") return notice;
+  if (kind === "revoked") return [notice, unsentLine(unsynced)].filter(Boolean).join(" ");
   if (kind === "expired") return `${notice ? notice + " " : ""}${unsynced} offline ${unsynced === 1 ? "change" : "changes"} could not be synced — this session expired before reconnecting.`;
   return [notice, unsynced === 1 ? UNSENT_LOST_NOT_CONFIRMED_ONE : fill(UNSENT_LOST_NOT_CONFIRMED, String(unsynced))].filter(Boolean).join(" ");
 }

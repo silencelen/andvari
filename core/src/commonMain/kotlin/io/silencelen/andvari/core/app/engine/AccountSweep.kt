@@ -107,7 +107,7 @@ internal object AccountSweep {
         val keys = try { state.keys() } catch (e: Exception) { null } ?: return emptySet()
         val seen = try {
             // An address record at [origin] itself that cannot be read is the end's own, as the tie reads it: no account.
-            sightings(state, secure, keys, kept?.let { Sighting(it.second, Kind.SESSION, it.first) }) { at -> at == origin }
+            sightings(state, secure, keys, kept?.let { Sighting(it.second, Kind.SESSION, it.first) }, passOver = { at, _ -> at == origin })
         } catch (e: Unreadable) {
             return keys.mapNotNull { k ->
                 PinStore.ACCOUNT_KEYED.firstOrNull { k.startsWith(it) }?.let { k.removePrefix(it).substringBefore('|') }?.takeIf { TrustGrammar.isUuid(it) }
@@ -115,12 +115,78 @@ internal object AccountSweep {
         }
         return seen.filterNot { s ->
             when (s.kind) {
-                Kind.SESSION -> s.origin == origin
+                Kind.SESSION, Kind.STORED_SESSION -> s.origin == origin
                 Kind.HELD -> s.origin != null && heldThere(s.origin)
                 Kind.ADDRESS, Kind.FORGETTING -> s.origin == origin && (address == null || s.address == address)
                 Kind.OWN_END, Kind.OUTCOME_UNKNOWN, Kind.DELETION -> s.origin == origin
             }
         }.map { it.id }.toSet()
+    }
+
+    /**
+     * The forecast, read before anything of an end at [origin] is removed, of the accounts the sweep that closes that end
+     * will still know; null where it cannot be told (the keys cannot be listed, or a record that could keep an account known
+     * cannot be read now). The end is "Forget this server" ([address] null: every address record there goes) or the
+     * forgetting of an earlier account under [address] there. Each kind of record, as such an end leaves it:
+     * - this process's session [kept] (origin, user id): gone where it is at [origin] (either end clears it or is not offered);
+     * - the session the secure store holds: gone where [storedGoes] says the end clears it, whatever its server; any other
+     *   counts, at whatever server it names;
+     * - a copy held: gone at the addresses [heldThere] names; elsewhere, where an end of the person's own of that account
+     *   stands at a server whose settling takes a copy held at that address ([ownEndTakes]: (that end's server, the
+     *   address)), it may go or stay (a stopped copy stays): such a copy alone cannot tell;
+     * - an address record, or a forgetting begun: gone at [origin] under [address] ([address] null: all of them there);
+     *   an address record there that cannot be read is the end's own only under [address];
+     * - an end of the person's own not settled: gone, at every server (every end settles them all before its sweep);
+     * - a deletion whose outcome is not known: gone at [origin], and at a server where an end of the person's own of that
+     *   account stands (its settling clears that mark);
+     * - a deletion begun: gone at [origin].
+     * A mark of an end of the account not finished is no tie that holds (decided on 27 November 2026): an end of the
+     * person's own, and a forgetting begun, a deletion begun or a deletion whose outcome is not known that this end leaves
+     * standing. Such a mark, and every other record of that account at the server where it stands (a copy held: at an
+     * address an end there reaches, [ownEndTakes]), may go or stay: such records alone cannot tell.
+     */
+    fun knownAfter(
+        state: DeviceState, secure: DeviceState, kept: Pair<String, String>?, origin: String, address: String?,
+        heldThere: (String) -> Boolean, storedGoes: (String) -> Boolean, ownEndTakes: (String, String) -> Boolean,
+    ): Forecast? {
+        val keys = try { state.keys() } catch (e: Exception) { null } ?: return null
+        val seen = try {
+            sightings(state, secure, keys, kept?.let { Sighting(it.second, Kind.SESSION, it.first) },
+                passOver = { at, a -> at == origin && (address == null || a == address) }, storedGoes = storedGoes)
+        } catch (e: Unreadable) {
+            return null
+        }
+        val ownEnds = seen.filter { it.kind == Kind.OWN_END }.map { it.origin to it.id }.toSet()
+        val left = seen.filterNot { s ->
+            when (s.kind) {
+                Kind.SESSION -> s.origin == origin
+                Kind.STORED_SESSION -> false
+                Kind.HELD -> s.origin != null && heldThere(s.origin)
+                Kind.ADDRESS, Kind.FORGETTING -> s.origin == origin && (address == null || s.address == address)
+                Kind.OWN_END -> true
+                Kind.OUTCOME_UNKNOWN -> s.origin == origin || (s.origin to s.id) in ownEnds
+                Kind.DELETION -> s.origin == origin
+            }
+        }
+        // The marks of an end of the account not finished, by server: an end of the person's own (its settling takes a copy
+        // held where that end reaches, unless the copy is stopped), and a forgetting begun, a deletion begun or a deletion
+        // whose outcome is not known that this end leaves standing (a start finishes the first two, and may then no longer
+        // know the account). Such a mark, and every other record of the account at its server, is no tie that holds.
+        val marks = (ownEnds + left.filter { it.kind == Kind.FORGETTING || it.kind == Kind.DELETION || it.kind == Kind.OUTCOME_UNKNOWN }.map { it.origin to it.id }).toSet()
+        val unsure = left.filter { s ->
+            marks.any { (at, id) -> id == s.id && at != null && s.origin != null && if (s.kind == Kind.HELD) ownEndTakes(at, s.origin) else at == s.origin }
+        }
+        return Forecast((left - unsure.toSet()).map { it.id }.toSet(), unsure.map { it.id }.toSet())
+    }
+
+    /** What [knownAfter] tells: the accounts still known for certain ([stays]), and those known only by a sighting that may go ([unsure]). */
+    class Forecast(private val stays: Set<String>, private val unsure: Set<String>) {
+        /** True: [id] is still known; false: it is not; null: this device cannot tell. */
+        fun knows(id: String): Boolean? = when (id) {
+            in stays -> true
+            in unsure -> null
+            else -> false
+        }
     }
 
     private const val IDENTITY = "ovh.identity|"
@@ -131,16 +197,20 @@ internal object AccountSweep {
     }
 
     /** What makes an account known. */
-    private enum class Kind { SESSION, HELD, ADDRESS, OWN_END, FORGETTING, OUTCOME_UNKNOWN, DELETION }
+    private enum class Kind { SESSION, STORED_SESSION, HELD, ADDRESS, OWN_END, FORGETTING, OUTCOME_UNKNOWN, DELETION }
 
     /** Account [id] is known by a record of [kind], at [origin] (null: not told), for [address] where the record has one. */
     private class Sighting(val id: String, val kind: Kind, val origin: String?, val address: String? = null)
 
     /**
      * Every record that makes an account known, with [kept] (this process's session) first; throws [Unreadable], except for
-     * an address record at a server [passOver] names, which then names no account.
+     * an address record that [passOver] names (by server and address), which then names no account. The secure store's
+     * session record is passed over where [storedGoes] says so of its text.
      */
-    private fun sightings(state: DeviceState, secure: DeviceState, keys: Set<String>, kept: Sighting?, passOver: (String) -> Boolean = { false }): List<Sighting> {
+    private fun sightings(
+        state: DeviceState, secure: DeviceState, keys: Set<String>, kept: Sighting?,
+        passOver: (String, String) -> Boolean = { _, _ -> false }, storedGoes: (String) -> Boolean = { false },
+    ): List<Sighting> {
         val out = ArrayList<Sighting>()
         kept?.let { out += it }
         fun read(store: DeviceState, key: String): String? = try { store.get(key) } catch (e: Exception) { throw Unreadable(key) }
@@ -148,10 +218,10 @@ internal object AccountSweep {
         // The session the secure store holds now; a store that says it holds one it cannot read now names no one it can tell.
         val session = read(secure, SessionKeeper.KEY)
         if ((secure as? SessionRecordReadability)?.sessionRecordUnreadable == true) throw Unreadable(SessionKeeper.KEY)
-        session?.let { text ->
+        session?.takeUnless(storedGoes)?.let { text ->
             val json = runCatching { WireJson.json.parseToJsonElement(text) }.getOrNull() as? JsonObject
             val id = uuid((json?.get("userId") as? JsonPrimitive)?.takeIf { it.isString }?.content, SessionKeeper.KEY)
-            out += Sighting(id, Kind.SESSION, (json?.get("origin") as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            out += Sighting(id, Kind.STORED_SESSION, (json?.get("origin") as? JsonPrimitive)?.takeIf { it.isString }?.content)
         }
         // The copies held: `origin|userId` per line, read as the engine reads them.
         read(state, EngineAppApi.HELD_KEY)?.split('\n')?.filter { it.isNotEmpty() }?.forEach { line ->
@@ -162,9 +232,10 @@ internal object AccountSweep {
         for (k in keys) if (k.startsWith(SessionKeeper.EMAIL_BINDING_PREFIX)) {
             val at = k.removePrefix(SessionKeeper.EMAIL_BINDING_PREFIX)
             val server = at.substringBeforeLast('|')
-            val v = try { state.get(k) } catch (e: Exception) { if (passOver(server)) continue else throw Unreadable(k) } ?: continue
-            val id = v.substringBefore('|').takeIf { TrustGrammar.isUuid(it) } ?: if (passOver(server)) continue else throw Unreadable(k)
-            out += Sighting(id, Kind.ADDRESS, server, at.substringAfterLast('|'))
+            val addr = at.substringAfterLast('|')
+            val v = try { state.get(k) } catch (e: Exception) { if (passOver(server, addr)) continue else throw Unreadable(k) } ?: continue
+            val id = v.substringBefore('|').takeIf { TrustGrammar.isUuid(it) } ?: if (passOver(server, addr)) continue else throw Unreadable(k)
+            out += Sighting(id, Kind.ADDRESS, server, addr)
         }
         // The person's own ends not settled: `origin|userId[|why]` per line.
         read(state, SessionKeeper.OWN_ENDS_KEY)?.split('\n')?.filter { it.isNotEmpty() }?.forEach { line ->

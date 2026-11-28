@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.client.log
 
+import io.silencelen.andvari.core.client.DeviceState
 import io.silencelen.andvari.core.client.MemoryDeviceState
 import io.silencelen.andvari.core.client.net.NoAnswerKind
 import io.silencelen.andvari.core.client.net.WireClient
@@ -29,7 +30,10 @@ import io.silencelen.andvari.core.trust.Checkpoint
 import io.silencelen.andvari.core.trust.KnownHashes
 import io.silencelen.andvari.core.trust.LogEntry
 import io.silencelen.andvari.core.trust.VaultLog
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -97,11 +101,22 @@ class StoredVaultLogsTest {
         /** Appends received (every kind of answer), and the last body. */
         var appends = 0
         var lastAppend: String? = null
+        /** Every frame posted, as sent, in order (whatever the answer). */
+        val posted = ArrayList<String>()
         /** Run once (then cleared) when the next append arrives, before anything is decided; and when the next log fetch arrives. */
         var onAppend: (suspend () -> Unit)? = null
         var onFetch: (suspend () -> Unit)? = null
         /** A page asked for after a position starts AT that position (it serves the head the device named again). */
         var pageFromHead = false
+        /** A read of the log from its genesis (no `after`) serves no entry at all; the head is named as ever. */
+        var emptyFromGenesis = false
+        /**
+         * The next appends are stored and answered `429 rate_limited`: the first request stored with its answer lost, and
+         * the HTTP engine's own second request of the same bytes answered "slow down" (the client sees one call).
+         */
+        var storedThenRateLimited = 0
+        /** Run once (then cleared) after the next log fetch's page is made and before it is answered. */
+        var afterFetch: (suspend () -> Unit)? = null
 
         /** The frame of the last append received, as sent. */
         fun lastFrame(): String = WireJson.json.decodeFromString(LogAppendRequest.serializer(), lastAppend!!).entry
@@ -130,14 +145,17 @@ class StoredVaultLogsTest {
                         serveOnly?.let { served = served.take(it).toMutableList() }
                         val after = query?.removePrefix("after=")?.toLong()
                         val from = if (after != null && pageFromHead) after.toInt() else ((after ?: -1) + 1).toInt()
-                        val page = if (from < served.size) served.subList(from, served.size) else emptyList()
+                        val page = if (after == null && emptyFromGenesis) emptyList() else if (from < served.size) served.subList(from, served.size) else emptyList()
                         val headSeq = served.size - 1L
                         val head = claimHead ?: LogHead(headSeq, if (served.isEmpty()) "0".repeat(64) else Bytes.toHexLower(crypto.sha256(Bytes.fromB64(served.last()))), 0)
-                        WireResult.Ok(decode(withDeleted(WireJson.json.encodeToString(LogPage.serializer(), LogPage(page, head, purgedAt?.let { LogPurged(it) })), deletedOnFetch)), 200)
+                        val answer = WireResult.Ok(decode(withDeleted(WireJson.json.encodeToString(LogPage.serializer(), LogPage(page.toList(), head, purgedAt?.let { LogPurged(it) })), deletedOnFetch)), 200)
+                        afterFetch?.let { afterFetch = null; it() }
+                        answer
                     }
                     WireRoute.LOG_APPEND -> {
                         appends++
                         lastAppend = bodyJson
+                        posted += WireJson.json.decodeFromString(LogAppendRequest.serializer(), bodyJson!!).entry
                         onAppend?.let { onAppend = null; it() }
                         if (dropAppends > 0) {
                             dropAppends--
@@ -179,6 +197,10 @@ class StoredVaultLogsTest {
                         log += req.entry
                         if (entry is LogEntry.Genesis) grants[vaultId to user] = SyncGrant(vaultId, user, "owner", req.wrappedVk!!, 1)
                         if (entry is LogEntry.Add) grants[vaultId to entry.member] = SyncGrant(vaultId, entry.member, entry.role.literal, "", 1, req.grant)
+                        if (storedThenRateLimited > 0) {
+                            storedThenRateLimited--
+                            return WireResult.Refused(429, WireError("rate_limited", "m"))
+                        }
                         lost(WireResult.Ok(decode(appended(log)), 200))
                     }
                     WireRoute.VAULT_MEMBERS -> {
@@ -250,7 +272,7 @@ class StoredVaultLogsTest {
     private val DAY = 86_400_000L
 
     private fun engine(
-        server: Server, p: Person, account: AccountStateStore, contacts: Map<String, String>, device: MemoryDeviceState = MemoryDeviceState(),
+        server: Server, p: Person, account: AccountStateStore, contacts: Map<String, String>, device: DeviceState = MemoryDeviceState(),
         checkpoints: Map<String, Checkpoint> = emptyMap(),
     ) = StoredVaultLogs(p.userId, p.sign, p.box, p.uvk, server.client(p.userId), crypto, device, account, Host(server, p, contacts), { now }, { checkpoints[it] })
 
@@ -518,15 +540,19 @@ class StoredVaultLogsTest {
      * sent again byte for byte, and until then it can be withdrawn. Before, it was a bare refusal although the change was
      * kept and later sent, so a change the person was told had not happened could happen after all.
      */
-    @Test fun aChangeTheServerAskedToSlowDownForIsKeptKnownNotStoredAndCanBeWithdrawn() = runBlocking<Unit> {
+    /**
+     * A "slow down" is answered before the server looks at the entry, also where an earlier request of the same bytes
+     * was stored: it tells nothing (decided on 26 November 2026). The change is kept as "cannot tell" and sent again; it
+     * is not withdrawn as known not stored, and two slow-downs tell no more than one.
+     */
+    @Test fun aChangeTheServerAskedToSlowDownForIsKeptCannotTellAndSentAgain() = runBlocking<Unit> {
         val server = Server()
         val a = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub))
         val vaultId = assertIs<AppendOutcome.Appended>(a.append(null, LogAction.Create("Family"))).state.vaultId
         now += 1000
         server.rateLimitAppends = 1
-        val r = assertIs<AppendOutcome.Refused>(a.append(vaultId, LogAction.Add(bob.userId, "writer")))
-        assertEquals("rate_limited", r.code)
-        assertTrue(r.held, "kept, and known not stored")
+        assertEquals(AppendOutcome.Pending, a.append(vaultId, LogAction.Add(bob.userId, "writer")), "kept, cannot tell")
+        assertEquals(HeldKnown.CANNOT_TELL, assertNotNull(a.heldChange(vaultId)).known)
         assertEquals(1, server.logs.getValue(vaultId).size, "nothing stored")
         a.retryPending()
         assertEquals(2, server.logs.getValue(vaultId).size, "sent again and stored")
@@ -534,12 +560,11 @@ class StoredVaultLogsTest {
 
         now += 1000
         server.rateLimitAppends = 2
-        assertTrue(assertIs<AppendOutcome.Refused>(a.append(vaultId, LogAction.Role(bob.userId, "reader"))).held)
+        assertEquals(AppendOutcome.Pending, a.append(vaultId, LogAction.Role(bob.userId, "reader")))
         assertIs<HeldRepost.Waiting>(a.repostAsHeld(vaultId))
-        assertTrue(a.withdrawHeld(vaultId), "two slow-downs: still known not stored, so it is withdrawn")
+        assertFalse(a.withdrawHeld(vaultId), "two slow-downs: still cannot tell, so it is not withdrawn as never sent")
         a.retryPending()
-        assertEquals(2, server.logs.getValue(vaultId).size, "a withdrawn change is never sent")
-        assertIs<AppendOutcome.Appended>(a.append(vaultId, LogAction.Role(bob.userId, "reader")), "nothing waits on the vault")
+        assertEquals(3, server.logs.getValue(vaultId).size, "sent again and stored")
     }
 
     /**
@@ -608,11 +633,12 @@ class StoredVaultLogsTest {
         again.findingShown(f.id)
         assertTrue(a.heldFindings().isEmpty(), "forgotten once shown")
 
+        // A "slow down" tells nothing (decided on 26 November 2026): withdrawn as "cannot tell", and the read the withdrawal
+        // makes finds its place free.
         server.rateLimitAppends = 1
-        assertTrue(assertIs<AppendOutcome.Refused>(a.append(v, LogAction.Add(bob.userId, "reader"))).held)
-        assertEquals(HeldKnown.NOT_STORED, assertIs<HeldWithdrawal.Withdrawn>(a.withdrawAsHeld(v)).known)
-        assertTrue(a.heldFindings().isEmpty(), "known not stored: nothing more to say")
-        assertNull(device.get(StoredVaultLogs.recordKey(alice.userId, v, "watch")), "and nothing remembered")
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Add(bob.userId, "reader")))
+        assertEquals(HeldKnown.CANNOT_TELL, assertIs<HeldWithdrawal.Withdrawn>(a.withdrawAsHeld(v)).known)
+        assertEquals(FoundKind.NOT_MADE, a.heldFindings().single().what, "the read after the withdrawal tells it not made")
     }
 
     /**
@@ -751,10 +777,11 @@ class StoredVaultLogsTest {
     }
 
     /**
-     * A re-post is out when the person withdraws the change and signs another; the old answer then arrives (stored). The
-     * withdrawn record is not brought back, the newer one is not dropped, and "not made" was never said while that
-     * request was out. The newer change, whose place the old one took, is said as never to be made, as soon as it is
-     * reported (settled against what the old answer's read verified, with nothing sent).
+     * A re-post is out when the person withdraws the change. While it is out, another device of the account takes the
+     * change's place, this device reads the vault (the place taken by another entry: the withdrawal is told not made, for
+     * good) and the person signs a new change, at the next place, held. The old re-post is then answered `log_head_moved`.
+     * That answer neither brings the withdrawn change back nor drops the newer record, and the next re-send stores the
+     * newer one. Nothing is signed over a withdrawal that is not told (decided on 26 November 2026).
      */
     @Test fun anAnswerForAChangeWithdrawnMeanwhileNeitherBringsItBackNorDropsANewerOne() = runBlocking<Unit> {
         val server = Server()
@@ -762,21 +789,27 @@ class StoredVaultLogsTest {
         val (a, v) = vaultWithBob(server, device)
         server.dropAppends = 1
         assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Remove(bob.userId)))
+        val other = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub))
+        assertIs<VaultLogStatus.Verified>(other.refresh(v, null, null, force = true))
         var inner: AppendOutcome? = null
         server.onAppend = {
             assertIs<HeldWithdrawal.Withdrawn>(a.withdrawAsHeld(v))
+            now += 1000
+            assertIs<AppendOutcome.Appended>(other.append(v, LogAction.Role(bob.userId, "reader")))
+            a.refresh(v, null, null, force = true)
             server.dropAppends = 1
-            inner = a.append(v, LogAction.Role(bob.userId, "reader"))
+            now += 1000
+            inner = a.append(v, LogAction.Role(bob.userId, "writer"))
         }
-        assertIs<HeldResend.Stored>(a.resendHeld().single())
+        assertEquals(listOf<HeldResend>(HeldResend.NotHeld(v)), a.resendHeld(), "the old answer is not this vault's held change any more")
         assertEquals(AppendOutcome.Pending, inner)
         assertNotNull(device.get(StoredVaultLogs.recordKey(alice.userId, v, "pending")), "the newer change is not dropped by the old answer")
-        assertEquals(listOf(FoundKind.MADE_AFTER_ALL), a.heldFindings().map { it.what }, "never 'not made' while its own request was out")
-        val sent = server.appends
-        assertNull(a.heldChange(v), "its place taken: no longer reported as waiting")
-        assertEquals(emptyList<HeldResend>(), a.resendHeld())
-        assertEquals(sent, server.appends)
-        assertEquals(HeldKind.ROLE, a.heldFindings().single { it.what == FoundKind.PLACE_TAKEN }.change)
+        assertEquals(HeldKind.ROLE, assertNotNull(a.heldChange(v), "the newer change is still held").kind)
+        assertEquals(listOf(FoundKind.NOT_MADE), a.heldFindings().map { it.what }, "the withdrawn change's place was taken: not made")
+        assertTrue(a.heldFindings().single().final)
+        assertIs<HeldResend.Stored>(a.resendHeld().single())
+        assertEquals(3, assertIs<VaultLogStatus.Verified>(a.status(v)).state.headSeq, "the newer change stored at the next place")
+        assertEquals(1, signedFor(server, 3).size)
     }
 
     /**
@@ -804,11 +837,12 @@ class StoredVaultLogsTest {
         a.refresh(v, null, null, force = true)
         assertEquals(LetGo.GIVEN_UP, a.heldFindings().single { it.what == FoundKind.MADE_AFTER_ALL }.letGo)
 
+        // A "slow down" tells nothing (decided on 26 November 2026): given up after a read that shows it absent, remembered.
         server.rateLimitAppends = 1
-        assertTrue(assertIs<AppendOutcome.Refused>(a.append(v, LogAction.Add(bob.userId, "reader"))).held)
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Add(bob.userId, "reader")))
         now += StoredVaultLogs.GIVE_UP_MS
         assertEquals(listOf<HeldResend>(HeldResend.GivenUp(v)), a.resendHeld())
-        assertTrue(a.heldFindings().last().let { it.what == FoundKind.GIVEN_UP && it.final }, "known not stored: given up for good")
+        assertTrue(a.heldFindings().last().let { it.what == FoundKind.GIVEN_UP && !it.final && it.absentAtRead }, "cannot tell: given up, absent at the read")
 
         server.loseAppendAnswers = 1
         assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Add(bob.userId, "reader")))
@@ -947,8 +981,8 @@ class StoredVaultLogsTest {
         val v = assertIs<AppendOutcome.Appended>(a.append(null, LogAction.Create("Family"))).state.vaultId
         now += 1000
         server.rateLimitAppends = 1
-        assertTrue(assertIs<AppendOutcome.Refused>(a.append(v, LogAction.Add(bob.userId, "writer"))).held)
-        assertEquals(HeldKnown.NOT_STORED, assertNotNull(a.heldChange(v)).known)
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Add(bob.userId, "writer")))
+        assertEquals(HeldKnown.CANNOT_TELL, assertNotNull(a.heldChange(v)).known, "a slow-down tells nothing")
         var shown: HeldChange? = null
         var during: HeldWithdrawal? = null
         server.onAppend = {
@@ -1251,28 +1285,68 @@ class StoredVaultLogsTest {
      */
     @Test fun theLimitLetsGoOfToldWithdrawalsFirstAndNeverOfAnUnshownMadeAfterAll() = runBlocking<Unit> {
         val server = Server()
-        val (a, v) = vaultWithBob(server)
+        val device = MemoryDeviceState()
+        val (a, v) = vaultWithBob(server, device)
         server.loseAppendAnswers = 1
         assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
         assertIs<HeldWithdrawal.Withdrawn>(a.withdrawAsHeld(v))
         val made = a.heldFindings().single()
         assertEquals(FoundKind.MADE_AFTER_ALL, made.what)
+        // A signed entry for seq 3 that never was stored (refused for its bytes): the withdrawal not told, below.
         now += 1000
-        server.headMovedAppend = LogHead(9, "ab".repeat(32), 0)
-        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "writer")))
+        server.refuseAppend = 400 to "bad_signature"
+        assertIs<AppendOutcome.Refused>(a.append(v, LogAction.Role(bob.userId, "writer")))
         val untold = server.lastFrame()
+        // The records as an earlier build stored them: that withdrawal not told (an answer named a head no read reaches),
+        // the oldest; and after it, withdrawals already told "not made" and their findings, more than the limits hold.
+        val untoldSince = now
+        now += 1000
+        server.dropAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "writer")))
+        plant(device, v,
+            watches = listOf(watchJson(hashOf(untold), 3, untoldSince, told = false, namedSeq = 9)) +
+                (1..StoredVaultLogs.MAX_WATCHES).map { watchJson(fakeHash(it), 3, now + it, told = true) },
+            findings = (1..StoredVaultLogs.MAX_FINDINGS).map { foundJson("not_made:$v:" + fakeHash(it), now + it) })
+        now += 100_000
+        // The withdrawal of the change held now runs the limits.
         assertIs<HeldWithdrawal.Withdrawn>(a.withdrawAsHeld(v))
-        assertEquals(1, a.heldFindings().size, "a read short of the head the answer named says nothing")
-        repeat(StoredVaultLogs.MAX_FINDINGS) {
-            now += 1000
-            server.dropAppends = 1
-            assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "writer")))
-            assertIs<HeldWithdrawal.Withdrawn>(a.withdrawAsHeld(v))
-        }
         assertTrue(a.heldFindings().any { it.id == made.id }, "an unshown 'made after all' is kept while anything else can go")
         server.lateAppend(v, untold)
         a.refresh(v, null, null, force = true)
         assertTrue(a.heldFindings().any { it.what == FoundKind.MADE_AFTER_ALL && it.id != made.id }, "the untold withdrawal outlived those already told")
+    }
+
+    private fun hashOf(frame: String): String = Bytes.toHexLower(crypto.sha256(Bytes.fromB64(frame)))
+
+    /** A hash no entry has, the [n]th. */
+    private fun fakeHash(n: Int): String = n.toString().padStart(64, '0')
+
+    /** One memory of a let-go change of role at [seq], in its at-rest form. */
+    private fun watchJson(hash: String, seq: Long, since: Long, told: Boolean, why: String = "WITHDRAWN", namedSeq: Long? = null): String =
+        """{"hash":"$hash","seq":$seq,"kind":"ROLE","signedAt":$since,"why":"$why",""" +
+            (namedSeq?.let { """"namedSeq":$it,"namedHash":"${"ab".repeat(32)}",""" } ?: "") + """"since":$since,"told":$told}"""
+
+    /** One finding "not made" in its at-rest form. */
+    private fun foundJson(id: String, at: Long): String = """{"id":"$id","kind":"ROLE","what":"NOT_MADE","signedAt":$at,"at":$at}"""
+
+    /**
+     * Memories and findings of [v] written beside what [device] holds for alice, as an earlier build stored them: the
+     * memories added to the list at rest, the findings after those kept, and the vault in the findings' index.
+     */
+    private fun plant(device: MemoryDeviceState, v: String, watches: List<String>, findings: List<String> = emptyList()) {
+        fun merged(part: String, more: List<String>) {
+            if (more.isEmpty()) return
+            val key = StoredVaultLogs.recordKey(alice.userId, v, part)
+            val kept = device.get(key)?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotEmpty() }
+            device.set(key, "[" + (listOfNotNull(kept) + more).joinToString(",") + "]")
+        }
+        merged("watch", watches)
+        merged("found", findings)
+        if (findings.isNotEmpty()) {
+            val index = "ovh.log|${alice.userId}|found-index"
+            val ids = (device.get(index)?.split(',')?.filter { it.isNotEmpty() }.orEmpty() + v).toSortedSet()
+            device.set(index, ids.joinToString(","))
+        }
     }
 
     /**
@@ -1514,13 +1588,14 @@ class StoredVaultLogsTest {
 
     /**
      * A re-send that the origin's own guard stopped (nothing left this device) puts the record back as it was: a change
-     * known not stored stays known not stored, although the record was marked "cannot tell" before the send.
+     * known not stored (its first send stopped by the guard too) stays known not stored, although the record was marked
+     * as sent before the send.
      */
     @Test fun aResendTheOriginsGuardStoppedLeavesTheRecordAsItWas() = runBlocking<Unit> {
         val server = Server()
         val (a, v) = vaultWithBob(server)
-        server.rateLimitAppends = 1
-        assertTrue(assertIs<AppendOutcome.Refused>(a.append(v, LogAction.Role(bob.userId, "reader"))).held)
+        server.refuseAppend = 0 to io.silencelen.andvari.core.client.net.ORIGIN_STOPPED
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
         assertEquals(HeldKnown.NOT_STORED, assertNotNull(a.heldChange(v)).known)
         server.refuseAppend = 0 to io.silencelen.andvari.core.client.net.ORIGIN_STOPPED
         assertEquals(listOf<HeldResend>(HeldResend.Waiting(v)), a.resendHeld())
@@ -1538,7 +1613,8 @@ class StoredVaultLogsTest {
     @Test fun theLimitLetsGoOfAGivenUpChangeAfterAToldWithdrawalAndBeforeAnUntoldOne() = runBlocking<Unit> {
         suspend fun run(told: Int): List<HeldFinding> {
             val server = Server()
-            val (a, v) = vaultWithBob(server)
+            val device = MemoryDeviceState()
+            val (a, v) = vaultWithBob(server, device)
             server.dropAppends = 1
             assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
             val givenUp = server.lastFrame()
@@ -1550,12 +1626,14 @@ class StoredVaultLogsTest {
                 assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
                 assertIs<HeldWithdrawal.Withdrawn>(a.withdrawAsHeld(v))
             }
-            repeat(StoredVaultLogs.MAX_WATCHES - told) {
-                now += 1000
-                server.headMovedAppend = LogHead(9, "ab".repeat(32), 0)
-                assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
-                assertIs<HeldWithdrawal.Withdrawn>(a.withdrawAsHeld(v))
-            }
+            // One change held now; beside it the withdrawals not told yet (an answer named a head no read reaches), as an
+            // earlier build stored them, all but the last; the withdrawal of the change held runs the limit.
+            now += 1000
+            server.dropAppends = 1
+            assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+            plant(device, v, (1 until StoredVaultLogs.MAX_WATCHES - told).map { watchJson(fakeHash(it), 2, now + it, told = false, namedSeq = 9) })
+            now += 100_000
+            assertIs<HeldWithdrawal.Withdrawn>(a.withdrawAsHeld(v))
             server.lateAppend(v, givenUp)
             a.refresh(v, null, null, force = true)
             return a.heldFindings()
@@ -2856,6 +2934,1242 @@ class StoredVaultLogsTest {
             listOf("repost" to r.toString(), "status" to (x.status(v) as? VaultLogStatus.Frozen)?.let { "frozen:${it.seq}" }, "held" to x.heldChange(v)?.toString().toString()).toString())
     }
 
+    /** A device of the owner's whose own change at seq 3 the server stored and the device verified, still held. */
+    private class OwnChangeVerified(val x: StoredVaultLogs, val device: DeviceState, val account: SharedState, val vaultId: String, val held: String)
+
+    /**
+     * The owner's vault "Family" ([family]), verified to seq 2 by a device of hers that holds the key. The device signs
+     * [action] at seq 3; the server stores it and the answer is lost, so it is held. The device's own read then verifies
+     * seq 3, and the change is still held: nothing has settled it (heldChange() would, so it is not called here).
+     */
+    private suspend fun ownChangeVerified(server: Server, action: LogAction = LogAction.Role(bob.userId, "writer"),
+                                          device: DeviceState = MemoryDeviceState()): OwnChangeVerified {
+        val (_, v) = family(server)
+        val acct = SharedState()
+        val x = engine(server, alice, acct, mapOf(bob.userId to bob.pub), device)
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(x.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), x.adoption(v))
+        server.loseAppendAnswers = 1
+        now += 1000
+        assertEquals(AppendOutcome.Pending, x.append(v, action), "its answer was lost")
+        assertEquals(4, server.logs.getValue(v).size, "the server stored it at seq 3")
+        val held = hashAt(server, v, 3)
+        assertEquals(held, x.heldEntryHash(v))
+        assertEquals(3, assertIs<VaultLogStatus.Verified>(x.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(held, x.heldEntryHash(v), "verified by the device's own read, and still held")
+        return OwnChangeVerified(x, device, acct, v, held)
+    }
+
+    /** The server put back to seq 1, and another device of the owner's grows it on another chain to seq 4. */
+    private suspend fun restoreAndGrow(server: Server, v: String) {
+        server.logs[v] = server.logs.getValue(v).take(2).toMutableList()
+        grow(server, v, "writer", "reader", "writer")
+    }
+
+    /**
+     * Decided on 24 November 2026: at a freeze over a chain that parts from this device's, a change held at or past the
+     * place where the chains part is let go even where this device had verified it, as every other change held there,
+     * so nothing says it was made. The device's change at seq 3 was stored and verified, its answer lost; the server is put
+     * back to seq 1 and grown past seq 3 on another chain, and the next read freezes the vault at seq 2. Then nothing is
+     * held, the general re-send says nothing of it, and nothing is found. Before, the change was kept and the re-send told
+     * it stored. In another bed the freezing read is the look's own, and the look answers frozen.
+     */
+    @Test fun aChangeThisDeviceVerifiedPastThePartingIsLetGoAtTheFreeze() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server)
+        val v = o.vaultId
+        restoreAndGrow(server, v)
+        assertEquals(2L, assertIs<VaultLogStatus.Frozen>(o.x.refresh(v, 4, hashAt(server, v, 4))).seq, "frozen where the chains part")
+        // The re-send first: heldChange() would settle a held change against the verified log itself.
+        assertEquals(
+            listOf("re-send" to "[]", "held" to "null", "findings" to "[]").toString(),
+            listOf("re-send" to o.x.resendHeld().toString(), "held" to o.x.heldChange(v).toString(), "findings" to o.x.heldFindings().toString()).toString(),
+        )
+
+        val server2 = Server()
+        val l = ownChangeVerified(server2)
+        restoreAndGrow(server2, l.vaultId)
+        assertEquals(
+            listOf("look" to HeldLook.Frozen(l.vaultId).toString(), "status" to "frozen:2", "findings" to "[]").toString(),
+            listOf("look" to l.x.lookHeld(l.vaultId).toString(), "status" to (l.x.status(l.vaultId) as? VaultLogStatus.Frozen)?.let { "frozen:${it.seq}" },
+                "findings" to l.x.heldFindings().toString()).toString(),
+        )
+    }
+
+    /**
+     * The same with the person's deletion of the vault held: at the freeze it is let go, no finding says the vault was
+     * deleted, and the re-send does not tell it stored. Before, the re-send told it stored and kept a "made" finding.
+     */
+    @Test fun aDeletionThisDeviceVerifiedPastThePartingIsNotToldMade() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server, LogAction.Delete)
+        val v = o.vaultId
+        restoreAndGrow(server, v)
+        assertEquals(2L, assertIs<VaultLogStatus.Frozen>(o.x.refresh(v, 4, hashAt(server, v, 4))).seq)
+        val resent = o.x.resendHeld()
+        val found = o.x.heldFindings()
+        assertEquals(
+            listOf("stored" to false, "made" to false, "held" to "null", "look" to HeldLook.NothingHeld(v).toString()).toString(),
+            listOf("stored" to resent.any { it is HeldResend.Stored }, "made" to found.any { it.what == FoundKind.MADE || it.what == FoundKind.MADE_AFTER_ALL },
+                "held" to o.x.heldChange(v).toString(), "look" to o.x.lookHeld(v).toString()).toString(),
+            "re-send $resent, findings $found",
+        )
+    }
+
+    /**
+     * A limit, written down: the person re-sends the change after the restore and before any read of the log. The re-send
+     * settles it from what this device verified and reads nothing, so it is told stored: the device cannot know yet. After
+     * the freeze that follows, the same call finds nothing held.
+     */
+    @Test fun aRepostBeforeAnyReadAfterTheRestoreIsToldStoredFromWhatTheDeviceVerified() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server)
+        val v = o.vaultId
+        restoreAndGrow(server, v)
+        val f0 = server.fetches
+        val sent = server.appends
+        assertEquals(3, assertIs<HeldRepost.Stored>(o.x.repostHeld(v, o.held)).state.headSeq, "told stored from what the device verified")
+        assertEquals(0 to 0, (server.fetches - f0) to (server.appends - sent), "nothing read, nothing sent")
+        assertIs<VaultLogStatus.Frozen>(o.x.refresh(v, 4, hashAt(server, v, 4)))
+        assertEquals(HeldRepost.NothingHeld, o.x.repostHeld(v, o.held))
+    }
+
+    /**
+     * Only a change held at or past the place where the chains part is let go: one the served chain holds below that place
+     * is still told stored. A device verified to seq 2 holds a change at seq 3 whose answer was lost after the server stored
+     * it; the owner adds seq 4 and 5 on top, and another device of the account verifies seq 5, so the account records it.
+     * The server, put back to seq 4, grows another entry at seq 5: the vault freezes at 5, and the general re-send tells the
+     * change stored. (One whose place another entry took is told so: aHeldChangeBelowTheForkPlaceIsToldPlaceTaken.)
+     */
+    @Test fun aChangeTheServedChainHoldsBelowThePartingIsStillToldStored() = runBlocking<Unit> {
+        val server = Server()
+        val (owner, v) = family(server)
+        val acct = SharedState()
+        val x = engine(server, alice, acct, emptyMap())
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(x.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), x.adoption(v))
+        server.loseAppendAnswers = 1
+        now += 1000
+        assertEquals(AppendOutcome.Pending, x.append(v, LogAction.Role(bob.userId, "writer")), "held at seq 3, stored")
+        assertEquals(4, server.logs.getValue(v).size)
+        assertEquals(3, assertIs<VaultLogStatus.Verified>(owner.refresh(v, null, null, force = true)).state.headSeq)
+        for (r in listOf("reader", "writer")) {
+            now += 1000
+            assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Role(bob.userId, r)))
+        }
+        now += 11 * 60_000L
+        val y = engine(server, alice, acct, emptyMap())
+        assertEquals(5, assertIs<VaultLogStatus.Verified>(y.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), y.adoption(v))
+        assertEquals(5L, acct.doc.vaults.getValue(v).seq, "the account records seq 5")
+
+        server.logs[v] = server.logs.getValue(v).take(5).toMutableList()
+        grow(server, v, "reader")
+        assertEquals(5L, assertIs<VaultLogStatus.Frozen>(x.refresh(v, null, null, force = true), "x: ${x.status(v)}").seq)
+        val resent = x.resendHeld()
+        assertEquals(listOf(v to 4L), resent.map { it.vaultId to (it as HeldResend.Stored).state.headSeq }, "told stored: $resent")
+    }
+
+    /**
+     * The server serves this device's own chain again after the freeze: it holds the change that was let go. The vault
+     * stays frozen, the change is not taken back as made, and nothing is sent for it. In the same call, a change the same
+     * engine holds for another vault (no answer) is sent, and stored.
+     */
+    @Test fun theOwnChainServedAgainAfterTheFreezeDoesNotMakeTheDroppedChangeMade() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server)
+        val v = o.vaultId
+        val own = server.logs.getValue(v).toList()
+        restoreAndGrow(server, v)
+        assertEquals(2L, assertIs<VaultLogStatus.Frozen>(o.x.refresh(v, 4, hashAt(server, v, 4))).seq)
+        server.logs[v] = own.toMutableList()
+        assertEquals(2L, assertIs<VaultLogStatus.Frozen>(o.x.refresh(v, 3, hashAt(server, v, 3))).seq, "frozen stays")
+
+        now += 1000
+        val w = assertIs<AppendOutcome.Appended>(o.x.append(null, LogAction.Create("Other"))).state.vaultId
+        server.dropAppends = 1
+        now += 1000
+        assertEquals(AppendOutcome.Pending, o.x.append(w, LogAction.Add(bob.userId, "writer")), "held for the other vault")
+        val sent = server.appends
+        val resent = o.x.resendHeld()
+        assertEquals(
+            listOf("re-send" to listOf(w to "Stored"), "sends" to 1, "held" to "null", "made" to false).toString(),
+            listOf("re-send" to resent.map { it.vaultId to it::class.simpleName }, "sends" to server.appends - sent, "held" to o.x.heldChange(v).toString(),
+                "made" to o.x.heldFindings().any { it.vaultId == v && (it.what == FoundKind.MADE || it.what == FoundKind.MADE_AFTER_ALL) }).toString(),
+        )
+        assertIs<VaultLogStatus.Frozen>(o.x.status(v))
+    }
+
+    /**
+     * A restart between the freeze and the re-send: an engine started again over the same device state holds nothing for
+     * the vault, and nothing says the change was made. Before, the held record outlived the freeze and the re-send told it
+     * stored.
+     */
+    @Test fun afterARestartPastTheFreezeNothingIsHeldAndNothingSaysMade() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server)
+        val v = o.vaultId
+        restoreAndGrow(server, v)
+        assertIs<VaultLogStatus.Frozen>(o.x.refresh(v, 4, hashAt(server, v, 4)))
+        val again = engine(server, alice, o.account, mapOf(bob.userId to bob.pub), o.device)
+        assertEquals(
+            listOf("re-send" to "[]", "held" to "null", "look" to HeldLook.NothingHeld(v).toString(), "findings" to "[]").toString(),
+            listOf("re-send" to again.resendHeld().toString(), "held" to again.heldChange(v).toString(), "look" to again.lookHeld(v).toString(),
+                "findings" to again.heldFindings().toString()).toString(),
+        )
+    }
+
+    /** A device verified to seq 2 with the key, holding a change at seq 3 that got no answer (nothing stored). */
+    private suspend fun heldUnstored(server: Server, account: SharedState, device: MemoryDeviceState): Pair<StoredVaultLogs, String> {
+        val (_, v) = family(server)
+        val x = engine(server, alice, account, emptyMap(), device)
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(x.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), x.adoption(v))
+        server.dropAppends = 1
+        now += 1000
+        assertEquals(AppendOutcome.Pending, x.append(v, LogAction.Role(bob.userId, "writer")), "held at seq 3")
+        return x to v
+    }
+
+    /**
+     * The freeze at the account's record of another genesis does not come from the served chain, which may hold the held
+     * change: the change is kept, as before.
+     */
+    @Test fun theFreezeAtARecordOfAnotherGenesisKeepsAHeldChange() = runBlocking<Unit> {
+        val server = Server()
+        val acct = SharedState()
+        val (x, v) = heldUnstored(server, acct, MemoryDeviceState())
+        val held = assertNotNull(x.heldEntryHash(v))
+        recordOf(acct, v, "cd".repeat(32), 2, hashAt(server, v, 2))
+        assertEquals(0L, assertIs<VaultLogStatus.Frozen>(x.refresh(v, null, null, force = true)).seq)
+        assertEquals(held, x.heldEntryHash(v), "still held")
+    }
+
+    /**
+     * The freeze at a bundle's checkpoint that names another hash than this device verified does not come from the served
+     * chain either: the held change is kept, as before.
+     */
+    @Test fun theFreezeAtACheckpointOfAnotherHashKeepsAHeldChange() = runBlocking<Unit> {
+        val server = Server()
+        val acct = SharedState()
+        val device = MemoryDeviceState()
+        val (x, v) = heldUnstored(server, acct, device)
+        val held = assertNotNull(x.heldEntryHash(v))
+        val linked = engine(server, alice, acct, emptyMap(), device, mapOf(v to Checkpoint(1, "a".repeat(64))))
+        assertEquals(1L, assertIs<VaultLogStatus.Frozen>(linked.refresh(v, null, null, force = true)).seq)
+        assertEquals(held, linked.heldEntryHash(v), "still held")
+    }
+
+    /** A device state whose next write of [stopAt] throws, once, before anything is written there: the program stopped at that write. */
+    private class StopsOnce(val inner: MemoryDeviceState) : DeviceState {
+        var stopAt: String? = null
+        override fun get(key: String): String? = inner.get(key)
+        override fun keys(): Set<String> = inner.keys()
+        override fun set(key: String, value: String?) {
+            if (key == stopAt) {
+                stopAt = null
+                error("stopped before this write")
+            }
+            inner.set(key, value)
+        }
+    }
+
+    /** The engine's record [part] of [v] on this device (its key at rest). */
+    private fun rec(v: String, part: String) = StoredVaultLogs.recordKey(alice.userId, v, part)
+
+    /** The engine's index of the vaults with a held change (its key at rest). */
+    private val pendingIndex get() = "ovh.log|${alice.userId}|pending-index"
+
+    /**
+     * [ownChangeVerified]'s course on a device state that stops once at the write of [stopKey] in the read that finds the
+     * parting (the server put back to seq 1 and grown to seq 4 on another chain); then an engine started again over the
+     * same state. Returns that engine and the vault.
+     */
+    private suspend fun stoppedInTheFreezingRead(server: Server, stopKey: (String) -> String,
+                                                 action: LogAction = LogAction.Role(bob.userId, "writer")): Pair<StoredVaultLogs, String> {
+        val device = StopsOnce(MemoryDeviceState())
+        val o = ownChangeVerified(server, action, device)
+        val v = o.vaultId
+        restoreAndGrow(server, v)
+        device.stopAt = stopKey(v)
+        val r = runCatching { o.x.refresh(v, 4, hashAt(server, v, 4)) }
+        assertTrue(r.isFailure, "the read stopped at that write: $r")
+        return engine(server, alice, o.account, mapOf(bob.userId to bob.pub), device.inner) to v
+    }
+
+    /** "Verified:3", "Frozen:2", "Withheld:3" (the state's head), or the kind. */
+    private fun standing(st: VaultLogStatus): String = when (st) {
+        is VaultLogStatus.Verified -> "Verified:${st.state.headSeq}"
+        is VaultLogStatus.Frozen -> "Frozen:${st.seq}"
+        is VaultLogStatus.Withheld -> "Withheld:${st.state.headSeq}"
+        else -> st::class.simpleName.toString()
+    }
+
+    /**
+     * After a stop in the read that finds the parting, an engine started again tells nothing stored or made for the change
+     * this device verified on the lost chain, writes no finding, and its next read freezes the vault where a read without
+     * the stop would have. [beforeNextRead] is the standing the stop left.
+     */
+    private suspend fun assertNothingSaysMadeAfterTheStop(again: StoredVaultLogs, v: String, server: Server, beforeNextRead: String) {
+        assertEquals(beforeNextRead, standing(again.status(v)), "the standing the stop left")
+        val resent = again.resendHeld()
+        val found = again.heldFindings()
+        assertEquals(
+            listOf("re-send" to "[]", "held" to "null", "findings" to "[]").toString(),
+            listOf("re-send" to resent.toString(), "held" to again.heldChange(v).toString(), "findings" to found.toString()).toString(),
+        )
+        assertEquals("Frozen:2", standing(again.refresh(v, 4, hashAt(server, v, 4))), "the next read reaches the freeze")
+    }
+
+    /**
+     * A stop at the first write of the read that finds the parting (the letting go of the held change, decided on 25
+     * November 2026 to come first): nothing of that read is kept, so the device stands where it stood before it, verified
+     * to seq 3 with the change held; its next read freezes the vault at seq 2 and lets the change go, and then nothing says
+     * it was made. (Before that next read the device has not seen the parting: a re-send would settle the change from its
+     * own verified log, as before any read.) Before, the freeze flag came first: a stop at the letting go left the vault
+     * frozen with the change held, and the re-send after a restart told it stored.
+     */
+    @Test fun aStopAtTheFirstWriteOfTheFreezingReadKeepsNothingOfItAndTheNextReadLetsTheChangeGo() = runBlocking<Unit> {
+        val server = Server()
+        val (again, v) = stoppedInTheFreezingRead(server, { rec(it, "pending") })
+        assertEquals(listOf("Verified:3", "true"), listOf(standing(again.status(v)), (again.heldEntryHash(v) != null).toString()), "nothing of the read kept")
+        assertEquals("Frozen:2", standing(again.refresh(v, 4, hashAt(server, v, 4))))
+        assertEquals(
+            listOf("re-send" to "[]", "held" to "null", "findings" to "[]").toString(),
+            listOf("re-send" to again.resendHeld().toString(), "held" to again.heldChange(v).toString(), "findings" to again.heldFindings().toString()).toString(),
+        )
+    }
+
+    /** The same with the person's deletion of the vault: after the next read, nothing tells it stored and no finding says the vault was deleted. */
+    @Test fun aStopAtTheFirstWriteOfTheFreezingReadNeverMakesADeletionMade() = runBlocking<Unit> {
+        val server = Server()
+        val (again, v) = stoppedInTheFreezingRead(server, { rec(it, "pending") }, LogAction.Delete)
+        assertEquals("Verified:3", standing(again.status(v)), "nothing of the read kept")
+        assertEquals("Frozen:2", standing(again.refresh(v, 4, hashAt(server, v, 4))))
+        val resent = again.resendHeld()
+        val found = again.heldFindings()
+        assertEquals(listOf(false, false), listOf(resent.any { it is HeldResend.Stored }, found.any { it.what == FoundKind.MADE || it.what == FoundKind.MADE_AFTER_ALL }),
+            "re-send $resent, findings $found")
+    }
+
+    /** A stop at the second write of the read's letting go (the index of held changes): nothing held, nothing said, the next read freezes. */
+    @Test fun aStopAtTheIndexOfHeldChangesInTheFreezingReadSaysNothingMade() = runBlocking<Unit> {
+        val server = Server()
+        val (again, v) = stoppedInTheFreezingRead(server, { pendingIndex })
+        assertNothingSaysMadeAfterTheStop(again, v, server, "Verified:3")
+    }
+
+    /** A stop at the write of the verified state, after the letting go: the vault unfrozen with nothing held; the next read freezes. */
+    @Test fun aStopAtTheStateInTheFreezingReadSaysNothingMade() = runBlocking<Unit> {
+        val server = Server()
+        val (again, v) = stoppedInTheFreezingRead(server, { rec(it, StoredVaultLogs.STATE_PART) })
+        assertNothingSaysMadeAfterTheStop(again, v, server, "Verified:3")
+    }
+
+    /** A stop at the write of the verified hashes: the state already at seq 1, nothing held; the next read freezes. */
+    @Test fun aStopAtTheHashesInTheFreezingReadSaysNothingMade() = runBlocking<Unit> {
+        val server = Server()
+        val (again, v) = stoppedInTheFreezingRead(server, { rec(it, "hashes") })
+        assertNothingSaysMadeAfterTheStop(again, v, server, "Verified:1")
+    }
+
+    /** A stop at the write of the freeze flag, the last of that read: the state at seq 1, nothing held; the next read freezes. */
+    @Test fun aStopAtTheFreezeFlagSaysNothingMade() = runBlocking<Unit> {
+        val server = Server()
+        val (again, v) = stoppedInTheFreezingRead(server, { rec(it, "flag") })
+        assertNothingSaysMadeAfterTheStop(again, v, server, "Verified:1")
+    }
+
+    /**
+     * A vault frozen while a change this device verified at or past the place of the freeze is still held (as a stop
+     * between the freeze and the letting go left it before 25 November 2026): an engine started over that state never
+     * tells it stored or made. The first road that settles it lets it go, with no finding, and answers frozen.
+     */
+    @Test fun aChangeStillHeldInAFrozenVaultIsLetGoWithNothingSaid() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server)
+        o.device.set(rec(o.vaultId, "flag"), "frozen:2")
+        val again = engine(server, alice, o.account, mapOf(bob.userId to bob.pub), o.device)
+        assertEquals(
+            listOf("re-send" to listOf(HeldResend.Frozen(o.vaultId)).toString(), "held" to "null", "findings" to "[]").toString(),
+            listOf("re-send" to again.resendHeld().toString(), "held" to again.heldChange(o.vaultId).toString(), "findings" to again.heldFindings().toString()).toString(),
+        )
+
+        val server2 = Server()
+        val d = ownChangeVerified(server2, LogAction.Delete)
+        d.device.set(rec(d.vaultId, "flag"), "frozen:2")
+        val again2 = engine(server2, alice, d.account, mapOf(bob.userId to bob.pub), d.device)
+        assertEquals(HeldLook.Frozen(d.vaultId), again2.lookHeld(d.vaultId))
+        assertTrue(again2.heldFindings().none { it.what == FoundKind.MADE || it.what == FoundKind.MADE_AFTER_ALL }, "no finding says the vault was deleted")
+    }
+
+    /** [ownChangeVerified], and the server put back to seq 2: it lost only the device's change at seq 3. Returns the chain it lost. */
+    private suspend fun lostOnlyTheOwnChange(server: Server, o: OwnChangeVerified): List<String> {
+        val lost = server.logs.getValue(o.vaultId).toList()
+        server.logs[o.vaultId] = lost.take(3).toMutableList()
+        return lost
+    }
+
+    /**
+     * After a read that shows the server serves less, a change is no longer told stored from this device's own verified
+     * log (decided on 25 November 2026). The server is put back to seq 2: it lost only the device's own change at seq 3,
+     * and the device's read leaves the vault withheld. It is still reported as waiting; the person's re-send says it waits
+     * and sends nothing; the look reads and finds it still held; a held deletion is not told stored and no finding says the
+     * vault was deleted; withdrawing or dropping it is not refused as if nothing were held. When the
+     * server serves the chain the device verified again, the read verifies the vault and the change is told stored.
+     * Before, each said the change was made while the vault was withheld.
+     */
+    @Test fun aChangeVerifiedOnlyHereWaitsInAWithheldVault() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server)
+        val v = o.vaultId
+        val lost = lostOnlyTheOwnChange(server, o)
+        assertEquals("Withheld:3", standing(o.x.refresh(v, 2, hashAt(server, v, 2))))
+        val sent = server.appends
+        val f0 = server.fetches
+        assertNotNull(o.x.heldChange(v), "still reported as waiting")
+        val r = o.x.repostHeld(v, o.held)
+        val look = o.x.lookHeld(v)
+        assertEquals(
+            listOf("repost" to "Waiting", "look" to "StillHeld", "look read" to true, "sends" to 0, "held" to o.held, "findings" to "[]", "standing" to "Withheld:3").toString(),
+            listOf("repost" to r::class.simpleName, "look" to look::class.simpleName, "look read" to (server.fetches > f0), "sends" to server.appends - sent,
+                "held" to o.x.heldEntryHash(v), "findings" to o.x.heldFindings().toString(), "standing" to standing(o.x.status(v))).toString(),
+        )
+        server.logs[v] = lost.toMutableList()
+        assertEquals("Verified:3", standing(o.x.refresh(v, 3, hashAt(server, v, 3))))
+        assertIs<HeldRepost.Stored>(o.x.repostHeld(v, o.held), "the read verified it: stored")
+
+        val server2 = Server()
+        val d = ownChangeVerified(server2, LogAction.Delete)
+        lostOnlyTheOwnChange(server2, d)
+        assertEquals("Withheld:3", standing(d.x.refresh(d.vaultId, 2, hashAt(server2, d.vaultId, 2))))
+        val sent2 = server2.appends
+        val resent = d.x.resendHeld()
+        assertEquals(
+            listOf("re-send" to listOf(HeldResend.Waiting(d.vaultId)).toString(), "sends" to 0, "made" to false).toString(),
+            listOf("re-send" to resent.toString(), "sends" to server2.appends - sent2,
+                "made" to d.x.heldFindings().any { it.what == FoundKind.MADE || it.what == FoundKind.MADE_AFTER_ALL }).toString(),
+        )
+        assertNotNull(d.x.heldChange(d.vaultId), "still reported as waiting")
+        // The person may still let it go: a waiting change is held, not settled.
+        assertFalse(d.x.dropHalfMade(d.vaultId) == HeldWithdrawal.Kept(d.vaultId, HeldWithdrawal.NOTHING_HELD), "dropping it is not refused as nothing held")
+
+        val server3 = Server()
+        val w = ownChangeVerified(server3)
+        lostOnlyTheOwnChange(server3, w)
+        assertEquals("Withheld:3", standing(w.x.refresh(w.vaultId, 2, hashAt(server3, w.vaultId, 2))))
+        assertFalse(w.x.withdraw(w.vaultId, w.held) == HeldWithdrawal.Kept(w.vaultId, HeldWithdrawal.NOTHING_HELD), "withdrawing it is not refused as nothing held")
+    }
+
+    /**
+     * [lostOnlyTheOwnChange]'s course on a device state that stops once at the write of [stopKey] in the read that leaves
+     * the vault withheld; then an engine started again over the same state. Returns that engine and the vault.
+     */
+    private suspend fun stoppedInTheWithholdingRead(server: Server, stopKey: (String) -> String): Pair<StoredVaultLogs, OwnChangeVerified> {
+        val device = StopsOnce(MemoryDeviceState())
+        val o = ownChangeVerified(server, device = device)
+        lostOnlyTheOwnChange(server, o)
+        device.stopAt = stopKey(o.vaultId)
+        val r = runCatching { o.x.refresh(o.vaultId, 2, hashAt(server, o.vaultId, 2)) }
+        assertTrue(r.isFailure, "the read stopped at that write: $r")
+        return engine(server, alice, o.account, mapOf(bob.userId to bob.pub), device.inner) to o
+    }
+
+    /** After a stop in the read that withholds the vault, the change waits: not told stored, nothing sent, no finding, withheld. */
+    private suspend fun assertTheChangeWaitsAfterTheStop(again: StoredVaultLogs, server: Server, o: OwnChangeVerified) {
+        val sent = server.appends
+        val resent = again.resendHeld()
+        assertEquals(
+            listOf("standing" to "Withheld:3", "re-send" to listOf(HeldResend.Waiting(o.vaultId)).toString(), "sends" to 0, "findings" to "[]").toString(),
+            listOf("standing" to standing(again.status(o.vaultId)), "re-send" to resent.toString(), "sends" to server.appends - sent,
+                "findings" to again.heldFindings().toString()).toString(),
+        )
+    }
+
+    /** A stop at the write of the verified state, after the withheld flag (decided on 25 November 2026 to come first): withheld, the change waits. */
+    @Test fun aStopAtTheStateInTheWithholdingReadLeavesTheChangeWaiting() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = stoppedInTheWithholdingRead(server, { rec(it, StoredVaultLogs.STATE_PART) })
+        assertTheChangeWaitsAfterTheStop(again, server, o)
+    }
+
+    /** A stop at the write of the verified hashes, the last of that read: withheld, the change waits. */
+    @Test fun aStopAtTheHashesInTheWithholdingReadLeavesTheChangeWaiting() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = stoppedInTheWithholdingRead(server, { rec(it, "hashes") })
+        assertTheChangeWaitsAfterTheStop(again, server, o)
+    }
+
+    private fun madeFound(e: StoredVaultLogs, v: String) = e.heldFindings().any { it.vaultId == v && (it.what == FoundKind.MADE || it.what == FoundKind.MADE_AFTER_ALL) }
+
+    /**
+     * [ownChangeVerified], then the server put back to seq 1 and grown to seq 4 on another chain while the app was shut;
+     * an engine started again over the same device state, which has read nothing yet.
+     */
+    private suspend fun restartedAfterTheRestore(server: Server, action: LogAction = LogAction.Role(bob.userId, "writer")): Pair<StoredVaultLogs, OwnChangeVerified> {
+        val o = ownChangeVerified(server, action)
+        restoreAndGrow(server, o.vaultId)
+        return engine(server, alice, o.account, mapOf(bob.userId to bob.pub), o.device) to o
+    }
+
+    /**
+     * Decided on 25 November 2026: until this engine has read a vault's log in this run, a change it holds for that vault
+     * is not settled from the device's own record. A held deletion verified on the lost chain; the freezing read stops at
+     * its first write; started again, the opening's look (it reads nothing) lists the deletion as waiting and writes no
+     * finding; the next read freezes the vault, lets the deletion go, and nothing says it was made. Before, the look wrote
+     * a "made" finding that outlived the read.
+     */
+    @Test fun aStopAtTheFirstWriteThenTheOpeningsLookTellsNothingMade() = runBlocking<Unit> {
+        val server = Server()
+        val (again, v) = stoppedInTheFreezingRead(server, { rec(it, "pending") }, LogAction.Delete)
+        val listed = again.heldChange(v) != null
+        val madeBefore = madeFound(again, v)
+        val after = standing(again.refresh(v, 4, hashAt(server, v, 4)))
+        assertEquals(
+            listOf("listed as waiting" to true, "made before the read" to false, "after the read" to "Frozen:2", "made after" to false, "held after" to "null").toString(),
+            listOf("listed as waiting" to listed, "made before the read" to madeBefore, "after the read" to after, "made after" to madeFound(again, v),
+                "held after" to again.heldChange(v).toString()).toString(),
+        )
+    }
+
+    /** The same course with no read before the restart (the server put back while the app was shut): the same answers. */
+    @Test fun aServerPutBackWhileTheAppWasShutTellsNothingMadeBeforeOrAfterTheRead() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = restartedAfterTheRestore(server, LogAction.Delete)
+        val v = o.vaultId
+        val listed = again.heldChange(v) != null
+        val madeBefore = madeFound(again, v)
+        val after = standing(again.refresh(v, 4, hashAt(server, v, 4)))
+        assertEquals(
+            listOf("listed as waiting" to true, "made before the read" to false, "after the read" to "Frozen:2", "made after" to false, "held after" to "null").toString(),
+            listOf("listed as waiting" to listed, "made before the read" to madeBefore, "after the read" to after, "made after" to madeFound(again, v),
+                "held after" to again.heldChange(v).toString()).toString(),
+        )
+    }
+
+    /** The opening's look before any read reads and sends nothing, and lists a change of role as waiting, with no finding. Before, it settled it as stored and stopped listing it. */
+    @Test fun theOpeningsLookBeforeAnyReadListsTheChangeAsWaiting() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = restartedAfterTheRestore(server)
+        val f0 = server.fetches
+        val sent = server.appends
+        val listed = again.heldChange(o.vaultId)
+        assertEquals(
+            listOf("listed" to o.held, "findings" to "[]", "reads" to 0, "sends" to 0, "still held" to o.held).toString(),
+            listOf("listed" to listed?.hash, "findings" to again.heldFindings().toString(), "reads" to server.fetches - f0, "sends" to server.appends - sent,
+                "still held" to again.heldEntryHash(o.vaultId)).toString(),
+        )
+    }
+
+    /** The person's "send it now" before any read reads the vault first: the read freezes it and lets the deletion go, and the answer is frozen, never stored; nothing is sent. */
+    @Test fun sendItNowBeforeAnyReadReadsFirstAndIsNotToldStored() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = restartedAfterTheRestore(server, LogAction.Delete)
+        val v = o.vaultId
+        val f0 = server.fetches
+        val sent = server.appends
+        val r = again.repostHeld(v, o.held)
+        assertEquals(
+            listOf("repost" to HeldRepost.Refused(StoredVaultLogs.VAULT_FROZEN).toString(), "read" to true, "sends" to 0, "standing" to "Frozen:2", "made" to false).toString(),
+            listOf("repost" to r.toString(), "read" to (server.fetches > f0), "sends" to server.appends - sent, "standing" to standing(again.status(v)),
+                "made" to madeFound(again, v)).toString(),
+        )
+    }
+
+    /**
+     * "Withdraw" before any read reads the vault first: the read freezes it and lets the change go, so nothing is left to
+     * withdraw and the vault is frozen. A held deletion's drop by a move, which reads nothing, is not settled as stored
+     * from the device's record: it is dropped as a change that waited, and no finding says it was made.
+     */
+    @Test fun withdrawAndDropBeforeAnyReadAreNotSettledFromTheDevicesRecord() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = restartedAfterTheRestore(server)
+        val v = o.vaultId
+        val f0 = server.fetches
+        val w = again.withdraw(v, o.held)
+        assertEquals(
+            listOf("withdraw" to HeldWithdrawal.Kept(v, HeldWithdrawal.NOTHING_HELD).toString(), "read" to true, "standing" to "Frozen:2", "findings" to "[]").toString(),
+            listOf("withdraw" to w.toString(), "read" to (server.fetches > f0), "standing" to standing(again.status(v)), "findings" to again.heldFindings().toString()).toString(),
+        )
+
+        val server2 = Server()
+        val (again2, d) = restartedAfterTheRestore(server2, LogAction.Delete)
+        val dropped = again2.dropHalfMade(d.vaultId)
+        assertEquals(
+            listOf("drop" to "Withdrawn", "made" to false, "held" to "null").toString(),
+            listOf("drop" to dropped::class.simpleName, "made" to madeFound(again2, d.vaultId), "held" to again2.heldEntryHash(d.vaultId).toString()).toString(),
+        )
+    }
+
+    /** A new change on the vault before any read reads it first: the read freezes it, the held change goes, and nothing is signed over the lost head or sent. */
+    @Test fun aNewChangeBeforeAnyReadReadsFirstAndIsNotSignedOverTheLostHead() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = restartedAfterTheRestore(server)
+        val v = o.vaultId
+        val sent = server.appends
+        val r = again.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("append" to AppendOutcome.VaultReadOnly.toString(), "sends" to 0, "standing" to "Frozen:2", "findings" to "[]").toString(),
+            listOf("append" to r.toString(), "sends" to server.appends - sent, "standing" to standing(again.status(v)), "findings" to again.heldFindings().toString()).toString(),
+        )
+    }
+
+    /**
+     * Where the first read cannot be made (the server does not answer), the person's "send it now" and a new change answer
+     * as when the server cannot be reached, and nothing is written: the device's records are as they were, the change is
+     * still listed as waiting, and nothing is sent.
+     */
+    @Test fun beforeAnyReadAnActWhoseReadCannotBeMadeWritesNothing() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = restartedAfterTheRestore(server, LogAction.Delete)
+        val v = o.vaultId
+        val device = o.device as MemoryDeviceState
+        val before = device.keys().associateWith { device.get(it) }
+        server.down = true
+        val sent = server.appends
+        val r = again.repostHeld(v, o.held)
+        val a = again.append(v, LogAction.Role(bob.userId, "reader"))
+        val listed = again.heldChange(v)?.hash
+        server.down = false
+        assertEquals(
+            listOf("repost" to "Waiting", "append" to AppendOutcome.NotAllowed(StoredVaultLogs.APPEND_PENDING).toString(), "listed" to o.held, "sends" to 0,
+                "records as they were" to true, "made" to false).toString(),
+            listOf("repost" to r::class.simpleName, "append" to a.toString(), "listed" to listed, "sends" to server.appends - sent,
+                "records as they were" to (device.keys().associateWith { device.get(it) } == before), "made" to madeFound(again, v)).toString(),
+        )
+    }
+
+    /**
+     * An honest run: the server holds the change (stored, its answer lost, verified), the app started again. Before its
+     * first read the change is listed as waiting; after it, the general re-send tells it stored, as before.
+     */
+    @Test fun anHonestRunStillTellsAHeldChangeStoredAfterTheFirstRead() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server)
+        val v = o.vaultId
+        val again = engine(server, alice, o.account, mapOf(bob.userId to bob.pub), o.device)
+        val listed = again.heldChange(v)?.hash
+        val read = standing(again.refresh(v, 3, hashAt(server, v, 3), force = true))
+        val resent = again.resendHeld()
+        assertEquals(
+            listOf("listed before the read" to o.held, "read" to "Verified:3", "re-send" to listOf(v to 3L)).toString(),
+            listOf("listed before the read" to listed, "read" to read, "re-send" to resent.map { it.vaultId to (it as? HeldResend.Stored)?.state?.headSeq }).toString(),
+        )
+    }
+
+    /**
+     * Decided on 25 November 2026: at the freeze, a finding that a deletion was made, kept for a change at or past the
+     * place where the chains part, is taken back, as a "place taken" finding is. The device verified its own deletion at
+     * seq 3 and the re-send kept it as made; the server is then put back to seq 1 and grown on another chain, and the read
+     * freezes the vault at seq 2. Before, the "made" finding outlived the freeze.
+     */
+    @Test fun theFreezeTakesBackAMadeFindingForADeletionPastTheParting() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server, LogAction.Delete)
+        val v = o.vaultId
+        assertIs<HeldResend.Stored>(o.x.resendHeld().single(), "told stored while the server served it")
+        assertTrue(madeFound(o.x, v), "kept as made")
+        restoreAndGrow(server, v)
+        assertEquals("Frozen:2", standing(o.x.refresh(v, 4, hashAt(server, v, 4))))
+        assertFalse(madeFound(o.x, v), "taken back at the freeze: ${o.x.heldFindings()}")
+    }
+
+    /**
+     * Decided on 26 November 2026: a failed vault's record tells no change stored. The device verified its own deletion at
+     * seq 3; the server is put back to seq 1, grown on another chain, and serves its entry at seq 2 with a changed byte.
+     * After a restart the read is answered and refused there, so the vault is failed. The held deletion is still listed,
+     * the re-send says it waits and sends nothing, and nothing says it was made. Before, the device's own record told it
+     * stored and the person was told the vault was deleted. With an honest read in place of the forged one, the same
+     * deletion is let go at the freeze, with nothing said.
+     */
+    @Test fun aReadAnsweredAndRefusedLeavesAHeldDeletionWaitingAndAnHonestReadFreezesIt() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = restartedAfterTheRestore(server, LogAction.Delete)
+        val v = o.vaultId
+        server.replaceAt = 2 to forged(server.logs.getValue(v)[2])
+        val read = standing(again.refresh(v, 4, hashAt(server, v, 4)))
+        val listed = again.heldChange(v)?.hash
+        val sent = server.appends
+        val resent = again.resendHeld()
+        assertEquals(
+            listOf("read" to "Failed", "listed" to o.held, "re-send" to listOf(HeldResend.Waiting(v)).toString(), "sends" to 0, "made" to false).toString(),
+            listOf("read" to read, "listed" to listed, "re-send" to resent.toString(), "sends" to server.appends - sent, "made" to madeFound(again, v)).toString(),
+            "findings ${again.heldFindings()}",
+        )
+        server.replaceAt = null
+        val honest = standing(again.refresh(v, 4, hashAt(server, v, 4)))
+        assertEquals(
+            listOf("honest read" to "Frozen:2", "held" to "null", "made" to false).toString(),
+            listOf("honest read" to honest, "held" to again.heldChange(v).toString(), "made" to madeFound(again, v)).toString(),
+        )
+    }
+
+    /** The same course for a change of a member (a change of role): failed, it waits, listed, nothing sent or found; the honest read freezes the vault and lets it go. */
+    @Test fun aReadAnsweredAndRefusedLeavesAHeldChangeOfAMemberWaiting() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = restartedAfterTheRestore(server)
+        val v = o.vaultId
+        server.replaceAt = 2 to forged(server.logs.getValue(v)[2])
+        val read = standing(again.refresh(v, 4, hashAt(server, v, 4)))
+        val listed = again.heldChange(v)?.hash
+        val sent = server.appends
+        val resent = again.resendHeld()
+        assertEquals(
+            listOf("read" to "Failed", "listed" to o.held, "re-send" to listOf(HeldResend.Waiting(v)).toString(), "sends" to 0, "findings" to "[]").toString(),
+            listOf("read" to read, "listed" to listed, "re-send" to resent.toString(), "sends" to server.appends - sent, "findings" to again.heldFindings().toString()).toString(),
+        )
+        server.replaceAt = null
+        assertEquals(
+            listOf("honest read" to "Frozen:2", "held" to "null", "findings" to "[]").toString(),
+            listOf("honest read" to standing(again.refresh(v, 4, hashAt(server, v, 4))), "held" to again.heldChange(v).toString(),
+                "findings" to again.heldFindings().toString()).toString(),
+        )
+    }
+
+    /**
+     * A vault failed in an earlier opening, started again: before this opening's read the held deletion is listed and
+     * nothing is made; the re-send reads first, the read is refused again, and the deletion still waits. Before, that read
+     * marked the vault read and the device's record told the deletion stored. The honest read then freezes the vault.
+     */
+    @Test fun aVaultFailedInAnEarlierOpeningWaitsBeforeAndAfterThisOpeningsRead() = runBlocking<Unit> {
+        val server = Server()
+        val (again, o) = restartedAfterTheRestore(server, LogAction.Delete)
+        val v = o.vaultId
+        server.replaceAt = 2 to forged(server.logs.getValue(v)[2])
+        assertEquals("Failed", standing(again.refresh(v, 4, hashAt(server, v, 4))))
+        val third = engine(server, alice, o.account, mapOf(bob.userId to bob.pub), o.device)
+        val listed = third.heldChange(v)?.hash
+        val madeBefore = madeFound(third, v)
+        val f0 = server.fetches
+        val resent = third.resendHeld()
+        assertEquals(
+            listOf("listed" to o.held, "made before the read" to false, "re-send" to listOf(HeldResend.Waiting(v)).toString(), "read" to true,
+                "standing" to "Failed", "made after the read" to false).toString(),
+            listOf("listed" to listed, "made before the read" to madeBefore, "re-send" to resent.toString(), "read" to (server.fetches > f0),
+                "standing" to standing(third.status(v)), "made after the read" to madeFound(third, v)).toString(),
+        )
+        server.replaceAt = null
+        assertEquals("Frozen:2", standing(third.refresh(v, 4, hashAt(server, v, 4))))
+        assertNull(third.heldChange(v))
+        assertFalse(madeFound(third, v))
+    }
+
+    /**
+     * A vault read well in this opening (the device verified its own change at seq 3), then failed by a later read of the
+     * same opening (another device's entry at seq 4 served with a changed byte): the change waits, sent nothing. An honest
+     * read then verifies seq 4, and the re-send tells the change stored. Before, the failed vault's record told it stored.
+     */
+    @Test fun aVaultReadWellThenFailedInTheSameOpeningTellsTheChangeStoredOnlyAfterAnHonestRead() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server)
+        val v = o.vaultId
+        grow(server, v, "reader")
+        server.replaceAt = 4 to forged(server.logs.getValue(v)[4])
+        val read = standing(o.x.refresh(v, null, null, force = true))
+        val listed = o.x.heldChange(v)?.hash
+        val sent = server.appends
+        val resent = o.x.resendHeld()
+        assertEquals(
+            listOf("read" to "Failed", "listed" to o.held, "re-send" to listOf(HeldResend.Waiting(v)).toString(), "sends" to 0).toString(),
+            listOf("read" to read, "listed" to listed, "re-send" to resent.toString(), "sends" to server.appends - sent).toString(),
+        )
+        server.replaceAt = null
+        val honest = standing(o.x.refresh(v, null, null, force = true))
+        val after = o.x.resendHeld()
+        assertEquals(
+            listOf("honest read" to "Verified:4", "re-send" to listOf("Stored"), "held" to "null").toString(),
+            listOf("honest read" to honest, "re-send" to after.map { it::class.simpleName }, "held" to o.x.heldEntryHash(v).toString()).toString(),
+        )
+    }
+
+    /**
+     * A failed vault in which a verified entry of the served history took the held change's place: the change was sent and
+     * got no answer (nothing stored); another device wrote seq 3 and seq 4, and seq 4 is served with a changed byte, so the
+     * read verifies seq 3 and fails at seq 4. The held change is said dropped because another change came first, from the
+     * entry that read verified; the vault's failure does not touch it.
+     */
+    @Test fun aFailedVaultWhoseServedHistoryTookTheHeldChangesPlaceSaysThePlaceWasTaken() = runBlocking<Unit> {
+        val server = Server()
+        val (_, v) = family(server)
+        val x = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub))
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(x.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), x.adoption(v))
+        server.dropAppends = 1
+        now += 1000
+        assertEquals(AppendOutcome.Pending, x.append(v, LogAction.Role(bob.userId, "writer")))
+        assertNotNull(x.heldEntryHash(v))
+        grow(server, v, "writer", "reader")
+        server.replaceAt = 4 to forged(server.logs.getValue(v)[4])
+        val read = standing(x.refresh(v, null, null, force = true))
+        val resent = x.resendHeld()
+        assertEquals(
+            listOf("read" to "Failed", "re-send" to listOf(HeldResend.PlaceTaken(v)).toString(), "findings" to listOf(FoundKind.PLACE_TAKEN), "held" to "null").toString(),
+            listOf("read" to read, "re-send" to resent.toString(), "findings" to x.heldFindings().map { it.what }, "held" to x.heldEntryHash(v).toString()).toString(),
+        )
+    }
+
+    /** [ownChangeVerified]'s course without its last read: the change at seq 3 stored, its answer lost, not verified here. */
+    private suspend fun ownChangeUnread(server: Server, action: LogAction = LogAction.Role(bob.userId, "writer")): OwnChangeVerified {
+        val (_, v) = family(server)
+        val acct = SharedState()
+        val device = MemoryDeviceState()
+        val x = engine(server, alice, acct, mapOf(bob.userId to bob.pub), device)
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(x.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), x.adoption(v))
+        server.loseAppendAnswers = 1
+        now += 1000
+        assertEquals(AppendOutcome.Pending, x.append(v, action), "its answer was lost")
+        assertEquals(4, server.logs.getValue(v).size, "the server stored it at seq 3")
+        val held = hashAt(server, v, 3)
+        assertEquals(held, x.heldEntryHash(v))
+        return OwnChangeVerified(x, device, acct, v, held)
+    }
+
+    /** The different entries posted for position [seq] (one vault on each server of these beds). */
+    private fun signedFor(server: Server, seq: Long): Set<String> =
+        server.posted.filter { VaultLog.parse(crypto, Bytes.fromB64(it)).valueOrNull()?.entry?.seq == seq }.toSet()
+
+    private fun madeAfterAll(e: StoredVaultLogs, v: String, hash: String) =
+        e.heldFindings().any { it.vaultId == v && it.what == FoundKind.MADE_AFTER_ALL && it.id.endsWith(":$hash") }
+
+    private fun headOf(r: AppendOutcome): Long? = (r as? AppendOutcome.Appended)?.state?.headSeq
+
+    /**
+     * Decided on 26 November 2026: while a withdrawal is not told, a new change reads the vault first. The device's change
+     * at seq 3 was stored, its answer lost; after a restart, with the server unreachable, the person withdraws it
+     * (remembered, not told). The server answers again and the person makes a new change: the read finds the withdrawn
+     * change made after all, and the new change is signed at seq 4. Exactly one entry is ever signed for seq 3. Before, the
+     * new change was signed over the verified head 2, a second entry for seq 3.
+     */
+    @Test fun aWithdrawalWhileTheServerCannotBeReachedThenANewChangeReadsFirstAndSignsOneEntryForThePlace() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeUnread(server)
+        val v = o.vaultId
+        val again = engine(server, alice, o.account, mapOf(bob.userId to bob.pub), o.device)
+        server.down = true
+        val w = again.withdraw(v, o.held)
+        server.down = false
+        now += 1000
+        val a = again.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("withdraw" to "Withdrawn", "signed at" to 4L, "entries signed for seq 3" to 1, "made after all" to true).toString(),
+            listOf("withdraw" to w::class.simpleName, "signed at" to headOf(a), "entries signed for seq 3" to signedFor(server, 3).size,
+                "made after all" to madeAfterAll(again, v, o.held)).toString(),
+            "append $a findings ${again.heldFindings()}",
+        )
+    }
+
+    /**
+     * The same, with the server still unreachable at the new change: the read cannot be made, so the withdrawal stays
+     * untold, and nothing is signed, held or sent; the answer is a reason of its own. Once the server answers, the same
+     * change is signed, at seq 4.
+     */
+    @Test fun aNewChangeWhileTheServerStillCannotBeReachedAfterAWithdrawalSignsNothing() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeUnread(server)
+        val v = o.vaultId
+        val again = engine(server, alice, o.account, mapOf(bob.userId to bob.pub), o.device)
+        server.down = true
+        assertIs<HeldWithdrawal.Withdrawn>(again.withdraw(v, o.held))
+        now += 1000
+        val a = again.append(v, LogAction.Role(bob.userId, "reader"))
+        val heldAfter = again.heldEntryHash(v)
+        server.down = false
+        val b = again.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("while unreachable" to AppendOutcome.NotAllowed("place_open").toString(), "held" to "null",
+                "once it answers, signed at" to 4L, "entries signed for seq 3" to 1).toString(),
+            listOf("while unreachable" to a.toString(), "held" to heldAfter.toString(),
+                "once it answers, signed at" to headOf(b), "entries signed for seq 3" to signedFor(server, 3).size).toString(),
+        )
+    }
+
+    /**
+     * The opening had read the vault before the withdrawn change was sent (no restart): the new change still reads first,
+     * because the read that counts is one made after the withdrawn entry was sent. One entry for seq 3; the new one at seq 4.
+     */
+    @Test fun aWithdrawalInAnOpeningThatHadReadTheVaultStillReadsFirst() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeUnread(server)
+        val v = o.vaultId
+        server.down = true
+        val w = o.x.withdraw(v, o.held)
+        server.down = false
+        now += 1000
+        val a = o.x.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("withdraw" to "Withdrawn", "signed at" to 4L, "entries signed for seq 3" to 1, "made after all" to true).toString(),
+            listOf("withdraw" to w::class.simpleName, "signed at" to headOf(a), "entries signed for seq 3" to signedFor(server, 3).size,
+                "made after all" to madeAfterAll(o.x, v, o.held)).toString(),
+            "append $a",
+        )
+    }
+
+    /**
+     * A withdrawal already told "not made" (the change was sent and lost on the way, and the read after the withdrawal
+     * found its place free): a new change goes on as before, signed at seq 3 with no read before it is sent.
+     */
+    @Test fun aWithdrawalAlreadyToldNotMadeLetsANewChangeGoOnAsBefore() = runBlocking<Unit> {
+        val server = Server()
+        val (_, v) = family(server)
+        val x = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub))
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(x.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), x.adoption(v))
+        server.dropAppends = 1
+        now += 1000
+        assertEquals(AppendOutcome.Pending, x.append(v, LogAction.Role(bob.userId, "writer")))
+        val held = assertNotNull(x.heldEntryHash(v))
+        val w = x.withdraw(v, held)
+        val told = x.heldFindings().map { it.what }
+        val f0 = server.fetches
+        var fetchesAtPost = -1
+        server.onAppend = { fetchesAtPost = server.fetches }
+        now += 1000
+        val a = x.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("withdraw" to "Withdrawn", "told" to listOf(FoundKind.NOT_MADE), "signed at" to 3L, "read before the post" to false).toString(),
+            listOf("withdraw" to w::class.simpleName, "told" to told, "signed at" to headOf(a), "read before the post" to (fetchesAtPost > f0)).toString(),
+        )
+    }
+
+    /**
+     * A change given up after a day while the server cannot be reached is let go with no read that verified: its place
+     * stays open, so the next change reads the vault first, finds the given-up change stored at seq 3, and is signed at
+     * seq 4. One entry is ever signed for seq 3. Before, the next change was signed over the verified head with no read.
+     */
+    @Test fun aChangeGivenUpWhileTheServerCannotBeReachedHoldsThePlaceUntilARead() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeUnread(server)
+        val v = o.vaultId
+        now += DAY + 1000
+        server.down = true
+        val gaveUp = o.x.resendHeld()
+        server.down = false
+        val f0 = server.fetches
+        var fetchesAtPost = -1
+        server.onAppend = { fetchesAtPost = server.fetches }
+        val a = o.x.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("given up" to listOf(HeldResend.GivenUp(v)).toString(), "read before the post" to true, "entries signed for seq 3" to 1, "signed at" to 4L).toString(),
+            listOf("given up" to gaveUp.toString(), "read before the post" to (fetchesAtPost > f0), "entries signed for seq 3" to signedFor(server, 3).size, "signed at" to headOf(a)).toString(),
+            "append $a",
+        )
+    }
+
+    /**
+     * A half-made vault's deletion dropped by the move's own call (which reads and sends nothing): its place stays open,
+     * so the next change of that vault reads first, finds the deletion stored at seq 3, and is signed at seq 4. One entry
+     * is ever signed for seq 3. Before, the next change was signed over the verified head with no read.
+     */
+    @Test fun aHalfMadeDeletionDroppedHoldsThePlaceUntilARead() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeUnread(server, LogAction.DeleteVault(movesOwn = true))
+        val v = o.vaultId
+        val dropped = o.x.dropHalfMade(v)
+        val f0 = server.fetches
+        val posts = server.appends
+        now += 1000
+        val a = o.x.append(v, LogAction.Role(bob.userId, "reader"))
+        // The read shows the vault deleted at seq 3: the change of role is refused as the rules say, and nothing is posted.
+        assertEquals(
+            listOf("drop" to "Withdrawn", "read" to true, "posted" to 0, "entries signed for seq 3" to 1, "deleted" to true).toString(),
+            listOf("drop" to dropped::class.simpleName, "read" to (server.fetches > f0), "posted" to server.appends - posts,
+                "entries signed for seq 3" to signedFor(server, 3).size, "deleted" to (o.x.status(v).let { it is VaultLogStatus.Verified && it.state.deletedId != null })).toString(),
+            "append $a",
+        )
+    }
+
+    /** The verified state and the verified hashes of [v] as this engine keeps them at rest on [device]. */
+    private fun atRest(device: MemoryDeviceState, v: String): List<String?> =
+        listOf(StoredVaultLogs.STATE_PART, "hashes").map { device.get(StoredVaultLogs.recordKey(alice.userId, v, it)) }
+
+    /**
+     * Decided on 24 November 2026: where the server names another history than the one this device verified, and the read
+     * of the log again from its genesis comes back whole with no entry at all, that is a history kept from the device. The
+     * vault is withheld, read-only as for a history cut shorter, its verified state and hashes as they were. Here the first
+     * entry served after the verified head departs from it, and the read from the genesis names the same head and serves
+     * nothing. Before, the vault stayed verified and writable.
+     */
+    @Test fun anEmptyReadFromTheGenesisAfterADepartingEntryIsWithheld() = runBlocking<Unit> {
+        val server = Server()
+        val p = pastTheHead(server)
+        val v = p.vaultId
+        assertTrue(p.d.writeAllowed(v), "writable before")
+        val before = atRest(p.device, v)
+        server.emptyFromGenesis = true
+        val f0 = server.fetches
+        val w = assertIs<VaultLogStatus.Withheld>(p.d.refresh(v, 3, hashAt(server, v, 3)), "the vault's standing: ${p.d.status(v)}")
+        assertEquals(2, server.fetches - f0, "the page after the head, then the read from the genesis")
+        assertEquals(2L to Bytes.toHexLower(crypto.sha256(Bytes.fromB64(p.lost[2]))), w.state.headSeq to w.state.headHash, "the state at seq 2 with its hash")
+        assertEquals(before, atRest(p.device, v), "the verified state and hashes as they were")
+        assertFalse(p.d.writeAllowed(v), "no item write")
+        assertEquals(AppendOutcome.VaultReadOnly, p.d.append(v, LogAction.Role(bob.userId, "writer")), "a change of the log is refused")
+        assertIs<VaultLogStatus.Withheld>(p.d.refresh(v, 3, hashAt(server, v, 3)), "re-checked at the next sync, still withheld")
+    }
+
+    /**
+     * The same by the other road: the served head stands at the verified head and names another hash there, and the read
+     * from the genesis serves no entry. Withheld. Before, the vault stayed verified and writable.
+     */
+    @Test fun anEmptyReadFromTheGenesisAfterAnotherHashAtTheHeadIsWithheld() = runBlocking<Unit> {
+        val server = Server()
+        val p = pastTheHead(server)
+        val v = p.vaultId
+        assertTrue(p.d.writeAllowed(v), "writable before")
+        val before = atRest(p.device, v)
+        server.serveOnly = 3
+        server.emptyFromGenesis = true
+        val f0 = server.fetches
+        val w = assertIs<VaultLogStatus.Withheld>(p.d.refresh(v, 2, hashAt(server, v, 2)), "the vault's standing: ${p.d.status(v)}")
+        assertEquals(2, server.fetches - f0)
+        assertEquals(2L to Bytes.toHexLower(crypto.sha256(Bytes.fromB64(p.lost[2]))), w.state.headSeq to w.state.headHash)
+        assertEquals(before, atRest(p.device, v))
+        assertFalse(p.d.writeAllowed(v), "no item write")
+        assertEquals(AppendOutcome.VaultReadOnly, p.d.append(v, LogAction.Role(bob.userId, "writer")))
+    }
+
+    /**
+     * A quiet vault is not closed by an empty answer: a forced read whose page after the head is empty, the served head the
+     * verified one, names no other history, so the log is not read from its genesis. Verified and writable, with one fetch.
+     */
+    @Test fun aQuietVaultsEmptyPageAfterItsHeadChangesNothing() = runBlocking<Unit> {
+        val server = Server()
+        val (_, v) = family(server)
+        val d = engine(server, alice, SharedState(), emptyMap())
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(d.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), d.adoption(v))
+        server.emptyFromGenesis = true
+        val f0 = server.fetches
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(d.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(1, server.fetches - f0, "one fetch")
+        assertTrue(d.writeAllowed(v), "writable")
+    }
+
+    /**
+     * The withholding ends with the next whole history. The server serves the chain this device verified again: verified
+     * and writable. In another bed it serves the departing chain whole: frozen where the chains part, read-only.
+     */
+    @Test fun aWholeHistoryAfterTheEmptyReadEndsTheWithholding() = runBlocking<Unit> {
+        val server = Server()
+        val p = pastTheHead(server)
+        val v = p.vaultId
+        server.emptyFromGenesis = true
+        assertIs<VaultLogStatus.Withheld>(p.d.refresh(v, 3, hashAt(server, v, 3)))
+        server.emptyFromGenesis = false
+        server.logs[v] = p.lost.toMutableList()
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(p.d.refresh(v, 2, hashAt(server, v, 2)), "the chain it verified").state.headSeq)
+        assertTrue(p.d.writeAllowed(v), "writable again")
+
+        val server2 = Server()
+        val q = pastTheHead(server2)
+        val w = q.vaultId
+        server2.emptyFromGenesis = true
+        assertIs<VaultLogStatus.Withheld>(q.d.refresh(w, 3, hashAt(server2, w, 3)))
+        server2.emptyFromGenesis = false
+        val f = assertIs<VaultLogStatus.Frozen>(q.d.refresh(w, 3, hashAt(server2, w, 3)), "the departing chain whole: ${q.d.status(w)}")
+        assertEquals(2L to 1L, f.seq to f.state.headSeq, "frozen where the chains part")
+        assertFalse(q.d.writeAllowed(w), "read-only")
+    }
+
+    /**
+     * What a server gains by such an empty read: nothing but the read-only vault it could force by serving less. A device
+     * with the key verified seq 3 while the account's record stays at seq 1 (batching); the server is put back to seq 1 and
+     * grown on another chain, and the read from the genesis serves no entry. Each "nothing" is shown possible in the same
+     * bed: eleven minutes on, the flush writes no record (the verified device's flush raises its own); nothing is appended
+     * (the verified device's change is sent); the state and hashes at rest are the ones before (a verified read changed
+     * them); a new engine over the same device state takes the key the device held, read-only.
+     */
+    @Test fun anEmptyReadFromTheGenesisGivesTheServerNothingButAReadOnlyVault() = runBlocking<Unit> {
+        val server = Server()
+        val owner = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub))
+        val v = assertIs<AppendOutcome.Appended>(owner.append(null, LogAction.Create("Family"))).state.vaultId
+        now += 1000
+        assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Add(bob.userId, "writer")))
+        val dState = SharedState()
+        val dDevice = MemoryDeviceState()
+        val d = engine(server, alice, dState, emptyMap(), dDevice)
+        val wState = SharedState()
+        val w = engine(server, alice, wState, emptyMap())
+        for (e in listOf(d, w)) {
+            assertIs<VaultLogStatus.Verified>(e.refresh(v, null, null, force = true))
+            assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), e.adoption(v))
+        }
+        val atOne = atRest(dDevice, v)
+        now += 1000
+        assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Role(bob.userId, "reader")))
+        now += 1000
+        assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Role(bob.userId, "writer")))
+        for (e in listOf(d, w)) assertEquals(3, assertIs<VaultLogStatus.Verified>(e.refresh(v, null, null, force = true)).state.headSeq)
+        val before = atRest(dDevice, v)
+        assertTrue(atOne != before, "a verified read changes what is kept at rest")
+        assertEquals(1L to 1L, dState.doc.vaults.getValue(v).seq to wState.doc.vaults.getValue(v).seq, "the batching keeps the records at seq 1")
+        val key = assertNotNull(d.keyFor(v))
+
+        server.logs[v] = server.logs.getValue(v).take(2).toMutableList()
+        grow(server, v, "reader", "writer", "reader")
+        server.emptyFromGenesis = true
+        assertIs<VaultLogStatus.Withheld>(d.refresh(v, 4, hashAt(server, v, 4)), "the vault's standing: ${d.status(v)}")
+
+        now += 11 * 60_000L
+        w.flushVaultRecords()
+        d.flushVaultRecords()
+        assertEquals(
+            listOf("control (verified)" to 3L, "withheld" to 1L).toString(),
+            listOf("control (verified)" to wState.doc.vaults.getValue(v).seq, "withheld" to dState.doc.vaults.getValue(v).seq).toString(),
+        )
+        assertEquals(before, atRest(dDevice, v), "the state and hashes at rest as before")
+
+        val again = engine(server, alice, dState, emptyMap(), dDevice)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), again.adoption(v))
+        assertContentEquals(key, again.keyFor(v), "the key the device held")
+        assertFalse(again.writeAllowed(v), "read-only")
+        assertEquals(1L, dState.doc.vaults.getValue(v).seq, "the adoption writes no record either")
+
+        val sent = server.appends
+        assertEquals(AppendOutcome.VaultReadOnly, d.append(v, LogAction.Role(bob.userId, "reader")))
+        assertEquals(AppendOutcome.VaultReadOnly, again.append(v, LogAction.Role(bob.userId, "reader")))
+        d.resendHeld()
+        assertEquals(sent, server.appends, "nothing appended from the withheld vault")
+        w.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(sent + 1, server.appends, "the verified device's change is sent")
+    }
+
+    /**
+     * Nor is a self-wrap posted from a vault withheld so. Bob's device took the key through Alice's grant and verified seq
+     * 2. The server's row of his grant then carries no wrap (a new revision): the next verified read posts it again. The
+     * server is then put back to seq 1 and grown on another chain, the row again carries no wrap, and the read from the
+     * genesis serves no entry: the vault is withheld, and the reads that follow post nothing, a sync that names the head
+     * this device verified among them (a verified vault posts the wrap there).
+     */
+    @Test fun noSelfWrapIsPostedFromAVaultWithheldByAnEmptyRead() = runBlocking<Unit> {
+        val server = Server()
+        val owner = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub))
+        val v = assertIs<AppendOutcome.Appended>(owner.append(null, LogAction.Create("Family"))).state.vaultId
+        now += 1000
+        assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Add(bob.userId, "writer")))
+        val b = engine(server, bob, SharedState(), mapOf(alice.userId to alice.pub))
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        assertEquals(Adoption.Adopted(v, KeySource.GRANT), b.answerIncoming(assertIs<Adoption.AskAccept>(b.adoption(v)), accept = true))
+        now += 1000
+        assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Role(bob.userId, "reader")))
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true)).state.headSeq)
+        val head2 = hashAt(server, v, 2)
+
+        var posts = 0
+        server.onSelfWrap = { posts++ }
+        server.grants[v to bob.userId] = server.grants.getValue(v to bob.userId).copy(wrappedVk = "", rev = 2)
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        assertEquals(1, posts, "a verified read posts the wrap again")
+
+        server.logs[v] = server.logs.getValue(v).take(2).toMutableList()
+        grow(server, v, "writer", "reader")
+        server.grants[v to bob.userId] = server.grants.getValue(v to bob.userId).copy(wrappedVk = "", rev = 3)
+        server.emptyFromGenesis = true
+        assertIs<VaultLogStatus.Withheld>(b.refresh(v, 3, hashAt(server, v, 3)), "the vault's standing: ${b.status(v)}")
+        assertIs<VaultLogStatus.Withheld>(b.refresh(v, null, null, force = true))
+        // A sync that names the head this device verified: a verified vault takes the shortcut there, which posts the wrap.
+        assertIs<VaultLogStatus.Withheld>(b.refresh(v, 2, head2))
+        assertEquals(1, posts, "nothing posted while withheld")
+    }
+
+    /**
+     * Timed to a re-send: a change held before the lie (no answer), and the person's own re-send meets the departing page
+     * and the empty read from the genesis in its own read. It is not told stored, nothing says it was made, it is not let
+     * go as if the read had shown it absent (it is still held, and nothing is found), and the vault is withheld.
+     */
+    @Test fun aRepostWhoseOwnReadMeetsAnEmptyReadFromTheGenesisLeavesTheVaultWithheld() = runBlocking<Unit> {
+        val server = Server()
+        val (x, v) = heldUnstored(server, SharedState(), MemoryDeviceState())
+        val held = assertNotNull(x.heldEntryHash(v))
+        server.logs[v] = server.logs.getValue(v).take(2).toMutableList()
+        grow(server, v, "writer", "reader")
+        server.emptyFromGenesis = true
+        val f0 = server.fetches
+        val r = x.repostHeld(v, held)
+        assertEquals(
+            listOf("repost" to "Waiting", "status" to "Withheld", "held" to held, "findings" to "[]", "fetches" to 2).toString(),
+            listOf("repost" to r::class.simpleName, "status" to x.status(v)::class.simpleName, "held" to x.heldEntryHash(v),
+                "findings" to x.heldFindings().toString(), "fetches" to server.fetches - f0).toString(),
+        )
+    }
+
+    /**
+     * An engine stopped between the two reads: the page after the head is answered, and the engine stops before the read
+     * from the genesis ends. Started again over the same device state, its next read makes both reads, and the empty read
+     * from the genesis leaves the vault withheld. Before, it stayed verified.
+     */
+    @Test fun anEngineStartedAgainBetweenTheTwoReadsEndsWithheld() = runBlocking<Unit> {
+        val server = Server()
+        val p = pastTheHead(server)
+        val v = p.vaultId
+        val head3 = hashAt(server, v, 3)
+        server.onFetch = { server.onFetch = { error("the engine stops here") } }
+        assertTrue(runCatching { p.d.refresh(v, 3, head3) }.isFailure, "stopped at the read from the genesis")
+        val again = engine(server, alice, p.account, emptyMap(), p.device)
+        server.emptyFromGenesis = true
+        val f0 = server.fetches
+        val w = assertIs<VaultLogStatus.Withheld>(again.refresh(v, 3, head3), "the vault's standing: ${again.status(v)}")
+        assertEquals(2L to 2, w.state.headSeq to (server.fetches - f0), "both reads, the state at seq 2")
+        assertFalse(again.writeAllowed(v))
+    }
+
+    /**
+     * Two devices of one account. Both took the key at seq 1, and the account's record stays there (batching) while the
+     * first verifies seq 2. The server is put back to seq 1 and grown on another chain; the second device verifies that
+     * chain. Every read from the genesis now serves no entry: the first device, shown another history, is withheld; the
+     * second, served the same empty page after its head and shown no other history, stays verified with one fetch, and
+     * stays verified and writable after the withheld device's flush. (The account's record stands at the second device's
+     * head by then, above the withheld device's own, so that flush could not have changed it in any case.)
+     */
+    @Test fun anotherDeviceOfTheAccountShownNoOtherHistoryStaysVerified() = runBlocking<Unit> {
+        val server = Server()
+        val owner = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub))
+        val v = assertIs<AppendOutcome.Appended>(owner.append(null, LogAction.Create("Family"))).state.vaultId
+        now += 1000
+        assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Add(bob.userId, "writer")))
+        val acct = SharedState()
+        val d = engine(server, alice, acct, emptyMap())
+        assertEquals(1, assertIs<VaultLogStatus.Verified>(d.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), d.adoption(v))
+        now += 1000
+        assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Role(bob.userId, "reader")))
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(d.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(1L, acct.doc.vaults.getValue(v).seq)
+
+        server.logs[v] = server.logs.getValue(v).take(2).toMutableList()
+        grow(server, v, "writer", "reader")
+        val c = engine(server, alice, acct, emptyMap())
+        assertEquals(3, assertIs<VaultLogStatus.Verified>(c.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), c.adoption(v))
+
+        server.emptyFromGenesis = true
+        assertIs<VaultLogStatus.Withheld>(d.refresh(v, 3, hashAt(server, v, 3)), "the vault's standing: ${d.status(v)}")
+        val f0 = server.fetches
+        assertEquals(3, assertIs<VaultLogStatus.Verified>(c.refresh(v, 3, hashAt(server, v, 3), force = true)).state.headSeq)
+        assertEquals(1, server.fetches - f0, "one fetch")
+
+        now += 11 * 60_000L
+        d.flushVaultRecords()
+        assertIs<VaultLogStatus.Verified>(c.refresh(v, null, null, force = true))
+        assertTrue(c.writeAllowed(v), "the other device stays writable")
+    }
+
+    /**
+     * A fresh sign-in (no verified state) served an empty log, as before: one fetch from the genesis, no second read, the
+     * log not verified, no key.
+     */
+    @Test fun aFreshDeviceServedAnEmptyLogIsAsBefore() = runBlocking<Unit> {
+        val server = Server()
+        val (_, v) = family(server)
+        server.emptyFromGenesis = true
+        val n = engine(server, alice, SharedState(), emptyMap())
+        val f0 = server.fetches
+        assertIs<VaultLogStatus.Unknown>(n.refresh(v, 2, hashAt(server, v, 2), force = true))
+        assertEquals(1, server.fetches - f0, "one fetch")
+        assertEquals(Adoption.Refused(v, AdoptionRefusal.LOG_NOT_VERIFIED), n.adoption(v))
+        assertNull(n.keyFor(v))
+    }
+
     @Test fun lockWipesEveryKeyHeldInMemory() = runBlocking<Unit> {
         val server = Server()
         val a = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub))
@@ -3029,15 +4343,15 @@ class StoredVaultLogsTest {
         assertEquals(bob.pub, made.memberKey)
     }
 
-    /** One known not stored (every send answered "slow down") is let go of as not made, and nothing is remembered of it. */
+    /** One known not stored (no request of it ever left the device) is let go of as not made, and nothing is remembered of it. */
     @Test fun aHeldAdditionKnownNotStoredLetGoForItsContactIsSaidNotMade() = runBlocking<Unit> {
         val server = Server()
         val contacts = HashMap(mapOf(bob.userId to bob.pub))
         val a = engine(server, alice, SharedState(), contacts)
         val v = assertIs<AppendOutcome.Appended>(a.append(null, LogAction.Create("Family"))).state.vaultId
         now += 1000
-        server.rateLimitAppends = 1
-        assertIs<AppendOutcome.Refused>(a.append(v, LogAction.Add(bob.userId, "writer")))
+        server.refuseAppend = 0 to io.silencelen.andvari.core.client.net.ORIGIN_STOPPED
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Add(bob.userId, "writer")))
         contacts[bob.userId] = Bytes.toB64(ByteArray(32) { 9 })
         val sent = server.appends
         assertEquals(listOf<HeldResend>(HeldResend.ContactChanged(v)), a.resendHeld())
@@ -3079,5 +4393,688 @@ class StoredVaultLogsTest {
         assertEquals(sent, server.appends, "nothing was sent")
         assertEquals(second, assertNotNull(a.heldChange(v)).hash, "the change held now stays held")
         assertIs<HeldWithdrawal.Withdrawn>(a.withdraw(v, second))
+    }
+
+    // ---- The rule of a sent place (decided on 26 November 2026): once a signed entry for a place has left the device, no
+    // other entry is signed for that place until a read made after that sending verified the vault and showed the place
+    // free, or taken. An answer the server gives before it looked at the entry is no knowledge. ----
+
+    /** Whether a log fetch reached the server between [f0] and the next append's arrival ([server]'s count then). */
+    private class PostWatch(val server: Server) {
+        val f0 = server.fetches
+        var atPost = -1
+        init { server.onAppend = { atPost = server.fetches } }
+        val readFirst: Boolean get() = atPost > f0
+    }
+
+    /**
+     * A change answered "slow down" on its first send is "cannot tell": the server answers so before it looks at the
+     * entry. Withdrawn while the server cannot be reached, it holds its place: a new change signs nothing while the
+     * server stays unreachable, and once it answers, the new change reads first and is signed for the place.
+     */
+    @Test fun aChangeAnsweredSlowDownIsCannotTellAndItsWithdrawalHoldsThePlaceUntilARead() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.rateLimitAppends = 1
+        val first = a.append(v, LogAction.Role(bob.userId, "reader"))
+        val known = a.heldChange(v)?.known
+        server.down = true
+        val w = a.withdrawAsHeld(v)
+        now += 1000
+        val whileDown = a.append(v, LogAction.Role(bob.userId, "reader"))
+        val heldWhileDown = a.heldEntryHash(v)
+        server.down = false
+        val watch = PostWatch(server)
+        val back = a.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("first" to AppendOutcome.Pending.toString(), "known" to HeldKnown.CANNOT_TELL, "withdrawn" to HeldKnown.CANNOT_TELL,
+                "while unreachable" to AppendOutcome.NotAllowed("place_open").toString(), "held" to "null",
+                "read first" to true, "signed at" to 2L).toString(),
+            listOf("first" to first.toString(), "known" to known, "withdrawn" to (w as? HeldWithdrawal.Withdrawn)?.known,
+                "while unreachable" to whileDown.toString(), "held" to heldWhileDown.toString(),
+                "read first" to watch.readFirst, "signed at" to headOf(back)).toString(),
+        )
+    }
+
+    /**
+     * The HTTP engine's own second request: the first request of a change was stored with its answer lost, and the second
+     * request of the same bytes was answered "slow down"; the client sees one call, answered "slow down". Withdrawn, then
+     * a new change: the read finds the withdrawn change stored, and the new one is signed at the next place. One entry
+     * for the place.
+     */
+    @Test fun anEngineResendStoredThenAnsweredSlowDownSignsNoSecondEntry() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.storedThenRateLimited = 1
+        val first = a.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(3, server.logs.getValue(v).size, "the server stored it")
+        val withdrawn = a.withdrawAsHeld(v)
+        now += 1000
+        val next = a.append(v, LogAction.Role(bob.userId, "writer"))
+        assertEquals(
+            listOf("first" to AppendOutcome.Pending.toString(), "entries signed for seq 2" to 1, "signed at" to 3L).toString(),
+            listOf("first" to first.toString(), "entries signed for seq 2" to signedFor(server, 2).size, "signed at" to headOf(next)).toString(),
+            "withdrawn $withdrawn, next $next",
+        )
+    }
+
+    /**
+     * An addition whose request got no answer (the server stored it), let go of for its contact: its place stays open. A
+     * new change while the server cannot be reached signs nothing; once it answers, the read finds the addition stored and
+     * the new change is signed at the next place.
+     */
+    @Test fun anAdditionLetGoForItsContactAfterNoAnswerHoldsThePlaceUntilARead() = runBlocking<Unit> {
+        val server = Server()
+        val contacts = HashMap(mapOf(bob.userId to bob.pub))
+        val a = engine(server, alice, SharedState(), contacts)
+        val v = assertIs<AppendOutcome.Appended>(a.append(null, LogAction.Create("Family"))).state.vaultId
+        now += 1000
+        server.loseAppendAnswers = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Add(bob.userId, "writer")))
+        contacts[bob.userId] = Bytes.toB64(ByteArray(32) { 9 })
+        assertEquals(listOf<HeldResend>(HeldResend.ContactChanged(v)), a.resendHeld())
+        server.down = true
+        now += 1000
+        val whileDown = a.append(v, LogAction.Delete)
+        val held = a.heldEntryHash(v)
+        server.down = false
+        val back = a.append(v, LogAction.Delete)
+        assertEquals(
+            listOf("while unreachable" to AppendOutcome.NotAllowed("place_open").toString(), "held" to "null", "signed at" to 2L, "entries signed for seq 1" to 1).toString(),
+            listOf("while unreachable" to whileDown.toString(), "held" to held.toString(), "signed at" to headOf(back), "entries signed for seq 1" to signedFor(server, 1).size).toString(),
+        )
+    }
+
+    /**
+     * A change whose request got no answer (stored), then a re-send refused after the server looked (`no_grant`): given up
+     * with that reason, and its place stays open. A new change while the server cannot be reached signs nothing; once it
+     * answers, the read finds the change stored and the new one is signed at the next place.
+     */
+    @Test fun aReSendRefusedAfterNoAnswerHoldsThePlaceUntilARead() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.loseAppendAnswers = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        server.refuseAppend = 403 to "no_grant"
+        assertEquals(listOf<HeldResend>(HeldResend.GivenUp(v)), a.resendHeld())
+        server.down = true
+        now += 1000
+        val whileDown = a.append(v, LogAction.Role(bob.userId, "writer"))
+        server.down = false
+        val back = a.append(v, LogAction.Role(bob.userId, "writer"))
+        assertEquals(
+            listOf("while unreachable" to AppendOutcome.NotAllowed("place_open").toString(), "signed at" to 3L, "entries signed for seq 2" to 1).toString(),
+            listOf("while unreachable" to whileDown.toString(), "signed at" to headOf(back), "entries signed for seq 2" to signedFor(server, 2).size).toString(),
+        )
+    }
+
+    /**
+     * Answers a server gives before it looks at the entry (an update required, a second factor to enrol, a route not
+     * found) tell nothing of it: a first send so answered is "cannot tell", kept and sent again, never "refused".
+     */
+    @Test fun aFirstSendAnsweredUpdateRequiredOrTotpOrNotFoundIsCannotTell() = runBlocking<Unit> {
+        for ((status, code) in listOf(426 to "upgrade_required", 403 to "totp_enrollment_required", 404 to "not_found")) {
+            val server = Server()
+            val (a, v) = vaultWithBob(server)
+            server.refuseAppend = status to code
+            val r = a.append(v, LogAction.Role(bob.userId, "reader"))
+            assertEquals(
+                listOf("outcome" to AppendOutcome.Pending.toString(), "known" to HeldKnown.CANNOT_TELL, "then" to "Stored").toString(),
+                listOf("outcome" to r.toString(), "known" to a.heldChange(v)?.known, "then" to a.resendHeld().singleOrNull()?.let { it::class.simpleName }).toString(),
+                code,
+            )
+        }
+    }
+
+    /**
+     * The guard's own stop (status 0) is knowledge that nothing left this device; the same code sent by a server is none.
+     * A first send stopped by the guard stays "not stored"; its re-send answered `origin_stopped` by the server is "cannot
+     * tell", and its withdrawal is remembered.
+     */
+    @Test fun aServerAnswerNamedOriginStoppedIsNoKnowledge() = runBlocking<Unit> {
+        val server = Server()
+        val device = MemoryDeviceState()
+        val (a, v) = vaultWithBob(server, device)
+        server.refuseAppend = 0 to io.silencelen.andvari.core.client.net.ORIGIN_STOPPED
+        val first = a.append(v, LogAction.Role(bob.userId, "reader"))
+        val afterGuard = a.heldChange(v)?.known
+        server.refuseAppend = 400 to io.silencelen.andvari.core.client.net.ORIGIN_STOPPED
+        val resent = a.resendHeld()
+        val afterServer = a.heldChange(v)?.known
+        val w = a.withdrawAsHeld(v)
+        assertEquals(
+            listOf("first" to AppendOutcome.Pending.toString(), "after the guard" to HeldKnown.NOT_STORED, "re-send" to listOf(HeldResend.Waiting(v)).toString(),
+                "after the server" to HeldKnown.CANNOT_TELL, "withdrawn" to HeldKnown.CANNOT_TELL).toString(),
+            listOf("first" to first.toString(), "after the guard" to afterGuard, "re-send" to resent.toString(),
+                "after the server" to afterServer, "withdrawn" to (w as? HeldWithdrawal.Withdrawn)?.known).toString(),
+        )
+    }
+
+    /**
+     * A re-send is out when the person withdraws the change; the read the withdrawal makes is served the log without it,
+     * and the server then stores the re-send, whose answer is lost, before that read ends. The read began before that
+     * request ended, so it frees nothing and says nothing; the next change reads again, finds the change stored and is
+     * signed at the next place. One entry for the place.
+     */
+    @Test fun aRequestThatEndsDuringTheReadDoesNotLetThatReadFreeThePlace() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.dropAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        val gate = CompletableDeferred<Unit>()
+        server.onAppend = { gate.await() }
+        server.loseAppendAnswers = 1
+        val resend = async { a.resendHeld() }
+        var turns = 0
+        while (server.onAppend != null && turns < 10_000) { yield(); turns++ }
+        server.afterFetch = {
+            gate.complete(Unit)
+            var t = 0
+            while (!resend.isCompleted && t < 10_000) { yield(); t++ }
+        }
+        val w = a.withdrawAsHeld(v)
+        resend.await()
+        val told = a.heldFindings().map { it.what }
+        val stored = server.logs.getValue(v).size
+        now += 1000
+        val next = a.append(v, LogAction.Role(bob.userId, "writer"))
+        assertEquals(
+            listOf("withdrawn" to "Withdrawn", "stored meanwhile" to 3, "told" to emptyList<FoundKind>(), "entries signed for seq 2" to 1, "signed at" to 3L).toString(),
+            listOf("withdrawn" to w::class.simpleName, "stored meanwhile" to stored, "told" to told,
+                "entries signed for seq 2" to signedFor(server, 2).size, "signed at" to headOf(next)).toString(),
+            "next $next",
+        )
+    }
+
+    /**
+     * The memory limit lets go of notices, never of a place that is open. A change stored with its answer lost is given up
+     * while the server cannot be reached; beside it, as an earlier build stored them, are as many given-up changes as the
+     * limit holds, all newer, so its own notice goes at once. A new change still signs nothing while the server cannot be
+     * reached, and once it answers, the read finds the given-up change stored and the new one is signed at the next place.
+     */
+    @Test fun theMemoryLimitNeverLetsGoOfAnOpenPlace() = runBlocking<Unit> {
+        val server = Server()
+        val device = MemoryDeviceState()
+        val (a, v) = vaultWithBob(server, device)
+        server.loseAppendAnswers = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        val givenUp = assertNotNull(a.heldEntryHash(v))
+        plant(device, v, (1..StoredVaultLogs.MAX_WATCHES).map { watchJson(fakeHash(it), 9, now + DAY * 10 + it, told = true, why = "GIVEN_UP") })
+        now += StoredVaultLogs.GIVE_UP_MS + 1
+        server.down = true
+        val gave = a.resendHeld()
+        val noticeKept = device.get(StoredVaultLogs.recordKey(alice.userId, v, "watch"))?.contains(givenUp) == true
+        now += 1000
+        val whileDown = a.append(v, LogAction.Role(bob.userId, "writer"))
+        server.down = false
+        val back = a.append(v, LogAction.Role(bob.userId, "writer"))
+        assertEquals(
+            listOf("given up" to listOf(HeldResend.GivenUp(v)).toString(), "its notice kept" to false,
+                "while unreachable" to AppendOutcome.NotAllowed("place_open").toString(), "signed at" to 3L, "entries signed for seq 2" to 1).toString(),
+            listOf("given up" to gave.toString(), "its notice kept" to noticeKept,
+                "while unreachable" to whileDown.toString(), "signed at" to headOf(back), "entries signed for seq 2" to signedFor(server, 2).size).toString(),
+        )
+    }
+
+    /**
+     * A change lost on the way (never stored) is given up while the server cannot be reached; the app starts again. The
+     * open place is kept at rest: a new change in the new run, with the server still unreachable, signs nothing. Once it
+     * answers, the first read of the new run frees the place, and the new change is signed for it.
+     */
+    @Test fun anOpenPlaceSurvivesARestartAndTheFirstReadOfTheNewRunFreesIt() = runBlocking<Unit> {
+        val server = Server()
+        val device = MemoryDeviceState()
+        val (a, v) = vaultWithBob(server, device)
+        server.dropAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        now += StoredVaultLogs.GIVE_UP_MS + 1
+        server.down = true
+        assertEquals(listOf<HeldResend>(HeldResend.GivenUp(v)), a.resendHeld())
+        val again = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub), device)
+        now += 1000
+        val whileDown = again.append(v, LogAction.Role(bob.userId, "writer"))
+        val held = again.heldEntryHash(v)
+        server.down = false
+        val watch = PostWatch(server)
+        val back = again.append(v, LogAction.Role(bob.userId, "writer"))
+        assertEquals(
+            listOf("while unreachable" to AppendOutcome.NotAllowed("place_open").toString(), "held" to "null", "read first" to true, "signed at" to 2L).toString(),
+            listOf("while unreachable" to whileDown.toString(), "held" to held.toString(), "read first" to watch.readFirst, "signed at" to headOf(back)).toString(),
+        )
+    }
+
+    /**
+     * A leave is the one exception: in a frozen vault it is signed while a place is open, with no read first (a frozen
+     * vault's read never reaches the place). In a vault that is not frozen, a leave with a place open reads first like
+     * any other change; and in the frozen vault nothing else is signed.
+     */
+    @Test fun aLeaveFromAFrozenVaultIsSignedWhileAPlaceIsOpenAndNothingElseIs() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        val b = engine(server, bob, SharedState(), mapOf(alice.userId to alice.pub))
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        assertIs<Adoption.Adopted>(b.answerIncoming(assertIs<Adoption.AskAccept>(b.adoption(v)), accept = true))
+        // Not frozen: a leave refused after the server looked leaves its place open; the next leave reads first.
+        server.refuseAppend = 403 to "no_grant"
+        assertIs<AppendOutcome.Refused>(b.append(v, LogAction.Leave))
+        server.refuseAppend = 403 to "no_grant"
+        now += 1000
+        val notFrozen = PostWatch(server)
+        b.append(v, LogAction.Leave)
+        val readFirstNotFrozen = notFrozen.readFirst
+        // Frozen: the server's own answer named bob's held leave stored at its place, and the log then holds another entry
+        // there; the leave held is let go at the freeze, its place open.
+        server.lieAppends = 1
+        now += 1000
+        assertEquals(AppendOutcome.Pending, b.append(v, LogAction.Leave))
+        now += 1000
+        assertIs<AppendOutcome.Appended>(a.append(v, LogAction.Role(bob.userId, "reader")))
+        assertIs<VaultLogStatus.Frozen>(b.refresh(v, null, null, force = true))
+        val other = b.append(v, LogAction.Delete)
+        val frozen = PostWatch(server)
+        val posted = server.posted.size
+        now += 1000
+        b.append(v, LogAction.Leave)
+        val leaves = server.posted.drop(posted).map { VaultLog.parse(crypto, Bytes.fromB64(it)).valueOrNull()?.entry }
+        assertEquals(
+            listOf("not frozen: read first" to true, "frozen: other" to AppendOutcome.VaultReadOnly.toString(), "frozen: a leave signed" to true, "frozen: read first" to false).toString(),
+            listOf("not frozen: read first" to readFirstNotFrozen, "frozen: other" to other.toString(),
+                "frozen: a leave signed" to (leaves.firstOrNull() is LogEntry.Leave), "frozen: read first" to frozen.readFirst).toString(),
+        )
+    }
+
+    /**
+     * A forgetting of the account whose store cannot list its keys (the account deleted on this device) removes what it
+     * can list, and with a vault's open place also its verified state: an engine of a later sign-in has nothing to sign
+     * over until it reads. Here a change stored with its answer lost is given up while the server cannot be reached; after
+     * the forgetting, the new engine's change is refused until a read, and is then signed at the next place.
+     */
+    @Test fun aForgettingThatCannotListKeysLeavesNoVerifiedStateToSignOver() = runBlocking<Unit> {
+        val server = Server()
+        val device = MemoryDeviceState()
+        val (a, v) = vaultWithBob(server, device)
+        server.loseAppendAnswers = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        now += StoredVaultLogs.GIVE_UP_MS + 1
+        server.down = true
+        assertEquals(listOf<HeldResend>(HeldResend.GivenUp(v)), a.resendHeld())
+        server.down = false
+        val unlisted = object : DeviceState {
+            override fun get(key: String) = device.get(key)
+            override fun set(key: String, value: String?) = device.set(key, value)
+        }
+        assertFalse(StoredVaultLogs.forgetAccount(unlisted, alice.userId))
+        val again = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub), device)
+        now += 1000
+        val first = again.append(v, LogAction.Role(bob.userId, "writer"))
+        again.refresh(v, null, null, force = true)
+        val after = again.append(v, LogAction.Role(bob.userId, "writer"))
+        assertEquals(
+            listOf("before a read" to AppendOutcome.NotAllowed("log_not_verified").toString(), "after it, signed at" to 3L, "entries signed for seq 2" to 1).toString(),
+            listOf("before a read" to first.toString(), "after it, signed at" to headOf(after), "entries signed for seq 2" to signedFor(server, 2).size).toString(),
+        )
+    }
+
+    /**
+     * A change withdrawn while a re-send of it is out; that re-send is then answered `409 log_head_moved` naming a head the
+     * server does not serve. The read after it tells the withdrawal (its notice holds no head), but the place stays open:
+     * a read short of a head an answer named frees nothing, so the next change signs nothing and sends nothing.
+     */
+    @Test fun aWithdrawalWhoseReSendNamedAHeadBeyondTheReadHoldsThePlace() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.dropAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        val gate = CompletableDeferred<Unit>()
+        server.onAppend = { gate.await() }
+        server.headMovedAppend = LogHead(3, "ab".repeat(32), 0)
+        val resend = async { a.resendHeld() }
+        var turns = 0
+        while (server.onAppend != null && turns < 10_000) { yield(); turns++ }
+        val w = a.withdrawAsHeld(v)
+        gate.complete(Unit)
+        resend.await()
+        now += 1000
+        val posts = server.appends
+        val next = a.append(v, LogAction.Role(bob.userId, "writer"))
+        assertEquals(
+            listOf("withdrawn" to "Withdrawn", "next" to AppendOutcome.NotAllowed("place_open").toString(), "posted" to 0).toString(),
+            listOf("withdrawn" to w::class.simpleName, "next" to next.toString(), "posted" to server.appends - posts).toString(),
+        )
+    }
+
+    /**
+     * A deletion whose first request got no answer, then its re-post refused because the vault's items moved: dropped,
+     * and its place stays open, since the first request may still be on its way. It reaches the server after all; the next
+     * change reads first, finds the vault deleted, and signs nothing for the place.
+     */
+    @Test fun aDeletionRefusedBecauseItsItemsMovedHoldsThePlaceUntilARead() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.dropAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.DeleteVault(movesOwn = true, itemsAtMost = 5)))
+        val frame = server.posted.last()
+        server.itemsRev = 7
+        val refused = a.repostAsHeld(v)
+        server.lateAppend(v, frame)
+        now += 1000
+        val f0 = server.fetches
+        val posts = server.appends
+        a.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("re-post" to "Refused", "read" to true, "posted" to 0, "entries signed for seq 2" to 1, "deleted" to true).toString(),
+            listOf("re-post" to refused::class.simpleName, "read" to (server.fetches > f0), "posted" to server.appends - posts,
+                "entries signed for seq 2" to signedFor(server, 2).size, "deleted" to (a.status(v).let { it is VaultLogStatus.Verified && it.state.deletedId != null })).toString(),
+        )
+    }
+
+    /**
+     * A decline's leave that left the device with no answer, then an accept of the same add taken here: the leave is let
+     * go of unsent at its next send, and its place stays open. The first request reaches the server after all; the
+     * person's next change (a leave) reads first, finds the leave stored, and signs no second entry for its place.
+     */
+    @Test fun aDeclinesLeaveLetGoAfterAnAcceptHoldsThePlaceUntilARead() = runBlocking<Unit> {
+        val server = Server()
+        val (_, v) = vaultWithBob(server)
+        val bobState = SharedState()
+        val b = engine(server, bob, bobState, mapOf(alice.userId to alice.pub))
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        bobState.loseNext = true
+        server.dropAppends = 1
+        b.answerIncoming(assertIs<Adoption.AskAccept>(b.adoption(v)), accept = false)
+        val leave = server.posted.last()
+        assertIs<Adoption.Adopted>(b.answerIncoming(assertIs<Adoption.AskAccept>(b.adoption(v)), accept = true))
+        val resent = b.resendHeld()
+        val heldAfter = b.heldEntryHash(v)
+        server.lateAppend(v, leave)
+        now += 1000
+        val f0 = server.fetches
+        val posts = server.appends
+        b.append(v, LogAction.Leave)
+        assertEquals(
+            listOf("re-send" to listOf(HeldResend.NotHeld(v)).toString(), "held" to "null", "read" to true, "posted" to 0, "entries signed for seq 2" to 1).toString(),
+            listOf("re-send" to resent.toString(), "held" to heldAfter.toString(), "read" to (server.fetches > f0), "posted" to server.appends - posts,
+                "entries signed for seq 2" to signedFor(server, 2).size).toString(),
+        )
+    }
+
+    /**
+     * A first send refused after the server looked at it (`no_grant`): dropped with the refusal, and its place stays open
+     * (an earlier request of the same bytes could be on its way). A new change while the server cannot be reached signs
+     * nothing; once it answers, the new change reads first and is signed for the place.
+     */
+    @Test fun aFirstSendRefusedAfterTheServerLookedHoldsThePlaceUntilARead() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.refuseAppend = 403 to "no_grant"
+        val first = a.append(v, LogAction.Role(bob.userId, "reader"))
+        server.down = true
+        now += 1000
+        val whileDown = a.append(v, LogAction.Role(bob.userId, "reader"))
+        val held = a.heldEntryHash(v)
+        server.down = false
+        val watch = PostWatch(server)
+        val back = a.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("first" to "Refused", "while unreachable" to AppendOutcome.NotAllowed("place_open").toString(), "held" to "null",
+                "read first" to true, "signed at" to 2L).toString(),
+            listOf("first" to first::class.simpleName, "while unreachable" to whileDown.toString(), "held" to held.toString(),
+                "read first" to watch.readFirst, "signed at" to headOf(back)).toString(),
+        )
+    }
+
+    /**
+     * After a freeze that let a held change go: whether [e] keeps the place open for [v] at rest on [device] (for [owner]),
+     * and whether a look at the head it holds reads the log (a vault with a place open is read at every look). A frozen vault
+     * signs nothing but a leave, and a leave is signed there over an open place, so these are what an open place changes.
+     */
+    private suspend fun openAfterFreeze(server: Server, e: StoredVaultLogs, device: DeviceState, v: String, owner: Person = alice): String {
+        val st = assertIs<VaultLogStatus.Frozen>(e.status(v))
+        val kept = device.get(StoredVaultLogs.recordKey(owner.userId, v, StoredVaultLogs.SENT_PART)) != null
+        val f0 = server.fetches
+        e.refresh(v, st.state.headSeq, st.state.headHash, force = false)
+        return listOf("place kept" to kept, "the look reads" to (server.fetches > f0)).toString()
+    }
+
+    private val placeKeptAndRead = listOf("place kept" to true, "the look reads" to true).toString()
+
+    /** The read that finds the server's `200` for a held leave contradicted by another entry at its place: frozen, the place kept. */
+    @Test fun aFreezeAtAContradictedHeldChangeKeepsItsPlace() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        val device = MemoryDeviceState()
+        val b = engine(server, bob, SharedState(), mapOf(alice.userId to alice.pub), device)
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        assertIs<Adoption.Adopted>(b.answerIncoming(assertIs<Adoption.AskAccept>(b.adoption(v)), accept = true))
+        server.lieAppends = 1
+        now += 1000
+        assertEquals(AppendOutcome.Pending, b.append(v, LogAction.Leave))
+        now += 1000
+        assertIs<AppendOutcome.Appended>(a.append(v, LogAction.Role(bob.userId, "reader")))
+        assertIs<VaultLogStatus.Frozen>(b.refresh(v, null, null, force = true))
+        assertEquals(placeKeptAndRead, openAfterFreeze(server, b, device, v, bob))
+    }
+
+    /** The read that finds the parting past which a held change was signed: frozen, the change let go, its place kept. */
+    @Test fun aFreezeAtAPartingKeepsThePlaceOfAChangeHeldPastIt() = runBlocking<Unit> {
+        val server = Server()
+        val device = MemoryDeviceState()
+        val o = ownChangeVerified(server, device = device)
+        restoreAndGrow(server, o.vaultId)
+        assertEquals("Frozen:2", standing(o.x.refresh(o.vaultId, 4, hashAt(server, o.vaultId, 4))))
+        assertNull(o.x.heldEntryHash(o.vaultId))
+        assertEquals(placeKeptAndRead, openAfterFreeze(server, o.x, device, o.vaultId))
+    }
+
+    /** A change still held in a frozen vault, at or past the place of the freeze: the road that settles it lets it go, its place kept. */
+    @Test fun aChangeLetGoInAFrozenVaultKeepsItsPlace() = runBlocking<Unit> {
+        val server = Server()
+        val o = ownChangeVerified(server)
+        o.device.set(rec(o.vaultId, "flag"), "frozen:2")
+        val again = engine(server, alice, o.account, mapOf(bob.userId to bob.pub), o.device)
+        assertEquals(listOf<HeldResend>(HeldResend.Frozen(o.vaultId)), again.resendHeld())
+        assertEquals(placeKeptAndRead, openAfterFreeze(server, again, o.device, o.vaultId))
+    }
+
+    /**
+     * A change the server answered `200` for (nothing stored); another device signs at its place; this device's read is
+     * withheld (the served head names less than it serves), so the read itself does not judge the held change. The next
+     * road that settles it finds the answer contradicted: frozen, the change let go, its place kept.
+     */
+    @Test fun aChangeFoundContradictedWhenItIsSettledKeepsItsPlace() = runBlocking<Unit> {
+        val server = Server()
+        val device = MemoryDeviceState()
+        val (a, v) = vaultWithBob(server, device)
+        server.lieAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        grow(server, v, "writer")
+        server.claimHead = LogHead(1, hashAt(server, v, 1), 0)
+        assertIs<VaultLogStatus.Withheld>(a.refresh(v, null, null, force = true))
+        assertNull(a.heldChange(v))
+        assertEquals(placeKeptAndRead, openAfterFreeze(server, a, device, v))
+    }
+
+    /**
+     * Another device signs at the place first; this device, not having read it, signs a change for the same place, the
+     * server answers `200` (nothing stored), and the read after it is withheld: the answer is contradicted there, the vault
+     * frozen, the change let go and its place kept.
+     */
+    @Test fun aChangeWhoseAnswerTheReadAfterItContradictsKeepsItsPlace() = runBlocking<Unit> {
+        val server = Server()
+        val device = MemoryDeviceState()
+        val (a, v) = vaultWithBob(server, device)
+        grow(server, v, "writer")
+        server.claimHead = LogHead(1, hashAt(server, v, 1), 0)
+        server.lieAppends = 1
+        assertEquals(AppendOutcome.VaultReadOnly, a.append(v, LogAction.Role(bob.userId, "reader")))
+        assertEquals(placeKeptAndRead, openAfterFreeze(server, a, device, v))
+    }
+
+    /**
+     * A change held a day is given up at the next change; a re-post of it is out, and is answered `200` (nothing stored)
+     * during the read the giving up makes, which is withheld and shows another entry at its place: the answer is
+     * contradicted, the vault frozen, the change let go and its place kept.
+     */
+    @Test fun aChangeGivenUpWhileItsAnswerIsContradictedKeepsItsPlace() = runBlocking<Unit> {
+        val server = Server()
+        val device = MemoryDeviceState()
+        val (a, v) = vaultWithBob(server, device)
+        server.dropAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        val hash = assertNotNull(a.heldEntryHash(v))
+        grow(server, v, "writer")
+        now += StoredVaultLogs.GIVE_UP_MS + 1
+        val gate = CompletableDeferred<Unit>()
+        server.onAppend = { gate.await() }
+        server.lieAppends = 1
+        val repost = async { a.repostHeld(v, hash) }
+        var turns = 0
+        while (server.onAppend != null && turns < 10_000) { yield(); turns++ }
+        server.claimHead = LogHead(1, hashAt(server, v, 1), 0)
+        val gate2 = CompletableDeferred<Unit>()
+        server.afterFetch = {
+            server.onFetch = { gate2.await() }
+            gate.complete(Unit)
+            var t = 0
+            while (server.onFetch != null && t < 10_000) { yield(); t++ }
+        }
+        val next = a.append(v, LogAction.Role(bob.userId, "writer"))
+        gate2.complete(Unit)
+        repost.await()
+        assertEquals(AppendOutcome.VaultReadOnly, next)
+        assertEquals(placeKeptAndRead, openAfterFreeze(server, a, device, v))
+    }
+
+    /**
+     * A half-made vault's deletion (never stored at its first send) is dropped while a re-post of it is out; a read is
+     * served the log without it, and the server stores the re-post, whose answer is lost, before that read ends. A dropped
+     * deletion leaves no withdrawal to tell, so only the open place keeps the next change from signing: the read began
+     * before that request ended and frees nothing; the next change reads again, finds the vault deleted, and signs nothing
+     * for the place.
+     */
+    @Test fun aRequestThatEndsDuringTheReadKeepsTheDroppedDeletionsPlace() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.dropAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.DeleteVault(movesOwn = true)))
+        val gate = CompletableDeferred<Unit>()
+        server.onAppend = { gate.await() }
+        server.loseAppendAnswers = 1
+        val repost = async { a.repostAsHeld(v) }
+        var turns = 0
+        while (server.onAppend != null && turns < 10_000) { yield(); turns++ }
+        val dropped = a.dropHalfMade(v)
+        server.afterFetch = {
+            gate.complete(Unit)
+            var t = 0
+            while (!repost.isCompleted && t < 10_000) { yield(); t++ }
+        }
+        a.refresh(v, null, null, force = true)
+        repost.await()
+        val stored = server.logs.getValue(v).size
+        now += 1000
+        val f0 = server.fetches
+        val posts = server.appends
+        a.append(v, LogAction.Role(bob.userId, "reader"))
+        assertEquals(
+            listOf("drop" to "Withdrawn", "stored meanwhile" to 3, "read" to true, "posted" to 0, "entries signed for seq 2" to 1, "deleted" to true).toString(),
+            listOf("drop" to dropped::class.simpleName, "stored meanwhile" to stored, "read" to (server.fetches > f0), "posted" to server.appends - posts,
+                "entries signed for seq 2" to signedFor(server, 2).size, "deleted" to (a.status(v).let { it is VaultLogStatus.Verified && it.state.deletedId != null })).toString(),
+        )
+    }
+
+    /**
+     * The course of [aWithdrawalWhoseReSendNamedAHeadBeyondTheReadHoldsThePlace], and what the person is told: the re-send
+     * out at the withdrawal is answered `409` naming a head the server does not serve, so the server may hold the change.
+     * A read short of that head tells nothing "not made" of it.
+     */
+    @Test fun aWithdrawalWhoseReSendNamedAHeadBeyondTheReadIsNotToldNotMade() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.dropAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        val gate = CompletableDeferred<Unit>()
+        server.onAppend = { gate.await() }
+        server.headMovedAppend = LogHead(3, "ab".repeat(32), 0)
+        val resend = async { a.resendHeld() }
+        var turns = 0
+        while (server.onAppend != null && turns < 10_000) { yield(); turns++ }
+        val w = a.withdrawAsHeld(v)
+        gate.complete(Unit)
+        resend.await()
+        a.refresh(v, null, null, force = true)
+        assertEquals(
+            listOf("withdrawn" to "Withdrawn", "told" to emptyList<FoundKind>()).toString(),
+            listOf("withdrawn" to w::class.simpleName, "told" to a.heldFindings().map { it.what }).toString(),
+        )
+    }
+
+    /**
+     * A change whose first send is answered `409 log_head_moved` naming a head the server does not serve (nothing stored),
+     * then withdrawn: a read short of the head that answer named says nothing of it. The person is not told "not made".
+     */
+    @Test fun aReadShortOfTheHeadAnAnswerNamedTellsAWithdrawalNothing() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.headMovedAppend = LogHead(9, "ab".repeat(32), 0)
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        val w = a.withdrawAsHeld(v)
+        a.refresh(v, null, null, force = true)
+        assertEquals(
+            listOf("withdrawn" to "Withdrawn", "told" to emptyList<FoundKind>()).toString(),
+            listOf("withdrawn" to w::class.simpleName, "told" to a.heldFindings().map { it.what }).toString(),
+        )
+    }
+
+    /**
+     * A change whose first send is answered `409 log_head_moved` naming a head the server does not serve, then given up
+     * after a day: its place stays open while every read is short of that head, so the next change signs and sends nothing.
+     */
+    @Test fun aReadShortOfTheHeadAnAnswerNamedFreesNoPlaceOfAChangeGivenUp() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.headMovedAppend = LogHead(9, "ab".repeat(32), 0)
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Role(bob.userId, "reader")))
+        now += StoredVaultLogs.GIVE_UP_MS
+        val given = a.resendHeld().map { it::class.simpleName }
+        now += 1000
+        val posts = server.appends
+        val next = a.append(v, LogAction.Role(bob.userId, "writer"))
+        assertEquals(
+            listOf("given up" to listOf("GivenUp"), "next" to AppendOutcome.NotAllowed(StoredVaultLogs.PLACE_OPEN).toString(), "posted" to 0).toString(),
+            listOf("given up" to given, "next" to next.toString(), "posted" to server.appends - posts).toString(),
+        )
+    }
+
+    /**
+     * A half-made vault's deletion (never stored at its first send) is dropped while a re-post of it is out, and that
+     * re-post is answered `409 log_head_moved` naming a head the server does not serve: the server may hold the deletion.
+     * A dropped deletion leaves no withdrawal to tell, so the head that answer named, kept with its open place, is all that
+     * keeps the place: a read short of that head frees nothing, and the next change signs and sends nothing.
+     */
+    @Test fun aDroppedDeletionWhoseRePostNamedAHeadBeyondTheReadKeepsItsPlace() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        server.dropAppends = 1
+        assertEquals(AppendOutcome.Pending, a.append(v, LogAction.DeleteVault(movesOwn = true)))
+        val gate = CompletableDeferred<Unit>()
+        server.onAppend = { gate.await() }
+        server.headMovedAppend = LogHead(3, "ab".repeat(32), 0)
+        val repost = async { a.repostAsHeld(v) }
+        var turns = 0
+        while (server.onAppend != null && turns < 10_000) { yield(); turns++ }
+        val dropped = a.dropHalfMade(v)
+        gate.complete(Unit)
+        repost.await()
+        val read = a.refresh(v, null, null, force = true)
+        now += 1000
+        val posts = server.appends
+        val next = a.append(v, LogAction.Role(bob.userId, "writer"))
+        assertEquals(
+            listOf("drop" to "Withdrawn", "read" to "Verified", "told" to emptyList<FoundKind>(), "next" to AppendOutcome.NotAllowed(StoredVaultLogs.PLACE_OPEN).toString(),
+                "posted" to 0, "entries signed for seq 2" to 1).toString(),
+            listOf("drop" to dropped::class.simpleName, "read" to read::class.simpleName, "told" to a.heldFindings().map { it.what }, "next" to next.toString(),
+                "posted" to server.appends - posts, "entries signed for seq 2" to signedFor(server, 2).size).toString(),
+        )
     }
 }

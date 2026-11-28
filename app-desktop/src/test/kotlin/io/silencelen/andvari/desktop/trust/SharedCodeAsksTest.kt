@@ -75,6 +75,27 @@ class SharedCodeAsksTest {
         assertEquals(io.silencelen.andvari.core.app.OperatorHelpStage.VETOED, request.stage)
     }
 
+    /**
+     * On a copy stopped at a jump of the server's change counter the alert's Cancel still goes (decided on 26 November
+     * 2026), and the shared code's line saying so is drawn under the alert's line, before anything else of the alert.
+     */
+    @Test
+    fun onAStoppedCopyTheAlertSaysUnderItsLineThatTheCancelStillGoes() {
+        val (api, m) = at(FakeScene.VAULTS)
+        assertNotNull(api.script.someoneAsksOperator(AppPlatform.ANDROID))
+        assertNull(assertNotNull(alert(api)).stoppedLine, "not stopped: no line under the alert")
+        api.script.jumpStopsTheCopy()
+        val p = assertNotNull(alert(api), "the alert stands over the stopped copy")
+        assertEquals(CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP, p.stoppedLine)
+        val people = source("PeopleScreens.kt").substringAfter("internal fun RecoveryRequestAlert(").substringBefore("\n}\n")
+        val drawn = people.indexOf("offer.stoppedLine?.let { Say(UiText.of(it)) }")
+        assertTrue(drawn in 0 until people.indexOf("offer.unreadableLine"), "drawn first under the alert's line, which is the card's head")
+        var answer: Any? = null
+        m.run({ recovery.cancelRecoveryRequest(p.requests.single()) }) { answer = it }
+        assertEquals("DONE", answer.toString(), "the Cancel goes")
+        assertNull(alert(api))
+    }
+
     @Test
     fun eachFlagAndTheUnreadableCaseSayTheSharedCodesWords() {
         assertEquals(
@@ -89,8 +110,8 @@ class SharedCodeAsksTest {
             assertEquals(k.english, UiText.of(k).shown(), "$k is said in the shared code's words")
         }
 
-        val people = source("PeopleScreens.kt").substringAfter("private fun RecoveryRequestAlert(").substringBefore("\n}\n")
-        assertTrue(people.contains("if (p.unreadable) {") && people.contains("CopyKey.RECOVERY_REQUEST_UNREADABLE") && people.contains("openRecovery()"))
+        val people = source("PeopleScreens.kt").substringAfter("internal fun RecoveryRequestAlert(").substringBefore("\n}\n")
+        assertTrue(people.contains("if (offer.recoverySettings)") && people.contains("offer.unreadableLine") && people.contains("openRecovery()"))
         assertTrue(people.contains("requestDetailLine(p.rowLine, r)") && people.contains("for (flag in requestFlags(r))"))
         assertTrue(people.contains("recovery.cancelRecoveryRequest(r)") && people.contains("recovery.recoveryRequestWasMe(p)"))
         assertTrue(people.indexOf("cancelRecoveryRequest") < people.indexOf("recoveryRequestWasMe"), "Cancel comes before \"This was me\"")

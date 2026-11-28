@@ -78,7 +78,7 @@ class TrustModelTest {
         m.run({ entry.submitSignIn(screen, FakeScenes.EMAIL, "wrong") })
         val said = assertNotNull(m.saidOn(api.snapshot))
         assertEquals(SignInAnswer.WRONG, said.result)
-        assertTrue(said.text.isPlaceholder, "the design gives WRONG no sentence: a visible placeholder")
+        assertEquals(Placeholder.REFUSAL, assertIs<UiText.Ph>(said.text).placeholder, "the design gives WRONG no sentence: the refusal's line")
         api.entry.back()
         assertNull(m.saidOn(api.snapshot), "not carried to another screen")
     }

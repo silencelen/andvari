@@ -86,11 +86,11 @@ class KeptCopyMemoryGuardsTest {
     }
 
     /**
-     * An acceptance whose outcome the device did not learn: the answer's own verdict ends the invitation, so the copy is
-     * open until the next adoption pass, which finds nothing stored, asks again and closes it.
+     * An acceptance whose outcome the device did not learn: the copy is open, and it stays open at the next adoption
+     * pass, which finds nothing stored and asks again (decided on 24 November 2026: it opens the copy as a decline does).
      */
     @Test
-    fun anAcceptanceWhoseOutcomeIsNotKnownOpensTheCopyUntilTheNextAdoptionPass() = runBlocking<Unit> {
+    fun anAcceptanceWhoseOutcomeIsNotKnownOpensTheCopyPastTheNextAdoptionPass() = runBlocking<Unit> {
         val k = asked()
         k.bed.accountState.failNext += AccountStateWrite.Unknown
         val r = k.bed.logs.answerIncoming(k.verdict() as Adoption.AskAccept, accept = true)
@@ -98,7 +98,7 @@ class KeptCopyMemoryGuardsTest {
         k.assertOpen("an acceptance not known, before the next adoption pass")
         k.syncWithGrant()
         assertTrue(k.verdict() is Adoption.AskAccept, "nothing was stored: asked again")
-        k.assertClosed("an acceptance not known, after the next adoption pass")
+        k.assertOpen("an acceptance not known, after the next adoption pass")
     }
 
     /** A decline whose outcome the device did not learn (its leave unanswered): the copy is open, and not live. */

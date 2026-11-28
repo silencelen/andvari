@@ -28,6 +28,9 @@ class LyingProxy(private val s: TestServer) : AutoCloseable {
      */
     @Volatile var answer: Map<WireRoute, (ByteArray, () -> Pair<Int, ByteArray>) -> Pair<Int, String>> = emptyMap()
 
+    /** When set, every answer the proxy gives itself ([answer]) carries this `Retry-After`. */
+    @Volatile var answerRetryAfter: String? = null
+
     /**
      * Routes whose requests the real server never gets, and whose connection is closed with nothing answered. To the tool
      * that is no answer at all (a transport failure), a server that was not reached at that step.
@@ -102,6 +105,7 @@ class LyingProxy(private val s: TestServer) : AutoCloseable {
                     val (status, text) = own(body) { http.send(req.build(), HttpResponse.BodyHandlers.ofByteArray()).let { it.statusCode() to it.body() } }
                     val bytes = text.toByteArray()
                     ex.responseHeaders.add("Content-Type", "application/json")
+                    answerRetryAfter?.let { ex.responseHeaders.add("Retry-After", it) }
                     ex.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
                     if (bytes.isNotEmpty()) ex.responseBody.write(bytes)
                     return@createContext

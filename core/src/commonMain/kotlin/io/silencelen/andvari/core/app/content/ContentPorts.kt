@@ -61,6 +61,8 @@ internal class ContentPorts(
     private val owned: (vaultId: String) -> Boolean = { false },
     /** What the check before the import found, for [ContentState.space]; null: nothing to say. */
     private val checked: (SpaceCheck?) -> Unit = {},
+    /** The saves this device keeps to finish, for a backup file ([KeptForBackup]); null when there are none or they cannot be read now. */
+    private val keptForBackup: () -> KeptForBackup? = { null },
 ) {
     var csv: CsvSession? = null
     var exporting: ExportSession? = null
@@ -251,15 +253,62 @@ internal class ContentPorts(
             .sortedWith(compareBy({ it.type != "personal" }, { it.name.lowercase() }, { it.vaultId }))
     }
 
-    /** Items in export order (spec 07 §1): vault position, then updatedAt, then itemId. */
-    private fun orderedItems(order: List<String>): List<VaultItem> {
+    /**
+     * Items in export order (spec 07 §1): vault position, then updatedAt, then itemId. [kept]: for a backup file, the saves
+     * this device keeps to finish, each laid over the item of its id (spec 07 §2.4: the items as this device holds them).
+     * [refused]: for a backup file of a stopped copy, the changes the server refused that wait set aside ([refusedForBackup]),
+     * each laid over the item of its id under the kept saves. Each is the latest change of its item this device holds, so it
+     * never covers a later change that waits to be sent ([ContentSource.refusedChanges]).
+     */
+    private fun orderedItems(order: List<String>, kept: KeptForBackup? = null, refused: List<VaultItem> = emptyList()): List<VaultItem> {
         val pos = order.withIndex().associate { (i, id) -> id to i }
-        return source.items().filter { it.vaultId in pos }.sortedWith(compareBy({ pos[it.vaultId] }, { it.updatedAt }, { it.itemId }))
+        val items = if ((kept == null || kept.items.isEmpty()) && refused.isEmpty()) source.items() else {
+            val byId = LinkedHashMap<String, VaultItem>()
+            for (it in source.items()) byId[it.itemId] = it
+            for (it in refused) byId[it.itemId] = it
+            for (it in kept?.items.orEmpty()) byId[it.itemId] = it
+            byId.values.toList()
+        }
+        return items.filter { it.vaultId in pos }.sortedWith(compareBy({ pos[it.vaultId] }, { it.updatedAt }, { it.itemId }))
     }
 
-    fun openExport(kind: ExportKind, offline: Boolean) {
+    /**
+     * What a backup file takes of the changes the server refused and this device set aside for a later pull to judge
+     * ([ContentSource.refusedChanges]): over a copy stopped at a jump of the server's change counter, which makes no such
+     * pull, each as the version of the item its change carries, so that what the person made and the server does not have
+     * is in the file the person makes before the copy's end (decided on 26 November 2026). None over any other copy.
+     */
+    private fun refusedForBackup(): List<VaultItem> = if (source.restoredStop) source.refusedChanges() else emptyList()
+
+    /**
+     * A file a kept save set aside on this device ([KeptForBackup.file]), decrypted under its own key; null when this device
+     * holds none under [ref]'s id, or it does not open under [ref]'s key (then it is fetched as any other file).
+     */
+    private fun fromDevice(kept: KeptForBackup?, ref: io.silencelen.andvari.core.client.AttachmentRef): ByteArray? {
+        val sealed = kept?.file?.invoke(ref.id) ?: return null
+        if (sealed.size < io.silencelen.andvari.core.crypto.Attachments.HEADER_BYTES) return null
+        val key = io.silencelen.andvari.core.client.items.ItemCodec.fileKeyOf(ref) ?: return null
+        return try {
+            io.silencelen.andvari.core.crypto.Attachments.decrypt(
+                crypto, key, sealed.copyOfRange(0, io.silencelen.andvari.core.crypto.Attachments.HEADER_BYTES),
+                sealed.copyOfRange(io.silencelen.andvari.core.crypto.Attachments.HEADER_BYTES, sealed.size),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    /** [restored]: the copy is stopped at a jump of the server's counter, and the note says that in place of "offline". */
+    fun openExport(kind: ExportKind, offline: Boolean, restored: Boolean = false) {
         val s = ExportSession(kind, vaultLines(), source.personalVaultId ?: "")
-        if (offline) s.offlineNote = ExportCopy.offline(lastSyncedAt.takeIf { it > 0 }?.let(ContentCopy::day))
+        if (offline) {
+            s.offlineNote = if (restored) io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.RESTORED_EXPORT_NOTE).english
+            else ExportCopy.offline(lastSyncedAt.takeIf { it > 0 }?.let(ContentCopy::day))
+        }
         exporting = s
     }
 
@@ -273,7 +322,13 @@ internal class ContentPorts(
             s.shownCells = warnings.formulaCells
             exportView(s, warnings, docs.count { it.type == "login" }, items.size, null)
         } else {
-            exportView(s, null, 0, items.size, ExportPlanner.planAttachments(items))
+            // A backup file holds the saves kept to finish too: the screen counts what the file will hold, and each vault's
+            // line what it would hold of that vault, counted now, so that a save kept since the screen opened is counted.
+            val kept = keptForBackup()
+            val refused = refusedForBackup()
+            val held = orderedItems(s.order(), kept, refused)
+            val counts = orderedItems(s.lines.map { it.vaultId }, kept, refused).groupingBy { it.vaultId }.eachCount()
+            exportView(s, null, 0, held.size, ExportPlanner.planAttachments(held), counts)
         }
     }
 
@@ -374,7 +429,11 @@ internal class ContentPorts(
     private suspend fun makeBackup(s: ExportSession, passphrase: String): Pair<ExportMade, ByteArray> {
         val order = s.order()
         val lines = s.lines.filter { it.vaultId in order }
-        val items = orderedItems(order)
+        // §2.4: the items as this device holds them, the saves it keeps to finish included; their new files are read from
+        // this device (§2.5), so a stopped copy, which fetches nothing, still puts them in.
+        val kept = keptForBackup()
+        // A stopped copy's refused changes too, each as the version its change carries.
+        val items = orderedItems(order, kept, refusedForBackup())
         // §2.4: envelopes with no decrypted twin (a newer formatVersion, a vault not open here) are named, not dropped.
         val undecryptable = source.envelopes().filter { !it.deleted && it.vaultId in order && source.item(it.itemId) == null }
             .map { BackupSkippedItem(it.itemId, it.vaultId, it.formatVersion) }
@@ -384,10 +443,10 @@ internal class ContentPorts(
         val fetchFailed = ArrayList<String>()
         try {
             for (p in plan.included) {
-                var bytes: ByteArray? = null
+                var bytes: ByteArray? = fromDevice(kept, p.ref)
                 for (attempt in 0 until 2) {
-                    bytes = (source.downloadAttachment(p.ref) as? ItemResult.Ok)?.value
                     if (bytes != null) break
+                    bytes = (source.downloadAttachment(p.ref) as? ItemResult.Ok)?.value
                 }
                 if (bytes == null) fetchFailed.add(AttachmentRules.safeFileName(p.ref.name)) else fetched.add(p to bytes)
             }
@@ -455,3 +514,12 @@ internal class ContentPorts(
     /** A made backup did not open again as made (spec 07 §2.6): nothing is handed over. */
     private class BackupVerifyException : Exception("the backup did not open again as made")
 }
+
+/**
+ * What a backup file takes of the saves this device keeps to finish ([KeptSave]), which the server is not known to hold:
+ * each as the item it would be finished as ([items], laid over the item of its id), and the files set aside for them, as
+ * they lie on this device, encrypted under each file's own key ([file]: null for an id no kept save names, or a file
+ * that cannot be read now). A copy stopped at a jump of the server's change counter fetches no file from the server, so
+ * these are what keeps a save made there in the file the person makes before the copy's end.
+ */
+internal class KeptForBackup(val items: List<VaultItem>, val file: (String) -> ByteArray?)

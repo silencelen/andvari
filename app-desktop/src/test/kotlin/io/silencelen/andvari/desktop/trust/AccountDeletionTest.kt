@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import io.silencelen.andvari.core.app.engine.SqliteVaultCacheFiles
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -22,6 +23,12 @@ import kotlin.test.assertTrue
 
 /** Settings › Delete account: the plan, the blockers, the typed address, retrying, and every end, unknown included. */
 class AccountDeletionTest {
+    /** A real copy's database [name] in [dir] whose mark reads "not stopped", as the item engine leaves it. */
+    private fun healthyCopy(dir: File, name: String) {
+        dir.mkdirs()
+        SqliteVaultCacheFiles(dir.absolutePath) { true }.open(name, "0a0a0a0a-0000-4000-8000-000000000001").close()
+    }
+
     private fun unlocked(keeping: SignInKeeping = SignInKeeping.Never, before: (FakeDesktopAppApi) -> Unit = {}): Pair<FakeDesktopAppApi, TrustModel> {
         val api = FakeScenes.desktopAt(FakeScene.LOCKED)
         before(api)
@@ -159,7 +166,8 @@ class AccountDeletionTest {
         m.setKeepSignIn(true)
         // What a kept sign-in leaves on disk: the wrapped session (with its key-store item), the cache, the content.
         home.secureFile.replace("""{"session":"kept"}""")
-        val cache = File(home.cacheDir, "vault-abc.db").apply { parentFile.mkdirs(); writeText("rows") }
+        healthyCopy(home.cacheDir, "vault-abc.db")
+        val cache = File(home.cacheDir, "vault-abc.db")
         File(home.cacheDir, "vault-abc.db-wal").writeText("wal")
         assertTrue(home.content.storage.record("kept-abc").write(byteArrayOf(1)))
         assertTrue(File(root, "v2/secure-state.json").exists())

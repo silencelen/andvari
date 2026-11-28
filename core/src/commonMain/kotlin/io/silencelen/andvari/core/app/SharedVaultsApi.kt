@@ -598,6 +598,14 @@ enum class VaultActionResult(override val trouble: Trouble? = null, override val
     OTHER_CHANGE_WAITS(sentence = CopyKey.WAITING_OTHER_CHANGE_FIRST),
 
     /**
+     * An earlier change of the vault that this device sent and then let go of before it knew the outcome (withdrawn,
+     * given up, let go for its contact, refused, dropped by a move) may already be made, and the read of the vault's
+     * history that would tell it could not settle it yet: this change was neither signed nor sent. Nothing new is signed
+     * for the vault until a read settles that place; the person can then make this one again.
+     */
+    SENT_PLACE_READ_FIRST(sentence = CopyKey.WAITING_SENT_PLACE_READ_FIRST),
+
+    /**
      * This device's copy is being removed for the server's policy (the one try to send what waits, then the wipe):
      * nothing was signed or sent; the same line as a content write refused meanwhile. Additive.
      */
@@ -607,6 +615,9 @@ enum class VaultActionResult(override val trouble: Trouble? = null, override val
     RATE_LIMITED(Trouble.RATE_LIMITED),
     UPDATE_REQUIRED(Trouble.UPDATE_REQUIRED),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = this == DONE

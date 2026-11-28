@@ -216,14 +216,17 @@ fun Route.vaultDataRoutes(s: Services) {
         val since = query("since")?.let { parseInt(it) ?: badRequest(WireErrors.badField("since")) } ?: 0L
         val principal = p
         val nowMs = now
-        val (pulled, stateSeq) = s.db.read { c ->
+        val (pulled, stateSeq, lastJump) = s.db.read { c ->
             val oldest = c.queryOne("SELECT value FROM meta WHERE key='oldestRetainedRev'") { it.getString(1).toLong() } ?: 0L
             if (since in 1 until oldest) gone(WireErrors.RESYNC_REQUIRED)
+            // The number of the last jump of `andvari admin restored` on this database, 0 where it never ran: in the same
+            // snapshot as the pull.
+            val lastJump = RestoredStart.lastJump(c)
             // The caller's own meters ride every answer, full or delta, read in the same snapshot (spec 03 §4, §14.4),
             // and so does the account state's seq.
-            (Items.pull(s, c, principal.userId, since) to QuotaUses.of(s, c, principal.userId, nowMs)) to accountState(c, principal.userId).seq
+            Triple(Items.pull(s, c, principal.userId, since) to QuotaUses.of(s, c, principal.userId, nowMs), accountState(c, principal.userId).seq, lastJump)
         }
-        respondJsonText(syncWithStateSeq(QuotaUses.syncJson(pulled.first, pulled.second), stateSeq))
+        respondJsonText(syncWithLastJump(syncWithStateSeq(QuotaUses.syncJson(pulled.first, pulled.second), stateSeq), lastJump))
     }
 
     /**
@@ -500,6 +503,15 @@ fun checkSealedState(sealed: String) {
 fun syncWithStateSeq(syncJson: String, seq: Long): String {
     val tree = WireJson.json.parseToJsonElement(syncJson) as kotlinx.serialization.json.JsonObject
     return kotlinx.serialization.json.JsonObject(tree + ("accountStateSeq" to kotlinx.serialization.json.JsonPrimitive(seq))).toString()
+}
+
+/**
+ * The sync answer with `lastJumpRev` added (decided on 24 November 2026): the number the last run of
+ * `andvari admin restored` on this database moved the change counter to, 0 where it never ran.
+ */
+fun syncWithLastJump(syncJson: String, lastJump: Long): String {
+    val tree = WireJson.json.parseToJsonElement(syncJson) as kotlinx.serialization.json.JsonObject
+    return kotlinx.serialization.json.JsonObject(tree + ("lastJumpRev" to kotlinx.serialization.json.JsonPrimitive(lastJump))).toString()
 }
 
 fun accountState(c: Connection, userId: String): AccountStateResponse =

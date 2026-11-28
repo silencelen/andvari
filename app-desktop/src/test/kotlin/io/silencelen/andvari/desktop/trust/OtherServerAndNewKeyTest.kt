@@ -122,7 +122,7 @@ class OtherServerAndNewKeyTest {
         assertEquals(CopyKey.CONTACT_KEY_CHANGED, prompt.line.key)
         assertEquals(UiText.of(prompt.line).shown(), promptLine(prompt).shown(), "its line is the shared code's")
         // Its one action opens the comparison, on the Sharing page where the comparison stands.
-        val view = body(src("PeopleScreens.kt"), "private fun PromptView(")
+        val view = body(src("PeopleScreens.kt"), "internal fun PromptView(")
         val keyChanged = view.substringAfter("is AccountPrompt.KeyChanged ->").substringBefore("is AccountPrompt.NewPerson")
         assertEquals(1, Regex("Second\\(|Main\\(|Quieter\\(").findAll(keyChanged).count(), "one action")
         assertTrue(keyChanged.contains("UiText.of(CopyKey.COMPARE_CODES)") && keyChanged.contains("contacts.openCompareForNewKey(p)") && keyChanged.contains("openSharing()"), keyChanged)

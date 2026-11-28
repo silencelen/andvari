@@ -425,8 +425,8 @@ The header also decides one operator rule: a session minted by a request whose h
 `ClientPolicy` (the `/client-policy` response) is `{ minVersion, kdfParams, autoLockSeconds,
 clipboardClearSeconds, offlineCacheAllowed, sessionAccessTtlSeconds, sessionRefreshTtlDays,
 attachmentMaxBytes, itemAttachmentsMaxBytes, serverTime, signup, totpRequired, instanceName?,
-canonicalOrigin?, selfHostDocsUrl? }`: the operator policy of §7.2 that clients apply, plus the
-instance stance:
+canonicalOrigin?, selfHostDocsUrl?, lastJumpRev }`: the operator policy of §7.2 that clients apply,
+plus the instance stance and the number of the last jump of the change counter:
 
 - `signup: {mode, full, ageConfirmRequired, powBits}`:
   - `mode`: `"open"` (email-verified sign-up plus links), `"links"` (register links only) or
@@ -444,6 +444,19 @@ instance stance:
   trust anchor (the instance card's `origin` is the signed one).
 - `selfHostDocsUrl: String?` (default `<canonicalOrigin>/selfhost`) — rendered as a raw https URL
   only.
+- `lastJumpRev: Long` (added 2026-11-26, additive) — the number to which `andvari admin restored` last
+  moved the change counter on this database (design §9.6): the number every sync answer serves at
+  that moment (§4), from the same record and in the same form, a JSON whole number, `0` where the
+  command never ran. It rides this answer, which needs no session, so that a device can see a jump
+  before it follows a rule of this answer that forbids copies, also after the command ended every
+  session. It is read by the sync's rule (§4): a server writes it in plain digits, a whole number
+  from 0 to 2^53 − 1; a client reads anything else as "not served" where it can tell (absent is a
+  server older than this), and no client's reading of another spelling is relied on. As built, the
+  shared code takes a number written in digits alone and never fails the answer for it: `1e3` and
+  `5.0` read as not served, while `007` and `+5` read as 7 and 5; a client that parses the answer as
+  JSON first reads those four otherwise; `-0` reads as 0. **Not kept yet
+  (2026-11-26):** no device reads it here yet; each is to hold it against its copy's own cursor before
+  such a rule acts on that copy.
 
 The durable-cache field keeps its **one wire name `offlineCacheAllowed`**. Server env (normative
 names): `ANDVARI_SIGNUP_MODE` and the other sign-up variables of §14.4, `ANDVARI_INSTANCE_KIND`,
@@ -484,6 +497,7 @@ relaxing.
 | `autoLockSeconds` | **CLIENT-FLOOR-ONLY** (clamp) | Effective value clamps into `[floor, AUTO_LOCK_MAX_SECONDS = 900]`; a server-supplied 0/absent ("never lock") clamps to the ceiling — **a server cannot disable auto-lock**. Constants live in core (`ClientPolicyClamps`) with byte-pinned web/ext mirrors; all four clients test that oversized values clamp down. |
 | `clipboardClearSeconds` | **CLIENT-FLOOR-ONLY** (clamp) | Clamps into `[1, CLIPBOARD_CLEAR_MAX_SECONDS = 300]`, same constant/mirror/test discipline. |
 | `minVersion` | **CLIENT-FLOOR-ONLY** | Force-upgrade-only (fail-safe). |
+| `lastJumpRev` | **CLIENT-FLOOR-ONLY** (stop-only) | The same number and rule as on the sync (§4). It touches only a device's copy at rest, and only toward the safe side. A number raised above a copy's cursor stops that copy; the stop stays, and the server cannot undo it, by a lower number or by none: a server that raises the number, or an operator who runs the command by mistake, stops every copy (not kept yet: §1.1). A number lowered or withheld leaves a device where it was without the field. |
 | `instanceName`, `canonicalOrigin`, `selfHostDocsUrl` | **DECORATIVE** | Never rendered as verified identity; never shown in the Trust Gate; `selfHostDocsUrl` rendered as a raw URL only. |
 
 The instance's identity, its `kind` and its recovery key are **not** policy fields: they come only
@@ -1158,6 +1172,7 @@ exists only to re-seal after a **rotation statement signed offline by the outgoi
   "linkAnswers": 0,                  // count of answered, unacknowledged links the caller created (§15.6)
   "recoveryRequests": 0,             // count of live assisted-recovery requests on the account (§18.3)
   "accountStateSeq": 7,              // the account state's seq (§3) in the same snapshot
+  "lastJumpRev": 0,                  // where `andvari admin restored` last moved the counter; 0 = never
   "quota": {                         // the caller's OWN use and limits (§14.4), on every answer, full or delta
     "accountBytes":      {"used": 1834, "limit": 104857600},
     "items":             {"used": 12,   "limit": 5000},
@@ -1199,6 +1214,16 @@ exists only to re-seal after a **rotation statement signed offline by the outgoi
   account's key, so the counter can make a device read less often or more often, never accept a
   record it did not open. **Not kept yet (2026-11-17):** the web client does not read the field, and
   reads the account state as before.
+- **`lastJumpRev`** (added 2026-11-24, additive), on every `200` answer, full or delta (a `410`
+  carries none): the number to which `andvari admin restored` last moved the change counter on this
+  database (design §9.6), read in the same snapshot, a JSON whole number, `0` where the command never
+  ran. The same number, from the same record, rides the policy's answer (`GET /client-policy`, §1.1,
+  since 2026-11-26), which needs no session. The rule: a server writes it in plain digits, a whole
+  number from 0 to 2^53 − 1; a client reads anything else as "not served" where it can tell (absent
+  is a server older than this), and no client's reading of another spelling is relied on. As built,
+  the shared code takes a number written in digits alone and never fails the answer for it: `1e3`
+  and `5.0` read as not served, while `007` and `+5` read as 7 and 5; a client that parses the
+  answer as JSON first reads those four otherwise; `-0` reads as 0.
 
 - Ordering: one **global monotonic rev** from the server's `changes` sequence; every
   create/update/delete of any object bumps it. Responses are consistent snapshots
@@ -2193,7 +2218,16 @@ vault rev and rings the bell (§6) for every affected member, the removed includ
   (step 5).
 - A client keeps every frame it signed in a durable **pending-append** record until the server
   acknowledges it. After a timeout it re-posts **the same bytes**; it never re-signs with a new `at`,
-  which would hand the server two valid entries for one position.
+  which would hand the server two valid entries for one position. But once the same device took an
+  accept of that same `add` after its decline, a decline's `leave` is let go of unsent as soon as the
+  account's record holds an accept of that `add`, whichever device wrote it; while that device's
+  accept is not known to be stored and the record holds none, the leave is neither sent nor dropped,
+  and the device asks the person again, also where the record it holds says decline of that `add`,
+  until they answer (on one device the last answer counts, 2026-11-24 and 2026-11-25).
+  Where the device took no accept after its decline, an accept given on another device never lets
+  the leave go: between two devices, a decline of an invitation wins over an accept of it,
+  whichever came later. A leave held from before 2026-11-24 carries no such mark and is sent as
+  before.
 - Only after `409 log_head_moved` **and** a fetch (§10.6) that shows its frame was not stored does it
   discard the pending frame and sign a fresh entry at the new head, with `at = max(own clock,
   head.at)`.
@@ -2372,9 +2406,9 @@ deleted, that its owner can restore it for a limited time and that nothing can b
 until then; what is read from it stays, and a restore makes it writable again at once.
 
 **The apps keep the same outcome rules** (rule of 2026-11-18, for the shared code as for the web
-client), with these rules of 2026-11-19 for the shared code: a send makes the stored record of the
-change "cannot tell" before it leaves, so that an engine built after a lock over the same records
-never calls a change "known not stored" while an earlier session's try may still be on the wire;
+client), with these rules of 2026-11-19 for the shared code: a send marks the stored record of the
+change as sent before it leaves, so that an engine built after a lock over the same records never
+calls a change "known not stored" once a try of it may have left the device;
 the head an answer named is kept in fields of its own and never overwritten by a later refusal's
 head; what is reported as waiting is first settled against what this device has already verified,
 and one call reads the vault's log and settles, sending nothing, so that a person is not asked
@@ -2387,13 +2421,20 @@ withdrawals already told first, then of changes given up, then of those not told
 first, and never of a "made after all" not yet shown while anything else can go (sixteen and
 thirty-two records); the move marks its own additions and deletions as the move's, so that none
 waits for a person's word or can be withdrawn by one; a vault's deletion carries the point up to
-which its items were read (§10.2), and the server's refusal that they moved on drops the entry and
-is never "cannot tell"; a person's answer to a share whose record cannot be told is a result of
+which its items were read (§10.2), and the server's refusal that they moved on drops the entry, is
+never "cannot tell", and leaves its place open until a read (since 2026-11-26: an earlier request of
+the same bytes may still be on its way); a person's answer to a share whose record cannot be told is a result of
 its own (a decline whose leaving the log holds is a decline); a sign-out keeps the engine's records
 of the account (its trust records among them, without which a server could show an older state of
 a vault after the next sign-in, unnoticed), and an account's deletion on the device removes them
-all. **Further rules of 2026-11-19 for the shared code:** a held change is "known not stored" again
-only where every send of it was answered "slow down" and no later send started; an answer whose head
+all. **Further rules of 2026-11-19 for the shared code:** a held change is "known not stored" only
+where no request of it ever left the device (never sent, or every send stopped by the device's own
+guard; rule of 2026-11-26: an answer the server gives before it looks at the entry, a "slow down", a
+refusal about the session, an update required, a second factor to enrol, a route not found, or an
+`origin_stopped` that a server sends, is no knowledge of it, and the change is kept as "cannot tell"
+and sent again; a first send refused after the server looked is dropped with the refusal and its
+reason, and keeps its place open until a read unless the refusal depends on the request's bytes
+alone, §10.3 steps 3 and 4); an answer whose head
 is below the change's position is no answer about that change (it marks nothing as stored by the
 server's word and names no head for it), and the head an answer named at or beyond the change is
 never taken away by a later answer (the highest stays), so a replayed older answer cannot unfreeze a
@@ -2401,7 +2442,40 @@ vault or keep a change "stored by the server's word"; where the server answered 
 under a head at or beyond its position and a verified log that does not hold the change holds
 another entry at that position, or another hash at the named head, the vault is frozen and nothing is
 said of the change, and a finding "the place was taken" kept for that change is taken back; where the
-verified log holds the change it is made, even if the head an answer named disagrees; a frozen
+verified log holds the change it is made, even if the head an answer named disagrees, except a change
+held at or past the place where the chain a read serves parts from the one this device verified, or at
+or past the place where the vault froze, which the freeze drops, with nothing said, even where this
+device had verified it (a limit: at a freeze that reads no chain, a held change is let go without
+being told stored, although the server may hold it), and where a read finds such a parting the
+notices of changes already told made at or past that place are taken back, and except a change of a
+vault that a read left withheld, or that the device has not read since the account was last opened
+here (a start, an unlock or a sign-in), which waits, sent nothing and told nothing, until a read
+verifies the vault again; a vault that a read left failed (an entry refused for something other than
+a parting) tells no change stored from the device's own record either, and its change waits in the
+same way; **the rule of a sent place (2026-11-26):** once a signed entry for a place in a vault's
+history has left the device and is let go of before a read settled it (withdrawn, given up, let go
+for its contact, refused after the server looked, a half-made deletion dropped, a decline's leave
+let go after an accept, dropped at a freeze), its place is kept open in a record at rest, written
+before the held record goes and never touched by the limit on what is remembered; while a place is
+open a new change of that vault reads the vault first, also where it was read before, and nothing
+is signed or sent for it while the place stays open after the read; a vault's first entry under an
+id the caller chose (a restore's, a move's) is held the same way: a new ask for that id reads first,
+a verified history that begins with that very entry answers made, and anything else (another first
+entry, an empty history, one that cannot be read or verified) answers that the place is open, with
+nothing signed; an empty history never frees that place, since a device cannot verify that a vault
+does not exist, so the id is spent and the restore or the move makes its vault under a new id; a place ends only at a read
+verified to the served head that shows it taken (by that entry or another) or free, and free counts
+only where no answer named the entry stored, the read reaches every head a refusal named, and the
+read's fetch began after the last request of that entry ended (the requests and reads of every
+opening of the account in one run of the app count, so a read after a lock and an unlock, or after
+a new sign-in, frees nothing while a request of the earlier opening is still out; after a start of
+the app, the first such read of the new run counts; a limit: an honest server that stores a request it received before the start
+only after that read); a leave from a frozen vault is the one exception, signed with no read first,
+and the leaves of an account's deletion are signed as before (a leave grants nobody anything, and
+the entry the server could keep in its place is one the device already handed out); a forgetting of
+the account whose store cannot list its keys also removes the verified state of every vault it
+lists; and an accept given after a decline whose leave has left the device reads the log before the
+accept is taken as a way back in; a frozen
 vault's held change is dropped and never sent, and the vault stays read-only on this device until
 the device's records of it are removed (spec 05 R45); a refusal of a re-send never drops, as refused
 for good, a change the server's own answer called stored (the record stays and is sent again as it
@@ -2419,13 +2493,12 @@ from what is known (the server says it is made, not read back yet, with no Withd
 sent again; may already be made), shows Withdraw only where it is offered, looks before it asks
 about a deletion that waits and asks only about one still held, checks the day at the tap, and
 checks a restore on "made after all". **What the shared code keeps (2026-11-19):** a change to a shared vault that the server asked
-the device to slow down for, where no earlier send of it could have been, is known not stored: it
-is kept, said as kept, sent again byte for byte, and can be withdrawn until then; after any send
-whose outcome is not known it is never again "not stored", and a later "slow down" is "cannot
-tell". An answer to a share that the server did not record leaves the question as it was asked.
-Since 2026-11-19 the shared code's engine also keeps: the "cannot tell" record written before each
-send leaves, and "known not stored" again only after every send was answered "slow down" with no
-later send started; the head an answer named kept in fields of its own, the highest staying, and an
+the device to slow down for is "cannot tell" (since 2026-11-26: the server draws its rate limit
+before it looks for a frame it already holds, so an earlier request of the same bytes may be
+stored): it is kept, said as kept, and sent again byte for byte. An answer to a share that the
+server did not record leaves the question as it was asked.
+Since 2026-11-19 the shared code's engine also keeps: the record marked as sent before each send
+leaves, and "known not stored" only of a change no request of which left the device; the head an answer named kept in fields of its own, the highest staying, and an
 answer below the change's position no answer about it; the freeze where a verified log contradicts
 an answer that called the change stored, with nothing said and a "place was taken" finding taken
 back, at the complete verified read that shows the contradiction, with nothing else called (since
@@ -2436,7 +2509,13 @@ and again before signing, with the frozen line, sends nothing, keeps its mark an
 start (a limit: a read from which the server withholds entries can verify the other entry's hash
 without that check; the vault is read-only while withheld, and the freeze then comes at the next
 complete read); and "made" wherever the verified log
-holds the change; a frozen vault's held change dropped
+holds the change, except a change held at or past the place where the chain a read serves parts from
+the one this device verified, or where the vault froze, dropped at that freeze with nothing said (the
+notices of changes already told made taken back only where a read finds such a parting), and a change
+of a vault that a read left withheld or failed, or that the device has not read since the account was
+last opened here (a start, an unlock or a sign-in), which waits; a new change signed only while no
+place of the vault whose entry left the device and was let go of is open (a leave from a frozen vault
+excepted); a frozen vault's held change dropped
 and never sent; what is reported as held settled first against what was verified, and the look
 that reads a vault's log and sends nothing; a change the server's answer called stored neither
 offered for withdrawal nor given up, and sent again as signed until the log shows it; a refused

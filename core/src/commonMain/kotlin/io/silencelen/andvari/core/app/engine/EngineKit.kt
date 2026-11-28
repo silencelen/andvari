@@ -265,7 +265,10 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
         remake(s)
     }
 
-    override suspend fun confirmKit(screen: KitScreen, typedGroups: List<String>): KitConfirmResult {
+    /** A confirmed kit opens the vault it was made for (its [Showing.onDone]). */
+    override suspend fun confirmKit(screen: KitScreen, typedGroups: List<String>): KitConfirmResult = confirmKitNow(screen, typedGroups)
+
+    private suspend fun confirmKitNow(screen: KitScreen, typedGroups: List<String>): KitConfirmResult {
         val s = on(screen) ?: return KitConfirmResult.STALE
         val kit = s.kit ?: return KitConfirmResult.STALE
         if (s.step != KitStep.CONFIRM || typedGroups.size != s.groups.size) return KitConfirmResult.STALE

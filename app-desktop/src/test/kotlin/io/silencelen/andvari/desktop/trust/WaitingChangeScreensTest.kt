@@ -62,6 +62,8 @@ class WaitingChangeScreensTest {
         WaitingResult.STALE to Answer.NOTHING,
         WaitingResult.UNREACHABLE to Answer.TROUBLE,
         WaitingResult.FAILED to Answer.TROUBLE,
+        // The copy is stopped and nothing was sent: the shared code's line of an ask that was not sent.
+        WaitingResult.SERVER_STOPPED to Answer.SENTENCE,
     )
 
     /** The label of each undo a notice can offer: the ordinary act's own. */

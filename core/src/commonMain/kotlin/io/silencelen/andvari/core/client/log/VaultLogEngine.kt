@@ -118,6 +118,10 @@ sealed class Adoption {
      * and is held or waiting ([VaultLogEngine.heldChange]); once the log holds it the vault is left whatever the record
      * says, and the answer is [Declined]. The next read of the account state tells; the question comes back only where the
      * answer was not recorded.
+     * Also an accept that was recorded after this device's own decline of the same add, whose leave may be stored, while no
+     * read of the vault's history has completed since ([adopted] false): the accept is not a way back in until such a read,
+     * which takes the person in without a new answer, or shows the leave. [VaultLogEngine.adoption] answers the same
+     * until then.
      */
     data class AnswerNotKnown(override val vaultId: String, val accepted: Boolean, val adopted: Boolean) : Adoption()
 }
@@ -202,16 +206,29 @@ sealed class AppendOutcome {
     data object ClockAhead : AppendOutcome()
 
     /**
-     * Any other refusal (`no_grant`, `not_connected`, `member_limit`, `quota_exceeded`, `offer_expired`, `rate_limited`, …).
-     * The frame is dropped, nothing of it stored, except where [held]: the server asked this device to slow down
-     * (`rate_limited`) at every send of the frame so far, so it is known NOT stored, and it is KEPT and sent again byte
-     * for byte ([VaultLogEngine.retryPending]); until then it can be withdrawn ([VaultLogEngine.withdrawHeld]). A frame
-     * that had been sent before without a known outcome is never [Refused] for a later "slow down": that is [Pending].
+     * Any other refusal of the entry by the server after it looked at it (`no_grant`, `not_connected`, `member_limit`,
+     * `quota_exceeded`, `offer_expired`, …) on its first send: the frame is dropped. Unless the refusal depends on the
+     * request's bytes alone, its place stays open until a read (an earlier request of the same bytes may be on its way),
+     * and the next change of the vault reads first. An answer the server gives before it looks at the entry (`rate_limited`,
+     * `401`, `upgrade_required`, `totp_enrollment_required`, `not_found`, a server's `origin_stopped`) is no knowledge of
+     * it and is never [Refused]: that is [Pending] (decided on 26 November 2026). [held] is no longer set by the engine.
      */
     data class Refused(val code: String, val retryAfterSeconds: Long? = null, val held: Boolean = false) : AppendOutcome()
 
-    /** No answer: the signed frame stays in the durable pending-append record and is re-posted byte for byte. */
-    data object Pending : AppendOutcome()
+    /**
+     * No answer, or one that is no knowledge of the entry: the signed frame stays in the durable pending-append record and
+     * is re-posted byte for byte. [retryAfterSeconds] is the wait a `429 rate_limited` named when that was the answer: a
+     * caller that paces (a restore, the tool) waits it out and asks again, and the held frame goes again unchanged; nothing
+     * is signed for it. The wait is advice, not part of what the outcome is: every [Pending] equals every other, and
+     * [Pending] itself is the one with no wait.
+     */
+    open class Pending internal constructor(val retryAfterSeconds: Long?) : AppendOutcome() {
+        override fun equals(other: Any?): Boolean = other is Pending
+        override fun hashCode(): Int = 1
+        override fun toString(): String = "Pending"
+
+        companion object : Pending(null)
+    }
 }
 
 /**
@@ -275,7 +292,7 @@ enum class HeldKnown {
      */
     STORED_BY_SERVERS_WORD,
 
-    /** Known not stored: every send of it so far was answered "slow down" (`429 rate_limited`), which the server says before it looks at the change. */
+    /** Known not stored: no request of it ever left this device (never sent, or every send stopped by the device's own guard). */
     NOT_STORED,
 
     /** Cannot tell: a send of it had no answer that settles it (none, one that broke off, a server error), or one is out now. It may be stored. */
@@ -630,8 +647,7 @@ interface VaultLogEngine {
 
     /**
      * Withdraw [vaultId]'s held change before it is sent again, only where this device KNOWS the server did not store
-     * it: every send of it so far was answered "slow down" (`429 rate_limited`), which the server answers before it
-     * looks at the frame ([AppendOutcome.Refused.held]). True when the held change was dropped; false, and nothing
+     * it: no request of it ever left this device ([HeldKnown.NOT_STORED]). True when the held change was dropped; false, and nothing
      * changed, when none is held or when any send of it may have been stored (no answer, an answer that broke off, a
      * server error, an answer the refetch could not confirm): such a change cannot be withdrawn, only waited for.
      * Nothing is sent. The default (a fake) withdraws nothing.
@@ -723,6 +739,13 @@ interface VaultLogEngine {
      * Reads only.
      */
     fun heldWhileMemberAgain(vaultId: String): Boolean = false
+
+    /**
+     * True when this account left [vaultId] by its own leave, signed for a decline, that the server stored after the
+     * person accepted the same add (decided on 25 November 2026): the account's record still says accept. Reads only.
+     * Nothing in this version produces it (decided on 26 November 2026).
+     */
+    fun declinedAfterAccept(vaultId: String): Boolean = false
 
     /**
      * [block] with the vault's key for this device, only when [Adoption.Adopted]; never a key that failed the commitment.

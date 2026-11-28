@@ -8,6 +8,7 @@ import java.io.File
 import java.io.PrintStream
 import java.nio.file.Files
 import java.sql.DriverManager
+import kotlin.test.assertFalse
 
 /**
  * A restore of the server's database from a backup, as the self-hosting guide tells an operator to do it: the nightly
@@ -54,7 +55,10 @@ fun World.restoreFrom(s: Snapshot, beforeStart: ((File) -> Unit)? = null) {
 /** What one run of `andvari admin restored --env-file [env]` answered: its exit code, what it printed, what it said on stderr. */
 class AdminRan(val code: Int, val out: String, val err: String)
 
-fun adminRestored(env: File, vararg more: String): AdminRan = adminCommand(env, "restored", *more)
+/** `andvari admin restored` on [env]; a run it refuses prints no line of the host's clock, whichever case reaches it. */
+fun adminRestored(env: File, vararg more: String): AdminRan = adminCommand(env, "restored", *more).also {
+    assertFalse(it.code != 0 && "this host's clock at this run" in it.out, "a refused run prints no clock line: ${it.out}")
+}
 
 /** What one run of `andvari admin [command] --env-file [env]` answered, run in this process. */
 fun adminCommand(env: File, command: String, vararg more: String): AdminRan =

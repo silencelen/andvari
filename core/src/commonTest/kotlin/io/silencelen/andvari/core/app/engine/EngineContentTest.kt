@@ -53,17 +53,24 @@ class EngineContentTest {
     private val crypto = createCryptoProvider()
     private val strong = "correct horse Battery 9 staple"
 
-    /** Cache files that are only recorded: each open hands out a cache in memory. */
+    /**
+     * Cache files that are only recorded: each open hands out a cache in memory. The mark of a stop is read as the
+     * real stores read it, without an opening: from the cache last handed out under that name, false where none was.
+     */
     private class Files : VaultCacheFiles {
         val opened = ArrayList<String>()
         val deleted = ArrayList<String>()
         val caches = ArrayList<VaultCache>()
+        private val byName = HashMap<String, VaultCache>()
         override fun open(fileName: String, userId: String): VaultCache {
             opened += fileName
-            return InMemoryVaultCache().also { caches += it }
+            return InMemoryVaultCache().also { caches += it; byName[fileName] = it }
         }
+        override fun stopMarked(fileName: String, userId: String): Boolean? =
+            byName[fileName]?.let { it.clientState(io.silencelen.andvari.core.client.items.ItemStore.RESTORED_STOP) != null } ?: false
         override fun delete(fileName: String): Boolean {
             deleted += fileName
+            byName.remove(fileName)
             return true
         }
     }
@@ -108,9 +115,9 @@ class EngineContentTest {
 
     /**
      * The content keeps its records in the platform's files only under a policy, as last read, that allows keeping data
-     * at rest. The first opening read none, so that process keeps them in memory for good; the next process (the policy
-     * now known) keeps them in files. There the queue's key is published, a login an extension captured is read when the
-     * app returns to the foreground, a lock keeps everything, and a sign-out empties it all.
+     * at rest. The first opening read none and keeps them in memory; the next opening, the policy by then read, carries
+     * them to the files, in the same process as in the next. There the queue's key is published, a login an extension
+     * captured is read when the app returns to the foreground, a lock keeps everything, and a sign-out empties it all.
      */
     @Test fun theContentKeepsItsRecordsInThePlatformsFilesOnlyWhileThePolicyAllowsIt() = runBlocking<Unit> {
         val disk = Disk()
@@ -121,7 +128,7 @@ class EngineContentTest {
         assertTrue(first.app.stores.inMemory(s.origin, s.userId), "no policy was read at the first opening: memory")
         first.app.lock()
         assertEquals(VaultUnlockResult.DONE, first.app.unlock(first.app.snapshot.locked!!, strong))
-        assertTrue(first.app.stores.inMemory(s.origin, s.userId), "what was kept in memory stays there for the process")
+        assertFalse(first.app.stores.inMemory(s.origin, s.userId), "the policy is read by now: carried to the files")
         first.app.lock()
         first.app.close()
 

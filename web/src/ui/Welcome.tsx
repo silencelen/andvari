@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import type { ClientPolicyV2 } from "../api/wire";
+import type { AccountKeysV2, ClientPolicyV2 } from "../api/wire";
 import { KdfPolicyError, WEAK_KDF_MESSAGE } from "../crypto/keys";
 import { decodeName, emailNorm, NONE } from "../crypto/trust/grammar";
 import { ESCROW_WRONG_FORM, type OperatorOffer, operatorOffer, operatorRecoveryOffered, PROOF_REFUSED, refusalOf, SERVER_KEYS_NOT_KNOWN } from "../vault/settingsflow";
@@ -29,6 +29,7 @@ import {
   CARD_OTHER_ADDRESS,
   CARD_OTHER_ADDRESS_TITLE,
   CARD_RECORD_DAMAGED,
+  CARD_RECORD_DAMAGED_FORGET_NO_SESSION,
   CARD_RECORD_DAMAGED_TITLE,
   CARD_REFUSED,
   CHANGE_NOT_STORED,
@@ -45,6 +46,10 @@ import {
   FORGET_ARMED_LABEL,
   FORGET_DELETES_COPY,
   FORGET_KEEP,
+  FORGET_KEEPS_COPIES,
+  FORGET_STOPPED_ARMED_LABEL,
+  FORGET_STOPPED_EXPORT_FIRST,
+  FORGET_STOPPED_NO_BACKUP,
   FORGET_THIS_SERVER,
   UNSENT_SEND_FIRST_SIGN_IN,
   UNSENT_SEND_FIRST_UNLOCK,
@@ -115,6 +120,15 @@ import {
   SIGNUP_UNKNOWN_UNREADABLE,
   SIGNUP_NOT_SENT,
   USE_THE_APP,
+  RESTORED_STOPPED,
+  STOPPED_COPY_KEEP,
+  STOPPED_COPY_NOT_REMOVED_CANNOT_TELL,
+  STOPPED_COPY_NOT_REMOVED_OPEN,
+  STOPPED_COPY_REMOVE,
+  STOPPED_COPY_REMOVE_CONFIRM,
+  STOPPED_COPY_REMOVED,
+  stoppedCopyRemoveAsk,
+  withoutLastSentence,
 } from "./copy";
 import { answerLimitText, NetworkError, POLICY_UNAVAILABLE, UNREACHABLE } from "./errors";
 import { nameText } from "./nametext";
@@ -122,15 +136,17 @@ import { Field } from "./Field";
 import { fmtDate, fmtDayYear } from "./format";
 import { instanceLabel, KitGate, StoredKitCard } from "./KitCard";
 import { Announcer, Msg } from "./Msg";
-import { cachedAccountKeys, copyAtUnlock, enterVault, knownIdentity, type LoginMeta, OperatorAccountError, type WebContext, writeSignupRecovery } from "./opensession";
+import { cachedAccountKeys, copyAsItIs, copyAtUnlock, type CopyStop, copyStopOf, copyStopWithin, enterVault, knownIdentity, type LoginMeta, OperatorAccountError, type WebContext, writeSignupRecovery } from "./opensession";
+import { RestoredStopLines } from "./RestoredStop";
 import { MasterPasswordHint } from "./passwordadvice";
-import { cachedPendingWraps, clearSession, offlineCopyStamp, revokeSessionBestEffort, type Session, tokensKeptAcrossLock, unsentChangeCount, wipeVaultCache } from "./session";
+import { cachedPendingWraps, clearSession, offlineCopyStamp, removeStoppedCopy, revokeSessionBestEffort, type Session, tokensKeptAcrossLock, unsentChangeCount, wipeVaultCache } from "./session";
 import { endedByServer, endedUnconfirmed } from "./sessionend";
 import { BrandSigil, Wordmark } from "./Sigil";
 import type { SessionHow } from "../vault/contactbook";
-import { SignOutLink, type UnsentAsk, useUnsentArm } from "./SignOutLink";
+import { copyStoppedHere, SignOutLink, type UnsentAsk, useUnsentArm } from "./SignOutLink";
 import { meetsMasterPasswordFloor } from "./strength";
-import { abandonSignIn, beginSignIn, beginUnlock, signInForm, type SignInFlow } from "./tabsession";
+import { abandonSignIn, beginSignIn, beginUnlock, nameTypedAddress, signInForm, type SignInFlow } from "./tabsession";
+import { clearRestoreStop, restoreStopped } from "../vault/restorestop";
 
 export type { LoginMeta } from "./opensession";
 
@@ -140,7 +156,7 @@ type Ready = (account: Account, store: VaultStore, meta: LoginMeta) => void;
 /** Static (never interpolated). Shown after a kit screen sat idle: the kit is shown afresh at the next sign-in. */
 const KIT_TIMEOUT_NOTICE = "Timed out for your security. Sign in again — a fresh recovery kit will be shown.";
 const UNSEALING_NOTICE = "Unsealing your vault — this takes a few seconds.";
-const WRONG_PASSWORD = "Wrong master password.";
+export const WRONG_PASSWORD = "Wrong master password.";
 /** The unlock card's session end when no App handler is wired (App passes onSessionEnded). */
 const SESSION_EXPIRED_NOTICE = "Session expired — sign in again.";
 const DEVICE_PROBLEM = "Something went wrong on this device while unsealing your vault — your password is probably fine. Reload this page and try again.";
@@ -294,14 +310,18 @@ export type CopyStamp = { readonly lastSyncAt: number | null; readonly unreadabl
 
 /**
  * The unlock card's stamp for [userId]'s offline copy: null when this browser holds none. A copy that is there but cannot
- * be read here (its keys row not a usable key set, or the database fails to open: {@link copyAtUnlock}'s `unreadable`)
+ * be read here (its keys row not a usable key set, or the database fails to open: {@link copyAsItIs}'s `unreadable`)
  * is said as that, never with a "last synced" time over keys nothing here can open. The copy is read only when the
- * probe found a database, so the card never makes one.
+ * probe found a database, and read as it is, so the card never makes one and never deletes one.
  */
+
+/** The pending wraps a copy holds, as an unlock from the copy takes them (the day each was kept is not needed there). */
+const pendingKeysOf = (pending: readonly { kdfSalt: string; kdfParams: SessionKeys["kdfParams"]; wrappedUvk: string }[]): SessionKeys[] =>
+  pending.map((w) => ({ kdfSalt: w.kdfSalt, kdfParams: { ...w.kdfParams }, wrappedUvk: w.wrappedUvk }));
 export async function unlockCopyStamp(
   userId: string,
   stampOf: (userId: string) => Promise<{ lastSyncAt: number | null } | null> = offlineCopyStamp,
-  copyOf: (userId: string) => Promise<{ kind: string }> = copyAtUnlock,
+  copyOf: (userId: string) => Promise<{ kind: string }> = copyAsItIs,
 ): Promise<CopyStamp | null> {
   const s = await stampOf(userId);
   if (s === null) return null;
@@ -436,28 +456,53 @@ export function KindChangeGate({ newest, busy, onContinue, onNotNow }: { newest:
 }
 
 /** Approved entry 12: this browser can't read its record of the origin, which is blocked until it is forgotten.
- *  [userId]: the account whose copy forgetting deletes (none: this browser holds no session here). */
-export function RecordDamaged({ origin, onForget, userId }: { origin: string; onForget: () => void; userId?: string | null }) {
+ *  [userId]: the account whose copy forgetting deletes (none: this browser holds no session here, and forgetting removes
+ *  only its record of the origin, so the entry's second paragraph, which says the device's data goes, gives way to one
+ *  that says what does). No copy opens here, so a stopped copy's question says that no backup file can be made from this
+ *  screen. [onForget] may resolve to the line of a forgetting that removed nothing ({@link ForgetServerButton}). */
+export function RecordDamaged({ origin, onForget, userId }: { origin: string; onForget: () => void | Promise<string | void>; userId?: string | null }) {
   const [first, second] = fill(CARD_RECORD_DAMAGED, origin).split("\n");
   return (
     <div role="alert">
       <h2>{CARD_RECORD_DAMAGED_TITLE}</h2>
       <p><strong className="mono">{origin}</strong></p>
       <p>{first}</p>
-      <p>{second}</p>
-      <ForgetServerButton userId={userId ?? null} onForget={onForget} />
+      <p>{userId ? second : CARD_RECORD_DAMAGED_FORGET_NO_SESSION}</p>
+      <ForgetServerButton userId={userId ?? null} where="no_backup" onForget={onForget} />
     </div>
   );
 }
+
+/** What "Forget this server" asked, and whether it asked over a stopped copy (vault/restorestop.ts). */
+export type ForgetAsk = UnsentAsk & { readonly stopped?: true };
+
+/**
+ * Where a stopped copy's backup file can be made from the card that offers "Forget this server": `export`, the fork card,
+ * whose copy opens here read-only and can be exported; `no_backup`, a damaged record or none, where no copy opens.
+ */
+export type ForgetWhere = "export" | "no_backup";
 
 /**
  * Design §4.4 (decided on 2026-11-17): what "Forget this server" must say first, or null when it may forget on one click.
  * It deletes this browser's copy of [userId]'s account; with changes made here that were not sent (or when this browser
  * cannot tell), the first click says how many and the second forgets. Nothing can be sent first from here: the origin's
- * pin is not in force, so nothing goes to it.
+ * pin is not in force, so nothing goes to it. Over a copy stopped after a jump of the server's counter, read with the
+ * sign-out's own probe, it always asks first (decided on 26 November 2026), also with nothing unsent: the copy may hold
+ * saves the server no longer has. Its question says, by [where], how a backup file is made first or that none can be
+ * made from this screen, then the count. A stop that cannot be read is not said, as in the sign-out.
  */
-export async function forgetServerAsk(userId: string | null, unsent: (userId: string) => Promise<number | null> = unsentChangeCount): Promise<UnsentAsk | null> {
+export async function forgetServerAsk(
+  userId: string | null,
+  unsent: (userId: string) => Promise<number | null> = unsentChangeCount,
+  over: { readonly where: ForgetWhere; readonly stopped?: (userId: string) => Promise<boolean> } = { where: "no_backup" },
+): Promise<ForgetAsk | null> {
   if (!userId) return null;
+  let stopped = false;
+  try {
+    stopped = await (over.stopped ?? copyStoppedHere)(userId);
+  } catch {
+    stopped = false;
+  }
   let n: number | null;
   try {
     n = await unsent(userId);
@@ -465,17 +510,55 @@ export async function forgetServerAsk(userId: string | null, unsent: (userId: st
     n = null;
   }
   const line = unsentLine(n);
+  if (stopped) return { text: [over.where === "export" ? FORGET_STOPPED_EXPORT_FIRST : FORGET_STOPPED_NO_BACKUP, line].filter(Boolean).join(" "), unsent: n, stopped: true };
   return line === undefined ? null : { text: line, unsent: n };
 }
 
-/** "Forget this server", armed by unsent changes ({@link forgetServerAsk}). */
-function ForgetServerButton({ userId, onForget }: { userId: string | null; onForget: () => void }) {
-  const { armed, busy, click, cancel } = useUnsentArm(() => forgetServerAsk(userId), onForget);
+/**
+ * "Forget this server", armed by unsent changes or a stopped copy ({@link forgetServerAsk}). [onForget] resolves to the
+ * line of a forgetting that removed nothing (another tab has the account open, or this browser can't tell), or to nothing;
+ * that line is said until the next click of this button (which "Keep this server" can only follow), and not again after it.
+ * A forgetting that runs takes no click: the button stays disabled until [onForget] has settled, and a second act while it
+ * runs (two clicks dispatched before the page is drawn again) is dropped, so it never meets the first one's lock and is
+ * never refused for it.
+ */
+function ForgetServerButton({ userId, where, onForget }: { userId: string | null; where: ForgetWhere; onForget: () => void | Promise<string | void> }) {
+  const running = useRef(false);
+  const [forgetting, setForgetting] = useState(false);
+  const [notForgotten, setNotForgotten] = useState("");
+  const forget = () => {
+    if (running.current) return;
+    running.current = true;
+    setForgetting(true);
+    void (async () => {
+      try {
+        const said = await onForget();
+        if (typeof said === "string") setNotForgotten(said);
+      } finally {
+        running.current = false;
+        setForgetting(false);
+      }
+    })();
+  };
+  const { armed, busy, click, cancel } = useUnsentArm(() => forgetServerAsk(userId, undefined, { where }), forget);
+  const ask = armed as ForgetAsk | null;
+  // The approved armed label names unsent changes: over a stopped copy it is said only where some were counted.
+  const armedLabel = ask?.stopped && !(ask.unsent !== null && ask.unsent > 0) ? FORGET_STOPPED_ARMED_LABEL : FORGET_ARMED_LABEL;
   return (
     <>
+      {!armed && notForgotten && <Msg kind="info">{notForgotten}</Msg>}
       {armed && <Msg kind="info">{armed.text}</Msg>}
-      <Announcer text={armed?.text ?? ""} />
-      <button className="secondary" disabled={busy} onClick={() => void click()}>{armed ? FORGET_ARMED_LABEL : FORGET_THIS_SERVER}</button>
+      <Announcer text={armed?.text ?? notForgotten} />
+      <button
+        className="secondary"
+        disabled={busy || forgetting}
+        onClick={() => {
+          setNotForgotten("");
+          void click();
+        }}
+      >
+        {armed ? armedLabel : FORGET_THIS_SERVER}
+      </button>
       {armed && (
         <button type="button" className="link" onClick={cancel}>
           {FORGET_KEEP}
@@ -521,28 +604,112 @@ export function TrustGate({ origin, name, operatorShortFp, forPassword, onContin
  * Ends a held session on this device without telling the server (design §4.4: its origin's pin is not in force): the
  * pair is dropped before anything else, so nothing can carry it, then the copy and the record go, and App lands on
  * the first screen (its sign-out finds no pair to revoke and POSTs nothing).
+ *
+ * A copy stopped after a jump of the server's counter (read with the sign-out's probe) goes through the browser's one
+ * removal of a stopped copy (session.ts removeStoppedCopy), under the account's lock, with this card's pair dropped there,
+ * and the session record taken for this card's own only where it holds this card's refresh token (or none, as the card):
+ * where another tab has the account open or signed it in meanwhile, or this browser can't tell, nothing is removed or
+ * dropped, the stop stays, and
+ * the refusal is returned for its line; the caller then forgets nothing.
  */
-async function forgetHeldSession(ctx: WebContext, held: Held): Promise<void> {
+export async function forgetHeldSession(ctx: Pick<WebContext, "client">, held: Pick<Held, "session">): Promise<"forgotten" | "account_open" | "open_cannot_tell"> {
+  const userId = held.session.userId;
+  let stopped = false;
+  try {
+    stopped = await copyStoppedHere(userId);
+  } catch {
+    stopped = false;
+  }
+  if (stopped) {
+    const r = await removeStoppedCopy(userId, { refreshToken: ctx.client.getTokens()?.refreshToken ?? null, dropPair: () => ctx.client.setTokens(null) });
+    if (r !== "removed") return r;
+    clearSession();
+    return "forgotten";
+  }
   ctx.client.setTokens(null);
   await wipeVaultCache(held.session.userId).catch(() => {});
+  // Forgetting the server ends a stop after a jump of its counter (vault/restorestop.ts), with the copy, once its wipe
+  // was made (or is owed: the wipe writes that before its first await).
+  clearRestoreStop(held.session.userId);
   clearSession();
+  return "forgotten";
+}
+
+/** The line of a "Forget this server" that removed nothing: the first screen's approved lines for the same refusals. */
+function notForgottenLine(r: "account_open" | "open_cannot_tell"): string {
+  return r === "account_open" ? STOPPED_COPY_NOT_REMOVED_OPEN : STOPPED_COPY_NOT_REMOVED_CANNOT_TELL;
+}
+
+/** The address typed into a form of the first screen that was refused because it is bound to a stopped account, and that account. */
+type StoppedAddress = { readonly userId: string; readonly email: string };
+
+/**
+ * The first screen's way out of a copy stopped after a jump of its server's counter (decided on 26 November 2026), under
+ * the refusal of the kit's recovery or of the sign-up for its address: "Remove this browser's copy", which asks first,
+ * with the address and today's count of the changes in the copy that were not sent. "Keep it" closes the question and
+ * removes nothing. "Remove the copy" removes what the person's sign-out removes of it (session.ts removeStoppedCopy):
+ * the copy, then its stop; nothing is sent. Where a tab has the account open, or the browser cannot tell, nothing is
+ * removed, the question closes, the refusal stays, and the first screen's own line for that case is said
+ * ({@link STOPPED_COPY_NOT_REMOVED_OPEN}, {@link STOPPED_COPY_NOT_REMOVED_CANNOT_TELL}).
+ */
+function StoppedCopyWayOut({ stopped, onRemoved }: { stopped: StoppedAddress; onRemoved: () => void }) {
+  const [ask, setAsk] = useState<{ readonly unsent: number | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [line, setLine] = useState("");
+  const open = async () => {
+    setLine("");
+    setAsk({ unsent: await unsentChangeCount(stopped.userId).catch(() => null) });
+  };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      const r = await removeStoppedCopy(stopped.userId);
+      setAsk(null);
+      if (r === "removed") onRemoved();
+      else setLine(r === "account_open" ? STOPPED_COPY_NOT_REMOVED_OPEN : STOPPED_COPY_NOT_REMOVED_CANNOT_TELL);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (ask === null) {
+    return (
+      <>
+        {line && <Msg kind="info">{line}</Msg>}
+        <button type="button" className="link" onClick={() => void open()}>{STOPPED_COPY_REMOVE}</button>
+      </>
+    );
+  }
+  return (
+    <div className="msg info" role="group" aria-label={STOPPED_COPY_REMOVE} style={{ display: "block" }} data-testid="stopped-copy-remove">
+      {stoppedCopyRemoveAsk(stopped.email, ask.unsent).map((p) => (
+        <p key={p}>{p}</p>
+      ))}
+      <button type="button" className="ghost" disabled={busy} onClick={() => setAsk(null)}>{STOPPED_COPY_KEEP}</button>
+      <button type="button" className="secondary" disabled={busy} onClick={() => void remove()}>{STOPPED_COPY_REMOVE_CONFIRM}</button>
+    </div>
+  );
 }
 
 /** Design §4.4: a kept session at an origin with no pin record is a blocked server that can be forgotten. Core's engine
  * shows that orphan as its `Damaged` state, so the web shows approved entry 12 for it too. */
 function HeldWithoutPin({ ctx, held }: { ctx: WebContext; held: Held }) {
-  const forget = async () => {
-    await forgetHeldSession(ctx, held);
+  const forget = async (): Promise<string | void> => {
+    const r = await forgetHeldSession(ctx, held);
+    if (r !== "forgotten") return notForgottenLine(r);
     held.onForget();
   };
-  return <RecordDamaged origin={ctx.origin} onForget={() => void forget()} userId={held.session.userId} />;
+  return <RecordDamaged origin={ctx.origin} onForget={forget} userId={held.session.userId} />;
 }
 
 export function PinStop({ ctx, first, held, onRetry, onForgotten }: { ctx: WebContext; first: FirstPin | { kind: "refused"; verdict: string; cardOrigin?: string }; held?: Held; onRetry: () => void; onForgotten?: () => void }) {
-  const forget = async () => {
+  const forget = async (): Promise<string | void> => {
     // §4.4: "Forget this server" deletes this browser's copy too (it says so beside the button), and the held session
-    // with it: its pair is dropped first, unsent, so the next pin of this origin never carries the forgotten one.
-    if (held) await forgetHeldSession(ctx, held);
+    // with it: its pair is dropped first, unsent, so the next pin of this origin never carries the forgotten one. A
+    // stopped copy another tab has open (or where this browser can't tell) is not removed: nothing is forgotten then.
+    if (held) {
+      const r = await forgetHeldSession(ctx, held);
+      if (r !== "forgotten") return notForgottenLine(r);
+    }
     ctx.pins.forget(ctx.origin);
     clearSession();
     if (held) held.onForget();
@@ -556,13 +723,14 @@ export function PinStop({ ctx, first, held, onRetry, onForgotten }: { ctx: WebCo
   if (first.kind === "blocked") {
     const forked = first.state.kind === "forked";
     // Approved entry 12: a record that does not decode checks nothing, so it stays blocked and offers no copy to open.
-    if (!forked) return <RecordDamaged origin={ctx.origin} onForget={() => void forget()} userId={held?.session.userId ?? null} />;
+    if (!forked) return <RecordDamaged origin={ctx.origin} onForget={forget} userId={held?.session.userId ?? null} />;
     return (
       <div>
         <Msg kind="err">{CARD_FORK}</Msg>
         {forked && held && <HeldCopyUnlock ctx={ctx} held={held} mode="forked_copy" />}
-        <p className="muted">{FORGET_DELETES_COPY}</p>
-        <ForgetServerButton userId={held?.session.userId ?? null} onForget={() => void forget()} />
+        {/* With no session kept, forgetting removes only this browser's record of the origin: no copy goes. */}
+        <p className="muted">{held ? FORGET_DELETES_COPY : FORGET_KEEPS_COPIES}</p>
+        <ForgetServerButton userId={held?.session.userId ?? null} where="export" onForget={forget} />
       </div>
     );
   }
@@ -591,13 +759,15 @@ export function PinStop({ ctx, first, held, onRetry, onForgotten }: { ctx: WebCo
 /**
  * Design §4.4 "A fork stops traffic, not reading" and "A session the server ends does not delete the device's copy":
  * the copy this browser holds opens with the master password, as an offline unlock does, and is read-only: nothing is
- * sent to the origin, nothing from it is accepted, nothing written. [mode] says which of the two it is.
+ * sent to the origin, nothing from it is accepted, nothing written. [mode] says which it is; the copy of an account
+ * stopped after a jump of the server's counter (`restored_copy`, vault/restorestop.ts) says what a forked copy says.
  */
-function HeldCopyUnlock({ ctx, held, mode }: { ctx: WebContext; held: Held; mode: "forked_copy" | "ended_copy" }) {
+function HeldCopyUnlock({ ctx, held, mode }: { ctx: WebContext; held: Held; mode: "forked_copy" | "ended_copy" | "restored_copy" }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const enter = useEnter(ctx, held.onReady, held.onForget);
+  // A stopped copy's opening says an operator's account in its own error place (its "Sign out" stays the way out).
+  const enter = useEnter(ctx, held.onReady, held.onForget, null, mode === "restored_copy" ? setErr : undefined);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -612,7 +782,23 @@ function HeldCopyUnlock({ ctx, held, mode }: { ctx: WebContext; held: Held; mode
         return;
       }
       const uid = held.session.userId;
-      const copy = await openFromCopy({ keys: await cachedAccountKeys(uid), pending: await cachedPendingWraps(uid), pins: ctx.pins, origin: ctx.origin, userId: uid, password, knownIdentityPub: known });
+      let keys: AccountKeysV2 | null;
+      let pending: SessionKeys[];
+      if (mode === "restored_copy" || restoreStopped(uid)) {
+        // A stopped copy (the card read its stop, or the localStorage mark says so) is read as it is: an open-time failure
+        // of the browser's store deletes nothing here, and is said as that.
+        const c = await copyAsItIs(uid);
+        if (c.kind === "unreadable") {
+          setErr(OFFLINE_COPY_UNREADABLE);
+          return;
+        }
+        keys = c.kind === "read" ? c.keys : null;
+        pending = c.kind === "read" ? pendingKeysOf(c.pending) : [];
+      } else {
+        keys = await cachedAccountKeys(uid);
+        pending = await cachedPendingWraps(uid);
+      }
+      const copy = await openFromCopy({ keys, pending, pins: ctx.pins, origin: ctx.origin, userId: uid, password, knownIdentityPub: known });
       if (copy.kind === "opened") {
         await enter({ opened: copy.opened, keys: copy.keys, wrap: copy.wrap, pending: copy.pending, email: held.session.email, pin: copy.pin, cardNotice: null, mode, flow });
         return;
@@ -738,17 +924,24 @@ interface Capture {
 /**
  * Design §12.2 rule 7: when the verified card names this account as the operator (a handover made this member the
  * operator), the keys are wiped, the session revoked and the browser signed out with the operator sentence; the
- * session-role check at sign-in cannot see this, and an unlock of a held session carries no role.
+ * session-role check at sign-in cannot see this, and an unlock of a held session carries no role. [refuseOperator]: a
+ * caller that opens a copy stopped after a jump of the server's counter says that refusal in its own form instead: the
+ * keys are wiped, nothing is sent and nothing is handed to App, so the copy, its marks and the person's own way out stay.
  */
-function useEnter(ctx: WebContext, onReady: Ready, onForget: (notice?: string) => void, how: SessionHow | null = null) {
+function useEnter(ctx: WebContext, onReady: Ready, onForget: (notice?: string) => void, how: SessionHow | null = null, refuseOperator?: (line: string) => void) {
   return useCallback(
-    async (c: { opened: OpenedAccount; keys: { kdfSalt: string }; wrap: SessionKeys; pending?: readonly SessionKeys[]; email: string; pin: WebPin; cardNotice: CardStatus | null; mode?: "online" | "offline" | "forked_copy" | "ended_copy"; password?: string; serverKeysNotKnown?: boolean; copySealedElsewhere?: boolean; flow: SignInFlow | null }) => {
+    async (c: { opened: OpenedAccount; keys: { kdfSalt: string }; wrap: SessionKeys; pending?: readonly SessionKeys[]; email: string; pin: WebPin; cardNotice: CardStatus | null; mode?: "online" | "offline" | "forked_copy" | "ended_copy" | "restored_copy"; password?: string; serverKeysNotKnown?: boolean; copySealedElsewhere?: boolean; flow: SignInFlow | null }) => {
       let r: Awaited<ReturnType<typeof enterVault>>;
       try {
         // [password]: only a full-password unlock that reached the server hands it in, for the quiet re-key (spec 01 §7).
         r = await enterVault(ctx, { opened: c.opened, keys: c.keys, wrap: c.wrap, pendingWraps: c.pending, email: c.email, pin: c.pin, cardNotice: c.cardNotice, how, mode: c.mode, ...(c.serverKeysNotKnown === true ? { serverKeysNotKnown: true } : {}), ...(c.copySealedElsewhere === true ? { copySealedElsewhere: true } : {}), ...(c.mode === undefined || c.mode === "online" ? { password: c.password } : {}) });
       } catch (e) {
         if (!(e instanceof OperatorAccountError)) throw e;
+        if (refuseOperator !== undefined) {
+          wipeOpened(c.opened);
+          refuseOperator(OPERATOR_NOT_ON_WEB);
+          return;
+        }
         wipeOpened(c.opened);
         void abandonSignIn(ctx.client, c.flow);
         onForget(OPERATOR_NOT_ON_WEB);
@@ -756,7 +949,7 @@ function useEnter(ctx: WebContext, onReady: Ready, onForget: (notice?: string) =
       }
       onReady(r.account, r.store, r.meta);
     },
-    [ctx, onReady, onForget, how],
+    [ctx, onReady, onForget, how, refuseOperator],
   );
 }
 
@@ -780,6 +973,9 @@ function SignIn({ ctx, pin, cardNotice, onReady, onForget, lockedEmail, initialE
   const [earlier, setEarlier] = useState<EarlierOffer | null>(null);
   const [forgotLine, setForgotLine] = useState("");
   const enter = useEnter(ctx, onReady, onForget, "password");
+  // The way into a stopped copy below makes no session at the server: it enters as the held copy's unlock does, and
+  // says an operator's account in this form's error place.
+  const enterCopy = useEnter(ctx, onReady, onForget, null, setErr);
   const { name, origin } = instanceLabel(pin);
   // One record per form (tabsession.ts signInForm): what its first submit found to replace stays named at the next ones.
   const form = useRef(signInForm(ctx.client, tokensKeptAcrossLock));
@@ -796,9 +992,47 @@ function SignIn({ ctx, pin, cardNotice, onReady, onForget, lockedEmail, initialE
     // any refusal it is not left in its field: the form starts again from the password (a two-step code included).
     let keepPassword = false;
     try {
+      // A copy stopped after a jump of the server's counter (vault/restorestop.ts) asks this server nothing. Where this
+      // browser's own record binds the typed address to an account whose copy here is stopped and holds its keys, the
+      // typed password opens that copy as the held copy's unlock does, before anything is sent: no prelogin, no login.
+      // The vault then opens read-only as the stopped copy, and its records name the account, so that its person's
+      // sign-out ends the stop. Where no record binds the address, or the copy holds no keys, the sign-in goes on below.
+      // The copy is read as it is: an open-time failure of the browser's store deletes nothing here. A copy that cannot be
+      // read is a stopped one only where this browser's localStorage mark says the account is stopped; then nothing is
+      // sent. Otherwise the sign-in goes on below, as for a copy without a stop.
+      const uid = boundAccountAt(email);
+      const held = uid === null ? null : await copyAsItIs(uid);
+      if (uid !== null && held?.kind === "unreadable" && restoreStopped(uid)) {
+        setErr(OFFLINE_COPY_UNREADABLE);
+        return;
+      }
+      if (uid !== null && (restoreStopped(uid) || (held?.kind === "read" && held.stop !== null))) {
+        const keys = held?.kind === "read" ? held.keys : null;
+        if (keys !== null && held?.kind === "read") {
+          let known: Uint8Array | null;
+          try {
+            known = knownIdentity(email)(uid);
+          } catch {
+            setErr(IDENTITY_FAULT);
+            return;
+          }
+          const copy = await openFromCopy({ keys, pending: pendingKeysOf(held.pending), pins: ctx.pins, origin: ctx.origin, userId: uid, password, knownIdentityPub: known });
+          if (copy.kind === "opened") {
+            await enterCopy({ opened: copy.opened, keys: copy.keys, wrap: copy.wrap, pending: copy.pending, email, pin: copy.pin, cardNotice: null, mode: "offline", flow: null });
+            return;
+          }
+          if (copy.kind !== "no_copy") {
+            setErr(copy.kind === "wrong_password" ? WRONG_PASSWORD : copy.kind === "identity_fault" ? IDENTITY_FAULT : copy.kind === "kdf_refused" ? KDF_NOT_USABLE : refusalText(copy.error));
+            return;
+          }
+        }
+      }
       // The session this sign-in replaces (this tab's own pair only), named at every submit of this form, the one after a
       // request for the two-step code or a wrong password included; and the flow's own record: a way out ends only the
-      // pair this submit's own login installed (tabsession.ts).
+      // pair this submit's own login installed (tabsession.ts). The flow names the account the typed address is bound to
+      // here: where that account's copy is stopped, the prelogin and the login go, and nothing else but the keys' read
+      // and the session's own end (opensession.ts).
+      nameTypedAddress(ctx.client, { road: "sign_in", typed: uid });
       const { flow, replaces } = form.current.submit();
       const r = await signIn({
         replaces,
@@ -968,6 +1202,39 @@ function Unlock({ ctx, policy, pin, cardNotice, session, onReady, onForget, onSe
       alive = false;
     };
   }, [session.userId]);
+  // A copy stopped after a jump of the server's counter (vault/restorestop.ts): known at render from the localStorage
+  // mark, and from the copy's own mark, read once here (a copy found carrying it raises the localStorage mark again).
+  // Until that read has answered, the unlock form's submit waits for it. The copy is read as it is, so the card's read
+  // deletes nothing; a copy it cannot read (an open-time failure of the browser's store) is a stopped one only where the
+  // localStorage mark says so, and otherwise the unlock goes on as for a copy without a stop.
+  const [copyStopped, setCopyStopped] = useState(false);
+  const stopRead = useRef<Promise<CopyStop>>(Promise.resolve("not_stopped"));
+  useEffect(() => {
+    let alive = true;
+    const read = copyStopOf(session.userId);
+    stopRead.current = read;
+    void read.then((s) => {
+      if (s === "stopped" && alive) setCopyStopped(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [session.userId]);
+  const stopped = copyStopped || restoreStopped(session.userId);
+
+  if (stopped) {
+    // The stopped copy asks this server nothing: no unlock and no sign-in are offered, and no card notice is said (the
+    // gate refused the card's pin refresh, which would read as a server out of reach). Its copy opens read-only.
+    return (
+      <>
+        <p style={{ textAlign: "center" }}>Welcome back</p>
+        <OfflineCopyUnlockLine stamp={copyStamp} />
+        <RestoredStopLines />
+        <HeldCopyUnlock ctx={ctx} held={{ session, onReady, onForget }} mode="restored_copy" />
+        <SignOutLink userId={session.userId} onSignOut={() => onForget()} />
+      </>
+    );
+  }
 
   if (endedByServer(session)) {
     // Design §4.4: the server ended this session and the offline copy stayed. Signing in again to the same account
@@ -1009,6 +1276,18 @@ function Unlock({ ctx, policy, pin, cardNotice, session, onReady, onForget, onSe
     // The held session is the one this unlock opens: a way out the web must take ends it (abandonSignIn).
     const flow = beginUnlock();
     try {
+      // A copy found carrying its stop sends nothing: the card turns into the stopped one instead.
+      if ((await stopRead.current) === "stopped") {
+        setCopyStopped(true);
+        return;
+      }
+      // Read again now, not only at the card's draw: another tab may have stopped the copy meanwhile, in a browser whose
+      // storage refused the mark that would have told this tab. Bounded as the start's read is: a read that does not come
+      // back in time lets the unlock go on, as at the start.
+      if ((await copyStopWithin(session.userId)) === "stopped") {
+        setCopyStopped(true);
+        return;
+      }
       let known: Uint8Array | null;
       try {
         known = knownIdentity(session.email)(session.userId);
@@ -1179,6 +1458,10 @@ function SignUp({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitted }
   // The registration was refused before anything was sent because the address is bound here: the offer to forget.
   const [earlier, setEarlier] = useState<EarlierOffer | null>(null);
   const [forgotLine, setForgotLine] = useState("");
+  // The request for the code was refused because the address is a stopped account's: the way out of its copy, and the
+  // line after its removal.
+  const [stoppedFor, setStoppedFor] = useState<StoppedAddress | null>(null);
+  const [removedLine, setRemovedLine] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const enter = useEnter(ctx, onReady, onForget, "registered");
   // The registration's own record (tabsession.ts), kept for its later steps (the kit gate, the vault's entry).
@@ -1207,10 +1490,21 @@ function SignUp({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitted }
 
   const sendCode = async (e: React.FormEvent) => {
     e.preventDefault();
+    setRemovedLine(""); // a new attempt: the line after a removal no longer stands
+    // A copy stopped after a jump of the server's counter asks that server nothing more: no account is asked for under
+    // the address this browser binds to such an account, and the form says why with the stop's own line.
+    const typed = boundAccountAt(email);
+    if (restoreStopped(typed)) {
+      setErr(RESTORED_STOPPED);
+      setStoppedFor({ userId: typed!, email: email.trim() });
+      return;
+    }
+    setStoppedFor(null);
     setBusy(true);
     setErr("");
     const ac = new AbortController();
     abortRef.current = ac;
+    const unname = nameTypedAddress(ctx.client, { road: "sign_up", typed });
     try {
       const r = await startSignup({
         wire: ctx.wire,
@@ -1228,6 +1522,7 @@ function SignUp({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitted }
       else if (r.kind === "refused" || r.kind === "failed") setErr(refusalText(r.error));
       else setErr(stoppedBeforeSendingText(r, "sign_up"));
     } finally {
+      unname();
       setBusy(false);
       setProgress(null);
     }
@@ -1236,21 +1531,26 @@ function SignUp({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitted }
   const verifyCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (step.kind !== "code") return;
+    setRemovedLine("");
     setBusy(true);
     setErr("");
+    const unname = nameTypedAddress(ctx.client, { road: "sign_up", typed: boundAccountAt(email) });
     try {
       const v = await ctx.wire.signupVerify(email, code.trim());
       setStep({ kind: "account", pin: step.pin, ticket: v.signupTicket });
     } catch (e2) {
       setErr(refusalText(e2));
     } finally {
+      unname();
       setBusy(false);
     }
   };
 
   const writeRecord = async (s: { opened: OpenedAccount; keys: { kdfSalt: string; kdfParams: ClientPolicyV2["kdfParams"] }; wrap: SessionKeys; kit: FreshKit; pin: WebPin }) => {
     const kind = await writeSignupRecovery(ctx, s.opened, Date.now(), chosen.current);
-    if (kind === "written" || kind === "unchanged") setStep({ kind: "kit", ...s });
+    // The kit step is built from the registration's own parts alone: from "Try again" [s] is the record step, and nothing
+    // of it (its kind, its line) is carried into the kit step.
+    if (kind === "written" || kind === "unchanged") setStep({ kind: "kit", opened: s.opened, keys: s.keys, wrap: s.wrap, kit: s.kit, pin: s.pin });
     // PLACEHOLDER copy: the recovery record did not reach the account state.
     else setStep({ kind: "record", ...s, error: `Your recovery choice couldn't be saved to your account (${kind}).` });
   };
@@ -1258,6 +1558,7 @@ function SignUp({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitted }
   const register = async (e: React.FormEvent) => {
     e.preventDefault();
     if (step.kind !== "account") return;
+    setRemovedLine("");
     const nameRefused = nameText(displayName.trim() || email.trim()); // spec 03 §0.1 `text`, before anything is sent
     if (nameRefused !== null) return setErr(nameRefused);
     setBusy(true);
@@ -1266,6 +1567,7 @@ function SignUp({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitted }
     setForgotLine("");
     try {
       // The flow's own record: a way out ends only the pair this registration's own answer installed.
+      nameTypedAddress(ctx.client, { road: "sign_up", typed: boundAccountAt(email) });
       const flow = beginSignIn(ctx.client);
       flowRef.current = flow;
       const r = await completeSignup({
@@ -1412,6 +1714,17 @@ function SignUp({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitted }
   return (
     <form onSubmit={sendCode}>
       {err && <Msg kind="err">{err}</Msg>}
+      {removedLine && <Msg kind="info">{removedLine}</Msg>}
+      {err === RESTORED_STOPPED && stoppedFor !== null && (
+        <StoppedCopyWayOut
+          stopped={stoppedFor}
+          onRemoved={() => {
+            setStoppedFor(null);
+            setErr("");
+            setRemovedLine(withoutLastSentence(STOPPED_COPY_REMOVED));
+          }}
+        />
+      )}
       <Field label="Email">
         <input type="email" autoComplete="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>
@@ -1458,6 +1771,10 @@ function KitRecover({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitt
   // The kit check was refused on this browser's own record of the address: the offer to forget the earlier account.
   const [earlier, setEarlier] = useState<EarlierOffer | null>(null);
   const [forgotLine, setForgotLine] = useState("");
+  // The kit check was refused because the address is a stopped account's: the way out of its copy, and the line after
+  // its removal.
+  const [stoppedFor, setStoppedFor] = useState<StoppedAddress | null>(null);
+  const [removedLine, setRemovedLine] = useState("");
   const enter = useEnter(ctx, onReady, onForget, "recovered");
   // The recovery's own record (tabsession.ts), kept for its later steps (the kit gate, the vault's entry).
   const flowRef = useRef<SignInFlow | null>(null);
@@ -1476,6 +1793,7 @@ function KitRecover({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitt
 
   const parse = (e: React.FormEvent) => {
     e.preventDefault();
+    setRemovedLine(""); // a new attempt: the line after a removal no longer stands
     setErr("");
     setEarlier(null);
     setForgotLine("");
@@ -1492,8 +1810,19 @@ function KitRecover({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitt
 
   const verify = async () => {
     if (step.kind !== "confirm") return;
+    setRemovedLine("");
+    // A copy stopped after a jump of the server's counter asks that server nothing more: a kit recovery for the address
+    // this browser binds to such an account sends nothing, and the form says why with the stop's own line.
+    const typed = boundAccountAt(step.email);
+    if (restoreStopped(typed)) {
+      setErr(RESTORED_STOPPED);
+      setStoppedFor({ userId: typed!, email: step.email });
+      return;
+    }
+    setStoppedFor(null);
     setBusy(true);
     setErr("");
+    const unname = nameTypedAddress(ctx.client, { road: "kit_recovery", typed });
     try {
       const r = await verifyKit({ wire: ctx.wire, pins: ctx.pins, origin: ctx.origin, input: step.input, knownIdentityPub: (u, em) => knownIdentity(em)(u) });
       switch (r.kind) {
@@ -1535,6 +1864,7 @@ function KitRecover({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitt
       setStep({ kind: "input" });
       setErr(IDENTITY_FAULT);
     } finally {
+      unname();
       setBusy(false);
     }
   };
@@ -1542,10 +1872,12 @@ function KitRecover({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitt
   const commit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (step.kind !== "password") return;
+    setRemovedLine("");
     setBusy(true);
     setErr("");
     try {
       // The flow's own record: a way out ends only the pair this recovery's own commit installed.
+      nameTypedAddress(ctx.client, { road: "kit_recovery", typed: boundAccountAt(step.verified.email) });
       const flow = beginSignIn(ctx.client);
       flowRef.current = flow;
       const v = step.verified;
@@ -1615,6 +1947,17 @@ function KitRecover({ ctx, policy, pin, cardNotice, onReady, onForget, onCommitt
         <p><strong>{fill(KIT_RECOVER, step.email, name, origin)}</strong></p>
         <p>{KIT_RECOVER_SETS_PASSWORD}</p>
         {err && <Msg kind="err">{err}</Msg>}
+        {removedLine && <Msg kind="info">{removedLine}</Msg>}
+        {err === RESTORED_STOPPED && stoppedFor !== null && (
+          <StoppedCopyWayOut
+            stopped={stoppedFor}
+            onRemoved={() => {
+              setStoppedFor(null);
+              setErr("");
+              setRemovedLine(STOPPED_COPY_REMOVED);
+            }}
+          />
+        )}
         <button className="primary" disabled={busy} onClick={() => void verify()}>{busy ? <Busy>Checking the kit…</Busy> : "Continue"}</button>
         <button
           className="link"

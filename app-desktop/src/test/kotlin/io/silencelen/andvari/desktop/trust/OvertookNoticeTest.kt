@@ -89,9 +89,9 @@ class OvertookNoticeTest {
         assertFalse(File("src/main/kotlin/io/silencelen/andvari/desktop/trust/AccountScreens.kt").readText().contains("overtook"))
         for (gone in listOf("LOCK_OVERTOOK_IMPORT", "LOCK_OVERTOOK_COPY", "LOCK_OVERTOOK_CHANGE")) assertTrue(Placeholder.entries.none { it.name == gone }, gone)
         val items = File("src/main/kotlin/io/silencelen/andvari/desktop/trust/VaultItemsScreens.kt").readText()
-        val list = items.substringAfter("private fun VaultItemsList(").substringBefore("\n}\n")
+        val list = items.substringAfter("internal fun VaultItemsList(").substringBefore("\n}\n")
         val said = items.substringAfter("internal fun ContentSaid(").substringBefore("\n}\n")
-        assertTrue(list.contains("ContentSaid(c, state)") && said.contains("state.notice?.let {") && said.contains("c.dismissNotice()"))
+        assertTrue(list.contains("ContentSaid(model, c, state, told = !listState.canScrollBackward)") && said.contains("state.notice?.let {") && said.contains("c.dismissNotice()"))
     }
 
     @Test
@@ -119,7 +119,7 @@ class OvertookNoticeTest {
     @Test
     fun theInformationalLineIsForACopyOrMoveShortOnlyOnDeclaredSizes() {
         val list = File("src/main/kotlin/io/silencelen/andvari/desktop/trust/VaultItemsScreens.kt").readText()
-            .substringAfter("private fun VaultItemsList(").substringBefore("\n}\n")
+            .substringAfter("internal fun VaultItemsList(").substringBefore("\n}\n")
         assertTrue(list.contains("spaceLine(state, informational = true)?.let { Quiet(UiText.of(it)) }"))
         val src = File("src/main/kotlin/io/silencelen/andvari/desktop/trust/VaultItemsScreens.kt").readText()
             .substringAfter("internal fun spaceLine(").substringBefore("\n}\n")

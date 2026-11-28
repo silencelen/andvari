@@ -9,6 +9,7 @@ import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import io.silencelen.andvari.core.app.engine.SqliteVaultCacheFiles
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -25,6 +26,12 @@ import kotlin.test.assertTrue
  * sign-in (and its key-store item), the vault's copy and what waits to be sent still on disk, and the switch on.
  */
 class ServerEndKeepsTheCopyTest {
+    /** A real copy's database [name] in [dir] whose mark reads "not stopped", as the item engine leaves it. */
+    private fun healthyCopy(dir: File, name: String) {
+        dir.mkdirs()
+        SqliteVaultCacheFiles(dir.absolutePath) { true }.open(name, "0a0a0a0a-0000-4000-8000-000000000001").close()
+    }
+
     private class Kept(val api: FakeDesktopAppApi, val m: TrustModel, val home: DesktopHome, val root: File, val store: TestKeyStore)
 
     /** Ada unlocked with the switch on, and on disk: the wrapped sign-in, the vault's copy, and a change waiting (the content's record). */
@@ -39,7 +46,7 @@ class ServerEndKeepsTheCopyTest {
         m.onSnapshot(api.snapshot)
         m.setKeepSignIn(true)
         home.secureFile.replace("""{"session":"kept"}""")
-        File(home.cacheDir, "vault-abc.db").apply { parentFile.mkdirs(); writeText("rows") }
+        healthyCopy(home.cacheDir, "vault-abc.db")
         assertTrue(home.content.storage.record("kept-waiting").write(byteArrayOf(7)))
         val k = Kept(api, m, home, root, store)
         assertStillKept(k, "at the start")

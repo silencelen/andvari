@@ -1,6 +1,7 @@
 import type { AccountKeys, Mutation, WireGrant, WireItem, WireVault } from "../api/types";
 import type { AccountKeysV2 } from "../api/wire";
 import { assertServerKdfParams } from "../crypto/keys";
+import { type RestoreStopMark, restoreStopped } from "./restorestop";
 
 /**
  * Durable web offline cache — the IndexedDB twin of core `VaultCache` /
@@ -362,6 +363,14 @@ export interface VaultCache {
   clearAccountKeys(): Promise<void>;
   policy(): Promise<CachePolicy | null>;
   setPolicy(policy: CachePolicy): Promise<void>;
+  /**
+   * The copy's own mark that this browser stopped after a jump of the server's counter (vault/restorestop.ts), or null.
+   * A kv row of its own: the 410 resync's clear keeps it, and only {@link wipe} removes it. A row that is there but does
+   * not read as a mark still reads as a mark (the safer side).
+   */
+  restoreStop(): Promise<RestoreStopMark | null>;
+  /** Writes that mark. Resolves true iff it was written. */
+  setRestoreStop(mark: RestoreStopMark): Promise<boolean>;
 
   /** §E.4: deleteDatabase — envelopes, queue, holding AND accountKeys. Never
    *  rejects (demotion "attempts" it); the instance is closed afterwards. */
@@ -485,13 +494,15 @@ export type WaitingRead =
   /** A copy exists and cannot be read (another schema, another owner, a broken store, a failed read). */
   | { readonly kind: "unreadable" }
   /** The queue's rows not yet refused ([pending], in order), the rows the server refused for their vault ([staged]),
-   *  and the number of changes parked with vaults held back. */
-  | { readonly kind: "read"; readonly pending: Mutation[]; readonly staged: Mutation[]; readonly parked: number };
+   *  the number of changes parked with vaults held back, and whether the copy carries its own stop after a jump of the
+   *  server's counter ([stopped], vault/restorestop.ts), and its cursor ([cursor]: 0 where none is kept, null where the
+   *  row holds something that is not a whole number of at least 0). */
+  | { readonly kind: "read"; readonly pending: Mutation[]; readonly staged: Mutation[]; readonly parked: number; readonly stopped: boolean; readonly cursor: number | null };
 
 /**
- * The changes that wait in [userId]'s copy, read in one read-only transaction over the copy as it is: nothing is made
- * (no copy is created by asking), repaired or deleted (a copy that exists and cannot be opened stays, and reads as
- * `unreadable`, never as empty). Never rejects.
+ * The changes that wait in [userId]'s copy, and whether it carries its own stop, read in one read-only transaction over
+ * the copy as it is: nothing is made (no copy is created by asking), repaired or deleted (a copy that exists and cannot
+ * be opened stays, and reads as `unreadable`, never as empty). Never rejects.
  */
 export async function readWaiting(userId: string): Promise<WaitingRead> {
   const f = factory();
@@ -506,10 +517,12 @@ export async function readWaiting(userId: string): Promise<WaitingRead> {
   try {
     if (db.version !== DB_VERSION || !hasAllStores(db)) return { kind: "unreadable" };
     const tx = db.transaction([STORE_KV, STORE_QUEUE, STORE_HELD], "readonly");
-    const [owner, rows, held] = await Promise.all([
+    const [owner, rows, held, stopRow, cursorRow] = await Promise.all([
       req(tx.objectStore(STORE_KV).get("userId")),
       req(tx.objectStore(STORE_QUEUE).getAll()) as Promise<unknown[]>,
       req(tx.objectStore(STORE_HELD).getAll()) as Promise<unknown[]>,
+      req(tx.objectStore(STORE_KV).get(KV_RESTORE_STOP)),
+      req(tx.objectStore(STORE_KV).get("cursor")),
     ]);
     if (kvValue(owner) !== userId) return { kind: "unreadable" };
     const pending: Mutation[] = [];
@@ -528,7 +541,97 @@ export async function readWaiting(userId: string): Promise<WaitingRead> {
       if (!Array.isArray(p)) return { kind: "unreadable" };
       parked += p.length;
     }
-    return { kind: "read", pending, staged, parked };
+    const c = cursorRow === undefined ? 0 : kvValue(cursorRow);
+    const cursor = typeof c === "number" && Number.isSafeInteger(c) && c >= 0 ? c : null;
+    return { kind: "read", pending, staged, parked, stopped: readRestoreStop(kvValue(stopRow)) !== null, cursor };
+  } catch {
+    return { kind: "unreadable" };
+  } finally {
+    try {
+      db.close();
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+/**
+ * Writes the stop after a jump of the server's counter (vault/restorestop.ts) into [userId]'s copy at rest, where no
+ * store of this tab holds it: the copy's own mark, as a store's sync writes it. Nothing is made (no copy is created by
+ * it), and nothing else of the copy is read or changed; a copy of another owner or schema is left as it is. Returns
+ * whether the mark was written. Never rejects.
+ */
+export async function markCopyStopped(userId: string, mark: RestoreStopMark): Promise<boolean> {
+  const f = factory();
+  if (!f) return false;
+  let db: IDBDatabase | null;
+  try {
+    db = await openExisting(f, vaultDbName(userId));
+  } catch {
+    return false;
+  }
+  if (db === null) return false;
+  try {
+    if (db.version !== DB_VERSION || !hasAllStores(db)) return false;
+    const tx = db.transaction([STORE_KV], "readwrite");
+    const kv = tx.objectStore(STORE_KV);
+    if (kvValue(await req(kv.get("userId"))) !== userId) {
+      tx.abort();
+      return false;
+    }
+    kv.put({ key: KV_RESTORE_STOP, value: { at: mark.at, cursor: mark.cursor, served: mark.served } } satisfies KvRow);
+    return await new Promise<boolean>((resolve) => {
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    });
+  } catch {
+    return false;
+  } finally {
+    try {
+      db.close();
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+/** A copy as it is (see {@link readCopyAsItIs}). */
+export type CopyAsItIs =
+  /** This browser keeps no copy of the account (no IndexedDB, no database). */
+  | { readonly kind: "none" }
+  /** A copy exists and cannot be read (an open or a read that fails, another schema, another owner, a row that is not what it should be). */
+  | { readonly kind: "unreadable" }
+  /** What the copy holds of the stop after a jump of the server's counter, its account keys, and its pending wraps. */
+  | { readonly kind: "read"; readonly stop: RestoreStopMark | null; readonly keys: AccountKeysV2 | null; readonly pending: PendingWrap[] };
+
+/**
+ * [userId]'s copy as it is, in one read-only transaction, for the screens of a copy that may have stopped after a jump
+ * of the server's counter (vault/restorestop.ts): nothing is made (no copy is created by asking), repaired or deleted
+ * in any branch, so a copy that cannot be read stays, and reads as `unreadable`, never as none. The stop's mark, the
+ * account keys and the pending wraps are decoded as the store's own reads decode them; a keys row that is there and is
+ * not a usable key set is a copy that cannot be read. Never rejects.
+ */
+export async function readCopyAsItIs(userId: string): Promise<CopyAsItIs> {
+  const f = factory();
+  if (!f) return { kind: "none" };
+  let db: IDBDatabase | null;
+  try {
+    db = await openExisting(f, vaultDbName(userId));
+  } catch {
+    return { kind: "unreadable" };
+  }
+  if (db === null) return { kind: "none" };
+  try {
+    if (db.version !== DB_VERSION || !hasAllStores(db)) return { kind: "unreadable" };
+    const kv = db.transaction([STORE_KV], "readonly").objectStore(STORE_KV);
+    const [owner, keysRow, pendingRow, stopRow] = await Promise.all([req(kv.get("userId")), req(kv.get(KV_ACCOUNT_KEYS_V2)), req(kv.get(KV_PENDING_WRAPS)), req(kv.get(KV_RESTORE_STOP))]);
+    if (kvValue(owner) !== userId) return { kind: "unreadable" };
+    const k = kvValue(keysRow);
+    if (keysRow !== undefined && !isCachedKeysV2(k)) return { kind: "unreadable" };
+    const p = kvValue(pendingRow);
+    const pending = Array.isArray(p) ? p.filter(isPendingWrap).map((w) => ({ kdfSalt: w.kdfSalt, kdfParams: { ...w.kdfParams }, wrappedUvk: w.wrappedUvk, ...(atOf(w.at) !== undefined ? { at: atOf(w.at) } : {}) })) : [];
+    return { kind: "read", stop: readRestoreStop(kvValue(stopRow)), keys: isCachedKeysV2(k) ? k : null, pending };
   } catch {
     return { kind: "unreadable" };
   } finally {
@@ -631,6 +734,16 @@ const kvValue = (row: unknown): unknown => (row && typeof row === "object" ? (ro
 const KV_ACCOUNT_KEYS_V2 = "accountKeys.v2";
 const KV_PENDING_WRAPS = "pendingWraps";
 const KV_HALF_MADE_DUE = "halfMadeDue";
+/** The stop after a jump of the server's counter (vault/restorestop.ts): outside what the 410 resync's clear removes. */
+const KV_RESTORE_STOP = "restoreStop";
+
+/** A kept stop mark as read back; a row that is there and is not one reads as a mark with no numbers. */
+function readRestoreStop(v: unknown): RestoreStopMark | null {
+  if (v === undefined) return null;
+  const r = (v && typeof v === "object" ? v : {}) as Partial<RestoreStopMark>;
+  const n = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+  return { at: n(r.at), cursor: n(r.cursor), served: n(r.served) };
+}
 
 /** A half-made vault due for deletion, with the copies its move made in it ({@link VaultCache.halfMadeDue}). */
 export interface HalfMadeDueRow {
@@ -711,7 +824,7 @@ function fromHeldRow(row: HeldRow): HeldVaultRecord {
 async function clearIn(tx: IDBTransaction, keep: ReadonlySet<string> = new Set()): Promise<void> {
   // §D.1 ENUMERATED contract (breaker #2): items/grants/vaults + kv:cursor ONLY.
   // queue/held/consumedDeleteIds/transferSeq and kv:accountKeys/userId/policy/
-  // lastSyncAt are deliberately untouched.
+  // lastSyncAt/restoreStop are deliberately untouched.
   const items = tx.objectStore(STORE_ITEMS);
   const grants = tx.objectStore(STORE_GRANTS);
   const vaults = tx.objectStore(STORE_VAULTS);
@@ -814,6 +927,9 @@ export class IdbVaultCache implements VaultCache {
     let db = await openDb(f, name, userId);
     if (!hasAllStores(db)) {
       db.close();
+      // A copy stopped after a jump of the server's counter (vault/restorestop.ts) is never deleted for its shape: the
+      // open fails, and the wrapper answers the cache-less session without a deletion either.
+      if (restoreStopped(userId)) throw new Error("andvari cache: stores missing in a stopped copy");
       await deleteDb(f, name);
       db = await openDb(f, name, userId);
       if (!hasAllStores(db)) {
@@ -823,6 +939,26 @@ export class IdbVaultCache implements VaultCache {
     }
     try {
       await IdbVaultCache.verifyOwner(db, userId);
+    } catch (e) {
+      db.close();
+      throw e;
+    }
+    return new IdbVaultCache(db, f, name);
+  }
+
+  /**
+   * Opens [userId]'s copy as it is, never making one: null where no database of it exists (the create an open would
+   * begin is aborted). Nothing is repaired or deleted: a copy of another schema or another owner throws, and is left as
+   * it is. For the opening of a stopped copy where the gate is otherwise closed (ui/opensession.ts).
+   */
+  static async openExisting(f: IDBFactory, userId: string): Promise<IdbVaultCache | null> {
+    const name = vaultDbName(userId);
+    const db = await openExisting(f, name);
+    if (db === null) return null;
+    try {
+      if (db.version !== DB_VERSION || !hasAllStores(db)) throw new Error("andvari cache: not this schema");
+      const owner = kvValue(await req(db.transaction([STORE_KV], "readonly").objectStore(STORE_KV).get("userId")));
+      if (owner !== userId) throw new Error("andvari cache: another owner");
     } catch (e) {
       db.close();
       throw e;
@@ -1320,6 +1456,20 @@ export class IdbVaultCache implements VaultCache {
     });
   }
 
+  restoreStop(): Promise<RestoreStopMark | null> {
+    return this.read([STORE_KV], null, async (tx) => readRestoreStop(kvValue(await req(tx.objectStore(STORE_KV).get(KV_RESTORE_STOP)))));
+  }
+
+  async setRestoreStop(mark: RestoreStopMark): Promise<boolean> {
+    if (this.closed) return false;
+    let written = false;
+    await this.write([STORE_KV], (tx) => {
+      tx.objectStore(STORE_KV).put({ key: KV_RESTORE_STOP, value: { at: mark.at, cursor: mark.cursor, served: mark.served } } satisfies KvRow);
+      written = true;
+    });
+    return written && !this.closed;
+  }
+
   // -- lifecycle --
 
   async wipe(): Promise<void> {
@@ -1486,6 +1636,12 @@ export class NullCache implements VaultCache {
     return null;
   }
   async setPolicy(_policy: CachePolicy): Promise<void> {}
+  async restoreStop(): Promise<RestoreStopMark | null> {
+    return null; // no copy, nothing to stop: a browser without its copy starts every session at zero
+  }
+  async setRestoreStop(_mark: RestoreStopMark): Promise<boolean> {
+    return false;
+  }
 
   async wipe(): Promise<void> {}
   close(): void {}
@@ -1495,7 +1651,9 @@ export class NullCache implements VaultCache {
  * Public factory. Feature-detects IndexedDB (§B.5) and runs the §B.4 open-time
  * coherence story; on ANY open-time failure it attempts deleteDatabase and
  * returns NullCache — the cache-less cold start (the server is truth; a
- * discarded cache costs one since=0 resync, never integrity).
+ * discarded cache costs one since=0 resync, never integrity). A copy known to
+ * be stopped after a jump of the server's counter is the exception: it is
+ * never deleted here (see the catch below).
  */
 export async function openVaultCache(userId: string): Promise<VaultCache> {
   const f = factory();
@@ -1503,7 +1661,26 @@ export async function openVaultCache(userId: string): Promise<VaultCache> {
   try {
     return await IdbVaultCache.open(f, userId);
   } catch {
-    await deleteDb(f, vaultDbName(userId)); // never rejects
+    // Where this account's copy is known to have stopped after a jump of the server's counter (the localStorage mark,
+    // read synchronously: vault/restorestop.ts), a failure of the browser's own store deletes nothing of it: no copy goes
+    // without its person (decided on 23 November 2026). Where the browser refused that mark this cannot be known before
+    // the copy opens.
+    if (!restoreStopped(userId)) await deleteDb(f, vaultDbName(userId)); // never rejects
+    return new NullCache();
+  }
+}
+
+/**
+ * [userId]'s copy opened as it is ({@link IdbVaultCache.openExisting}): it makes, repairs and deletes nothing, so a
+ * deletion of the copy by another tab just before this open leaves no database behind. NullCache where no copy exists,
+ * or where it does not open as this account's copy of this schema.
+ */
+export async function openExistingVaultCache(userId: string): Promise<VaultCache> {
+  const f = factory();
+  if (!f) return new NullCache();
+  try {
+    return (await IdbVaultCache.openExisting(f, userId)) ?? new NullCache();
+  } catch {
     return new NullCache();
   }
 }

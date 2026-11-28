@@ -120,9 +120,14 @@ test("(d) the ordinary road: V served in every pull keeps its items, and an item
 test("(e) as (a), with a worker restart between the removal and the return: the session restored from its sealed snapshot does not open V either", async () => {
   const { world, acct, w, v } = await sharedWorld();
   const held = withdraw(acct, v);
+  const snapshot = watchSnapshot(world as unknown as Stoppable);
   await w.alarm("resync");
   assert.deepEqual(await names(w), ["own"], "the pull without V");
-  // The browser stops the worker; a new life restores the session from its sealed snapshot.
+  // The browser stops the worker once the pull's snapshot has reached storage.session (the pull starts that write
+  // and does not wait for it); a new life restores the session from it.
+  await snapshot.arrival();
+  snapshot.stop();
+  assert.ok(snapshot.count() > 0, "the snapshot written by the pull without V had reached storage.session before the stop");
   const next = (await (world as unknown as { start(): Promise<W> }).start()) as W;
   acct.grants.push(...held.grants);
   acct.items.push(...held.rows);
@@ -312,22 +317,74 @@ test("the popup's line for a vault closed in this session and served again is th
 type Life = W & { life: unknown };
 type Stoppable = { session: Map<string, unknown>; idbFault: ((db: string, op: string, key: unknown) => boolean) | null; start(): Promise<Life> };
 const copyOf = (m: Map<string, unknown>) => new Map([...m].map(([k, x]) => [k, structuredClone(x)]));
+const isHomesPut = (db: string, op: string, key: unknown) => db === "andvari-trusted" && op === "put" && String(key).includes("itemHomes:");
+
+/** Watches the sealed session snapshot (the "session" record of storage.session) from this call on. [arrival] settles
+ *  when a snapshot write has reached storage.session: on that write itself, not after a number of turns. Writes to the
+ *  one slot land in the order they were started (sessionseal.ts set), so the first to arrive is the earliest snapshot
+ *  started after the watch began. A write that never comes settles [arrival] after [failAfterMs] with [count] still 0,
+ *  so that the case fails instead of waiting forever; when the write comes, that bound decides nothing. */
+function watchSnapshot(box: { session: Map<string, unknown> }, failAfterMs = 10_000) {
+  const map = box.session;
+  let count = 0;
+  let seen: () => void = () => {};
+  const first = new Promise<void>((r) => (seen = r));
+  map.set = function (this: Map<string, unknown>, k: string, x: unknown) {
+    if (k === "session") {
+      count++;
+      seen();
+    }
+    return Map.prototype.set.call(this, k, x) as Map<string, unknown>;
+  };
+  return {
+    count: () => count,
+    async arrival(): Promise<void> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<void>((r) => (timer = setTimeout(r, failAfterMs)));
+      await Promise.race([first, late]);
+      clearTimeout(timer);
+    },
+    stop: () => void Reflect.deleteProperty(map, "set"),
+  };
+}
 
 /** V withdrawn and a new personal item in the same pull, so the pull waits on its homes write after the key was dropped.
- *  The worker is stopped there: the next life restores what storage.session held at that moment. */
+ *  The worker is stopped there: the next life restores what storage.session held at that moment. The pull starts the
+ *  snapshot write at the key's drop without waiting for it, so the homes write is held until that snapshot has reached
+ *  storage.session: the stop is then always after it, whatever the machine's load. */
 async function stoppedMidPull() {
   const { world, acct, w, v } = await sharedWorld();
-  const box = world as unknown as Stoppable;
+  const box = world as unknown as Stoppable & Holdable;
   const held = withdraw(acct, v);
   acct.addItem(acct.personalVaultId, login("own 2"));
+  const snapshot = watchSnapshot(box);
+  let holding = false;
   let mid: Map<string, unknown> | null = null;
+  let writtenAtStop = 0;
+  box.idbHold = (db, op, key) => {
+    if (holding || !isHomesPut(db, op, key)) return null;
+    holding = true;
+    return snapshot.arrival();
+  };
   box.idbFault = (db, op, key) => {
-    if (mid === null && db === "andvari-trusted" && op === "put" && String(key).includes("itemHomes:")) mid = copyOf(box.session);
+    if (mid === null && isHomesPut(db, op, key)) {
+      mid = copyOf(box.session);
+      writtenAtStop = snapshot.count();
+    }
     return false;
   };
-  await w.alarm("resync");
-  box.idbFault = null;
+  try {
+    await w.alarm("resync");
+    // The alarm returns after a few turns without waiting for the pull, and the held homes write may come after that:
+    // the hooks stay until the write itself has run.
+    await until(() => mid !== null, "the held homes write");
+  } finally {
+    box.idbFault = null;
+    box.idbHold = null;
+    snapshot.stop();
+  }
   assert.notEqual(mid, null, "the homes write was seen");
+  assert.ok(writtenAtStop > 0, "the snapshot written at the key's drop had reached storage.session before the stop");
   box.session.clear();
   for (const [k, x] of mid!) box.session.set(k, x);
   const next = await box.start();
@@ -361,15 +418,22 @@ test("a save of a personal item that starts while the pull that dropped V's key 
     return gate.then(() => json(200, { rev: ++rev.rev, results: body.mutations.map((x: { mutationId: string }) => ({ mutationId: x.mutationId, status: "applied", newItemRev: rev.rev })) }));
   };
   let save: Promise<unknown> | null = null;
+  const sealed = watchSnapshot(box);
   box.idbFault = (db, op, key) => {
-    if (save === null && db === "andvari-trusted" && op === "put" && String(key).includes("itemHomes:")) save = w.popup({ type: "setTotp", itemId: ownId, totp: "JBSWY3DPEHPK3PXP" });
+    if (save === null && isHomesPut(db, op, key)) save = w.popup({ type: "setTotp", itemId: ownId, totp: "JBSWY3DPEHPK3PXP" });
     return false;
   };
   await w.alarm("resync");
+  // The alarm does not wait for the pull: the hook stays until the homes write itself has run and started the save.
+  await until(() => save !== null, "the homes write that starts the save");
   box.idbFault = null;
   assert.notEqual(save, null, "the save started while the pull waited");
   await settle();
   const shown = await names(w);
+  // The snapshot that the key's drop starts (and does not wait for) has reached storage.session before it is read.
+  await sealed.arrival();
+  sealed.stop();
+  assert.ok(sealed.count() > 0, "the snapshot written at the key's drop had reached storage.session");
   const snapshot = copyOf(box.session);
   release();
   await save;
@@ -422,6 +486,7 @@ test("an older pull that opened V's rows before a newer pull dropped V's key, fi
     order.push("B opened V's rows and waits on its homes write");
     return new Promise<void>((r) => (release = r));
   };
+  const sealed = watchSnapshot(box);
   try {
     const b = w.alarm("resync");
     await until(() => heldHomes !== null, "B's homes write");
@@ -444,6 +509,11 @@ test("an older pull that opened V's rows before a newer pull dropped V's key, fi
   assert.deepEqual(order, ["B opened V's rows and waits on its homes write", "A dropped V's key and installed", "B installed"]);
   const shown = await names(w);
   const offered = await matchNames(w);
+  // A snapshot written after A dropped V's key has reached storage.session before it is read (A's pull starts those
+  // writes and does not wait for them; the first to land is the one started at the drop).
+  await sealed.arrival();
+  sealed.stop();
+  assert.ok(sealed.count() > 0, "a snapshot written after V's key was dropped had reached storage.session");
   const snap = copyOf(box.session);
   box.session.clear();
   for (const [k, x] of snap) box.session.set(k, x);

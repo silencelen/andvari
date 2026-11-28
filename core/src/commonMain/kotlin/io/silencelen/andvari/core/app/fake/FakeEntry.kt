@@ -208,14 +208,19 @@ internal class FakeEntry(private val app: FakeAppApi) : EntryApi {
     /** [FakeScript.heldAsOperator] as the first screen shows it (the same object while it is unchanged). */
     private fun held(): io.silencelen.andvari.core.app.HeldOperatorAccount? {
         val h = app.script.heldAsOperator ?: return null.also { heldShown = null }
-        heldShown?.takeIf { it.email == h.email && it.instance.name == h.serverName && it.instance.origin == h.origin && it.unsentChanges == h.unsentChanges }
+        heldShown?.takeIf { it.email == h.email && it.instance.name == h.serverName && it.instance.origin == h.origin && it.unsentChanges == h.unsentChanges && it.keptNoCopy == h.keptNoCopy }
             ?.let { return it }
-        return io.silencelen.andvari.core.app.HeldOperatorAccount(h.email, io.silencelen.andvari.core.app.InstanceLabel(h.serverName, h.origin, io.silencelen.andvari.core.app.ServerKind.PRIVATE_SERVER, false), h.unsentChanges)
+        return io.silencelen.andvari.core.app.HeldOperatorAccount(h.email, io.silencelen.andvari.core.app.InstanceLabel(h.serverName, h.origin, io.silencelen.andvari.core.app.ServerKind.PRIVATE_SERVER, false), h.unsentChanges, h.keptNoCopy)
             .also { heldShown = it }
     }
 
     override suspend fun removeHeldOperatorAccount(account: io.silencelen.andvari.core.app.HeldOperatorAccount): io.silencelen.andvari.core.app.PlainResult {
         if (held() !== account) return io.silencelen.andvari.core.app.PlainResult.STALE
+        // As the engine: the copy goes first; where it stays, FAILED, and the card stays as it was.
+        if (!app.removeHeldCopy(account.keptNoCopy)) {
+            app.publish()
+            return io.silencelen.andvari.core.app.PlainResult.FAILED
+        }
         app.script.heldAsOperator = null
         heldShown = null
         if (app.entryScreen is EntryScreen.FirstRun) swap(firstRun())

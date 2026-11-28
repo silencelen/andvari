@@ -1939,7 +1939,7 @@ class EngineSharedVaultsTest {
         assertEquals(listOf(oldId), EngineSharedVaults.ownDepartures(state, origin, userId))
         assertEquals(emptyList(), EngineSharedVaults.ownDepartures(state, "https://other.example", userId), "another server's account of the same id")
         assertTrue(state.keys().none { it == "ovh.app.own-departures|$userId" }, "nothing under the id alone")
-        a.signOut()
+        assertEquals(io.silencelen.andvari.core.app.PlainResult.DONE, a.signOutConfirmed(assertNotNull(a.signOutCheck())))
         assertTrue(state.keys().none { it.startsWith(EngineSharedVaults.MOVE_PREFIX) }, "${state.keys()}")
         assertTrue(state.keys().none { it.startsWith("ovh.app.own-departures|") }, "${state.keys()}")
     }

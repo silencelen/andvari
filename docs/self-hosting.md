@@ -79,7 +79,7 @@ Two variables, and they work together:
 
 - `ANDVARI_TRUSTED_PROXY_CIDRS` — **which peers may be believed.** Default
   `127.0.0.0/8,::1/128` (loopback only). An entry may be an address block such as
-  `10.0.0.0/8` or a single address such as `172.18.0.1` (taken as `/32`); any other entry,
+  `192.0.2.0/24` or a single address such as `192.0.2.10` (taken as `/32`); any other entry,
   a host name for example, stops the server's start, naming it.
 - `ANDVARI_TRUSTED_IP_HEADERS` — **which headers to read** from such a peer, in
   priority order. **Default `X-Forwarded-For`** (spec 03 §8's sole default trusted
@@ -663,11 +663,12 @@ sqlite3 data/backup/andvari-nightly.db "PRAGMA integrity_check;"
 
 It must print `ok`. The check stops at the file: a server started on a copy of the data is
 a restore as soon as a device reaches it, with everything **Before you restore a backup**
-says. Look at the snapshot's age and check the copy now and then: a backup you never notice
-breaking is not a backup. Restore = stop the server, move `andvari.db-wal` and
-`andvari.db-shm` out of `./data` if they are there, copy the nightly snapshot into place
-as `andvari.db` (copy it, never move it, and keep it until the restore has worked) and
-`blobs/` back under `./data`, run `andvari admin restored` once, and
+says. Without `andvari admin restored`, it is the worse kind: no session ends and no
+device stops. Look at the snapshot's age and check the copy now and then: a backup you
+never notice breaking is not a backup. Restore = stop the server, move `andvari.db-wal`
+and `andvari.db-shm` out of `./data` if they are there, copy the nightly snapshot into
+place as `andvari.db` (copy it, never move it, and keep it until the restore has worked)
+and `blobs/` back under `./data`, run `andvari admin restored` once, and
 `docker compose up -d`, but read **Before you restore a backup** below first: a
 restore is not a neutral act for the people who use your server.
 
@@ -703,18 +704,26 @@ restore does to the people who use your server:
 
 - **Saves made after the snapshot are gone from the server.** They are left only on the
   devices that hold them. The server had acknowledged them, so no device keeps them to
-  send again; a device sends such an item again only when someone edits it there (the
-  server then stores it as it would a new item).
-- **Devices that synced after the snapshot refuse the older state.** At its next sync
-  each such device says that the server sent an older copy of the vault than it has
-  already seen, keeps everything it has, and takes nothing from the server.
-- **Then those devices can miss other people's saves without a word.** The server numbers
-  every change with one counter, and the restore takes that counter back, so the numbers
-  a device has already seen are handed out again for new changes. Once new changes carry
-  the counter past the number a device had reached, that device syncs normally again, but
-  it never receives the changes made under the numbers it had already seen. Nothing tells
-  it so. A device that holds nothing of the account (a fresh sign-in) receives everything
-  the server holds.
+  send again. A device that stopped (below) keeps them until its person signs out there,
+  forgets this server, or, on a computer, turns **Keep me signed in** off. A backup file
+  made on it first keeps the items after that, but not their attached files.
+- **Every Android phone, every computer with Keep me signed in on, and every browser
+  with its offline copy stops.** After its person signs in again, it first sends the
+  server what waited on it and its conflict copies. Then it keeps everything it has, takes
+  nothing from the server and sends it none of its changes, until its person signs out
+  and signs in again. Where the restored server's rules forbid an offline copy and their
+  answer comes first, it stops before it sends anything. It stops whether or not it holds
+  anything newer than the backup: it cannot tell.
+- **After `andvari admin restored`, no device misses other people's saves, unless the host's
+  clock was wrong at a run of the command, or two runs came within five minutes of each
+  other.** `andvari admin
+  restored` moves the server's change counter far past every number it handed out. If the
+  host's clock was wrong at a run of the command, or two runs came within five minutes of
+  each other, a device that synced after an earlier run can refuse the older state at a
+  later run instead of stopping, and can later miss other people's saves without a word,
+  as without the command. If you start the server without that command, no device stops:
+  a device that synced after the snapshot can refuse the older state, and can later miss
+  other people's saves without a word.
 - **Devices revoked after the snapshot are back.** The server knows them again, and its
   devices list shows them as signed out once `andvari admin restored` has run. Such a
   device can no longer sync or renew its session with what it holds, but the server knows
@@ -736,11 +745,12 @@ restore does to the people who use your server:
   in; the new one is refused as a wrong password.
 - **A shared vault whose history changed after the snapshot can stop on some devices.**
   A device that saw a change to the vault's members after the snapshot shows the vault
-  read-only, because the server now shows an older history than it has checked. As soon
-  as a member whose device never saw that change makes another change to the members (or
-  leaves), the first device finds two different histories and freezes the vault for good:
-  it stays readable there, and nothing more can be written to it from that device.
-  Devices that never saw the lost change go on normally.
+  read-only once it has signed out and signed in again, because the server now shows an
+  older history than it has checked. As soon as a member whose device never saw that
+  change makes another change to the members (or leaves), the first device finds two
+  different histories and freezes the vault for good: it stays readable there, and nothing
+  more can be written to it from that device. Devices that never saw the lost change go on
+  normally.
 
 **When to restore, and when not.** Restore when the data is gone or damaged: a lost
 disk, a database that fails its integrity check. Do not restore to undo a mistake in one
@@ -750,6 +760,9 @@ it has already taken saves that a restore throws away. Restore after an update o
 the new version does not start on your data, from the snapshot you took just before you
 pulled it. Restore the **newest** snapshot that passes `PRAGMA integrity_check`:
 everything above grows with the time between the snapshot and the restore.
+Whatever the snapshot's age, every member's Android phone, computer with **Keep me
+signed in** on, and browser with its offline copy stops, and each member signs out and in
+again on each of them.
 
 **Run `andvari admin restored` once, before you start the server again.** Stop the server
 first, and run the command on the host that runs it: the command refuses, and changes
@@ -791,7 +804,11 @@ of `./data` and keep it, copy the backup's `andvari.db` into place again, and ru
 command again. Open the database with the journal still beside it (for example with
 `andvari admin status`) only when you no longer have the backup's file AND the journal is
 the one that a stopped run of `andvari admin restored` left beside that same file. Check
-the host's clock: the times the command writes are the host's. Then put `blobs/` back and
+the host's clock: the times the command writes are the host's, and the clock also sets the
+change counter's new number. If the host's clock was wrong at a run of the command, or two
+runs came within five minutes of each other, a device that synced after an earlier run can
+refuse what the server shows at a later run instead of stopping, and can later miss other
+people's saves without a word. Then put `blobs/` back and
 run the server's own command on the put-back database (`docker compose run --rm -v
 "$PWD/andvari.env:/andvari.env:ro" andvari admin restored --env-file /andvari.env`). In
 one step it ends every session of every account, yours included, so every member signs in
@@ -799,14 +816,21 @@ again (with the master password in force at the time of the snapshot); it marks 
 device as signed out, keeping each one in its account's devices list; and it closes the
 invites, links and device links that were in progress. It ends the requests for your help
 that were in progress, those you had already answered included, so that nobody can finish
-one. It removes no data, changes no password, key or setting, leaves the server's change
-counter where the snapshot left it, tells the devices nothing about the restore, prints
+one. It removes no data and changes no password, key or setting. It moves the server's
+change counter far ahead, and the server shows every device that number, with its rules
+and at every look: so the phone, computer and browser apps see the restore. It prints
 what it did and keeps that record in the server's own settings, where `andvari admin
-status` shows it. Run it once per restore: a later run signs everyone out again.
+status` shows it. Run it once per restore: a later run signs everyone out again, and
+stops again every Android phone, computer with **Keep me signed in** on and browser with
+its offline copy that synced since, unless the host's clock was wrong at a run of the
+command, or two runs came within five minutes of each other. Leave five minutes between
+two runs of the command, also where you put another backup back in between: a run within
+five minutes of the one before can leave the change counter ahead of the host's clock, and
+a run soon after it can then fail to stop the devices that synced in between.
 Run it before the first start: once the server has run on the put-back database, the
-command refuses while the server's write-ahead file lies beside the database, and the way
-out its line gives is to copy the backup into place again, which loses what the server
-took since that start.
+command refuses while the server's write-ahead file lies beside the database, and its line
+then says to run `andvari admin status` once and the command again, which loses nothing
+(**If members report an older copy after a restore**, below).
 
 **After a restore:**
 
@@ -818,6 +842,7 @@ took since that start.
 - Tell every member that the server was restored to the time of the snapshot, that they
   must sign in again on every device, and that if they changed their master password after
   that time, **the former one** is in force again (they can change it again afterwards).
+  Tell them what their devices do after it (**What the apps do after a restore**, below).
 - Disable again the accounts you disabled after the snapshot. Ask members to make a new
   recovery kit or two-step setup if they replaced one after the snapshot, at once if they
   replaced it because of a leak.
@@ -829,17 +854,81 @@ took since that start.
   it was the restore. They ask again, and you look at who is asking before you answer, as
   for any request.
 - Tell members that items saved after the snapshot exist only on the devices that hold
-  them: to put one back on the server, edit it and save it on such a device.
-- Tell members that a device which synced after the snapshot may later miss other
-  people's saves without saying so. Once they have saved again what only that device
-  holds, signing in afresh on that device (forget the server there, then sign in) gives
-  it everything the server holds; forgetting the server drops what only that device held.
+  them. On a device that stopped, they go when its person signs out there, unless a backup
+  file was made on it first. That file holds the items, not their attached files. After
+  signing out and signing in again, a member puts its items back with **Restore a backup**
+  in the computer app, or with `andvari-cli restore`.
 - A member whose device shows a shared vault as read-only or frozen after the restore:
   the vault's items are still readable there. The device leaves that state only by
   forgetting the server and signing in again, which also drops what only that device held.
+- **If members report an older copy after a restore.** On an Android phone or a computer,
+  a device that the restore should have stopped shows the red notice "The server sent an
+  older copy of your vault than this device has already seen, so andvari kept what it has.
+  Tell your admin — the server may be misbehaving." and, beside the vault's status, "The
+  server sent an older version of your vault. andvari didn't use it, and kept what it
+  has."; a browser with its offline copy says only "Last sync failed — will retry", at
+  every try. A device shows this after the command where the change counter's new number
+  was not above what that device had seen: the host's clock was wrong at a run of the
+  command, or two runs came within five minutes of each other. Put no backup back, and
+  move no file that lies beside the database. Set the host's clock right first, and let
+  five minutes pass since the last run of the command (five for each run that came within
+  five minutes of the one before it). Stop the server (`docker compose stop`). Run
+  `andvari admin status` once (`docker compose run --rm -v
+  "$PWD/andvari.env:/andvari.env:ro" andvari admin status --env-file /andvari.env`): with
+  the server stopped, it takes the server's write-ahead file into the database and loses
+  nothing. Then run `andvari admin restored` again, on the database as it is (`docker
+  compose run --rm -v "$PWD/andvari.env:/andvari.env:ro" andvari admin restored
+  --env-file /andvari.env`), and start the server (`docker compose up -d`). The command
+  signs everyone out again and moves the change counter above every number the database
+  holds and, with the clock right, above what such a device has seen, unless the host's
+  clock was ahead at an earlier run: then those devices can keep refusing until a run made
+  more than five minutes after the time that earlier run printed. Each such Android phone,
+  computer with **Keep me signed in** on and browser with its offline copy then stops and
+  keeps its copy, as after any restore, and so does every other such device that synced
+  since the restore. What was saved on such a device in the meantime reached your server,
+  even where a phone or a computer said the save failed, and can be missing from that
+  device's copy.
 
 Keep snapshots frequent (nightly at least, and before every update): the shorter the time
 between the newest snapshot and a failure, the less of all this there is.
+
+## What the apps do after a restore
+
+An Android phone, a computer with **Keep me signed in** on, and a browser with its offline
+copy keep their copy through a restore. After the sign-in the restore forces, each first
+sends your server what waited on it and its conflict copies, then stops: it keeps what it
+holds, takes nothing from your server and sends it none of its changes until its person
+signs out and signs in again. Where the host's clock was wrong at a run of the command, or
+two runs came within five minutes of each other, such a device can refuse what your server
+shows instead of stopping, and can later miss other people's saves without a word (**If
+members report an older copy after a restore**, above). Where your server's rules forbid
+an offline copy and their answer comes first, it stops before it sends anything. A browser without its offline copy
+and the browser extension keep nothing of their own: what they showed that the server no
+longer has is gone from them. By the rule for the iPhone app of 1.0.0, the iPhone app
+does not stop: it takes what your server holds, and what only that iPhone held is lost.
+Before members sign in, tell them the time of the snapshot, and that to keep what they
+saved since then they make a backup file on each device that stopped, then sign out and
+sign in again there. The file holds no attached files; only the computer app's **Restore a
+backup** and `andvari-cli restore` put its items back. A stopped device tells its person
+to ask you before they sign out if nobody told them of a restore.
+
+A stopped device sends that server none of its changes and takes none of its items. It
+asks only for what three things need: the alert when somebody asked the operator to reset
+the account, the cancelling of such a request, and its own sign-out.
+
+**The browser app.** The browser loads the web app from your server each time it is
+opened, so a browser whose copy stopped after a restore keeps that stop only while your
+server serves the app as it was built: a changed app can end the stop, or do anything else
+the app can do there. The phone and computer apps are installed on the device, and no
+answer of the server ends their stop.
+
+The browser extension keeps no copy of its own. It shows what it last read from the
+server, until it locks or the browser closes, and sends every save at once. After a
+restore it shows what the server holds; anything only it was showing is gone at its
+next lock.
+
+A device that stopped does not delete the account: to delete it, sign out there, sign in
+again, then delete it.
 
 ## Invites & email
 

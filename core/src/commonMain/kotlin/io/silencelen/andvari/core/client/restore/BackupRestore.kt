@@ -18,6 +18,7 @@ import io.silencelen.andvari.core.client.items.Shortfall
 import io.silencelen.andvari.core.client.log.Adoption
 import io.silencelen.andvari.core.client.log.AppendOutcome
 import io.silencelen.andvari.core.client.log.LogAction
+import io.silencelen.andvari.core.client.log.StoredVaultLogs
 import io.silencelen.andvari.core.client.log.VaultLogEngine
 import io.silencelen.andvari.core.client.onboard.OpenedAccount
 import io.silencelen.andvari.core.crypto.Attachments
@@ -424,6 +425,8 @@ class BackupRestore(private val host: RestoreHost) {
         /**
          * Backup vault id -> the id this restore chose for the vault it recreates, minted once and saved BEFORE the first
          * create, then passed on every retry (spec 07 §3): a create whose answer was lost is re-posted, never made twice.
+         * Replaced, and saved, once the log engine says the id is spent (its first entry left this device and its place is
+         * still open): nothing more is signed under the old id.
          */
         val chosenIds: Map<String, String> = emptyMap(),
         /** Backup vault id -> the vault created under its chosen id, once the server confirmed it. */
@@ -786,10 +789,16 @@ class BackupRestore(private val host: RestoreHost) {
         for (v in chosen) {
             val target = if (v.type == "personal") host.account.personalVaultId ?: throw Stop(RestoreStop.NoPersonalVault)
             else (plan.vaults[v.vaultId] ?: run {
-                val id = plan.chosenIds[v.vaultId] ?: Bytes.uuidV4FromBytes(crypto.randomBytes(16)).also {
+                fun newId() = Bytes.uuidV4FromBytes(crypto.randomBytes(16)).also {
                     plan = plan.copy(chosenIds = plan.chosenIds + (v.vaultId to it)); save()
                 }
-                createVault(v.name, id, events)
+                var id = plan.chosenIds[v.vaultId] ?: newId()
+                // The first entry of a vault under that id left this device and its place is still open (refused after the
+                // server looked, or given up): the id is spent, and the vault is made under a new one, saved first.
+                if (!createVault(v.name, id, events)) {
+                    id = newId()
+                    if (!createVault(v.name, id, events)) throw Stop(RestoreStop.VaultNotCreated(v.name, StoredVaultLogs.PLACE_OPEN))
+                }
                 plan = plan.copy(vaults = plan.vaults + (v.vaultId to id)); save()
                 id
             }).also { adoptKey(it, v.name) }
@@ -906,13 +915,16 @@ class BackupRestore(private val host: RestoreHost) {
      * A new shared vault this account owns under the [id] the record chose, pacing on `vault_create`'s `429` (design
      * §3.7: 10 an hour). Asked again for the same id, the engine re-posts a genesis it still holds pending byte for byte,
      * or answers `Appended` for one it already verified, so a rerun after a lost answer or a crash makes no second vault.
+     * False where the id is spent ([StoredVaultLogs.PLACE_OPEN]): nothing was signed, and the vault is to be made under a
+     * new id.
      */
-    private suspend fun createVault(name: String, id: String, events: (RestoreEvent) -> Unit) {
+    private suspend fun createVault(name: String, id: String, events: (RestoreEvent) -> Unit): Boolean {
         var tries = 0
         while (true) {
             when (val r = host.logs.append(null, LogAction.Create(name, id))) {
                 is AppendOutcome.Appended ->
-                    if (r.state.vaultId == id) return else throw Stop(RestoreStop.OtherVaultAnswered(name, r.state.vaultId))
+                    if (r.state.vaultId == id) return true else throw Stop(RestoreStop.OtherVaultAnswered(name, r.state.vaultId))
+                is AppendOutcome.NotAllowed -> if (r.reason == StoredVaultLogs.PLACE_OPEN) return false else throw Stop(RestoreStop.VaultNotCreated(name, r.toString()))
                 is AppendOutcome.Refused -> {
                     val wait = r.retryAfterSeconds
                     if (r.code == "rate_limited" && wait != null && tries++ < 10) {
@@ -920,7 +932,16 @@ class BackupRestore(private val host: RestoreHost) {
                         delay(wait * 1000)
                     } else throw Stop(RestoreStop.VaultNotCreated(name, r.code))
                 }
-                AppendOutcome.Pending -> throw Stop(RestoreStop.VaultNotConfirmed(name, id))
+                // The server paced the vault's making: an answer given before it looked, so the first entry stays held. Waited
+                // out and asked again, the engine sends the same bytes again and signs nothing; after the last try the vault
+                // is said not made, with the server's code, as before.
+                is AppendOutcome.Pending -> {
+                    val wait = r.retryAfterSeconds ?: throw Stop(RestoreStop.VaultNotConfirmed(name, id))
+                    if (tries++ < 10) {
+                        events(RestoreEvent.Waiting(wait, vaultCreation = true))
+                        delay(wait * 1000)
+                    } else throw Stop(RestoreStop.VaultNotCreated(name, "rate_limited"))
+                }
                 else -> throw Stop(RestoreStop.VaultNotCreated(name, r.toString()))
             }
         }

@@ -13,7 +13,7 @@ import type {
   InstanceResponse,
   LogHead,
   PasswordChangeRequestV2,
-  RecoveryRequestSummary,
+  RecoveryRequestList,
   RecoverySelfSetupRequestV2,
 } from "../api/wire";
 import { adUvk } from "../crypto/ad";
@@ -64,7 +64,7 @@ export interface SettingsWire extends KitWire {
   instance(): Promise<InstanceResponse>;
   recoveryPubkey(): Promise<string>;
   putRecovery(req: AccountRecoveryPut): Promise<AccountStateResponseV2>;
-  recoveryRequests(): Promise<RecoveryRequestSummary[]>;
+  recoveryRequests(): Promise<RecoveryRequestList>;
   vetoRecoveryRequest(requestId: string, statement: string): Promise<void>;
   deletePreview(): Promise<AccountDeletePreviewV2>;
   deleteAccountWithLeaves(req: AccountDeleteRequestV2): Promise<number>;
@@ -815,12 +815,15 @@ export async function escrowAtUnlock(s: SettingsSession, state: AccountStateStor
 
 // ---- Cancelling a recovery request (design §9.3 step 2) ----------------------------------------------------
 
-/** The account's live assisted-recovery requests (the cue is `/sync`'s `recoveryRequests` count). `404` on a public instance. */
-export async function listRecoveryRequests(s: Pick<SettingsSession, "wire">): Promise<RecoveryRequestSummary[] | null> {
+/**
+ * The account's live assisted-recovery requests (the cue is `/sync`'s `recoveryRequests` count), with the number of rows
+ * this browser could not decode; null where the list was not read. `404` on a public instance: no request.
+ */
+export async function listRecoveryRequests(s: Pick<SettingsSession, "wire">): Promise<RecoveryRequestList | null> {
   try {
     return await s.wire.recoveryRequests();
   } catch (e) {
-    if (e instanceof ApiError && e.status === 404) return [];
+    if (e instanceof ApiError && e.status === 404) return { rows: [], unreadable: 0 };
     return null;
   }
 }

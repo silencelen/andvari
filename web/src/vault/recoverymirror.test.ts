@@ -58,4 +58,15 @@ describe("the recovery record and this browser's mirror (design §4.5)", () => {
     expect(readMirror(storage, U)).toBeNull();
     expect(mirrorAgrees(null, store.local().recovery)).toBe(false);
   });
+
+  it("storage that refuses before anything is sent still throws to the caller, and nothing is written", async () => {
+    const server = new Server();
+    const storage = memoryStorage();
+    storage.set = () => {
+      throw new Error("QuotaExceededError");
+    };
+    const store = new AccountStateStore(U, randomBytes(32), server, storage);
+    const w = await recordRecoveryChoice(store, storage, U, { posture: "private", fp: NONE }, 1000).then((x) => x.kind, () => "threw");
+    expect({ w, sealed: server.sealed }).toEqual({ w: "threw", sealed: null });
+  });
 });

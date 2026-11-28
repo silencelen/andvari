@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.KitWipedNotice
 import io.silencelen.andvari.core.app.OldDataLeft
@@ -68,6 +69,7 @@ fun TrustApp(model: TrustModel?, cryptoUnavailable: String?, diagnosticLogPath: 
             QuitQuestion(model)
             KeepUnknownQuestion(model)
             NoKeyStoreQuestion(model)
+            KeepOffQuestion(model, s)
             KeptUnopenableNotice(model, s)
             if (old != null && old.tellNow) OldDataNotice(model, old)
             Box(Modifier.weight(1f).escapeGoesBack(model, s)) {
@@ -235,6 +237,44 @@ private fun NoKeyStoreQuestion(model: TrustModel) {
         Quieter(UiText.ph(Placeholder.KEEP_NO_KEY_STORE_FILE)) { model.answerNoKeyStore(true) }
         Quieter(UiText.ph(Placeholder.KEEP_NO_KEY_STORE_NOT)) { model.answerNoKeyStore(false) }
     }
+}
+
+/**
+ * "Keep me signed in" turned off on a computer whose copy at rest is stopped at a jump of the server's change counter,
+ * open or on the lock screen ([TrustModel.keepOffAsked]): turning it off deletes this computer's copy, so it asks about the
+ * backup file first, in the window style of the sign-out's question, with no title. Its text is the shared code's line,
+ * then the way to the backup screen while the vault is open (none while locked: a backup needs the vault open); its
+ * buttons are the way out first, then "Turn it off".
+ */
+@Composable
+private fun KeepOffQuestion(model: TrustModel, s: AppSnapshot) {
+    val ask = model.keepOffAsked.collectAsState().value ?: return
+    val content by model.content.collectAsState()
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { model.keepOffStay() },
+        text = {
+            Column {
+                for (part in keepOffParts(ask, content != null)) when (part) {
+                    is KeepOffPart.Said -> Say(part.line, color = if (part.first) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
+                    KeepOffPart.Backup -> Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !s.busy) { model.keepOffBackup() }
+                }
+            }
+        },
+        confirmButton = { ConfirmationButtons(UiText.of(CopyKey.CANCEL), { model.keepOffStay() }, null, s, UiText.of(CopyKey.KEEP_OPERATOR_TURN_OFF)) { model.keepOffConfirmed() } },
+    )
+}
+
+/** One part of [KeepOffQuestion], in the order it is drawn. */
+internal sealed interface KeepOffPart {
+    data class Said(val line: io.silencelen.andvari.core.app.CopyLine, val first: Boolean) : KeepOffPart
+    data object Backup : KeepOffPart
+}
+
+/** What the question draws, as the shared code's check hands it: its line, the way to the backup, then what goes with the copy. */
+internal fun keepOffParts(ask: io.silencelen.andvari.core.app.KeepOffCheck, contentOpen: Boolean): List<KeepOffPart> = buildList {
+    add(KeepOffPart.Said(ask.line, first = true))
+    if (ask.backupOffered && contentOpen) add(KeepOffPart.Backup)
+    ask.countLine?.let { add(KeepOffPart.Said(it, first = false)) }
 }
 
 /**

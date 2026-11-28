@@ -81,6 +81,14 @@ internal suspend fun overlayUnlock(api: AppApi, locked: LockedScreen, password: 
         ?: api.unlock(locked, password)
 
 /**
+ * The overlay's quick unlock: the shared code's quick unlock for filling ([UnlockForFilling.quickUnlockForFilling]),
+ * since this window shows none of what the opening says (a line about a change that was not saved waits for andvari's
+ * own next opening). Where the app interface has no such unlock, the app's quick unlock.
+ */
+internal suspend fun overlayQuickUnlock(api: AppApi, locked: LockedScreen): QuickUnlockResult =
+    (api as? UnlockForFilling)?.quickUnlockForFilling(locked) ?: api.quickUnlock(locked)
+
+/**
  * What the unlock window says when an unlock threw: the lock as the lock, anything else as a fault
  * the app contained, in the general line: nothing is open while an unlock fails, so the vault's line ("your other vaults
  * and the rest of andvari still work") would claim what nobody knows. Never the exception's class or message: either
@@ -231,7 +239,7 @@ class AutofillUnlockActivity : FragmentActivity() {
     private fun tryQuickUnlock(locked: LockedScreen, form: ParsedForm, inlineRequest: InlineSuggestionsRequest?) {
         if (busy) return
         lifecycleScope.launch {
-            val r = runCatching { model.api.quickUnlock(locked) }.getOrElse { t ->
+            val r = runCatching { overlayQuickUnlock(model.api, locked) }.getOrElse { t ->
                 recordException(t)
                 errorText = unlockFaultWords(t, model.api.snapshot).shown()
                 return@launch

@@ -70,8 +70,9 @@ export class SharedLogSession {
   /**
    * The `add` of each vault whose invitation was answered in this session in a way that opens the kept copy (decided on
    * 23 and 24 November 2026): a decline, from the moment it is given, whatever became of its record, of its leave and
-   * of this browser's storage; or an accept whose write the server refused to record (a refused write, or one that kept
-   * meeting newer writes). The invitation may stand to be answered again, but it no longer closes the kept copy
+   * of this browser's storage; an accept whose write the server refused to record (a refused write, or one that kept
+   * meeting newer writes); or an accept whose outcome this browser cannot tell (it went out and no answer told, or it
+   * never left). The invitation may stand to be answered again, but it no longer closes the kept copy
    * ({@link heldClosedByAsk}) for that add, whatever the pulls after it bring, so neither a server that does not take the
    * answer nor storage that refuses its writes can hold the copy closed until its day. Only an adoption ends it; a later
    * add is asked afresh. Kept in memory only: a reload or an unlock forgets it.
@@ -307,8 +308,8 @@ export class SharedLogSession {
    * Whether this browser shows an invitation to [vaultId] that its person can answer now (decided on 23 and 24 November
    * 2026): the last outcome this session handed out for the vault asks; it asks about this account's latest `add` in the
    * vault's verified log, so an invitation shown for an earlier add closes nothing for a later one; this account is a
-   * member there; no answer to that add in this session opened the copy (a decline, or an accept the server refused:
-   * {@link answerOpens}); and the
+   * member there; no answer to that add in this session opened the copy (a decline, an accept the server refused, or
+   * an accept whose outcome this browser cannot tell: {@link answerOpens}); and the
    * account's record of answers, as this browser holds it, records no answer to that add (an answer given in another tab
    * or on another device ends it). While it holds, the copy this browser kept of the vault since a
    * removal is closed: nothing is copied out of it. It only reads: nothing of it is written or sent, and what it reads of
@@ -331,17 +332,31 @@ export class SharedLogSession {
   }
 
   /**
+   * What is asked before an answer is sent, set by the store: whether this account's copy stopped after a jump of the
+   * server's counter (restorestop.ts), in another tab too, which refuses the answer before anything is sent.
+   */
+  beforeAnswer: () => Promise<void> = async () => {};
+
+  /**
    * The person answered an acceptance prompt. The answer binds to the `add` it was shown for (FS-R6). A decline is
    * remembered for that add ({@link answerOpens}) before anything of it is written or sent, so one that throws (storage
-   * that refuses the write) opens the copy too, and the error is thrown on. An accept whose write the server refused (a
-   * refusal, or a write that kept meeting newer ones) is remembered for that add; one whose outcome cannot be told (it
-   * went out and no answer told, or it never left), and one that throws, are not, so the next pull asks again and the
-   * copy closes again.
+   * that refuses the write) opens the copy too, and the error is thrown on. An accept that was not recorded is
+   * remembered for that add: one whose write the server refused (a refusal, or a write that kept meeting newer ones),
+   * and one whose outcome cannot be told (it went out and no answer told, or it never left; decided on 24 November
+   * 2026), so the copy stays open while the next pulls ask again. One that throws is not, and an accept throws whenever
+   * this browser's storage refuses a write of it, also the write that keeps the record after the server took it: the
+   * copy stays closed, and a decline opens it. A pull that reads the stored accept then takes the vault back. A copy
+   * that stopped after a jump of the server's counter sends neither answer: {@link beforeAnswer} refuses both before
+   * anything is written or sent and the refusal is thrown on, while a decline stays remembered, in memory only, so the
+   * copy opens for its add.
    */
   async answer(ask: SharedAsk, accept: boolean): Promise<Adoption> {
     if (!accept) this.answerOpens.set(ask.vaultId, ask.addSeq);
+    await this.beforeAnswer();
     const a = await this.logs.answerIncoming({ vaultId: ask.vaultId, addSeq: ask.addSeq, owner: ask.owner }, accept);
     if (a.kind === "not_recorded" && writeRefused(a)) this.answerOpens.set(ask.vaultId, ask.addSeq);
+    // An accept whose outcome cannot be told (no answer, or it never left) opens the copy too (decided on 24 November 2026).
+    if (a.kind === "not_recorded" && a.outcomeNotKnown === true) this.answerOpens.set(ask.vaultId, ask.addSeq);
     this.note(ask.vaultId, a);
     return a;
   }

@@ -146,10 +146,13 @@ class PolicyStore(private val config: Config, private val db: Db) {
             )
         } ?: p.quotaDefaults
 
-    /** `GET /client-policy` (spec 03 §1.1). */
+    /**
+     * `GET /client-policy` (spec 03 §1.1). It carries `lastJumpRev`, the number of the last jump of `andvari admin
+     * restored`, read as the sync's answer reads it ([RestoredStart.lastJump]), in the same read as the cap's state.
+     */
     fun clientPolicy(nowMs: Long): ClientPolicy {
         val p = get()
-        val full = db.read { signupFull(it, p) }
+        val (full, lastJump) = db.read { signupFull(it, p) to RestoredStart.lastJump(it) }
         return ClientPolicy(
             minVersion = p.minVersion,
             kdfParams = servedKdf(p),
@@ -167,6 +170,7 @@ class PolicyStore(private val config: Config, private val db: Db) {
             instanceName = config.instanceName,
             canonicalOrigin = config.canonicalOrigin,
             selfHostDocsUrl = config.selfHostDocsUrl ?: "${config.canonicalOrigin}/selfhost",
+            lastJumpRev = lastJump,
         )
     }
 

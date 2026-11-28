@@ -1,14 +1,16 @@
-import type { ApiClient } from "../api/client";
+import type { ApiClient, SessionEndKind } from "../api/client";
 import type { DeviceIdentity, KeyValue } from "../api/devicesecret";
+import { leavesStoppedCopy, SIGN_IN_ROUTES } from "../api/sends";
 import type { AccountKeysV2 } from "../api/wire";
 import { WireApi } from "../api/wireclient";
 import type { BakedInstance } from "../vault/publicinstance";
 import { Account } from "../vault/account";
 import { accountId, type OpenedAccount } from "../vault/accountopen";
 import { AccountStateStore } from "../vault/accountdocstore";
-import { NullCache, openVaultCache, type VaultCache } from "../vault/idbcache";
+import { type CopyAsItIs, idbSupported, NullCache, openExistingVaultCache, openVaultCache, readCopyAsItIs, type VaultCache } from "../vault/idbcache";
 import { type CardStatus, cardNamesOperator, PinStore, type PinState, pinStopsTraffic, type WebPin } from "../vault/pinstore";
 import { recordRecoveryChoice } from "../vault/recoverymirror";
+import { clearRestoreStop, holdRestoreStopInTab, markRestoreStop, onRestoreStop, RESTORE_STOP, type RestoreStopMark, restoreStopped } from "../vault/restorestop";
 import type { SessionKeys } from "../vault/sessionwrap";
 import type { CopyAtUnlock } from "../vault/onboardflow";
 import { loadSelfIdentityPub, recordSelfIdentityPub } from "../vault/selfidentity";
@@ -21,7 +23,7 @@ import { type QuietReKey, quietReKey } from "../vault/rekey";
 import { emailNorm } from "../crypto/trust/grammar";
 import { NONE } from "../crypto/trust/grammar";
 import { net } from "./errors";
-import { cacheCopyKeeper, ensureCachePersistenceRequested, saveSession, webCacheEnabled, wipeIsOwed, wipeVaultCache } from "./session";
+import { cacheCopyKeeper, ensureCachePersistenceRequested, loadSession, offlineCopyExists, offlineCopyStopped, saveSession, webCacheEnabled, wipeIsOwed, wipeVaultCache } from "./session";
 
 /** What every signed-out screen works with: the one transport, its post-cut-over calls, the pins, and the origin that served this page. */
 export interface WebContext {
@@ -39,13 +41,38 @@ export interface WebContext {
  * forked or damaged nothing leaves this browser for it — no policy probe, socket, sync, usage flush, file or sign-out
  * POST — and an answer already on its way is dropped. "Forget this server" removes the mark, and traffic resumes.
  *
- * [hold] is a second stop beside the pin's: App passes {@link endedCopyHold} of its current screen, so that while the
+ * [screenHold] is a second stop beside the pin's: App passes {@link endedCopyHold} of its current screen, so that while the
  * copy of a session the server ended is open (§4.4 "nothing is sent and nothing is written while it stands so")
  * nothing leaves either, Settings' calls included.
+ *
+ * A third stop: while the copy of the account this client is bound to has stopped after a jump of the server's counter
+ * (vault/restorestop.ts, read synchronously from localStorage), or the screen shows such a copy ([screenHold]), nothing of
+ * that account leaves but the routes the tables of api/sends.ts allow over a stopped copy (the keys' read, the logout,
+ * the session's end, the read of the account's reset requests, the Cancel of one of them by its id, and the renewing of
+ * the pair behind one of those), in any tab, after a reload and after the
+ * browser was closed; an answer already on its way is dropped. Its person's sign-out, or forgetting the server, ends it.
  */
-export function createWebContext(client: ApiClient, origin: string, storage: KeyValue, baked: BakedInstance | null, device?: DeviceIdentity, hold?: () => string | null): WebContext {
+export function createWebContext(client: ApiClient, origin: string, storage: KeyValue, baked: BakedInstance | null, device?: DeviceIdentity, screenHold?: () => string | null): WebContext {
   const wire = new WireApi(client, device);
   const pins = new PinStore(storage, () => wire.instance(), baked);
+  client.stoppedCopyGate = (sent) => {
+    // A fork's reason comes first: the transport's other gate refuses with it.
+    if (pinStopsTraffic(pins.state(origin)) !== null) return null;
+    // The stopped account by the binding, by the screen, or by what a flow under way named under the binding it has
+    // now (ui/tabsession.ts): the account its typed address is bound to here, or the one its call answered for.
+    const f = client.flowNames !== null && client.flowNames.binding === client.boundUserId ? client.flowNames : null;
+    const stopped = restoreStopGate(client.boundUserId) ?? (screenHold?.() === RESTORE_STOP ? RESTORE_STOP : null) ?? restoreStopGate(f?.typed ?? null) ?? restoreStopGate(f?.answered ?? null);
+    if (stopped === null || leavesStoppedCopy(sent)) return null;
+    // The person's own sign-in, begun with the typed address of the stopped account: its prelogin and its login go. An
+    // account only the answer named is read to refuse, never to let a request through.
+    const ownSignIn = f !== null && f.road === "sign_in" && restoreStopped(f.typed) && SIGN_IN_ROUTES.includes(sent.route);
+    return ownSignIn ? null : stopped;
+  };
+  // The screen's hold, but for a stopped copy's: that one is the stop's own gate's above, which reads the route.
+  const hold = screenHold === undefined ? undefined : (): string | null => {
+    const h = screenHold();
+    return h === RESTORE_STOP ? null : h;
+  };
   client.trafficGate = (credentialed) => {
     const st = pins.state(origin);
     return pinStopsTraffic(st) ?? (credentialed ? noPinInForce(st) : null) ?? hold?.() ?? null;
@@ -75,12 +102,125 @@ export function noPinInForce(st: PinState): string | null {
   return st.kind === "pinned" ? null : NO_PIN_STOP;
 }
 
+/** The gate's stop for [userId], the account the transport is bound to, while its copy is stopped after a jump. */
+export function restoreStopGate(userId: string | null): string | null {
+  return restoreStopped(userId) ? RESTORE_STOP : null;
+}
+
+/**
+ * The copy of [store]'s account stopped after a jump of the server's counter (here or in another tab): the live sockets
+ * close now and the store freezes as the read-only copy (`restored`). Returns true when the session is now that copy.
+ */
+export function stopForRestore(ctx: Pick<WebContext, "client">, store: VaultStore, userId: string): boolean {
+  if (!restoreStopped(userId) && store.readOnlyCopyReason() !== "restored") return false;
+  ctx.client.cutLiveTraffic();
+  store.freezeAsReadOnlyCopy("restored");
+  return true;
+}
+
+/**
+ * App's listener for a stop after a jump of the server's counter, noticed by this tab's sync or by another tab's
+ * (vault/restorestop.ts). For a stop of [boundUserId], the account this tab's vault is open for, the open store
+ * ([openStore], null while no vault is open) freezes as the read-only copy and the live traffic is cut
+ * ({@link stopForRestore}); [stopped] is then called with that store, and App sets its read-only state. A stop of
+ * another account does nothing. A mark written before the listener was set is acted on at once. Returns the function
+ * that stops listening.
+ */
+export function listenForRestoreStop(ctx: Pick<WebContext, "client">, boundUserId: string, openStore: () => VaultStore | null, stopped: (store: VaultStore) => void): () => void {
+  const react = (userId: string): void => {
+    const store = openStore();
+    if (userId !== boundUserId || store === null || !stopForRestore(ctx, store, userId)) return;
+    stopped(store);
+  };
+  react(boundUserId);
+  return onRestoreStop(react);
+}
+
+/**
+ * The sign-out's step for a stop after a jump of the server's counter (vault/restorestop.ts): only the person's own
+ * sign-out ([kind] `"user"`) ends it, by removing [userId]'s mark; an end of the session by the server or by this
+ * browser never does. App.signOut calls it after the copy's wipe is owed. Returns whether the mark was removed.
+ */
+export function endRestoreStopAtSignOut(userId: string | null, kind: "user" | SessionEndKind): boolean {
+  if (!userId || kind !== "user") return false;
+  clearRestoreStop(userId);
+  return true;
+}
+
+/**
+ * Whether an end of the session that this browser makes by itself (App's endByClient: the pinned card names the account
+ * as the operator, a recovery kit not confirmed in time) must wait for a stop after a jump of the server's counter: only
+ * the person's own sign-out ends a stop, after its question about the backup file (decided on 23 November 2026). The
+ * account's stop is read from the localStorage mark, else from the copy as it is. A stop: the open [store] freezes as
+ * the stopped copy and the localStorage mark is raised (which tells this tab's listeners, App's among them, so the vault
+ * turns into the stopped one); the end waits. No stop, and a copy that cannot be read where the localStorage mark is
+ * not there: the end goes on (only this browser's own mark makes a copy it cannot read a stopped one). [still] is asked
+ * when the copy's read answers a stop: where it says no, nothing is frozen or raised (see {@link serverEndStopWithin}).
+ */
+export async function clientEndWaitsForStop(
+  userId: string | null,
+  store: Pick<VaultStore, "freezeAsReadOnlyCopy"> | null,
+  read: (userId: string) => Promise<CopyAsItIs> = (u) => copyAsItIs(u, readCopyAsItIs, false),
+  still: () => boolean = () => true,
+): Promise<boolean> {
+  if (userId === null) return false;
+  let mark: RestoreStopMark | null = null;
+  if (!restoreStopped(userId)) {
+    const c = await read(userId);
+    if (c.kind !== "read" || c.stop === null) return false;
+    if (!still()) return false;
+    mark = c.stop;
+  }
+  store?.freezeAsReadOnlyCopy("restored");
+  if (mark !== null) markRestoreStop(userId, mark);
+  return true;
+}
+
+/**
+ * {@link clientEndWaitsForStop} for an end of the session that the server orders (App's endByServer), within [waitMs]
+ * (the start's bound by default): `stopped` or `not_stopped` as the read answers, and `not_read` where it does not answer
+ * in time (a browser storage whose opens never answer). A server must not be able to keep a session open, or to have a
+ * copy deleted, by what a storage does: the caller then ends the session as over a stopped copy, which drops the pair and
+ * deletes nothing. A read that answers after its bound still freezes the store and raises the mark, as it would have in
+ * time, but only while the session record still names that account when it lands: after the person's own sign-out (or
+ * another tab's) has removed the record, and with it the stop, a late answer would stop again an account its sign-out
+ * freed. A read that fails answers `not_read` too. Never rejects.
+ */
+export async function serverEndStopWithin(
+  userId: string | null,
+  store: Pick<VaultStore, "freezeAsReadOnlyCopy"> | null,
+  opts: { waitMs?: number; read?: (userId: string) => Promise<CopyAsItIs> } = {},
+): Promise<StartStop> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let bounded = false;
+  const late = new Promise<"not_read">((resolve) => {
+    timer = setTimeout(() => {
+      bounded = true;
+      resolve("not_read");
+    }, opts.waitMs ?? START_STOP_READ_MS);
+  });
+  const still = (): boolean => !bounded || loadSession()?.userId === userId;
+  const waits = clientEndWaitsForStop(userId, store, opts.read, still).then(
+    (w): StartStop => (w ? "stopped" : "not_stopped"),
+    (): StartStop => "not_read",
+  );
+  const s = await Promise.race([waits, late]);
+  clearTimeout(timer);
+  return s;
+}
+
 /** The stop reason while the copy of a session the server ended is open (design §4.4). */
 export const ENDED_COPY_STOP = "session_ended";
 
-/** [hold] for {@link createWebContext}: stopped while the screen shows the copy of a session the server ended. */
+/**
+ * [screenHold] for {@link createWebContext}: stopped while the screen shows the copy of a session the server ended, and while
+ * it shows a copy stopped after a jump of the server's counter (vault/restorestop.ts), so that a tab whose store froze
+ * from the copy's own mark (the browser's storage refused the localStorage mark the gate reads) sends nothing more.
+ */
 export function endedCopyHold(screen: { readonly kind: string; readonly store?: Pick<VaultStore, "readOnlyCopyReason"> }): string | null {
-  return screen.kind === "vault" && screen.store?.readOnlyCopyReason() === "ended" ? ENDED_COPY_STOP : null;
+  if (screen.kind !== "vault") return null;
+  const reason = screen.store?.readOnlyCopyReason();
+  return reason === "ended" ? ENDED_COPY_STOP : reason === "restored" ? RESTORE_STOP : null;
 }
 
 /**
@@ -137,8 +277,11 @@ export interface LoginMeta {
   readonly client: ApiClient;
   /** The usage ledger's transport: its last flush at a lock may land, but only while the tab is bound to this account. */
   readonly usageWire: WireApi;
-  /** How the vault was opened: `offline` is this browser's copy, opened while the server could not be reached. */
-  readonly openedFrom: "online" | "offline" | "forked_copy" | "ended_copy";
+  /**
+   * How the vault was opened: `offline` is this browser's copy, opened while the server could not be reached;
+   * `restored_copy` the copy of an account stopped after a jump of the server's counter, read-only.
+   */
+  readonly openedFrom: "online" | "offline" | "forked_copy" | "ended_copy" | "restored_copy";
   /**
    * Spec 01 §7: this session is a sign-in over this browser's copy of the same account, which the typed password did not
    * open; the copy now follows the server's keys, and the vault says so in one line for this session.
@@ -154,12 +297,48 @@ export function knownIdentity(email: string): (userId: string) => Uint8Array | n
   return (userId) => loadSelfIdentityPub(userId, email);
 }
 
-async function gatedCache(userId: string): Promise<VaultCache> {
-  if (!webCacheEnabled(userId)) return new NullCache();
+/** Whether [userId]'s copy is on here, and how it is opened (see {@link copyHere}). */
+type CopyHere = "off" | "on" | "stopped";
+
+/**
+ * Whether [userId]'s copy is on here; a wipe of it still owed is made first. Every opening of the copy begins here. Where
+ * the server's rule that forbids copies, or this device's own switches (the device-wide opt-out, this account not opted
+ * in), close the gate, a copy that exists and is stopped after a jump of the server's counter (vault/restorestop.ts) is
+ * on all the same, by whichever mark its stop is known (the mark outside the copy or the tab's hold, read by
+ * `restoreStopped`, or the copy's own mark), so that its person can open it, read it, back it up and sign out of it
+ * (decided on 23 November 2026: the stop comes first, no copy goes without its person, and the operator's rule waits for
+ * the sign-out). It is then `stopped`, and is opened by the open that never makes a database. The rule and the switches
+ * go on hiding every other copy, and no copy is made under them.
+ */
+async function copyHere(userId: string): Promise<CopyHere> {
+  if (!webCacheEnabled(userId) && !(await stoppedCopyIsHere(userId))) return "off";
   // A wipe of this copy that is still owed (a sign-out whose tab closed while it waited) is made before the copy is used
-  // again, so a later start never wipes a copy in use.
+  // again, so a later start never wipes a copy in use. Where it fails again (the browser refused the deletion), the copy
+  // that should be gone is not opened: the vault opens without one, and a later start deletes it while nothing uses it.
+  const owed = wipeIsOwed(userId);
   if (wipeIsOwed(userId)) await wipeVaultCache(userId);
-  const c = await openVaultCache(userId);
+  if (wipeIsOwed(userId)) return "off";
+  if (webCacheEnabled(userId)) return "on";
+  // Under the rule or the switches, a stopped copy whose owed wipe was just made is gone, and nothing is made in its place.
+  return owed ? "off" : "stopped";
+}
+
+/** Whether [userId]'s copy is stopped and exists here; asked with opens that make nothing. */
+async function stoppedCopyIsHere(userId: string): Promise<boolean> {
+  if (restoreStopped(userId)) return offlineCopyExists(userId);
+  return offlineCopyStopped(userId);
+}
+
+async function copyOnHere(userId: string): Promise<boolean> {
+  return (await copyHere(userId)) !== "off";
+}
+
+async function gatedCache(userId: string): Promise<VaultCache> {
+  const here = await copyHere(userId);
+  if (here === "off") return new NullCache();
+  // A stopped copy the gate lets through only for its stop is opened as it is: a deletion by another tab between the
+  // check above and this open leaves no database behind.
+  const c = here === "stopped" ? await openExistingVaultCache(userId) : await openVaultCache(userId);
   if (c.durable) ensureCachePersistenceRequested();
   return c;
 }
@@ -176,6 +355,112 @@ export async function cachedAccountKeys(userId: string, openCache: (userId: stri
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether this browser's copy of [userId] carries the stop after a jump of the server's counter (vault/restorestop.ts),
+ * read from the copy itself: false where caching is off, no copy is held, or it cannot be read. A copy found carrying it
+ * raises the localStorage mark again, as the store's hydrate does, so the transport's gate refuses this account from then on.
+ */
+export async function copyRestoreStopped(userId: string, openCache: (userId: string) => Promise<VaultCache> = gatedCache): Promise<boolean> {
+  try {
+    const cache = await openCache(userId);
+    try {
+      const kept = await cache.restoreStop();
+      if (kept === null) return false;
+      if (!restoreStopped(userId)) markRestoreStop(userId, kept);
+      return true;
+    } finally {
+      cache.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The screens' read of [userId]'s copy as it is (idbcache.ts {@link readCopyAsItIs}): no copy where caching is off for
+ * the account here; a wipe of this copy still owed is made first, as at every opening; then the copy is read without
+ * making, repairing or deleting anything, so an open-time failure of the browser's store reads as a copy that cannot be
+ * read, never as none and never as no stop. A copy found carrying its stop raises the localStorage mark again
+ * ([raise] false: the caller raises it), as {@link copyRestoreStopped} does. Never rejects.
+ */
+export async function copyAsItIs(userId: string, read: (userId: string) => Promise<CopyAsItIs> = readCopyAsItIs, raise = true): Promise<CopyAsItIs> {
+  try {
+    if (!(await copyOnHere(userId))) return { kind: "none" };
+  } catch {
+    return { kind: "unreadable" };
+  }
+  const c = await read(userId).catch((): CopyAsItIs => ({ kind: "unreadable" }));
+  if (raise && c.kind === "read" && c.stop !== null && !restoreStopped(userId)) markRestoreStop(userId, c.stop);
+  return c;
+}
+
+/** How long a start waits for the copy's own stop ({@link readStopAtStart}) before it goes on as before. */
+export const START_STOP_READ_MS = 2_000;
+
+/** What a start's read of the copy's own stop found: a stop, none, or nothing read (no read made, or none in time). */
+export type StartStop = "stopped" | "not_stopped" | "not_read";
+
+/**
+ * A start of the app (App's first effect), before its first request leaves (decided on 23 November 2026: a device looks
+ * for the stop before it reads the server's rules). Where the session record names [userId], this browser has a store
+ * the copy can be kept in, and the mark outside the copy says nothing (a storage that refused it), the copy's own stop
+ * is read: one open and one read-only read, which make, repair and delete nothing (where no copy stands, the open finds
+ * none and creates none). It is read whether or not the copy is still chosen here: a copy can outlive its choice (an
+ * opt-out whose wipe did not finish, another account's device-wide opt-out). A stop found there is held for the life of
+ * this tab and raised as the localStorage mark again where the storage takes it, so that the transport's gate refuses
+ * the account's requests from the first one on, the policy's read and the instance's included.
+ *
+ * No read is made without a record, where the browser has no IndexedDB, or where a wipe of that copy is owed (the
+ * person's own word, made at this start). A copy whose removal by a server's rule is marked under way is read all the
+ * same: the mark may be left by a tab that closed, which holds nothing up, and another live tab's deletion holds the
+ * read up only until its bound. A read that does not come back within [waitMs], and a copy that cannot be read, leave
+ * the start as before: only the mark outside the copy makes a copy that cannot be read a stopped one. Never rejects.
+ */
+export async function readStopAtStart(userId: string | null, opts: { waitMs?: number; read?: (userId: string) => Promise<CopyAsItIs> } = {}): Promise<StartStop> {
+  if (userId === null) return "not_read";
+  if (restoreStopped(userId)) return "stopped";
+  if (!idbSupported() || wipeIsOwed(userId)) return "not_read";
+  const read = opts.read ?? readCopyAsItIs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), opts.waitMs ?? START_STOP_READ_MS);
+  });
+  const c = await Promise.race([read(userId).catch((): CopyAsItIs => ({ kind: "unreadable" })), late]);
+  clearTimeout(timer);
+  if (c === null) return "not_read";
+  if (c.kind !== "read" || c.stop === null) return "not_stopped";
+  holdRestoreStopInTab(userId);
+  markRestoreStop(userId, c.stop);
+  return "stopped";
+}
+
+/** What a screen of a held session knows of its copy's stop. */
+export type CopyStop = "stopped" | "not_stopped";
+
+/**
+ * {@link copyAsItIs} as a screen's question about the stop: the localStorage mark, else the copy's own mark. Only this
+ * browser's own mark makes a copy that cannot be read a stopped one: without it, such a copy is not stopped.
+ */
+export async function copyStopOf(userId: string, read: (userId: string) => Promise<CopyAsItIs> = copyAsItIs): Promise<CopyStop> {
+  if (restoreStopped(userId)) return "stopped";
+  const c = await read(userId);
+  return c.kind === "read" && c.stop !== null ? "stopped" : "not_stopped";
+}
+
+/**
+ * {@link copyStopOf} within [waitMs] (the start's bound by default): a read that does not come back in time answers
+ * `not_read`, and a read that fails answers `not_stopped`, as a copy that cannot be read does. Never rejects.
+ */
+export async function copyStopWithin(userId: string, opts: { waitMs?: number; read?: (userId: string) => Promise<CopyStop> } = {}): Promise<CopyStop | "not_read"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"not_read">((resolve) => {
+    timer = setTimeout(() => resolve("not_read"), opts.waitMs ?? START_STOP_READ_MS);
+  });
+  const s = await Promise.race([(opts.read ?? copyStopOf)(userId).catch((): CopyStop => "not_stopped"), late]);
+  clearTimeout(timer);
+  return s;
 }
 
 /** Whether this browser has IndexedDB at all (where the offline copy lives); the feature test openVaultCache makes too. */
@@ -267,10 +552,12 @@ export async function enterVault(
     how?: SessionHow | null;
     /**
      * `online` (the default); `offline`, opened from this browser's copy while the server was unreachable;
-     * `forked_copy`, the copy read under a forked pin (§4.4); or `ended_copy`, the copy of a session the server ended
-     * (§4.4). In the last two nothing is sent, accepted or written, and the held session record is left as it is.
+     * `forked_copy`, the copy read under a forked pin (§4.4); `ended_copy`, the copy of a session the server ended
+     * (§4.4); or `restored_copy`, the copy of an account stopped after a jump of the server's counter
+     * (vault/restorestop.ts). In the last three nothing is sent, accepted or written, and the held session record is left
+     * as it is.
      */
-    mode?: "online" | "offline" | "forked_copy" | "ended_copy";
+    mode?: "online" | "offline" | "forked_copy" | "ended_copy" | "restored_copy";
     /**
      * The master password of a full-password unlock that reached the server (spec 01 §7): only for the quiet re-key,
      * awaited here and not kept. Absent for every other way in (the copy, sign-up, a kit recovery).
@@ -289,8 +576,12 @@ export async function enterVault(
   openCache: (userId: string) => Promise<VaultCache> = gatedCache,
 ): Promise<{ account: Account; store: VaultStore; meta: LoginMeta; shared: SharedLogSession; reKey?: QuietReKey }> {
   const { opened, email } = params;
-  const mode = params.mode ?? "online";
-  const readOnly = mode === "forked_copy" || mode === "ended_copy";
+  const asked = params.mode ?? "online";
+  // An account whose copy stopped after a jump of the server's counter (vault/restorestop.ts) opens as that copy, in
+  // every way in but the forked copy's (a fork says more): known here from the localStorage mark, before anything is
+  // recorded, and below from the copy's own mark, before anything is written into the copy.
+  const stoppedAtStart = asked !== "forked_copy" && restoreStopped(opened.userId);
+  let mode = stoppedAtStart ? "restored_copy" : asked;
   // Design §12.2 rule 7: the pinned card names this account as the operator: nothing of the session is kept.
   if (cardNamesOperator(params.pin, opened.userId) || cardNamesOperator(ctx.pins.pinFor(ctx.origin), opened.userId)) throw new OperatorAccountError();
   const id = accountId(opened.identity.publicKey);
@@ -305,7 +596,11 @@ export async function enterVault(
   const shared = new SharedLogSession(parts, wire, ctx.storage, account.logKeyRing());
   if (params.how) shared.setSessionHow(params.how);
   ctx.client.boundUserId = account.userId;
-  if (!readOnly) {
+  // The records of a sign-in or an unlock that was asked for (online or offline) are written even when its account is
+  // found stopped: the person's sign-out reads the session record to end the stop (decided on 24 November 2026: the stop
+  // ends when its person signs out), and a sign-in from the first screen has no other. The ways into a copy that were
+  // asked read-only keep the held record as it is.
+  if (asked === "online" || asked === "offline") {
     recordSelfIdentityPub(account.userId, account, email);
     saveSession({ baseUrl: ctx.client.baseUrl, userId: account.userId, personalVaultId: account.personalVaultId, email, tokens: ctx.client.getTokens() });
   }
@@ -315,6 +610,8 @@ export async function enterVault(
   } catch {
     cache = new NullCache();
   }
+  if (mode !== "forked_copy" && mode !== "restored_copy" && (await cache.restoreStop().catch(() => null)) !== null) mode = "restored_copy";
+  const readOnly = mode === "forked_copy" || mode === "ended_copy" || mode === "restored_copy";
   // Spec 02 §8: an online unlock refreshes this browser's copy of the account keys, with the genesis openAccount
   // checks at the next offline unlock. Only a full, fenced set displaces the held one (idbcache keeps the old).
   const k = params.keys;
@@ -348,7 +645,7 @@ export async function enterVault(
   const store = new VaultStore(client, account, cache, undefined, wire);
   store.attachFence(fence);
   store.attachSharedLogs(shared);
-  if (readOnly) store.freezeAsReadOnlyCopy(mode === "ended_copy" ? "ended" : "forked");
+  if (readOnly) store.freezeAsReadOnlyCopy(mode === "ended_copy" ? "ended" : mode === "restored_copy" ? "restored" : "forked");
   else store.attachPinRefresh(pinRefreshFor(ctx, store));
   try {
     await store.hydrate();

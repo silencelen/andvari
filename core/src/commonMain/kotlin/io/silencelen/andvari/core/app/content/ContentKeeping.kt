@@ -88,6 +88,26 @@ internal fun FillSnapshotStore.readKept(): KeptRead<ByteArray?> = try {
     KeptRead.Unreadable
 }
 
+/** The record [sealed] for [purpose], opened and read by [decode]; null where it does not open or does not read. */
+internal fun <T> LocalRecords.opened(purpose: String, sealed: ByteArray, decode: (String) -> T): T? = when (val o = open(purpose, sealed)) {
+    is Unsealed.Plain -> try {
+        runCatching { decode(o.bytes.decodeToString()) }.getOrNull()
+    } finally {
+        o.bytes.fill(0)
+    }
+    Unsealed.NotOurs, Unsealed.Locked, Unsealed.Failed -> null
+}
+
+/** [text] sealed for [purpose]; null while the account is locked. */
+internal fun LocalRecords.sealed(purpose: String, text: String): ByteArray? {
+    val plain = text.encodeToByteArray()
+    return try {
+        seal(purpose, plain)
+    } finally {
+        plain.fill(0)
+    }
+}
+
 /** What opening a kept record came to. */
 internal sealed interface Unsealed {
     /** This account sealed it for this purpose: the plaintext, which the caller zeroes. */

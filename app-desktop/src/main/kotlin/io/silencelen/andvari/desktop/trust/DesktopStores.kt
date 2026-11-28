@@ -120,6 +120,10 @@ class DesktopHome(
      * only their account can read, because this computer has no key store (note N2).
      */
     fun setKeepSignIn(on: Boolean, account: String? = null, plainFile: Boolean = false) {
+        // A copy at rest stopped at a jump of the server's change counter goes only by its person's own end, after its
+        // question was answered (decided on 24 November 2026; core's keepOffConfirmed deletes it then): while one is here,
+        // the switch cannot go off without deleting it, so it stays as it is, and nothing is written or deleted.
+        if (!on && stoppedCopyAtRest()) return
         // Switching off: what the content keeps on disk is copied to memory first, so whatever reads it next (core,
         // composing the vault again) finds it there; then the switch reads as off; then core is told, before any file
         // is deleted, so an open vault moves to memory with what is queued; and only then do the files go.
@@ -141,6 +145,13 @@ class DesktopHome(
     @Volatile
     var consentWithdrawn: () -> Unit = {}
 
+    /**
+     * A copy at rest on this computer says that it is stopped at a jump of the server's change counter, or its mark cannot
+     * be read, so it may be: while so, "Keep me signed in" does not go off ([setKeepSignIn]) until the person answered the shared code's question
+     * and the copy is gone. The screens read it to say why the switch stayed on.
+     */
+    fun stoppedCopyAtRest(): Boolean = cacheFiles.stoppedAtRest()
+
     /** The platform's consent to keep a copy at rest, as the engine reads it: on only while the switch says on. */
     fun keepsAtRest(): Boolean = keepNow() == Keep.ON
 
@@ -149,6 +160,8 @@ class DesktopHome(
      * (never deleted for not being readable), then the answer is written as a new one.
      */
     fun answerUnreadablePrefs(on: Boolean, account: String? = null, plainFile: Boolean = false) {
+        // "No" would switch off over a stopped copy at rest ([setKeepSignIn]): the settings stay as they are, unread.
+        if (!on && stoppedCopyAtRest()) return
         prefs.setAside()
         setKeepSignIn(on, account, plainFile)
     }
@@ -231,26 +244,59 @@ internal fun sweepTemps(target: File) {
 
 /**
  * The item engine's cache files under the same opt-in: SQLite files in [dir] while the person keeps the sign-in on
- * this computer, memory otherwise. Core makes a cache a file only where the server's policy allows it as well.
+ * this computer, memory otherwise; a copy whose mark says it stopped is its file whatever the switch says. Core makes a
+ * cache a file only where the server's policy allows it as well.
  */
 class OptInCacheFiles(private val dir: File, private val within: File, private val keep: () -> Keep) : VaultCacheFiles {
     private val files = SqliteVaultCacheFiles(dir.absolutePath) { path -> File(path).let { f -> !f.exists() || f.delete() } }
 
     override fun open(fileName: String, userId: String): VaultCache {
-        when (keep()) {
-            Keep.ON -> {
-                ownerOnlyDir(dir)
-                ownerOnlyDatabase(File(dir, fileName))
-                return files.open(fileName, userId)
-            }
-            Keep.OFF -> files.delete(fileName)
-            // The settings could not be read: the file is neither opened nor deleted; this run keeps its copy in memory.
-            Keep.UNKNOWN -> {}
+        val keep = keep()
+        // A copy whose mark says it stopped is opened as it is, whatever the switch says: it goes only by its person, so
+        // the vault shown, the stop's lines, what is sent and the sign-out's backup are that copy's. A mark that cannot
+        // be read opens nothing here.
+        if (keep == Keep.ON || markOf(fileName) == true) {
+            ownerOnlyDir(dir)
+            ownerOnlyDatabase(File(dir, fileName))
+            return files.open(fileName, userId)
         }
+        // The switch off: a copy that is not stopped is deleted. The settings could not be read: the file is neither
+        // opened nor deleted here; this run keeps its copy in memory.
+        if (keep == Keep.OFF) deleteUnlessStopped(fileName)
         return InMemoryVaultCache()
     }
 
+    /** The engine's own deletion, which already refused a stopped copy on every road but its person's own end. */
     override fun delete(fileName: String): Boolean = files.delete(fileName)
+
+    /** The mark read from the database as it is, whatever the switch says: nothing is opened as a cache, made or deleted. */
+    override fun stopMarked(fileName: String, userId: String): Boolean? = markOf(fileName)
+
+    private fun markOf(fileName: String): Boolean? {
+        val f = File(dir, fileName)
+        if (!f.exists()) return false
+        if (!SafeDelete.isRealFile(f)) return null
+        return files.stopMarkedAt(fileName)
+    }
+
+    /** The vault copies here, by file name (each one database; its journal files beside it are named after it). */
+    private fun copies(): List<String> =
+        SafeDelete.entries(dir).filter { SafeDelete.isRealFile(it) && it.name.startsWith(COPY_PREFIX) && it.name.endsWith(COPY_SUFFIX) }.map { it.name }
+
+    /**
+     * Some copy here says that it is stopped at a jump of the server's change counter, or may: a copy whose mark cannot be
+     * read is held as a stopped one is (decided on 27 November 2026).
+     */
+    fun stoppedAtRest(): Boolean = copies().any { markOf(it) != false }
+
+    /**
+     * This computer's own deletion of one copy (the switch off at a start, at an opening, at its switch-off): no answer of
+     * the person reaches it, so a copy whose mark says it is stopped stays (decided on 24 November 2026), and so does one
+     * whose mark cannot be read, which may be a stopped one, as on the shared code's roads that are not a stop's own end
+     * (decided on 27 November 2026). Such a copy goes only by the shared code's own deletion ([delete]) at its person's
+     * answer. True when the copy is gone.
+     */
+    private fun deleteUnlessStopped(fileName: String): Boolean = markOf(fileName) == false && files.delete(fileName)
 
     /**
      * Core opens the cache with the SQLite driver (`SqlBox`), which creates the database with the process's umask, so
@@ -268,7 +314,20 @@ class OptInCacheFiles(private val dir: File, private val within: File, private v
      * next start ([DesktopHome.keepAtStart]).
      */
     fun deleteAll() {
-        SafeDelete.entries(dir).forEach { SafeDelete.tree(it, within) }
+        // A stopped copy, and one whose mark cannot be read, stays with its journal files ([deleteUnlessStopped]);
+        // everything else goes as before.
+        val kept = copies().filter { markOf(it) != false }.toSet()
+        SafeDelete.entries(dir).forEach { f ->
+            val base = JOURNALS.firstOrNull { f.name.endsWith(it) }?.let { f.name.removeSuffix(it) } ?: f.name
+            if (base !in kept) SafeDelete.tree(f, within)
+        }
+    }
+
+    private companion object {
+        /** A copy's database is `vault-….db` ([io.silencelen.andvari.core.client.items.ItemCacheNames.fileName]). */
+        const val COPY_PREFIX = "vault-"
+        const val COPY_SUFFIX = ".db"
+        val JOURNALS = listOf("-wal", "-shm", "-journal")
     }
 }
 

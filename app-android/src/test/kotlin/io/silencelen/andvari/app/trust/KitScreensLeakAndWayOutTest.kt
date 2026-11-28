@@ -125,11 +125,12 @@ class KitScreensLeakAndWayOutTest {
         val ends = listOf(
             main("trust/SignOutConfirm.kt").substringAfter("private fun go(").substringBefore("\n    }\n"),
             main("trust/SettingsScreens.kt").substringAfter("model.personEnds()").substringBefore("model.deletionAnswered(it)"),
-            main("trust/EntryScreens.kt").substringAfter("internal fun ForgetServerButton(").substringBefore("\n}\n"),
+            main("trust/TrustModel.kt").substringAfter("internal fun forgetServerRoad(").substringBefore("\n    }\n"),
         )
+        assertTrue("model.forgetServerRoad(" in main("trust/EntryScreens.kt").substringAfter("internal fun ForgetServerButton(").substringBefore("\n}\n"), "the button's one road")
         assertTrue("model.personEnds()" in ends[0] && "model.personEndAnswered(r.done)" in ends[0], "sign-out, the kept account's, and the switch")
         assertTrue("settings.deleteAccount(" in ends[1], "the deletion")
-        assertTrue("model.personEnds()" in ends[2] && "model::personEnded" in ends[2], "Forget this server")
+        assertTrue("personEnds()" in ends[2] && "personEnded(r)" in ends[2], "Forget this server")
         assertTrue("personEndAnswered(result.done)" in main("trust/TrustModel.kt").substringAfter("fun personEnded(").substringBefore("\n    }\n"), "its answer through personEnded")
     }
 

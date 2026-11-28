@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ApiClient, type RefreshEnd, type SessionEndKind } from "../api/client";
+import { ApiClient, type RefreshEnd, type SessionEndKind, TrafficStoppedError } from "../api/client";
 import { browserStorage } from "../api/devicesecret";
 import type { ClientPolicyV2 as ClientPolicy } from "../api/wire";
 import { initSodium } from "../crypto/sodium";
 import { KdfPolicyError } from "../crypto/keys";
 import { Account } from "../vault/account";
 import { cardNamesOperator } from "../vault/pinstore";
-import { ANOTHER_ACCOUNT_SIGNED_IN, fill, kdfRefusalText, LOCK_INTERRUPTED_WORK, OFFLINE_COPY_OFFER, OPERATOR_NOT_ON_WEB, policyWipeText, REMADE_ACCOUNT_REMEMBERED, SIGN_OUT_KEPT_NOT_REMOVED, SIGN_OUT_NOT_CONFIRMED } from "./copy";
+import { ANOTHER_ACCOUNT_SIGNED_IN, fill, kdfRefusalText, LOCK_INTERRUPTED_WORK, OFFLINE_COPY_OFFER, OPERATOR_NOT_ON_WEB, policyWipeText, REMADE_ACCOUNT_REMEMBERED, RESTORED_STOPPED, SIGN_OUT_KEPT_NOT_REMOVED, SIGN_OUT_NOT_CONFIRMED } from "./copy";
+import { RESTORE_STOP } from "../vault/restorestop";
 import { dismissRemembered, REMEMBERED_NOTICES_KEY, rememberedNotices } from "../vault/selfidentity";
 import { onPolicyWipeMadeLater, type PolicyWipeNotice, retryHeldPolicyWipes, senderForCopy, serverNameOf, takePolicyWipeNotice } from "../vault/policywipe";
 import { bakedInstance } from "../vault/publicinstance";
 import { VaultStore } from "../vault/store";
-import { createWebContext, endedCopyHold, heldWithoutPin, stopSessionTraffic, type WebContext } from "./opensession";
+import { clientEndWaitsForStop, createWebContext, endedCopyHold, endRestoreStopAtSignOut, heldWithoutPin, listenForRestoreStop, readStopAtStart, serverEndStopWithin, stopSessionTraffic, type WebContext } from "./opensession";
 import { endByClientDecision, endedUnconfirmed, endSessionByServer, heldEndNotice, keptChangesLine, lostChangesLine, sessionEndLine } from "./sessionend";
 import { Welcome, type LoginMeta } from "./Welcome";
 import { BrandSigil } from "./Sigil";
@@ -72,7 +73,7 @@ import {
   stepDeletionWatch,
 } from "./account-delete";
 import { DeletionOutcomeUnknownCard, type DeletionEnd, type DeletionTrack } from "./DeleteAccount";
-import { adoptSharedPair, dropHeldPair, dropOnSignOutElsewhere, endedInAnotherTabLanding, idleTimerUserId, lockTabTokens, revokeForSignOut, storageVerdict } from "./tabsession";
+import { adoptSharedPair, dropHeldPair, dropHeldPairLeavingRecord, dropOnSignOutElsewhere, endedInAnotherTabLanding, idleTimerUserId, lockTabTokens, revokeForSignOut, storageVerdict } from "./tabsession";
 
 /** `notice` (F26): one-line reason rendered on the auth card — why the user is looking
  *  at a lock/sign-in screen ("Locked.", "This device's access was revoked.", …). */
@@ -181,13 +182,16 @@ export function App() {
         const question = uid === null ? null : policyWipeQuestion(open, uid);
         const sent =
           allowed || uid === null || question === null ? null : { send: senderForCopy(ctx.client, ctx.wire, uid, question), server: serverNameOf(ctx.pins, ctx.origin), mayWrite: question };
-        void applyOrgOfflineCachePolicy(allowed, uid, sent).then(async (kept) => {
+        // A device looks for the jump before it follows the server's rules (decided on 23 November 2026): the number of
+        // the server's last jump that this answer carried is held against each copy's cursor before the rule acts on it.
+        const jump = p.lastJumpRev;
+        void applyOrgOfflineCachePolicy(allowed, uid, sent, {}, jump).then(async (kept) => {
           // Said only now that the copy is gone; kept here too where storage refused to keep it.
           if (kept !== null) setPolicyWipe(takePolicyWipeNotice() ?? kept);
           // A wipe this policy asked for earlier that could not be made is tried again (nothing is sent again), only
           // after this read found the policy still forbidding the copy; a read that allows it ended those wipes above.
           if (!allowed) {
-            await retryHeldPolicyWipes();
+            await retryHeldPolicyWipes({}, localStorage, jump);
             setPolicyWipe((n) => takePolicyWipeNotice() ?? n);
           }
         });
@@ -197,7 +201,9 @@ export function App() {
       setPolicyError(true);
       // H1 (spec 05 T1): a weakened-KDF policy is a security block, NOT a transient "unavailable" —
       // keep the distinct signal so enrollment shows the weak-KDF warning, never "try again".
-      setPolicyErrorMessage(e instanceof KdfPolicyError ? kdfRefusalText(e) : undefined);
+      // A read the stop of a copy after a jump of the server's counter refused before it left (a flow under way names a
+      // stopped account): the stop's own line, since "try again in a moment" does not help there.
+      setPolicyErrorMessage(e instanceof KdfPolicyError ? kdfRefusalText(e) : e instanceof TrafficStoppedError && e.reason === RESTORE_STOP ? RESTORED_STOPPED : undefined);
     }
   }, []);
 
@@ -223,6 +229,10 @@ export function App() {
       // copy moves into this tab now — nothing secret stays in localStorage past this line.
       migrateLegacySessionTokens();
       const session = loadSession();
+      // A stopped device asks that server nothing more (decided on 23 November 2026): where the browser refused the stop's
+      // mark outside the copy, only the copy holds it, so it is read now, before the first request below leaves; a stop
+      // found there is held for this tab, and the transport's gate refuses the policy's read and the instance's.
+      await readStopAtStart(session?.userId ?? null);
       const client = makeClient(session, baseUrl);
       // The one client lives for the whole tab (sign-in/lock reuse it), so registering
       // here covers every phase. Never auto-reload on 426 — an open editor may hold
@@ -319,7 +329,8 @@ export function App() {
   //  - "user"    (the Sign-out button): the CALLER has already confirmed — see below;
   //  - "expired" (definitive-401 / WS session-end): cannot be blocked (spec 02 §8), but the
   //               count is SURFACED in the notice so the loss is never silent;
-  //  - "revoked" (server WS revoked frame): silent-drop (spec 03 §4 accepts it).
+  //  - "revoked" (server WS revoked frame): cannot be blocked either (spec 03 §4 accepts the drop), and the count is
+  //               said too: a copy no longer chosen still holds its queue until this wipe.
   // A14 review W1: the revocation the last per-tab lock made of the pair it dropped (lockTabTokens), so a
   // sign-out with no pair left in the client reports THAT, rather than POSTing a logout with no token.
   const lockRevokeRef = useRef<Promise<boolean> | null>(null);
@@ -383,6 +394,10 @@ export function App() {
     clearSession();
     clientRef.current?.setTokens(null);
     if (uid) void wipeVaultCache(uid);
+    // The person's own sign-out ends a stop after a jump of the server's counter (vault/restorestop.ts): the copy's wipe
+    // is owed from the line above (written before its first await), so the mark goes only once nothing of the copy can
+    // be used again. Another end of the session (the server's, this browser's) never ends it.
+    endRestoreStopAtSignOut(uid, kind);
     clearBreachCache(); // CR-08: the in-session HIBP breach map is dropped at the wipe choke point
     // Account deletion: the server's `revoked` frame to this tab can start this sign-out just before the deletion's own
     // answer lands; onAccountDeleted then did the wipe and owns the landing (its notice), so don't overwrite it here.
@@ -515,9 +530,38 @@ export function App() {
         clientRef.current?.cutLiveTraffic();
         p.store.freezeAsReadOnlyCopy("ended");
       }
-      const end = endSessionByServer(clientRef.current, kind);
+      // A copy stopped after a jump of the server's counter ends only at its person's own sign-out, as at endByClient: its
+      // stop is read here, the copy's own mark included (and then raised outside the copy, or held for this tab), so that
+      // the end below ends the tab's session and keeps the copy and its stop. The read is bounded: where it does not
+      // answer in time, the end is made as over a stopped copy (the pair goes, nothing of the copy is deleted).
+      // The end holds the session it was ordered for: the record's account and its refresh token, read once before the read.
+      const record = loadSession();
+      const held = record?.userId ?? null;
+      const heldRefresh = record?.tokens?.refreshToken ?? null;
+      const stop = await serverEndStopWithin(held, p.kind === "vault" ? p.store : null);
+      // The end acts on the session it was ordered for. Where another tab signed another account in during the read, the
+      // record is that account's: its pair stays, this tab lets go of its own, and the tab says so.
+      const now = loadSession();
+      if (now !== null && now.userId !== held) {
+        dropHeldPair(clientRef.current); // the client is bound to the ended account, so the other account's record is not written
+        clearTabTokens();
+        setPhase((q) => (q.kind === "vault" || q.kind === "unlock" ? { kind: "welcome", notice: ANOTHER_ACCOUNT_SIGNED_IN } : q));
+        return;
+      }
+      // Where another tab signed the same account in afresh during the read (the record holds another refresh token, or
+      // none where it held one), or signed it out (the record is gone), that session is not this end's: the record is left
+      // as it is, this tab lets go of its own pair and slot, and it lands as a tab whose shared session ended elsewhere
+      // lands, as the record now stands (the landing that other tab's write brings anyway). Nothing is sent, nothing of
+      // the copy is deleted, and no count is awaited from the storage.
+      if (held !== null && (now === null || (now.tokens?.refreshToken ?? null) !== heldRefresh)) {
+        dropHeldPairLeavingRecord(clientRef.current);
+        clearTabTokens();
+        endedInAnotherTabRef.current();
+        return;
+      }
+      const end = endSessionByServer(clientRef.current, kind, stop === "not_read" ? held : null);
       if (end.kind === "sign_out") {
-        // No offline copy: "revoked" is a silent drop (spec 03 §4 accepts it); expiry surfaces the lost count. A session
+        // No offline copy chosen: a revocation and an expiry both surface the count lost with the copy. A session
         // not confirmed sends nothing either (its token stays kept for the next sign-in).
         await signOut(line, kind);
         return;
@@ -527,7 +571,8 @@ export function App() {
       clearBreachCache();
       const uid = end.session.userId;
       if (deletedAccountRef.current === uid) return; // the deletion's own landing wins (see signOut)
-      const kept = keptChangesLine(await pendingSyncCount(uid));
+      // A storage that did not answer the read of the stop in time is not asked for the count: the card goes up within the bound.
+      const kept = keptChangesLine(stop === "not_read" ? 0 : await pendingSyncCount(uid));
       // The card says a session not confirmed itself (Welcome, sessionend.ts endedUnconfirmed): not said twice.
       setPhase({ kind: "unlock", session: end.session, notice: heldEndNotice(kind, notice, line, kept) });
     },
@@ -550,6 +595,8 @@ export function App() {
         p.store.freezeAsReadOnlyCopy("ended");
       }
       const uid = loadSession()?.userId ?? null;
+      // A copy stopped after a jump of the server's counter ends only at its person's own sign-out: this end waits.
+      if (await clientEndWaitsForStop(uid, p.kind === "vault" ? p.store : null)) return;
       const unsent = uid === null ? 0 : await unsentChangeCount(uid);
       if (unsent === 0) {
         await signOut(notice, kind);
@@ -742,6 +789,22 @@ export function App() {
     react(); // a mark another tab wrote before this effect ran
     return ctx.pins.onStopped((origin) => {
       if (origin === ctx.origin) react();
+    });
+  }, [vaultUserId]);
+  // A jump of the server's counter stopped this account's copy (vault/restorestop.ts), noticed by this tab's sync or by
+  // another tab's: traffic stops at once, the store freezes as the read-only copy, and the usage flush and the events
+  // socket go with it, as at a fork.
+  useEffect(() => {
+    const ctx = ctxRef.current;
+    if (vaultUserId === null || !ctx) return;
+    const openStore = () => {
+      const p = phaseRef.current;
+      return p.kind === "vault" ? p.store : null;
+    };
+    // A mark written before this effect ran is acted on at once.
+    return listenForRestoreStop(ctx, vaultUserId, openStore, (store) => {
+      usageFlushRef.current = null;
+      setPhase((q) => (q.kind === "vault" && q.store === store && !q.readOnlyCopy ? { ...q, readOnlyCopy: true } : q));
     });
   }, [vaultUserId]);
   const fetchedAutoLock = policy ? policy.autoLockSeconds ?? 0 : null;

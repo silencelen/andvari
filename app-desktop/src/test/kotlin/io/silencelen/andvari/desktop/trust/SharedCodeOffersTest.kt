@@ -113,8 +113,8 @@ class SharedCodeOffersTest {
         assertTrue(save.startsWith("rememberWorkScope()"), "the editor's save runs in the editor's scope")
         val work = source("Overtaken.kt").substringAfter("internal fun rememberWorkScope(").substringBefore("\n}\n")
         assertTrue(work.contains("rememberCoroutineScope()"), "which is the composition's own, cancelled when the screen leaves")
-        val list = items.substringAfter("private fun VaultItemsList(").substringBefore("\n}\n")
+        val list = items.substringAfter("internal fun VaultItemsList(").substringBefore("\n}\n")
         val said = items.substringAfter("internal fun ContentSaid(").substringBefore("\n}\n")
-        assertTrue(list.contains("ContentSaid(c, state)") && said.contains("state.notice?.let {") && said.contains("c.dismissNotice()"))
+        assertTrue(list.contains("ContentSaid(model, c, state, told = !listState.canScrollBackward)") && said.contains("state.notice?.let {") && said.contains("c.dismissNotice()"))
     }
 }

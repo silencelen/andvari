@@ -624,7 +624,7 @@ internal class EngineLinks(private val app: EngineAppApi, unbound: Unbound) : Li
         if (unsentRefused(confirmed)) return ServerResult.UNSENT_NOT_CONFIRMED
         openedStep = null
         opened = null
-        if (app.signOutNow() != PlainResult.DONE) {
+        if (app.signOutNow(confirmed) != PlainResult.DONE) {
             app.entryLinks.dismiss(step)
             app.publish()
             return ServerResult.FAILED

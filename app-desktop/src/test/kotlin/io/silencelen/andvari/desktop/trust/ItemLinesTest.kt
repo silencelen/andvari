@@ -51,7 +51,7 @@ class ItemLinesTest {
         render { HealthLine(line) }
 
         // The list reads the lines once and gives each login its own; a row shows it under its second line.
-        val list = body(items, "private fun VaultItemsList(")
+        val list = body(items, "internal fun VaultItemsList(")
         assertTrue(list.contains("c.itemHealth()") && list.contains("ItemRow(item, sharedMark(item), health[item.itemId])"), list)
         val row = body(items, "private fun ItemRow(")
         assertTrue(row.indexOf("rowSecondLine(item)") < row.indexOf("HealthLine(it)") && row.contains("if (item.type == \"login\") health?.let { HealthLine(it) }"), row)

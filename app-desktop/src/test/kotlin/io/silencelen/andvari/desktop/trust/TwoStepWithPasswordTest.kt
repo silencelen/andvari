@@ -10,6 +10,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -41,12 +42,12 @@ class TwoStepWithPasswordTest {
         var r: TwoStepResult? = null
         m.run({ settings.turnOffTwoStepWithPassword(ts(), api.script.authenticatorCode, "not the password") }) { r = it }
         assertEquals(TwoStepResult.WRONG_PASSWORD, r)
-        val wrongPassword = assertNotNull(m.saidOn(api.snapshot)).text.shown()
-        assertTrue(wrongPassword.contains("WRONG_PASSWORD"), wrongPassword)
+        val wrongPassword = assertIs<UiText.Ph>(assertNotNull(m.saidOn(api.snapshot)).text)
+        assertTrue(wrongPassword.placeholder == Placeholder.REFUSAL && wrongPassword.args.any { "WRONG_PASSWORD" in it }, "${wrongPassword.args}")
         m.run({ settings.turnOffTwoStepWithPassword(ts(), "000000", pw) }) { r = it }
         assertEquals(TwoStepResult.WRONG_CODE, r)
-        val wrongCode = assertNotNull(m.saidOn(api.snapshot)).text.shown()
-        assertTrue(wrongCode.contains("WRONG_CODE") && wrongCode != wrongPassword, wrongCode)
+        val wrongCode = assertIs<UiText.Ph>(assertNotNull(m.saidOn(api.snapshot)).text)
+        assertTrue(wrongCode.placeholder == Placeholder.REFUSAL && wrongCode.args.any { "WRONG_CODE" in it }, "${wrongCode.args}")
         api.script.twoStepTriesLocked = true
         m.run({ settings.turnOffTwoStepWithPassword(ts(), api.script.authenticatorCode, pw) }) { r = it }
         assertEquals(TwoStepResult.TOO_MANY_TRIES, r)

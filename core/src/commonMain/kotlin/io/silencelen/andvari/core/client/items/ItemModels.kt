@@ -135,7 +135,19 @@ enum class Written {
     }
 }
 
-class SavedItem(val itemId: String, val outcome: Written)
+/**
+ * What a save came to. [sealed]: the envelope of the put this save sealed and sent, where the server applied it (null
+ * otherwise): the item as the server holds it is this save's own row while its envelope is that one. [queued]: the id of
+ * the durable queue row this save's put made, where the put was handed to the queue and not applied (null otherwise),
+ * and [queuedSealed] the envelope that row carries: that row, and no other row of the item, is this save's change.
+ */
+class SavedItem(
+    val itemId: String,
+    val outcome: Written,
+    val sealed: String? = null,
+    val queued: String? = null,
+    val queuedSealed: String? = null,
+)
 
 /**
  * An import that did not land whole ([ItemEngine.importAll]): [saved] of its items the server took; [keptToSend] sealed
@@ -182,10 +194,17 @@ data class HeldVaultView(
     val ownedHere: Boolean = false,
     /**
      * The account was added to the vault again and this device holds an invitation it can answer now: the copy does not
-     * open for that reason ([VaultKeySource.heldClosedAsMemberAgain]), until it accepts, the invitation ends or the day
-     * comes. False for a copy closed for any other reason.
+     * open for that reason ([VaultKeySource.heldClosedAsMemberAgain]), until its person answers (an accept that takes the
+     * vault back, a decline, an answer the server refused to record, or an accept whose outcome this device cannot tell),
+     * the invitation ends or the day comes. False for a copy closed for any other reason, and for a copy open beside an
+     * invitation that such an answer opened.
      */
     val addedAgain: Boolean = false,
+    /**
+     * The account left the vault by its own leave, signed for a decline, that reached the server after the person
+     * accepted the same invitation ([VaultKeySource.declinedAfterAccept]). Nothing in this version sets it.
+     */
+    val declinedAfterAccept: Boolean = false,
 )
 
 /**

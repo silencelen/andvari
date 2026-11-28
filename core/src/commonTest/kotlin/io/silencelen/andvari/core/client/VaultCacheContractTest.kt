@@ -111,6 +111,18 @@ abstract class VaultCacheContractTest {
         assertEquals(listOf("1", "3", "4"), c.pending().map { it.mutationId })
     }
 
+    /** Pending and staged-denied rows read together in the one enqueue order, each with whether it is staged-denied. */
+    @Test fun queueInOrderGivesPendingAndStagedInEnqueueOrder() {
+        val c = newCache()
+        fun m(id: String) = Mutation(id, "put", "item", "v1", 0, null)
+        c.enqueue(m("1")); c.enqueue(m("2")); c.enqueue(m("3")); c.enqueue(m("4"))
+        c.markStagedDenied("1"); c.markStagedDenied("3")
+        assertEquals(listOf("1" to true, "2" to false, "3" to true, "4" to false), c.queueInOrder().map { (r, s) -> r.mutationId to s })
+        c.dequeue("2")
+        c.enqueue(m("5"))
+        assertEquals(listOf("1" to true, "3" to true, "4" to false, "5" to false), c.queueInOrder().map { (r, s) -> r.mutationId to s })
+    }
+
     @Test fun dropPendingRemovesOnlyMatchingVault() {
         val c = newCache()
         c.enqueue(Mutation("a", "put", "i1", "v1", 0, null))

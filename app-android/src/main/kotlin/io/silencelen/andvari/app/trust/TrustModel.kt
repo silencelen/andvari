@@ -156,6 +156,55 @@ class TrustModel(
         if (now != null) wentWrongFlow.value = null
     }
 
+    // ---- the content's notice on show ----
+
+    /** The token ([io.silencelen.andvari.core.app.content.ContentState.noticeToken]) of the notice the screens draw now. */
+    private var drawnNoticeToken: Long? = null
+
+    /** How many places draw that notice now ([noticeDrawn] less [noticeNotDrawn]). */
+    private var drawnNoticeBy = 0
+
+    /** When the present showing of that notice began, on [monotonicMs]'s clock; null while it does not count. */
+    private var drawnNoticeSinceMs: Long? = null
+
+    /** The notices reported as shown ([VaultContent.noticeShown]): each token once. */
+    private val noticesReported = HashSet<Long>()
+
+    /**
+     * The vault screens draw the content's notice [token] with the app's window in front. Once it has stood there for
+     * [NOTICE_STOOD_MS] with no break, the next [tick] reports it to the content ([VaultContent.noticeShown]), once. A
+     * lock, the session's end, the app leaving the front, the screen being left ([noticeNotDrawn]) or another notice
+     * ends the showing, and the next showing counts from zero. Every notice with a token is reported in this way.
+     */
+    fun noticeDrawn(token: Long) = contained {
+        if (drawnNoticeToken != token) endNoticeShowing()
+        drawnNoticeToken = token
+        drawnNoticeBy++
+        if (drawnNoticeSinceMs == null && !away) drawnNoticeSinceMs = monotonicMs()
+    }
+
+    /** One place that drew the notice [token] does not any more ([noticeDrawn]); with none left, its showing ends. */
+    fun noticeNotDrawn(token: Long) = contained {
+        if (drawnNoticeToken == token && --drawnNoticeBy <= 0) endNoticeShowing()
+    }
+
+    private fun endNoticeShowing() {
+        drawnNoticeToken = null
+        drawnNoticeBy = 0
+        drawnNoticeSinceMs = null
+    }
+
+    /** The notice on show has stood [NOTICE_STOOD_MS] on the open content, in front: it is reported, once per token. */
+    private fun reportNoticeIfStood() {
+        val token = drawnNoticeToken ?: return
+        val since = drawnNoticeSinceMs ?: return
+        if (monotonicMs() - since < NOTICE_STOOD_MS) return
+        val c = contentFlow.value ?: return
+        if (c.state.noticeToken != token) return
+        if (!noticesReported.add(token)) return
+        c.noticeShown(token)
+    }
+
     private fun refreshUnreadable(s: AppSnapshot) {
         if (s.phase == AppPhase.UNLOCKED && sessionFileUnreadable()) sessionReplaced()
         unreadableFlow.value = !unreadableDismissed && s.entry is EntryScreen.FirstRun && sessionFileUnreadable()
@@ -496,6 +545,23 @@ class TrustModel(
      */
     fun signOutAsk(): SignOutAsk = SignOutAsk(this, { signOut() }, { signOutConfirmed(it) }) { personEnded(it) }
 
+    /**
+     * The person's confirmation of "Forget this server" for [instance]. Where [check] needs confirmation (a copy stopped
+     * at a jump of the server's counter) it is that check that is confirmed; otherwise the plain forgetting goes out.
+     * The person's end is marked only as the call goes out. An answer that says the check no longer holds forgets
+     * nothing, and [notConfirmed] is called so that the question shows what holds now.
+     */
+    internal fun forgetServerRoad(instance: io.silencelen.andvari.core.app.InstanceSnapshot, check: io.silencelen.andvari.core.app.ForgetServerCheck?, notConfirmed: () -> Unit) {
+        val confirmed = check?.takeIf { it.needsConfirmation }
+        personEnds()
+        runSaying({ if (confirmed != null) this.instance.forgetServerConfirmed(confirmed) else this.instance.forgetServer(instance) }, { r ->
+            if (SignOutAsk.notConfirmed(r)) null else wordsFor(r)
+        }) { r ->
+            personEnded(r)
+            if (r == io.silencelen.andvari.core.app.PlainResult.STALE || SignOutAsk.notConfirmed(r)) notConfirmed()
+        }
+    }
+
     /** The confirmation of the switch to another server's invitation, which signs out of this one ([SignOutAsk]). */
     fun switchAsk(opened: io.silencelen.andvari.core.app.OpenedInvite.OtherInstance): SignOutAsk =
         SignOutAsk(this, { links.switchInstance(opened) }, { links.switchInstanceConfirmed(opened, it) }, switching = true) {}
@@ -738,6 +804,8 @@ class TrustModel(
             if (locksNow(s) && idleLockDueInMs(s) == 0L) lockNow()
         }
         away = false
+        // A notice still drawn counts again from zero.
+        if (drawnNoticeToken != null) drawnNoticeSinceMs = monotonicMs()
         contained { api.returnedToForeground() }
         contained { refreshKeepScreenOn(api.snapshot) }
     }
@@ -1062,6 +1130,7 @@ class TrustModel(
     }
 
     private fun tickNow() {
+        reportNoticeIfStood()
         val s = api.snapshot
         followKitOnShow(s)
         val now = monotonicMs()
@@ -1135,6 +1204,8 @@ class TrustModel(
      */
     fun wentAway() = contained {
         away = true
+        // A notice on show stops counting: nothing of the app is in front.
+        drawnNoticeSinceMs = null
         // The shared code is told as the app's own mark is set ([AppApi.wentAway]): a kit it publishes meanwhile and a
         // lock then wipes is said as never shown.
         contained { api.wentAway() }
@@ -1236,6 +1307,9 @@ class TrustModel(
 
         /** The old recovery wizard's idle limit on a verified recovery (`VM:133-139`): 300 seconds. */
         const val RECOVERY_IDLE_MS: Long = 300L * 1000
+
+        /** How long the content's notice stands on the screen, in front, before it counts as told ([noticeDrawn]). */
+        const val NOTICE_STOOD_MS: Long = 10L * 1000
 
     }
 

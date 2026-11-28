@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.client.InMemoryVaultCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import io.silencelen.andvari.core.app.engine.SqliteVaultCacheFiles
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -22,6 +23,12 @@ import kotlin.test.assertTrue
 
 /** "Keep me signed in" and the files under an open vault. */
 class KeepSignInTest {
+    /** A real copy's database [name] in [dir] whose mark reads "not stopped", as the item engine leaves it. */
+    private fun healthyCopy(dir: File, name: String) {
+        dir.mkdirs()
+        SqliteVaultCacheFiles(dir.absolutePath) { true }.open(name, "0a0a0a0a-0000-4000-8000-000000000001").close()
+    }
+
     /** The switch as a test sees it: what it holds, and the phase each change found. */
     private class Switch(var on: Boolean = false, var keptFor: String? = null) {
         val phasesAtChange = ArrayList<AppPhase>()
@@ -118,7 +125,7 @@ class KeepSignInTest {
         h.secureFile.replace("""{"session":"x"}""")
         val record = h.content.storage.record("kept-abc")
         assertTrue(record.write(byteArrayOf(4, 2)))
-        File(h.cacheDir, "vault-abc.db").apply { parentFile.mkdirs(); writeText("rows") }
+        healthyCopy(h.cacheDir, "vault-abc.db")
         var seen: List<Boolean>? = null
         h.consentWithdrawn = {
             seen = listOf(
@@ -204,8 +211,7 @@ class KeepSignInTest {
         val v2 = File(root, DesktopHome.NEW_DIR).also { it.mkdirs() }
         if (prefs != null) File(v2, "desktop-prefs.json").writeText(prefs)
         File(v2, "secure-state.json").writeText("""{"kept":"tokens"}""")
-        File(v2, "vault-cache").mkdirs()
-        File(v2, "vault-cache/vault-abc.db").writeText("rows")
+        healthyCopy(File(v2, "vault-cache"), "vault-abc.db")
         File(v2, "content").mkdirs()
         File(v2, "content/kept-record").writeText("sealed")
     }

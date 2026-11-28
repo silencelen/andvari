@@ -62,6 +62,7 @@ import io.silencelen.andvari.core.client.session.QuickUnlockKeeper
 import io.silencelen.andvari.core.client.session.QuickUnlockOutcome
 import io.silencelen.andvari.core.client.session.SessionEndReason
 import io.silencelen.andvari.core.client.items.CopyDeletion
+import io.silencelen.andvari.core.app.content.CaughtLoginsGo
 import io.silencelen.andvari.core.client.items.ItemCacheNames
 import io.silencelen.andvari.core.client.session.SessionKeeper
 import io.silencelen.andvari.core.client.session.WireTransport
@@ -398,14 +399,16 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     internal val kitFlow: EngineKit get() = kitPart
 
     override val entry: EntryApi get() = entryPart
-    override val kit: KitApi get() = kitPart
+    // Each part whose intents can send answers the stopped server's own refusal where the rule of a stopped copy refused
+    // one of its requests ([stopAnswered]).
+    override val kit: KitApi by lazy { StopAnsweredKit(kitPart) }
     override val instance: InstanceApi get() = instanceFlow
-    override val contacts: ContactsApi get() = contactsPart
-    override val links: LinksApi get() = linksPart
-    override val vaults: SharedVaultsApi get() = vaultsPart
+    override val contacts: ContactsApi by lazy { StopAnsweredContacts(contactsPart) }
+    override val links: LinksApi by lazy { StopAnsweredLinks(linksPart) }
+    override val vaults: SharedVaultsApi by lazy { StopAnsweredVaults(vaultsPart) }
     override val devices: DevicesApi get() = devicesPart
-    override val recovery: RecoveryApi get() = recoveryPart
-    override val settings: AccountSettingsApi get() = unbound
+    override val recovery: RecoveryApi by lazy { StopAnsweredRecovery(recoveryPart) }
+    override val settings: AccountSettingsApi by lazy { StopAnsweredSettings(unbound) }
 
     // ---- the vault's content (one composition per unlock) ----
 
@@ -420,23 +423,26 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         get() = if (phase == AppPhase.UNLOCKED) vault?.takeIf { !it.closed }?.content else null
 
     /** The vault opened: compose the account's engines on the open session, unless this session's are open already. */
-    private fun openVault(carry: QueuedCarry? = null, haltForUpdate: Boolean = false) {
+    private fun openVault(carry: QueuedCarry? = null, haltForUpdate: Boolean = false, inMemory: Boolean = false) {
         val open = keeper.established ?: return
         val now = vault
         if (now != null && !now.closed && now.origin == open.origin && now.userId == open.userId) return
         now?.close()
         // A kept policy that cannot be read is not a forbidding one: the copy stays closed, untouched, until the policy is
-        // read from the server ([AppSnapshot.closedForPolicy]; the opening's read composes it then).
+        // read from the server ([AppSnapshot.closedForPolicy]; the opening's read composes it then). What was kept of its
+        // stop stays: no copy opens to say it.
         if (policies.unreadable(open.origin)) {
             vault = null
             return
         }
+        // A composition of the account: what was kept of its copy's stop goes (the open copy says it from now on).
+        forgetStopOf(open.origin, open.userId)
         // Another account opens here: what a lock kept of any other account's uses goes.
         dropOtherKeptUses(open.origin to open.userId)
         // What a lock kept of a copy in memory only goes into this composition of the same account (and only that one).
         val across = waitingAcrossLock?.takeIf { it.origin == open.origin && it.userId == open.userId }
         val mine = carry?.takeIf { it.origin == open.origin && it.userId == open.userId }
-        val v = EngineVault.compose(this, open, mine ?: across, haltForUpdate)
+        val v = EngineVault.compose(this, open, mine ?: across, haltForUpdate, inMemory)
         // A composition at rest keeps its file's queue by itself: what the lock kept in memory is added to it.
         if (across != null && mine == null && v.keptAtRest) v.takeCarry(across)
         if (across != null) waitingAcrossLock = null
@@ -466,20 +472,31 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     private var composing = false
     private var updateCheckDue = false
 
+    /** [endVault] for [why], on a road that is not a stop's own end. */
+    internal fun endVault(deleteFor: io.silencelen.andvari.core.client.session.KeptSession?, why: CopyDeletion, keepUses: Boolean = false) =
+        endVault(deleteFor, CopyRoad.Other(why), keepUses)
+
     /**
-     * The vault closes. With [deleteFor] and a [why] the account is gone from this device by the person's own act
+     * The vault closes. With [deleteFor] and a [road] the account is gone from this device by the person's own act
      * (design §4.4, "A session the server ends does not delete the device's copy"): the cache file and the kept records
      * of that account go too (sign-out, a forgotten server, account deletion, an operator account refused on a phone).
-     * A lock, and a session the server ended, pass no reason: the copy stays.
+     * A lock, and a session the server ended, pass no road: the copy stays. A stopped copy goes only by a stop's own end
+     * ([CopyRoad]).
      */
-    internal fun endVault(deleteFor: io.silencelen.andvari.core.client.session.KeptSession?, why: CopyDeletion? = null, keepUses: Boolean = false) {
+    internal fun endVault(deleteFor: io.silencelen.andvari.core.client.session.KeptSession?, road: CopyRoad? = null, keepUses: Boolean = false) {
+        val closing = vault?.takeIf { !it.closed && it.keptAtRest }?.let { StopKnown(it.origin, it.userId, it.items.stoppedAtJump) }
         vault?.close(keepUses)
         vault = null
         // Every end of a session closes the vault here: a vault opened for filling without its kit is no longer open.
         openedWithoutKit = false
-        if (deleteFor != null && why != null) {
+        if (deleteFor != null && road != null) {
             lastKept = null
-            dropHeld(deleteFor.origin, deleteFor.userId, why)
+            closingAtRest = closing
+            try {
+                dropHeld(deleteFor.origin, deleteFor.userId, road)
+            } finally {
+                closingAtRest = null
+            }
         }
     }
 
@@ -492,8 +509,11 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * copy, memory otherwise (and then what was on disk for the account goes).
      */
     internal val stores: io.silencelen.andvari.core.app.content.ContentStores by lazy {
-        engine.contentStores ?: io.silencelen.andvari.core.app.content.ContentStores(crypto, null)
+        (engine.contentStores ?: io.silencelen.andvari.core.app.content.ContentStores(crypto, null)).also { it.unsavedGone = unsavedKept::gone }
     }
+
+    /** The records of what a lock overtook that outlast their account's end here, for "Forget this server" ([dropHeldAt]). */
+    private val unsavedKept: EngineUnsavedKept by lazy { EngineUnsavedKept(engine.state, crypto) }
 
     /**
      * The accounts, as (origin, user id), whose cache file or kept records may be on this device: written when a vault is
@@ -502,32 +522,45 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     /**
      * The account's changes made here and not sent, for the forgetting after a deletion whose outcome is not known: as a
      * sign-out counts them ([signOutCheck]), plus its signed changes to shared vaults waiting to be sent. Null: this device
-     * cannot tell (its copy held and not open, or not readable now). [byIdToo]: false where the forgetting keeps what is
-     * kept by the account's id (another server ties it): its signed changes waiting are then not counted, as they stay.
+     * cannot tell (its copy held and not open, or not readable now). [byIdToo]: false where the end keeps what is kept by
+     * the account's id (a sign-out, "Keep me signed in" turned off, an end after which the sweep still knows the account:
+     * [knownAfterItsEnd]): its signed changes waiting are then not counted, as they stay. Every end drops the moves kept to finish (each counted as one) and the unfinished
+     * "Move everything" runs (each counted as one: its record holds what was copied, not what is left to copy), so they are
+     * counted whatever [byIdToo] says. A part that cannot be read now makes the whole "cannot tell", never a smaller number.
      */
     internal fun unsentForForgetting(origin: String, userId: String, byIdToo: Boolean = true): Int? {
         val v = vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId }
-        val items: Int? = when {
-            v != null -> runCatching { unsentOf(v.queued()) }.getOrNull()?.let { n -> v.content.keptSavesWaiting()?.let { n + it } }
+        val items: Int = when {
+            v != null -> {
+                val queued = runCatching { unsentOf(v.queued()) }.getOrNull() ?: return null
+                queued + (v.content.keptSavesWaiting() ?: return null) + (v.content.movesWaiting() ?: return null)
+            }
             (origin to userId) !in held() -> 0
-            else -> null
+            else -> return null
         }
-        return items?.let { it + if (byIdToo) signedUnsentLogRecords(userId).size else 0 }
+        val moving = EngineSharedVaults.unfinishedMovesCounted(engine.state, origin, userId) ?: return null
+        val signed = if (byIdToo) signedUnsentLogRecords(userId, strict = true)?.size ?: return null else 0
+        return items + moving + signed
     }
 
     /**
      * The records of [userId]'s signed changes to shared vaults that wait to be sent, one per vault: those the engine's
      * index names and those of the same form it does not name (a store written part-way). Where the store lists its keys,
      * only records that exist (an index entry with no record holds nothing to send). The forgetting counts exactly these
-     * and removes exactly these ([dropSignedUnsentLogChanges]).
+     * and removes exactly these ([dropSignedUnsentLogChanges]). [strict], for a count: null where the index or the list of
+     * keys cannot be read now (the count cannot be made); otherwise what could be read.
      */
-    private fun signedUnsentLogRecords(userId: String): Set<String> {
+    private fun signedUnsentLogRecords(userId: String, strict: Boolean = false): Set<String>? {
         val st = engine.state
         val out = LinkedHashSet<String>()
-        runCatching { st.get("ovh.log|$userId|pending-index") }.getOrNull()?.split(',')?.filter { it.isNotEmpty() }?.forEach {
+        val index = runCatching { st.get("ovh.log|$userId|pending-index") }
+        if (strict && index.isFailure) return null
+        index.getOrNull()?.split(',')?.filter { it.isNotEmpty() }?.forEach {
             out += io.silencelen.andvari.core.client.log.StoredVaultLogs.recordKey(userId, it, "pending")
         }
-        val listed = runCatching { st.keys() }.getOrNull() ?: return out
+        val keys = runCatching { st.keys() }
+        if (strict && keys.isFailure) return null
+        val listed = keys.getOrNull() ?: return out
         out.retainAll(listed)
         listed.filterTo(out) { it.startsWith("ovh.log|$userId|") && it.endsWith("|pending") }
         return out
@@ -539,7 +572,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      */
     internal fun dropSignedUnsentLogChanges(userId: String) {
         val st = engine.state
-        for (k in signedUnsentLogRecords(userId)) runCatching { st.set(k, null) }
+        for (k in signedUnsentLogRecords(userId).orEmpty()) runCatching { st.set(k, null) }
         runCatching { st.set("ovh.log|$userId|pending-index", null) }
     }
 
@@ -603,11 +636,14 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * (one that serves the same accounts, or one whose move was not followed) is that server's, and stays, with whatever
      * waits in it unsent ([heldAtOriginOnly]).
      */
-    private fun dropHeld(origin: String, userId: String, why: CopyDeletion) {
+    private fun dropHeld(origin: String, userId: String, road: CopyRoad): Boolean? {
         val all = held()
         val gone = all.filter { it.second == userId && heldAtOriginOnly(origin, it.first) }
-        for ((o, u) in (gone + (origin to userId)).distinct()) dropData(o, u, why)
+        // The held list lets go first: a copy whose deletion is refused is held again by the deletion itself.
         setHeld(all - gone.toSet())
+        val each = (gone + (origin to userId)).distinct().map { (o, u) -> dropData(o, u, road) }
+        // False where a copy stayed at rest (refused, or its file could not be deleted); null where one waits behind a run.
+        return if (false in each) false else if (null in each) null else true
     }
 
     /**
@@ -616,14 +652,20 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      */
     private fun heldAtOriginOnly(origin: String, heldAt: String): Boolean = heldAt == origin || trust.pinState(heldAt) == PinState.None
 
-    /** Every account held at [origin] goes: the person forgot that server (its records there go with its pin). */
-    internal fun dropHeldAt(origin: String): List<String> {
+    /**
+     * Every account held at [origin] goes: its server is forgotten (its records there go with its pin), by [road]: the
+     * person's "Forget this server" ([CopyRoad.StopEnd.forgettingTheServer]), or a deletion that forgets its server too.
+     */
+    internal fun dropHeldAt(origin: String, road: CopyRoad = CopyRoad.Other(CopyDeletion.FORGOT_SERVER)): List<String> {
         val all = held()
         val there = all.filter { it.first == origin }
-        for ((o, u) in there) dropData(o, u, CopyDeletion.FORGOT_SERVER)
+        // The held list lets go first: a copy whose deletion is refused is held again by the deletion itself.
+        setHeld(all - there.toSet())
+        for ((o, u) in there) dropData(o, u, road)
+        // What a lock overtook of an account that signed out before (it is no longer held here) goes too.
+        for (name in unsavedKept.namesAt(origin)) stores.dropUnsaved(name)
         // Nothing of the server stays: the notice of a policy's wipe there neither, whoever's it was.
         policyWipe.forgetNoticesAt(origin)
-        setHeld(all - there.toSet())
         return there.map { it.second }
     }
 
@@ -646,10 +688,20 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                 io.silencelen.andvari.core.client.session.SessionKeeper.OWN_END_FORGOTTEN -> CopyDeletion.FORGOT_SERVER
                 else -> CopyDeletion.SIGNED_OUT
             }
+            // Of the logins the phone caught, the end finished here takes what the same end takes when nothing cuts it
+            // (decided on 26 November 2026): a deletion the account's own entries, a forgetting of the server those of its
+            // server's accounts ("Forget this server", and the forgetting after a deletion whose outcome is not known, which
+            // this record does not tell apart: the one that takes fewer of another account's), a sign-out every entry.
+            val caught = when (e.why) {
+                io.silencelen.andvari.core.client.session.SessionKeeper.OWN_END_DELETED -> CaughtLoginsGo.THE_ACCOUNTS
+                io.silencelen.andvari.core.client.session.SessionKeeper.OWN_END_FORGOTTEN -> CaughtLoginsGo.THE_SERVERS
+                else -> CaughtLoginsGo.ALL
+            }
             // The kept session spares the end's copies only where it is that account at that server (or a former address
             // of it): the same id kept at another server is that server's, and the end at [o] still takes what [o] held.
             val keptThere = kept != null && kept.userId == u && heldAtOriginOnly(o, kept.origin)
-            if (!keptThere && heldNow.any { it.second == u && heldAtOriginOnly(o, it.first) }) dropHeld(o, u, why)
+            // A record of an end is not the person's answer: a stopped copy stays ([deleteCopyAtRest]).
+            if (!keptThere && heldNow.any { it.second == u && heldAtOriginOnly(o, it.first) }) dropHeld(o, u, CopyRoad.Other(why, caught))
             // The account's own end settles "the deletion's outcome is not known yet" too (design point 4).
             accountSettingsPart.setDeletionOutcomeUnknown(o, u, false)
             keeper.ownEndSettled(o, u)
@@ -670,17 +722,21 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     internal fun settleOwnEndsNow() = settleOwnEnds()
 
     /** Every wipe of a copy takes the one lock the policy's run holds ([EnginePolicyWipe]): it waits for a run under way. */
-    private fun dropData(origin: String, userId: String, why: CopyDeletion) {
+    /** True when the copy's file is gone (or there are no cache files), false when it stays, null when the wipe waits behind a run. */
+    private fun dropData(origin: String, userId: String, road: CopyRoad): Boolean? {
+        val why = road.why ?: return false
         // A wipe that waits behind a run is recorded durably first: the held list lets go of the account at once, and a
         // stop before the run ends would otherwise forget it. The next start makes it ([ownWipesAtStart]).
         val waits = policyWipe.lock.held
         if (waits) policyWipe.ownWipeWaits(origin, userId, why)
+        var gone: Boolean? = null
         policyWipe.lock.now {
-            dropDataLocked(origin, userId, why)
+            gone = dropDataLocked(origin, userId, road)
             policyWipe.ownWipeMade(origin, userId)
             // Made after the run's own redraw: what it took (a notice among it) leaves the screens now.
             if (waits) publish()
         }
+        return gone
     }
 
     /**
@@ -714,31 +770,172 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         engine.state, engine.secure, if (keeperReady) keeper.session?.let { it.origin to it.userId } else null, origin, emailNorm,
     ) { heldAt -> if (emailNorm == null) heldAt == origin else heldAtOriginOnly(origin, heldAt) }
 
-    /** What a stop left of the person's own wipes that waited behind a policy's run is made now. */
-    private fun ownWipesAtStart() {
-        for ((o, u, why) in policyWipe.ownWipesLeft()) dropData(o, u, why)
+    /**
+     * Whether the sweep that closes the end of [userId]'s account at [origin] ([sweepAccounts]) will still know the account,
+     * so that what is kept by its id stays: read before anything of the end is removed, by the sweep's own rule
+     * ([AccountSweep.knownApartFrom]) under the address [emailNorm] (null: "Forget this server", which removes every address
+     * record there), with the account's copies at [origin] and at its former addresses gone, as the end of that account
+     * takes them ([heldAtOriginOnly]). A tie that only [PinStore.tiedElsewhere] sees (a record at another server under the
+     * account's address with no address record there) keeps nothing past the sweep. The session record the secure store
+     * holds goes where the end clears it, whatever server it names: "Forget this server" ends the kept session there and
+     * clears the record; the earlier account's forgetting clears it with the copy it removes, or, where this process keeps
+     * no session, where the record names that account or is not JSON ([storedSessionGoes]). Every end first settles the
+     * person's own unfinished ends ([settleOwnEnds]), which take a copy of the account held at such an end's server or at
+     * an address with no pin ([heldAtOriginOnly]) unless that copy is stopped: a copy held there keeps the account known
+     * only maybe. Null: this device cannot tell (a record that could keep the account known cannot be read now, or only
+     * such a copy keeps it known). The question of such an end counts what is kept by the id exactly where this says no:
+     * what it counts goes, and what it leaves out stays.
+     */
+    internal fun knownAfterItsEnd(userId: String, origin: String, emailNorm: String?): Boolean? {
+        val kept = if (keeperReady) keeper.session else null
+        val storedGoes: (String) -> Boolean = when {
+            !keeperReady -> { _ -> false }
+            kept != null && kept.origin == origin && (emailNorm == null || (kept.userId == userId && kept.emailNorm == emailNorm)) -> { _ -> true }
+            kept == null && emailNorm != null -> { text -> storedSessionGoes(text, userId) }
+            else -> { _ -> false }
+        }
+        return AccountSweep.knownAfter(
+            engine.state, engine.secure, kept?.let { it.origin to it.userId }, origin, emailNorm, { heldAt -> heldAtOriginOnly(origin, heldAt) }, storedGoes,
+            { endAt, heldAt -> heldAtOriginOnly(endAt, heldAt) },
+        )?.knows(userId)
     }
 
-    /** [dropData] under the lock; true when the cache file is gone (or there are no cache files). */
-    private fun dropDataLocked(origin: String, userId: String, why: CopyDeletion): Boolean {
-        val files = engine.cacheFiles
-        val gone = if (files != null) runCatching { files.delete(EngineVault.cacheName(this, origin, userId)) }.getOrDefault(false) else true
+    /**
+     * [unsentForForgetting] for an end whose sweep still knows the account where [tied] (its signed changes waiting then
+     * stay, uncounted). [tied] null, as [knownAfterItsEnd] answers where it cannot tell: the count where it is the same
+     * either way (nothing kept by the id waits), and "cannot tell" (null) where the tie decides it.
+     */
+    private fun unsentUnderTie(origin: String, userId: String, tied: Boolean?): Int? =
+        if (tied != null) unsentForForgetting(origin, userId, byIdToo = !tied)
+        else unsentForForgetting(origin, userId, byIdToo = true)?.takeIf { it == unsentForForgetting(origin, userId, byIdToo = false) }
+
+    /**
+     * Whether the forgetting of the earlier account [userId], where this process keeps no session, clears the secure store's
+     * session record [text] ([SessionKeeper.forgetEarlierAccount]): it names that account, or it does not read as JSON.
+     */
+    private fun storedSessionGoes(text: String, userId: String): Boolean {
+        val json = runCatching { io.silencelen.andvari.core.model.wire.WireJson.json.parseToJsonElement(text) }.getOrNull() ?: return true
+        val named = ((json as? kotlinx.serialization.json.JsonObject)?.get("userId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        return named == userId
+    }
+
+    /** What a stop left of the person's own wipes that waited behind a policy's run is made now. */
+    private fun ownWipesAtStart() {
+        // A record of a wipe is not the person's answer: a stopped copy stays ([deleteCopyAtRest]), and takes nothing.
+        // Of the logins the phone caught, a deletion's or a forgetting's wipe takes the account's own entries, and no other
+        // account's (decided on 26 November 2026; the record names the one account, whichever end it was: each account of a
+        // forgotten server has its own); a sign-out's takes every entry, as a sign-out does.
+        for ((o, u, why) in policyWipe.ownWipesLeft()) {
+            dropData(o, u, CopyRoad.Other(why, if (why == CopyDeletion.SIGNED_OUT) CaughtLoginsGo.ALL else CaughtLoginsGo.THE_ACCOUNTS))
+        }
+    }
+
+    /**
+     * The road by which a forgetting of an earlier account that the app's own stop cut is finished ([settleForgettings], or
+     * the next confirmation under the same address): the person's confirmation is of another moment, so a stopped copy
+     * stays ([deleteCopyAtRest]); of the logins the phone caught, only the forgotten account's go, as when nothing cuts it.
+     */
+    private fun forgottenAccountRoad(): CopyRoad = CopyRoad.Other(CopyDeletion.FORGOT_SERVER, CaughtLoginsGo.THE_ACCOUNTS)
+
+    /**
+     * The one deletion of a copy at rest (its cache file, which carries the mark of a stop): by [road]. A copy whose mark
+     * says it stopped at a jump of the server's change counter goes only by a stop's own
+     * end ([CopyRoad.StopEnd], decided on 24 November 2026); on every other road nothing is deleted and null is
+     * answered. A copy whose mark cannot be read may be a stopped one: on those roads it is not deleted either, the
+     * policy's run that forbids a copy included, whose removal stays owed. Where the
+     * copy says that it is stopped, the stop is known from then on ([stopStaysAtRest]); a mark that cannot be read leaves
+     * nothing known, so the next reading decides. Otherwise true when the file is gone (or there are no cache files),
+     * false when it could not be deleted. Called under the lock every wipe takes.
+     */
+    internal fun deleteCopyAtRest(origin: String, userId: String, road: CopyRoad): Boolean? {
+        val files = engine.cacheFiles ?: return true
+        if (road !is CopyRoad.StopEnd) {
+            val stopped = copyStopRead(origin, userId)
+            if (stopped == true) stopStaysAtRest(origin, userId)
+            // A mark that cannot be read may be a stop's: every road but a stop's own end keeps the copy.
+            if (stopped != false) return null
+        }
+        return runCatching { files.delete(EngineVault.cacheName(this, origin, userId)) }.getOrDefault(false)
+    }
+
+    /**
+     * Whether the copy at rest of [userId] at [origin] says that it is stopped at a jump of the server's change counter:
+     * the open vault's own reading where it is open over that copy, else the copy's mark read from its file. A file whose
+     * mark cannot be read says nothing here ([copyStopRead] tells it apart). With no cache files, nothing is at rest.
+     */
+    internal fun copyStopped(origin: String, userId: String): Boolean = copyStopRead(origin, userId) == true
+
+    /** [copyStopped], with null where the copy's mark cannot be read. */
+    internal fun copyStopRead(origin: String, userId: String): Boolean? {
+        val files = engine.cacheFiles ?: return false
+        vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && it.keptAtRest }?.let { return it.items.stoppedAtJump }
+        closingAtRest?.takeIf { it.origin == origin && it.userId == userId }?.let { return it.stopped }
+        return runCatching { files.stopMarked(EngineVault.cacheName(this, origin, userId), userId) }.getOrNull()
+    }
+
+    /**
+     * What the vault open over a copy at rest said of its stop, while it is being closed for that copy's deletion or for
+     * a composition over it in memory ([endVault], [recompose]): the copy is not read again for it.
+     */
+    private var closingAtRest: StopKnown? = null
+
+    /**
+     * [dropData] under the lock; true when the cache file is gone (or there are no cache files). A stopped copy that
+     * [road] may not delete ([deleteCopyAtRest]) loses nothing: its file, its kept records, the save queue and its
+     * records stay, and it stays held; false then.
+     */
+    private fun dropDataLocked(origin: String, userId: String, road: CopyRoad, memoryToo: Boolean = true, counted: CountedRecords? = null): Boolean {
+        val why = road.why ?: return false
+        val gone = deleteCopyAtRest(origin, userId, road)
+        if (gone == null) {
+            // Refused: the copy stays at rest with its mark, and the device still holds it.
+            noteHeld(origin, userId)
+            return false
+        }
         // The person's own end takes the copy, and with it any wipe still owed for it.
         if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) policyWipe.forget(origin, userId)
+        // What was kept of the copy's stop goes with the copy.
+        forgetStopOf(origin, userId)
         // After an account's deletion, or forgetting it with its server, nothing of it stays: its notice neither. A
         // sign-out keeps it (the person reads it at the next sign-in or on the first screen).
         if (why == CopyDeletion.ACCOUNT_DELETED || why == CopyDeletion.FORGOT_SERVER) policyWipe.forgetNotice(origin, userId)
+        dropKeptRecords(origin, userId, road, memoryToo, counted)
+        return gone
+    }
+
+    /**
+     * What waits of the account [userId] at [origin] outside its cache file, to be sent or finished, goes by [road]: what
+     * a lock kept in memory, the content's kept records ([ContentStores.drop]: saves and moves kept to finish, with their
+     * files), the uses a lock kept, an unfinished "Move everything" and the record of the person's own departures. The one
+     * list of both ends that take it: the deletion of a copy by the person's own end ([dropDataLocked], a sign-out among
+     * them) and "Keep me signed in" turned off over a stopped copy ([keepOffEnd]), which is not a sign-out: the session and
+     * the quick-unlock key are not touched here. Neither are the signed changes to shared vaults, kept by the account's id.
+     * Nothing where [road] names no reason. Called under the lock every wipe takes. [memoryToo] false: of the content's
+     * kept records only those at rest go ([ContentStores.dropAtRest]), for the wipe of a copy counted earlier; with it
+     * [counted], where given, names the moves and departures that were counted.
+     */
+    private fun dropKeptRecords(origin: String, userId: String, road: CopyRoad, memoryToo: Boolean = true, counted: CountedRecords? = null) {
+        val why = road.why ?: return
         // What a lock kept in memory of that account goes with the person's own end (the policy's wipe is of the copy at
         // rest only: what waits in memory is not part of it, and is sent after the next unlock).
         if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY && waitingAcrossLock?.let { it.origin == origin && it.userId == userId } == true) waitingAcrossLock = null
-        stores.drop(origin, userId, why)
+        // The logins the phone caught wait outside the copy and its backup file: the road says which go ([CopyRoad.caught]).
+        if (memoryToo) stores.drop(origin, userId, why, road.caught) else stores.dropAtRest(origin, userId)
+        // The person's own end takes this device's record of the shared vaults it adopted: an accept after the next sign-in
+        // waits for a read of the history (the policy's wipe is of the copy only).
+        if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) io.silencelen.andvari.core.client.log.StoredVaultLogs.dropAdoptions(engine.state, userId)
+        // What a lock overtook outlasts a sign-out and a policy's removal, and the account may then leave the held list:
+        // its record's name is noted, so that forgetting the server takes it too.
+        if ((why == CopyDeletion.SIGNED_OUT || why == CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) && stores.holdsUnsaved(origin, userId)) {
+            unsavedKept.note(origin, io.silencelen.andvari.core.client.items.ItemCacheNames.keptPrefix(crypto, origin, userId), stores::holdsUnsavedNamed)
+        }
         // Uses a lock kept for the account go with its data: behavioural records never outlive the person's own end.
         dropKeptUses(origin, userId)
-        // An unfinished "Move everything" is the account's too: its record goes with the account's data.
-        EngineSharedVaults.dropMoves(engine.state, origin, userId)
-        // So does the record of the person's own departures still waiting for an answer.
-        EngineSharedVaults.dropOwnDepartures(engine.state, origin, userId)
-        return gone
+        // An unfinished "Move everything" is the account's too: its record goes with the account's data. So does the record
+        // of the person's own departures still waiting for an answer. Where [counted] names those that were counted, only
+        // those go: an opening in memory beside the counted copy may have begun a move or a departure since.
+        if (counted == null) EngineSharedVaults.dropMoves(engine.state, origin, userId) else EngineSharedVaults.dropMovesCounted(engine.state, origin, userId, counted)
+        if (counted == null) EngineSharedVaults.dropOwnDepartures(engine.state, origin, userId) else EngineSharedVaults.dropOwnDeparturesCounted(engine.state, origin, userId, counted)
     }
 
     // ---- the policy that forbids the offline copy (EnginePolicyWipe) ----
@@ -760,7 +957,16 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     internal fun serverStoppedFor(origin: String): Boolean = serverStopped(origin)
 
     /** The policy's wipe, under the lock the run holds: the copy goes; true once its cache file is gone. */
-    internal fun dropCopyLocked(origin: String, userId: String): Boolean = dropDataLocked(origin, userId, CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY)
+    internal fun dropCopyLocked(origin: String, userId: String): Boolean = dropDataLocked(origin, userId, CopyRoad.Other(CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY))
+
+    /**
+     * The wipe of a copy counted earlier, under the lock the run holds: the copy at rest goes (its file and its records at
+     * rest) and what an opening of this process holds in memory stays, since the count did not hold it; true once the
+     * cache file is gone. [counted]: the moves and departures that were there when the wipe was put aside to wait at a
+     * start; only those go. Null: all of them go.
+     */
+    internal fun dropCountedCopyLocked(origin: String, userId: String, counted: CountedRecords? = null): Boolean =
+        dropDataLocked(origin, userId, CopyRoad.Other(CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY), memoryToo = false, counted = counted)
 
     /** A record of saves kept to be finished is there for the account (on disk or in memory), found without opening it. */
     internal fun mayHoldKeptRecords(origin: String, userId: String): Boolean = stores.mayHoldKeptSaves(origin, userId)
@@ -771,9 +977,12 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         vault = null
     }
 
-    /** After the policy's wipe, while the account is open: composed again, in memory, from the server. */
-    internal fun reopenAfterWipe() {
-        openVault()
+    /**
+     * After the policy's wipe, while the account is open: composed again, in memory, from the server. [besideCopy]: the
+     * copy is still at rest (its deletion refused), and the composition is in memory beside it without reading it.
+     */
+    internal fun reopenAfterWipe(besideCopy: Boolean = false) {
+        openVault(inMemory = besideCopy)
         if (phase == AppPhase.UNLOCKED && keeper.session?.endedByServer != true) {
             recoveryPart.recomposed()
             devicesPart.recomposed()
@@ -996,6 +1205,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         PinStore.carryWithMoves(REMEMBERED_PREFIX)
         val keeper = SessionKeeper(engine.transport, engine.secure, engine.state, DelegatingTrust { trust }, crypto)
         this.keeper = keeper
+        // A copy stopped at a jump of its server's counter sends that server only what the rule allows by name.
+        keeper.copyStop = { origin, userId -> copyStopOf(origin, userId) }
         // "Update required" is a state the instance on show carries; it changes nothing else.
         keeper.onUpdateRequiredChanged = {
             scope.launch {
@@ -1074,8 +1285,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         accountSettingsPart.dropOutcomeMarksNamingNoAccount()
         // Then what is kept by the id of an account this device no longer knows anywhere goes ([AccountSweep]).
         sweepAccounts()
-        // A policy's wipe that was counted and could not be made is tried again, while the kept policy still forbids.
-        policyWipe.atStart()
+        // A policy's wipe that was counted and could not be made is tried again once the server's rules, read now, still
+        // forbid it; the start goes on without waiting for that answer.
+        policyWipe.atStart(fromStart = true)
         val kept = keeper.session
         if (kept != null && kept.heldAsOperator) {
             // Held as its server's operator, across a restart: the first screen says so until the person removes it.
@@ -1122,7 +1334,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
     override suspend fun openAppLink(url: String): InviteResult = when (phase) {
         AppPhase.ENTRY -> entryPart.openAppLink(url)
-        AppPhase.UNLOCKED -> linksPart.openAppLink(url)
+        AppPhase.UNLOCKED -> stopAnswered { linksPart.openAppLink(url) }
         else -> InviteResult.STALE
     }
 
@@ -1238,7 +1450,19 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         return q.status().usable
     }
 
-    override suspend fun quickUnlock(screen: LockedScreen): QuickUnlockResult {
+    override suspend fun quickUnlock(screen: LockedScreen): QuickUnlockResult = quickUnlockNow(screen)
+
+    /**
+     * [quickUnlock] for the surface that only fills: the same unlock, the same answers and the same refusals. That surface
+     * shows none of what the opening says and reports no notice shown
+     * ([io.silencelen.andvari.core.app.content.VaultContent.noticeShown]): what the content took
+     * to say goes back when it closes, and the app's own next opening says it. What
+     * `forFilling` changes in the password unlock (a kit left to the app) has nothing to change here: quick unlock opens
+     * no account whose kit is not confirmed unless its server is stopped, where no kit is made either.
+     */
+    override suspend fun quickUnlockForFilling(screen: LockedScreen): QuickUnlockResult = quickUnlockNow(screen)
+
+    private suspend fun quickUnlockNow(screen: LockedScreen): QuickUnlockResult {
         if (phase != AppPhase.LOCKED || snapshot.locked !== screen) return QuickUnlockResult.STALE
         val q = quick ?: return QuickUnlockResult.USE_PASSWORD
         if (!quickUsableNow()) {
@@ -1404,13 +1628,20 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * The open vault [v] is composed again: under the policy and consent as they are now, read-only while
      * [haltForUpdate]. What its cache holds to send (the queue, the denied changes awaiting their fate, the held vaults)
      * is carried into the new cache when that one is in memory; a cache file keeps it by itself. A file the new
-     * composition may not keep is deleted only after the carry.
+     * composition may not keep is deleted only after the carry. Where not [carries] (a stop's end by "Keep me signed in"
+     * turned off), nothing is carried: it goes with the copy.
      */
-    private fun recompose(v: EngineVault, haltForUpdate: Boolean) {
-        val carry = v.queued()
+    private fun recompose(v: EngineVault, haltForUpdate: Boolean, inMemory: Boolean = false, carries: Boolean = true) {
+        val carry = if (carries) v.queued() else null
+        val closing = if (v.keptAtRest) StopKnown(v.origin, v.userId, v.items.stoppedAtJump) else null
         v.close()
         vault = null
-        openVault(carry, haltForUpdate)
+        closingAtRest = closing
+        try {
+            openVault(carry, haltForUpdate, inMemory)
+        } finally {
+            closingAtRest = null
+        }
         // The old vault's scope took this opening's posture read with it: when still due, it is made on the new one.
         if (phase == AppPhase.UNLOCKED && keeper.session?.endedByServer != true) recoveryPart.recomposed()
         // So did the device names' read for "made on" lines.
@@ -1456,12 +1687,46 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * Signed out by the server, the copy is read-only and nothing is queued: it is composed again all the same.
      */
     fun atRestConsentChanged() {
+        // What was kept of a copy's stop goes: the copy at rest it spoke of may be deleted next.
+        stopRemembered = null
         // Uses a lock kept go at once when nothing may be kept any more, locked or not.
         if (!engine.keepsAtRest()) dropOtherKeptUses(null)
         val v = vault ?: return
         if (v.closed || !v.keptAtRest || engine.keepsAtRest() || phase != AppPhase.UNLOCKED) return
+        // A stopped copy goes only after its question was answered ([DesktopAppApi.keepOffConfirmed]): without it, the
+        // vault stays open over the copy as it is (composed in memory, the copy could not go and would no longer be seen).
+        if (v.items.stoppedAtJump) return
         recompose(v, v.haltedForUpdate)
         publish()
+    }
+
+    /**
+     * The person answered the question before "Keep me signed in" goes off ([check], the one on show), over a copy at
+     * rest stopped at a jump of the server's change counter: a stop's own end (decided on 23 November 2026, "It asks
+     * about the backup file first, as the sign-out does, then ends the stop"). An open vault over the copy is composed
+     * again in memory first, from the server's items at 0: what waited to be sent in the copy goes with it, as at a
+     * sign-out (decided on 26 November 2026), and so do the account's kept records, by the sign-out's own list
+     * ([dropKeptRecords]), before that composition, so that it opens on empty ones and sends nothing of them; then the
+     * copy at rest goes ([deleteCopyAtRest]). The session and the quick-unlock key stay: the person is not signed out.
+     * The platform then turns its consent off, as before ([atRestConsentChanged]). DONE once the copy is gone; FAILED
+     * where its file could not be deleted: the kept records are gone then too, and the vault goes on in memory beside the
+     * copy, which stays at rest with its mark and the changes waiting in it. The question is not asked again while that
+     * vault stays open ([keepOffCheck] asks over the copy at rest only), nor on the lock screen after it (that vault
+     * closed unstopped); after the next unlock, which opens the copy at rest again, it is asked again.
+     */
+    internal suspend fun keepOffEnd(check: io.silencelen.andvari.core.app.KeepOffCheck): PlainResult {
+        // A run of the policy's wipe under way is waited for, as a sign-out waits for it.
+        if (policyWipe.lock.held) policyWipe.lock.idle()
+        val road = CopyRoad.StopEnd.afterKeepOffQuestion(check)
+        val v = vault?.takeIf { !it.closed && it.origin == check.origin && it.userId == check.userId && it.keptAtRest }
+        // What waits outside the copy goes first, as at a sign-out: nothing of it is read by the composition below.
+        policyWipe.lock.now { dropKeptRecords(check.origin, check.userId, road) }
+        if (v != null && phase == AppPhase.UNLOCKED) recompose(v, v.haltedForUpdate, inMemory = true, carries = false)
+        var gone: Boolean? = null
+        policyWipe.lock.now { gone = deleteCopyAtRest(check.origin, check.userId, road) }
+        forgetStopOf(check.origin, check.userId)
+        publish()
+        return if (gone == true) PlainResult.DONE else PlainResult.FAILED
     }
 
     // ---- a new kit after a followed move (§4.4, R36) ----
@@ -1513,10 +1778,18 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         publish()
     }
 
-    override suspend fun unlock(screen: LockedScreen, password: String): VaultUnlockResult = unlockWith(screen, password, putOffReKey = false)
+    override suspend fun unlock(screen: LockedScreen, password: String): VaultUnlockResult =
+        unlockWith(screen, password, putOffReKey = false)
 
-    override suspend fun unlockPuttingOffReKey(screen: LockedScreen, password: String): VaultUnlockResult = unlockWith(screen, password, putOffReKey = true)
+    override suspend fun unlockPuttingOffReKey(screen: LockedScreen, password: String): VaultUnlockResult =
+        unlockWith(screen, password, putOffReKey = true)
 
+    /**
+     * The surface that only fills shows none of what the opening says and reports no notice shown
+     * ([io.silencelen.andvari.core.app.content.VaultContent.noticeShown]): what the content took to say goes back when it
+     * closes, and the app's own next opening
+     * says it.
+     */
     override suspend fun unlockForFilling(screen: LockedScreen, password: String): VaultUnlockResult =
         unlockWith(screen, password, putOffReKey = true, forFilling = true)
 
@@ -1557,8 +1830,10 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                 }
                 val kept = keeper.session
                 val label = kept?.let { labelFor(it.origin) }
-                // Under a fork nothing is sent, so no kit can be made either: the copy on this device opens as it is.
-                val stopped = kept != null && serverStopped(kept.origin)
+                // Under a fork nothing is sent, so no kit can be made either: the copy on this device opens as it is. So
+                // does a copy stopped at a jump of its server's counter, or one whose stop cannot be read: it asks that
+                // server for no kit unasked (decided on 26 November 2026).
+                val stopped = kept != null && (serverStopped(kept.origin) || copyStopOf(kept.origin, kept.userId) != false)
                 // A surface that only fills cannot show a kit: it makes none (the server's kit stays as it is), opens the
                 // vault for filling, and leaves the kit to the app's next opening.
                 val kitLeft = forFilling && kept != null && label != null && !kept.recoveryConfirmed && !stopped
@@ -1702,6 +1977,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // A lock never drops changes that wait to be sent: where the copy is in memory only (nothing may be kept at rest),
         // what waits is kept, sealed as it is, for the next opening of the same account, which sends it.
         keepWaitingAtLock()
+        // What the copy says of a stop at a jump of the server's counter outlives the lock, for the sign-out's question.
+        rememberStopAtClose()
         endVault(null, keepUses = true)
         keeper.lock()
         phase = AppPhase.LOCKED
@@ -1711,8 +1988,17 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     /** Changes that wait in a copy held in memory only, kept across a lock for the next opening of the same account. */
     private var waitingAcrossLock: QueuedCarry? = null
 
+    /**
+     * What waits in an open copy held in memory is kept for the next opening of the same account: at a lock, and where
+     * the server ended the session. A write on its way then is in the queue and is kept with the rest: the lock or the
+     * end closes the content before its sending answers, so the person is not told at once that it failed. A save is
+     * not said at all; a delete is said at the next opening as one that may still be there (the line a lock gives it);
+     * an import whose later batches were never sealed is said there with how many were saved and how many were not.
+     * A copy the server
+     * signed out, opened read-only, holds what an earlier end kept (it sends nothing); its lock keeps that.
+     */
     private fun keepWaitingAtLock() {
-        val v = vault?.takeIf { !it.closed && !it.keptAtRest && !it.wipeOwed && !it.signedOutByServer } ?: return
+        val v = vault?.takeIf { !it.closed && !it.keptAtRest && !it.wipeOwed } ?: return
         val q = runCatching { v.queued() }.getOrNull() ?: return
         waitingAcrossLock = q.takeIf { unsentOf(it) > 0 }
     }
@@ -1804,33 +2090,189 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         if (!signOutPossible()) return null
         val kept = keeper.session ?: return null
         val v = vault?.takeIf { !it.closed && it.origin == kept.origin && it.userId == kept.userId }
-        val count: Int? = when {
-            // A cache that cannot be read now cannot be counted: said as "cannot tell", never as none.
-            // Saves with files kept to finish (a lock cut them short, or their upload failed) are unsent too: a sign-out
-            // deletes them. The content's null is "cannot tell".
-            v != null -> runCatching { unsentOf(v.queued()) }.getOrNull()?.let { n -> v.content.keptSavesWaiting()?.let { n + it } }
-            (kept.origin to kept.userId) !in held() -> 0
-            else -> null
-        }
+        // A cache that cannot be read now cannot be counted: said as "cannot tell", never as none. Saves with files kept to
+        // finish (a lock cut them short, or their upload failed) are unsent too: a sign-out deletes them. The content's null
+        // is "cannot tell". The one count of a sign-out, which the question before "Keep me signed in" goes off gives too.
+        // A vault in memory beside the account's own copy at rest whose mark cannot be read now: that copy may be a stopped
+        // one, so the sign-out asks as over a stop, and what the copy holds cannot be counted.
+        val unread = unreadBesideMemory(kept.origin, kept.userId, v)
+        val count: Int? = if (unread) null else unsentForForgetting(kept.origin, kept.userId, byIdToo = false)
+        // The copy stopped at a jump of the server's counter: the sign-out asks about the backup file first (decided on
+        // 23 November 2026), whatever the count.
+        val restored = unread || restoredStopOf(kept.origin, kept.userId, v)
+        // A stopped copy sends nothing: "Try sending them first" would only fail.
         val canSend = v != null && count != null && count > 0 && phase == AppPhase.UNLOCKED &&
-            !v.signedOutByServer && !v.haltedForUpdate && kept.endedByServer != true
+            !v.signedOutByServer && !v.haltedForUpdate && kept.endedByServer != true && !restored
         val shown = checkShown
-        if (shown != null && shown.origin == kept.origin && shown.userId == kept.userId && shown.unsentChanges == count && shown.canSendFirst == canSend) {
+        if (shown != null && shown.origin == kept.origin && shown.userId == kept.userId && shown.unsentChanges == count && shown.canSendFirst == canSend &&
+            shown.restoredStop == restored
+        ) {
             return shown
         }
-        return io.silencelen.andvari.core.app.SignOutCheck(count, canSend, kept.origin, kept.userId).also { checkShown = it }
+        return io.silencelen.andvari.core.app.SignOutCheck(count, canSend, kept.origin, kept.userId, restored).also { checkShown = it }
+    }
+
+    /**
+     * Whether the kept account's copy is stopped at a jump of the server's change counter, for the sign-out's check: with
+     * its vault [open], the copy's own mark as its item engine read it.
+     */
+    private fun restoredStopOf(origin: String, userId: String, open: EngineVault?): Boolean {
+        // Only the open copy itself: a vault composed in memory beside a stopped copy at rest is not that copy, so the
+        // sign-out neither asks about a backup file (it would be of the vault in memory) nor deletes that copy, which stays
+        // at rest as on every road that is not its own end (decided on 26 November 2026).
+        if (open != null) return open.items.stoppedAtJump
+        // No vault open (locked, a start into the lock screen, the way back after a session the server ended): what the
+        // open copy said when its vault closed, or else one read of the copy at rest.
+        stopRemembered?.takeIf { it.origin == origin && it.userId == userId }?.let { return it.stopped }
+        return stopAtRest(origin, userId)
+    }
+
+    /**
+     * Whether the copy of [userId] at [origin], the kept account, is stopped at a jump of the server's change counter, as
+     * the sign-out's check reads it ([restoredStopOf]): for the forgetting after a deletion whose outcome is not known.
+     */
+    internal fun keptCopyStopped(origin: String, userId: String): Boolean =
+        restoredStopOf(origin, userId, vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId })
+
+    /**
+     * The vault [open] of [userId] at [origin] is composed in memory beside that account's own copy at rest, and the copy's
+     * mark cannot be read now. A copy whose mark reads "stopped" stays at rest by a sign-out beside it ([restoredStopOf]);
+     * one that cannot be read may be a stopped one and may be one that is not, so the sign-out asks as it does over a stop,
+     * and its confirmation is that stop's own end (decided on 27 November 2026).
+     */
+    private fun unreadBesideMemory(origin: String, userId: String, open: EngineVault?): Boolean =
+        open != null && !open.keptAtRest && (origin to userId) in held() && copyStopRead(origin, userId) == null
+
+    /**
+     * For "Forget this server" at [origin] ([EngineInstance.forgetServerCheck]), which deletes every copy held there: whether
+     * one of them is stopped at a jump of the server's change counter (the kept account's as the sign-out's check reads it;
+     * another account's by its mark, a mark that cannot be read counting as a stop); the changes that go with them as the
+     * sign-out counts them (0 where none is stopped; null where this device cannot tell: the kept account's vault is not
+     * open there, or another account's copy there is stopped); and whether the kept account's stopped vault is open there.
+     */
+    internal fun stopForForgetting(origin: String): Triple<Boolean, Int?, Boolean> {
+        val kept = if (keeperReady) keeper.session?.takeIf { it.origin == origin } else null
+        val open = kept?.let { k -> vault?.takeIf { !it.closed && it.origin == origin && it.userId == k.userId } }
+        val keptStopped = kept != null && restoredStopOf(origin, kept.userId, open)
+        // A vault composed in memory beside the account's own stopped copy at rest is not that copy: the forgetting deletes
+        // the copy at rest too, so it counts as another copy's stop.
+        val besides = open?.takeIf { !it.keptAtRest }?.userId
+        val othersStopped = heldAt(origin).any { u -> (u != kept?.userId || u == besides) && (copyStopRead(origin, u) ?: true) }
+        if (!keptStopped && !othersStopped) return Triple(false, 0, false)
+        // The forgetting removes what is kept by the account's id, its signed changes waiting among them, where the sweep at
+        // its end no longer knows the account ([knownAfterItsEnd]): they are counted there, as the earlier account's forget
+        // counts them, and only there.
+        val count = if (othersStopped || kept == null) null else unsentUnderTie(origin, kept.userId, knownAfterItsEnd(kept.userId, origin, null))
+        return Triple(true, count, keptStopped && open != null)
+    }
+
+    /** The account [userId]'s copies at [origin] and its former addresses go by [road] ([dropHeld]): a deletion finished at a start. */
+    internal fun dropHeldBy(origin: String, userId: String, road: CopyRoad) = dropHeld(origin, userId, road)
+
+    /** What this device knows, with no vault open, of whether an account's copy is stopped. */
+    private class StopKnown(val origin: String, val userId: String, val stopped: Boolean)
+
+    /**
+     * The stop of the copy whose vault closed last ([lock], a session the server ended), or as read once at rest
+     * ([stopAtRest]). It goes at every composition of that account, at every deletion of its copy and when the platform's
+     * consent to keep a copy at rest changes: the copy it speaks of may be another then.
+     */
+    private var stopRemembered: StopKnown? = null
+
+    /**
+     * Locked: the kept account, as (origin, user id), where this device holds its copy and that copy is stopped at rest,
+     * as the sign-out's check reads it ([restoredStopOf]); null otherwise. The question before "Keep me signed in" goes off
+     * is asked there too ([EngineDesktopAppApi.keepOffCheck]).
+     */
+    internal fun lockedStopAtRest(): Pair<String, String>? {
+        if (phase != AppPhase.LOCKED || !keeperReady) return null
+        val kept = keeper.session ?: return null
+        if ((kept.origin to kept.userId) !in held()) return null
+        return (kept.origin to kept.userId).takeIf { restoredStopOf(kept.origin, kept.userId, null) }
+    }
+
+    /** The open vault closes and its copy stays: what the copy says of the stop is kept for the sign-out's check. */
+    private fun rememberStopAtClose() {
+        val v = vault?.takeIf { !it.closed } ?: return
+        stopRemembered = StopKnown(v.origin, v.userId, v.items.stoppedAtJump)
+    }
+
+    /**
+     * A stopped copy of [userId] at [origin] stays at rest where a road wanted it gone ([deleteCopyAtRest] refused it):
+     * the stop is known from now on, so the next sign-out's check of the account asks about the backup file.
+     */
+    internal fun stopStaysAtRest(origin: String, userId: String) {
+        stopRemembered = StopKnown(origin, userId, true)
+    }
+
+    /** What is kept of the stop of [userId]'s copy at [origin] goes (a composition of that account, a deletion of its copy). */
+    private fun forgetStopOf(origin: String, userId: String) {
+        if (stopRemembered?.let { it.origin == origin && it.userId == userId } == true) stopRemembered = null
+    }
+
+    /**
+     * The copy at rest of [userId] at [origin], read once for its mark with no vault open: only for a copy this device
+     * holds, and only where a copy may be at rest (the rule of [EngineVault.compose]: a wipe owed, or a policy as last
+     * read that allows a copy and the platform's consent; or a kept policy record that cannot be read, under which the
+     * copy is kept closed and its own mark decides). It never takes nor waits on the lock of the policy's
+     * wipe: while that lock is held, and where the read fails, the stop counts as there (the safer reading for the
+     * question) and is not kept, so the next asking reads again.
+     */
+    private fun stopAtRest(origin: String, userId: String): Boolean = stopReadAtRest(origin, userId) ?: true
+
+    /** [stopAtRest], with null where it cannot tell (the wipe's lock is held, or the read failed). */
+    private fun stopReadAtRest(origin: String, userId: String): Boolean? {
+        if ((origin to userId) !in held()) return false
+        val files = engine.cacheFiles ?: return false
+        // A kept policy record that cannot be read may stand over a copy at rest: the copy's own mark decides.
+        val atRest = policyWipe.owed(origin, userId) || policies.unreadable(origin) || (policies.get(origin)?.offlineCacheAllowed == true && engine.keepsAtRest())
+        // Where no copy would be kept at rest now, the account's own copy that says it stopped is still opened as it is
+        // ([EngineVault.compose]): its mark, read without opening the copy, decides from the session's first request on.
+        // A mark that cannot be read cannot tell, as on the road below, and nothing is kept of it.
+        if (!atRest) return runCatching { files.stopMarked(EngineVault.cacheName(this, origin, userId), userId) }.getOrNull()
+        if (policyWipe.lock.held) return null
+        val stopped = runCatching {
+            val cache = files.open(EngineVault.cacheName(this, origin, userId), userId)
+            try {
+                cache.clientState(io.silencelen.andvari.core.client.items.ItemStore.RESTORED_STOP) != null
+            } finally {
+                cache.close()
+            }
+        }.getOrNull() ?: return null
+        stopRemembered = StopKnown(origin, userId, stopped)
+        return stopped
+    }
+
+    /**
+     * Whether the copy of [userId] at [origin] is stopped at a jump of the server's change counter, for the rule of what a
+     * stopped copy sends ([io.silencelen.andvari.core.client.net.StoppedCopyRule]), read at every request of that account:
+     * the open vault's own mark, else what the copy said when its vault closed, else one read of the copy at rest. Null
+     * where it cannot be read, which the rule takes as a stop. The policy's run over a copy it found not stopped is not
+     * held while it holds the wipe's lock; any other read under that lock cannot tell. Only the device's own mark decides:
+     * nothing a server serves clears it.
+     */
+    internal fun copyStopOf(origin: String, userId: String): Boolean? {
+        vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId }?.let { v ->
+            if (v.items.stoppedAtJump) return true
+            if (v.keptAtRest) return false
+            return stopRemembered?.takeIf { it.origin == origin && it.userId == userId }?.stopped == true
+        }
+        closingAtRest?.takeIf { it.origin == origin && it.userId == userId }?.let { return it.stopped }
+        stopRemembered?.takeIf { it.origin == origin && it.userId == userId }?.let { return it.stopped }
+        if (policyWipe.lock.held) return if (policyWipe.runningOver(origin, userId)) false else null
+        return stopReadAtRest(origin, userId)
     }
 
     override suspend fun signOut(): PlainResult {
         val check = signOutCheck() ?: return PlainResult.STALE
         if (check.needsConfirmation) return PlainResult.UNSENT_NOT_CONFIRMED
-        return signOutNow()
+        return signOutNow(null)
     }
 
     override suspend fun signOutConfirmed(check: io.silencelen.andvari.core.app.SignOutCheck): PlainResult {
         val now = signOutCheck() ?: return PlainResult.STALE
         if (now.needsConfirmation && now !== check) return PlainResult.UNSENT_NOT_CONFIRMED
-        return signOutNow()
+        return signOutNow(now.takeIf { it === check })
     }
 
     override suspend fun sendBeforeSignOut(check: io.silencelen.andvari.core.app.SignOutCheck): io.silencelen.andvari.core.app.SendFirstResult {
@@ -1856,8 +2298,13 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     override suspend fun forgetAfterUnknownDeletion(check: io.silencelen.andvari.core.app.ForgetUnknownDeletion): PlainResult =
         if (closed) PlainResult.STALE else accountSettingsPart.forgetAfterUnknownDeletion(check)
 
-    /** The sign-out itself, once the rule above is met (also the switch to another server's invitation). */
-    internal suspend fun signOutNow(): PlainResult {
+    /**
+     * The sign-out itself, once the rule above is met (also the switch to another server's invitation). [answered]: the
+     * check the person confirmed, the one on show; only a check that asked about the backup file lets a stopped copy go
+     * ([CopyRoad.StopEnd.afterSignOutQuestion]). A sign-out without that answer over a copy found stopped now does
+     * nothing (UNSENT_NOT_CONFIRMED), and its next check asks.
+     */
+    internal suspend fun signOutNow(answered: io.silencelen.andvari.core.app.SignOutCheck?): PlainResult {
         if (!signOutPossible()) return PlainResult.STALE
         // A run of the policy's wipe under way is waited for: the sign-out never removes a copy the run is counting.
         if (policyWipe.lock.held) {
@@ -1865,12 +2312,33 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             if (!signOutPossible()) return PlainResult.STALE
         }
         val kept = keeper.session ?: return PlainResult.STALE
+        val road = answered?.takeIf { it === checkShown }?.let { CopyRoad.StopEnd.afterSignOutQuestion(it) } ?: CopyRoad.Other(CopyDeletion.SIGNED_OUT)
+        // As the check reads it ([restoredStopOf]): with the account's vault open, only that vault's own stop; a vault in
+        // memory beside a stopped copy at rest signs out, and that copy stays at rest (its road is not its own end).
+        val open = vault?.takeIf { !it.closed && it.origin == kept.origin && it.userId == kept.userId }
+        // A mark that cannot be read (null) counts as a stop here, as in the check: with no vault open, the copy's own mark;
+        // beside a vault in memory, the copy's mark where it cannot be read ([unreadBesideMemory]).
+        val read: Boolean? = when {
+            open == null -> copyStopRead(kept.origin, kept.userId)
+            open.items.stoppedAtJump -> true
+            unreadBesideMemory(kept.origin, kept.userId, open) -> null
+            else -> false
+        }
+        if (road !is CopyRoad.StopEnd && (kept.origin to kept.userId) in held() && read != false) {
+            // The copy is stopped, or may be, and its question was not answered: nothing ends, and the next check asks. A
+            // stop read is kept; a mark that cannot be read leaves no "not stopped" kept, so the next check reads it again.
+            if (read == true) stopStaysAtRest(kept.origin, kept.userId)
+            else if (stopRemembered?.let { it.origin == kept.origin && it.userId == kept.userId && !it.stopped } == true) stopRemembered = null
+            checkShown = null
+            publish()
+            return PlainResult.UNSENT_NOT_CONFIRMED
+        }
         checkShown = null
         working {
             dropKitButCommitted()
             endAccountFlows()
             // The person's own act: the device's copy goes (design §4.4).
-            endVault(kept, CopyDeletion.SIGNED_OUT)
+            endVault(kept, road)
             // Best effort: the session is forgotten on this device whatever the server answered.
             keeper.signOut()
             settleOwnEnds()
@@ -1901,6 +2369,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         publish()
         // A copy whose wipe the server's policy calls for: the one attempt, then the wipe (an ended session sends nothing).
         policyWipe.startIfOwed()
+        // A counted copy whose wipe a start could not make for want of the server's answer: this opening reads again.
+        policyWipe.atStart()
         // The account's device names, for "made on" lines, when a contact names its device.
         if (keeper.session?.endedByServer != true) devicesPart.readNamesIfNeeded()
         // The recovery posture, once per opening: §4.5's silent re-seal or its question, and §8.5's operator clause.
@@ -1948,12 +2418,15 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      */
     private fun holdAsOperator(kept: io.silencelen.andvari.core.client.session.KeptSession) {
         // What this device has not sent, counted while the vault is still open (afterwards it cannot be counted
-        // without opening the vault); unknown when no vault was open.
+        // without opening the vault); unknown when no vault was open, and unknown where a push is in flight now (the
+        // server may have taken what it carries, so its changes cannot be called lost).
         val v = vault?.takeIf { !it.closed && it.origin == kept.origin && it.userId == kept.userId }
         if (v != null) {
-            val q = runCatching { v.queued() }.getOrNull()
+            val q = if (v.pushInFlight) null else runCatching { v.queued() }.getOrNull()
             engine.state.set(HELD_UNSENT_KEY + kept.origin + "|" + kept.userId, q?.let { unsentOf(it).toString() })
         }
+        // Whether this phone keeps no copy of the account, decided now, before the vault closes (decided on 26 November 2026).
+        engine.state.set(HELD_NO_COPY_KEY + kept.origin + "|" + kept.userId, if (keepsNoCopy(kept.origin, kept.userId, v)) "1" else null)
         endAccountFlows()
         // The vault closes as at a lock, its copy kept; uses recorded since the last flush are not kept (nothing more of
         // this account is written for later sending).
@@ -1965,6 +2438,24 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         phase = AppPhase.ENTRY
         entryPart.reset(FirstRunNotice.OPERATOR_NEEDS_COMPUTER)
         publish()
+    }
+
+    /**
+     * This phone keeps no copy of [userId] at [origin] because the server's rules allow none on devices: the rules as last
+     * read forbid one (with the platform's consent given, so the rule is the server's), and [open], the vault open over the
+     * account, is held in memory only; with no vault open, nothing of the account may be at rest under that rule (no wipe
+     * owed for a copy from before it, a policy record that can be read, and no stopped copy at rest, whose mark is read
+     * without opening it). Any doubt answers false: the card then says that the copy stays.
+     */
+    private fun keepsNoCopy(origin: String, userId: String, open: EngineVault?): Boolean {
+        if (policies.get(origin)?.offlineCacheAllowed != false || !engine.keepsAtRest()) return false
+        // A wipe the rules owe, counted or not, is of a copy still at rest (a counted copy whose file's deletion failed
+        // among them); a record of the wipes that cannot be read is a doubt too.
+        val wipeMarked = runCatching { policyWipe.owed(origin, userId) || policyWipe.counted(origin, userId) }.getOrDefault(true)
+        if (open != null) return !open.keptAtRest && !wipeMarked
+        if (wipeMarked || policies.unreadable(origin)) return false
+        val files = engine.cacheFiles ?: return true
+        return runCatching { files.stopMarked(EngineVault.cacheName(this, origin, userId), userId) }.getOrNull() == false
     }
 
     /**
@@ -1982,12 +2473,13 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     internal fun heldAsOperator(): io.silencelen.andvari.core.app.HeldOperatorAccount? {
         val kept = keeper.session?.takeIf { it.heldAsOperator } ?: return null
         val unsent = engine.state.get(HELD_UNSENT_KEY + kept.origin + "|" + kept.userId)?.toIntOrNull()
+        val noCopy = engine.state.get(HELD_NO_COPY_KEY + kept.origin + "|" + kept.userId) == "1"
         // No card readable (a damaged pin): the address alone, marked as nobody's word but the address.
         val label = labelFor(kept.origin)
             ?: io.silencelen.andvari.core.app.InstanceLabel(kept.origin, kept.origin, io.silencelen.andvari.core.app.ServerKind.PRIVATE_SERVER, selfNamed = true)
         val shown = heldShown
-        if (shown != null && shown.email == kept.emailNorm && sameLabel(shown.instance, label) && shown.unsentChanges == unsent) return shown
-        return io.silencelen.andvari.core.app.HeldOperatorAccount(kept.emailNorm, label, unsent).also { heldShown = it }
+        if (shown != null && shown.email == kept.emailNorm && sameLabel(shown.instance, label) && shown.unsentChanges == unsent && shown.keptNoCopy == noCopy) return shown
+        return io.silencelen.andvari.core.app.HeldOperatorAccount(kept.emailNorm, label, unsent, noCopy).also { heldShown = it }
     }
 
     private var heldShown: io.silencelen.andvari.core.app.HeldOperatorAccount? = null
@@ -2256,14 +2748,17 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // told. A copy held at another server this device knows stays, and is not named.
         val heldCopy = held().any { it.second == bound && heldAtOriginOnly(origin, it.first) }
         // The forgetting also removes that account's signed changes to shared vaults that were never sent (a sign-out keeps
-        // them), kept by its id: only where nothing at another server ties the account ([dropForgotten]). They are counted
+        // them), kept by its id: where the sweep at its end no longer knows the account ([knownAfterItsEnd]). They are counted
         // as the forgetting after a deletion of unknown outcome counts them, by the same records; where a copy is held here
         // and not open, nothing can be told.
-        val tied = keptElsewhere(bound, origin, norm)
-        val unsent: Int? = if (heldCopy) null else unsentForForgetting(origin, bound, byIdToo = !tied)
+        val unsent: Int? = if (heldCopy) null else unsentUnderTie(origin, bound, knownAfterItsEnd(bound, origin, norm))
         val label = labelFor(origin)
             ?: io.silencelen.andvari.core.app.InstanceLabel(origin, origin, io.silencelen.andvari.core.app.ServerKind.PRIVATE_SERVER, selfNamed = true)
-        return io.silencelen.andvari.core.app.EarlierAccountKnown(email.trim(), label, copy || heldCopy, unsent, confirming, origin, norm, bound, on, served)
+        // A copy it holds there stopped at a jump of the server's change counter: the forgetting is that stop's own end, and
+        // the confirmation says that the copy goes with the saves the server may no longer have.
+        // A mark that cannot be read may be a stop's: the confirmation says so, as it does over a stop.
+        val stopped = held().any { it.second == bound && heldAtOriginOnly(origin, it.first) && (copyStopRead(it.first, bound) ?: true) }
+        return io.silencelen.andvari.core.app.EarlierAccountKnown(email.trim(), label, copy || heldCopy, unsent, confirming, origin, norm, bound, on, served, stopped)
     }
 
     /**
@@ -2272,7 +2767,10 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * ([dropForgotten]). [email] is kept for the one notice at the next take under the address. [earlierUserId]: the account
      * the confirmation named; the keeper forgets that one or none ([SessionKeeper.forgetEarlierAccount]).
      */
-    internal suspend fun forgetEarlier(origin: String, emailNorm: String, email: String, earlierUserId: String): io.silencelen.andvari.core.client.session.ForgetEarlier = working {
+    internal suspend fun forgetEarlier(
+        origin: String, emailNorm: String, email: String, earlierUserId: String,
+        road: CopyRoad = forgottenAccountRoad(),
+    ): io.silencelen.andvari.core.client.session.ForgetEarlier = working {
         // A session record the secure store holds and cannot read now may be that very account's: nothing is forgotten, and
         // no mark is written or taken (as where the kept session names the account).
         if (keeper.sessionRecordUnreadable()) return@working io.silencelen.andvari.core.client.session.ForgetEarlier.OpenForThatAccount
@@ -2282,7 +2780,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             if (boundUser(origin, emailNorm) != m.userId && keeper.session?.userId != m.userId) {
                 val tied = m.tied ?: keptElsewhere(m.userId, origin, emailNorm)
                 keeper.finishForgetting(origin, m.userId, knownElsewhere = tied)
-                dropForgotten(origin, emailNorm, m.userId, m.at, tied = tied)
+                // The person's confirmation is of [earlierUserId]: its copy goes by that end, another's as a record's.
+                dropForgotten(origin, emailNorm, m.userId, m.at, tied = tied, road = if (m.userId == earlierUserId) road else forgottenAccountRoad())
                 setForgettingMarks(forgettingMarks().filterNot { it.origin == origin && it.emailNorm == emailNorm })
                 if (m.userId == earlierUserId) {
                     remembering["$origin|$emailNorm"] = email
@@ -2309,7 +2808,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         if (r is io.silencelen.andvari.core.client.session.ForgetEarlier.Forgotten) {
             val tiedForgotten = if (r.forgottenUserId == bound) tied else keptElsewhere(r.forgottenUserId, origin, emailNorm)
             if (r.forgottenUserId != bound) setForgettingMarks(others + ForgettingMark(origin, emailNorm, r.forgottenUserId, at, tiedForgotten))
-            dropForgotten(origin, emailNorm, r.forgottenUserId, at, tied = tiedForgotten)
+            dropForgotten(origin, emailNorm, r.forgottenUserId, at, tied = tiedForgotten, road = if (r.forgottenUserId == earlierUserId) road else forgottenAccountRoad())
             remembering["$origin|$emailNorm"] = email
         }
         // Forgotten and deleted, or nothing forgotten: the mark goes.
@@ -2393,18 +2892,25 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * list its keys counts as a tie). Where nothing ties it elsewhere, nothing of it is left. A deletion's copies went
      * already, each once with its own reason.
      */
-    private fun dropForgotten(origin: String, emailNorm: String, userId: String, at0: List<String>, deletion: Boolean = false, tied: Boolean) {
+    private fun dropForgotten(
+        origin: String, emailNorm: String, userId: String, at0: List<String>, deletion: Boolean = false, tied: Boolean,
+        road: CopyRoad = forgottenAccountRoad(),
+    ) {
         val at = ((at0 + held().filter { it.second == userId }.map { it.first }).filter { heldAtOriginOnly(origin, it) } + origin).distinct()
         val byIdToo = !tied
         if (lastKept?.userId == userId) lastKept = null
         checkShown = null
-        if (!deletion) for (o in at) dropData(o, userId, io.silencelen.andvari.core.client.items.CopyDeletion.FORGOT_SERVER)
+        // The held list lets go first: a copy whose deletion is refused (a stopped copy, on a road that is not one of its
+        // stop's own ends: [road], the person's confirmed forgetting, is one) is held again by the deletion itself
+        // ([dropDataLocked]). A deletion's copies went already, each by the deletion's own end.
         setHeld(held().filter { it.second != userId || it.first !in at })
+        if (!deletion) for (o in at) dropData(o, userId, road)
         val st = engine.state
         // The mark that a kit for the address was shown here and never confirmed: that kit was the earlier account's.
         st.set(EngineKit.shownKey(origin, emailNorm), null)
         for (o in at) {
             st.set(HELD_UNSENT_KEY + o + "|" + userId, null)
+            st.set(HELD_NO_COPY_KEY + o + "|" + userId, null)
             st.set("$NAME_KEY$o|$userId", null)
             accountSettingsPart.setDeletionOutcomeUnknown(o, userId, false)
         }
@@ -2498,13 +3004,29 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * The person removes the account held as the operator ([holdAsOperator]), after the app's confirmation that showed
      * [io.silencelen.andvari.core.app.HeldOperatorAccount.removeLine]: this device's copy of it goes (the cache file, the
      * kept records, the wrapped key), as at a sign-out, and nothing is sent. STALE for an [account] no longer on show.
+     * A copy stopped at a jump of the server's change counter (or whose mark cannot be read, so may be stopped) goes too,
+     * by a stop's own end ([CopyRoad.StopEnd.removingTheHeldAccount]): the confirmation said that the copy is deleted.
+     * Where the copy stays at rest (its file could not be deleted), FAILED: the account stays held, its card on show
+     * unchanged, the copy held with what is known of its stop, and the removal can be tried again; what goes outside the
+     * file at a deletion (the kept records) has gone, as at a sign-out whose file could not be deleted. A deletion that
+     * waits behind the policy's run is made when the run lets go, and the removal answers DONE.
      */
     internal fun removeHeldOperatorAccount(account: io.silencelen.andvari.core.app.HeldOperatorAccount): PlainResult {
         val kept = keeper.session?.takeIf { it.heldAsOperator } ?: return PlainResult.STALE
         if (heldAsOperator() !== account) return PlainResult.STALE
+        val (o, u) = kept.origin to kept.userId
+        val stopped = copyStopRead(o, u)
+        val road = if (stopped != false) CopyRoad.StopEnd.removingTheHeldAccount(account) else CopyRoad.Other(CopyDeletion.SIGNED_OUT)
+        // The copy goes first, while the account is still held: a copy that stays leaves the account as it was.
+        if (dropHeld(o, u, road) == false) {
+            noteHeld(o, u)
+            if (stopped == true) stopStaysAtRest(o, u)
+            publish()
+            return PlainResult.FAILED
+        }
         if (!keeper.removeHeldOperator()) return PlainResult.STALE
-        dropHeld(kept.origin, kept.userId, CopyDeletion.SIGNED_OUT)
         engine.state.set(HELD_UNSENT_KEY + kept.origin + "|" + kept.userId, null)
+        engine.state.set(HELD_NO_COPY_KEY + kept.origin + "|" + kept.userId, null)
         settleOwnEnds()
         heldShown = null
         phase = AppPhase.ENTRY
@@ -2519,12 +3041,22 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * the server ends does not delete the device's copy"): the account stays on this device as signed out by the server
      * ([LockedScreen.signedOutByServer]). Its keys are wiped and the vault closes as at a lock; the copy stays, opens
      * read-only with the master password, and is adopted again when the person signs in to the same account here.
+     * Where the copy is in memory only (nothing may be kept at rest), what waits in it to be sent is kept as a lock keeps
+     * it ([waitingAcrossLock]), for the same account only. That includes a save, a delete or an import on its way when the
+     * end comes: the end closes the content first, so its answer is "not done" with no line, and nobody is told it was
+     * not saved; it is kept, as a copy at rest keeps it, and its own mutation id makes a second sending of it a replay.
+     * A read-only opening of the copy holds what was kept and its lock keeps it again, the sign-in of that account takes
+     * it into its opening, whose first sync sends it, and a sign-out of that account, the forgetting of its server or of
+     * the account, or the app's close drops it. Another account cannot sign in here meanwhile.
      */
     private fun sessionEnded(reason: SessionEndReason) {
         val keepKit = dropKitButCommitted()
         endAccountFlows()
         val kept = keeper.session
         if (kept != null && kept.endedByServer) {
+            // The copy stays: what it says of a stop outlives its vault, for the sign-out's question.
+            rememberStopAtClose()
+            keepWaitingAtLock()
             endVault(null)
             if (keepKit) {
                 // The kit of a committed change stays on show; after it, the first screen offers the account its server
@@ -2537,7 +3069,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             publish()
             return
         }
-        endVault(lastKept.takeIf { keeper.session == null }, CopyDeletion.forSessionEnd(reason))
+        endVault(lastKept.takeIf { keeper.session == null }, CopyDeletion.forSessionEnd(reason)?.let { CopyRoad.Other(it) })
         accountEmail = null
         phase = AppPhase.ENTRY
         entryPart.reset(if (reason == SessionEndReason.REFRESH_REFUSED) FirstRunNotice.SIGNED_OUT_BY_SERVER else null)
@@ -2565,11 +3097,18 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         entryPart.refreshPublicSignup()
     }
 
-    /** The session's server was forgotten, or its account deleted: the session goes, and the journey starts again. */
-    internal fun sessionGone(why: CopyDeletion = CopyDeletion.FORGOT_SERVER, deleted: io.silencelen.andvari.core.app.AccountDeletedNotice? = null) {
+    /**
+     * The session's server was forgotten, or its account deleted: the session goes, and the journey starts again. [road]:
+     * the stop's own end the person confirmed ([CopyRoad.StopEnd.afterForgetQuestion], [CopyRoad.StopEnd.afterConfirmedDeletion]);
+     * on any other road a stopped copy stays ([deleteCopyAtRest]).
+     */
+    internal fun sessionGone(
+        why: CopyDeletion = CopyDeletion.FORGOT_SERVER, deleted: io.silencelen.andvari.core.app.AccountDeletedNotice? = null,
+        road: CopyRoad = CopyRoad.Other(why),
+    ) {
         dropKitButCommitted()
         endAccountFlows()
-        endVault(lastKept.takeIf { keeper.session == null }, why)
+        endVault(lastKept.takeIf { keeper.session == null }, road)
         settleOwnEnds()
         accountEmail = null
         phase = AppPhase.ENTRY
@@ -2665,8 +3204,23 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             contentRevision = vault?.takeIf { !it.closed }?.content?.state?.revision ?: 0L,
             inviteNotUsed = linksPart.inviteNotUsed(),
             liveUpdates = vault?.liveUpdates() ?: io.silencelen.andvari.core.app.LiveUpdates.NOT_RUNNING,
+            restoredStop = if (openCopyStopped(open.origin, open.userId)) restoredStopLines else emptyList(),
         )
     }
+
+    /** [AccountSnapshot.restoredStop]'s lines: one list for the life of this API, so it is the same while the stop holds. */
+    private val restoredStopLines: List<io.silencelen.andvari.core.app.CopyLine> = listOf(
+        io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.RESTORED_STOPPED),
+        io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.RESTORED_KEEP_SAVES),
+        io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.RESTORED_ASK_OPERATOR),
+    )
+
+    /**
+     * The vault open now is [userId]'s at [origin] and its copy stopped at a jump of the server's change counter: the
+     * copy's own mark, as its item engine read it ([io.silencelen.andvari.core.client.items.ItemEngine.stoppedAtJump]).
+     */
+    private fun openCopyStopped(origin: String, userId: String): Boolean =
+        vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId }?.items?.stoppedAtJump == true
 
     internal companion object {
         const val FORMAT_KEY = "ovh.format"
@@ -2688,6 +3242,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
         /** How many changes this device had not sent when its account was held as the operator, per `origin|userId`. */
         const val HELD_UNSENT_KEY = "ovh.heldop.unsent|"
+
+        /** Beside [HELD_UNSENT_KEY]: "1" where the phone kept no copy of the account it holds as the operator's. */
+        const val HELD_NO_COPY_KEY = "ovh.heldop.nocopy|"
 
         /**
          * The engine's records kept by user id (`<prefix><userId>` or `<prefix><userId>|…`) that a forgetting leaves to this
@@ -2797,7 +3354,34 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
 /** [DesktopAppApi] over the engine. The operator views are bound in a later slice. */
 class EngineDesktopAppApi(engine: AppEngine) : EngineAppApi(engine), io.silencelen.andvari.core.app.DesktopAppApi {
-    override val operatorApi: io.silencelen.andvari.core.app.OperatorApi get() = operatorPart
+    override val operatorApi: io.silencelen.andvari.core.app.OperatorApi by lazy { StopAnsweredOperator(operatorPart) }
+
+    /** The question last handed out: the same object while it holds, so a confirmation of it stays the one shown. */
+    private var keepOffShown: io.silencelen.andvari.core.app.KeepOffCheck? = null
+
+    /**
+     * Asked while the vault is open with its copy at rest and that copy is stopped at a jump of the server's counter
+     * (decided on 23 November 2026): turning "Keep me signed in" off deletes the copy now, with the stop. Asked while
+     * locked too, for the kept account whose copy at rest is stopped, as the sign-out's check reads it. Null otherwise.
+     */
+    override fun keepOffCheck(): io.silencelen.andvari.core.app.KeepOffCheck? {
+        val (origin, userId) = when (phase) {
+            AppPhase.UNLOCKED -> vault?.takeIf { !it.closed && it.keptAtRest && it.items.stoppedAtJump }?.let { it.origin to it.userId }
+            AppPhase.LOCKED -> lockedStopAtRest()
+            else -> null
+        } ?: return null
+        // Whether it is asked locked, and what goes with the copy as the sign-out counts it (decided on 26 November 2026).
+        val locked = phase == AppPhase.LOCKED
+        val count = unsentForForgetting(origin, userId, byIdToo = false)
+        keepOffShown?.takeIf { it.origin == origin && it.userId == userId && it.locked == locked && it.unsentChanges == count }?.let { return it }
+        return io.silencelen.andvari.core.app.KeepOffCheck(origin, userId, locked, count).also { keepOffShown = it }
+    }
+
+    override suspend fun keepOffConfirmed(check: io.silencelen.andvari.core.app.KeepOffCheck): PlainResult {
+        if (keepOffCheck() !== check) return PlainResult.STALE
+        keepOffShown = null
+        return keepOffEnd(check)
+    }
 
     override val restores: io.silencelen.andvari.core.app.BackupRestoreApi = object : io.silencelen.andvari.core.app.BackupRestoreApi {
         override suspend fun open(passphrase: CharArray, bytes: ByteArray): io.silencelen.andvari.core.client.restore.RestoreOpening =

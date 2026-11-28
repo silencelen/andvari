@@ -29,6 +29,40 @@ interface Grant {
   rev: number;
 }
 
+/** What {@link FakeSyncServer.snapshot} keeps of the server: every row it holds, and its counter. */
+export interface FakeSnapshot {
+  readonly rev: number;
+  readonly oldest: number;
+  readonly logs: Map<string, string[]>;
+  readonly metas: Map<string, string>;
+  readonly grants: Map<string, Map<string, Grant>>;
+  readonly items: Map<string, WireItem>;
+  readonly attachments: Map<string, { vaultId: string; body: Uint8Array }>;
+  readonly states: Map<string, { sealed: string | null; seq: number }>;
+  readonly pushed: Map<string, MutationResult>;
+  readonly personals: Map<string, string>;
+  readonly versions: Map<string, ItemVersion[]>;
+  readonly lastJumpRev: number;
+}
+
+/** Every row of [s] copied, so that neither side changes the other afterwards. */
+function copyOfState(s: FakeSnapshot): FakeSnapshot {
+  return {
+    rev: s.rev,
+    oldest: s.oldest,
+    logs: new Map([...s.logs].map(([k, v]) => [k, [...v]])),
+    metas: new Map(s.metas),
+    grants: new Map([...s.grants].map(([vaultId, rows]) => [vaultId, new Map([...rows].map(([userId, g]) => [userId, { ...g }]))])),
+    items: new Map([...s.items].map(([k, v]) => [k, { ...v }])),
+    attachments: new Map(s.attachments),
+    states: new Map([...s.states].map(([k, v]) => [k, { ...v }])),
+    pushed: new Map(s.pushed),
+    personals: new Map(s.personals),
+    versions: new Map([...s.versions].map(([k, v]) => [k, [...v]])),
+    lastJumpRev: s.lastJumpRev,
+  };
+}
+
 export class FakeSyncServer {
   rev = 1;
   logs = new Map<string, string[]>();
@@ -49,6 +83,10 @@ export class FakeSyncServer {
   onLogPage: ((vaultId: string) => void) | null = null;
   /** Every request that would change something, as `<request>:<vault id>`, in the order received. */
   writes: string[] = [];
+  /** How many sync requests were received (each `GET /sync`, a 410's refetch included). */
+  syncs = 0;
+  /** Awaited as a push arrives, before it is taken (a test looks at a browser while its push is on its way). */
+  beforePush: (() => Promise<void>) | null = null;
   /**
    * Whether the server keeps a trash, as an honest server does: then it serves the deleted items of the vaults a person
    * may read, and each item's earlier versions, newest first. Off by default (it serves an empty trash and no versions).
@@ -56,6 +94,16 @@ export class FakeSyncServer {
   keepsTrash = false;
   /** Each item's earlier versions, newest first, as a put over it or its deletion left them. */
   versions = new Map<string, ItemVersion[]>();
+  /**
+   * The number the last run of the restore command on this server moved its counter to (0: it never ran), served as
+   * `lastJumpRev` with every sync answer. A snapshot keeps it, as a backup of the database keeps it.
+   */
+  lastJumpRev = 0;
+  /**
+   * The kind of log entry ("delete", "add", ...) whose append is received and then lost with the connection: it is
+   * counted in [writes], not stored, and answered by a network failure. Null: every append is stored and answered.
+   */
+  unanswered: string | null = null;
 
   private served(vaultId: string): string[] {
     const all = this.logs.get(vaultId) ?? [];
@@ -83,6 +131,33 @@ export class FakeSyncServer {
     this.oldest = ++this.rev;
   }
 
+  /** What this server holds now, kept apart as a backup of it would be (put back by {@link restoreTo}). */
+  snapshot(): FakeSnapshot {
+    return copyOfState(this);
+  }
+
+  /**
+   * The server put back from [snap], as the operator's restore command does it: everything it held after the snapshot is
+   * gone, and its change counter is moved [jump] above the snapshot's number (the command moves it at least 10^9 ahead).
+   * A [jump] above 0 is a run of the command: the new number is served as `lastJumpRev`. A [jump] of 0 is a database put
+   * back with no run: it serves the `lastJumpRev` the snapshot held. The snapshot itself is left as it was, so it can be
+   * put back again.
+   */
+  restoreTo(snap: FakeSnapshot, jump: number): void {
+    Object.assign(this, copyOfState(snap));
+    this.rev = snap.rev + jump;
+    if (jump > 0) this.lastJumpRev = this.rev;
+  }
+
+  /**
+   * The restore command run on this server with nothing put back: its counter moved [jump] ahead, and the new number
+   * served as `lastJumpRev`.
+   */
+  jumpCounter(jump: number): void {
+    this.rev += jump;
+    this.lastJumpRev = this.rev;
+  }
+
   /** This account's grant row of [vaultId] as the server held it when this is called (served later as it was). */
   grantRowOf(vaultId: string, userId: string): WireGrant {
     const g = this.grants.get(vaultId)!.get(userId)!;
@@ -100,6 +175,7 @@ export class FakeSyncServer {
     return {
       onRefusedIds: undefined as unknown,
       async sync(since: number): Promise<SyncResponse> {
+        s.syncs++;
         if (since > 0 && since < s.oldest) throw new ApiError(410, "resync_required", "cursor gone");
         const vaults: WireVault[] = [];
         const grants: WireGrant[] = [];
@@ -118,10 +194,11 @@ export class FakeSyncServer {
         }
         // Every item of a vault served, at every sync (a delta re-serves unchanged rows; the browser applies them again).
         const items = [...s.items.values()].filter((it) => live.has(it.vaultId) || s.personals.get(it.vaultId) === userId);
-        const r = { rev: s.rev, full: since === 0, vaults, grants, items, removedGrants: removed } as SyncResponse;
+        const r = { rev: s.rev, full: since === 0, vaults, grants, items, removedGrants: removed, lastJumpRev: s.lastJumpRev } as SyncResponse;
         return s.tamper ? s.tamper(r, since, userId) : r;
       },
       async pushMutations(mutations: Mutation[]): Promise<PushResponse> {
+        if (s.beforePush) await s.beforePush();
         const results: MutationResult[] = [];
         for (const m of mutations) {
           s.writes.push(`push:${m.vaultId}`);
@@ -205,6 +282,7 @@ export class FakeSyncServer {
         if (!parsed.ok) throw new ApiError(400, "bad_entry", "bad entry");
         const e = parsed.value.entry;
         s.writes.push(`log-${e.kind}:${vaultId}`);
+        if (s.unanswered === e.kind) throw new ApiError(0, "network", "no answer");
         s.logs.set(vaultId, [...(s.logs.get(vaultId) ?? []), req.entry]);
         if (req.metaBlob) s.metas.set(vaultId, req.metaBlob);
         const rev = ++s.rev;

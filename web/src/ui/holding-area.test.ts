@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { VaultStore } from "../vault/store";
+import * as C from "./copy";
 import { REMOVE_FROM_THIS_DEVICE } from "./copy";
 import { fmtDay } from "./format";
 import { RecentlyRemoved } from "./Sharing";
@@ -43,5 +44,28 @@ describe("the holding area's words", () => {
       const html = renderToStaticMarkup(createElement(RecentlyRemoved, { store: storeWith({ reason, verified: true, expungeAt: expungeAt + DAY }), hide: [] }));
       expect(html).toContain(fmtDay(expungeAt + DAY));
     }
+  });
+});
+
+/** The intro as the web holds it; read through the module so that a missing key reads as a failed case. */
+const introText = (): string => (C as Record<string, unknown>).HELD_INTRO as string;
+
+/** [s] as the drawn markup holds a text node: the five characters React escapes. */
+const asText = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+
+describe("the intro of \"Recently removed\" (decided on 24 November 2026)", () => {
+  const expungeAt = Date.UTC(2026, 11, 13, 12);
+  const html = (): string => renderToStaticMarkup(createElement(RecentlyRemoved, { store: storeWith({ reason: "removed", verified: true, expungeAt }), hide: [] }));
+
+  it("the owner's words, word for word", () => {
+    expect(introText()).toBe(
+      "Vaults this account lost access to. A sealed copy is kept on this device for a while in case of a mistake. If the vault is restored, or you are added again and accept, its items come back with your unsynced edits; an item deleted or moved in the vault meanwhile can stay out.",
+    );
+  });
+
+  it("the paragraph under the heading is the constant's whole text, and the old words are drawn nowhere", () => {
+    const drawn = /<h2>Recently removed<\/h2><p[^>]*>([^<]*)<\/p>/.exec(html())?.[1];
+    expect(drawn).toBe(asText(introText()));
+    for (const old of ["comes back on its own", "re-added", "everything (including", "in case of a mistake —"]) expect(html(), old).not.toContain(asText(old));
   });
 });

@@ -80,6 +80,10 @@ export function Settings({ client, account, store, policy, onPasswordChanged, on
   // sub-page now, reached from a link, symmetric with how the natives reach Autofill status.
   const [sub, setSub] = useState<"main" | "devices">("main");
   const keysNotKnown = settings?.wrap?.serverKeysNotKnown === true;
+  // A copy stopped after a jump of the server's counter (vault/restorestop.ts) asks the server nothing: the parts below
+  // whose content the server serves when they are drawn (two-step sign-in, the account's devices, the recovery choice,
+  // the downloads for other devices) are not drawn there, and nothing stands in their place.
+  const restoredCopy = store.readOnlyCopyReason() === "restored";
   if (sub === "devices") {
     return (
       <div>
@@ -102,16 +106,18 @@ export function Settings({ client, account, store, policy, onPasswordChanged, on
       {!offline && keysNotKnown && <div className="msg info" style={{ display: "block", marginTop: 16 }} role="status">{SERVER_KEYS_NOT_KNOWN_SETTINGS}</div>}
       {/* The cards below need the server. Keyed on `offline` so that they load again once a sync lands. */}
       <fieldset key={offline ? "offline" : "online"} className="needs-server" disabled={offline || keysNotKnown}>
-        <TotpCard client={client} policy={policy} account={account} settings={settings} offline={offline} />
+        {!restoredCopy && <TotpCard client={client} policy={policy} account={account} settings={settings} offline={offline} />}
         {settings && <PasswordCard account={account} policy={policy} onPasswordChanged={onPasswordChanged} settings={settings} />}
-        {settings && <AccountDevicesCard settings={settings} offline={offline} />}
+        {settings && !restoredCopy && <AccountDevicesCard settings={settings} offline={offline} />}
         {settings && <RotateKitCard settings={settings} />}
-        {settings && store.sharedLogs() !== null && <RecoveryPostureCard settings={settings} shared={store.sharedLogs()!} />}
+        {settings && !restoredCopy && store.sharedLogs() !== null && <RecoveryPostureCard settings={settings} shared={store.sharedLogs()!} />}
       </fieldset>
       <AppearanceCard />
-      <div className="sheet">
-        <button type="button" className="link" onClick={() => setSub("devices")}>Get andvari on your other devices →</button>
-      </div>
+      {!restoredCopy && (
+        <div className="sheet">
+          <button type="button" className="link" onClick={() => setSub("devices")}>Get andvari on your other devices →</button>
+        </div>
+      )}
       {/* Spec 03 §13 (store policy: in-app account deletion). Last on the page, where the irreversible action belongs. */}
       {onAccountDeleted && (
         <fieldset key={offline ? "delete-offline" : "delete-online"} className="needs-server" disabled={offline || keysNotKnown}>
@@ -460,6 +466,10 @@ function OfflineCopyCard({ store, userId }: { store: VaultStore; userId: string 
   }, [store, userId]);
 
   if (!model) return null; // first probe still in flight — the card appears fully formed
+  // A copy stopped after a jump of the server's counter (vault/restorestop.ts) is not turned off here, as the other
+  // settings of a stopped copy are not drawn: turning it off would delete the copy with its stop, without the sign-out's
+  // question about the backup file. The stop ends by the sign-out (decided on 23 November 2026).
+  if (store.readOnlyCopyReason() === "restored") return null;
 
   const refresh = async () => setModel(await offlineCopyModel(store, userId));
 

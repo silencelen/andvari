@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.client.net
 
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
@@ -14,6 +15,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION
+import io.silencelen.andvari.core.client.session.BoundedOps
+import io.silencelen.andvari.core.model.wire.BodyShape
 import io.silencelen.andvari.core.model.wire.Caller
 import io.silencelen.andvari.core.model.wire.WireError
 import io.silencelen.andvari.core.model.wire.WireErrors
@@ -192,6 +195,10 @@ class KtorWireClient internal constructor(
     private suspend fun send(route: WireRoute, url: String, body: Any?, bearer: String?, cap: Long, failed: Failure): Got? = try {
         http.prepareRequest(url) {
             method = HttpMethod.parse(route.method)
+            // A request whose route carries no bytes either way ends at the flat bound, on a client with the HttpTimeout
+            // plugin: past it, no answer (TIMEOUT), so an accept that met it opens a kept copy as one not known does,
+            // where a client bounded only for an attachment's size would hold it closed for over an hour.
+            if (boundedFlat(route)) timeout { requestTimeoutMillis = BoundedOps.FLAT_MS }
             header("X-Andvari-Client", clientHeader)
             if (bearer != null) header("Authorization", "Bearer $bearer")
             when (body) {
@@ -230,6 +237,9 @@ class KtorWireClient internal constructor(
     companion object {
         const val BAD_PATH_SEGMENT = "bad_path_segment"
         private val SEGMENT = Regex("^[A-Za-z0-9_-]{1,128}$")
+
+        /** Whether [route]'s requests end at [BoundedOps.FLAT_MS]: neither its request nor its answer carries raw bytes. */
+        internal fun boundedFlat(route: WireRoute): Boolean = route.requestShape != BodyShape.BYTES && route.responseShape != BodyShape.BYTES
 
         /** The largest cap a capped download takes (a byte array holds it with its one extra byte). */
         private const val MAX_CAP: Long = Int.MAX_VALUE - 16L

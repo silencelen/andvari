@@ -42,13 +42,19 @@ internal object AutofillSave {
      * [io.silencelen.andvari.core.app.AccountSnapshot.signedOutByServer]), not while the server is stopped or its pin
      * damaged, and not signed out. Both facts are read from the snapshot itself, so a fill process that never saw
      * the lock screen still tells.
+     *
+     * Not while the open copy is stopped at a jump of the server's change counter
+     * ([io.silencelen.andvari.core.app.AccountSnapshot.restoredStop]): a stopped copy takes no new login, since it never
+     * reads the queue and its backup file would not hold one. The lock screen carries no such stop, so a locked phone
+     * still takes the save; the shared code keeps such a login through the sign-out that ends the stop, for the next
+     * sign-in of the same account.
      */
     fun sessionTakesSaves(s: AppSnapshot): Boolean {
         val card = s.instance?.card
         if (card is InstanceCardState.Stopped || card is InstanceCardState.Damaged) return false
         return when (s.phase) {
             AppPhase.LOCKED -> s.locked != null && !s.locked!!.signedOutByServer
-            AppPhase.UNLOCKED -> s.account?.let { !it.serverStopped && !it.signedOutByServer } == true
+            AppPhase.UNLOCKED -> s.account?.let { !it.serverStopped && !it.signedOutByServer && it.restoredStop.isEmpty() } == true
             AppPhase.STARTING, AppPhase.ENTRY -> false
         }
     }

@@ -320,8 +320,12 @@ class PayloadTooLarge : Exception("body_too_large")
 fun Route.miscRoutes(s: Services) {
     val config = s.config
 
-    /** `GET /client-policy` (spec 03 §1.1), bucket `client_policy` 60/min per IP. */
+    /**
+     * `GET /client-policy` (spec 03 §1.1), bucket `client_policy` 60/min per IP. Served `no-store`: the answer carries
+     * the number of the last restore jump, and a proxy that kept it could serve an old rule with an old number.
+     */
     api(WireRoute.CLIENT_POLICY, s, Bucket.ipPerMinute("client_policy", 60)) {
+        call.response.headers.append(HttpHeaders.CacheControl, "no-store", false)
         respond(ClientPolicy.serializer(), s.policy.clientPolicy(now))
     }
 

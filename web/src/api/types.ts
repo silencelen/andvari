@@ -209,6 +209,10 @@ export interface SyncResponse {
   removedGrantsInfo?: RemovedGrantInfo[];
   /** Spec 03 §4 (additive): the account state's counter, which every write of it advances; absent from an older server. */
   accountStateSeq?: number | null;
+  /** The number the server's counter was moved to by the last run of its restore command; absent from an older server. */
+  lastJumpRev?: number | null;
+  /** Spec 03 §4: the count of the account's live requests for the operator's help (the wire decoder serves 0 where absent). */
+  recoveryRequests?: number;
 }
 
 // ---- shared vaults (spec 03 §10) ----

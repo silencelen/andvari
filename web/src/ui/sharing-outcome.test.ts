@@ -20,7 +20,10 @@ import {
   MOVE_STOPPED_REMOVE_HELD,
   MOVE_STOPPED_START,
   RENAME_UNKNOWN,
+  RESTORED_NOT_ASKED,
 } from "./copy";
+import { logActionText } from "./logactiontext";
+import { RESTORE_STOP } from "../vault/restorestop";
 import { moveResultText, moveStoppedText, renameErrorText } from "./Sharing";
 
 const OLD = "Family";
@@ -42,7 +45,7 @@ describe("the move's and the rename's lines follow what is known", () => {
     const blocked = moveStoppedText(stopped("remove", new LogActionError({ kind: "not_allowed", reason: "append_pending" })), OLD);
     expect(blocked).toBe(`${fill(MOVE_STOPPED_REMOVE_HELD, OLD)} ${LOG_APPEND_UNCONFIRMED}`);
     // Not sent at all: nothing changed, and the way on is said.
-    expect(moveStoppedText(stopped("remove", new LogActionError({ kind: "not_sent", vaultId: "v" })), OLD)).toBe(`${fill(MOVE_STOPPED_START, OLD)} ${LOG_NOT_SENT}`);
+    expect(moveStoppedText(stopped("remove", new LogActionError({ kind: "not_sent", vaultId: "v", reason: "forked" })), OLD)).toBe(`${fill(MOVE_STOPPED_START, OLD)} ${LOG_NOT_SENT}`);
   });
 
   it("a move stopped at an addition whose answer was lost: never 'not everyone has been added'", () => {
@@ -73,5 +76,17 @@ describe("the move's and the rename's lines follow what is known", () => {
       expect(renameErrorText(e), String(e)).toBe(RENAME_UNKNOWN);
     }
     expect(renameErrorText(new ApiError(409, "stale_meta", "x"))).not.toBe(RENAME_UNKNOWN);
+  });
+
+  it("a change the stop of a copy after a jump of the server's counter kept from leaving: the stop's own line; any other reason the gate's", () => {
+    expect(renameErrorText(new TrafficStoppedError(RESTORE_STOP, false)), "a rename").toBe(RESTORED_NOT_ASKED);
+    expect(renameErrorText(new TrafficStoppedError("forked", false)), "a rename, another reason").toBe(LOG_NOT_SENT);
+    expect(renameErrorText(new TrafficStoppedError(RESTORE_STOP, true)), "a rename that left: can't tell").toBe(RENAME_UNKNOWN);
+    expect(logActionText(new LogActionError({ kind: "not_sent", vaultId: "v", reason: RESTORE_STOP })), "a log action").toBe(RESTORED_NOT_ASKED);
+    expect(logActionText(new LogActionError({ kind: "not_sent", vaultId: "v", reason: "forked" })), "a log action, another reason").toBe(LOG_NOT_SENT);
+  });
+
+  it("the line where a stopped copy refuses a request is the owner's, approved on 26 November 2026", () => {
+    expect(RESTORED_NOT_ASKED).toBe("andvari didn't send this, because it stopped using this server on this device. Nothing was changed. You can do it after you sign out and sign in again.");
   });
 });

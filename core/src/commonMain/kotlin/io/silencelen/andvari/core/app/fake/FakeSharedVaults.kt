@@ -261,7 +261,9 @@ internal class FakeSharedVaults(private val app: FakeAppApi) : SharedVaultsApi, 
         vault.seq++
     }
 
-    override suspend fun createVault(name: String): VaultActionResult = app.act { s ->
+    // As the engine: over a copy stopped at a jump of the server's counter the vault is refused with the stop's own
+    // answer before anything is made; any other stop answers FAILED (the session's trouble).
+    override suspend fun createVault(name: String): VaultActionResult = app.act(asks = true) { s ->
         if (app.script.clockAhead) return VaultActionResult.CLOCK_AHEAD
         if (app.script.noSpaceForVaults) return VaultActionResult.OUT_OF_SPACE
         s.account.addVault(name, RoleInVault.OWNER)
@@ -467,6 +469,8 @@ internal class FakeSharedVaults(private val app: FakeAppApi) : SharedVaultsApi, 
 
     override suspend fun acceptIncoming(prompt: AccountPrompt.IncomingVault): VaultActionResult = app.act { s ->
         val found = incoming(s, prompt) ?: return VaultActionResult.STALE
+        // As the engine: a prompt that still stands, over a copy stopped at a jump, answers the stop and stays.
+        if (app.keptCopyStoppedAtJump()) return VaultActionResult.SERVER_STOPPED
         // Recorded once for the account, for this `add` alone: a later `add` asks again (FS-R6).
         found.incomingFrom = null
         app.publish()
@@ -475,6 +479,7 @@ internal class FakeSharedVaults(private val app: FakeAppApi) : SharedVaultsApi, 
 
     override suspend fun declineIncoming(prompt: AccountPrompt.IncomingVault): VaultActionResult = app.act { s ->
         val found = incoming(s, prompt) ?: return VaultActionResult.STALE
+        if (app.keptCopyStoppedAtJump()) return VaultActionResult.SERVER_STOPPED
         if (app.script.clockAhead) return VaultActionResult.CLOCK_AHEAD
         // A decline hides the vault on every device of the account and signs a `leave`, so the owner sees it.
         found.incomingFrom = null

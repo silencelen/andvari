@@ -128,11 +128,17 @@ internal abstract class RestoreTestKit {
         /** While set, every vault's creation is asked to wait this many seconds (`rate_limited`), as the server paces it. */
         var vaultCreationWait: Long? = null
 
+        /** The body of every log append answered with that wait, in order. */
+        val pacedBodies = ArrayList<String>()
+
         override suspend fun <T> call(route: WireRoute, pathParams: Map<String, String>, query: String?, bodyJson: String?, authenticated: Boolean, decode: (String) -> T): WireResult<T> {
             val refused = refuseAll
             if (refused != null && route != WireRoute.CLIENT_POLICY) return WireResult.Refused(refused.first, WireError(refused.second, "test"))
             val wait = vaultCreationWait
-            if (wait != null && route == WireRoute.LOG_APPEND) return WireResult.Refused(429, WireError("rate_limited", "test"), wait)
+            if (wait != null && route == WireRoute.LOG_APPEND) {
+                pacedBodies += bodyJson.orEmpty()
+                return WireResult.Refused(429, WireError("rate_limited", "test"), wait)
+            }
             return when (route) {
                 WireRoute.CLIENT_POLICY -> {
                     holdPolicy?.let { held ->
@@ -385,6 +391,18 @@ internal abstract class RestoreTestKit {
         /** Presses what draws [text], as a click on it does (its nearest node that takes a click); false when nothing does. */
         fun press(text: String): Boolean {
             var n: SemanticsNode? = node(text) ?: return false
+            while (n != null) {
+                val click = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                if (click != null) return click.action?.invoke() ?: false
+                n = n.parent
+            }
+            return false
+        }
+
+        /** Like [press], for the last node that draws [text]: a dialog whose title and button read the same is pressed at its button. */
+        fun pressLast(text: String): Boolean {
+            lines()
+            var n: SemanticsNode? = owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }.lastOrNull { textOf(it) == text } ?: return false
             while (n != null) {
                 val click = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)
                 if (click != null) return click.action?.invoke() ?: false

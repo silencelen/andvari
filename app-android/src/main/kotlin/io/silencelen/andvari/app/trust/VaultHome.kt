@@ -173,12 +173,13 @@ internal fun VaultList(
     onControls: (ListControls) -> Unit,
     header: @Composable () -> Unit,
     footer: @Composable () -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     onOpen: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val shown = remember(state.items, state.vaults, controls) { listView(state.items, controls, state.vaults) }
     PullToRefreshBox(isRefreshing = state.busy, onRefresh = { scope.launchOvertakable { c.refresh() } }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(16.dp)) {
             item(key = "header") {
                 Column {
                     header()

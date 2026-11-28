@@ -38,6 +38,9 @@ internal class ItemStore(private val cache: VaultCache) {
     val durable: Boolean get() = cache.durable
 
     fun cursor(): Long = cache.cursor()
+
+    /** The cursor as kept: 0 where none is kept, null where what is kept cannot be read ([VaultCache.cursorRead]). */
+    fun cursorRead(): Long? = cache.cursorRead()
     fun setCursor(rev: Long) = cache.setCursor(rev)
 
     fun upsertItem(row: SyncItem, item: VaultItem?) = cache.upsertItem(row.cached(), item)
@@ -160,6 +163,7 @@ internal class ItemStore(private val cache: VaultCache) {
     fun dropPending(vaultId: String) = cache.dropPending(vaultId)
     fun markStagedDenied(mutationId: String) = cache.markStagedDenied(mutationId)
     fun stagedDenied(): List<Mutation> = cache.stagedDenied().map { it.wire() }
+    fun queueInOrder(): List<Pair<Mutation, Boolean>> = cache.queueInOrder().map { (m, staged) -> m.wire() to staged }
 
     fun putHeld(h: HeldVault) = cache.putHeld(
         HeldVaultRecord(
@@ -216,7 +220,19 @@ internal class ItemStore(private val cache: VaultCache) {
     fun setTakenAway(vaultId: String, on: Boolean) = cache.setClientState(TAKEN_AWAY_PREFIX + vaultId, if (on) "1" else null)
     fun takenAway(vaultId: String): Boolean = cache.clientState(TAKEN_AWAY_PREFIX + vaultId) == "1"
 
+    // ---- the stop at a jump of the server's change counter ----
+
+    /**
+     * The mark of a copy that stopped at a jump of the server's counter: the device's cursor and the number served, as
+     * "cursor served"; null when this copy never stopped. Client state, so it shares the cache's transaction, survives a
+     * restart and a resync's [clear], and goes with the cache when the copy is deleted. Nothing clears it otherwise. Two
+     * numbers only.
+     */
+    fun restoredStop(): String? = cache.clientState(RESTORED_STOP)
+    fun setRestoredStop(cursor: Long, served: Long) = cache.setClientState(RESTORED_STOP, "$cursor $served")
+
     internal companion object {
+        const val RESTORED_STOP = "restore.stopped"
         const val LOG_HEAD_PREFIX = "vault.loghead."
         const val TAKEN_AWAY_PREFIX = "vault.takenaway."
         const val TRASH_PREFIX = "trash.kept."

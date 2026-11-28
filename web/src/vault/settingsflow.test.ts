@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
 import { memoryStorage } from "../api/devicesecret";
@@ -25,6 +26,10 @@ import {
   buildLeaves, changePassword, DELETE_TRIES, deleteAccount, escrowAtUnlock, FUTURE_LIMIT_MS, operatorOffer, PROOF_REFUSED, readEscrowSeen, reauth, refusalOf, type SettingsSession, type SettingsWire,
   setRecoveryPosture, vetoRecoveryRequest, writeEscrowSeen,
 } from "./settingsflow";
+import type { SharedLogSession } from "./sharedlogs";
+import { ESCROW_TURN_OFF, PASSWORD_CHANGE_UNKNOWN } from "../ui/copy";
+import { buttonNamed, buttonsNamed, click, closePage, draw, type Drawn, openPage, settle, type } from "../ui/dom.testkit";
+import { EscrowPrompt } from "../ui/EscrowPrompt";
 
 /**
  * Settings on the post-cut-over routes (design §13): the one re-authentication path, the password change, the
@@ -100,7 +105,7 @@ class FakeWire implements SettingsWire {
     return { sealedState: this.sealedState, seq: ++this.stateSeq };
   }
   async recoveryRequests() {
-    return [];
+    return { rows: [], unreadable: 0 };
   }
   async vetoRecoveryRequest(requestId: string, statement: string) {
     this.hit("veto");
@@ -464,4 +469,55 @@ describe("settings flows", () => {
     expect(await escrowAtUnlock(s, state, storage, NOW + 30)).toEqual({ kind: "settled", resealed: false });
     expect(wire.calls).toEqual([]);
   }, 120_000);
+
+  /** From the moment the server has taken a write on [route], this browser's storage refuses every write. */
+  function storageRefusesAfter(wire: FakeWire, storage: ReturnType<typeof memoryStorage>, route: "putRecovery" | "putAccountState"): void {
+    const put = (wire[route] as (...a: unknown[]) => Promise<AccountStateResponseV2>).bind(wire);
+    (wire as unknown as Record<string, unknown>)[route] = async (...a: unknown[]) => {
+      const r = await put(...a);
+      storage.set = () => {
+        throw new Error("QuotaExceededError");
+      };
+      return r;
+    };
+  }
+
+  it("the server takes the recovery choice's write and this browser's storage refuses to keep it: the choice's outcome is not known, and no mirror is set", async () => {
+    const { wire, s, storage, opened } = await setup();
+    const state = new AccountStateStore(opened.userId, opened.uvk, wire, storage);
+    storageRefusesAfter(wire, storage, "putRecovery");
+    const r = await setRecoveryPosture(s, state, storage, { posture: "private" }, PASSWORD, NOW);
+    expect({ kind: r.kind, sent: wire.calls.includes("putRecovery"), mirror: readMirror(storage, opened.userId) }).toEqual({ kind: "unknown", sent: true, mirror: null });
+  }, 120_000);
+
+  it("§4.5 at unlock: the re-seal's consent is taken by the server and this browser's storage refuses to keep it: the unlock is settled, as when it is kept", async () => {
+    const { wire, s, state, storage, B } = await consentedToA({ mirror: true, seen: rec.keys.recoveryA.fingerprint });
+    storageRefusesAfter(wire, storage, "putAccountState");
+    expect(await escrowAtUnlock(s, state, storage, NOW + 10)).toEqual({ kind: "settled", resealed: true });
+    expect(wire.escrowSelf).toMatchObject({ fingerprint: B });
+    expect(wire.calls).toContain("putEscrowSelf");
+  }, 120_000);
+
+  it("§4.5 at unlock, drawn: the person turns operator recovery off, the server takes the write and this browser's storage refuses to keep it: the prompt says the outcome is not known", async () => {
+    const { wire, s, state, storage } = await consentedToA({ mirror: false, seen: rec.keys.recoveryA.fingerprint });
+    openPage();
+    let drawn: Drawn | null = null;
+    try {
+      drawn = await draw(createElement(EscrowPrompt, { settings: s, shared: { accountState: state } as unknown as SharedLogSession, storage }));
+      const page = drawn.page;
+      for (let i = 0; i < 200 && buttonsNamed(page, ESCROW_TURN_OFF).length === 0; i++) await settle(1);
+      await type(page.querySelector("input[type=password]") as HTMLInputElement, PASSWORD);
+      storageRefusesAfter(wire, storage, "putRecovery");
+      await click(buttonNamed(page, ESCROW_TURN_OFF));
+      for (let i = 0; i < 3000 && wire.recovery === null; i++) {
+        await settle(1);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      for (let i = 0; i < 10; i++) await settle(1);
+      expect({ sent: wire.recovery !== null, unknown: (page.textContent ?? "").includes(PASSWORD_CHANGE_UNKNOWN) }).toEqual({ sent: true, unknown: true });
+    } finally {
+      await drawn?.unmount();
+      await closePage();
+    }
+  }, 180_000);
 });

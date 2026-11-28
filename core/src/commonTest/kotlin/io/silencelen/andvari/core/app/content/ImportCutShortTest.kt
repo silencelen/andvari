@@ -124,7 +124,7 @@ class ImportCutShortTest {
         assertFalse(c.state.csvImport!!.retryable, "nothing is left for a Retry to do")
         assertTrue(c.state.csvImport!!.kept, "kept, not failed: the view says so for the apps to draw")
         assertEquals(250, unsent(cache), "the rest waits on this device, counted")
-        assertEquals(250, c.state.items.size, "the kept ones show at once, as a queued save does; the sent ones come with the next pull")
+        assertEquals(450, c.state.items.size, "the kept ones show at once, as a queued save does, and so do the sent ones the server took")
 
         r.server.offline = false
         assertEquals(ActionResult.Ok, c.syncQuietly())
@@ -186,11 +186,11 @@ class ImportCutShortTest {
         val view = c.state.csvImport!!
         assertNull(view.error, view.error)
         assertEquals(450, r.server.itemRows.size)
-        // The check's probe P3: done, while the list shows none of them yet. The line says when they show, and not to
-        // import the file again before then (it would add them twice), never only "Added".
-        assertEquals(0, c.state.items.size)
-        assertEquals(ContentCopy.importDoneListedLater(450, view.vaultName), view.done)
-        assertEquals(ContentCopy.fillNames(CopyKey.IMPORT_DONE_LISTED_LATER, ContentCopy.Slot("450", false), ContentCopy.Slot(view.vaultName, true)), view.done)
+        // Done, never "interrupted". What the server took is held on the device at once, so the list shows them though
+        // the final pull got no answer.
+        assertEquals(450, c.state.items.size)
+        // Listed at once, so the line is the plain done line, never the one for items the list shows only later.
+        assertEquals(io.silencelen.andvari.core.app.ImportCopy.done(450, view.vaultName), view.done)
         r.server.offline = false
         assertEquals(ActionResult.Ok, c.syncQuietly())
         assertEquals(450, c.state.items.size, "the next sync shows them")
@@ -254,7 +254,7 @@ class ImportCutShortTest {
     }
 
     /**
-     * The check's probe P4, on a copy in memory: two items whose joint push the server refuses as too large. The engine
+     * On a copy in memory: two items whose joint push the server refuses as too large. The engine
      * splits the batch, the first item lands on its own, and the lock comes as it goes: one item saved and one not, and
      * the lines for exactly one saved item say so in the singular.
      */

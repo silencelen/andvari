@@ -374,6 +374,9 @@ dependencies {
     // testDebugUnitTest. Explicit JUnit4 provider: this is the first AGP module with unit tests,
     // and AGP's testDebugUnitTest runs JUnit4 natively (no useJUnitPlatform wiring needed).
     testImplementation(kotlin("test-junit"))
+    // Android's own SQLite and its cursor window under the JVM unit tests (tests only, decided on 22 November 2026): the
+    // app's storage is read there through the platform's code, as on a phone. Unit-test class paths only.
+    testImplementation(libs.robolectric)
     // See testOptions above: JNA's desktop dispatch library and a host libsodium for the JVM unit tests.
     testRuntimeOnly(libs.jna)
     // The shared code's own test server (FakeInstance and the helpers beside it), so the unit tests can walk the real

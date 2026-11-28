@@ -402,7 +402,8 @@ internal class FileSaveQueue(private val dir: String) : SaveQueueStore, StrictSa
 
     /**
      * The entries, bounded before anything is read: a file is sized first and never read past the entry bound, at
-     * most [SaveQueue.MAX_ENTRIES] are returned, and whatever else sits in the directory as an entry (a name that is
+     * most [SaveQueue.MAX_STORED] are returned (each account may have [SaveQueue.MAX_ENTRIES] of its own), and whatever
+     * else sits in the directory as an entry (a name that is
      * not an id, an oversized file, one past the count) is removed. Another process writes here.
      */
     override fun entries(): Map<String, ByteArray> = collect(names(), strict = false)
@@ -431,7 +432,7 @@ internal class FileSaveQueue(private val dir: String) : SaveQueueStore, StrictSa
             } else {
                 sizeOf(path)
             }
-            if (!listed || size == null || size > SaveQueue.MAX_ENTRY_BYTES || out.size >= SaveQueue.MAX_ENTRIES) {
+            if (!listed || size == null || size > SaveQueue.MAX_ENTRY_BYTES || out.size >= SaveQueue.MAX_STORED) {
                 // A temporary file of a write in flight is left to its writer; one left behind by a writer that died
                 // (older than a minute) goes with everything else.
                 if (!name.endsWith(".tmp") || staleTmp(path)) runCatching { fm.removeItemAtPath(path, error = null) }

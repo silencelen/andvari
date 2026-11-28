@@ -1261,7 +1261,7 @@ verified state stays as it was. Otherwise the replay's first refused entry decid
 other respect, at a sequence number where the device holds another hash, is a **fork**; any other is a
 **failure**; and a replay that refuses nothing but ends below the highest sequence number held, or
 beyond the served head, is **withholding**; a read again from the genesis that serves no entry at all
-changes nothing: the vault keeps its verified state and its standing. Where the replay accepted any
+is **withholding** too, and the verified state and hashes stay as they were. Where the replay accepted any
 entry, the verified state then stands at the last one, which can be below the old head.
 
 - **A failure** leaves the verified state at the last good entry. The device raises "This shared
@@ -1288,9 +1288,16 @@ entry, the verified state then stands at the last one, which can be below the ol
 
 - **Removal and leave.** A removal is attributed when the device verifies the `remove` (or its own
   `leave`) entry; otherwise it is shown as unverified. The vault's local data moves to the **holding
-  area** for 30 days, where items can still be copied out; in the Android and desktop apps, while the
-  person is added again and the device shows an invitation to that vault they can answer, the copy
-  does not open until they accept (decided on 22 and 23 November 2026), and it still goes on its day.
+  area** for 30 days, where items can still be copied out; in the Android, desktop and web apps, while
+  the person is added again and the device shows an invitation to that vault they can answer, the copy
+  is closed until they answer, and it still goes on its day. An accept that is taken brings the vault
+  back. A decline, an accept the server refused to record, or an accept whose outcome the device cannot
+  tell (no answer, an answer that does not say whether it was stored, or a request that never left)
+  opens the copy for that `add`, while the invitation may show again, until the vault is adopted, a
+  later `add` is asked, the app starts again or the page is reloaded (also a lock and an unlock, or a
+  sign-out, in every kind of app); a browser closes it at once after a reload, also offline. An
+  accept that fails on the device itself (its own storage) opens nothing; a decline opens it however
+  it fails (decided on 22, 23 and 24 November 2026).
   In the web client and in the Android and desktop apps (decided on 24 November 2026): when the person
   is added again and accepts, the held copy's items are put back, except an item the device already
   holds a served row of (readable or not) and an item whose deletion the server served while the copy

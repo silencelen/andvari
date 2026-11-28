@@ -30,6 +30,7 @@ import io.silencelen.andvari.core.model.wire.WireJson
 import io.silencelen.andvari.core.model.wire.WireRoute
 import io.silencelen.andvari.server.Clock
 import io.silencelen.andvari.server.HostCli
+import io.silencelen.andvari.server.RestoredStart
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
@@ -84,12 +85,16 @@ class RestoredStartTest {
 
     private fun Connection.rowCounts(): Map<String, Long> = tables().associateWith { long("SELECT COUNT(*) FROM \"$it\"") }
 
-    /** Every row of [table], in a fixed order, as text: what "changed nothing in it" compares. The command's record is left out of `meta`. */
+    /**
+     * Every row of [table], in a fixed order, as text: what "changed nothing in it" compares. The command's record and the
+     * number of its last jump are left out of `meta`, and the jumps' own rows out of `changes`.
+     */
     private fun Connection.rows(table: String): List<String> = createStatement().use { st ->
         st.executeQuery("SELECT * FROM \"$table\"").use { rs ->
             val n = rs.metaData.columnCount
             buildList { while (rs.next()) add((1..n).joinToString("|") { rs.getString(it) ?: "∅" }) }
-                .filterNot { table == "meta" && it.startsWith("$recordKey|") }
+                .filterNot { table == "meta" && (it.startsWith("$recordKey|") || it.startsWith("${RestoredStart.LAST_JUMP_KEY}|")) }
+                .filterNot { table == "changes" && it.split('|').let { r -> r[1] == "counter" && r[2] == "jump" } }
                 .sorted()
         }
     }
@@ -221,10 +226,12 @@ class RestoredStartTest {
      * runs on the database, is refused and changes nothing. Run on the put-back files with the server stopped, it ends
      * every session, marks every device signed out, closes every link and device link, closes every request of an account
      * for the operator's help (past the mailed code: ended as refused, its answer dropped; before it: cancelled) and leaves
-     * the decoy as it was, writes its record into the server's own settings, and leaves
-     * every row of the accounts' content and settings, the audit, the retention fence and the change counter as they
-     * were; every table but `device_links` (whose rows in progress go, as a cancel removes them) and `meta` (one row more:
-     * the record) holds as many rows as before. A second run ends and closes nothing.
+     * the decoy as it was, writes its record and the number of its jump into the server's own settings, and leaves
+     * every row of the accounts' content and settings, the audit, the retention fence and every change row as they
+     * were; it raises the change counter by one row of `changes`; every table but
+     * `device_links` (whose rows in progress go, as a cancel removes them), `meta` (two rows more: the record and the
+     * jump's number) and `changes` (the jump's row) holds as many rows as before. A second run ends and closes nothing,
+     * and raises the counter again from the first jump, with one more row of `changes` and the same two rows of `meta`.
      */
     @Test fun theCommandEndsAndClosesWhatIsInProgressRemovesNoDataAndASecondRunEndsNothing() = world {
         val op = operator()
@@ -268,6 +275,8 @@ class RestoredStartTest {
             assertTrue(openLinks >= 2, "links in progress $openLinks")
             assertNull(record(env), "no record before the command")
 
+            // The highest number the backup holds or has handed out: where the counter's jump starts.
+            val from = db(env) { c -> maxOf(c.long("SELECT MAX(rev) FROM changes"), c.long("SELECT seq FROM sqlite_sequence WHERE name='changes'")) }
             val at0 = server.now()
             val ran = adminRestored(env)
             val at1 = server.now()
@@ -275,7 +284,8 @@ class RestoredStartTest {
             assertTrue("sessions ended: $liveSessions " in ran.out && "devices marked signed out: $liveDevices\n" in ran.out, ran.out)
             assertTrue("\n  links in progress closed: $openLinks\n" in ran.out && "\n  device links in progress closed: 2\n" in ran.out, ran.out)
             assertTrue("\n  requests for the operator's help closed: 3\n" in ran.out, ran.out)
-            assertFalse("counter" in ran.out, "the command says nothing of a change counter: ${ran.out}")
+            val to = db(env) { it.long("SELECT MAX(rev) FROM changes") }
+            assertTrue("\n  change counter raised from $from to $to\n" in ran.out, ran.out)
 
             db(env) { c ->
                 assertEquals(0L, c.long("SELECT COUNT(*) FROM sessions WHERE revokedAt IS NULL"), "every session ended")
@@ -287,9 +297,11 @@ class RestoredStartTest {
                 assertEquals(0L, c.long("SELECT COUNT(*) FROM recovery_requests WHERE userId IS NOT NULL AND state IN ('verified','fulfilled')"), "none left waiting or answered")
                 assertEquals(requestsBefore, c.requestRowsKept(), "no other column of a request changed, and the decoy is as it was")
                 val after = c.rowCounts()
-                assertEquals(counts - "device_links" - "meta", after - "device_links" - "meta", "no row of any other table removed or added, changes included")
-                assertEquals(counts.getValue("meta") + 1, after.getValue("meta"), "one row of meta: the command's record")
-                assertEquals(before, untouched.associateWith { c.rows(it) }, "the accounts' content and settings, the requests, the audit, the fence and the counter are as they were")
+                assertEquals(counts - "device_links" - "meta" - "changes", after - "device_links" - "meta" - "changes", "no row of any other table removed or added")
+                assertEquals(counts.getValue("meta") + 2, after.getValue("meta"), "two rows of meta: the command's record and the jump's number")
+                assertEquals(counts.getValue("changes") + 1, after.getValue("changes"), "one row of changes: the jump's")
+                assertEquals(1L, c.long("SELECT COUNT(*) FROM changes WHERE rev=? AND kind='counter' AND entityId='jump' AND vaultId IS NULL", to))
+                assertEquals(before, untouched.associateWith { c.rows(it) }, "the accounts' content and settings, the requests, the audit, the fence and every change row are as they were")
             }
 
             // The record: the time and the counts, in the server's own settings, and printed.
@@ -307,6 +319,11 @@ class RestoredStartTest {
             for (line in listOf("sessions ended: 0 ", "devices marked signed out: 0\n", "\n  links in progress closed: 0\n", "\n  device links in progress closed: 0\n", "\n  requests for the operator's help closed: 0\n")) {
                 assertTrue(line in again.out, "a second run ends nothing: ${again.out}")
             }
+            // A second run raises the counter again, from the first jump, with one more row of changes and the same two rows more of meta.
+            val to2 = db(env) { it.long("SELECT MAX(rev) FROM changes") }
+            assertTrue(to2 >= to + RestoredStart.JUMP_STEP, "the second jump: $to2 after $to")
+            assertTrue("\n  change counter raised from $to to $to2\n" in again.out, again.out)
+            assertEquals(counts.getValue("changes") + 2 to counts.getValue("meta") + 2, db(env) { it.rowCounts().let { r -> r.getValue("changes") to r.getValue("meta") } })
             db(env) { c -> assertEquals(before, untouched.associateWith { c.rows(it) }, "and changes nothing else") }
         }
         // The server starts on the database the command left; a new sign-in works.
@@ -836,7 +853,10 @@ class RestoredStartTest {
 
     /**
      * A save made on a device that keeps its copy at rest while the server was down for the restore: across the forced
-     * sign-in after the command it is kept, and once its person signs in again it reaches the server.
+     * sign-in after the command it is kept, and once its person signs in again it reaches the server. The first sync after
+     * that sign-in sends the waiting save before it pulls (the order kept for 1.0.0); its pull is then served the jump
+     * above the device's cursor, so the device stops its copy and the sync answers `halted`, the phone holding both
+     * items, and the save is on the server.
      */
     @Test fun aSaveMadeOfflineDuringTheRestoreSurvivesTheForcedSignInAndReachesTheServer() = world {
         operator()
@@ -858,7 +878,7 @@ class RestoredStartTest {
         assertIs<SignIn.SignedIn>(signInAgain(ah))
         val s = ah.account(origin)!!
         assertTrue("offline 1" in itemNames(s.items(v)), "the unsent save is kept across the sign-in: ${itemNames(s.items(v))}")
-        assertIs<SyncOutcome.Synced>(s.sync())
+        assertEquals(SyncOutcome.Refused("halted"), s.sync(), "the save is sent, then the jump stops the copy")
         assertEquals(setOf("before", "offline 1"), itemNames(s.items(v)), "after the sync the phone holds both")
         val fresh = account(passwordDevice("fresh", email))
         fresh.synced()

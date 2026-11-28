@@ -26,6 +26,7 @@ import io.silencelen.andvari.core.app.ItemDetail
 import io.silencelen.andvari.core.app.ItemSummary
 import io.silencelen.andvari.core.app.OneTimeCode
 import io.silencelen.andvari.core.app.SecretField
+import io.silencelen.andvari.core.app.content.ContentCopy
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.emptyLine
 import io.silencelen.andvari.core.app.content.VaultContent
@@ -150,19 +151,21 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
         Box(Modifier.padding(pad).fillMaxSize()) {
             // What the page says above whichever vault screen is on show: the account's lines, then the content's notice
             // (a write whose screen left while it was on the wire answers here), then what the bar answered.
-            val above: @Composable () -> Unit = {
+            // [told]: the model is told the notice is drawn only where it cannot scroll out of view, the list at its very top.
+            val above: @Composable (Boolean) -> Unit = { told ->
                 header()
-                VaultNotice(c, state)
+                VaultNotice(model, c, state, told)
                 (barAnswer ?: transfer.answer)?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
             }
+            val listState = androidx.compose.runtime.remember(opening) { androidx.compose.foundation.lazy.LazyListState() }
             if (onList) {
-                VaultList(c, state, controls, { controls = it }, header = { above(); VaultListLines(c, state) }, footer = {
+                VaultList(c, state, controls, { controls = it }, header = { above(!listState.canScrollBackward); VaultListLines(c, state) }, listState = listState, footer = {
                     RecentlyRemovedSection(c, state)
                     AutofillSavesSection(c, state)
                 }) { open = it }
             } else {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    above()
+                    above(false)
                     when {
                         // The bad-password offer opens the item: its detail, or its editor with a new password, unsaved, on show.
                         health != null -> HealthPanel(model, c, state, health) { itemId, generate ->
@@ -235,13 +238,42 @@ internal fun noticeWarns(kind: io.silencelen.andvari.core.app.content.ContentNot
 }
 
 /**
- * [ContentState.notice] with its Close: once, above every vault screen, as the current app's bars. A notice that
- * [noticeWarns] is its error bar (the error container, announced at once); any other is its notice bar.
+ * The notice [token] is drawn here: the model is told while this window is in front (resumed), from then until the
+ * window pauses, the notice changes or the screen that draws it is left ([TrustModel.noticeDrawn],
+ * [TrustModel.noticeNotDrawn]). The model counts the time; a recomposition tells it nothing new.
  */
 @Composable
-internal fun VaultNotice(c: VaultContent, state: ContentState) {
+internal fun NoticeOnShow(model: TrustModel, token: Long) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(model, token, owner) {
+        var drawn = false
+        fun tell(now: Boolean) {
+            if (now == drawn) return
+            drawn = now
+            if (now) model.noticeDrawn(token) else model.noticeNotDrawn(token)
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            tell(event.targetState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+        }
+        owner.lifecycle.addObserver(observer)
+        tell(owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            tell(false)
+        }
+    }
+}
+
+/**
+ * [ContentState.notice] with its Close: once, above every vault screen, as the current app's bars. A notice that
+ * [noticeWarns] is its error bar (the error container, announced at once); any other is its notice bar. While it is
+ * drawn and [told], the model is told ([NoticeOnShow]); the screens that scroll the line away pass false.
+ */
+@Composable
+internal fun VaultNotice(model: TrustModel, c: VaultContent, state: ContentState, told: Boolean) {
     val lines = noticeLines(state)
     if (lines.isEmpty()) return
+    if (told) state.noticeToken?.let { NoticeOnShow(model, it) }
     val warn = noticeWarns(state.noticeKind)
     val colors = if (warn) {
         androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
@@ -288,12 +320,21 @@ internal val LocalFirstVaultView = androidx.compose.runtime.staticCompositionLoc
 private class Editing(val kind: String, val itemId: String?, val generate: Boolean = false)
 
 /**
+ * An attached file's Save opens the system's picker: not on a copy stopped at a jump of the server's change counter,
+ * whose files are not fetched from that server. The picker makes its document before the file is read, so it is not
+ * opened where no file can come.
+ */
+internal fun attachmentSaveOpensPicker(copyStopped: Boolean): Boolean = !copyStopped
+
+/**
  * An item's files on its detail: each by name and size, saved on request to a place the person picks (the picker is
  * another app's screen, so the excursion is armed). The decrypted bytes live only for the write and are zeroed after.
+ * On a stopped copy ([LocalRestoredStop]) the files stay listed, and Save says the stopped server's line at once.
  */
 @Composable
 private fun AttachmentsOnDetail(c: VaultContent, d: ItemDetail) {
     if (d.attachments.isEmpty()) return
+    val copyStopped = LocalRestoredStop.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember(c, d.itemId) { mutableStateOf<AttachmentView?>(null) }
@@ -327,9 +368,13 @@ private fun AttachmentsOnDetail(c: VaultContent, d: ItemDetail) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(a.name + "  ·  " + sizeText(a.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Quieter(UiText.ph(Placeholder.ATTACHMENT_SAVE)) {
-                pending = a
-                ExternalExcursion.begin()
-                saver.launch(a.name)
+                if (!attachmentSaveOpensPicker(copyStopped)) {
+                    answer = UiText.ph(Placeholder.ATTACHMENT_SAVE_COPY_STOPPED).shown()
+                } else {
+                    pending = a
+                    ExternalExcursion.begin()
+                    saver.launch(a.name)
+                }
             }
         }
     }

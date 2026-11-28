@@ -105,7 +105,7 @@ class SharedCodeNewStatesTest {
         assertTrue(src("VaultHome.kt").contains("trash = { scope.launchOvertakable { said(actionAnswer(c.openTrash())) } }"))
         assertTrue(items.contains("(barAnswer ?: transfer.answer)?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }"))
         // VaultNotice shows above every vault screen.
-        assertTrue(Regex("""VaultNotice\(c, state\)""").containsMatchIn(items), "VaultNotice is called")
+        assertTrue(Regex("""VaultNotice\(model, c, state, told\)""").containsMatchIn(items), "VaultNotice is called")
     }
 
     /**

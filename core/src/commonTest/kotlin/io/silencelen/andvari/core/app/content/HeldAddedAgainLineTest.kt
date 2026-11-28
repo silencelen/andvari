@@ -17,12 +17,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The approved sentence of a kept copy closed because its person was added again (decided on 22 November 2026), as a
+ * The approved sentence of a kept copy closed because its person was added again (decided on 22 November 2026 and
+ * changed on 24 November 2026), as a
  * person reads it: {0} the vault's name in its quotes, or the plain words "a vault" without them where no name is
  * known; {1} the day the copy goes.
  */
 internal fun addedAgainSentence(vaultName: String?, day: String): String {
-    val sentence = "You were added to “{0}” again. Until you accept, this device can't open the copy it kept. Accept before {1} to get it back. On that day it goes from this device."
+    val sentence = "You were added to “{0}” again. Until you answer, this device can't open the copy it kept. Accept before {1} to get it back, or decline to open the copy again. On that day it goes from this device."
     val named = if (vaultName == null) sentence.replace("“{0}”", "a vault") else sentence.replace("{0}", vaultName)
     return named.replace("{1}", day)
 }

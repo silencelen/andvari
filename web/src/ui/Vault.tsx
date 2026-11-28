@@ -54,6 +54,7 @@ import { Empty } from "./Empty";
 import { estimateStrength } from "./strength";
 import { windowRange, type WindowRange } from "./virtual";
 import { NoPersonalVaultNotice } from "./NoPersonalVault";
+import { RecoveryAlert } from "./RecoveryAlert";
 import { SharedPrompts } from "./SharedPrompts";
 import { EscrowPrompt } from "./EscrowPrompt";
 import { QuotaShortError } from "../vault/quota";
@@ -70,7 +71,8 @@ import {
   VAULT_GONE_UNCHECKED_NOTICE,
   VAULT_LEFT_FROZEN_NOTICE,
 } from "./copy";
-import { CARD_FORK, COPY_FOLLOWS_SERVER, GENERATE_REPLACE_ASK, kdfRefusalText, OFFLINE_OPENED, OFFLINE_TRY_SERVER, PERSONAL_REMOVAL_REFUSED, OWNER_OUT_OF_SPACE, OWNER_OUT_OF_SPACE_THEIRS, OWNER_OUT_OF_SPACE_YOURS, SERVER_KEYS_NOT_KNOWN_OPENED, SESSION_ENDED_COPY, SESSION_NOT_CONFIRMED_COPY } from "./copy";
+import { CARD_FORK, COPY_FOLLOWS_SERVER, GENERATE_REPLACE_ASK, kdfRefusalText, OFFLINE_OPENED, OFFLINE_TRY_SERVER, PERSONAL_REMOVAL_REFUSED, OWNER_OUT_OF_SPACE, OWNER_OUT_OF_SPACE_THEIRS, OWNER_OUT_OF_SPACE_YOURS, RESTORED_STATUS, SERVER_KEYS_NOT_KNOWN_OPENED, SESSION_ENDED_COPY, SESSION_NOT_CONFIRMED_COPY } from "./copy";
+import { RestoredStopLines } from "./RestoredStop";
 import { endedUnconfirmed } from "./sessionend";
 import { CopyBeingRemovedError } from "../vault/policywipe";
 
@@ -301,15 +303,28 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
   const copySyncedAt = useRef(store.lastSyncAt);
   const online = wsUp && syncOk;
   const degraded = !wsUp || !syncOk;
+  // A copy stopped after a jump of the server's counter (vault/restorestop.ts) asks the server nothing: no sync's state
+  // is true of it, so its status says that instead.
+  const restoredCopy = readOnlyCopy && store.readOnlyCopyReason() === "restored";
   // a11yweb-04/AM-3: one connectivity string — the tooltip AND the visually-hidden text
   // twin in the appbar read from it, so a screen reader hears the state flip.
-  const connStatus = online
+  const connStatus = restoredCopy
+    ? RESTORED_STATUS
+    : online
     ? "Connected"
     : syncLimit !== null
       ? syncLimit
       : wsUp
       ? "Last sync failed — will retry"
       : "Live updates down — checking for changes every 60 s";
+  // The alert of a recovery request (RecoveryAlert): the syncs completed, the count the last one was served with, and
+  // whether it may ask the server at all: not over the copy of a session the server ended (no pair), nor under a fork.
+  const [syncsDone, setSyncsDone] = useState(0);
+  const syncedRecoveryCount = useCallback(() => store.recoveryRequestsCounted, [store]);
+  const alertMayAsk = useCallback(() => {
+    const why = store.readOnlyCopyReason();
+    return client.getTokens() !== null && why !== "ended" && why !== "forked";
+  }, [client, store]);
   // Manual "Sync now" (F29): disabled while a click-driven sync is in flight.
   const [syncBusy, setSyncBusy] = useState(false);
   // Type-to-search on unlock is a desktop convenience; autofocusing on touch pops the
@@ -417,6 +432,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
     try {
       await store.sync();
       setSyncOk(true);
+      setSyncsDone((n) => n + 1); // the alert of a recovery request compares the count this sync was served with
       // A pull that landed reached the server (its stamp moved past the copy's): the vault is no longer only this browser's copy.
       if (store.lastSyncAt !== copySyncedAt.current) setFromCopy(false);
       // G04: a landed full sync is the ONE moment the store's item set is provably COMPLETE, so
@@ -829,7 +845,11 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
       {copyLineView !== null && copyLineView === view && (
         <div className="msg info top-prompt" style={{ display: "block" }} role="status">{COPY_FOLLOWS_SERVER}</div>
       )}
-      {!fromCopy && <SharedPrompts shared={store.sharedLogs()} onChanged={() => void syncNow()} />}
+      {/* Design §9.3 step 2, first of the prompts and on every view: a request for the operator's help made for this
+          account. A stopped copy still shows it and still sends its Cancel (decided on 26 November 2026). */}
+      <RecoveryAlert settings={settings} userId={account.userId} stopped={restoredCopy} mayAsk={alertMayAsk} syncs={syncsDone} counted={syncedRecoveryCount} />
+      {/* A stopped copy is not offered the shared vaults' prompts (handed none): each answer is a write of a vault's history. */}
+      {!fromCopy && <SharedPrompts shared={restoredCopy ? null : store.sharedLogs()} onChanged={() => void syncNow()} />}
       {/* Design §3.13: a move whose old vault's deletion is signed and waiting says so here, first, and offers to finish. */}
       {!readOnlyCopy && !fromCopy && <UnfinishedMoves store={store} onChanged={() => void syncNow()} />}
       {/* Design §4.5 at unlock: the silent re-seal after a signed rotation, or "Keep that?" / the unsigned-change warning. */}
@@ -838,6 +858,9 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
       {/* §4.4: the copy of a session the server ended says so instead ("with a notice in view"). */}
       {readOnlyCopy && store.readOnlyCopyReason() === "ended" ? (
         <div className="msg info" style={{ display: "block" }} role="status">{endedUnconfirmed(account.userId) ? SESSION_NOT_CONFIRMED_COPY : SESSION_ENDED_COPY}</div>
+      ) : restoredCopy ? (
+        // A copy stopped after a jump of the server's counter: why, how to keep its saves, and whom to ask.
+        <RestoredStopLines />
       ) : readOnlyCopy ? (
         <div className="msg err" style={{ display: "block" }} role="alert">{CARD_FORK}</div>
       ) : null}

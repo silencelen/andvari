@@ -158,7 +158,7 @@ describe("the identity card's states on the web (design §4.4, §12.3, §13; app
     expect(server.credentialed).toEqual([]);
   });
 
-  it("a fork: CARD_FORK, Forget this server (it says it deletes the copy), and nothing at all leaves afterwards", async () => {
+  it("a fork with no session kept: CARD_FORK, Forget this server (it says it keeps the copies, as it deletes none there), and nothing at all leaves afterwards", async () => {
     const ctx = await pinned(server, ORIGIN, 2);
     server.served = OTHER;
     const s = await settlePin(ctx.pins, ORIGIN);
@@ -166,7 +166,8 @@ describe("the identity card's states on the web (design §4.4, §12.3, §13; app
     if (s.kind !== "stop") return;
     const html = markup(createElement(PinStop, { ctx, first: s.first, onRetry: () => {} }));
     expect(html).toContain(C.CARD_FORK);
-    expect(html).toContain(C.FORGET_DELETES_COPY);
+    expect(html).not.toContain(C.FORGET_DELETES_COPY);
+    expect(html).toContain(C.FORGET_KEEPS_COPIES);
     expect(buttons(html)).toEqual([C.FORGET_THIS_SERVER]);
     server.requests.length = 0;
     expect((await signInOf(ctx)).kind).toBe("pin");
@@ -314,6 +315,6 @@ describe("the identity card's states on the web (design §4.4, §12.3, §13; app
 
   it("a kept session at an origin with no pin record shows entry 12 too, as core's engine shows its orphan", () => {
     const held = WELCOME.slice(WELCOME.indexOf("function HeldWithoutPin("), WELCOME.indexOf("export function PinStop("));
-    expect(held).toContain("return <RecordDamaged origin={ctx.origin} onForget={() => void forget()} userId={held.session.userId} />;");
+    expect(held).toContain("return <RecordDamaged origin={ctx.origin} onForget={forget} userId={held.session.userId} />;");
   });
 });

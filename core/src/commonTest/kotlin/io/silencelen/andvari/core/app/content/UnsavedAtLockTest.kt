@@ -27,10 +27,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * What the key fix left (keys-1, item 4, "Not done: telling the person"): a change a lock overtook before this device
- * kept it is neither kept nor lost silently. The next unlock's content says which item was not saved (by name, never a
- * secret of it), and how many items of an import were and were not; the note lives in this process's memory only,
- * nothing about it is written anywhere, it is said once, and it is gone with the process.
+ * A change a lock overtook before this device kept it is neither kept nor lost silently. The next unlock's content says
+ * which item was not saved (by name, never a secret of it), and how many items of an import were and were not; the
+ * names live in this process's memory only and are said once. (Beside them the device keeps kinds and numbers, never a
+ * name, so that an app ended while locked still tells it: [UnsavedAtRestTest].)
  */
 class UnsavedAtLockTest {
     private class Disk : KeptStorage {
@@ -38,7 +38,9 @@ class UnsavedAtLockTest {
         val blobSets = HashMap<String, InMemoryBlobs>()
         override fun record(name: String): FillSnapshotStore = records.getOrPut(name) { InMemoryFillSnapshots() }
         override fun blobs(name: String): BlobStore = blobSets.getOrPut(name) { InMemoryBlobs() }
-        fun holds(): List<String> = records.filterValues { it.bytes != null }.keys.sorted() + blobSets.filterValues { it.ids().isNotEmpty() }.keys.sorted()
+        /** The kept records that hold something, but the one of kinds and numbers beside the note ([UnsavedAtRestTest]). */
+        fun holds(): List<String> = records.filterValues { it.bytes != null }.keys.filterNot { it.endsWith(ContentStores.UNSAVED) }.sorted() +
+            blobSets.filterValues { it.ids().isNotEmpty() }.keys.sorted()
     }
 
     private class TestHost(val r: ItemRig) : ContentHost {

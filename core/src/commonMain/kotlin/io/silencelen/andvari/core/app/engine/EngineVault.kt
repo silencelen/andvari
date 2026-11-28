@@ -10,6 +10,8 @@ import io.silencelen.andvari.core.client.InMemoryVaultCache
 import io.silencelen.andvari.core.client.VaultCache
 import io.silencelen.andvari.core.client.devicelink.BundleCheckpoints
 import io.silencelen.andvari.core.client.items.BellSocket
+import kotlin.concurrent.atomics.decrementAndFetch
+import kotlin.concurrent.atomics.incrementAndFetch
 import io.silencelen.andvari.core.client.items.EventBell
 import io.silencelen.andvari.core.client.items.ItemCacheNames
 import io.silencelen.andvari.core.client.items.ItemEngine
@@ -54,6 +56,22 @@ interface VaultCacheFiles {
      * end deletes it.
      */
     fun rename(from: String, to: String): Boolean = false
+
+    /**
+     * Whether the cache file [fileName] of [userId] carries the mark of a stop at a jump of the server's change counter
+     * ([io.silencelen.andvari.core.client.items.ItemStore.RESTORED_STOP]): false where it carries none, or where there is
+     * no such file; null where that cannot be read (it may be a stop: the sign-out's question counts it as one, and no
+     * road but a stop's own end deletes such a copy). The default opens the file as a
+     * cache and closes it again; a platform whose opening may create or delete a file reads the mark without it.
+     */
+    fun stopMarked(fileName: String, userId: String): Boolean? = runCatching {
+        val cache = open(fileName, userId)
+        try {
+            cache.clientState(io.silencelen.andvari.core.client.items.ItemStore.RESTORED_STOP) != null
+        } finally {
+            cache.close()
+        }
+    }.getOrNull()
 }
 
 /**
@@ -72,11 +90,43 @@ class SqliteVaultCacheFiles(
         this.move = move
     }
 
+    private var exists: ((path: String) -> Boolean)? = null
+
+    /**
+     * With [exists] as well, the platform's check that a path is there: the mark of a copy that is not there is then
+     * false without the database being opened, so that the question leaves no empty file where the server's rules may
+     * forbid a copy at rest. Without it the database is opened to read the mark, which makes a file on platforms whose
+     * opening creates one.
+     */
+    constructor(
+        dir: String,
+        move: (from: String, to: String) -> Boolean,
+        remove: (path: String) -> Boolean,
+        exists: (path: String) -> Boolean,
+    ) : this(dir, move, remove) {
+        this.exists = exists
+    }
+
     private fun path(fileName: String) = dir.trimEnd('/') + "/" + fileName
 
     override fun rename(from: String, to: String): Boolean = move?.invoke(path(from), path(to)) ?: false
 
     override fun open(fileName: String, userId: String): VaultCache = sqliteVaultCache(path(fileName), userId)
+
+    /** The mark read straight from the database ([stopMarkedAt]): no account is checked and no table is made. */
+    override fun stopMarked(fileName: String, userId: String): Boolean? = stopMarkedAt(fileName)
+
+    /**
+     * The mark of a stop in the file [fileName], read without opening it as a cache: no account is needed, and nothing
+     * of the file is migrated or replaced. True where it carries the mark, false where it carries none (a database with
+     * no state written yet included, and a file that is not there where the platform's existence check was given), null
+     * where it cannot be read.
+     */
+    fun stopMarkedAt(fileName: String): Boolean? {
+        val p = path(fileName)
+        if (exists?.invoke(p) == false) return false
+        return io.silencelen.andvari.core.client.sqliteRestoredStopMarked(p)
+    }
 
     override fun delete(fileName: String): Boolean {
         val p = path(fileName)
@@ -143,6 +193,12 @@ internal class EngineVault private constructor(
     val recoveryRequestsCounted: Int get() = answered.recoveryRequests
 
     /**
+     * A push of this opening is in flight ([AnsweredRev.pushInFlight]), or it was answered and its rows are not settled
+     * yet ([ItemEngine.outbound]): what waits cannot be counted as not sent now.
+     */
+    val pushInFlight: Boolean get() = answered.pushInFlight || items.outbound() != null
+
+    /**
      * What this opening's cache holds to send, for a composition that carries it ([QueuedCarry]). Read while the vault
      * is open, before [close].
      */
@@ -173,6 +229,24 @@ internal class EngineVault private constructor(
         app.publish()
     }
 
+    /**
+     * The number of the server's last jump, served with its rules, lies above this copy's cursor
+     * ([io.silencelen.andvari.core.client.items.ItemEngine.stopAtServedJump]): the copy stops as at a pull that met the
+     * jump, and is no longer opened for a rule's removal; its bell closes and its state says the stop. The answer is
+     * the item engine's: true stopped, false not above, null where the cursor cannot be read.
+     */
+    fun stopAtJumpInRules(lastJump: Long): Boolean? {
+        val stopped = items.stopAtServedJump(lastJump)
+        if (stopped != true) return stopped
+        wipeOwed = false
+        app.scope.launch {
+            closeBellAtStop()
+            content.republish()
+            app.publish()
+        }
+        return true
+    }
+
     /** [carry] (what a lock kept of a copy held in memory) joins this opening's cache, before anything runs in it. */
     fun takeCarry(carry: QueuedCarry) = carry.into(cache)
 
@@ -195,8 +269,21 @@ internal class EngineVault private constructor(
     fun follow(onChange: () -> Unit) {
         var first = true
         subscription = content.observe {
+            // The copy stopped at a jump of the server's counter while this vault was open: its bell is closed now.
+            if (items.stoppedAtJump) closeBellAtStop()
             if (first) first = false else if (!closed) onChange()
         }
+    }
+
+    /**
+     * A copy stopped at a jump of its server's change counter rings no bell (decided on 26 November 2026): its ticket and
+     * its socket are not asked of that server. The bell running when the stop arrives is stopped and dropped, so neither
+     * a return to the foreground nor a network's return dials it again, and the live updates say it is not running.
+     */
+    private fun closeBellAtStop() {
+        val b = bell ?: return
+        bell = null
+        b.stop()
     }
 
     /** Run [body] in the API's scope for as long as this vault is open; a lock cancels it. */
@@ -340,7 +427,8 @@ internal class EngineVault private constructor(
      */
     private fun startBell() {
         val socket = bellSocket ?: return
-        if (closed) return
+        // No bell over a copy stopped at a jump of the server's counter ([closeBellAtStop]).
+        if (closed || items.stoppedAtJump) return
         val b = EventBell(
             app.clientFor(origin), socket,
             onRing = { rev ->
@@ -432,6 +520,8 @@ internal class EngineVault private constructor(
         if (keepUses) keepUsesAtLock()
         usageRecorder.clear()
         try {
+            // What the opening took to say and the app never reported shown is said by the next one.
+            content.giveBackUnseen()
             content.close()
             items.close()
         } finally {
@@ -449,7 +539,7 @@ internal class EngineVault private constructor(
          * from before is deleted (nothing is kept at rest that the server forbids; a policy never read counts as
          * forbidding).
          */
-        fun compose(app: EngineAppApi, open: EstablishedSession, carry: QueuedCarry? = null, haltForUpdate: Boolean = false): EngineVault {
+        fun compose(app: EngineAppApi, open: EstablishedSession, carry: QueuedCarry? = null, haltForUpdate: Boolean = false, inMemory: Boolean = false): EngineVault {
             val engine = app.engine
             val crypto = engine.crypto
             val origin = open.origin
@@ -487,18 +577,36 @@ internal class EngineVault private constructor(
             // consent counts as well (the desktop's "keep me signed in").
             // A copy whose wipe the policy calls for is opened as it is, at rest, halted, for the policy's run: nothing of it
             // is removed before the run has counted it (decided on 2026-11-17). A copy already counted is not opened again.
-            val owed = app.policyWipe.owed(origin, userId)
+            // [inMemory]: the person answered the question before "Keep me signed in" goes off over a stopped copy
+            // ([EngineAppApi.keepOffEnd]): this composition is in memory, and the copy at rest is deleted after it.
+            val owedRun = !inMemory && app.policyWipe.owed(origin, userId)
             // A copy that cannot be opened is left as it is (the run counts it as "cannot tell"); this opening is in memory.
-            val owedCache = if (owed) engine.cacheFiles?.let { f -> runCatching { f.open(cacheName(app, origin, userId), userId) }.getOrNull() } else null
-            val atRest = owedCache != null || (!owed && app.policies.get(origin)?.offlineCacheAllowed == true && engine.keepsAtRest())
+            val owedCache = if (owedRun) engine.cacheFiles?.let { f -> runCatching { f.open(cacheName(app, origin, userId), userId) }.getOrNull() } else null
+            // A copy that cannot be opened and whose stop cannot be read is left by the run before any request, its removal
+            // still owed ([EnginePolicyWipe]): no removal comes while it stays so. This opening is then an ordinary one in
+            // memory beside it: the server's list, changes taken and sent, no line of a removal; the copy is not touched.
+            val beside = owedRun && owedCache == null && app.copyStopRead(origin, userId) == null
+            val owed = owedRun && !beside
+            val usual = owedCache != null || (!owed && !inMemory && app.policies.get(origin)?.offlineCacheAllowed == true && engine.keepsAtRest())
+            // The account's own copy at rest that says it stopped at a jump is opened as it is, stopped and read-only, where
+            // this composition would otherwise be in memory, whatever the platform's consent or the policy as last read say
+            // (decided on 26 November 2026): it goes only by its person, so the stop's lines, the rule of what a stopped copy
+            // sends and the sign-out's backup are that copy's. Where the platform hands no such file, the opening is in memory.
+            val stoppedCache = if (!usual && !owed && !inMemory && !beside) stoppedCopyAtRest(app, origin, userId) else null
+            val atRest = usual || stoppedCache != null
             app.noteHeld(origin, userId)
-            val cache = owedCache ?: if (owed) InMemoryVaultCache() else cacheFor(app, origin, userId, atRest, carry)
+            val cache = owedCache ?: stoppedCache ?: if (owed) InMemoryVaultCache() else cacheFor(app, origin, userId, usual, carry)
             // Attachments stay unbound until the session hands out a guarded raw-body channel (no bearer leaves the keeper).
             val answered = AnsweredRev()
             // A vault whose deletion by "Move everything" is signed and waiting is closed for writing by the content's own
             // mark (EngineSharedVaults.closeWaiting), from the moment the deletion is signed; the item engine's keys are
             // the keys as served.
-            val items = ItemEngine(AnsweredRev.Watch(WireItemTransport(client, null), answered), keys, gate, cache, userId, crypto, engine.clock)
+            // A pull's answer is recorded only once the item engine's test for a jump passed it: nothing of an answer that
+            // stops the device is taken, its count of recovery requests and its number included.
+            val items = ItemEngine(
+                AnsweredRev.Watch(WireItemTransport(client, null), answered), keys, gate, cache, userId, crypto, engine.clock,
+                answerPassed = answered::took,
+            )
             // Signed out by the server (design §4.4): the copy is served read-only, nothing is sent or written.
             val byServer = app.keeper.session?.let { it.origin == origin && it.userId == userId && it.endedByServer } == true
             // "Update required": read-only too, the same standing, until it clears.
@@ -532,7 +640,7 @@ internal class EngineVault private constructor(
             // to keep data switched off: such a platform keeps them in memory then (the desktop carries them there at the
             // switch-off), so this opening reads what was carried and finishes it.
             val allowed = app.policies.get(origin)?.offlineCacheAllowed == true
-            val keeping = if (owed) app.stores.keepingForWipe(account, origin) else app.stores.keeping(account, origin, allowed)
+            val keeping = if (owed) app.stores.keepingForWipe(account, origin) else app.stores.keeping(account, origin, allowed, carry = !items.stoppedAtJump)
             return EngineVault(
                 app, origin, userId, link, contacts, store, logs, items, EngineVaultContent(items, crypto, host, keeping), rows,
                 // A copy the server signed out rings no bell; otherwise a socket for THIS origin, asked anew at every opening.
@@ -540,7 +648,9 @@ internal class EngineVault private constructor(
                 cache, haltForUpdate, answered, usage, usageRecorder,
             ).also {
                 self = it
-                it.wipeOwed = owed
+                // A stopped copy owed to the policy's run is opened as it is, not for the run: the policy waits for its
+                // sign-out, so no line says that it is being removed.
+                it.wipeOwed = owed && !items.stoppedAtJump
             }
         }
 
@@ -561,6 +671,30 @@ internal class EngineVault private constructor(
         fun legacyKeptUsesKey(userId: String): String = "ovh.usage.kept|$userId"
 
         /**
+         * The account's copy at rest, opened, where its mark says that it stopped at a jump of the server's change counter;
+         * null where there is none, where the mark cannot be read of a copy this device does not hold, or where the platform
+         * hands no file for it (the cache it opens carries no mark: the platform keeps this opening in memory). A copy this
+         * device holds whose mark cannot be read throws: an opening in memory beside it would count as not stopped, so this
+         * opening fails, as an opening at rest fails over storage that cannot be read, and nothing of that copy is deleted.
+         * Where the mark says that it stopped but the file then cannot be opened, or the opened copy's own reading of the
+         * mark fails, it throws as well, for the same reason; the copy and its mark stay.
+         */
+        private fun stoppedCopyAtRest(app: EngineAppApi, origin: String, userId: String): VaultCache? {
+            val files = app.engine.cacheFiles ?: return null
+            val name = cacheName(app, origin, userId)
+            val marked = runCatching { files.stopMarked(name, userId) }.getOrNull()
+            if (marked == null && (origin to userId) in app.heldCopies()) throw IllegalStateException("the mark of a stop on this device's copy cannot be read")
+            if (marked != true) return null
+            val cache = runCatching { files.open(name, userId) }.getOrNull()
+                ?: throw IllegalStateException("this device's copy that says it stopped cannot be opened")
+            val reread = runCatching { cache.clientState(io.silencelen.andvari.core.client.items.ItemStore.RESTORED_STOP) }
+            if (reread.getOrNull() != null) return cache
+            runCatching { cache.close() }
+            if (reread.isFailure) throw IllegalStateException("this device's copy that says it stopped cannot be read")
+            return null
+        }
+
+        /**
          * The cache of a composition: the file while [atRest], memory otherwise (a file left from before is deleted).
          * A memory cache starts with what [carry] brought from the cache it replaces, in the same order.
          */
@@ -572,8 +706,12 @@ internal class EngineVault private constructor(
             // Only the platform's consent turned off (the policy allows a copy) removes the file here, after the carry, and
             // under the lock every wipe takes. A policy that forbids the copy, or one never read, removes nothing here:
             // that is the policy's run's, which counts the copy first (decided on 2026-11-17).
+            // A stopped copy stays at rest with its mark (it goes only by its person's own end): the composition goes on in
+            // memory beside it, and the sign-out's check asks about it.
             if (files != null && app.policies.get(origin)?.offlineCacheAllowed == true && !app.engine.keepsAtRest()) {
-                app.policyWipe.lock.now { files.delete(cacheName(app, origin, userId)) }
+                app.policyWipe.lock.now {
+                    app.deleteCopyAtRest(origin, userId, CopyRoad.Other(null))
+                }
             }
             return memory
         }
@@ -615,7 +753,8 @@ internal class QueuedCarry(
 /**
  * The highest `rev` a pull or a push of one opening was answered at: the bar the event bell's rings are measured
  * against ([EngineVault]'s ring handler). Only answers to this device's own requests move it; a ring's own `rev` never
- * does (hostile harness H12: an absurd ring would otherwise silence every honest one after it).
+ * does (hostile harness H12: an absurd ring would otherwise silence every honest one after it). A pull's answer counts
+ * only once the item engine's test for a jump of the server's counter passed it ([took]).
  */
 internal class AnsweredRev {
     @kotlin.concurrent.Volatile
@@ -627,25 +766,43 @@ internal class AnsweredRev {
     }
 
     /**
-     * The account's live requests for the operator's help, as the last answered pull counted them (spec 03 §4, §18.3:
+     * The account's live requests for the operator's help, as the last pull the item engine took counted them (spec 03 §4, §18.3:
      * `recoveryRequests`); -1 before any. The server's word: a hint to read the list, never a verdict.
      */
     @kotlin.concurrent.Volatile
     var recoveryRequests: Int = -1
         private set
 
-    /** [inner], noting the rev of every pull and push it answers. */
+    /**
+     * A pull's answer that the item engine's test for a jump passed: its rev and its count of recovery requests are noted.
+     * An answer that stops the device at a jump never comes here.
+     */
+    fun took(answer: io.silencelen.andvari.core.model.wire.SyncResponse) {
+        saw(answer.rev)
+        recoveryRequests = answer.recoveryRequests.coerceAtLeast(0)
+    }
+
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    private val pushes = kotlin.concurrent.atomics.AtomicInt(0)
+
+    /**
+     * A push of this opening has left and is not answered yet: the server may have taken what it carries, so what waits
+     * in the queue cannot be counted as not sent.
+     */
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    val pushInFlight: Boolean get() = pushes.load() > 0
+
+    /** [inner], noting the rev of every push it answers, and each push while it is in flight; a pull's answer is noted by the item engine ([took]). */
     class Watch(private val inner: io.silencelen.andvari.core.client.items.ItemTransport, private val answered: AnsweredRev) :
         io.silencelen.andvari.core.client.items.ItemTransport by inner {
-        override suspend fun pull(since: Long): io.silencelen.andvari.core.client.net.WireResult<io.silencelen.andvari.core.model.wire.SyncResponse> =
-            inner.pull(since).also {
-                if (it is io.silencelen.andvari.core.client.net.WireResult.Ok) {
-                    answered.saw(it.value.rev)
-                    answered.recoveryRequests = it.value.recoveryRequests.coerceAtLeast(0)
-                }
+        @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+        override suspend fun push(mutations: List<io.silencelen.andvari.core.model.wire.Mutation>): io.silencelen.andvari.core.client.net.WireResult<io.silencelen.andvari.core.model.wire.PushResponse> {
+            answered.pushes.incrementAndFetch()
+            try {
+                return inner.push(mutations).also { if (it is io.silencelen.andvari.core.client.net.WireResult.Ok) answered.saw(it.value.rev) }
+            } finally {
+                answered.pushes.decrementAndFetch()
             }
-
-        override suspend fun push(mutations: List<io.silencelen.andvari.core.model.wire.Mutation>): io.silencelen.andvari.core.client.net.WireResult<io.silencelen.andvari.core.model.wire.PushResponse> =
-            inner.push(mutations).also { if (it is io.silencelen.andvari.core.client.net.WireResult.Ok) answered.saw(it.value.rev) }
+        }
     }
 }

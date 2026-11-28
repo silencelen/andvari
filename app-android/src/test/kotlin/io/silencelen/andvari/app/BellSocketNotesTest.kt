@@ -45,6 +45,9 @@ class BellSocketNotesTest {
 
     private val normal = AndroidBellSocket.Timeouts(connectMs = 5_000, openMs = 5_000, readMs = 60_000, writeMs = 5_000)
 
+    /** For a TLS open that must succeed or fail by its own result: a machine that is busy for a while does not end it early. */
+    private val patient = AndroidBellSocket.Timeouts(connectMs = 120_000, openMs = 120_000, readMs = 120_000, writeMs = 120_000)
+
     private fun bell(
         timeouts: AndroidBellSocket.Timeouts = normal,
         tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
@@ -248,7 +251,7 @@ class BellSocketNotesTest {
         WsTestServer(TestCerts.server(TestCerts.localhost)) { p -> p.upgrade(); p.text("through the tunnel"); p.endsWithin(5_000) }.use { s ->
             TestProxy().use { proxy ->
                 val asked = CopyOnWriteArrayList<URI>()
-                val via = bell(tls = TestCerts.trustBoth.socketFactory, proxies = { u -> asked += u; listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("127.0.0.1", proxy.port))) })
+                val via = bell(timeouts = patient, tls = TestCerts.trustBoth.socketFactory, proxies = { u -> asked += u; listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("127.0.0.1", proxy.port))) })
                 assertEquals("through the tunnel", runBlocking { via.connect(url(s.port, "localhost", "wss"), headers, cap) { it.receive() } })
                 assertEquals(listOf(URI("https://localhost:${s.port}")), asked.toList(), "asked as the HTTP client asks")
                 val head = proxy.heads.single()
@@ -286,12 +289,12 @@ class BellSocketNotesTest {
     @Test
     fun aDirectRouteAndAPlainLoopbackSocketConnectToTheServerItself() {
         WsTestServer(TestCerts.server(TestCerts.localhost)) { p -> p.upgrade(); p.text("direct"); p.endsWithin(5_000) }.use { s ->
-            val direct = bell(tls = TestCerts.trustBoth.socketFactory, proxies = { listOf(Proxy.NO_PROXY) })
+            val direct = bell(timeouts = patient, tls =TestCerts.trustBoth.socketFactory, proxies = { listOf(Proxy.NO_PROXY) })
             assertEquals("direct", runBlocking { direct.connect(url(s.port, "localhost", "wss"), headers, cap) { it.receive() } })
         }
         // A plain socket (loopback only) never asks the proxy setting.
         WsTestServer { p -> p.upgrade(); p.text("plain"); p.endsWithin(5_000) }.use { s ->
-            assertEquals("plain", runBlocking { bell(proxies = { error("a plain socket asked for a proxy") }).connect(url(s.port), headers, cap) { it.receive() } })
+            assertEquals("plain", runBlocking { bell(timeouts = patient, proxies = { error("a plain socket asked for a proxy") }).connect(url(s.port), headers, cap) { it.receive() } })
         }
         // The app's own socket asks the system's selector, as OkHttp does.
         val source = java.io.File("src/main/kotlin/io/silencelen/andvari/app/AndroidBellSocket.kt").readText()

@@ -41,11 +41,11 @@ class KeptCopyNameTest {
 
     /** The owner's sentence, written out here: {0} in its quotes, {1} the day. */
     private fun sentence(name: String, day: String = "December 15") =
-        "You were added to “$name” again. Until you accept, this device can't open the copy it kept. Accept before $day to get it back. On that day it goes from this device."
+        "You were added to “$name” again. Until you answer, this device can't open the copy it kept. Accept before $day to get it back, or decline to open the copy again. On that day it goes from this device."
 
     /** The same sentence where no name is known here. */
     private val unnamed =
-        "You were added to a vault again. Until you accept, this device can't open the copy it kept. Accept before December 15 to get it back. On that day it goes from this device."
+        "You were added to a vault again. Until you answer, this device can't open the copy it kept. Accept before December 15 to get it back, or decline to open the copy again. On that day it goes from this device."
 
     /** Shared with `wifi`, removed (the copy kept), added again on day 15 and served; the invitation's name as [invitation] gives it. */
     private fun addedAgain(invitation: String? = null): Bed = runBlocking {
@@ -90,7 +90,8 @@ class KeptCopyNameTest {
     @Test
     fun aVeryLongInvitationNameIsCutAt200Characters() {
         assertSafe("F".repeat(5000), "F".repeat(ItemText.LABEL_MAX_CHARS) + "…", "long name")
-        assertTrue(sentence("F".repeat(200) + "…").length < 400, "the line stays short")
+        // The sentence of 24 November 2026 is 201 characters with an empty name: a cut name keeps the line under 450.
+        assertTrue(sentence("F".repeat(200) + "…").length < 450, "the line stays short")
     }
 
     @Test

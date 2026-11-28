@@ -164,10 +164,12 @@ class EquivocationTest {
     /**
      * §3.7 (T-R2): "A client keeps every frame it signed in a durable pending append record until the server
      * acknowledges it. After a timeout it re-posts the same bytes, and never re-signs with a new `at`. Re-signing would
-     * hand the server two valid entries for one position." A lost acknowledgement is retried byte for byte, also after
-     * a restart, and the entry is then part of the verified log.
+     * hand the server two valid entries for one position." The server stores the entry and loses the answer, then does
+     * not take the retry: the two posts are the same bytes. After a restart the engine reads the vault first (decided on
+     * 25 November 2026), finds its entry stored, and settles it by that read: it is not posted again, and the entry is
+     * part of the verified log.
      */
-    @Test fun anEntryWhoseAcknowledgementWasLostIsRePostedByteForByteAlsoAfterARestart() = world {
+    @Test fun anEntryWhoseAcknowledgementWasLostIsSettledByTheFirstReadAfterARestartAndNotPostedAgain() = world {
         operator()
         val ah = member("alice")
         val bh = member("bob")
@@ -179,11 +181,48 @@ class EquivocationTest {
         assertEquals(AppendOutcome.Pending, a.logs.append(v, LogAction.Role(b.userId, "reader")))
         proxy.on(WireRoute.LOG_APPEND, "alice", times = 1, where = { it.param("vaultId") == v }, handler = drop)
         a.logs.retryPending()
+        val posted = entriesPosted("alice", v, 2)
+        assertEquals(2, posted.size, "the entry was posted and retried before the restart")
+        assertEquals(1, posted.toSet().size, "the retry is the same bytes")
+        val mark = proxy.mark()
+        val again = account(restarted(ah))
+        val resent = again.logs.resendHeld()
+        val after = proxy.since(mark).map { it.req }.filter { it.tag == "alice" && it.param("vaultId") == v }
+        assertEquals(listOf("Stored"), resent.map { it::class.simpleName }, "settled as stored by the first read after the restart")
+        assertTrue(after.any { it.route == WireRoute.LOG_FETCH }, "the vault was read after the restart")
+        assertEquals(0, after.count { it.route == WireRoute.LOG_APPEND }, "nothing posted after the restart")
+        again.synced()
+        val state = assertIs<VaultLogStatus.Verified>(again.logs.status(v)).state
+        assertEquals(2L, state.headSeq)
+        assertEquals("reader", state.members.getValue(b.userId).role)
+    }
+
+    /**
+     * The same rule where the entry never reached the log: the server takes neither post (no answer, nothing stored).
+     * After a restart the engine reads the vault first, finds the entry absent, and only then posts it again, byte for
+     * byte; the entry is then part of the verified log.
+     */
+    @Test fun anEntryThatNeverReachedTheLogIsRePostedByteForByteAfterTheReadThatFollowsARestart() = world {
+        operator()
+        val ah = member("alice")
+        val bh = member("bob")
+        val v = sharedVault(ah, bh)
+        val a = account(ah)
+        val b = account(bh)
+        proxy.on(WireRoute.LOG_APPEND, "alice", times = 2, where = { it.param("vaultId") == v }, handler = drop)
+        assertEquals(AppendOutcome.Pending, a.logs.append(v, LogAction.Role(b.userId, "reader")))
+        a.logs.retryPending()
+        assertEquals(2, entriesPosted("alice", v, 2).size, "posted and retried, neither stored")
+        val mark = proxy.mark()
         val again = account(restarted(ah))
         again.logs.retryPending()
         val posted = entriesPosted("alice", v, 2)
-        assertEquals(3, posted.size, "the entry was posted, retried, and retried again after the restart")
-        assertEquals(1, posted.toSet().size, "every retry is the same bytes")
+        assertEquals(3, posted.size, "posted, retried, and posted again after the restart")
+        assertEquals(1, posted.toSet().size, "every post is the same bytes")
+        val after = proxy.since(mark).map { it.req }.filter { it.tag == "alice" && it.param("vaultId") == v }
+        val firstRead = after.indexOfFirst { it.route == WireRoute.LOG_FETCH }
+        val thirdPost = after.indexOfFirst { it.route == WireRoute.LOG_APPEND }
+        assertTrue(firstRead in 0 until thirdPost, "the vault was read before the third post: ${after.map { it.route }}")
         again.synced()
         val state = assertIs<VaultLogStatus.Verified>(again.logs.status(v)).state
         assertEquals(2L, state.headSeq)

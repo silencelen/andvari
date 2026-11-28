@@ -108,11 +108,13 @@ object TrustSeam {
                 namespaceMover = AndroidNamespaceMover(dir),
                 // The vault's offline copy, as SQLite files in app-private, no-backup storage beside the device state.
                 // Core decides per session whether a file may be kept at all (the policy's offlineCacheAllowed). The
-                // rename never replaces a file, so a followed move carries the copy to the new address's names.
+                // rename never replaces a file, so a followed move carries the copy to the new address's names. The
+                // existence check lets the mark of a stop be read without making a file where there is no copy.
                 cacheFiles = SqliteVaultCacheFiles(
                     File(dir, "vault-cache").apply { mkdirs() }.absolutePath,
                     AppFiles::moveWithoutReplacing,
                     AppFiles::remove,
+                    { path -> File(path).exists() },
                 ),
                 // What a lock cut short (a move, a save with files, the applied saves), made once for the process over
                 // app-private files; core keeps them as files only while the policy allows an offline copy.

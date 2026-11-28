@@ -94,9 +94,13 @@ const MAX_SEALS = 3;
  *   plaintext warning gate before the download button enables.
  */
 export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
+  // A copy stopped after a jump of the server's counter (vault/restorestop.ts) asks the server nothing: its backup holds
+  // the items, never their attached files, which would have to be fetched from the server. Its store syncs nothing (the
+  // sync below returns at once), so the panel starts as synced and never says it is syncing.
+  const restoredCopy = store.readOnlyCopyReason() === "restored";
   // spec 07: clients MUST sync before snapshotting; offline → proceed with a visible
   // "vault as of last sync <time>" banner (store.lastSyncAt).
-  const [syncDone, setSyncDone] = useState(false);
+  const [syncDone, setSyncDone] = useState(restoredCopy);
   const [syncFailed, setSyncFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -123,6 +127,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
   // Per-vault opt-out (shared vaults only; the personal vault always exports).
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [includeAttachments, setIncludeAttachments] = useState(false);
+  const withFiles = includeAttachments && !restoredCopy;
 
   // Recompute the preview whenever the sync lands or toggles change, and whenever the vaults the store's guarded reader
   // lists change (read at each render): a vault the person was removed from while the panel is open (by a sync, or by
@@ -200,10 +205,10 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       const manifest: BackupAttachmentEntry[] = [];
       // The files over the cap, with their items: every planned file the plan did not include.
       const planned = new Set(attachmentPlan.included.map((e) => e.ref));
-      const overCap: NamedFile[] = includeAttachments
+      const overCap: NamedFile[] = withFiles
         ? orderedItems.flatMap((item) => (item.doc.attachments ?? []).filter((ref) => !planned.has(ref)).map((ref) => ({ itemId: item.itemId, name: ref.name })))
         : [];
-      if (includeAttachments) {
+      if (withFiles) {
         for (const { item, ref } of attachmentPlan.included) {
           if (store.get(item.itemId) === undefined) continue; // no longer handed out: neither fetched nor written
           setProgress(`Fetching attachment “${ref.name}”…`);
@@ -433,17 +438,19 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
 
           {mode === "backup" ? (
             <>
-              <div className="field">
-                <label className="check" style={{ margin: 0 }}>
-                  <input type="checkbox" checked={includeAttachments} onChange={(e) => setIncludeAttachments(e.target.checked)} disabled={busy} />
-                  Include attachment files ({attachmentPlan.included.length}, {humanSize(attachmentPlan.totalBytes)})
-                </label>
-                {includeAttachments && attachmentPlan.overCap.length > 0 && (
-                  <p className="muted" style={{ marginBottom: 0 }}>
-                    Over the {humanSize(64 * 1024 * 1024)} total cap, skipped: {attachmentPlan.overCap.join(", ")}.
-                  </p>
-                )}
-              </div>
+              {!restoredCopy && (
+                <div className="field">
+                  <label className="check" style={{ margin: 0 }}>
+                    <input type="checkbox" checked={includeAttachments} onChange={(e) => setIncludeAttachments(e.target.checked)} disabled={busy} />
+                    Include attachment files ({attachmentPlan.included.length}, {humanSize(attachmentPlan.totalBytes)})
+                  </label>
+                  {includeAttachments && attachmentPlan.overCap.length > 0 && (
+                    <p className="muted" style={{ marginBottom: 0 }}>
+                      Over the {humanSize(64 * 1024 * 1024)} total cap, skipped: {attachmentPlan.overCap.join(", ")}.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <Field
                 label="Backup passphrase"

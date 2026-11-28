@@ -46,18 +46,49 @@ internal class KeptSave(
      * only. Null in a record of a build before it, which reads as before.
      */
     val refusal: KeptRefusal? = null,
+    /**
+     * The ids of the rows of its item in the durable queue when it was kept, waiting and refused together: a row of its
+     * item that is not among them was made after it, and only such a row makes this save the older one (decided on 27
+     * November 2026). Null in a record of a build before it, which reads as before: any change of its item that waits
+     * makes this save the older one.
+     */
+    val before: List<String>? = null,
+    /**
+     * The digest of the envelope each put among [before] carries: where the server holds the item as one of those rows
+     * put it, the revision moved by a change made before this save, which stays the later one.
+     */
+    val beforeSeals: List<String> = emptyList(),
+    /**
+     * The ids of the other saves of its item kept to finish when it was kept: each is older than this save. When one of
+     * them lands as the later one, the digest of the item as the server then holds it joins [beforeSeals], so that landing
+     * does not make this save the older one. Null in a record of a build before it, which reads as before.
+     */
+    val keptBefore: List<String>? = null,
 ) {
     /** This save, its change handed to the durable queue when the server held the item at [rev]: a new change, no refusal. */
-    fun queued(rev: Long) = KeptSave(id, itemId, newItemId, vaultId, baseRev, doc, newFiles, removedFiles, rev)
+    fun queued(rev: Long) = KeptSave(id, itemId, newItemId, vaultId, baseRev, doc, newFiles, removedFiles, rev, null, before, beforeSeals, keptBefore)
 
     /** This save, to be judged by [why]; null for a failure that is not a refusal for good. */
     fun refusedWith(why: ItemFailure): KeptSave? {
         val r = KeptRefusal.of(why) ?: return null
-        return KeptSave(id, itemId, newItemId, vaultId, baseRev, doc, newFiles, removedFiles, queuedAt, r)
+        return KeptSave(id, itemId, newItemId, vaultId, baseRev, doc, newFiles, removedFiles, queuedAt, r, before, beforeSeals, keptBefore)
     }
 
+    /** This save, kept after [older] of its item as a later save of one opening is ([keptBefore]). */
+    fun after(older: List<String>) = KeptSave(id, itemId, newItemId, vaultId, baseRev, doc, newFiles, removedFiles, queuedAt, refusal, before, beforeSeals, (keptBefore.orEmpty() + older).distinct())
+
     /** This save, judged by its refusal and not given up: the refusal goes. */
-    fun judged() = KeptSave(id, itemId, newItemId, vaultId, baseRev, doc, newFiles, removedFiles, queuedAt)
+    fun judged() = KeptSave(id, itemId, newItemId, vaultId, baseRev, doc, newFiles, removedFiles, queuedAt, null, before, beforeSeals, keptBefore)
+
+    /** This save, with [seal] (the digest of the item as an earlier kept save of it landed) among [beforeSeals]. */
+    fun afterLanding(seal: String) = KeptSave(id, itemId, newItemId, vaultId, baseRev, doc, newFiles, removedFiles, queuedAt, refusal, before, beforeSeals + seal, keptBefore)
+
+    /**
+     * This save, with [rows] (the queue rows an earlier kept save of its item made when its change was handed to the
+     * durable queue) among [before], and the digests of the envelopes they carry ([seals]) among [beforeSeals].
+     */
+    fun afterQueued(rows: List<String>, seals: List<String>) =
+        KeptSave(id, itemId, newItemId, vaultId, baseRev, doc, newFiles, removedFiles, queuedAt, refusal, before.orEmpty() + rows, beforeSeals + seals, keptBefore)
 }
 
 /**
@@ -156,7 +187,7 @@ internal class ContentKeptSaves(
 
     /** Keep [save], in place of the one with its id. Nothing is written unless what was kept could be read first. */
     fun keep(save: KeptSave): Kept = when (val all = load()) {
-        is KeptRead.Read -> if (write(all.value.filter { it.id != save.id } + save)) Kept.KEPT else Kept.NOT_WRITTEN
+        is KeptRead.Read -> if (write(kept(all.value, save))) Kept.KEPT else Kept.NOT_WRITTEN
         KeptRead.Locked -> Kept.NOT_WRITTEN
         KeptRead.Unreadable -> Kept.UNREADABLE
     }
@@ -216,5 +247,20 @@ internal class ContentKeptSaves(
 
         /** Kept in memory only, for a content with no host storage. */
         fun inMemory() = ContentKeptSaves(null, InMemoryBlobs(), null) {}
+
+        /** [all] with [save] kept in place of the one with its id, after the others: the newest last. */
+        private fun kept(all: List<KeptSave>, save: KeptSave): List<KeptSave> = all.filter { it.id != save.id } + save
+
+        /**
+         * The sealed record [rest] with every save of the sealed record [mine] kept after its own, each as [keep] keeps
+         * one, sealed again; null where either does not open or read (nothing is then joined).
+         */
+        internal fun joined(records: LocalRecords, rest: ByteArray, mine: ByteArray): ByteArray? {
+            val there = records.opened(LocalRecords.KEPT_SAVES, rest) { json.decodeFromString(serializer, it) } ?: return null
+            val here = records.opened(LocalRecords.KEPT_SAVES, mine) { json.decodeFromString(serializer, it) } ?: return null
+            // Each of the holder's saves is the later one of its item, as the second save of one opening names the first.
+            val later = here.map { s -> there.filter { it.newItemId == s.newItemId && it.id != s.id }.map { it.id }.takeIf { it.isNotEmpty() }?.let(s::after) ?: s }
+            return records.sealed(LocalRecords.KEPT_SAVES, json.encodeToString(serializer, later.fold(there, ::kept)))
+        }
     }
 }

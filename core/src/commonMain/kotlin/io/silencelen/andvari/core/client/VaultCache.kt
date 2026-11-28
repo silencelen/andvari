@@ -89,6 +89,13 @@ interface VaultCache {
     val durable: Boolean get() = false
 
     fun cursor(): Long
+
+    /**
+     * The cursor as kept, for a test that must tell a cursor it cannot read from none: 0 where none is kept, null where
+     * what is kept is not a whole number of at least 0 ([cursor] reads such a value as 0). Needs no key.
+     */
+    fun cursorRead(): Long? = cursor()
+
     fun setCursor(rev: Long)
 
     /**
@@ -157,6 +164,12 @@ interface VaultCache {
     /** All staged-denied rows (FIFO) — reloaded into the engine's staging map on hydrate. */
     fun stagedDenied(): List<Mutation>
 
+    /**
+     * Every queue row, pending and staged-denied together, in enqueue order; the flag is true for a staged-denied row.
+     * The one order across both, which [pending] and [stagedDenied] each give only for their own rows.
+     */
+    fun queueInOrder(): List<Pair<Mutation, Boolean>>
+
     // ---- vault lifecycle (spec 03 §11): holding area + replay-protection state ----
     // Durable impls persist all of this (the holding area must survive a process restart
     // to keep its ≤7d/30d retention promise; the seq/deleteId sets are replay defenses
@@ -182,6 +195,16 @@ interface VaultCache {
      */
     fun clientState(key: String): String? = null
     fun setClientState(key: String, value: String?) {}
+
+    /**
+     * A family of client-state entries, one per thing, so that no one value grows with the number of things (a record
+     * of many items is kept one entry per item): every entry whose key starts with [prefix], ordered by key, with its
+     * value. An implementation that keeps [clientState] keeps these with it, in the same transaction ([atomically]).
+     */
+    fun clientStates(prefix: String): List<Pair<String, String>>
+
+    /** Remove every client-state entry whose key starts with [prefix] (the family [clientStates] reads). */
+    fun clearClientStates(prefix: String)
 
     fun lastVerifiedTransferSeq(vaultId: String): Long
     fun setLastVerifiedTransferSeq(vaultId: String, seq: Long)
@@ -226,15 +249,24 @@ interface VaultCache {
     fun setItemHome(itemId: String, vaultId: String) = setClientState(ITEM_HOME_PREFIX + itemId, vaultId)
 
     /** Served rows refused by INV-HOME (newest last, at most [QUARANTINE_CAP]): ciphertext, never applied, never listed,
-     *  searched, exported or filled. Kept for diagnosis only. */
-    fun quarantined(): List<WireItem> = clientState(QUARANTINE_KEY)?.let {
-        runCatching { quarantineJson.decodeFromString(ListSerializer(WireItem.serializer()), it) }.getOrNull()
-    }.orEmpty()
+     *  searched, exported or filled. Kept for diagnosis only. Each row is an entry of its own ([QUARANTINE_PREFIX]), so
+     *  that no stored value grows with the number of rows; rows the older single list ([QUARANTINE_KEY]) still holds
+     *  come first. A row that does not read is left out. */
+    fun quarantined(): List<WireItem> {
+        val listed = clientState(QUARANTINE_KEY)?.let {
+            runCatching { quarantineJson.decodeFromString(ListSerializer(WireItem.serializer()), it) }.getOrNull()
+        }.orEmpty()
+        return listed + clientStates(QUARANTINE_PREFIX).mapNotNull { runCatching { quarantineJson.decodeFromString(WireItem.serializer(), it.second) }.getOrNull() }
+    }
 
     /** Quarantine one refused row (the newest copy per (itemId, vaultId, rev) wins; the list is capped). */
     fun quarantine(wire: WireItem) {
-        val rows = quarantined().filterNot { it.itemId == wire.itemId && it.vaultId == wire.vaultId && it.rev == wire.rev } + wire
-        setClientState(QUARANTINE_KEY, quarantineJson.encodeToString(ListSerializer(WireItem.serializer()), rows.takeLast(QUARANTINE_CAP)))
+        val rows = (quarantined().filterNot { it.itemId == wire.itemId && it.vaultId == wire.vaultId && it.rev == wire.rev } + wire).takeLast(QUARANTINE_CAP)
+        atomically {
+            clearClientStates(QUARANTINE_PREFIX)
+            setClientState(QUARANTINE_KEY, null)
+            rows.forEachIndexed { n, w -> setClientState(quarantineKey(n), quarantineJson.encodeToString(WireItem.serializer(), w)) }
+        }
     }
 
     companion object {
@@ -242,6 +274,12 @@ interface VaultCache {
         const val LIVE_SINCE_PREFIX = "lifecycle.liveSince."
         const val ITEM_HOME_PREFIX = "item.home."
         const val QUARANTINE_KEY = "item.quarantine"
+
+        /** The keys of the quarantined rows, one each ([quarantineKey]); no other key starts with it. */
+        const val QUARANTINE_PREFIX = "item.quarantine."
+
+        /** The key of the [n]th quarantined row, numbered so that the keys' order is the rows' order. */
+        fun quarantineKey(n: Int): String = QUARANTINE_PREFIX + n.toString().padStart(9, '0')
         const val QUARANTINE_CAP = 256
         private val quarantineJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
@@ -291,6 +329,13 @@ class InMemoryVaultCache : VaultCache {
         if (value == null) clientStateMap.remove(key) else clientStateMap[key] = value
     }
 
+    override fun clientStates(prefix: String): List<Pair<String, String>> =
+        clientStateMap.entries.filter { it.key.startsWith(prefix) }.map { it.key to it.value }.sortedBy { it.first }
+
+    override fun clearClientStates(prefix: String) {
+        clientStateMap.keys.removeAll { it.startsWith(prefix) }
+    }
+
     override fun evictDecrypted() { items.clear() } // envelopes (wire) retained for re-decrypt
 
     override fun enqueue(mutation: Mutation) {
@@ -304,6 +349,7 @@ class InMemoryVaultCache : VaultCache {
     }
     override fun markStagedDenied(mutationId: String) { if (mutationId in queue) stagedIds.add(mutationId) }
     override fun stagedDenied(): List<Mutation> = queue.values.filter { it.mutationId in stagedIds }
+    override fun queueInOrder(): List<Pair<Mutation, Boolean>> = queue.values.map { it to (it.mutationId in stagedIds) }
 
     // ---- vault lifecycle (spec 03 §11) — session-scoped here (no persistence), which is
     // acceptable ONLY where this impl is used: tests, and the policy-forbids-durable-cache

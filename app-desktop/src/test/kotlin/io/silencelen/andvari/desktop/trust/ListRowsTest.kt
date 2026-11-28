@@ -60,7 +60,7 @@ class ListRowsTest {
         assertEquals(listOf(ListSort.NAME, ListSort.RECENT), ListSort.entries.toList())
         assertEquals(Placeholder.SORT_RECENT, ListSort.RECENT.label)
         // The chip sits with the type and vault chips under the search box, as the current app's row.
-        val list = body(src("VaultItemsScreens.kt"), "private fun VaultItemsList(")
+        val list = body(src("VaultItemsScreens.kt"), "internal fun VaultItemsList(")
         assertTrue(list.contains("SortChoice(sort) { sort = it }") && list.contains("TypeFilter(typeFilter) { typeFilter = it }") && list.contains("VaultFilter(state, vaultFilter) { vaultFilter = it }"))
         assertTrue(list.contains("val shown = listRows(state, typeFilter, vaultFilter, sort)"))
     }
@@ -122,7 +122,7 @@ class ListRowsTest {
         assertTrue(row.notReadYet && row.canRestore)
         assertEquals(Placeholder.TRASH_NOT_READ, assertIs<UiText.Ph>(trashRowName(row)).placeholder)
         assertEquals("Old bank", trashRowName(assertNotNull(c.state.trash).single { it.itemId != unread }).shown())
-        val trash = body(src("VaultItemsScreens.kt"), "private fun TrashView(")
+        val trash = body(src("VaultItemsScreens.kt"), "internal fun TrashView(")
         assertTrue(trash.contains("trashRowName(t)") && trash.contains("if (t.canRestore) Quieter(UiText.ph(Placeholder.TRASH_RESTORE)"))
         // Restore reads it first, then it is back.
         assertEquals(ActionResult.Ok, c.restoreFromTrash(unread))
@@ -150,11 +150,12 @@ class ListRowsTest {
         assertTrue(said.contains("if (noticeIsWarning(state.noticeKind)) ErrorBar(UiText.Plain(it)) { c.dismissNotice() }"))
         assertTrue(said.contains("else NoticeBar(UiText.Plain(it)) { c.dismissNotice() }"))
         // Said in the trash, where the next read finds it, and in the list.
-        assertTrue(body(src("VaultItemsScreens.kt"), "private fun TrashView(").contains("ContentSaid(c, state)"))
-        assertTrue(body(src("VaultItemsScreens.kt"), "private fun VaultItemsList(").contains("ContentSaid(c, state)"))
+        assertTrue(body(src("VaultItemsScreens.kt"), "internal fun TrashView(").contains("ContentSaid(model, c, state, told = false)"))
+        assertTrue(body(src("VaultItemsScreens.kt"), "internal fun VaultItemsList(").contains("ContentSaid(model, c, state, told = !listState.canScrollBackward)"))
         // Both bars draw.
+        val model = TrustModel(io.silencelen.andvari.core.app.fake.FakeScenes.desktopAt(io.silencelen.andvari.core.app.fake.FakeScene.LOCKED),kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), { 0L })
         val scene = ImageComposeScene(480, 300, Density(1f)) {
-            MaterialTheme { Column { ContentSaid(c, c.state) } }
+            MaterialTheme { Column { ContentSaid(model, c, c.state) } }
         }
         try {
             scene.render()

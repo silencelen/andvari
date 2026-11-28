@@ -3,7 +3,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IDBFactory as FakeIDBFactory } from "fake-indexeddb";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { initSodium } from "../crypto/sodium";
+import { browser, ALICE, FakeSyncServer, person } from "../vault/fakesyncserver.testkit";
+import { openVaultCache, type VaultCache } from "../vault/idbcache";
+import { login } from "./restorestop.testkit";
+import { wipeVaultCache } from "./session";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 import { OfflineCopyBody, offlineCopyModel, queueLossQuestion, type OfflineCopyModel } from "./Settings";
@@ -222,6 +228,50 @@ describe("queueLossQuestion — the breaker-#9 gate re-reads the LIVE count (S5 
   });
 });
 
+describe("queueLossQuestion after the browser closed the copy's database under an open vault", () => {
+  beforeAll(async () => {
+    await initSodium();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Alice's open vault over her copy, with [n] changes queued in it (saved while the server could not be reached). */
+  async function queued(n: number) {
+    (globalThis as { indexedDB?: IDBFactory }).indexedDB = new FakeIDBFactory() as unknown as IDBFactory;
+    const cache = await openVaultCache(ALICE);
+    const alice = await browser(new FakeSyncServer(), person(ALICE), [], { cache });
+    (alice.store as unknown as { wire: { pushMutations: () => Promise<never> } }).wire.pushMutations = () => Promise.reject(new TypeError("offline"));
+    vi.stubGlobal("navigator", { storage: { persisted: async () => true } }); // a change is kept offline only in a lasting store
+    for (let i = 0; i < n; i++) await alice.store.save(null, login(`queued-${i}`));
+    expect(await alice.store.queuedMutationCount()).toBe(n);
+    return { alice, cache };
+  }
+  /** The browser's own close of the database (an eviction, a corruption): IndexedDB's `close` event on the handle. */
+  const browserCloses = (cache: VaultCache) => (cache as unknown as { db: IDBDatabase }).db.onclose?.call((cache as unknown as { db: IDBDatabase }).db, new Event("close"));
+
+  it("two changes queued, then the browser closes the copy's handle: Settings' question before turning the copy off or removing it says the two changes, read from the copy as it is", async () => {
+    const { alice, cache } = await queued(2);
+    browserCloses(cache);
+    expect(alice.store.cacheDurable, "the store let go of the closed copy").toBe(false);
+    expect(await queueLossQuestion(alice.store)).toEqual({ question: fill(UNSENT_LOST_MANY, "2"), unsent: 2 });
+  });
+
+  it("the copy can't be read after that close: the question says this browser can't tell", async () => {
+    const { alice, cache } = await queued(1);
+    browserCloses(cache);
+    vi.stubGlobal("indexedDB", { open: () => { throw new Error("the storage refuses"); } });
+    expect(await queueLossQuestion(alice.store)).toEqual({ question: UNSENT_UNKNOWN, unsent: null });
+  });
+
+  it("a copy closed because it was deleted (another tab's removal): nothing is left to read, and the count is the store's own, as before", async () => {
+    const { alice } = await queued(1);
+    await wipeVaultCache(ALICE);
+    expect(alice.store.cacheDurable).toBe(false);
+    expect(await queueLossQuestion(alice.store), "the queue went with the copy; the store's own count").toBeNull();
+  });
+});
+
 /**
  * Design §4.4 (decided on 2026-11-17): turning the copy off or removing it, with changes not sent, offers to try sending
  * them first (the vault is open here) and acts only on the second click over the count it said; the count includes the
@@ -361,13 +411,13 @@ describe("OfflineCopyUnlockLine — §E.3.4 transparency (shows ONLY with a cach
     expect(html).toContain("last synced not yet");
   });
 
-  it("the unlock card shows it (the 2026-11-16 walk found it rendered nowhere): probed per account, on both copy cards", () => {
+  it("the unlock card shows it (the 2026-11-16 walk found it rendered nowhere): probed per account, on the three copy cards, the stopped copy's included", () => {
     const welcome = readFileSync(here("./Welcome.tsx"), "utf8");
     const unlock = welcome.slice(welcome.indexOf("function Unlock("), welcome.indexOf("// ---- Sign up"));
     // The probe is offlineCopyStamp's, read through unlockCopyStamp (which says a copy it cannot read as that).
     expect(unlock).toContain("void unlockCopyStamp(session.userId).then(");
     expect(welcome).toContain("stampOf: (userId: string) => Promise<{ lastSyncAt: number | null } | null> = offlineCopyStamp,");
-    expect(unlock.match(/<OfflineCopyUnlockLine stamp=\{copyStamp\} \/>/g)).toHaveLength(2);
+    expect(unlock.match(/<OfflineCopyUnlockLine stamp=\{copyStamp\} \/>/g)).toHaveLength(3);
     // The hooks run before the card's early returns.
     expect(unlock.indexOf("useState<CopyStamp | null>(null)")).toBeLessThan(unlock.indexOf("if (endedByServer(session)) {"));
   });

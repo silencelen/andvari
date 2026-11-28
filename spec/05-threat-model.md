@@ -115,9 +115,11 @@ pass, provided the origin's last server-attested time fell within the window of 
 either needs a trusted clock on the device; the master password remains one tap away in every case.
 **R11 (policy monotonicity — forbid-only fields and clamped timers).** Clients treat
 `offlineCacheAllowed` as **forbid-only**: `false` ⇒ prohibition + prompt wipe of the declaring
-origin's own namespace (never another origin's), which stays unconditional. **Changes that wait to be
+origin's own namespace (never another origin's), which stays unconditional except on a copy that stopped after a restore: there the wipe waits until its person signs out (2026-11-23). **Changes that wait to be
 sent** (decided on 2026-11-17, spec 03 §1.1): the client first tries ONCE to send them, then wipes as
-specified, whatever the attempt brought, and afterwards says how many could not be sent. Once means one
+specified, whatever the attempt brought, and afterwards says how many could not be sent; none of this is done on a copy that stopped after a
+restore, and on one that stops while the attempt runs nothing more is sent, nothing is wiped and no
+count is said. Once means one
 run through what waits, each request with its ordinary limit, no second try, no waiting for a
 connection to come back, no question to the person; the run ends at the first request that gets no
 answer, and a session that has ended sends nothing, so the wipe then follows at once. The attempt
@@ -821,17 +823,20 @@ the audit log; accounts disabled or deleted after it are back, a member removed 
 after it is a member again and can read it, and a recovery kit or two-step setup replaced after it is
 undone (a kit or a second factor replaced because of a leak is in force again); mail waiting at the
 snapshot is sent again; invites, links, device links and requests for the operator's help ended after
-it are in progress again. A device that synced after the snapshot refuses the older state, applies
-nothing and keeps what it holds (shown by tests since 2026-11-20); a shared vault whose members changed
-after it can freeze for good on such a device (R45; how far that holds in a browser is said in the paragraph
+it are in progress again. After `andvari admin restored`, an Android phone, a computer with Keep me signed in on, or a browser with its offline copy first sends what waited on it and its conflict copies, then stops:
+it keeps what it holds and sends none of its changes until its person signs out and in. Where the restored rules forbid an offline copy and their answer comes first, it stops before it sends anything. Without the command,
+the server shows the older state, which a device that synced after the snapshot can refuse (shown by tests since 2026-11-20); a shared vault whose members changed after it can freeze for good on such a device (R45; how far that holds in a browser is said in the paragraph
 after this entry). **What `andvari admin restored` ends** (kept since
 2026-11-21; run once on the put-back database before the server starts): every session of every
 account, the operator's included, so no token a device holds is accepted any more; every device not
 revoked is marked signed out; the invites, links and device links in progress; and every request for
 the operator's help in progress, an answered one included, so nobody can finish a request the
-snapshot brought back as ready. It removes no data, changes no password, key or setting, leaves the
-change counter, tells devices nothing and writes nothing a device must believe; its one record is in
-the server's own settings, served by no route. It refuses before it opens anything beside a leftover
+snapshot brought back as ready. It removes no data, changes no password, key or setting, raises the
+change counter, whose new number is served at every look and with the server's rules; nothing else of
+its record is served, and no device is told to accept the older state. Its record is in the server's
+own settings. Anybody who can reach the server learns from its rules that it was put back from a
+backup, and when, to the millisecond, and each later time; this gives no key, content or account, but
+can help time a false message asking members to sign in again (accepted on 2026-11-26). It refuses before it opens anything beside a leftover
 write-ahead file, its companion or a rollback journal, and while any process on the host has the
 database open; through a symbolic link it looks beside the link, while SQLite uses the files beside
 the file the link leads to, so a leftover write-ahead file there gets past it and damages the put-back
@@ -861,22 +866,37 @@ time or was used, the last a result of its own after the operator's help) each a
 by whoever runs the server", naming no restore, and await the owner's words (design §9.6). **Not kept
 yet (2026-11-21):** neither app draws the first of them yet: the phone shows its own narrower line
 there, and the desktop a general line for the request's stage. **The two harms the counter leaves, with their rule
-decided and not built (2026-11-21):** the server numbers every change with one counter, which the
+(decided on 2026-11-21; since 2026-11-23 the devices stop instead of listing; the jump and the stop
+are merged together):** the server numbers every change with one counter, which the
 restore takes back, so (a) **the silent skip:** a device that synced after the snapshot, once new
 changes carry the counter past the number it had reached, syncs normally again and never receives the
 changes made under the numbers it had already seen, and nothing says so; and (b) **what only a device
 holds:** items and newer versions saved between the snapshot and the failure exist only on devices,
-and nothing says so. The rule (design §9.6): the command raises the counter past every number it can
-have handed out, and each device that sees such a jump compares what it holds with the server's full
-list, keeps and marks what the server lost, and offers to send it back, copy it into another vault or
-remove it, doing nothing without its person; the two parts merge together, never the jump alone
-(the jump alone would make (b) worse: the older state's warning goes, and a full pull the server
-demands replaces the device's rows). Devices are never sent a signal to accept an older state
-(decided on 2026-11-19), and a server that lies gains nothing from the step: it can make a device
-mark items and ask for their history, and it loses the power it has today to make a device drop items
-without a word by demanding a full pull. Until then (a) and (b) stand as the guide says them, and a
-device that keeps no copy (a policy that forbids one, a browser without the offline copy, the
-extension) loses after the forced sign-in whatever it showed that the server no longer has.
+and nothing says so. The rule as built (design §9.6): the command raises the counter far past every
+number it handed out, unless the host's clock was wrong at a run of the command or two runs came
+within five minutes of each other, and serves it; an Android phone, a computer with Keep me signed in on, or a browser with its
+offline copy then stops (**What it brings back**, above). (a) is
+closed, unless the host's clock was wrong at a run of the command, or two runs came within five
+minutes of each other; then a device that synced after an earlier run can refuse the older state at
+a later run and can later miss other people's saves without a word. A device that stops at every new
+jump, proposed for after 1.0.0 (2026-11-26, design §19), would close it, except where two runs serve
+the same number. (b) stays on a stopped device until its sign-out, and a backup file made first
+keeps its items, not their attached files. A server that lies can stop every Android phone, computer
+with Keep me signed in on and browser with its offline copy, whenever it wants; its person is then
+asked about a backup file first, and only signing out, forgetting the server or, on a computer,
+turning Keep me signed in off, each of which deletes the copy, lets them use that server again. With
+a full reload asked for and no higher number, it can still make an Android phone or a computer drop,
+without a word, the items of a vault it still serves that its list leaves out (what waits to be sent
+is kept and sent again; whole vaults it leaves out are kept); the browser sets such items aside for
+30 days with a notice. A device that keeps no copy (a policy that forbids one, a browser without the
+offline copy, the extension and, by the rule for the iPhone app of 1.0.0, the iPhone app, which does
+not stop (2026-11-24)) loses after the forced sign-in whatever it showed that the server no longer
+has. A stopped device sends that server none of its changes and takes none of its items. It asks
+only for what three things need: the alert when somebody asked the operator to reset the account,
+the cancelling of such a request, and its own sign-out.
+In the web client the stop is part of the page the server serves at every opening, so it holds only
+while the page is served as it was built (T6): another page can end the stop, send what the copy holds
+or delete it.
 
 **How far the browser's rule for a shared vault after a restore holds.** The web client keeps what the rule
 rests on (the history of each shared vault it verified, and whether that vault is withheld or frozen)

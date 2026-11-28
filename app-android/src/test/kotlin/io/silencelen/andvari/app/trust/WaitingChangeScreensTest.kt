@@ -80,6 +80,8 @@ class WaitingChangeScreensTest {
         WaitingResult.STALE to Said.NOTHING,
         WaitingResult.UNREACHABLE to Said.TROUBLE,
         WaitingResult.FAILED to Said.TROUBLE,
+        // The copy is stopped and nothing was sent: the shared code's line of an ask that was not sent.
+        WaitingResult.SERVER_STOPPED to Said.SENTENCE,
     )
 
     @Test

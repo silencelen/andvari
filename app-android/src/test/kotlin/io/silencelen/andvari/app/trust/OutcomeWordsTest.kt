@@ -13,6 +13,7 @@ import java.io.File
 import java.util.zip.ZipFile
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -38,6 +39,40 @@ class OutcomeWordsTest {
             .map { Class.forName(it.removeSuffix(".class").replace('/', '.'), false, IntentResult::class.java.classLoader) }
             .filter { it.isEnum && IntentResult::class.java.isAssignableFrom(it) }
             .sortedBy { it.name }
+    }
+
+    /** Every top-level enum of the shared code's app interface, result or not, read off its compiled classes. */
+    private fun appInterfaceEnums(): List<Class<*>> {
+        val where = File(IntentResult::class.java.protectionDomain.codeSource.location.toURI())
+        val prefix = "io/silencelen/andvari/core/app/"
+        val names = if (where.isDirectory) {
+            where.walkTopDown().filter { it.isFile && it.name.endsWith(".class") }
+                .map { it.relativeTo(where).invariantSeparatorsPath }.toList()
+        } else {
+            ZipFile(where).use { z -> z.entries().asSequence().map { it.name }.toList() }
+        }
+        return names.filter { it.startsWith(prefix) && it.endsWith(".class") && '$' !in it && "/fake/" !in it }
+            .map { Class.forName(it.removeSuffix(".class").replace('/', '.'), false, IntentResult::class.java.classLoader) }
+            .filter { it.isEnum }
+            .sortedBy { it.name }
+    }
+
+    /** The top-level enums of the shared code's app interface that the source declares a member `SERVER_STOPPED` of. */
+    private fun sourceEnumsWithStoppedMember(): List<String> {
+        val dir = listOf(File("../core/src/commonMain/kotlin/io/silencelen/andvari/core/app"), File("core/src/commonMain/kotlin/io/silencelen/andvari/core/app"))
+            .first { it.isDirectory }
+        val enumHead = Regex("""^(?:internal\s+)?enum class (\w+)""")
+        val member = Regex("""^ {4}SERVER_STOPPED\b""")
+        return dir.listFiles { f -> f.isFile && f.extension == "kt" }.orEmpty().sortedBy { it.name }.flatMap { f ->
+            var current: String? = null
+            f.readLines().mapNotNull { line ->
+                enumHead.find(line)?.let { current = it.groupValues[1] }
+                if (line.isNotEmpty() && !line.startsWith(" ") && !line.startsWith("}") && !line.startsWith("/") && !line.startsWith("*") &&
+                    !line.startsWith("@") && enumHead.find(line) == null && !line.startsWith(")") && !line.startsWith("import") && !line.startsWith("package")
+                ) current = null
+                if (member.containsMatchIn(line)) current else null
+            }
+        }.sorted()
     }
 
     private val internalName = Regex("""\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b""")
@@ -109,6 +144,35 @@ class OutcomeWordsTest {
         assertTrue("moveStageGloss" !in File("src/main/kotlin/io/silencelen/andvari/app/trust/VaultScreens.kt").readText())
         // No key of the shared code is reserved (a reserved key would show its name in its placeholder).
         assertEquals(emptyList(), CopyKey.entries.filter { it.reserved })
+    }
+
+    /**
+     * An ask refused on a stopped copy says the stopped copy's own line, by whichever way the phone words it: through a
+     * result of any intent, or through the trouble alone. Every result type of the shared code that has the member is
+     * walked, the types being found in the compiled classes and counted against the source's own declarations.
+     */
+    @Test
+    fun everyResultTypeWithAStoppedMemberAndTheTroubleSayTheStoppedCopysOwnLine() {
+        val line = UiText.of(CopyKey.RESTORED_NOT_ASKED).shown()
+        assertNotEquals(UiText.ph(Placeholder.TROUBLE_FAILED).shown(), line, "the stopped copy's line is not the failure's")
+        val withMember = appInterfaceEnums().filter { c -> c.enumConstants.any { (it as Enum<*>).name == "SERVER_STOPPED" } }
+        // Not results of an intent: the trouble itself and the live updates' trouble.
+        val notResults = withMember.filter { !IntentResult::class.java.isAssignableFrom(it) }.map { it.simpleName }
+        assertEquals(listOf("LiveUpdatesTrouble", "Trouble"), notResults.sorted())
+        val results = withMember.filter { IntentResult::class.java.isAssignableFrom(it) }
+        // The walk finds every declaration of the source (a broken walk would pass vacuously).
+        assertEquals(sourceEnumsWithStoppedMember().sorted(), withMember.map { it.simpleName }.sorted())
+        assertTrue(results.size >= 28, "found only ${results.map { it.simpleName }}")
+        println("result types with a SERVER_STOPPED member: found ${results.size}, walked ${results.size}")
+        var walked = 0
+        results.forEach { c ->
+            val r = c.enumConstants.single { (it as Enum<*>).name == "SERVER_STOPPED" } as IntentResult
+            assertEquals(Trouble.SERVER_STOPPED, r.trouble, "${c.simpleName}: the member is the stopped copy's trouble")
+            assertEquals(line, UiText.forResult(r, 30)?.shown(), "${c.simpleName}.SERVER_STOPPED")
+            walked++
+        }
+        assertEquals(results.size, walked)
+        assertEquals(line, OutcomeWords.trouble(Trouble.SERVER_STOPPED, 30).shown())
     }
 
     @Test

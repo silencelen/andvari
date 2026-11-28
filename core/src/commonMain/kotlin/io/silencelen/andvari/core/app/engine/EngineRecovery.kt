@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.app.engine
 import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppPlatform
+import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.KitAfterMovePrompt
 import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.KitReason
@@ -279,9 +280,21 @@ internal class EngineRecovery(private val app: EngineAppApi) : RecoveryApi {
             return null
         }
         val rows = live.map(::rowOf)
-        alertShown?.takeIf { it.unreadable == unreadable && it.requests.size == rows.size && it.requests.zip(rows).all { (a, b) -> a === b } }?.let { return it }
-        return AccountPrompt.RecoveryRequest(rows, unreadable).also { alertShown = it }
+        // On a copy stopped at a jump of the server's change counter the Cancel still goes, and the alert says so where
+        // there is a row to cancel: with none (only a request this device could not read), no Cancel is offered here.
+        val stopped = copyStoppedNow()
+        val stoppedLine = if (stopped && rows.isNotEmpty()) CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP else null
+        alertShown?.takeIf {
+            it.unreadable == unreadable && it.stopped == stopped && it.stoppedLine == stoppedLine && it.requests.size == rows.size && it.requests.zip(rows).all { (a, b) -> a === b }
+        }?.let { return it }
+        return AccountPrompt.RecoveryRequest(rows, unreadable, stoppedLine, stopped).also { alertShown = it }
     }
+
+    /** The vault open now is stopped at a jump of the server's change counter: its prompts say what waits for a sign-in again. */
+    private fun copyStoppedNow(): Boolean = app.vault?.takeIf { !it.closed }?.items?.stoppedAtJump == true
+
+    /** Under the operator recovery's questions on a stopped copy: they can be answered after a sign-out and a sign-in again. */
+    private fun answerLine(): CopyKey? = if (copyStoppedNow()) CopyKey.RECOVERY_ANSWER_AFTER_SIGN_IN else null
 
     override fun recoveryRequestWasMe(prompt: AccountPrompt.RecoveryRequest) {
         if (!unlocked() || alertShown !== prompt) return
@@ -320,10 +333,10 @@ internal class EngineRecovery(private val app: EngineAppApi) : RecoveryApi {
         if (putOff) return alert
         val label = origin()?.let(app::labelFor) ?: return alert
         return alert + when (view?.pending) {
-            is EscrowDecision.UnsignedChange -> listOf(keyChanged?.takeIf { sameLabel(it.instance, label) }
-                ?: AccountPrompt.RecoveryKeyChanged(label).also { keyChanged = it })
-            is EscrowDecision.AskOwnMirror -> listOf(keepOperator?.takeIf { sameLabel(it.instance, label) }
-                ?: AccountPrompt.KeepOperatorRecovery(label).also { keepOperator = it })
+            is EscrowDecision.UnsignedChange -> listOf(keyChanged?.takeIf { sameLabel(it.instance, label) && it.stoppedLine == answerLine() }
+                ?: AccountPrompt.RecoveryKeyChanged(label, answerLine()).also { keyChanged = it })
+            is EscrowDecision.AskOwnMirror -> listOf(keepOperator?.takeIf { sameLabel(it.instance, label) && it.stoppedLine == answerLine() }
+                ?: AccountPrompt.KeepOperatorRecovery(label, answerLine()).also { keepOperator = it })
             else -> emptyList()
         }
     }

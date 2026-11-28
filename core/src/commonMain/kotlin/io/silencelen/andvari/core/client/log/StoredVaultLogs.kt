@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.client.log
 
 import io.silencelen.andvari.core.client.DeviceState
 import io.silencelen.andvari.core.client.net.ORIGIN_STOPPED
+import io.silencelen.andvari.core.client.net.originStopped
 import io.silencelen.andvari.core.client.net.WireClient
 import io.silencelen.andvari.core.client.net.WireResult
 import io.silencelen.andvari.core.client.state.AcceptedRecord
@@ -102,10 +103,11 @@ class StoredVaultLogs(
 ) : VaultLogEngine {
     @Serializable
     /**
-     * A signed frame held until the server's word settles it. [notStored]: every send of it so far was answered
-     * `429 rate_limited`, which the server answers before it looks at the frame, so it is known not stored (and may be
-     * withdrawn). Every send clears it at rest before it leaves ([sends]); only that send's own "slow down" sets it again,
-     * and a send without a known outcome leaves it cleared for good. An older record reads false.
+     * A signed frame held until the server's word settles it. [notStored]: written by earlier builds, which took a
+     * "slow down" for "not stored"; it is still read from an old record and ignored (decided on 26 November 2026: an
+     * answer the server gives before it looks at the entry is no knowledge). [neverLeft]: no request of it has left this
+     * device (it was never sent, or every send was stopped by the device's own guard): only such a change is known not
+     * stored. An older record reads false.
      * [acked]: a send of it was answered `200` (the server's word that it took it) and the log as read does not hold it
      * yet. [namedSeq]/[namedHash]: the latest head a `409 log_head_moved` answer to it named, kept so that "not made" is
      * never said from a read that ends before it (a `200`'s head is [ackSeq]/[ackHash]). [heldAt]: the engine's clock when it was first held (an older
@@ -142,6 +144,41 @@ class StoredVaultLogs(
          * other record, an older one included: an addition is then sent again only while its contact is still compared.
          */
         val uncompared: Boolean = false,
+        /**
+         * The leave of a decline: the place of the `add` it declines, and [answeredAt], the decline record's own time, also
+         * where its write was not answered (the latest decline of that add given on this device); kept with the leave, it
+         * decides nothing now. When the leave is let go is the notes' to say below. Null for every other record, an older
+         * one included.
+         */
+        val declines: Long? = null,
+        val answeredAt: Long? = null,
+        /**
+         * This device's own notes that it took an accept of the same add after the decline: [acceptedHere] where the
+         * accept's write was answered as stored, [acceptNotKnown] where its outcome is not known. Once either is set, no
+         * decline is left as this device's answer: the leave is let go as soon as the account's record holds an accept of
+         * that add, whichever device wrote it ([acceptedSince]); until then, with [acceptNotKnown], it is held, neither sent
+         * nor dropped, and the person is asked again, also over a decline in the record, until they answer. Without either,
+         * an accept on another device never lets the leave go (decided on 25 November 2026). Never set from the server or
+         * another device.
+         */
+        val acceptNotKnown: Boolean = false,
+        val acceptedHere: Boolean = false,
+        val neverLeft: Boolean = false,
+    )
+
+    /**
+     * A place in a vault's history whose signed entry left this device and was let go of before a read settled it
+     * (withdrawn, given up, let go for its contact, refused, dropped by a move or at a freeze): the entry's [hash] and
+     * [seq], and the heads an answer to it named. While one is kept for a vault, nothing is signed for that vault but a
+     * leave from a frozen vault ([append]); it ends only at a read that verified the vault to its served head and shows the
+     * place taken (by that entry or another), or free where no request of it ended after the read began ([releaseSent]).
+     * The limit of the memories never touches it (decided on 26 November 2026).
+     */
+    @Serializable
+    private data class Sent(
+        val hash: String, val seq: Long,
+        val namedSeq: Long? = null, val namedHash: String? = null,
+        val ackSeq: Long? = null, val ackHash: String? = null,
     )
 
     /**
@@ -168,12 +205,39 @@ class StoredVaultLogs(
         val memberKey: String? = null, val roleBefore: String? = null,
     )
 
-    /** Per frame hash, how many requests of it are out from this engine now; and the frames whose FIRST request is out. */
-    private val requestsOut = HashMap<String, Int>()
-    private val firstOut = HashSet<String>()
+    /**
+     * The account's marks of its requests and reads ([Marks]), kept for the account beside [writeLock]: every engine over
+     * its records, one built at an unlock among them, sees a request of another that is still out.
+     */
+    private val marks = marksOf(me)
+
+    /** Per frame hash, how many requests of it are out now; and the frames whose FIRST request is out. */
+    private val requestsOut get() = marks.requestsOut
+    private val firstOut get() = marks.firstOut
 
     /** Per vault, how many reads of its log reached the server and verified to the head it served ([refresh]). */
     private val completeReads = HashMap<String, Long>()
+
+    /** Per vault, the count ([Marks.tick]) at which the fetch of the latest read counted in [completeReads] began. */
+    private val completeReadStart = HashMap<String, Long>()
+
+    /**
+     * Per vault, the count ([Marks.tick]) at which the fetch began of the latest-begun read that the server answered with
+     * a history below what this account verified (withheld) or with another entry at a place (a fork): such a read never
+     * completes, and it ends the wait of an accept where no leave of this device may be stored ([acceptWaitsForRead]).
+     */
+    private val shortReadStart = HashMap<String, Long>()
+
+    /**
+     * Per vault, the count ([Marks.tick]) when this device took an accept ([answerRules]): only a completed read whose
+     * fetch began after it takes the accept as a way back in ([acceptWaitsForRead]); a read already on its way does not.
+     * Kept in memory: after a start none is held, and a vault this account has not adopted whose accept is recorded waits
+     * for the first read of the new run that completes.
+     */
+    private val acceptReadFrom = HashMap<String, Long>()
+
+    /** Per frame hash, the count ([Marks.tick]) at which its last request ended. */
+    private val endedAt get() = marks.endedAt
 
     /**
      * The account's guard: the vault keys below were unwrapped from the account's keys, so they are read
@@ -269,6 +333,30 @@ class StoredVaultLogs(
         }
     }
 
+    /** Where this device keeps, per vault, the add whose key it adopted here ([ADOPTED_PART]). */
+    private val adoptedKey = "ovh.log|$me|$ADOPTED_PART"
+
+    /**
+     * Per vault, the `seq` of the add whose key this device adopted, in any run (0: the genesis, for the creator's own
+     * vault): this device's own word, never the server's.
+     * None where nothing is stored, and none where the record cannot be read (an earlier build kept none): nothing throws.
+     */
+    private fun adoptedHere(): Map<String, Long> = try {
+        state.get(adoptedKey)?.let { WireJson.json.decodeFromString(MapSerializer(String.serializer(), Long.serializer()), it) } ?: emptyMap()
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    /** Records [addSeq] as the add of [vaultId] adopted here; null takes the vault's record out. */
+    private fun noteAdoptedHere(vaultId: String, addSeq: Long?) = synchronized(writeLock) {
+        checkLiveLocked()
+        val before = adoptedHere()
+        val after = if (addSeq == null) before - vaultId else before + (vaultId to addSeq)
+        if (after != before || (after.isEmpty() && state.get(adoptedKey) != null)) {
+            state.set(adoptedKey, if (after.isEmpty()) null else WireJson.json.encodeToString(MapSerializer(String.serializer(), Long.serializer()), after))
+        }
+    }
+
     private fun k(vaultId: String, part: String) = recordKey(me, vaultId, part)
 
     private fun loadState(vaultId: String): VaultState? = state.get(k(vaultId, STATE_PART))?.let(VaultState::decode)?.takeIf { it.vaultId == vaultId }
@@ -293,8 +381,10 @@ class StoredVaultLogs(
         state.get(k(vaultId, "flag"))
         loadState(vaultId)
         val pending = state.get(k(vaultId, "pending"))
+        val sent = state.get(k(vaultId, SENT_PART))
         bundleCheckpoint(vaultId)
-        loadHashesOrNull(vaultId) != null && account.localReadable() && (pending == null || decodePending(pending) != null)
+        loadHashesOrNull(vaultId) != null && account.localReadable() && (pending == null || decodePending(pending) != null) &&
+            (sent == null || decodeSent(sent) != null)
     } catch (e: Exception) {
         // A lock is not an unreadable record: it is said as itself.
         if (e is KeysGoneException) throw e
@@ -303,9 +393,108 @@ class StoredVaultLogs(
 
     private fun decodePending(text: String): Pending? = runCatching { WireJson.json.decodeFromString(Pending.serializer(), text) }.getOrNull()
 
+    private fun decodeSent(text: String): List<Sent>? = runCatching { WireJson.json.decodeFromString(ListSerializer(Sent.serializer()), text) }.getOrNull()
+
+    /** The open places of [vaultId] ([Sent]); a record that cannot be read makes the vault unreadable ([readable]). */
+    private fun loadSent(vaultId: String): List<Sent> = state.get(k(vaultId, SENT_PART))?.let { decodeSent(it) ?: error("unreadable sent places") } ?: emptyList()
+
+    private fun saveSent(vaultId: String, list: List<Sent>) {
+        putRecord(k(vaultId, SENT_PART), if (list.isEmpty()) null else WireJson.json.encodeToString(ListSerializer(Sent.serializer()), list))
+        val ids = sentIds().toMutableSet()
+        if (list.isEmpty()) ids -= vaultId else ids += vaultId
+        putRecord(sentIndexKey, ids.sorted().joinToString(",").ifEmpty { null })
+    }
+
+    private val sentIndexKey = "ovh.log|$me|sent-index"
+
+    private fun sentIds(): List<String> = state.get(sentIndexKey)?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
+
+    /**
+     * [p]'s place kept open, in the same step as it is let go of: written before the record of [p] is dropped, so that no
+     * stop between the two leaves the place free. A place already kept takes the higher heads named.
+     */
+    private fun keepPlace(p: Pending) {
+        val seq = entryOf(p.frame)?.seq ?: return
+        val hash = frameHash(p.frame)
+        val list = loadSent(p.vaultId).toMutableList()
+        val i = list.indexOfFirst { it.hash == hash }
+        val s = Sent(hash, seq, p.namedSeq, p.namedHash, p.ackSeq, p.ackHash)
+        if (i < 0) list += s else list[i] = list[i].merged(s.namedSeq, s.namedHash, s.ackSeq, s.ackHash)
+        saveSent(p.vaultId, list)
+    }
+
+    /** [p] let go of: its place kept open where a request of it may have left this device ([Pending.neverLeft]). */
+    private fun letGo(p: Pending) {
+        if (!p.neverLeft) keepPlace(p)
+        savePending(null, p.vaultId)
+    }
+
+    private fun Sent.merged(named: Long?, namedH: String?, ack: Long?, ackH: String?): Sent {
+        var s = this
+        if (named != null && (s.namedSeq == null || named > s.namedSeq)) s = s.copy(namedSeq = named, namedHash = namedH)
+        if (ack != null && (s.ackSeq == null || ack > s.ackSeq)) s = s.copy(ackSeq = ack, ackHash = ackH)
+        return s
+    }
+
+    /** A head an answer named for an entry already let go of: kept with its open place. */
+    private fun noteSent(vaultId: String, hash: String, named: Long?, namedH: String?, ack: Long?, ackH: String?) {
+        val list = loadSent(vaultId)
+        if (list.none { it.hash == hash }) return
+        saveSent(vaultId, list.map { if (it.hash == hash) it.merged(named, namedH, ack, ackH) else it })
+    }
+
+    /**
+     * Whether a place of [vaultId] is open: a [Sent] kept for it, or a withdrawal not told yet that an earlier build
+     * remembered without one. Nothing is signed for the vault then but a leave from a frozen vault ([append]).
+     */
+    private fun placeOpen(vaultId: String): Boolean = loadSent(vaultId).isNotEmpty() || untoldWithdrawal(vaultId)
+
+    /**
+     * At a read of [vaultId] that reached the server and verified to its served head ([hashes]), whose fetch began at
+     * [readStart]: an open place ends where the log holds its entry or another entry at its place, or where the place is
+     * free, no `200` named it, the read reaches every head a `409` named, and no request of its entry is out or ended
+     * after the read began. A `200` that the log contradicts freezes the vault, and the place stays.
+     */
+    private fun releaseSent(vaultId: String, hashes: Map<Long, String>, readStart: Long) {
+        val list = loadSent(vaultId)
+        if (list.isEmpty()) return
+        val known = hashes.values.toHashSet()
+        val keep = list.filter { e ->
+            val contradicted = contradiction(e.seq, e.hash, e.ackSeq, e.ackHash, hashes)
+            if (contradicted != null) freeze(vaultId, contradicted, e.hash)
+            val quiet = (requestsOut[e.hash] ?: 0) == 0 && (endedAt[e.hash] ?: -1L) < readStart
+            val settled = e.hash in known || hashes[e.seq] != null || (quiet && e.ackSeq == null && readReachesNamed(e.namedSeq, e.namedHash, hashes))
+            contradicted != null || !settled
+        }
+        if (keep.size != list.size) saveSent(vaultId, keep)
+    }
+
     private fun saveVerified(s: VaultState, hashes: Map<Long, String>) {
         putRecord(k(s.vaultId, STATE_PART), s.encode())
         putRecord(k(s.vaultId, "hashes"), WireJson.json.encodeToString(MapSerializer(Long.serializer(), String.serializer()), hashes))
+    }
+
+    /**
+     * Saves what a read verified ([s], [hashes]) unless the state stored by now is further on. Two reads of one vault can be
+     * under way at once, and a server can make the older one complete last by holding its answer back: a verified head
+     * below the stored one is never saved, so a save never goes back and never drops the hash of an entry this device
+     * verified (the leave a server would then hide). The stored head is read again under [writeLock], with the save.
+     * First, the stored hashes are held against this read's at every position both hold: where one differs, the two reads
+     * were served two histories, so nothing is saved and the vault is frozen at the lowest such position, as for a fork a
+     * read finds, whichever head is higher. A stored hash record that cannot be read is not written over.
+     * False where nothing was saved.
+     */
+    private fun saveRead(s: VaultState, hashes: Map<Long, String>): Boolean = synchronized(writeLock) {
+        val held = loadHashesOrNull(s.vaultId) ?: return@synchronized false
+        val parted = held.filter { (seq, hash) -> hashes[seq].let { it != null && it != hash } }.keys.minOrNull()
+        if (parted != null) {
+            setFlag(s.vaultId, "frozen:$parted")
+            return@synchronized false
+        }
+        val stored = loadState(s.vaultId)
+        if (stored != null && stored.head.seq > s.head.seq) return@synchronized false
+        saveVerified(s, hashes)
+        true
     }
 
     /** Status flags: "", "failed:<verdict>", "frozen:<seq>", "withheld:<seq>", "purged:<at>". Frozen is sticky. */
@@ -352,9 +541,11 @@ class StoredVaultLogs(
         // The served head is the verified head: nothing to fetch, unless the vault is withheld or failed, which ends only
         // when a fetch reaches the verified head again (design §3.9: re-checked at every sync while in either state).
         val stuck = flag(vaultId).let { it.startsWith("withheld:") || it.startsWith("failed:") }
-        // A change withdrawn while its outcome could not be told, whose finding is not said yet: its log is read at every
-        // look until one read reaches the server (CJ: the person is told what the read found).
-        if (!force && !belowCheckpoint && !belowRecord && !stuck && s != null && servedSeq == s.head.seq && servedHash == s.head.hash && !untoldWithdrawal(vaultId)) {
+        // A place whose entry left this device and was let go of, still open (a withdrawal not told among them): its log is
+        // read at every look until a read frees it, so the person is told what the read found. So is the log of a vault
+        // whose accept waits for a read ([acceptWaitsForRead]): the look's read settles it with no new answer.
+        if (!force && !belowCheckpoint && !belowRecord && !stuck && s != null && servedSeq == s.head.seq && servedHash == s.head.hash && !placeOpen(vaultId) &&
+            !acceptWaitsForRead(vaultId, account.local().accepted[vaultId])) {
             // Design §5.4: the batching interval limits the rate and cancels nothing; a deferred head is written now.
             if (guard.locked { keys.containsKey(vaultId) } || account.local().vaults[vaultId] != null) writeVaultRecord(s)
             ensureSelfWrap(s)
@@ -372,7 +563,8 @@ class StoredVaultLogs(
             if (held != null && held != c.hash) { setFlag(vaultId, "frozen:${c.seq}"); return status(vaultId) }
             known[c.seq] = c.hash
         }
-        // Fetch every page after the verified head.
+        // Fetch every page after the verified head. The read begins here: a request that ends after this frees no place.
+        val readStart = synchronized(writeLock) { ++marks.tick }
         var fetched = fetchFrom(vaultId, s?.head?.seq) ?: return status(vaultId)
         val servedAtHeld = known[fetched.second.head.seq]
         val besideHead = s != null && fetched.second.head.seq <= s.head.seq && servedAtHeld != null && servedAtHeld != fetched.second.head.hash
@@ -381,7 +573,8 @@ class StoredVaultLogs(
         val head = s?.head
         val departed = head != null && fetched.first.firstOrNull()?.let { VaultLog.parse(crypto, it).valueOrNull()?.entry }
             ?.let { it.seq == head.seq + 1 && it.prev != head.hash } == true
-        if (besideHead || departed) {
+        val reread = besideHead || departed
+        if (reread) {
             // The server names another entry at a position this device verified, or a chain that left it: replay from the
             // genesis with every held hash, so two validly signed entries at one position come out as `fork`. A read that
             // gets no answer leaves the log failed: it is not verified at the head this device holds.
@@ -394,6 +587,14 @@ class StoredVaultLogs(
         val frames = fetched.first
         val page = fetched.second
         lastServed[vaultId] = page.head
+        readThisRun += vaultId
+        // The server named another history than the one this device verified, and the read from the genesis served no
+        // entry at all: a history kept from the device (decided on 24 November 2026). Withheld, its verified state and
+        // hashes as they were, until a read verifies a history that fits.
+        if (reread && frames.isEmpty()) {
+            setFlag(vaultId, "withheld:${page.head.seq}")
+            return status(vaultId)
+        }
         val heldSeq = maxOf(s?.head?.seq ?: -1, known.keys.maxOrNull() ?: -1)
         // Verify the new entries in one replay (one step per entry, design §3.9), split only after an entry that takes this
         // account out of the vault: its decline record needs the verified state right after it, not the state at the end.
@@ -414,10 +615,15 @@ class StoredVaultLogs(
             s = r.state
             val verdict = r.verdict
             if (verdict != null) {
-                s?.let { saveVerified(it, hashes) }
                 val at = (s?.head?.seq ?: -1L) + 1
+                // The held change is let go first (decided on 25 November 2026): a stop after it leaves the vault unfrozen
+                // with nothing held, and the next read finds the parting again.
+                if (verdict == VaultLogVerdict.FORK) dropHeldPastFork(vaultId, at)
+                if (verdict == VaultLogVerdict.FORK) takeBackMadePastFork(vaultId, at)
+                // A history that does not verify saves nothing below what is stored by now; a fork is saved as it is read.
+                s?.let { if (verdict == VaultLogVerdict.FORK) saveVerified(it, hashes) else saveRead(it, hashes) }
                 setFlag(vaultId, if (verdict == VaultLogVerdict.FORK) "frozen:$at" else "failed:${verdict.code}")
-                if (verdict == VaultLogVerdict.FORK) dropHeldPastFork(vaultId, at, hashes)
+                if (verdict == VaultLogVerdict.FORK) shortReadStart[vaultId] = maxOf(readStart, shortReadStart[vaultId] ?: readStart)
                 return status(vaultId)
             }
             // Every frame of the chunk verified, so its last entry (when it is this account's exit) is a verified one.
@@ -426,20 +632,30 @@ class StoredVaultLogs(
             from = end
         }
         val verified = s ?: return status(vaultId)
-        saveVerified(verified, hashes)
         if (verified.head.seq < heldSeq || page.head.seq < verified.head.seq) {
+            // The flag first (decided on 25 November 2026): a stop before the state is written leaves the vault withheld,
+            // so no held change is told stored from hashes the server no longer serves.
             setFlag(vaultId, "withheld:${page.head.seq}")
+            saveRead(verified, hashes)
+            shortReadStart[vaultId] = maxOf(readStart, shortReadStart[vaultId] ?: readStart)
             return status(vaultId)
         }
+        // Another read of the vault completed first and saved more: this one is not saved and not counted as a completed
+        // read, and its caller gets what is stored.
+        if (!saveRead(verified, hashes)) return status(vaultId)
         // A read that reached the server and verified to the head it served: what this device let go of is looked for.
         completeReads[vaultId] = (completeReads[vaultId] ?: 0) + 1
-        checkWatches(vaultId, hashes)
+        completeReadStart[vaultId] = readStart
+        checkWatches(vaultId, hashes, readStart)
+        releaseSent(vaultId, hashes, readStart)
         checkHeld(vaultId, hashes)
         val purged = page.purged
         setFlag(vaultId, if (purged != null && verified.isDeleted && page.head.seq == verified.head.seq) "purged:${purged.purgedAt}" else "")
         noteGrace(verified, page.head, page.deleted, replace = true)
         // The key leaves the adopted set (no write under it), and is held for copy-out of the holding area (spec 02 §10.6).
         if (!removedBefore && me !in verified.members) guard.locked { keys.remove(vaultId) }?.let { hold(verified, it) }
+        // A leave or a remove of this account, read and verified, takes this device's record of the add it adopted.
+        if (me !in verified.members) noteAdoptedHere(vaultId, null)
         // Design §3.6 (e): a record is written when this device adopts the vault or records the person's
         // answer, never because the server listed a log; once it exists it follows the verified head (batched).
         if (guard.locked { keys.containsKey(vaultId) } || account.local().vaults[vaultId] != null) writeVaultRecord(verified)
@@ -552,9 +768,20 @@ class StoredVaultLogs(
 
     private suspend fun onVerifiedEntry(vaultId: String, entry: LogEntry, after: VaultState) {
         if (!isOwnExit(entry)) return
-        putRecord(k(vaultId, "removedBy"), if (entry is LogEntry.Remove) "owner" else "self")
         val addSeq = AdoptionRules.latestAddSeq(after, me) ?: 0L
         val held = account.local().accepted[vaultId]
+        // The leave of this device's own decline, after which this device itself took an accept of the same add that the
+        // record holds (decided on 25 November 2026): the record keeps the accept. Only this device's own notes tell it:
+        // two devices' clocks are never compared for it. The kept copy's line is that of a person's own leave: this device
+        // cannot always tell whether the leave reached the server before or after the accept, so nothing in this version
+        // produces the line of a decline that reached the server after the accept ([declinedAfterAccept]) (decided on 26
+        // November 2026).
+        val mine = pendingRecord(vaultId)?.takeIf { it.declines != null && entryOf(it.frame) == entry && (it.acceptedHere || it.acceptNotKnown) }
+        if (entry is LogEntry.Leave && mine != null && held != null && held.decision == AcceptedRecord.ACCEPT && held.addSeq == addSeq) {
+            putRecord(k(vaultId, "removedBy"), "self")
+            return
+        }
+        putRecord(k(vaultId, "removedBy"), if (entry is LogEntry.Remove) "owner" else "self")
         if (held != null && held.addSeq > addSeq) return
         checkLive()
         account.update { doc ->
@@ -615,11 +842,14 @@ class StoredVaultLogs(
     /**
      * The vaults whose invitation of the given `add` no longer closes the kept copy ([answerable]), in this run of the
      * program: an answer to it whose write the server refused to record (refused, or it kept meeting newer writes;
-     * decided on 23 November 2026), and every decline of it given on this device, whatever the server answered, did not
-     * answer or stored, also one that threw (decided on 24 November 2026). Such an invitation may stay to be answered
-     * again, but a server cannot hold the copy closed until its day. Remembered for that one add, whatever the verdicts
-     * after it, until the vault is adopted (decided on 24 November 2026); a later add is asked afresh. Kept in memory, as
-     * the verdict is: after a restart the copy closes again until an answer is refused, or a decline given, again.
+     * decided on 23 November 2026); every decline of it given on this device, whatever the server answered, did not
+     * answer or stored, also one that threw (decided on 24 November 2026); and every accept of it whose write's outcome
+     * this device cannot tell (no answer, an answer that does not say, or a read before it that failed) and which did not
+     * take the vault back (decided on 24 November 2026). Such an invitation may stay to be answered again, but a server
+     * cannot hold the copy closed until its day. Remembered for that one add, whatever the verdicts after it, until the
+     * vault is adopted (decided on 24 November 2026); a later add is asked afresh. Kept in memory, as the verdict is:
+     * after a restart the copy closes again until such an answer is given again. An accept that throws on this device
+     * (its own store) is not remembered: the copy stays closed, and a decline opens it.
      */
     private val answerRefused = HashMap<String, Long>()
 
@@ -627,7 +857,8 @@ class StoredVaultLogs(
      * Whether this device holds an invitation to [vaultId] that its person can answer now: the latest verdict asked about
      * the latest add of this account in [s], and the account's copy of the answers (as this device holds it, read only)
      * records none for that add. An answer given on another device since then ends it, and so does an answer to that add
-     * whose write the server refused, or a decline of it given on this device ([answerRefused]).
+     * whose write the server refused, a decline of it given on this device, or an accept of it whose outcome this device
+     * cannot tell ([answerRefused]).
      */
     private fun answerable(vaultId: String, s: VaultState): Boolean {
         val add = AdoptionRules.latestAddSeq(s, me) ?: return false
@@ -648,6 +879,10 @@ class StoredVaultLogs(
         val row = host.grantRow(vaultId)
         val record = doc.vaults[vaultId]
         val accepted = doc.accepted[vaultId]
+        // An accept taken here, or after this device's own decline whose leave may be stored, is not a way back in before a
+        // read of the history completed after it: the log may already hold a leave (decided on 26 November 2026 for this
+        // device's own). Whether the accept holds is not known until then, whatever the key's source.
+        if (acceptWaitsForRead(vaultId, accepted)) return Adoption.AnswerNotKnown(vaultId, accepted = true, adopted = false)
         val wrap = row?.wrappedVk?.takeIf { it.isNotEmpty() }
         // A record ahead of, or beside, the served chain gives the key read-only (design §3.6 (e)): the log's own status,
         // withheld or frozen, is what keeps every write out.
@@ -684,7 +919,9 @@ class StoredVaultLogs(
             }
             val failed = (c as AdoptCheck.Refuse).failed
             if (failed == setOf(AdoptCondition.SOURCE) && opened.add.seq == AdoptionRules.latestAddSeq(s, me)) {
-                if (accepted != null && accepted.addSeq == opened.add.seq && accepted.decision == AcceptedRecord.DECLINE) return Adoption.Declined(vaultId)
+                // While an accept given here after this device's own decline is not known to be stored, the person is asked
+                // again even over a decline in the record: the next answer ends the hold of the leave (decided on 25 November 2026).
+                if (accepted != null && accepted.addSeq == opened.add.seq && accepted.decision == AcceptedRecord.DECLINE && !acceptNotKnownHeld(vaultId, opened.add.seq)) return Adoption.Declined(vaultId)
                 val vk = opened.vk
                 val name = try { host.vaultName(vaultId, vk) } finally { vk.fill(0) } ?: ""
                 return Adoption.AskAccept(vaultId, actor, host.labelFor(actor, opened.add.ownerKey) ?: "", name, opened.add.seq)
@@ -701,10 +938,13 @@ class StoredVaultLogs(
         val s = loadState(vaultId) ?: return Adoption.Refused(vaultId, AdoptionRefusal.LOG_NOT_VERIFIED)
         val log = status(vaultId)
         if (log is VaultLogStatus.Failed) return Adoption.Refused(vaultId, AdoptionRefusal.LOG_NOT_VERIFIED)
+        val doc = account.local()
+        // An accept that still waits for a read of the history ([acceptWaitsForRead]) is not a way in at an unlock either:
+        // a wrap in the server's grant row is no read, and a key put in memory here would end the wait with none.
+        if (acceptWaitsForRead(vaultId, doc.accepted[vaultId])) return Adoption.AnswerNotKnown(vaultId, accepted = true, adopted = false)
         val wrap = host.grantRow(vaultId)?.wrappedVk?.takeIf { it.isNotEmpty() } ?: return Adoption.Refused(vaultId, AdoptionRefusal.NO_KEY)
         val hashes = loadHashes(vaultId)
         val served = (0..s.head.seq).map { hashes[it] ?: "" }
-        val doc = account.local()
         val record = doc.vaults[vaultId]
         return when (val w = uvk.use { AdoptionRules.checkWrap(crypto, me, it, s, served, wrap, record, doc.accepted[vaultId], log) }) {
             is AdoptCheck.Adopt -> {
@@ -728,6 +968,9 @@ class StoredVaultLogs(
     private suspend fun adopted(s: VaultState, vk: ByteArray, source: KeySource): Adoption {
         // After the self-wrap's post (a wait): a lock in it keeps nothing, and the key is zeroed.
         putKey(s.vaultId, vk)
+        // This device's own record of the add it adopted: an accept of that add is taken at a later start with no read.
+        // The creator, while never added, answers the genesis (addSeq 0).
+        (s.latestAdd(me)?.seq ?: 0L.takeIf { s.creator == me })?.let { noteAdoptedHere(s.vaultId, it) }
         // Adopting writes the account's vault record (design §3.6 (e)); a no-op when it is already current.
         writeVaultRecord(s)
         return Adoption.Adopted(s.vaultId, source)
@@ -765,15 +1008,20 @@ class StoredVaultLogs(
         val decision = if (accept) AcceptedRecord.ACCEPT else AcceptedRecord.DECLINE
         // The answer supersedes any record held for the vault (design §5.4): stamped after it.
         checkLive()
+        // A decline takes this device's record of an adoption of the vault: a later accept waits for its read.
+        if (!accept) noteAdoptedHere(fresh.vaultId, null)
+        // The answer's own time as written, also when the write is not answered.
+        var answerAt: Long? = null
         val written = account.update { doc ->
             val at = AccountMerge.supersedingAt(clock(), doc.accepted[fresh.vaultId]?.at)
+            answerAt = at
             doc.copy(accepted = doc.accepted + (fresh.vaultId to AcceptedRecord(fresh.vaultId, fresh.owner, fresh.addSeq, at, decision)))
         }
         // Known not recorded (the server refused the write, or it kept meeting newer writes): nothing was decided, and the
         // question stands as it was asked; no leave is signed for a decline that was not recorded. Before, the answer
-        // went on as recorded. A write whose outcome is not known goes on as today (it may be stored); a decline, whatever
-        // its outcome, is already remembered ([answerIncoming]).
-        // The kept copy of the vault no longer stays closed for this invitation ([answerRefused]).
+        // went on as recorded. A write whose outcome is not known goes on below (it may be stored); a decline, whatever
+        // its outcome, is already remembered ([answerIncoming]), and an accept whose outcome is not known is remembered
+        // below. The kept copy of the vault no longer stays closed for this invitation ([answerRefused]).
         if (written is io.silencelen.andvari.core.client.state.AccountStateWrite.Refused || written is io.silencelen.andvari.core.client.state.AccountStateWrite.Contended) {
             answerRefused[fresh.vaultId] = fresh.addSeq
             return fresh
@@ -786,15 +1034,100 @@ class StoredVaultLogs(
         if (!accept) {
             // This unlock's leave for the decline: [leaveAgainForDeclines] signs no second one.
             declineLeftHere += ask.vaultId
-            val left = append(ask.vaultId, LogAction.Leave)
+            // The decline record's own time; where the write did not get as far as the record, the time it would have had.
+            val own = answerAt ?: AccountMerge.supersedingAt(clock(), account.local().accepted[fresh.vaultId]?.at)
+            // A decline given again while this add's decline leave is held keeps that leave, to be sent byte for byte, with
+            // this decline's time and no longer held for an accept ([Pending.acceptNotKnown]).
+            keepDecline(fresh.vaultId, fresh.addSeq) { it.copy(answeredAt = own, acceptNotKnown = false, acceptedHere = false) }
+            val left = append(ask.vaultId, LogAction.Leave, null, declines = fresh.addSeq, declinedAt = own)
             // A leave the log holds takes this account out of the vault whatever the record says: declined.
             if (unknown && left !is AppendOutcome.Appended) return Adoption.AnswerNotKnown(ask.vaultId, accepted = false, adopted = false)
             return Adoption.Declined(ask.vaultId)
         }
+        // The decline's leave of this add notes that this device took an accept after it. One whose write's outcome is not
+        // known holds the leave until the account's record holds an accept of the add: neither sent nor dropped (decided on
+        // 25 November 2026).
+        if (unknown) keepDecline(fresh.vaultId, fresh.addSeq) { it.copy(acceptNotKnown = true) }
+        else keepDecline(fresh.vaultId, fresh.addSeq) { it.copy(acceptedHere = true) }
+        // A held leave of this decline that has left the device may be stored, whatever the server answered it (a "slow
+        // down" included): the log is read before the accept is taken as a way back in (decided on 26 November 2026). So is
+        // one let go of with its place kept open (refused after the server looked, given up), and so may be the leave of a
+        // decline given on another device of the account that this device has not read yet: every accept reads the log
+        // once. The accept is taken only where that read completes: one that gets no answer, fails, or is skipped because
+        // the origin is stopped leaves it not adopted ([acceptWaitsForRead]) until a later read completes.
+        acceptReadFrom[ask.vaultId] = synchronized(writeLock) { marks.tick }
+        if (!client.stopped) refresh(ask.vaultId, null, null, force = true)
+        // An accept whose outcome this device cannot tell opens the kept copy for this add as a decline does (decided on
+        // 24 November 2026): remembered before the adoption below, whose verdict ends it if it takes the vault back.
+        if (unknown) answerRefused[fresh.vaultId] = fresh.addSeq
         val after = adoption(ask.vaultId)
         if (unknown) return Adoption.AnswerNotKnown(ask.vaultId, accepted = true, adopted = after is Adoption.Adopted)
         return after
     }
+
+    /**
+     * Whether this device's leave of a decline of the add at [add] of [vaultId] may be stored: held after a request of it
+     * left the device, or let go of with its place kept open.
+     */
+    private fun declineLeaveOut(vaultId: String, add: Long): Boolean =
+        pendingRecord(vaultId)?.let { it.declines == add && !it.neverLeft } == true || placeOpen(vaultId)
+
+    /**
+     * Whether [accepted], the account's answer for [vaultId], accepts an add that this device took in this run, that this
+     * device has not adopted (no key adopted in this run, and no record of this device's own that names that very add
+     * ([adoptedHere], which ends the wait also while a leave of an earlier decline may be stored: a decline after the
+     * adoption takes that record); the server's grant row decides nothing here: a server put back from a backup has lost
+     * its wrap, and a server can put an old one of the account's own there), or while
+     * this device's leave of a decline of that add may be stored ([declineLeaveOut]), and no read of the history whose
+     * fetch began after this device took the accept completed ([acceptReadFrom]; after a start, none in this run), or,
+     * where the leave may be stored, none that says anything of the leave ([readSettlesLeave]). Where no such leave may be
+     * stored, a read begun after the accept that the server answered below the account's record or with a fork counts as
+     * that read ([shortReadStart]).
+     */
+    private fun acceptWaitsForRead(vaultId: String, accepted: AcceptedRecord?): Boolean {
+        if (accepted == null || accepted.decision != AcceptedRecord.ACCEPT) return false
+        val from = acceptReadFrom[vaultId]
+        val leaveOut = declineLeaveOut(vaultId, accepted.addSeq)
+        if (from == null && adoptedHere()[vaultId] == accepted.addSeq) return false
+        if (from == null && !leaveOut && guard.locked { keys.containsKey(vaultId) }) return false
+        // Such a read never completes. Where no leave of this device may be stored, the vault is taken with its key, and
+        // its own state, withheld or frozen, keeps every write out (decided on 27 November 2026).
+        if (!leaveOut && shortReadStart[vaultId]?.let { from == null || it > from } == true) return false
+        val start = completeReadStart[vaultId] ?: return true
+        if (from != null && start <= from) return true
+        return leaveOut && !readSettlesLeave(vaultId)
+    }
+
+    /**
+     * Whether the latest read of [vaultId] that completed says what became of this device's leaves that may be stored (the
+     * held leave of a decline, and every place kept open): no request of one is out, its last request ended before that
+     * read's fetch began, and the read reaches every head a `409` named for it. A read that began while a request was out,
+     * or that ends short of such a head, may not show a leave the server stores or serves later (decided on 26 November 2026).
+     */
+    private fun readSettlesLeave(vaultId: String): Boolean {
+        val start = completeReadStart[vaultId] ?: return false
+        val hashes = loadHashes(vaultId)
+        val held = pendingRecord(vaultId)?.takeIf { it.declines != null && !it.neverLeft }
+        val leaves = listOfNotNull(held?.let { Triple(frameHash(it.frame), it.namedSeq, it.namedHash) }) + loadSent(vaultId).map { Triple(it.hash, it.namedSeq, it.namedHash) }
+        return leaves.all { (hash, namedSeq, namedHash) ->
+            (requestsOut[hash] ?: 0) == 0 &&
+                (endedAt[hash] ?: -1L) < start &&
+                readReachesNamed(namedSeq, namedHash, hashes)
+        }
+    }
+
+    /** The held leave of a decline of the add at [add] of [vaultId] ([Pending.declines]), changed by [change]; none, nothing. */
+    private fun keepDecline(vaultId: String, add: Long, change: (Pending) -> Pending) {
+        val held = pendingRecord(vaultId)?.takeIf { it.declines == add } ?: return
+        keepIfHeld(held, change)
+    }
+
+    /**
+     * Whether this device holds the leave of a decline of the add at [add] of [vaultId] after which it took an accept whose
+     * outcome is not known ([Pending.acceptNotKnown]): the person is then asked again, whatever the record says.
+     */
+    private fun acceptNotKnownHeld(vaultId: String, add: Long): Boolean =
+        pendingRecord(vaultId)?.let { it.declines == add && it.acceptNotKnown } == true
 
     /** Vaults this engine signed a declined share's leave for (the answer's own, or [leaveAgainForDeclines]'s). */
     private val declineLeftHere = HashSet<String>()
@@ -881,6 +1214,8 @@ class StoredVaultLogs(
 
     override fun writeAllowed(vaultId: String): Boolean = status(vaultId).let { it is VaultLogStatus.Verified && me in loadState(vaultId)!!.members } && guard.locked { keys.containsKey(vaultId) }
 
+    override fun declinedAfterAccept(vaultId: String): Boolean = state.get(k(vaultId, "removedBy")) == DECLINED_AFTER_ACCEPT
+
     override fun copyOutAllowed(vaultId: String): Boolean = guard.locked { keys.containsKey(vaultId) } || heldKey(vaultId) != null
 
     /**
@@ -908,8 +1243,8 @@ class StoredVaultLogs(
      * The same reading as [heldKey], where it refuses the held key: a held record whose time reads and is not over, the
      * verified state names this account a member again, and this device holds an invitation its person can answer now
      * ([answerable], decided on 23 November 2026). Added again in any other state (the grant refused, connect first, a
-     * decline recorded or given on this device, an answer given on another device, another refusal), the copy stays an
-     * ordinary kept copy. Once
+     * decline recorded or given on this device, an accept given here whose outcome is not known, an answer given on
+     * another device, another refusal), the copy stays an ordinary kept copy. Once
      * the vault's own key is adopted it is false through [answerable]: every adoption either notes its verdict (which
      * ends [asking]) or, for a key from a self-wrap, needs the account's recorded acceptance of the latest add (which
      * ends [answerable]). Reads only, wipes nothing.
@@ -960,6 +1295,13 @@ class StoredVaultLogs(
 
     /** The head the last fetch in [refresh] was served, by vault: only for [serverGrants]'s "verified to the served head". */
     private val lastServed = HashMap<String, LogHead>()
+
+    /**
+     * The vaults whose log this engine has read from the server in this run (a read whose fetches were answered), decided
+     * on 25 November 2026: only for them is a held change settled from the device's own record ([settledHereNow]). Kept
+     * in memory, so an engine started again, or built for another sign-in, another account or a moved server, has read none.
+     */
+    private val readThisRun = HashSet<String>()
 
     /** The verified status after a forced fetch, when the verified head is the head that fetch was served; else null. */
     private suspend fun verifiedToServedHead(vaultId: String): VaultLogStatus.Verified? {
@@ -1078,7 +1420,13 @@ class StoredVaultLogs(
 
     override suspend fun append(vaultId: String?, action: LogAction): AppendOutcome = append(vaultId, action, null)
 
-    override suspend fun append(vaultId: String?, action: LogAction, expectHead: Checkpoint?): AppendOutcome {
+    override suspend fun append(vaultId: String?, action: LogAction, expectHead: Checkpoint?): AppendOutcome = append(vaultId, action, expectHead, declines = null, declinedAt = null)
+
+    /**
+     * [append]; [declines] and [declinedAt] are set for the leave of a decline only: the place of the `add` it declines and
+     * the decline record's own time ([Pending.declines], [Pending.answeredAt]).
+     */
+    private suspend fun append(vaultId: String?, action: LogAction, expectHead: Checkpoint?, declines: Long?, declinedAt: Long?): AppendOutcome {
         // Nothing is signed for a server this device may not talk to (design §4.4): a signed entry is material for it.
         if (client.stopped) return AppendOutcome.NotAllowed(ORIGIN_STOPPED)
         // A new vault has no head to have checked.
@@ -1091,7 +1439,10 @@ class StoredVaultLogs(
         // is queued behind a pending frame, and the pending record is never overwritten. This re-post is the general one: a
         // held change of a day is given up after a read instead, and a held deletion is never sent here (the person's waits
         // for their word, a move's is the move's), so the vault takes nothing new while one waits. An addition whose contact
-        // is gone, has another key or is no longer compared is let go of unsent ([letGoForContact]), and the action goes on.
+        // is gone, has another key or is no longer compared is let go of unsent ([letGoForContact]), and so is a decline's leave
+        // that an accept of the same add answered since ([acceptedSince]); the action goes on.
+        // A vault this engine has not read in this run is read first: the held change is settled on what that read shows.
+        if (pendingRecord(id) != null && id !in readThisRun && !client.stopped) refresh(id, null, null, force = true)
         pendingRecord(id)?.let { h ->
             val held = stamped(h)
             when {
@@ -1113,12 +1464,30 @@ class StoredVaultLogs(
             else -> null
         }
         if (io.silencelen.andvari.core.client.UserIds.isNil(named)) return AppendOutcome.NotAllowed(NIL_USER_ID)
-        val st = status(id)
+        // The vault's own state first: no verified state, another head than the caller checked, or a vault that takes
+        // nothing but a leave (frozen, withheld, failed).
+        fun refusedByState(): AppendOutcome? {
+            val s = loadState(id) ?: return AppendOutcome.NotAllowed("log_not_verified")
+            if (expectHead != null && (expectHead.seq != s.head.seq || expectHead.hash != s.head.hash)) return AppendOutcome.NotAllowed(LOG_MOVED_ON)
+            if (status(id) !is VaultLogStatus.Verified && action !is LogAction.Leave) return AppendOutcome.VaultReadOnly
+            return null
+        }
+        refusedByState()?.let { return it }
+        // The rule of a sent place (decided on 26 November 2026): an entry this device signed and let go of before a read
+        // settled it may be stored at the place a new entry would take. The vault is read first, also where this opening
+        // read it before (the read that counts is one made after that entry's last request ended), and the state is judged
+        // again on what that read left. Nothing is signed while the place stays open, so the device never hands the server
+        // two entries for one place. The one exception is a leave from a frozen vault: it grants nobody anything, the entry
+        // the server could keep in its place is one this device already handed out, and a frozen vault's read never frees a
+        // place. It reads nothing first.
+        if (placeOpen(id) && !(action is LogAction.Leave && status(id) is VaultLogStatus.Frozen)) {
+            refresh(id, null, null, force = true)
+            refusedByState()?.let { return it }
+            if (placeOpen(id) && !(action is LogAction.Leave && status(id) is VaultLogStatus.Frozen)) return AppendOutcome.NotAllowed(PLACE_OPEN)
+        }
         val s = loadState(id) ?: return AppendOutcome.NotAllowed("log_not_verified")
         // The head the caller checked is the head signed over, or nothing is signed: from here to the signature there is no
         // wait, so the state compared is the state the entry (and an add's grant) is built and signed on.
-        if (expectHead != null && (expectHead.seq != s.head.seq || expectHead.hash != s.head.hash)) return AppendOutcome.NotAllowed(LOG_MOVED_ON)
-        if (st !is VaultLogStatus.Verified && action !is LogAction.Leave) return AppendOutcome.VaultReadOnly
         val pos = VaultLog.position(s, clock())
         var grant: String? = null
         var wrappedVk: String? = null
@@ -1171,7 +1540,7 @@ class StoredVaultLogs(
         }
         val movesOwn = (action is LogAction.Add && action.movesOwn) || (action is LogAction.DeleteVault && action.movesOwn)
         val itemsAtMost = (action as? LogAction.DeleteVault)?.itemsAtMost
-        return post(Pending(id, Bytes.toB64(signed.frame), grant, wrappedVk, null, movesOwn = movesOwn, itemsAtMost = itemsAtMost, uncompared = uncompared))
+        return post(Pending(id, Bytes.toB64(signed.frame), grant, wrappedVk, null, movesOwn = movesOwn, itemsAtMost = itemsAtMost, uncompared = uncompared, declines = declines, answeredAt = declinedAt))
     }
 
     private suspend fun create(action: LogAction.Create): AppendOutcome {
@@ -1194,6 +1563,8 @@ class StoredVaultLogs(
         putKey(vaultId, vk)
         // The writer rule of design §5.4: the creator's accepted record answers the genesis (addSeq 0).
         checkLive()
+        // The key is this device's own from the genesis: its record names the genesis as the add adopted here.
+        noteAdoptedHere(vaultId, 0L)
         account.update { doc -> doc.copy(accepted = doc.accepted + (vaultId to AcceptedRecord(vaultId, me, 0, clock(), AcceptedRecord.ACCEPT))) }
         return post(Pending(vaultId, Bytes.toB64(signed.frame), null, wrapped, meta))
     }
@@ -1210,6 +1581,17 @@ class StoredVaultLogs(
         pendingRecord(vaultId)?.let { held ->
             val entry = VaultLog.parse(crypto, Bytes.fromB64(held.frame)).valueOrNull()?.entry
             return if (entry is LogEntry.Genesis && entry.actor == me) post(held) else AppendOutcome.NotAllowed(VAULT_ID_TAKEN)
+        }
+        // The rule of a sent place for a vault's first entry (decided on 26 November 2026): one that left this device and was
+        // let go of may be stored, so the id is read first. A verified history that begins with that very entry is made;
+        // anything else (another first entry, an empty history, one that cannot be read or verified) leaves the place open,
+        // and no second first entry is signed for the id. A history that shows nothing never frees it: a device cannot
+        // verify that a vault does not exist, so the id is spent, and the caller makes its vault under a new one.
+        loadSent(vaultId).firstOrNull { it.seq == 0L }?.let { sent ->
+            if (!client.stopped) refresh(vaultId, null, null, force = true)
+            val made = loadState(vaultId)?.takeIf { it.genesisHash == sent.hash } ?: return AppendOutcome.NotAllowed(PLACE_OPEN)
+            if (made.head.seq == 0L) writeVaultRecord(made)
+            return AppendOutcome.Appended(view(made))
         }
         val s = loadState(vaultId)
         if (s != null) return if (s.creator == me) AppendOutcome.Appended(view(s)) else AppendOutcome.NotAllowed(VAULT_ID_TAKEN)
@@ -1246,47 +1628,67 @@ class StoredVaultLogs(
         // Every road that sends a held change again comes here: an addition goes out again only to the contact it was
         // signed for, compared with what the device holds now, with no wait between that comparison and the send.
         if (held != null) letGoForContact(held)?.let { return it to true }
-        // Known not stored so far: never sent before, or every send of it answered "slow down".
-        val notStoredSoFar = held?.notStored ?: true
+        // A decline's leave that an accept of the same add has answered since is let go of unsent, and nothing is said of
+        // it: the person's last answer counts (decided on 24 November 2026).
+        if (held != null && acceptedSince(held)) {
+            letGo(held)
+            return AppendOutcome.NotAllowed(ACCEPTED_SINCE) to false
+        }
+        // While an accept of the same add given here is not known to be stored, a decline's leave is held: nothing is sent,
+        // and it stays (decided on 25 November 2026). A read that finds an accept of the add lets it go above; otherwise the
+        // person's next answer decides.
+        if (held != null && held.declines != null && held.acceptNotKnown) return AppendOutcome.Pending to false
         val first = held == null
-        val record = held?.let { if (it.heldAt == null) it.copy(heldAt = clock()) else it } ?: p.copy(heldAt = clock())
+        // A new record has not left the device yet; a held one keeps what it says.
+        val record = held?.let { if (it.heldAt == null) it.copy(heldAt = clock()) else it } ?: p.copy(heldAt = clock(), neverLeft = true)
         savePending(record, p.vaultId)
         // Built from the account's keys, maybe before a wait (the account-state write of a create): never sent once the
         // keys are wiped. The pending record stays and is re-posted, byte for byte, after the next unlock.
         guard.check()
-        // From here the send may leave: the record at rest says "cannot tell" before it does, so that another engine over
-        // the same records (built after a lock and an unlock while this request is out) never reads it as known not stored.
+        // From here the send may leave: the record at rest says it left before it does, so that another engine over the
+        // same records (built after a lock and an unlock while this request is out) never reads it as known not stored.
         val send = record.sends + 1
-        savePending(record.copy(notStored = false, sends = send), p.vaultId)
+        val leftBefore = !record.neverLeft
+        savePending(record.copy(notStored = false, neverLeft = false, sends = send), p.vaultId)
         val body = WireJson.json.encodeToString(LogAppendRequest.serializer(), LogAppendRequest(p.frame, p.grant, p.wrappedVk, p.metaBlob, p.itemsAtMost))
         val hash = frameHash(p.frame)
-        requestsOut[hash] = (requestsOut[hash] ?: 0) + 1
-        if (first) firstOut += hash
+        synchronized(writeLock) {
+            requestsOut[hash] = (requestsOut[hash] ?: 0) + 1
+            if (first) firstOut += hash
+        }
         val r = try {
             client.call(WireRoute.LOG_APPEND, mapOf("vaultId" to p.vaultId), bodyJson = body,
                 decode = { WireJson.json.decodeFromString(LogAppendResponse.serializer(), it) })
         } finally {
-            val n = (requestsOut[hash] ?: 1) - 1
-            if (n <= 0) requestsOut.remove(hash) else requestsOut[hash] = n
-            if (first) firstOut -= hash
+            synchronized(writeLock) {
+                val n = (requestsOut[hash] ?: 1) - 1
+                if (n <= 0) requestsOut.remove(hash) else requestsOut[hash] = n
+                if (first) firstOut -= hash
+                endedAt[hash] = ++marks.tick
+            }
         }
         var dropped = false
-        fun drop() { if (stillHeld(p)) { savePending(null, p.vaultId); dropped = true } }
-        // A send whose outcome is not known: the frame may be stored from now on, so it is never again "not stored".
-        fun unknown(): AppendOutcome {
-            keepIfHeld(p) { if (it.notStored) it.copy(notStored = false) else it }
-            return AppendOutcome.Pending
-        }
-        // A refusal of the entry. Known not stored (never sent before, or every send "slow down"): dropped, [refused]. The
-        // server's own answer called it stored: kept and sent again as it is, nothing said ([AppendOutcome.Pending]).
-        // Otherwise it cannot be told: given up with the refusal's reason and remembered, so the next verified read
-        // settles it ([AppendOutcome.Pending] with the record dropped; the general re-send says [HeldResend.GivenUp]).
+        // A send whose outcome is not known: the frame may be stored from now on. Kept, and sent again.
+        fun unknown(): AppendOutcome = AppendOutcome.Pending
+        // A refusal of the entry. The server's own answer called it stored: kept and sent again as it is, nothing said
+        // ([AppendOutcome.Pending]). A first send: dropped, [refused] (the caller gets the refusal and its reason). A later
+        // send: an earlier one may be stored, so it is given up with the refusal's reason and remembered, so the next
+        // verified read settles it ([AppendOutcome.Pending] with the record dropped; the general re-send says
+        // [HeldResend.GivenUp]). Either way its place stays open until a read, unless the refusal depends on the bytes
+        // alone ([BYTES_ONLY]): the same bytes sent before were refused the same way (decided on 26 November 2026).
         fun refusedForEntry(code: String, refused: AppendOutcome): AppendOutcome {
-            val cur = pendingRecord(p.vaultId)?.takeIf { it.frame == p.frame }
+            val cur = pendingRecord(p.vaultId)?.takeIf { it.frame == p.frame } ?: return refused
+            val knowledge = code in BYTES_ONLY
             return when {
-                notStoredSoFar || cur == null -> { drop(); refused }
                 cur.acked -> AppendOutcome.Pending
+                first -> {
+                    if (!knowledge) keepPlace(cur)
+                    savePending(null, p.vaultId)
+                    dropped = true
+                    refused
+                }
                 else -> {
+                    if (!knowledge) keepPlace(cur)
                     savePending(null, p.vaultId)
                     dropped = true
                     remember(cur, LetGo.GIVEN_UP, told = true)
@@ -1306,43 +1708,46 @@ class StoredVaultLogs(
                 val about = entryOf(p.frame)?.seq?.let { head.seq >= it } ?: false
                 if (about) {
                     if (stillHeld(p)) keepIfHeld(p) { if (it.ackSeq != null && it.ackSeq >= head.seq) it.copy(acked = true) else it.copy(acked = true, ackSeq = head.seq, ackHash = head.hash) }
-                    else noteAck(p.vaultId, hash, head.seq, head.hash)
+                    else {
+                        noteAck(p.vaultId, hash, head.seq, head.hash)
+                        noteSent(p.vaultId, hash, null, null, head.seq, head.hash)
+                    }
                 }
                 settle(p, acknowledged = about, answer = r.value.takeIf { about }) { dropped = true } ?: if (about) unknown() else AppendOutcome.HeadMoved
             }
             is WireResult.NoAnswer -> unknown()
-            // A refusal about the session (it has ended), not about the entry: nothing is said of the change, and the record
-            // stands as it was, whatever its state.
-            is WireResult.Refused -> if (r.status == 401) {
-                keepIfHeld(p) { if (it.sends == send) it.copy(notStored = notStoredSoFar && held != null) else it }
+            // The guard's own stop (status 0): nothing left this device, and the record stands as it was.
+            is WireResult.Refused -> if (r.originStopped) {
+                keepIfHeld(p) { if (it.sends == send) it.copy(neverLeft = !leftBefore) else it }
                 AppendOutcome.Pending
+            // A refusal about the session (it has ended), or another answer the server gives before it looks at the entry
+            // (a "slow down" too, which it draws before it looks for a frame it already holds, and an `origin_stopped` a
+            // server sends): no knowledge of the entry (decided on 26 November 2026). Kept, and sent again.
+            } else if (r.status == 401 || r.code == WireErrors.RATE_LIMITED || r.code == io.silencelen.andvari.core.client.net.ORIGIN_STOPPED || r.code in BEFORE_LOOK) {
+                // A "slow down" hands its wait out: the caller may wait it and ask again, which sends the same bytes again.
+                if (r.code == WireErrors.RATE_LIMITED) AppendOutcome.Pending(r.retryAfterSeconds) else unknown()
             } else when (r.code) {
                 WireErrors.LOG_HEAD_MOVED -> {
                     // The head the refusal named: a read that ends before it says nothing of this frame.
-                    if (r.error.seq != null && r.error.hash != null) keepIfHeld(p) { it.copy(namedSeq = r.error.seq, namedHash = r.error.hash) }
+                    if (r.error.seq != null && r.error.hash != null) {
+                        if (stillHeld(p)) keepIfHeld(p) { it.copy(namedSeq = r.error.seq, namedHash = r.error.hash) }
+                        else {
+                            noteSent(p.vaultId, hash, r.error.seq, r.error.hash, null, null)
+                            noteNamed(p.vaultId, hash, r.error.seq, r.error.hash)
+                        }
+                    }
                     settle(p, acknowledged = false) { dropped = true } ?: AppendOutcome.HeadMoved
                 }
                 WireErrors.AT_AHEAD -> refusedForEntry(r.code, AppendOutcome.ClockAhead)
-                // A deletion refused because the vault's items moved after its read point: the server proves the frame is
-                // not stored (a retry of a stored deletion is answered 200 before the point is looked at). Dropped, never
-                // "cannot tell"; its own code, so the caller reads again and may sign afresh.
-                WireErrors.VAULT_ITEMS_MOVED -> { drop(); AppendOutcome.Refused(r.code) }
-                // The server answers "slow down" before it looks at the frame: this send stored nothing. Known not stored
-                // again only where no earlier send of it could have been and no later send was started since (the record
-                // still carries this send's number); the frame is kept either way and sent again.
-                WireErrors.RATE_LIMITED -> {
-                    var known = false
-                    keepIfHeld(p) { if (notStoredSoFar && it.sends == send) { known = true; it.copy(notStored = true) } else it }
-                    when {
-                        known -> AppendOutcome.Refused(r.code, r.retryAfterSeconds, held = true)
-                        notStoredSoFar && !stillHeld(p) -> AppendOutcome.Refused(r.code, r.retryAfterSeconds, held = false)
-                        else -> AppendOutcome.Pending
+                // A deletion refused because the vault's items moved after its read point: dropped, with its own code, so the
+                // caller reads again and may sign afresh; its place stays open until that read (an earlier request of the
+                // same bytes may be on its way).
+                WireErrors.VAULT_ITEMS_MOVED -> {
+                    pendingRecord(p.vaultId)?.takeIf { it.frame == p.frame }?.let { cur ->
+                        letGo(cur)
+                        dropped = true
                     }
-                }
-                // The guard's own stop: nothing left this device, and the record stands as it was.
-                io.silencelen.andvari.core.client.net.ORIGIN_STOPPED -> {
-                    keepIfHeld(p) { if (it.sends == send) it.copy(notStored = notStoredSoFar && held != null) else it }
-                    AppendOutcome.Pending
+                    AppendOutcome.Refused(r.code)
                 }
                 else -> if (r.status in 400..499) refusedForEntry(r.code, AppendOutcome.Refused(r.code)) else unknown()
             }
@@ -1361,11 +1766,27 @@ class StoredVaultLogs(
         val e = entryOf(held.frame) as? LogEntry.Add ?: return null
         val current = host.currentContact(e.member)
         if (current != null && current.first == e.memberKey && (current.second || held.uncompared)) return null
-        val knownNotStored = held.notStored && (requestsOut[frameHash(held.frame)] ?: 0) == 0
+        val knownNotStored = held.neverLeft && (requestsOut[frameHash(held.frame)] ?: 0) == 0
+        if (!knownNotStored) keepPlace(held)
         savePending(null, held.vaultId)
         if (!knownNotStored) remember(held, LetGo.CONTACT_CHANGED, told = true)
         addFinding(held, FoundKind.CONTACT_CHANGED, final = knownNotStored)
         return AppendOutcome.NotAllowed(CONTACT_CHANGED)
+    }
+
+    /**
+     * Whether [held] is a decline's leave ([Pending.declines]) after which this device itself took an accept of the same
+     * add (its own notes, [Pending.acceptedHere] or [Pending.acceptNotKnown]), and the account's record, as this device
+     * holds it, now says accept for that add, whichever device wrote it and whatever its stamp: no decline is left as
+     * this device's answer. Without such a note, an accept given on another device never lets the leave go: across two
+     * devices a decline wins (decided on 25 November 2026). A leave the person asks for is no decline's, so an accept
+     * never shields one.
+     */
+    private fun acceptedSince(held: Pending): Boolean {
+        val add = held.declines ?: return false
+        if (!held.acceptedHere && !held.acceptNotKnown) return false
+        val answer = account.local().accepted[held.vaultId] ?: return false
+        return answer.decision == AcceptedRecord.ACCEPT && answer.addSeq == add
     }
 
     private fun frameHash(frame: String): String = Bytes.toHexLower(crypto.sha256(Bytes.fromB64(frame)))
@@ -1418,8 +1839,8 @@ class StoredVaultLogs(
         val hash = frameHash(p.frame)
         val out = (requestsOut[hash] ?: 0) > 0
         val known = when {
-            // "Not stored" holds only while no send of it is out: one that is may store it.
-            p.notStored && !out -> HeldKnown.NOT_STORED
+            // "Not stored" only of a change no request of which ever left this device.
+            p.neverLeft && !out -> HeldKnown.NOT_STORED
             p.acked -> HeldKnown.STORED_BY_SERVERS_WORD
             else -> HeldKnown.CANNOT_TELL
         }
@@ -1474,7 +1895,7 @@ class StoredVaultLogs(
         val p = pendingRecord(vaultId)?.let(::stamped) ?: return null
         // Settled first against what this device already verified (a sync's read, say), with nothing sent: a change the
         // log holds, or whose place was taken, is no longer reported as waiting.
-        if (settledLocallyNow(p) != null) return null
+        if (settledOrLetGo(p) != null) return null
         return describe(p)
     }
 
@@ -1486,10 +1907,11 @@ class StoredVaultLogs(
         if (!client.stopped) refresh(vaultId, null, null, force = true)
         val p = pendingRecord(vaultId)?.let(::stamped)
             ?: return if (droppedByFreeze(vaultId, looked.frame)) HeldLook.Frozen(vaultId) else HeldLook.NothingHeld(vaultId)
-        return when (val here = settledLocally(p)) {
-            null -> HeldLook.StillHeld(describe(p), readReached = (completeReads[vaultId] ?: 0) > before)
-            is HeldRepost.Stored -> HeldLook.Made(vaultId, here.state)
-            is HeldRepost.Refused -> HeldLook.Frozen(vaultId)
+        val here = settledLocally(p)
+        return when {
+            here == null || waitsInWithheld(p, here) -> HeldLook.StillHeld(describe(p), readReached = (completeReads[vaultId] ?: 0) > before)
+            here is HeldRepost.Stored -> HeldLook.Made(vaultId, here.state)
+            here is HeldRepost.Refused -> HeldLook.Frozen(vaultId)
             else -> HeldLook.PlaceTaken(vaultId)
         }
     }
@@ -1497,25 +1919,33 @@ class StoredVaultLogs(
     override fun withdrawHeld(vaultId: String): Boolean {
         if (!readable(vaultId)) return false
         val held = pendingRecord(vaultId) ?: return false
-        // Known not stored only while no send of it is out.
-        if (!held.notStored || (requestsOut[frameHash(held.frame)] ?: 0) > 0) return false
+        // Only a change that never left this device: nothing of it can be stored.
+        if (!held.neverLeft || (requestsOut[frameHash(held.frame)] ?: 0) > 0) return false
         savePending(null, vaultId)
         return true
     }
 
     override suspend fun withdraw(vaultId: String, expectHash: String): HeldWithdrawal {
         if (!readable(vaultId)) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.RECORD_UNREADABLE)
-        val held = pendingRecord(vaultId)?.let(::stamped) ?: return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOTHING_HELD)
+        var held = pendingRecord(vaultId)?.let(::stamped) ?: return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOTHING_HELD)
         // Only the change the caller named: another one held now is not touched (no wait between this and the drop below).
         if (frameHash(held.frame) != expectHash) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOT_THIS_CHANGE)
+        // A vault this engine has not read in this run is read first, and the withdrawal acts on what that read shows.
+        if (vaultId !in readThisRun && !client.stopped) {
+            refresh(vaultId, null, null, force = true)
+            held = pendingRecord(vaultId)?.let(::stamped) ?: return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOTHING_HELD)
+            if (frameHash(held.frame) != expectHash) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOT_THIS_CHANGE)
+        }
         // Settled first against what this device verified: a change the log already holds (or whose place was taken) is
         // not withdrawn; what was found is a finding.
-        if (settledLocallyNow(held) != null) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOTHING_HELD)
+        if (settledOrLetGo(held) != null) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOTHING_HELD)
         val change = describe(held)
         if (frameHash(held.frame) in firstOut) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.FIRST_REQUEST_OUT)
         if (held.acked && change.kind in REGRETTABLE && !held.movesOwn) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.STORED_BY_SERVERS_WORD)
         if (!change.withdrawable) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOT_WITHDRAWABLE)
-        // Decided on the record as it is now, not on what a screen drew: no wait between this read and the drop.
+        // Decided on the record as it is now, not on what a screen drew: no wait between this read and the drop. A change
+        // that left the device keeps its place open.
+        if (change.known != HeldKnown.NOT_STORED) keepPlace(held)
         savePending(null, vaultId)
         if (change.known == HeldKnown.NOT_STORED) return HeldWithdrawal.Withdrawn(change, HeldKnown.NOT_STORED)
         remember(held, LetGo.WITHDRAWN, told = false)
@@ -1535,11 +1965,13 @@ class StoredVaultLogs(
         if (!readable(vaultId)) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.RECORD_UNREADABLE)
         val held = pendingRecord(vaultId)?.let(::stamped) ?: return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOTHING_HELD)
         // Settled already by what this device verified: nothing is held to drop (a finding says what was found).
-        if (settledLocallyNow(held) != null) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOTHING_HELD)
+        if (settledOrLetGo(held) != null) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOTHING_HELD)
         val change = describe(held)
         if (change.kind != HeldKind.DELETE) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.NOT_A_DELETION)
         if (frameHash(held.frame) in firstOut) return HeldWithdrawal.Kept(vaultId, HeldWithdrawal.FIRST_REQUEST_OUT)
-        // Decided on the record as it is now: no wait between this read and the drop. Nothing is sent or read.
+        // Decided on the record as it is now: no wait between this read and the drop. Nothing is sent or read; a deletion
+        // that left the device keeps its place open.
+        if (change.known != HeldKnown.NOT_STORED) keepPlace(held)
         savePending(null, vaultId)
         if (change.known == HeldKnown.NOT_STORED) return HeldWithdrawal.Withdrawn(change, HeldKnown.NOT_STORED)
         // Remembered as a kind of its own, with no "not made" line: only a log that holds it after all is told.
@@ -1656,6 +2088,13 @@ class StoredVaultLogs(
         saveWatches(vaultId, list.map { if (it.hash == hash && (it.ackSeq == null || it.ackSeq < seq)) it.copy(ackSeq = seq, ackHash = headHash) else it })
     }
 
+    /** A head a `409` named for [hash] after it was let go of: it goes into the memory, as into its open place ([noteSent]). */
+    private fun noteNamed(vaultId: String, hash: String, seq: Long, headHash: String) {
+        val list = loadWatches(vaultId)
+        if (list.none { it.hash == hash }) return
+        saveWatches(vaultId, list.map { if (it.hash == hash && (it.namedSeq == null || it.namedSeq < seq)) it.copy(namedSeq = seq, namedHash = headHash) else it })
+    }
+
     /** The memory of [hash] ends with nothing said (the vault was frozen over it). */
     private fun forgetWatch(vaultId: String, hash: String) {
         val list = loadWatches(vaultId)
@@ -1669,7 +2108,7 @@ class StoredVaultLogs(
      * "not made" as the log shows it, once, and stays remembered, unless an answer named a head this read does not reach
      * or a request of that very frame is out from this engine now (its answer may still store it).
      */
-    private fun checkWatches(vaultId: String, hashes: Map<Long, String>) {
+    private fun checkWatches(vaultId: String, hashes: Map<Long, String>, readStart: Long) {
         val list = try { loadWatches(vaultId) } catch (e: Exception) { if (e is KeysGoneException) throw e; return }
         if (list.isEmpty()) return
         val known = hashes.values.toHashSet()
@@ -1692,8 +2131,10 @@ class StoredVaultLogs(
                         memberKey = w.memberKey, roleBefore = w.roleBefore)
                     changed = true
                 }
-                // "Not made" never where a 200 named it: the server said it holds it.
-                withdrawn && !w.told && w.ackSeq == null && readReachesNamed(w.namedSeq, w.namedHash, hashes) && (requestsOut[w.hash] ?: 0) == 0 -> {
+                // "Not made" never where a 200 named it (the server said it holds it), nor from a read that began before a
+                // request of it ended.
+                withdrawn && !w.told && w.ackSeq == null && readReachesNamed(w.namedSeq, w.namedHash, hashes) && (requestsOut[w.hash] ?: 0) == 0 &&
+                    (endedAt[w.hash] ?: -1L) < readStart -> {
                     addFinding(vaultId, w.hash, w.kind, w.names, w.signedAt, FoundKind.NOT_MADE, final = false,
                         memberKey = w.memberKey, roleBefore = w.roleBefore)
                     keep += w.copy(told = true)
@@ -1715,27 +2156,46 @@ class StoredVaultLogs(
     private fun checkHeld(vaultId: String, hashes: Map<Long, String>) {
         val p = pendingRecord(vaultId) ?: return
         val hash = frameHash(p.frame)
-        val at = contradiction(entryOf(p.frame)?.seq, hash, p.ackSeq, p.ackHash, hashes) ?: return
+        val at = contradiction(entryOf(p.frame)?.seq, hash, p.ackSeq, p.ackHash, hashes)
+        if (at == null) {
+            // A held leave of this account that this read verified in the log: it took the account out, and nothing more is
+            // said of a leave, so its record goes now and no later sending meets it.
+            if (hash in hashes.values && entryOf(p.frame) is LogEntry.Leave && !flag(vaultId).startsWith("frozen:")) savePending(null, vaultId)
+            return
+        }
         freeze(vaultId, at, hash)
-        savePending(null, vaultId)
+        letGo(p)
         forgetWatch(vaultId, hash)
         frozenAtRead[vaultId] = hash
     }
 
     /**
-     * At a read that froze [vaultId] at [at] over another chain: a change held at or after that place, which the verified
-     * entries ([hashes]) do not hold, names an entry of the chain the served one left, so it can never be stored. It is
-     * dropped as at a freeze over a held change ([checkHeld]): nothing is said of it, and the roads that settle a held
-     * change answer frozen ([frozenAtRead]).
+     * At a read that froze [vaultId] at [at] over another chain: a change held at or after that place names an entry of
+     * the chain the served one left, so the served chain does not hold it. It is dropped as at a freeze over a held change
+     * ([checkHeld]), also where this device had verified it before the server was put back (decided on 24 November 2026:
+     * the hashes kept from that chain do not make it made): nothing is said of it, and the roads that settle a held change
+     * answer frozen ([frozenAtRead]).
      */
-    private fun dropHeldPastFork(vaultId: String, at: Long, hashes: Map<Long, String>) {
+    private fun dropHeldPastFork(vaultId: String, at: Long) {
         val p = pendingRecord(vaultId) ?: return
         val hash = frameHash(p.frame)
         val seq = entryOf(p.frame)?.seq ?: return
-        if (seq < at || hash in hashes.values) return
-        savePending(null, vaultId)
+        if (seq < at) return
+        letGo(p)
         forgetWatch(vaultId, hash)
         frozenAtRead[vaultId] = hash
+    }
+
+    /**
+     * At a read that froze [vaultId] at [at] over another chain: a "made" finding kept for a change at or past that place
+     * is taken back (decided on 25 November 2026), as a "place taken" one is at a freeze ([freeze]). The hashes this device
+     * kept at or past that place, not yet overwritten, are the chain's the served one left: nothing found there was made.
+     */
+    private fun takeBackMadePastFork(vaultId: String, at: Long) {
+        val lost = loadHashes(vaultId).filterKeys { it >= at }.values
+        val ids = lost.flatMap { listOf(findingId(FoundKind.MADE, vaultId, it), findingId(FoundKind.MADE_AFTER_ALL, vaultId, it)) }.toHashSet()
+        val list = loadFound(vaultId)
+        if (list.removeAll { it.id in ids }) saveFound(vaultId, list)
     }
 
     /** By vault: the hash of the held frame a read dropped because the vault froze over it ([checkHeld]). */
@@ -1781,7 +2241,7 @@ class StoredVaultLogs(
             return HeldResend.Stored(p.vaultId, view(s))
         }
         if (contradicted != null) {
-            savePending(null, p.vaultId)
+            letGo(cur)
             return HeldResend.Frozen(p.vaultId)
         }
         if (seq != null && hashes[seq] != null) {
@@ -1793,8 +2253,10 @@ class StoredVaultLogs(
         // A try answered during the read with the server's word that it stored it: kept, and sent as it is.
         if (cur.acked) return HeldResend.Waiting(p.vaultId)
         val reached = (completeReads[p.vaultId] ?: 0) > before
+        // Its place stays open always: the next change reads first (decided on 26 November 2026).
+        keepPlace(cur)
         savePending(null, p.vaultId)
-        val notStored = cur.notStored
+        val notStored = cur.neverLeft
         if (!notStored) remember(cur, LetGo.GIVEN_UP, told = true)
         addFinding(cur, FoundKind.GIVEN_UP, final = notStored, absentAtRead = !notStored && reached && readReachesNamed(cur.namedSeq, cur.namedHash, hashes))
         return HeldResend.GivenUp(p.vaultId)
@@ -1824,12 +2286,15 @@ class StoredVaultLogs(
         val out = ArrayList<HeldResend>()
         for (id in pendingIds()) {
             if (!readable(id)) continue
+            // A vault this engine has not read in this run is read first: what is held is settled on what that read shows.
+            if (id !in readThisRun && pendingRecord(id) != null) refresh(id, null, null, force = true)
             val p = pendingRecord(id)?.let(::stamped) ?: continue
             val kind = kindOf(entryOf(p.frame))
             val here = settledLocally(p)
             out += when {
                 here is HeldRepost.Stored -> HeldResend.Stored(id, here.state)
                 here is HeldRepost.Refused -> HeldResend.Frozen(id)
+                waitsInWithheld(p, here) -> HeldResend.Waiting(id)
                 here != null -> HeldResend.PlaceTaken(id)
                 kind == HeldKind.DELETE && p.movesOwn -> HeldResend.MovesOwn(id)
                 dueToGiveUp(p) -> giveUp(p)
@@ -1881,7 +2346,8 @@ class StoredVaultLogs(
             return AppendOutcome.Appended(view(s))
         }
         if (contradicted != null) {
-            // Frozen; nothing is said of the change, and it is neither kept nor remembered.
+            // Frozen; nothing is said of the change, and it is neither kept nor remembered; its place stays open.
+            pendingRecord(p.vaultId)?.takeIf { it.frame == p.frame }?.let { keepPlace(it) }
             drop()
             forgetWatch(p.vaultId, frameHash)
             return AppendOutcome.VaultReadOnly
@@ -1901,6 +2367,16 @@ class StoredVaultLogs(
         val held = pendingRecord(vaultId)?.let(::stamped) ?: return HeldRepost.NothingHeld
         // Only the change the caller named: another one held now is never sent by this call.
         if (frameHash(held.frame) != expectHash) return HeldRepost.NotThisChange
+        // A vault this engine has not read in this run is read first, and the change is settled on what that read shows;
+        // where the read cannot be made, it waits, and nothing is sent or written for it.
+        if (vaultId !in readThisRun) {
+            if (client.stopped) return HeldRepost.Waiting
+            refresh(vaultId, null, null, force = true)
+            if (vaultId !in readThisRun) return HeldRepost.Waiting
+            val now = pendingRecord(vaultId)
+                ?: return if (droppedByFreeze(vaultId, held.frame)) HeldRepost.Refused(VAULT_FROZEN) else HeldRepost.NothingHeld
+            if (now.frame != held.frame) return HeldRepost.NotThisChange
+        }
         settledHere(held)?.let { return it }
         if (client.stopped) return HeldRepost.Waiting
         // The held frame only: [post] signs nothing, and checks the keys are still there before it sends.
@@ -1941,6 +2417,15 @@ class StoredVaultLogs(
 
     private fun personsDeletion(p: Pending): Boolean = !p.movesOwn && kindOf(entryOf(p.frame)) == HeldKind.DELETE
 
+    /**
+     * [here] is [settledHereNow]'s answer for a change that waits, in a withheld vault or in one this engine has not read
+     * yet: still held, told nothing, sent nothing.
+     */
+    private fun waitsInWithheld(p: Pending, here: HeldRepost?): Boolean = here == HeldRepost.Waiting && stillHeld(p)
+
+    /** [settledLocallyNow], with null for a change that still waits ([waitsInWithheld]). */
+    private fun settledOrLetGo(p: Pending): HeldRepost? = settledLocallyNow(p)?.takeUnless { waitsInWithheld(p, it) }
+
     /** [settledHereNow], and the vault record of a genesis it found stored. */
     private suspend fun settledHere(p: Pending): HeldRepost? = settledHereNow(p).also { genesisRecord(p.vaultId, it) }
 
@@ -1955,6 +2440,9 @@ class StoredVaultLogs(
      * (stored), or another entry holds its position (dropped, never to be stored). Null when neither: it still waits.
      */
     private fun settledHereNow(p: Pending): HeldRepost? {
+        // Nothing is settled from the device's own record before this engine has read the vault (decided on 25 November
+        // 2026): the server may have lost what this device verified. The change waits.
+        if (p.vaultId !in readThisRun) return HeldRepost.Waiting
         val hashes = loadHashes(p.vaultId)
         val hash = frameHash(p.frame)
         val seq = entryOf(p.frame)?.seq
@@ -1962,12 +2450,24 @@ class StoredVaultLogs(
         val contradicted = contradiction(seq, hash, p.ackSeq, p.ackHash, hashes)
         if (contradicted != null) freeze(p.vaultId, contradicted, hash)
         if (hash in hashes.values) {
+            // A frozen or withheld vault's hashes may hold entries the server no longer serves: they never tell a change
+            // stored there (decided on 25 November 2026). Frozen: a change at or past the place of the freeze is let go,
+            // with nothing said. Withheld: it waits, unsent, until a read verifies the vault again. Failed (a read refused
+            // an entry for something other than a parting): it waits in the same way (decided on 26 November 2026).
+            val f = flag(p.vaultId)
+            if (f.startsWith("frozen:") && (seq == null || seq >= (f.removePrefix("frozen:").toLongOrNull() ?: 0L))) {
+                letGo(p)
+                forgetWatch(p.vaultId, hash)
+                frozenAtRead[p.vaultId] = hash
+                return HeldRepost.Refused(VAULT_FROZEN)
+            }
+            if (f.startsWith("withheld:") || f.startsWith("failed:")) return HeldRepost.Waiting
             savePending(null, p.vaultId)
             val s = loadState(p.vaultId) ?: return HeldRepost.Waiting
             return HeldRepost.Stored(view(s))
         }
         if (contradicted != null) {
-            savePending(null, p.vaultId)
+            letGo(p)
             return HeldRepost.Refused(VAULT_FROZEN)
         }
         if (seq != null && hashes[seq] != null) {
@@ -2008,6 +2508,15 @@ class StoredVaultLogs(
          * longer compared, so it was let go of unsent ([FoundKind.CONTACT_CHANGED]).
          */
         const val CONTACT_CHANGED = "contact_changed"
+
+        /** [AppendOutcome.NotAllowed] of a decline's leave let go of unsent: an accept of the same add was taken since. */
+        private const val ACCEPTED_SINCE = "accepted_since"
+
+        /**
+         * The `removedBy` record of a vault this account left by a decline's leave stored after its accept
+         * ([declinedAfterAccept]). Nothing in this version writes it.
+         */
+        private const val DECLINED_AFTER_ACCEPT = "self-after-accept"
 
         /** The refusal codes of a log append this client knows ([HeldFinding.code]); any other is kept as [OTHER_REFUSAL]. */
         private val KNOWN_REFUSALS = setOf(
@@ -2059,11 +2568,14 @@ class StoredVaultLogs(
                 keys.filter { it.startsWith(prefix) }
             } else {
                 all = false
-                val listed = listOf("pending-index", "found-index").flatMap { idx ->
+                // A vault listed in an index (a held change, a finding, an open place) also loses its verified state, so
+                // that an engine of a later sign-in has no head to sign over before it reads the vault again (decided on
+                // 26 November 2026).
+                val listed = listOf("pending-index", "found-index", "sent-index").flatMap { idx ->
                     (try { state.get(prefix + idx) } catch (e: Exception) { null })?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
-                }
-                listed.flatMap { v -> listOf("pending", "watch", "found").map { recordKey(userId, v, it) } } +
-                    listOf(prefix + "pending-index", prefix + "found-index", prefix + LIVE_PART)
+                }.distinct()
+                listed.flatMap { v -> listOf("pending", "watch", "found", SENT_PART, STATE_PART, "hashes").map { recordKey(userId, v, it) } } +
+                    listOf(prefix + "pending-index", prefix + "found-index", prefix + "sent-index", prefix + LIVE_PART, prefix + ADOPTED_PART)
             }
             for (key in doomed) {
                 try { state.set(key, null) } catch (e: Exception) { all = false }
@@ -2078,11 +2590,46 @@ class StoredVaultLogs(
         private val writeLock = SynchronizedObject()
 
         /**
+         * What tells a read from a request still on its way (decided on 26 November 2026), for one account: per frame hash
+         * the requests of it out now and the frames whose first request is out, and a count that orders the start of each
+         * read's fetch ([refresh]) and the end of each request ([endedAt]): a read frees a place only where no request of
+         * its entry is out, or ended after the read began. Written under [writeLock]. In memory: after a start, the first
+         * read of the new run counts.
+         */
+        private class Marks {
+            val requestsOut = HashMap<String, Int>()
+            val firstOut = HashSet<String>()
+            val endedAt = HashMap<String, Long>()
+            var tick = 0L
+        }
+
+        /** [Marks] by the account's user id. */
+        private val accountMarks = HashMap<String, Marks>()
+
+        private fun marksOf(userId: String): Marks = synchronized(writeLock) { accountMarks.getOrPut(userId) { Marks() } }
+
+        /**
          * [recordKey]-style part (account-wide, `ovh.log|<userId>|live`) holding a random token, written by the first engine
          * over the account's records and read by every later one. Its absence, or another token, means the records were
          * forgotten since this engine began: it writes nothing more ([AccountForgottenException]).
          */
         internal const val LIVE_PART = "live"
+
+        /**
+         * [recordKey]-style part (account-wide, `ovh.log|<userId>|adopted`): per vault, the `seq` of the add whose key this
+         * device adopted ([adoptedHere]). It goes with a decline, a verified leave or remove, a sign-out ([dropAdoptions]) and
+         * "Forget this server" ([forgetAccount]).
+         */
+        internal const val ADOPTED_PART = "adopted"
+
+        /**
+         * The person's own end of [userId] on this device (a sign-out, an account's deletion): this device's record of the
+         * adds it adopted goes, while the verified states stay; an accept after the next sign-in waits for a read of the
+         * history. A store that cannot be written throws.
+         */
+        fun dropAdoptions(state: DeviceState, userId: String) = synchronized(writeLock) {
+            state.set("ovh.log|$userId|$ADOPTED_PART", null)
+        }
 
         /** The one spelling of the key of every per-vault record this engine keeps for account [me] (`k`, [storedHead]). */
         internal fun recordKey(me: String, vaultId: String, part: String): String = "ovh.log|$me|$vaultId|$part"
@@ -2111,6 +2658,32 @@ class StoredVaultLogs(
          * re-post (design §3.7): the app says the last change to this vault has not reached the server yet.
          */
         const val APPEND_PENDING = "append_pending"
+
+        /**
+         * [AppendOutcome.NotAllowed]'s reason while a place of the vault whose entry left this device and was let go of
+         * (withdrawn, given up, let go for its contact, refused, dropped by a move) is still open after the read the new
+         * change makes first: it is not known yet whether that entry was made. Nothing was signed or sent for the new change.
+         */
+        const val PLACE_OPEN = "place_open"
+
+        /** [recordKey]'s part for a vault's open places ([Sent]). */
+        internal const val SENT_PART = "sent"
+
+        /**
+         * Refusals of a log append that depend on the request's bytes alone (spec 03 §10.3 steps 3 and 4, and the body
+         * caps): the same bytes sent before were refused the same way, so the entry was never stored. Every other answer
+         * but `200` to an entry that left the device leaves its place open until a read.
+         */
+        private val BYTES_ONLY = setOf(
+            WireErrors.BAD_FRAME, WireErrors.NON_CANONICAL, WireErrors.BAD_STATEMENT, WireErrors.WRONG_VAULT, WireErrors.BAD_REQUEST,
+            WireErrors.BAD_GRANT, WireErrors.BAD_WRAPPED_VK, WireErrors.BAD_META_BLOB, WireErrors.BAD_SIGNER, WireErrors.BAD_SIGNATURE,
+        )
+
+        /**
+         * Answers the server gives before it looks at the entry (spec 03 §10.3 step 1, the session, and §0.1): no
+         * knowledge of it. The entry is kept and sent again, as for no answer.
+         */
+        private val BEFORE_LOOK = setOf(WireErrors.UPGRADE_REQUIRED, WireErrors.TOTP_ENROLLMENT_REQUIRED, WireErrors.NOT_FOUND)
 
         /**
          * [AppendOutcome.NotAllowed]'s reason for an append with an expected head that is not the verified head the engine

@@ -29,6 +29,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** [SessionKeeper]: the session's tokens on its origin's client, persistence, lock, unlock, refresh, sign-out, reauth. */
@@ -98,11 +99,13 @@ class SessionKeeperTest {
     @Test fun anUnlockChecksThePasswordAndALockMeanwhileLeavesNothingOpen() = runBlocking<Unit> {
         val e = env()
         register(e)
-        // Keys open while an unlock is asked for: the password is checked all the same, and the keys found open go.
-        assertNotNull(e.keeper.established)
+        // Keys open while an unlock is asked for: the unlock came too late. Nothing is wiped and nothing more opens, and
+        // the answer is the same for a wrong password as for the right one.
+        val opened = assertNotNull(e.keeper.established)
         val wrong = "not the password at all".toCharArray()
-        assertEquals(KeptUnlock.WrongPassword, e.keeper.unlock(wrong))
-        assertNull(e.keeper.established, "the keys found open were wiped")
+        assertEquals(KeptUnlock.Stale, e.keeper.unlock(wrong))
+        assertSame(opened, e.keeper.established, "the keys found open stay open")
+        assertFalse(opened.account.isWiped, "the keys found open stay open")
 
         // A lock while the unlock runs (here: at its pin check).
         var during: (() -> Unit)? = null

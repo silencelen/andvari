@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -56,6 +57,12 @@ internal class SignOutAsk(private val model: TrustModel, val act: SignOutAct, pr
     /** The check's line: how many changes are lost, or that this computer cannot tell. Null when nothing waits. */
     val line: UiText? get() = check?.line?.let { UiText.of(it) }
 
+    /**
+     * The question about a backup file, where the copy is stopped at a jump of the server's change counter (the shared
+     * code's [SignOutCheck.restoredLine]): first in the question's text. Null otherwise.
+     */
+    val restoredLine: UiText? get() = check?.restoredLine?.let { UiText.of(it) }
+
     /** "Try sending them first", where the shared code offers it. */
     val sendFirstLabel: UiText? get() = check?.sendFirstLabel?.let { UiText.of(it) }
 
@@ -65,10 +72,16 @@ internal class SignOutAsk(private val model: TrustModel, val act: SignOutAct, pr
         if (check?.needsConfirmation != true) second = false
     }
 
-    /** The first confirmation's main button: over what waits, it opens the second confirmation; otherwise it signs out. */
+    /**
+     * The first confirmation's main button: over what waits, it opens the second confirmation; otherwise it signs out.
+     * Where the check asks only about a stopped copy (its backup line, no count's line), this question was that
+     * confirmation: it signs out (or switches) over the check on show.
+     */
     fun proceed() {
         said = null
-        if (check?.needsConfirmation == true) {
+        val c = check
+        if (c?.needsConfirmation == true) {
+            if (c.restoredLine != null && c.line == null) return go(c)
             second = true
             return
         }
@@ -128,6 +141,38 @@ internal class SignOutAsk(private val model: TrustModel, val act: SignOutAct, pr
 internal fun unconfirmedLine(act: SignOutAct): UiText = when (act) {
     SignOutAct.SignOut -> UiText.of(CopyKey.UNSENT_NOT_CONFIRMED)
     is SignOutAct.Switch -> UiText.ph(Placeholder.SWITCH_UNSENT_NOT_CONFIRMED)
+}
+
+/**
+ * What a first sign-out question says of its check, in the order it is drawn: the backup line of a stopped copy first
+ * ([RestoredStopAsk]), then the count's line and what the last try said ([UnsentLines]).
+ */
+internal fun firstQuestionLines(ask: SignOutAsk): List<UiText> = listOfNotNull(ask.restoredLine, ask.line, ask.said)
+
+/**
+ * The way to the backup screen is offered in a first sign-out question: where the copy is stopped (its backup line is
+ * set) and the vault is open, so that the backup can be made from it. While locked the way out returns to the lock
+ * screen, whose unlock leads to Settings and its "Vault backup".
+ */
+internal fun backupOffered(model: TrustModel, ask: SignOutAsk): Boolean = ask.restoredLine != null && model.content.value != null
+
+/**
+ * A stopped copy's backup line, first in a first sign-out question's text, and right under it, where [backupOffered],
+ * the way to the backup screen: it puts the question away ([leave]), deletes nothing, and opens the backup's panel as
+ * Settings' "Vault backup" does ([TrustModel.openBackup]). Nothing where the copy is not stopped.
+ */
+@Composable
+internal fun RestoredStopAsk(model: TrustModel, ask: SignOutAsk, s: AppSnapshot, leave: () -> Unit) {
+    val line = ask.restoredLine ?: return
+    // Read so that a lock (the content gone) or an unlock draws the question again.
+    model.content.collectAsState().value
+    Say(line, color = MaterialTheme.colorScheme.error)
+    if (backupOffered(model, ask)) {
+        Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !s.busy) {
+            leave()
+            model.openBackup()
+        }
+    }
 }
 
 /** The check's line and what the last try said, in the error tone, inside a confirmation. */

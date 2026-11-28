@@ -236,7 +236,7 @@ describe("design §4.4: only the person's own acts delete the copy", () => {
 
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
-  it("the copy's wipe is called from those acts only: Sign out, Forget this server, Settings, deletion, policy", () => {
+  it("the copy's wipe is called from those acts only: Sign out, Forget this server, Settings, deletion, policy, and the first screen's removal of a stopped copy", () => {
     const callers: string[] = [];
     for (const f of ["./App.tsx", "./Welcome.tsx", "./Settings.tsx", "./session.ts", "./Vault.tsx", "./sessionend.ts", "./opensession.ts"]) {
       read(f)
@@ -252,6 +252,8 @@ describe("design §4.4: only the person's own acts delete the copy", () => {
       // Only a wipe one of these acts already asked for, whose tab closed while it waited (the mark names the copy):
       "./session.ts: await Promise.all(owedWipes().map((u) => wipeVaultCache(u).catch(() => {})));", // finishOwedWipes, at a start
       "./session.ts: await wipeVaultCache(userId);", // wipeLocalAccountState: account deletion
+      // removeStoppedCopy: the first screen's "Remove the copy" of a stopped account's copy, its second click (decided on 26 November 2026)
+      "./session.ts: await wipeVaultCache(userId).catch(() => {});",
       "./session.ts: await wipeVaultCache(userId);", // Forget the earlier account on this device: the second confirmation's click (decided on 2026-11-17)
       "./session.ts: await wipeVaultCache(userId);", // setOfflineCopyEnabled(false)
       "./session.ts: await wipeVaultCache(userId);", // applyOrgOfflineCachePolicy(false), after its one attempt to send
@@ -265,7 +267,8 @@ describe("design §4.4: only the person's own acts delete the copy", () => {
     const app = read("./App.tsx");
     const body = app.slice(app.indexOf("const endByServer = useCallback("), app.indexOf("const endSession = useCallback("));
     expect(body).toContain("p.store.freezeAsReadOnlyCopy(\"ended\");");
-    expect(body).toContain("const end = endSessionByServer(clientRef.current, kind);");
+    // A stop not read within its bound is passed as the account it is for (sessionend.ts endSessionByServer).
+    expect(body).toContain('const end = endSessionByServer(clientRef.current, kind, stop === "not_read" ? held : null);');
     expect(body).toMatch(/if \(end\.kind === "sign_out"\) \{[^}]*await signOut\(line, kind\);/);
     // A session this browser could not confirm: the card says that end itself (Welcome), so the notice does not repeat it
     // (sessionend.ts heldEndNotice, drawn in refresh-one-end.drawn.test.ts).

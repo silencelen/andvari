@@ -176,6 +176,9 @@ enum class WaitingResult(override val trouble: Trouble? = null, override val sen
     STALE(Trouble.STALE),
     UNREACHABLE(Trouble.UNREACHABLE),
     FAILED(Trouble.FAILED),
+
+    /** [Trouble.SERVER_STOPPED]: this device's copy is stopped, and nothing was sent. Additive. */
+    SERVER_STOPPED(Trouble.SERVER_STOPPED, CopyKey.RESTORED_NOT_ASKED),
     ;
 
     override val done: Boolean get() = did

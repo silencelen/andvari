@@ -6,6 +6,11 @@ import io.silencelen.andvari.core.client.OriginCanon
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 
 /**
  * One entry of the extensions' save queue as the content reads it: the outside of [io.silencelen.andvari.core.app.QueuedSave]
@@ -24,15 +29,27 @@ internal class QueueEntry(
     val userId: String,
     val sealed: String,
     val carriedFrom: String? = null,
+    /** When it was caught, outside the seal ([io.silencelen.andvari.core.app.QueuedSave.caughtAtMs]); null on an entry written before entries carried one. */
+    val caughtAtMs: Long? = null,
 )
 
 internal object QueueEntries {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    /** The entry in [bytes], or null for anything that is not one (oversized, malformed, another version). */
+    private const val CAUGHT_AT = "caughtAtMs"
+
+    /**
+     * The entry in [bytes], or null for anything that is not one (oversized, malformed, another version, no account
+     * named). A time outside that is no whole number is read as no time: the entry is still its account's.
+     */
     fun decode(bytes: ByteArray): QueueEntry? {
         if (bytes.size > SaveQueue.MAX_ENTRY_BYTES) return null
-        return runCatching { json.decodeFromString(QueueEntry.serializer(), bytes.decodeToString()) }.getOrNull()?.takeIf { it.v == SaveQueue.VERSION }
+        return runCatching {
+            val obj = json.parseToJsonElement(bytes.decodeToString()).jsonObject
+            val t = obj[CAUGHT_AT]
+            val number = t == null || t is JsonNull || (t is JsonPrimitive && !t.isString && t.longOrNull != null)
+            json.decodeFromJsonElement(QueueEntry.serializer(), if (number) obj else JsonObject(obj - CAUGHT_AT))
+        }.getOrNull()?.takeIf { it.v == SaveQueue.VERSION }
     }
 
     fun encode(entry: QueueEntry): ByteArray = json.encodeToString(QueueEntry.serializer(), entry).encodeToByteArray()
@@ -65,7 +82,7 @@ internal object QueueEntries {
         for ((id, bytes) in entries) {
             val e = decode(bytes) ?: continue
             if (e.userId != userId || e.origin != old) continue
-            val copy = encode(QueueEntry(origin = new, userId = userId, sealed = e.sealed, carriedFrom = e.carriedFrom ?: old))
+            val copy = encode(QueueEntry(origin = new, userId = userId, sealed = e.sealed, carriedFrom = e.carriedFrom ?: old, caughtAtMs = e.caughtAtMs))
             if (copy.size > SaveQueue.MAX_ENTRY_BYTES || !addNew(queue, crypto, copy)) {
                 all = false
                 continue
@@ -75,7 +92,8 @@ internal object QueueEntries {
         return if (all) Carried.DONE else Carried.NOT_ALL
     }
 
-    private fun addNew(queue: SaveQueueStore, crypto: CryptoProvider, bytes: ByteArray): Boolean {
+    /** [bytes] added as a new entry under a new id, at most [SaveQueue.ID_ATTEMPTS] tries; true once written. */
+    fun addNew(queue: SaveQueueStore, crypto: CryptoProvider, bytes: ByteArray): Boolean {
         repeat(SaveQueue.ID_ATTEMPTS) {
             if (runCatching { queue.add(SaveQueue.newId(crypto), bytes) }.getOrDefault(false)) return true
         }
