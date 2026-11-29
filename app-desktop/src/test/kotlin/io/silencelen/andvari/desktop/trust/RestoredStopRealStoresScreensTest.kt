@@ -80,7 +80,7 @@ class RestoredStopRealStoresScreensTest {
      * The test server: an honest item plane, a policy it can turn to forbid copies, answers set for a route, and every
      * route it was asked.
      */
-    private class ItemServer(private val instance: FakeInstance) : WireClient {
+    private class ItemServer(val instance: FakeInstance) : WireClient {
         override val origin: String get() = instance.origin
         var forbid = false
         var rev = 1L
@@ -998,4 +998,35 @@ class RestoredStopRealStoresScreensTest {
         assertEquals(held, r.server.items.map { it.itemId to it.rev }, "still what it held")
         r.api.close()
     }
+
+    /**
+     * "Keep me signed in" off, and the copy at rest owes its removal under a server's rule that forbids copies, but the
+     * stop's mark in it cannot be read: the shared code opens it for the run through the computer's files, and the
+     * switch's deletion leaves a copy whose mark cannot be read (it may be a stopped one). The sign-in goes on, the
+     * file is still there, and no notice says that a copy was removed.
+     */
+    @Test
+    fun aSignInUnderOffLeavesAnOwedCopyWhoseMarkCannotBeRead() = runBlocking<Unit> {
+        val (r, named) = stoppedWhileItsRemovalIsOwed("off-unreadable-owed")
+        r.lock()
+        r.api.close()
+        val copy = File(r.home.cacheDir, named.first)
+        java.io.RandomAccessFile(copy, "rw").use { it.seek(0); it.write(ByteArray(16)) }
+        prefsFile(r.home.root).writeText("{\"keepSignIn\":false}")
+        val s = start(r.home.root, r.server, r.server.instance)
+        assertEquals(AppPhase.ENTRY, s.api.snapshot.phase)
+        assertTrue(copy.exists(), "the copy is there at the start")
+        s.api.entry.openSignIn(s.api.at())
+        s.api.entry.openPasswordSignIn(s.api.at())
+        assertEquals(ServerResult.DONE, s.api.entry.chooseOwnServer(s.api.at(), r.server.instance.origin))
+        (s.api.snapshot.entry as? EntryScreen.TrustGate)?.let { assertEquals(ServerResult.DONE, s.api.entry.confirmTrustGate(it)) }
+        assertEquals(io.silencelen.andvari.core.app.SignInAnswer.DONE, s.api.entry.submitSignIn(s.api.at(), EMAIL, strong))
+        s.m.onSnapshot(s.api.snapshot)
+        assertEquals(AppPhase.UNLOCKED, s.api.snapshot.phase)
+        assertEquals(named.first, s.files.last?.first, "the shared code opened the copy through the computer's files")
+        assertTrue(copy.exists(), "the copy whose mark cannot be read stays")
+        assertNull(s.api.snapshot.policyWipe, "no notice says that a copy was removed")
+        s.api.close()
+    }
+
 }

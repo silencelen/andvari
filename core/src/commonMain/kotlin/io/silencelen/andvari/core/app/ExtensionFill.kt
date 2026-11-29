@@ -1,0 +1,228 @@
+package io.silencelen.andvari.core.app
+
+import io.silencelen.andvari.core.app.content.FillSnapshotRead
+import io.silencelen.andvari.core.app.content.FillSnapshotVault
+import io.silencelen.andvari.core.client.onboard.VaultKeyReader
+import io.silencelen.andvari.core.client.session.Clocks
+import io.silencelen.andvari.core.client.session.KeyWrapOpen
+import io.silencelen.andvari.core.client.session.PlatformKeyWrap
+import io.silencelen.andvari.core.client.session.QuickUnlockRules
+import io.silencelen.andvari.core.client.session.quickUnlockAad
+import io.silencelen.andvari.core.crypto.Bytes
+import io.silencelen.andvari.core.crypto.CryptoProvider
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlin.coroutines.cancellation.CancellationException
+
+/** Which of quick unlock's gates refused a fill in an extension, before any prompt. */
+enum class ExtensionGate {
+    /** No record from the app is there, or one of a version or shape this build does not know. */
+    NOTHING_TO_FILL,
+
+    /** No strong biometric is enrolled and usable on this device. */
+    NO_BIOMETRIC,
+
+    /** The server's policy, as the app last read it, forbids keeping data on this device. */
+    POLICY_FORBIDS,
+
+    /** The server's policy was read too long ago to say it still permits (or was never read). */
+    POLICY_STALE,
+
+    /**
+     * The periodic full password is due: the last full-password use is too old, the device restarted with no
+     * server-attested time since, or the wall clock was set back.
+     */
+    PASSWORD_DUE,
+}
+
+/** Whether a fill can start in an extension, before any prompt. */
+sealed class ExtensionAvailability {
+    /** The gates hold: a fill may start for the account of [emailNorm]. */
+    class Ready internal constructor(val emailNorm: String) : ExtensionAvailability()
+
+    /** [gate] refused: nothing is prompted. */
+    class Refused internal constructor(val gate: ExtensionGate) : ExtensionAvailability()
+}
+
+/** What an unlock for a fill in an extension came to. */
+sealed class ExtensionUnlock {
+    /** The fill snapshot is open: the fill answers. */
+    data object Unlocked : ExtensionUnlock()
+
+    /** [gate] refused before any prompt. */
+    class Refused internal constructor(val gate: ExtensionGate) : ExtensionUnlock()
+
+    /** The person cancelled the prompt. */
+    data object Cancelled : ExtensionUnlock()
+
+    /** The prompt refused (a lockout, a sensor failure): the app is the way in now. The key is kept. */
+    data object UseApp : ExtensionUnlock()
+
+    /** The platform key is gone or no longer opens the record. Nothing was destroyed here: the app decides. */
+    data object KeyGone : ExtensionUnlock()
+
+    /** The key was released, and no fill snapshot is there. */
+    data object FillCopyAbsent : ExtensionUnlock()
+
+    /** The key was released, and the fill snapshot did not open as the record's account at its origin. */
+    data object FillCopyUnreadable : ExtensionUnlock()
+
+    /** The fill was closed while the prompt was up: nothing of the release was kept. */
+    data object Closed : ExtensionUnlock()
+}
+
+/**
+ * The fill of a process that is not the app: the iPhone's AutoFill extension, and the Safari extension's native handler.
+ * It reads the record the app hands it ([FillUnlockRecord]), applies quick unlock's gates to it on its own clocks,
+ * opens the record's sealed account key behind the platform's prompt, and opens the fill snapshot with that key alone.
+ * It holds no token and takes no transport: it sends nothing.
+ *
+ * It never writes the record, never writes or deletes the fill snapshot, and never destroys a platform key: anything in
+ * the shared storage can plant a record, and a planted one must not be able to end the person's quick unlock.
+ */
+class ExtensionFill(
+    private val crypto: CryptoProvider,
+    private val record: FillUnlockStore,
+    private val fill: FillSnapshotStore,
+    private val saves: SaveQueueStore,
+    private val wrap: PlatformKeyWrap,
+    private val clocks: Clocks,
+) {
+    private val lock = SynchronizedObject()
+
+    /** The open fill snapshot, until [close]. Read and written under [lock]. */
+    private var open: FillSnapshotVault? = null
+
+    /** Bumped by every [unlock] and [close]: an unlock whose prompt outlived a later close keeps nothing. Under [lock]. */
+    private var generation = 0
+
+    /** The largest wall time this process has seen: the record's high water is raised by it, never lowered. Under [lock]. */
+    private var highWater = 0L
+
+    /**
+     * The record as the shared storage holds it, or null: a store that fails, an unknown version or shape, or an origin or
+     * account outside the grammar (which has no associated data, [quickUnlockAad]) is none.
+     */
+    private fun read(): FillUnlockRecord? =
+        runCatching { record.read() }.getOrNull()?.let(FillUnlockRecord::decode)?.takeIf { quickUnlockAad(it.origin, it.userId) != null }
+
+    /**
+     * Quick unlock's gates over [r]'s inputs and this process's own clocks, as the app's keeper applies them: a strong
+     * biometric; the policy, within its age, permits keeping data here; the last full-password use is fresh
+     * ([QuickUnlockRules.isFreshPure]) with the high water at the largest of the record's, any wall time this process
+     * saw, and now. Null when they hold.
+     */
+    private fun refusal(r: FillUnlockRecord): ExtensionGate? {
+        if (!wrap.strongBiometric()) return ExtensionGate.NO_BIOMETRIC
+        val now = clocks.wallMs()
+        if (!r.offlineCacheAllowed) return ExtensionGate.POLICY_FORBIDS
+        if (!QuickUnlockRules.policyPermits(r.offlineCacheAllowed, r.policyFetchedAtMs, now)) return ExtensionGate.POLICY_STALE
+        val hw = synchronized(lock) { maxOf(highWater, r.highWaterWallMs, now).also { highWater = it } }
+        val fresh = QuickUnlockRules.isFreshPure(
+            QuickUnlockRules.FreshnessInputs(
+                nowMs = now,
+                elapsedNowMs = clocks.monotonicMs(),
+                stampWallMs = r.stampWallMs,
+                stampElapsedMs = r.stampMonotonicMs,
+                stampBootRefMs = r.stampBootRefMs,
+                highWaterWallMs = hw,
+                // No server-attested time reaches an extension: across a restart it fails closed, as the app's keeper does.
+                serverFloorMs = 0L,
+                bootIdNow = clocks.bootId(),
+                stampBootId = r.stampBootId,
+            ),
+        )
+        return if (fresh) null else ExtensionGate.PASSWORD_DUE
+    }
+
+    /** Whether a fill can start, and for whom. No prompt. */
+    fun availability(): ExtensionAvailability {
+        val r = read() ?: return ExtensionAvailability.Refused(ExtensionGate.NOTHING_TO_FILL)
+        refusal(r)?.let { return ExtensionAvailability.Refused(it) }
+        return ExtensionAvailability.Ready(r.emailNorm)
+    }
+
+    /**
+     * The gates, then the prompt over the record's sealed key (bound to the record's origin and account), then the fill
+     * snapshot opened in memory with the released key alone. The released bytes are zeroed before this returns, on every
+     * path; nothing is destroyed on any.
+     */
+    @Throws(CancellationException::class)
+    suspend fun unlock(): ExtensionUnlock {
+        close()
+        val mine = synchronized(lock) { generation }
+        val r = read() ?: return ExtensionUnlock.Refused(ExtensionGate.NOTHING_TO_FILL)
+        val aad = quickUnlockAad(r.origin, r.userId) ?: return ExtensionUnlock.Refused(ExtensionGate.NOTHING_TO_FILL)
+        refusal(r)?.let { return ExtensionUnlock.Refused(it) }
+        val sealed = runCatching { Bytes.fromB64(r.sealed) }.getOrNull() ?: return ExtensionUnlock.KeyGone
+        val secret = when (val opened = wrap.open(r.slot, sealed, aad)) {
+            is KeyWrapOpen.Opened -> opened.secret
+            KeyWrapOpen.Cancelled -> return if (current(mine)) ExtensionUnlock.Cancelled else ExtensionUnlock.Closed
+            KeyWrapOpen.Refused -> return if (current(mine)) ExtensionUnlock.UseApp else ExtensionUnlock.Closed
+            // Never destroyed here: a planted record must not be able to end the person's quick unlock.
+            KeyWrapOpen.Invalidated -> return if (current(mine)) ExtensionUnlock.KeyGone else ExtensionUnlock.Closed
+        }
+        val reader = try {
+            if (!current(mine)) return ExtensionUnlock.Closed
+            VaultKeyReader(r.userId, secret)
+        } catch (e: IllegalArgumentException) {
+            return ExtensionUnlock.FillCopyUnreadable
+        } finally {
+            secret.fill(0)
+        }
+        try {
+            val read = FillSnapshotVault.read(crypto, fill, r.origin, r.userId) { purpose, bytes -> reader.openUnderVaultKey(crypto, purpose, bytes) }
+            return when (read) {
+                is FillSnapshotRead.Opened -> synchronized(lock) {
+                    if (generation != mine) {
+                        read.vault.close()
+                        ExtensionUnlock.Closed
+                    } else {
+                        open = read.vault
+                        ExtensionUnlock.Unlocked
+                    }
+                }
+                FillSnapshotRead.Absent -> ExtensionUnlock.FillCopyAbsent
+                FillSnapshotRead.Unreadable -> ExtensionUnlock.FillCopyUnreadable
+            }
+        } finally {
+            // The snapshot's items are in memory now: the key is not needed again.
+            reader.wipe()
+        }
+    }
+
+    private fun current(mine: Int): Boolean = synchronized(lock) { generation == mine }
+
+    private fun vault(): FillSnapshotVault? = synchronized(lock) { open }
+
+    /** The logins, those matching one of [hosts] first. Empty while not open. */
+    fun logins(hosts: List<String>): List<FillLogin> = vault()?.logins(hosts).orEmpty()
+
+    /** Whether [itemId] is a login for one of [identifiers]. False while not open. */
+    fun matches(itemId: String, identifiers: List<String>): Boolean = vault()?.matches(itemId, identifiers) ?: false
+
+    fun credential(itemId: String): FillCredential? = vault()?.credential(itemId)
+
+    fun cards(): List<FillCard> = vault()?.cards().orEmpty()
+
+    fun cardField(itemId: String, field: String): String? = vault()?.cardField(itemId, field)
+
+    /** The current one-time code of [itemId] on this process's wall clock; null while not open or when it has none. */
+    fun oneTimeCode(itemId: String): String? = vault()?.oneTimeCode(itemId, clocks.wallMs())
+
+    /**
+     * Queue a login to save ([SaveQueue.enqueue]): sealed to the account's published key, an entry of its own, for the
+     * app to apply at its next unlock. Needs no unlock and sends nothing; the queue's bounds hold.
+     */
+    fun queueSave(site: String, username: String, password: String, source: String): SaveQueued =
+        runCatching { SaveQueue.enqueue(saves, crypto, site, username, password, clocks.wallMs(), source) }.getOrDefault(SaveQueued.REFUSED)
+
+    /** End the fill: the snapshot's items are let go, and an unlock whose prompt is up keeps nothing. Idempotent. */
+    fun close() {
+        val v = synchronized(lock) {
+            generation++
+            open.also { open = null }
+        }
+        v?.close()
+    }
+}

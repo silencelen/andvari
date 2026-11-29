@@ -68,3 +68,6 @@ internal actual fun simulatorQuickUnlockKey(tag: String, accessGroup: String?): 
  * the framework's generated header. Nothing uses it.
  */
 class SimulatorSoftwareQuickUnlockKey
+
+/** The simulator's build: it has no Secure Enclave, so the new path's Face ID wrap may use the stand-in key above. */
+internal actual val softwareFaceIdKeyAccepted: Boolean = true

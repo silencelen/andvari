@@ -1344,7 +1344,7 @@ class StoredVaultLogsTest {
         merged("found", findings)
         if (findings.isNotEmpty()) {
             val index = "ovh.log|${alice.userId}|found-index"
-            val ids = (device.get(index)?.split(',')?.filter { it.isNotEmpty() }.orEmpty() + v).toSortedSet()
+            val ids = (device.get(index)?.split(',')?.filter { it.isNotEmpty() }.orEmpty() + v).distinct().sorted()
             device.set(index, ids.joinToString(","))
         }
     }

@@ -1,0 +1,180 @@
+package io.silencelen.andvari.core.iphone
+
+import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.IntentResult
+import io.silencelen.andvari.core.app.OpenedInvite
+import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.SendFirstResult
+import io.silencelen.andvari.core.app.ServerResult
+import io.silencelen.andvari.core.app.SignOutCheck
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+// A sign-out deletes this phone's copy of the account, and with it every change made here that the server does not
+// have. Rule of 2026-11-17: no copy on a device is deleted over changes that were not sent without the person being
+// told how many. Every place the iPhone signs out (Settings, the lock screen, the account its server signed out and the
+// phone kept, and the switch to another server's invitation) asks through one [SignOutAsk]:
+//
+// - When the confirmation opens it reads the engine's check ([AppApi.signOutCheck]).
+// - Nothing waits: the confirmation signs out ([AppApi.signOut], or the plain switch).
+// - Changes wait: the screen shows the line that says how many are lost ([SignOutCheck.line]) and, where the engine
+//   offers it, "try sending them first" ([AppApi.sendBeforeSignOut], then the check is read again). Its sign-out
+//   button opens a second confirmation, and only that one signs out ([AppApi.signOutConfirmed] with the check it
+//   showed, or [io.silencelen.andvari.core.app.LinksApi.switchInstanceConfirmed]).
+// - Locked: the line says this phone cannot tell, and the second confirmation is still asked.
+// - A check that is no longer the one on show when the person confirms (another change, a save sent, a lock, another
+//   account): nothing is deleted, and the first confirmation is shown again with the new check.
+//
+// The model holds the ask: it is the one ask open at a time, a lock, the app going away or the end of what it is about
+// closes it, and an answer to a closed ask does nothing.
+
+/** One sign-out confirmation and its steps. Made by [IphoneTrustModel.signOutAsk] and [IphoneTrustModel.switchAsk]. */
+class SignOutAsk internal constructor(
+    private val model: IphoneTrustModel,
+    /** The act when nothing waits: [AppApi.signOut], or the switch. */
+    private val plain: suspend AppApi.() -> IntentResult,
+    /** The act after the person's second confirmation of the check on show. */
+    private val confirmed: suspend AppApi.(SignOutCheck) -> IntentResult,
+    /** The switch to another server's invitation, not a plain sign-out. */
+    internal val switching: Boolean,
+    /** The engine's invitation the switch is for, as the snapshot showed it; null for a sign-out. */
+    internal val opened: OpenedInvite.OtherInstance?,
+) {
+    private var step = SignOutStep.CLOSED
+    private var check: SignOutCheck? = null
+    private var sendAnswer: SendFirstResult? = null
+    private var sending = false
+
+    private val flow = MutableStateFlow(SignOutAskState(SignOutStep.CLOSED, null, null, false, switching))
+
+    /** Where the confirmation stands, for the screen to draw. */
+    val state: StateFlow<SignOutAskState> get() = flow
+
+    private fun publish() {
+        flow.value = SignOutAskState(step, check, sendAnswer, sending, switching)
+    }
+
+    /** The second confirmation is needed for the check on show. */
+    val asksTwice: Boolean get() = check?.needsConfirmation == true
+
+    /** The confirmation opens: the check is read now. Any other ask that was open closes. */
+    fun open() {
+        if (!model.signOutAskOpens(this)) return
+        check = model.signOutCheckNow()
+        sendAnswer = null
+        step = SignOutStep.FIRST
+        publish()
+    }
+
+    /**
+     * Read the check again (the snapshot changed): the first confirmation, and the switch's screen, show what holds
+     * now. The second confirmation keeps the check it shows; the answer finds out whether it still holds.
+     */
+    fun refresh() {
+        if (step == SignOutStep.CLOSED || step == SignOutStep.SECOND || sending) return
+        check = model.signOutCheckNow()
+        publish()
+    }
+
+    /** The person backs out: nothing is deleted. */
+    fun close() {
+        shut()
+        model.signOutAskClosed(this)
+    }
+
+    /** Closed by the model (a lock, the app going away, another ask, the end of what it is about) or by the person. */
+    internal fun shut() {
+        step = SignOutStep.CLOSED
+        sendAnswer = null
+        publish()
+    }
+
+    /** Back from the second confirmation to the first (the switch's screen stays). */
+    fun back() {
+        if (step == SignOutStep.CLOSED) return
+        step = SignOutStep.FIRST
+        refresh()
+        publish()
+    }
+
+    /**
+     * The sign-out button. On the first confirmation: signs out when nothing waits, otherwise opens the second one. On
+     * the second: signs out with the check it showed. A closed ask, an end under way (any of the model's, whichever
+     * confirmation started it) or a send under way does nothing; an ask whose subject is gone closes; a check that is no
+     * longer the one on show is shown again, first step.
+     */
+    fun confirm() {
+        if (step == SignOutStep.CLOSED || model.endUnderWay || sending) return
+        if (!model.signOutAskHolds(this)) {
+            close()
+            return
+        }
+        val now = model.signOutCheckNow()
+        if (now !== check) {
+            check = now
+            sendAnswer = null
+            step = SignOutStep.FIRST
+            publish()
+            return
+        }
+        val c = check
+        when (step) {
+            SignOutStep.SECOND -> if (c != null) go { confirmed(this, c) } else go(plain)
+            else -> if (c?.needsConfirmation == true) {
+                step = SignOutStep.SECOND
+                publish()
+            } else {
+                go(plain)
+            }
+        }
+    }
+
+    private fun go(act: suspend AppApi.() -> IntentResult) {
+        step = SignOutStep.CLOSED
+        sendAnswer = null
+        publish()
+        model.signOutAskClosed(this)
+        val at = model.askSubjectNow()
+        // The person's own end of the session: work it overtakes is said as not done by it, never as the server's.
+        model.runEnd(true, null, act, { r -> if (notConfirmed(r)) null else model.wordsFor(r) }) { r ->
+            model.personEndAnswered(r.done)
+            // The check no longer held: nothing was deleted; the first confirmation opens again with the new check,
+            // unless what it was about changed meanwhile (a lock, another opening) or another ask was opened.
+            if (notConfirmed(r) && model.mayAskAgain(at)) open()
+        }
+    }
+
+    /** "Try sending them first": a sync of what waits, then the check is read again. Nothing is deleted. */
+    fun sendFirst() {
+        if (step == SignOutStep.CLOSED) return
+        val c = check ?: return
+        if (c.sendFirstLabel == null || sending) return
+        sending = true
+        sendAnswer = null
+        publish()
+        val launched = model.launchOrNull({
+            try {
+                sendBeforeSignOut(c)
+            } finally {
+                sending = false
+                publish()
+            }
+        }, { null }) { r ->
+            // An ask closed meanwhile stays closed: the answer is not a reason to show it again.
+            if (step == SignOutStep.CLOSED) return@launchOrNull
+            check = model.signOutCheckNow()
+            sendAnswer = r.takeUnless { it == SendFirstResult.DONE }
+            step = SignOutStep.FIRST
+            publish()
+        }
+        // Nothing was launched (a fault at the tap, said above): no send is left under way.
+        if (launched == null) {
+            sending = false
+            publish()
+        }
+    }
+
+    internal companion object {
+        fun notConfirmed(r: IntentResult): Boolean = r == PlainResult.UNSENT_NOT_CONFIRMED || r == ServerResult.UNSENT_NOT_CONFIRMED
+    }
+}

@@ -34,9 +34,12 @@ import platform.Security.kSecMatchLimitAll
 import platform.Security.kSecReturnAttributes
 
 /**
- * Where the old app (the pre-cut-over build of this bundle id) kept each of its stores: the defaults of
- * [IosStorageConfig], [IosSeams] and [IosNamespaceStorage] as they shipped. An iPhone that keeps its bundle id inherits
- * all of it (§12.4).
+ * Not used by the new app: the iPhone app of 1.0.0 installs under its own app id, beside the app of today, and nothing
+ * of the old app is deleted (decided on 24 November 2026); its first-launch wipe answers with [IosHostChoices.oldStores].
+ *
+ * Where the old app (the pre-cut-over build of the old bundle id) kept each of its stores: the defaults of
+ * [IosStorageConfig], [IosSeams] and [IosNamespaceStorage] as they shipped. Only an app under that same bundle id would
+ * inherit them (§12.4); the new app does not.
  */
 internal class IosOldLayout(
     /** `Application Support/andvari`: `<originKey>/<userId>/` per namespace, and the content's record files at its root. */
@@ -66,9 +69,13 @@ internal class IosOldLayout(
 }
 
 /**
- * The first-launch wipe on the iPhone (§12.4, R9; [PreCutoverStores]): the six stores of the old app, the desktop's
- * `DesktopOldStores` store for store, over the old path's own storage code. Core calls [wipe] for each store not yet
- * known to be gone, keyed by a format marker per store, before the first screen; the new path reads none of these.
+ * Not used by the new app: the iPhone app of 1.0.0 installs under its own app id and deletes nothing of the old app
+ * (decided on 24 November 2026); its first-launch wipe is [IosHostChoices.oldStores], which finds every store gone and
+ * touches nothing. Nothing of the new path calls this class.
+ *
+ * A first-launch wipe for an app that kept the old bundle id (§12.4; [PreCutoverStores]): the six stores of the old app,
+ * the desktop's `DesktopOldStores` store for store, over the old path's own storage code. Core would call [wipe] for
+ * each store not yet known to be gone, keyed by a format marker per store, before the first screen.
  *
  * Only the old app's things go: its exact Keychain services, its key tags, the defaults keys `PrefsSessionPersistence`
  * wrote, and the files `IosNamespaceStorage` and `IosSeams` made. Nothing is deleted by looking: every listing only
@@ -78,8 +85,9 @@ internal class IosOldLayout(
  * True only when everything of the store is gone, or was never there; false leaves the marker unset, so the next start
  * tries again. Never throws.
  *
- * COMPILED, NEVER RUN. MAC DAY, in this order: (1) install the old build, sign in, turn Face ID on, let AutoFill write a
- * snapshot and queue a save; (2) install this build over it; (3) check each store is gone (the Keychain by a query per
+ * COMPILED, NEVER RUN, and not on the new app's Mac list. Only if an app under the old bundle id ever used it, in this
+ * order: (1) install the old build, sign in, turn Face ID on, let AutoFill write a snapshot and queue a save; (2) install
+ * that build over it; (3) check each store is gone (the Keychain by a query per
  * service and the key enumeration below, the defaults with `defaults read` on the simulator, the files), that the
  * Swift app's own settings are still there, that `.installed` is still there, and that every store's marker is set;
  * (4) launch again: nothing is wiped twice.

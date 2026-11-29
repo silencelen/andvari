@@ -19,6 +19,7 @@ import io.silencelen.andvari.core.app.VaultUnlockResult
 import io.silencelen.andvari.core.client.InMemoryVaultCache
 import io.silencelen.andvari.core.client.MemoryDeviceState
 import io.silencelen.andvari.core.client.VaultCache
+import io.silencelen.andvari.core.client.net.StoppedCopyRule
 import io.silencelen.andvari.core.client.net.WireClient
 import io.silencelen.andvari.core.client.net.WireResult
 import io.silencelen.andvari.core.client.onboard.FakeInstance
@@ -549,5 +550,99 @@ class EngineRestoredStopSharedVaultTest {
         assertForkAnswer(c.alice.vaults.leaveVault(c.alice.named("Family")!!), "leave")
         assertForkAnswer(c.alice.vaults.deleteVault(c.alice.named("Mine")!!), "deleteVault")
         assertEquals(emptyList(), c.sentByAlice(), "nothing sent")
+    }
+
+    private val asks: List<Pair<String, suspend (Course) -> VaultActionResult?>> = listOf(
+        "accept" to { c -> c.alice.invitation(c.other!!)?.let { c.alice.vaults.acceptIncoming(it) } },
+        "decline" to { c -> c.alice.invitation(c.other!!)?.let { c.alice.vaults.declineIncoming(it) } },
+        "createVault" to { c -> c.alice.vaults.createVault("Work") },
+        "leave" to { c -> c.alice.named("Family")?.let { c.alice.vaults.leaveVault(it) } },
+    )
+
+    /** What one ask did when the stop was made inside the server's handling of its n-th request. */
+    private class StopAtRequest(val fired: Boolean, val afterTheStop: List<WireRoute>)
+
+    /** Runs [ask] on a fresh bed and makes the stop inside the server's handling of the [n]-th request of Alice. */
+    private suspend fun stopAtNthRequest(what: String, n: Int, ask: suspend (Course) -> VaultActionResult?): StopAtRequest {
+        val c = bed(rich = true)
+        c.server.seen.clear()
+        var count = 0
+        var fired = false
+        fun arm() {
+            c.server.atNextRequestOf = c.aliceId to {
+                count++
+                if (count < n) arm() else {
+                    fired = true
+                    c.server.rev += jump
+                    c.server.lastJumpRev = c.server.rev
+                    assertEquals(true, c.alice.vault!!.items.stopAtServedJump(c.server.rev))
+                }
+            }
+        }
+        arm()
+        val answer = ask(c)
+        val sent = c.sentByAlice()
+        if (!fired) return StopAtRequest(false, emptyList())
+        assertTrue(c.alice.vault!!.items.stoppedAtJump, "$what n=$n: the copy is stopped")
+        assertTrue(sent.size >= n, "$what n=$n: the request the stop was made in is on the record: $sent")
+        val after = sent.drop(n)
+        val forbidden = after.filter { !StoppedCopyRule.allows(it) }
+        assertEquals(emptyList(), forbidden, "$what n=$n: every request after the stop is on an allowed route (answer $answer, sent $sent)")
+        assertTrue(c.files.deleted.isEmpty(), "$what n=$n: nothing deleted")
+        c.server.seen.clear()
+        val again = ask(c)
+        assertEquals(emptyList(), c.sentByAlice(), "$what n=$n: nothing sent at a second try (answer $again)")
+        return StopAtRequest(true, after)
+    }
+
+    @Test
+    fun aStopAtAnyRequestOfAnAskLetsNothingButAllowedRoutesLeaveAfterIt() = runBlocking<Unit> {
+        var pairsWithALaterRequest = 0
+        for ((what, ask) in asks) {
+            var firedFor = 0
+            for (n in 1..30) {
+                val run = stopAtNthRequest(what, n, ask)
+                if (!run.fired) break
+                firedFor++
+                if (run.afterTheStop.isNotEmpty()) pairsWithALaterRequest++
+            }
+            assertTrue(firedFor >= 5, "$what: the stop fired at n = 1 to 5 at least, fired at $firedFor")
+        }
+        assertTrue(pairsWithALaterRequest >= 4, "at least four (ask, n) pairs had a request after the n-th: $pairsWithALaterRequest")
+    }
+
+    /** Only the jump is served from the [n]-th request on; the engine finds it itself in its own sync. */
+    private suspend fun theEngineFindsTheJump(what: String, n: Int) {
+        val ask = asks.first { it.first == what }.second
+        val c = bed(rich = true)
+        c.server.seen.clear()
+        var count = 0
+        fun arm() {
+            c.server.atNextRequestOf = c.aliceId to {
+                count++
+                if (count < n) arm() else {
+                    c.server.rev += jump
+                    c.server.lastJumpRev = c.server.rev
+                }
+            }
+        }
+        arm()
+        ask(c)
+        val sent = c.sentByAlice()
+        assertTrue(c.alice.vault!!.items.stoppedAtJump, "$what n=$n: the copy ends stopped")
+        val lastSync = sent.lastIndexOf(WireRoute.SYNC)
+        assertTrue(lastSync >= 0, "$what n=$n: the engine pulled: $sent")
+        val forbidden = sent.drop(lastSync + 1).filter { !StoppedCopyRule.allows(it) }
+        assertEquals(emptyList(), forbidden, "$what n=$n: after the last sync only allowed routes left: $sent")
+        assertTrue(c.files.deleted.isEmpty(), "$what n=$n: nothing deleted")
+    }
+
+    @Test
+    fun aJumpServedFromARequestOnIsFoundByTheEnginesOwnSyncAndNothingForbiddenLeavesAfterIt() = runBlocking<Unit> {
+        theEngineFindsTheJump("accept", 1)
+        theEngineFindsTheJump("accept", 7)
+        theEngineFindsTheJump("accept", 8)
+        theEngineFindsTheJump("decline", 9)
+        theEngineFindsTheJump("leave", 6)
     }
 }

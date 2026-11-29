@@ -1,0 +1,1828 @@
+package io.silencelen.andvari.core.iphone
+
+import io.silencelen.andvari.core.app.ActionResult
+import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.AppPhase
+import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.AttachmentContent
+import io.silencelen.andvari.core.app.AccountPrompt
+import io.silencelen.andvari.core.app.ConnectResult
+import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.DeletionResult
+import io.silencelen.andvari.core.app.DeletionScreen
+import io.silencelen.andvari.core.app.DeviceLinkHost
+import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.ForgetEarlierResult
+import io.silencelen.andvari.core.app.ForgetUnknownDeletion
+import io.silencelen.andvari.core.app.HeldOperatorAccount
+import io.silencelen.andvari.core.app.IntentResult
+import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.KeptStops
+import io.silencelen.andvari.core.app.KitConfirmResult
+import io.silencelen.andvari.core.app.KitScreen
+import io.silencelen.andvari.core.app.KitWipedNotice
+import io.silencelen.andvari.core.app.LinkCreateResult
+import io.silencelen.andvari.core.app.MoveNote
+import io.silencelen.andvari.core.app.MoveNotes
+import io.silencelen.andvari.core.app.NewAccountRememberedNotice
+import io.silencelen.andvari.core.app.OpenedInvite
+import io.silencelen.andvari.core.app.OwnNameResult
+import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.PolicyWipeNotice
+import io.silencelen.andvari.core.app.SignOutCheck
+import io.silencelen.andvari.core.app.Trouble
+import io.silencelen.andvari.core.app.content.VaultContent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * The iPhone app's state holder: a thin layer over [AppApi], the twin of the Android app's, kept in the shared code so
+ * that it is tested on the JVM against the engine's fake and the real engine, and the Swift screens only draw it. The
+ * engine owns where the app is ([AppApi.snapshots]); this holds only what the engine leaves to the app:
+ *
+ * - **What an intent answered**, to show in place ([said]) on the screen it was answered on. It goes as soon as the
+ *   screen changes, so a refusal never lingers on a screen it was not about.
+ * - **The update notice**: where the engine's state says it shows ([updateNoticeOn]).
+ * - **A tapped app link** ([openLink]). The engine holds no link across a lock or a start, so it is kept here and
+ *   handed to [AppApi.openAppLink] once a person can see what it opens. Only `https://<join host>/l` is taken: a device
+ *   link (`/d`) is never an app link.
+ * - **Faults it contained** ([wentWrong]) and **the open vault's content**, every call on it contained ([content]).
+ *
+ * Every value it hands a screen is an engine value or one of its own ([Said], [WentWrong], [ModelLine]): it holds no
+ * sentence, so nothing a server sends becomes a line here; the iPhone app puts words to each line.
+ *
+ * Unlike the Android app's model it keeps no autofill records: the iPhone has no browsers it trusts and no apps it
+ * remembers for filling, so nothing here clears or owns such records. It takes no platform lifecycle either: the Swift
+ * app calls [start], [returnedToForeground] and [networkReturned] as its own events come.
+ *
+ * @param joinBase the product origin whose `/l` path is this app's one app link.
+ * @param monotonicMs a clock that keeps counting while the device sleeps and that the person cannot set.
+ * @param sessionFileUnreadable the saved session is there but could not be opened (its key is gone), so the engine
+ *   reads "no session": the person lands on the first screen, and [savedSignInUnreadable] says why.
+ * @param sessionReplaced a new session opened ([AppPhase.UNLOCKED]): the unreadable file has been replaced and its kept
+ *   copy may go.
+ */
+class IphoneTrustModel(
+    val api: AppApi,
+    private val scope: CoroutineScope,
+    private val joinBase: String,
+    private val monotonicMs: () -> Long,
+    private val sessionFileUnreadable: () -> Boolean = { false },
+    private val sessionReplaced: () -> Unit = {},
+) {
+    private val unreadableFlow = MutableStateFlow(false)
+    private var unreadableDismissed = false
+
+    /** Show the first screen's "this device's saved sign-in could not be read". */
+    val savedSignInUnreadable: StateFlow<Boolean> get() = unreadableFlow
+
+    fun dismissSavedSignInNotice() {
+        unreadableDismissed = true
+        unreadableFlow.value = false
+    }
+
+    private val contentFlow = MutableStateFlow<VaultContent?>(null)
+
+    /** The account (its email and id) whose opening [GuardedContent.opening] the content on show belongs to; null with none. */
+    private var openingAccount: String? = null
+
+    /**
+     * The open vault's content: [AppApi.content], read again whenever a snapshot arrives, and null in every phase but
+     * [AppPhase.UNLOCKED]. The engine makes a new instance at every unlock and closes the old one at a lock; a content
+     * this model no longer hands is also retired here, so a screen that kept it gets nothing more from it.
+     */
+    val content: StateFlow<VaultContent?> get() = contentFlow
+
+    private fun refreshContent(s: AppSnapshot) {
+        val now = if (!lockFailed(s) && s.phase == AppPhase.UNLOCKED) api.content else null
+        val old = contentFlow.value as? GuardedContent
+        // Every content [contentNow] handed over another than the open vault's is retired, as the flow's one is below.
+        val gone = handedEarly.filter { it.inner !== now }
+        handedEarly.removeAll(gone)
+        for (g in gone) g.retire()
+        if (old?.inner === now) return
+        // What a lock cut short is the next unlock's content's to say: the model keeps nothing of the closed content.
+        // The opening goes on only where the vault was composed again with no lock between (the content never went to
+        // null) for the same account: the policy's wipe of the copy, after which the account goes on from the server.
+        val account = s.account?.accountId?.let { s.account.email + "|" + it }
+        val opening = if (old != null && now != null && account != null && account == openingAccount) old.opening else Any()
+        openingAccount = if (now != null) account else null
+        contentFlow.value = now?.let { GuardedContent(it, opening, ::fault) }
+        old?.retire()
+        // A fault said about the last unlock's content is not about this one.
+        if (now != null) wentWrongFlow.value = null
+    }
+
+    private fun refreshUnreadable(s: AppSnapshot) {
+        if (s.phase == AppPhase.UNLOCKED && sessionFileUnreadable()) sessionReplaced()
+        unreadableFlow.value = !unreadableDismissed && s.entry is EntryScreen.FirstRun && sessionFileUnreadable()
+    }
+
+    /**
+     * The idle auto-lock window: the account's [io.silencelen.andvari.core.app.ServerPolicy.autoLockSeconds] (already
+     * clamped by the engine, so a server can only shorten it), or the default while no account is open.
+     */
+    fun autoLockMs(): Long = api.snapshot.account?.policy?.autoLockSeconds?.let { it * 1000L } ?: DEFAULT_AUTO_LOCK_MS
+
+    /** How long a copied secret stays on the clipboard: the account's policy, else 30 s. */
+    fun clipboardClearMs(): Long = (api.snapshot.account?.policy?.clipboardClearSeconds ?: DEFAULT_CLIPBOARD_CLEAR_S) * 1000L
+
+    val snapshots: StateFlow<AppSnapshot> get() = api.snapshots
+
+    private val saidFlow = MutableStateFlow<Said?>(null)
+
+    /** What the last intent answered, and where ([Said]); null when nothing is said. */
+    val said: StateFlow<Said?> get() = saidFlow
+
+    /**
+     * "Update required" is a notice, never a wall, on the lock screen and above the open vault (signed out, the entry
+     * screen says it in place, as every answer). The engine keeps it per server
+     * ([io.silencelen.andvari.core.app.InstanceSnapshot.updateRequired]); the model infers nothing from the answers.
+     */
+    fun updateNoticeOn(s: AppSnapshot): Boolean =
+        (s.phase == AppPhase.LOCKED || s.phase == AppPhase.UNLOCKED) && s.instance?.updateRequired == true
+
+    /** The place a snapshot shows: the phase and the kind of screen, not the screen object. */
+    fun placeOf(s: AppSnapshot): Place = Place(s.phase, s.entry?.let { it::class } ?: s.locked?.let { it::class })
+
+    /** What was said on the screen [s] shows; null when it was said elsewhere or nothing was. */
+    fun saidOn(s: AppSnapshot): Said? = saidFlow.value?.takeIf { it.place == placeOf(s) }
+
+    fun clearSaid() {
+        saidFlow.value = null
+    }
+
+    /** Say one of the model's own lines in place, on the screen on show (a check the app makes before an intent). */
+    fun say(line: ModelLine) {
+        // A snapshot that cannot be read: nothing can be said in place, and the fault is said above.
+        val s = snapshotOrNull() ?: return fault(null)
+        saidFlow.value = Said(placeOf(s), null, Words.own(line))
+    }
+
+    /** Run one intent. Its answer is shown in place on the screen it was asked on. [after] sees the result. */
+    fun <R : IntentResult> run(intent: suspend AppApi.() -> R, after: (R) -> Unit = {}): Job = launchIntent(intent, null, after) ?: notLaunched()
+
+    /**
+     * As [runSaying], with the answer shown in place by the part of the screen [section], not under the screen's top.
+     * [words] null: as [run] would say it.
+     */
+    fun <R : IntentResult> runIn(section: Section, intent: suspend AppApi.() -> R, words: ((R) -> Words?)? = null, after: (R) -> Unit = {}): Job =
+        launchIntent(intent, words, after, section) ?: notLaunched()
+
+    /** What was said in place by [section] on the screen [s] shows; null otherwise. */
+    fun saidIn(s: AppSnapshot, section: Section): Said? = saidOn(s)?.takeIf { it.section == section }
+
+    /** As [run], with the screen's own [words] for a result. [words] answering null says nothing. */
+    fun <R : IntentResult> runSaying(intent: suspend AppApi.() -> R, words: (R) -> Words?, after: (R) -> Unit = {}): Job =
+        launchIntent(intent, words, after) ?: notLaunched()
+
+    /** The job an intent that was never launched answers with: done, and nothing of the intent ran. */
+    private fun notLaunched(): Job = Job().also { it.complete() }
+
+    /**
+     * The one place where the model launches an intent. A lock can overtake it: the engine then answers STALE, or, on a
+     * path it has not converted yet, throws "the keys are gone". Either is said as the lock it is, where the person now
+     * is, never as a failure or a wrong password; the screen it was asked on is gone, and a screen still there keeps what
+     * was typed ([after] is not called for a throw).
+     *
+     * The asking is contained too: a fault of the shared code before the intent is launched (the snapshot cannot be
+     * read) is said above the screen, nothing is launched and nothing escapes; null is answered then, so that a caller's
+     * mark of work under way is cleared at once.
+     */
+    private fun <R : IntentResult> launchIntent(intent: suspend AppApi.() -> R, words: ((R) -> Words?)?, after: (R) -> Unit, section: Section? = null): Job? {
+        // The model ended: nothing is sent.
+        if (closed) return null
+        val place: Place
+        val openingAtAsk: Int?
+        val accountAtAsk: String?
+        try {
+            place = placeOf(api.snapshot)
+            // The opening of the vault it is asked in, and whose it is; null when it is not asked in the open vault.
+            openingAtAsk = followOpening(api.snapshot)
+            accountAtAsk = openFor
+        } catch (t: Throwable) {
+            when {
+                Overtaken.isLock(t) -> contained { lockOvertook() }
+                Contained.isFault(t) -> fault(null)
+                else -> throw t
+            }
+            return null
+        }
+        saidFlow.value = null
+        // The refusal beside a kit on show when the kit's confirm was asked: said on the first screen once it is typed back.
+        val refusalAtAsk = kitRefusalFlow.value
+        val lockedAwayAtAsk = kitsLockedAway
+        val endAsked = personAsks()
+        val endsLandedAtAsk = personEndsLanded
+        return scope.launch {
+            val r = try {
+                api.intent()
+            } catch (t: Throwable) {
+                // The person's own end whose act threw is not made: a later end by the server is never said as theirs.
+                if (endAsked) personEndAnswered(false)
+                answering(place, section, endsLandedAtAsk) {
+                    when {
+                        // Thrown into a later opening of the vault: said as that rule says, and nothing locks the new one.
+                        (Overtaken.isLock(t) || Contained.isFault(t)) && saidInLaterOpening(openingAtAsk, accountAtAsk) != null -> Unit
+                        Overtaken.isLock(t) -> lockOvertook(personEndsLanded != endsLandedAtAsk)
+                        // Any other fault of the shared code is contained and said where the person now is, in place,
+                        // without a word of the exception; [after] is not called, so a screen still there keeps what was
+                        // typed, and the person can try again.
+                        Contained.isFault(t) -> saidFlow.value = Said(placeOf(safeSnapshot() ?: return@launch), null, Words.own(wentWrongWords(place)), section)
+                        else -> throw t
+                    }
+                }
+                return@launch
+            }
+            answering(place, section, endsLandedAtAsk) {
+                val later = saidInLaterOpening(openingAtAsk, accountAtAsk)
+                if (later != null) {
+                    // Answered in a later opening: the same account's runs its screen's step, as any overtaken work does.
+                    if (later) after(r)
+                    return@launch
+                }
+                if (overtakenByLock(place, r)) {
+                    lockOvertook(personEndsLanded != endsLandedAtAsk)
+                } else if (kitsLockedAway != lockedAwayAtAsk && movesWithPerson(r) && api.snapshot.entry !is EntryScreen.Kit) {
+                    // The kit this answer came with arrived while the app was away and was locked away before it was drawn:
+                    // what the result would say beside it is not so; the engine's notice says the kit is gone.
+                    saidFlow.value = null
+                    kitRefusalFlow.value = null
+                } else if (r == KitConfirmResult.DONE && refusalAtAsk != null) {
+                    kitTypedBack(refusalAtAsk, api.snapshot)
+                } else {
+                    val said = if (words != null) words(r) else wordsFor(r)
+                    if (!landed(place, r, said)) note(place, r, said, section)
+                }
+                after(r)
+            }
+        }
+    }
+
+    /**
+     * Say an intent's answer ([block]), contained as the asking is: a fault of the shared code while it is said (how long
+     * to wait, the snapshot, the lock, the screen's own step) is said once in place as the model's ([wentWrongWords] of
+     * [asked], in [section]), nothing escapes, and the model can act afterwards. The keys being gone there is the lock,
+     * said as the lock; a cancellation goes on as before.
+     */
+    private inline fun answering(asked: Place, section: Section?, endsLandedAtAsk: Int, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            when {
+                Overtaken.isLock(t) -> contained { lockOvertook(personEndsLanded != endsLandedAtAsk) }
+                Contained.isFault(t) -> saidFlow.value = Said(placeOf(safeSnapshot() ?: return), null, Words.own(wentWrongWords(asked)), section)
+                else -> throw t
+            }
+        }
+    }
+
+    /**
+     * [r] moved the person from [asked] to another screen: it is said where the person now is, unless that screen
+     * already says it itself. True when it was said here (or needs nothing more), false when [note] says it in place.
+     */
+    private fun landed(asked: Place, r: IntentResult, words: Words?): Boolean {
+        if (!movesWithPerson(r)) return false
+        val now = api.snapshot
+        val here = placeOf(now)
+        if (here == asked) return false
+        val e = now.entry
+        if (e is EntryScreen.Kit) {
+            val line = e.kit.notKeptLine
+            // A kit with a refusal: the result goes with the kit, on every step, and not under the screen's top; said once
+            // where the kit's own line already is the result's sentence.
+            if (line != null) {
+                kitRefusalFlow.value = KitRefusal(r, if (r.sentence != null && r.sentence == line) null else words)
+                saidFlow.value = null
+                return true
+            }
+        }
+        if (e is EntryScreen.OperatorHelp && operatorHelpStops(e)) {
+            // The request's screen says why in place of the stage's line, with its way out: not said again above it.
+            saidFlow.value = null
+            return true
+        }
+        saidFlow.value = words?.let { Said(here, r, it, retryAfterSeconds = api.retryAfterSeconds()) }
+        return true
+    }
+
+    /**
+     * STALE to an intent asked with the vault open, which is no longer open, or asked in the journey (a kit on show
+     * holds the account's keys), which is now at the lock screen: a lock (or the session's end) overtook it.
+     */
+    internal fun overtakenByLock(asked: Place, r: IntentResult, now: AppSnapshot = api.snapshot): Boolean =
+        r.trouble == Trouble.STALE &&
+            ((asked.phase == AppPhase.UNLOCKED && now.phase != AppPhase.UNLOCKED) || (asked.phase == AppPhase.ENTRY && now.phase == AppPhase.LOCKED))
+
+    // ---- the openings of the vault ----
+
+    /** The openings of the vault, numbered by the model: a new number whenever the vault stops being open or shows another account. */
+    private var opening = 0
+
+    /** The account whose vault the opening on show is ([accountKey]); null while no vault is open. */
+    private var openFor: String? = null
+
+    /** The open vault's account in [s] (its server and its account id, which an email change keeps); null when no vault is open. */
+    private fun accountKey(s: AppSnapshot): String? =
+        if (s.phase != AppPhase.UNLOCKED) null else (s.instance?.label?.origin ?: "") + "|" + (s.account?.accountId ?: "")
+
+    /** Follow [s]: a new opening once the vault is not open or shows another account. The opening on show, or null when none is. */
+    private fun followOpening(s: AppSnapshot): Int? {
+        val key = accountKey(s)
+        if (openFor != null && key != openFor) opening++
+        // The vault came open: the person's unlock (a password, Face ID) counts as their touch.
+        if (openFor == null && key != null) unlockTouched()
+        openFor = key
+        return if (key != null) opening else null
+    }
+
+    /** The earlier opening whose overtaking was said in a later one: said once for it. */
+    private var overtookSaidFor: Int? = null
+
+    /**
+     * An answer is said only in the opening of the vault it was asked in. [asked] is that opening ([followOpening] at the
+     * ask; null when the intent was not asked in the open vault) and [account] its account. Null when the answer arrives
+     * in that opening, or while no vault is open (then the rules before this one say it). Otherwise it arrives in a later
+     * opening, and is overtaken: of the same account, it is said as the lock that overtook it, once, where it lands, never
+     * with the result's own words, and true is answered (its screen's step runs, as for any overtaken work); of another
+     * account, nothing of it is said or shown, and false is answered (its screen's step does not run).
+     */
+    private fun saidInLaterOpening(asked: Int?, account: String?): Boolean? {
+        if (asked == null) return null
+        val now = api.snapshot
+        val on = followOpening(now) ?: return null
+        if (on == asked) return null
+        if (accountKey(now) != account) return false
+        if (overtookSaidFor != asked) {
+            overtookSaidFor = asked
+            saidFlow.value = Said(placeOf(now), null, Words.own(ModelLine.LOCK_OVERTOOK))
+        }
+        return true
+    }
+
+    /**
+     * Work a lock overtook: said on the screen on show now. Should the app still show the vault open, it locks: the
+     * account's keys are gone, so the open vault could do nothing more anyway. It is the model's own lock: what it holds
+     * of a kit and the content it hands go in this same call, not at the next snapshot.
+     */
+    private fun lockOvertook(personEndedSinceAsk: Boolean = false) {
+        if (api.snapshot.phase == AppPhase.UNLOCKED) lockNow()
+        val now = api.snapshot
+        saidFlow.value = Said(placeOf(now), null, Words.own(overtookWords(now, personEndedSinceAsk)))
+    }
+
+    /**
+     * What overtook the work, as the snapshot [now] shows it after the fact: the shared code's throw and its STALE are
+     * the same for a lock and for the end of the session by its server, so only the screen the person is on tells them
+     * apart. A lock screen of a session this phone still holds is a lock; the lock screen of a session its server ended
+     * and the first screen (nothing to unlock) are the session's end; the person's own end is theirs.
+     */
+    internal fun overtookWords(now: AppSnapshot, personEndedSinceAsk: Boolean = false): ModelLine = when {
+        now.phase == AppPhase.LOCKED && now.locked?.signedOutByServer != true -> ModelLine.LOCK_OVERTOOK
+        // The person's own end put the app on the first screen: the server did not end anything. Work asked before that
+        // end landed counts it even once the person has asked something since ([personEndedSinceAsk]).
+        (personEnd != null || personEndedSinceAsk) && now.phase != AppPhase.LOCKED -> ModelLine.PERSON_ENDED_OVERTOOK
+        else -> ModelLine.SESSION_ENDED_OVERTOOK
+    }
+
+    /** Where the person's own end of the session stands: asked (its answer not in yet), or landed on the journey. */
+    private enum class PersonEnd { ASKED, LANDED }
+
+    private var personEnd: PersonEnd? = null
+
+    /**
+     * The person confirmed an end of this session here: a sign-out, the account's deletion, "Forget this server", or
+     * the switch to another server's invitation. Work still under way that it overtakes is said as not done by the
+     * person's end ([ModelLine.PERSON_ENDED_OVERTOOK]), never as the server's.
+     */
+    internal fun personEnds() {
+        personEnd = PersonEnd.ASKED
+        endAskPending = true
+    }
+
+    /**
+     * One of the person's ends is under way (a sign-out or the switch, the account's deletion, a forgetting, the removal
+     * of the operator's account held here): one mark for the whole model, whichever screen or confirmation asked, so no
+     * second end starts beside it and no sign-out's confirmation opens meanwhile.
+     */
+    internal var endUnderWay = false
+        private set
+
+    /**
+     * Launch one of the person's ends ([endUnderWay]): nothing while one is under way. The mark is set before the launch
+     * and cleared in the end's own `finally`, or at once when nothing was launched (a fault at the tap, said above), so no
+     * throw can leave it set. [personsEnd]: the end of the session by the person ([personEnds]), undone as well when
+     * nothing was launched. True when the end was launched.
+     */
+    internal fun <R : IntentResult> runEnd(
+        personsEnd: Boolean,
+        section: Section?,
+        intent: suspend AppApi.() -> R,
+        words: ((R) -> Words?)?,
+        after: (R) -> Unit,
+    ): Boolean {
+        if (endUnderWay) return false
+        endUnderWay = true
+        if (personsEnd) personEnds()
+        val job = try {
+            launchIntent({
+                try {
+                    intent()
+                } finally {
+                    endUnderWay = false
+                }
+            }, words, after, section)
+        } catch (t: Throwable) {
+            endNotLaunched(personsEnd)
+            throw t
+        }
+        if (job == null) endNotLaunched(personsEnd)
+        return job != null
+    }
+
+    private fun endNotLaunched(personsEnd: Boolean) {
+        endUnderWay = false
+        if (personsEnd) {
+            endAskPending = false
+            personEndAnswered(false)
+        }
+    }
+
+    /** As [runSaying], for the model's own helpers that must know whether anything was launched: null when nothing was. */
+    internal fun <R : IntentResult> launchOrNull(intent: suspend AppApi.() -> R, words: ((R) -> Words?)?, after: (R) -> Unit): Job? =
+        launchIntent(intent, words, after)
+
+    /** [personEnds] was called and the intent that is the end itself has not been asked yet. */
+    private var endAskPending = false
+
+    /** How many of the person's ends landed on the journey: work asked before one of them counts it ([overtookWords]). */
+    private var personEndsLanded = 0
+
+    /**
+     * The person asks something (an intent, a plain act): the first thing asked after their own end landed takes its
+     * mark away, so that a later end by the server is not said as theirs. Answers whether this is the end itself.
+     */
+    private fun personAsks(): Boolean {
+        val endAsked = endAskPending
+        endAskPending = false
+        if (!endAsked && personEnd == PersonEnd.LANDED) personEnd = null
+        return endAsked
+    }
+
+    /**
+     * What that end answered: one that did not end the session ([done] false, or its act threw) leaves nothing of it
+     * here, also where it was asked on the journey and so counted as landed at once.
+     */
+    internal fun personEndAnswered(done: Boolean) {
+        if (done) return
+        if (personEnd == PersonEnd.LANDED) personEndsLanded--
+        personEnd = null
+    }
+
+    /** The person's end lands on the journey; once a session is on show again (a lock screen, an open vault), it is over. */
+    private fun followPersonEnd(s: AppSnapshot) {
+        when {
+            personEnd == null -> Unit
+            s.phase == AppPhase.ENTRY -> {
+                if (personEnd == PersonEnd.ASKED) personEndsLanded++
+                personEnd = PersonEnd.LANDED
+            }
+            personEnd == PersonEnd.LANDED && (s.phase == AppPhase.LOCKED || s.phase == AppPhase.UNLOCKED) -> personEnd = null
+        }
+    }
+
+    /**
+     * What [r] says when the screen gives no words of its own: nothing when it was done; a kept-account refusal names
+     * the account this phone keeps ([AppSnapshot.keptSignedOut]); the result's sentence where it carries one; otherwise
+     * the result's own words.
+     */
+    internal fun wordsFor(r: IntentResult): Words? {
+        val s = api.snapshot
+        val kept = when (keptRefusal(r)) {
+            KeptRefusal.SIGN_OUT_FIRST ->
+                if (s.keptSignedOutNotConfirmed) ModelLine.KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED else ModelLine.KEPT_ACCOUNT_SIGN_OUT_FIRST
+            KeptRefusal.PASSWORD_IN_FORCE ->
+                if (s.keptSignedOutNotConfirmed) ModelLine.KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED else ModelLine.KEPT_ACCOUNT_PASSWORD_IN_FORCE
+            null -> null
+        }
+        if (kept != null) return Words(kept, null, null, s.keptSignedOut)
+        if (r.done) return null
+        return r.sentence?.let { Words.key(it) } ?: Words.ofResult()
+    }
+
+    /** Run a plain intent that answers nothing. A fault it throws is contained and said on the screen on show. */
+    fun act(intent: AppApi.() -> Unit) {
+        if (closed) return
+        saidFlow.value = null
+        val place = placeOf(api.snapshot)
+        personAsks()
+        val endsLandedAtAsk = personEndsLanded
+        try {
+            api.intent()
+        } catch (t: Throwable) {
+            // Said as an answer is: a fault of the lock the model makes here is contained too; a cancellation is not.
+            answering(place, null, endsLandedAtAsk) {
+                when {
+                    Overtaken.isLock(t) -> lockOvertook()
+                    Contained.isFault(t) -> saidFlow.value = Said(placeOf(safeSnapshot() ?: return), null, Words.own(wentWrongWords(place)))
+                    else -> throw t
+                }
+            }
+        }
+        // A lock (or any end of what an ask is about) that this act made closes the asks in this same call.
+        contained { snapshotOrNull()?.let { followAsks(it) } }
+    }
+
+    // ---- a fault the model contained ----
+
+    /**
+     * What a contained fault in an intent says. The vault's line only while a vault is open AND the fault names it
+     * ([vaultId]): an intent is the account's, not one vault's, so it says the general line; so does every fault while
+     * locked or unlocking, where nothing is open.
+     */
+    internal fun wentWrongWords(asked: Place, vaultId: String? = null): ModelLine =
+        if (asked.phase == AppPhase.UNLOCKED && vaultId != null) ModelLine.VAULT_WENT_WRONG else ModelLine.WENT_WRONG
+
+    /** The snapshot, or null if reading it failed (then nothing can be said in place, and the fault is said above). */
+    private fun safeSnapshot(): AppSnapshot? = try {
+        api.snapshot
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        fault(null)
+        null
+    }
+
+    private val wentWrongFlow = MutableStateFlow<WentWrong?>(null)
+
+    /** The line above every screen for a fault the model contained in work that answers nothing in place; null when none. */
+    val wentWrong: StateFlow<WentWrong?> get() = wentWrongFlow
+
+    /**
+     * Something the shared code threw was contained ([GuardedContent], the engine's scope, a redraw): say it once above
+     * the screen. Nothing of the exception reaches here. [vaultId] is the vault it was about when the call named one.
+     */
+    fun fault(vaultId: String?) {
+        // The vault's line only when the fault names a vault and a vault is open now; a snapshot that cannot be read
+        // says the general line (and is not reported again: that would loop).
+        val open = vaultId != null && try {
+            api.snapshot.phase == AppPhase.UNLOCKED
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            false
+        }
+        wentWrongFlow.value = WentWrong(vaultId, if (open) ModelLine.VAULT_WENT_WRONG else ModelLine.WENT_WRONG)
+    }
+
+    fun dismissWentWrong() {
+        wentWrongFlow.value = null
+    }
+
+    /**
+     * The line a screen says, in place, for a content's answer that is the model's own contained failure
+     * ([Contained.FAILED]); null for every other answer, an engine's failure included (its message is the engine's).
+     */
+    fun containedLine(r: ActionResult): ModelLine? = if (r === Contained.FAILED) ModelLine.VAULT_WENT_WRONG else null
+
+    /** As [containedLine], for an attachment's read the model contained. */
+    fun containedLine(a: AttachmentContent): ModelLine? = if (a === Contained.ATTACHMENT_FAILED) ModelLine.VAULT_WENT_WRONG else null
+
+    /** Run [block] for the model's own bookkeeping around the shared code; a fault there is contained and said above. */
+    private inline fun contained(block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+        }
+    }
+
+    /** The contents [contentNow] handed before the model followed the unlock: retired with their opening ([refreshContent]). */
+    private val handedEarly = ArrayList<GuardedContent>()
+
+    /** The open vault's content as the app reaches it, every call contained ([GuardedContent]); null when none is open. */
+    fun contentNow(): VaultContent? {
+        if (closed) return null
+        // A lock that fell due is made before any content is handed; one that failed hands nothing.
+        kitContained { lockIfDue(api.snapshot) }
+        if (lockFailed(snapshotOrNull() ?: return null)) return null
+        val raw = try {
+            api.content
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            return null
+        }
+        val shown = contentFlow.value as? GuardedContent
+        return when {
+            raw == null -> null
+            shown != null && shown.inner === raw -> shown
+            else -> handedEarly.firstOrNull { it.inner === raw } ?: GuardedContent(raw, onFault = ::fault).also { handedEarly += it }
+        }
+    }
+
+    /**
+     * andvari's own window came on show (not an extension's, which shares the engine). A vault an extension opened for
+     * filling while the account's kit is not confirmed ([io.silencelen.andvari.core.app.AccountSnapshot.kitDueAtOpening])
+     * is locked first, so the next unlock is with the master password and shows the fresh kit. Contained.
+     */
+    fun openedAsTheApp() = contained {
+        val s = api.snapshot
+        if (s.phase == AppPhase.UNLOCKED && s.account?.kitDueAtOpening == true) lockNow()
+    }
+
+    /**
+     * The app came back to the foreground, contained. A lock that fell due while the app was away is made FIRST, and only
+     * then is the shared code told that the app is back: told first, it would take a kit that was never drawn as seen.
+     */
+    fun returnedToForeground() {
+        kitContained { lockIfDue(api.snapshot) }
+        away = false
+        contained { api.returnedToForeground() }
+        kitContained { refreshKeepScreenOn() }
+    }
+
+    /** The platform says a network is back: live updates alone are told ([AppApi.networkReturned]). Contained. */
+    fun networkReturned() = contained { api.networkReturned() }
+
+    /** [AppApi.start] (idempotent), contained: a fault in it is said, and the app's screens still come up. */
+    fun start() = contained { api.start() }
+
+    /**
+     * The words of [r] where nothing else chooses them, as the Android app's `UiText.forResult`: nothing when it was
+     * done, the result's sentence where it carries one, otherwise the result's own words.
+     */
+    private fun resultWords(r: IntentResult): Words? {
+        if (r.done) return null
+        return r.sentence?.let { Words.key(it) } ?: Words.ofResult()
+    }
+
+    internal fun note(place: Place, r: IntentResult, words: Words? = resultWords(r), section: Section? = null) {
+        saidFlow.value = words?.let { Said(place, r, it, section, api.retryAfterSeconds()) }
+    }
+
+    // ---- the lock clock ----
+
+    /** The highest reading of the model's clock so far; a lower one later is a clock that went back. */
+    private var clockHigh: Long = Long.MIN_VALUE
+
+    /**
+     * The clock read lower than it read before. Such a clock cannot say how long anything was on show, so whatever is
+     * under the lock clock is due at once; the mark goes when nothing is under the clock any more ([rebaseClock]).
+     */
+    private var clockWentBack = false
+
+    /** The model's one reading of the time: the clock it was made with, and nothing else. */
+    private fun clockNow(): Long {
+        val t = monotonicMs()
+        if (t < clockHigh) clockWentBack = true else clockHigh = t
+        return t
+    }
+
+    /** After a clock that went back: count from now on, once nothing it counted is under the clock any more. */
+    private fun rebaseClock() {
+        if (!clockWentBack) return
+        clockWentBack = false
+        clockHigh = Long.MIN_VALUE
+        lastActivityMs = clockNow()
+        if (kitOnShowSinceMs != null) kitOnShowSinceMs = lastActivityMs
+    }
+
+    /** When the person last touched or typed, on the model's clock. */
+    private var lastActivityMs: Long = clockNow()
+
+    /** Nothing of the app is on show: set by [backgrounded] and [wentAway], cleared by [returnedToForeground]. */
+    private var away = false
+
+    /** The model ended ([close]): nothing of a kit is read or held from then on. */
+    private var closed = false
+
+    /** The model ended ([close]), by whatever road: read by the screens' watcher, which ends with it ([IphoneScreens]). */
+    internal val isClosed: Boolean get() = closed
+
+    /**
+     * The person touched or typed. A touch while the app is away or over the cover is no touch of what is under the
+     * clock, and one that comes once the lock is due revives nothing: the lock is made instead, away or covered too.
+     */
+    fun touched() = kitContained {
+        val s = api.snapshot
+        if (lockIfDue(s)) return@kitContained
+        if (away || kitCoverFlow.value) return@kitContained
+        if (!locksNow(s)) rebaseClock()
+        lastActivityMs = clockNow()
+        kitIdleWarningFlow.value = null
+    }
+
+    /**
+     * The vault came open ([followOpening]): the unlock is the person's act, so the window counts from it, as from a
+     * touch. Nothing was under the clock while it was locked, so a clock that went back is counted afresh from here.
+     */
+    private fun unlockTouched() {
+        rebaseClock()
+        lastActivityMs = clockNow()
+        kitIdleWarningFlow.value = null
+    }
+
+    private val kitIdleWarningFlow = MutableStateFlow<CopyLine?>(null)
+
+    /**
+     * The engine's warning, its slot filled ([KitScreen.idleWarning]), while a kit is about to be locked away: from
+     * [KitScreen.idleWarnBeforeMs] before its limit until the lock. A touch or a key ends it and starts the count again.
+     */
+    val kitIdleWarning: StateFlow<CopyLine?> get() = kitIdleWarningFlow
+
+    /** When the kit on show came on show (by "a kit is on show", not by the screen object); null while none is. */
+    private var kitOnShowSinceMs: Long? = null
+
+    private fun followKitOnShow(s: AppSnapshot) {
+        if (!kitOnShow(s)) {
+            kitOnShowSinceMs = null
+            kitIdleWarningFlow.value = null
+        } else if (kitOnShowSinceMs == null) {
+            kitOnShowSinceMs = clockNow()
+        }
+    }
+
+    /** Call about once a second while the app is visible: locks what is under the clock at its limit. */
+    fun tick() = kitContained { tickNow() }
+
+    /** What the idle window and the background lock act on: an open vault, and the kit step (its keys are open). */
+    internal fun locksNow(s: AppSnapshot): Boolean = s.phase == AppPhase.UNLOCKED || s.entry is EntryScreen.Kit
+
+    /** A recovery kit is on show in [s]: the journey's kit step, or a kit made in Settings over the open vault. */
+    internal fun kitOnShow(s: AppSnapshot): Boolean = kitUnderClock(s) != null
+
+    /** The kit on show in [s] whose own limit and warning the idle clock runs from: the journey's, or the Settings one. */
+    private fun kitUnderClock(s: AppSnapshot): KitScreen? =
+        (s.entry as? EntryScreen.Kit)?.kit ?: s.account?.kit?.takeIf { s.phase == AppPhase.UNLOCKED }
+
+    /**
+     * How long until the idle lock acts on what [s] shows (zero once it is due), or null where nothing is under the
+     * lock clock ([locksNow]). A kit with a limit of its own counts it from the later of its coming on show and the last
+     * touch or key; everything else counts the app's window ([autoLockMs]) from the last touch or key. A clock that
+     * went back, or a count that cannot be made, is due at once.
+     */
+    internal fun idleLockDueInMs(s: AppSnapshot = api.snapshot): Long? {
+        if (!locksNow(s)) return null
+        val now = clockNow()
+        if (clockWentBack) return 0L
+        val kitLimit = kitUnderClock(s)?.idleLockAfterMs
+        val since = if (kitLimit != null) maxOf(lastActivityMs, kitOnShowSinceMs ?: now) else lastActivityMs
+        val elapsed = now - since
+        if (elapsed < 0L) return 0L
+        return ((kitLimit ?: autoLockMs()) - elapsed).coerceAtLeast(0L)
+    }
+
+    /** The engine's content open when the model's own lock failed ([unreadContent] when it could not be read); null with none. */
+    private var lockFailedOver: Any? = null
+    private val unreadContent = Any()
+
+    /**
+     * The lock is due over [s] and still not made, or the model's own lock failed over the vault still open (the
+     * engine's lock threw): nothing of the vault is handed. That mark goes once the vault is seen closed or another
+     * content is open (an unlock the model did not see); a content that cannot be read keeps it.
+     */
+    private fun lockFailed(s: AppSnapshot): Boolean {
+        if (s.phase != AppPhase.UNLOCKED) lockFailedOver = null
+        val over = lockFailedOver
+        if (over != null && over !== unreadContent && over !== (try { api.content } catch (t: Throwable) { if (!Contained.isFault(t)) throw t; over })) lockFailedOver = null
+        return s.phase == AppPhase.UNLOCKED && (lockFailedOver != null || idleLockDueInMs(s) == 0L)
+    }
+
+    /** A lock that is due is made now, before anything else is done or handed; true when it was. */
+    private fun lockIfDue(s: AppSnapshot): Boolean {
+        if (!locksNow(s) || idleLockDueInMs(s) != 0L) return false
+        kitIdleWarningFlow.value = null
+        lockNow()
+        return true
+    }
+
+    private fun tickNow() {
+        val s = api.snapshot
+        followKitOnShow(s)
+        // Every kit carries the engine's limit and its warning: counted on this one timer from the later of the kit coming
+        // on show and the last touch or key. At the limit the model locks; the lock wipes the kit. The app's own window
+        // stays only for a kit that carries no limit.
+        val kit = kitUnderClock(s)
+        val kitLimit = kit?.idleLockAfterMs
+        if (kit != null && kitLimit != null) {
+            val left = idleLockDueInMs(s) ?: kitLimit
+            val onKit = kitLimit - left
+            val warnFrom = kitLimit - (kit.idleWarnBeforeMs ?: 0L)
+            kitIdleWarningFlow.value = kit.idleWarning?.takeIf { onKit in warnFrom until kitLimit }
+            if (left == 0L) {
+                kitIdleWarningFlow.value = null
+                lockNow()
+            }
+            refreshKeepScreenOn()
+            return
+        }
+        kitIdleWarningFlow.value = null
+        lockIfDue(s)
+        // A verified recovery left unattended on its new-password screen is dropped; the engine runs no timer for it.
+        if (s.entry is EntryScreen.ReplacePassword) {
+            val idle = clockNow() - lastActivityMs
+            if (clockWentBack || idle < 0L || idle >= RECOVERY_IDLE_MS) {
+                api.entry.startOver()
+                say(ModelLine.RECOVERY_IDLE_DROPPED)
+            }
+        }
+        refreshKeepScreenOn()
+    }
+
+    /**
+     * The app went to the background: an open vault locks, and so does the kit step (the lock wipes the kit and its
+     * keys; the next unlock makes a fresh one). A kit on show is covered first, whichever screen shows it. Answers
+     * whether the kit is covered, in this same call, so that the screen draws the cover before the system takes the
+     * picture of the app for its app switcher.
+     */
+    fun backgrounded(): Boolean {
+        var covered = false
+        closeAsks()
+        kitContained {
+            away = true
+            // The engine is told first, so that a kit it publishes from here on is known as never seen.
+            contained { api.wentAway() }
+            val s = snapshotOrNull()
+            if (s == null || kitOnShow(s)) covered = cover()
+            if (s != null && locksNow(s)) lockNow()
+            // A verified recovery does not wait in the background.
+            if (s?.entry is EntryScreen.ReplacePassword) api.entry.startOver()
+            refreshKeepScreenOn()
+        }
+        return covered || kitCoverFlow.value
+    }
+
+    /**
+     * The app left the foreground in a way that does not lock now (an excursion such as a share sheet or the print
+     * screen): nothing of it is on show, so a kit that comes on show from here on is locked away at once. A kit on show
+     * is covered, and the answer says so in this same call ([backgrounded]); a lock already due is made.
+     */
+    fun wentAway(): Boolean {
+        var covered = false
+        closeAsks()
+        kitContained {
+            away = true
+            contained { api.wentAway() }
+            val s = snapshotOrNull()
+            if (s == null || kitOnShow(s)) covered = cover()
+            if (s != null) lockIfDue(s)
+            refreshKeepScreenOn()
+        }
+        return covered || kitCoverFlow.value
+    }
+
+    /** The model's own subscription to the engine's snapshots ([followSnapshots]); ended by [close]. */
+    private var following: Job? = null
+
+    /** Whether a kit was on show in the last snapshot [followSnapshots] saw: a kit's arrival is the change to one. */
+    private var kitWasOnShow = false
+
+    /** How many kits came on show while the app was away and were locked away at once. */
+    private var kitsLockedAway = 0
+
+    private val kitCoverFlow = MutableStateFlow(false)
+
+    /** A kit on show was covered when the app went away; it stays covered until [uncoverKit]. */
+    val kitCovered: StateFlow<Boolean> get() = kitCoverFlow
+
+    private val kitCoverByFaultFlow = MutableStateFlow(false)
+
+    /**
+     * The cover on show is the one a fault in the kit's own work made while the app stayed on screen ([kitContained]):
+     * the kit was closed, so nothing shows it again ([uncoverKit] does nothing over it). False for the background's cover.
+     */
+    val kitCoveredByFault: StateFlow<Boolean> get() = kitCoverByFaultFlow
+
+    /** The kit on show is covered: out of the model's memory until the person uncovers it and it is read again. */
+    private fun cover(): Boolean {
+        kitCoverFlow.value = true
+        kitHold.wipe()
+        return true
+    }
+
+    /**
+     * "Show the kit again" on the cover: the person's touch, so the kit's count starts again from it. Nothing while the
+     * app is away or after the model ended: the cover stays for the person to see at the return. Nothing over the fault's
+     * cover ([kitCoveredByFault]): the kit was closed, and the way on is the lock ([lock]), which leaves the kit's screen.
+     */
+    fun uncoverKit() {
+        // The fault's cover: the kit was closed, and nothing shows it again.
+        if (away || closed || kitCoverByFaultFlow.value) return
+        kitCoverFlow.value = false
+        kitCoverByFaultFlow.value = false
+        touched()
+        kitContained { refreshKeepScreenOn() }
+    }
+
+    private val keepScreenOnFlow = MutableStateFlow(false)
+
+    /**
+     * While a kit is on show (not covered, the app in the foreground), the phone's screen stays on until the kit's own
+     * limit, so that the limit and its warning end it and not the phone's screen timeout. Nothing else keeps the
+     * screen on, and this goes the moment no kit is on show, and on every way out.
+     */
+    val keepScreenOn: StateFlow<Boolean> get() = keepScreenOnFlow
+
+    private fun refreshKeepScreenOn(s: AppSnapshot? = snapshotOrNull()) {
+        keepScreenOnFlow.value = s != null && !closed && !away && !kitCoverFlow.value && kitOnShow(s) && (idleLockDueInMs(s) ?: 0L) > 0L
+    }
+
+    /** The model's own lock of what is under the clock: whatever is held of a kit goes with it, and so does the content. */
+    private fun lockNow() {
+        // Every ask of the person's closes with the lock, and what it held goes, in this same call.
+        closeAsks()
+        kitHold.wipe()
+        try {
+            try {
+                api.lock()
+            } catch (t: Throwable) {
+                // The model's own lock failed: the vault open now hands nothing until it is closed ([lockFailed]).
+                lockFailedOver = unreadContent
+                contained { lockFailedOver = api.content ?: unreadContent }
+                throw t
+            }
+            lockFailedOver = null
+            kitHold.wipe()
+            if (!locksNow(api.snapshot)) rebaseClock()
+        } finally {
+            // Also when the engine's lock throws: a lock that fell due and failed then hands nothing ([lockFailed]).
+            contained { refreshContent(api.snapshot) }
+        }
+    }
+
+    /**
+     * The person's lock (the lock button, the lock screen's own), as Swift calls it: never the engine's lock directly.
+     * It is the model's own lock: the kit it holds is wiped, the asks close and no content is handed, in this same call;
+     * a fault of the engine's lock is said above the screen.
+     */
+    fun lock() = kitContained { lockNow() }
+
+    /** The snapshot, or null when it cannot be read (the fault is said by whoever contains it). */
+    private fun snapshotOrNull(): AppSnapshot? = try {
+        api.snapshot
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        null
+    }
+
+    /**
+     * Run [block] of the lock clock's and the kit's own work, contained. A fault there leaves the model unable to say
+     * what is on show, so it ends the kit's screen: the kit is wiped, covered where it may still be on show, its warning
+     * goes and the screen is let go.
+     */
+    private inline fun kitContained(block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            kitHold.wipe()
+            kitIdleWarningFlow.value = null
+            val s = snapshotOrNull()
+            if (s == null || kitOnShow(s)) {
+                kitCoverFlow.value = true
+                kitCoverByFaultFlow.value = true
+            }
+            keepScreenOnFlow.value = false
+        }
+    }
+
+    // ---- the kit's refusal ----
+
+    private val kitRefusalFlow = MutableStateFlow<KitRefusal?>(null)
+
+    /** The refusal that came with the kit on show, if any ([KitRefusal]). */
+    val kitRefusal: StateFlow<KitRefusal?> get() = kitRefusalFlow
+
+    /** The kit with a refusal was typed back: the journey is at the first screen, which says the refusal's own line. */
+    private fun kitTypedBack(refusal: KitRefusal, s: AppSnapshot) {
+        if (s.entry is EntryScreen.Kit) return
+        kitRefusalFlow.value = null
+        if (s.entry is EntryScreen.FirstRun) {
+            // No kit is left: the engine's reason line for the result, in place of its sentence (which says to save the
+            // kit now); the result stays with it, for its way out.
+            val words = KeptStops.lineWithoutKit(refusal.result)?.let { Words.key(it) } ?: refusal.words ?: Words.ofResult()
+            saidFlow.value = Said(placeOf(s), refusal.result, words, retryAfterSeconds = api.retryAfterSeconds())
+        }
+    }
+
+    /** The kit with a refusal is no longer on show: what stood beside it goes with it. */
+    private fun followKitRefusal(s: AppSnapshot) {
+        val kit = (s.entry as? EntryScreen.Kit)?.kit
+        if (kit?.notKeptLine == null) kitRefusalFlow.value = null
+    }
+
+    // ---- the kit as the screens draw it ----
+
+    /** What the kit screens draw from ([KitHold]): wiped on every road out of the kit. */
+    val kitHold: KitHold = KitHold(
+        read = { kit -> api.kit.kitDocument(kit) },
+        mayRead = { kit -> !closed && !away && !kitCoverFlow.value && snapshotOrNull()?.let { kitUnderClock(it) } === kit },
+    )
+
+    /**
+     * Confirm [kit] with the groups typed into [kitHold]: they are made into the engine's text at this call and handed
+     * straight to it. Nothing is sent unless every field of [kit] holds something. The work under way keeps nothing of
+     * that text: it is handed over and the work's own hold on it dropped in the same step, so a lock while the server is
+     * asked leaves no typed group in the model's memory.
+     */
+    fun confirmTypedKit(kit: KitScreen, after: (KitConfirmResult) -> Unit = {}) {
+        var typed: List<String>? = kitHold.typedGroups(kit) ?: return
+        run({
+            val handed = typed ?: return@run KitConfirmResult.STALE
+            typed = null
+            this.kit.confirmKit(kit, handed)
+        }, after)
+    }
+
+    // ---- a sign-in's two-step code that the engine already used ----
+
+    private val codeSpentFlow = MutableStateFlow(false)
+
+    /**
+     * The sign-in's two-step code was answered with anything but DONE (or the sending failed) while the screen still
+     * asks for a code: the engine used up the step's pending code before it called the server, so every further code
+     * would be refused as stale until the person went back. The code field gives way to the way back.
+     */
+    val signInCodeSpent: StateFlow<Boolean> get() = codeSpentFlow
+
+    /** A code is being sent: a second one is not sent meanwhile. */
+    private var codeSending = false
+
+    private fun stillAsksForCode(): Boolean = try {
+        (api.snapshot.entry as? EntryScreen.SignIn)?.codeNeeded == true
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        true
+    }
+
+    /**
+     * Send the sign-in's two-step code ([io.silencelen.andvari.core.app.EntryApi.submitSignInCode]). Nothing is sent
+     * while a code is spent or while one is being sent.
+     */
+    fun submitSignInCode(screen: EntryScreen.SignIn, code: String, after: () -> Unit = {}) {
+        if (codeSpentFlow.value || codeSending) return
+        codeSending = true
+        val launched = launchIntent({
+            try {
+                entry.submitSignInCode(screen, code)
+            } catch (t: Throwable) {
+                codeSending = false
+                if (stillAsksForCode()) codeSpentFlow.value = true
+                throw t
+            }
+        }, null, { r ->
+            codeSending = false
+            if (!r.done && stillAsksForCode()) codeSpentFlow.value = true
+            after()
+        })
+        // Nothing was sent (a fault at the tap, said above): the step is not left waiting for a code under way.
+        if (launched == null) codeSending = false
+    }
+
+    /**
+     * The model ends: whatever it holds of a kit is wiped and nothing of one is read again, and the screen is let go.
+     * From then on nothing is handed (no content), nothing is sent (no intent, no act, no link) and nothing is listened
+     * to (its subscription to the engine's snapshots ends, and a drawn snapshot does nothing). The Swift app calls it
+     * when it lets go of the model.
+     */
+    fun close() {
+        closed = true
+        following?.cancel()
+        closeAsks()
+        kitHold.wipe()
+        kitIdleWarningFlow.value = null
+        keepScreenOnFlow.value = false
+        val shown = contentFlow.value as? GuardedContent
+        contentFlow.value = null
+        shown?.retire()
+        for (g in handedEarly) g.retire()
+        handedEarly.clear()
+    }
+
+    // ---- the person's ends and asks ----
+    // Every ask the person answers (a sign-out or the switch, forgetting an account whose deletion got no answer, removing
+    // the operator's account held here, the name before a link) is held here, not by a screen, so that the model can
+    // close it: one at a time, at a lock, when the app goes away, at the model's end, and once what it is about is gone.
+    // An answer to a closed ask does nothing. Each answer reads its facts again, and an end runs once.
+
+    /** What an ask is about, read at the ask: the phase, whose session, the vault's opening, and the server's end of it. */
+    private class AskSubject(val phase: AppPhase, val who: String?, val opening: Any?, val endedByServer: Boolean) {
+        fun same(o: AskSubject): Boolean = phase == o.phase && who == o.who && opening == o.opening && endedByServer == o.endedByServer
+    }
+
+    /**
+     * The subject [s] shows. The vault's opening is the model's own number of it ([followOpening]), the same one an
+     * answer is said by: snapshots are conflated on their way to the screens, so a lock and an unlock between two
+     * drawings are told by the number the model's own subscription keeps, not by a phase a drawing may never show. It
+     * is read from the engine's state now, never from a drawn snapshot, which can be older. A state that cannot be read
+     * is a new opening (the ask closes).
+     */
+    private fun subjectOf(s: AppSnapshot): AskSubject {
+        val who = when (s.phase) {
+            AppPhase.UNLOCKED -> s.account?.let { it.email + "|" + it.accountId }
+            AppPhase.LOCKED -> s.locked?.prompt?.let { it.email + "|" + it.instance.origin }
+            AppPhase.ENTRY -> s.keptSignedOut?.let { it.email + "|" + it.instance.origin }
+            AppPhase.STARTING -> null
+        }
+        val opening: Any? = if (s.phase != AppPhase.UNLOCKED) {
+            null
+        } else {
+            try {
+                followOpening(api.snapshot)
+            } catch (t: Throwable) {
+                if (!Contained.isFault(t)) throw t
+                Any()
+            }
+        }
+        return AskSubject(s.phase, who, opening, s.locked?.signedOutByServer == true || s.account?.signedOutByServer == true)
+    }
+
+    private enum class AskKind { SIGN_OUT, FORGET_UNKNOWN, NAME, REMOVE_HELD }
+
+    /** The one ask open, if any, and what it is about. */
+    private var askKind: AskKind? = null
+    private var askSubject: AskSubject? = null
+
+    /** How many times the asks were closed by something other than their own answer. */
+    private var asksClosed = 0
+
+    /** A new ask opens over [s]: every other ask closes first, and the engine's own second step goes back to its offer. */
+    private fun openAsk(kind: AskKind, s: AppSnapshot) {
+        closeAsks()
+        contained { s.earlierAccount?.takeIf { it.confirming }?.let { api.entry.keepEarlierAccount(it) } }
+        askKind = kind
+        askSubject = subjectOf(s)
+    }
+
+    /** The open ask still stands over the snapshot on show now. */
+    private fun askHolds(kind: AskKind): Boolean {
+        if (askKind != kind) return false
+        val s = snapshotOrNull() ?: return false
+        return askSubject?.same(subjectOf(s)) == true
+    }
+
+    /** Close every ask, and drop what each held: the typed name and the act that waited for it, the checks. */
+    private fun closeAsks() {
+        asksClosed++
+        signOutAskOpen?.let {
+            signOutAskOpen = null
+            it.shut()
+        }
+        forgetUnknownAskedFlow.value = null
+        nameAskFlow.value = null
+        nameAskAfter = null
+        removeHeldAskFlow.value = false
+        removeHeldFor = null
+        askKind = null
+        askSubject = null
+    }
+
+    /**
+     * The ask on show closes once what it is about is gone from [s]; a sign-out's check is read again when [s] is drawn
+     * ([refresh]). The model's own subscription closes asks but reads no check: what the first step shows changes only
+     * with a drawing, so a confirmation answered over a check that changed since it was drawn is asked again.
+     */
+    private fun followAsks(s: AppSnapshot, refresh: Boolean = true) {
+        // The removal's confirmation lives on the first screen, while it holds the operator's account.
+        if (removeHeldAskFlow.value && (s.phase != AppPhase.ENTRY || (s.entry as? EntryScreen.FirstRun)?.let { it.heldAsOperator == null } == true)) closeAsks()
+        followNameAsk(s)
+        followForgetUnknown(s)
+        if (askKind == null) return
+        if (askSubject?.same(subjectOf(s)) != true) {
+            closeAsks()
+            return
+        }
+        signOutAskOpen?.let { ask ->
+            if (ask.opened != null && s.account?.opened !== ask.opened) closeAsks() else if (refresh) ask.refresh()
+        }
+    }
+
+    // ---- the sign-out's confirmation and the switch ----
+
+    private var signOutAskOpen: SignOutAsk? = null
+
+    /**
+     * The confirmation of "Sign out" ([SignOutAsk]): in Settings, on the lock screen, and for the account this phone
+     * keeps although its server signed it out (from the journey, after the warning). The copy is deleted, and the app
+     * is back at the first screen; it is the person's own act.
+     */
+    fun signOutAsk(): SignOutAsk = SignOutAsk(this, { signOut() }, { signOutConfirmed(it) }, false, null)
+
+    /**
+     * The confirmation of the switch to another server's invitation, which signs out of this one ([SignOutAsk]). It
+     * opens only for the engine's invitation on show ([io.silencelen.andvari.core.app.AccountSnapshot.opened]), whose
+     * server the engine named; nothing is sent to that server before the person confirms.
+     */
+    fun switchAsk(opened: OpenedInvite.OtherInstance): SignOutAsk =
+        SignOutAsk(this, { links.switchInstance(opened) }, { links.switchInstanceConfirmed(opened, it) }, true, opened)
+
+    /** [ask] opens, as the one ask: false (nothing opens) for a switch whose invitation is not the one on show. */
+    internal fun signOutAskOpens(ask: SignOutAsk): Boolean {
+        if (endUnderWay) return false
+        val s = snapshotOrNull() ?: return false
+        if (ask.opened != null && (s.phase != AppPhase.UNLOCKED || s.account?.opened !== ask.opened)) return false
+        var opened = false
+        contained {
+            openAsk(AskKind.SIGN_OUT, s)
+            signOutAskOpen = ask
+            opened = true
+        }
+        return opened
+    }
+
+    /** [ask] is the ask open, and what it is about is still on show. */
+    internal fun signOutAskHolds(ask: SignOutAsk): Boolean {
+        if (signOutAskOpen !== ask || !askHolds(AskKind.SIGN_OUT)) return false
+        return ask.opened == null || snapshotOrNull()?.account?.opened === ask.opened
+    }
+
+    /** [ask] closed by its own answer or by the person. */
+    internal fun signOutAskClosed(ask: SignOutAsk) {
+        if (signOutAskOpen !== ask) return
+        signOutAskOpen = null
+        askKind = null
+        askSubject = null
+    }
+
+    /** The engine's check now; a fault is said above, and reads as none. */
+    internal fun signOutCheckNow(): SignOutCheck? = try {
+        api.signOutCheck()
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        fault(null)
+        null
+    }
+
+    /** Where the asks stand now, for an end that may have to be asked again once it is answered ([mayAskAgain]). */
+    private class AskMark(val subject: AskSubject?, val closings: Int)
+
+    internal fun askSubjectNow(): Any = AskMark(snapshotOrNull()?.let { subjectOf(it) }, asksClosed)
+
+    /** Nothing closed the asks since [at], what they are about is the same, and no other ask is open. */
+    internal fun mayAskAgain(at: Any): Boolean {
+        if (at !is AskMark || at.closings != asksClosed || askKind != null) return false
+        val now = snapshotOrNull()?.let { subjectOf(it) } ?: return false
+        return at.subject?.same(now) == true
+    }
+
+    // ---- the removal of this phone's operator account ----
+
+    private val removeHeldAskFlow = MutableStateFlow(false)
+
+    /** The first screen shows its confirmation to remove the operator's account held on this phone. */
+    val removeHeldAsked: StateFlow<Boolean> get() = removeHeldAskFlow
+
+    /** The held account the confirmation was opened for. */
+    private var removeHeldFor: HeldOperatorAccount? = null
+
+    /**
+     * "Remove this account from this phone": from a stop on another screen, the journey goes to the first screen (only
+     * it carries [EntryScreen.FirstRun.heldAsOperator]) and its confirmation opens there; on the first screen it opens
+     * in place. Nothing is removed before the person confirms it ([removeHeldOperator]).
+     */
+    fun askRemoveHeldOperator() {
+        if (snapshotOrNull()?.entry !is EntryScreen.FirstRun) act { entry.startOver() }
+        val s = snapshotOrNull() ?: return
+        val held = (s.entry as? EntryScreen.FirstRun)?.heldAsOperator ?: return
+        contained {
+            openAsk(AskKind.REMOVE_HELD, s)
+            removeHeldFor = held
+            removeHeldAskFlow.value = true
+        }
+    }
+
+    /** The person backs out of the confirmation: nothing is removed. */
+    fun keepHeldOperator() {
+        if (removeHeldAskFlow.value) closeAsks()
+    }
+
+    /**
+     * The confirmation's answer: this phone's copy of the held account is deleted, and nothing is sent. Only while the
+     * confirmation is open and stands; a held account that changed under it is asked about again, not removed.
+     */
+    fun removeHeldOperator() {
+        if (!removeHeldAskFlow.value) return
+        if (!askHolds(AskKind.REMOVE_HELD)) {
+            closeAsks()
+            return
+        }
+        val held = (snapshotOrNull()?.entry as? EntryScreen.FirstRun)?.heldAsOperator
+        if (held == null) {
+            closeAsks()
+            return
+        }
+        if (held !== removeHeldFor) {
+            removeHeldFor = held
+            return
+        }
+        closeAsks()
+        runEnd(false, null, { entry.removeHeldOperatorAccount(held) }, null) {}
+    }
+
+    /**
+     * From a device link's end whose line points to the sign-in with the master password: that sign-in, reached as the
+     * person would reach it (the first screen, "Sign in", the password sign-in), each step only from the screen it is
+     * asked on. Nothing is sent; the server is chosen there.
+     */
+    fun openPasswordSignInAfterLink(screen: EntryScreen.LinkDeviceEnded) = act {
+        if (snapshot.entry !== screen) return@act
+        entry.startOver()
+        (snapshot.entry as? EntryScreen.FirstRun)?.let { entry.openSignIn(it) }
+        (snapshot.entry as? EntryScreen.SignInChoice)?.let { entry.openPasswordSignIn(it) }
+    }
+
+    // ---- the notices the person dismisses ----
+    // Each is passed on only while it is the notice on show; the model never dismisses one by itself.
+
+    /** The person dismissed the notice that a kit was wiped ([AppSnapshot.kitWiped]), the one on show. */
+    fun dismissKitWiped(notice: KitWipedNotice) = contained {
+        if (api.snapshot.kitWiped === notice) api.dismissKitWiped(notice)
+    }
+
+    /** The person dismissed the notice that the server's policy removed this phone's copy ([AppSnapshot.policyWipe]). */
+    fun dismissPolicyWipe(notice: PolicyWipeNotice) = contained {
+        if (api.snapshot.policyWipe === notice) api.dismissPolicyWipe(notice)
+    }
+
+    /** The person dismissed a move's note ([io.silencelen.andvari.core.app.AccountSnapshot.moveNotes]), the one on show. */
+    fun dismissMoveNote(note: MoveNote) = contained {
+        if (api.snapshot.account?.moveNotes?.any { it === note } == true) (api.vaults as? MoveNotes)?.dismissMoveNote(note)
+    }
+
+    /** The notice that this phone now remembers the new account under the address: its dismiss. */
+    fun dismissNewAccountRemembered(notice: NewAccountRememberedNotice) = contained {
+        if (api.snapshot.rememberedNewAccount === notice) api.dismissNewAccountRemembered(notice)
+    }
+
+    // ---- "Forget the earlier account on this device" (decided on 2026-11-17) ----
+    // Each step reads the offer from the snapshot at the person's tap: the model keeps, makes and caches none, so a lock,
+    // a screen change or a restart (which the engine answers by taking the confirmation back) can never be crossed.
+
+    /** "Forget the earlier account on this device" on the offer on show: its second step. Nothing is forgotten yet. */
+    fun askToForgetEarlierAccount() = contained {
+        val offer = api.snapshot.earlierAccount?.takeIf { !it.confirming } ?: return@contained
+        closeAsks()
+        api.entry.askToForgetEarlierAccount(offer)
+    }
+
+    /** Cancel: from the second step back to the offer, from the offer away. */
+    fun keepEarlierAccount() = contained {
+        api.snapshot.earlierAccount?.let { api.entry.keepEarlierAccount(it) }
+    }
+
+    /**
+     * The second step's button, from the person's own tap only: the confirmation on show now, never one kept from before.
+     * Its result's line is said in place ([io.silencelen.andvari.core.app.EarlierAccountKnown.lineFor]). A call that
+     * throws is said as a fault in place, the second step stays for the person's next tap, and the model never calls it
+     * again by itself; a second tap while one is under way sends nothing.
+     */
+    fun forgetEarlierAccount() {
+        val confirmation = snapshotOrNull()?.earlierAccount?.takeIf { it.confirming } ?: return
+        runEnd(false, null, { entry.forgetEarlierAccount(confirmation) }, { r: ForgetEarlierResult -> confirmation.lineFor(r)?.let { Words.line(it) } }) {}
+    }
+
+    // ---- forgetting an account after a deletion whose outcome is not known ----
+    // The offer, then the second step; each step reads the engine's check at the person's tap, the call is made only
+    // from the second step's own tap, never again by the model, and a lock or a new check object closes the second step.
+
+    private val forgetUnknownAskedFlow = MutableStateFlow<ForgetUnknownAsk?>(null)
+
+    /** The second step on show, for the very check the engine handed out; null: the offer only. */
+    val forgetUnknownAsked: StateFlow<ForgetUnknownAsk?> get() = forgetUnknownAskedFlow
+
+    /** The engine's offer to forget the account after a deletion of unknown outcome, read now; null where none. */
+    fun forgetUnknownCheck(): ForgetUnknownDeletion? = try {
+        api.forgetAfterUnknownDeletionCheck()
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        fault(null)
+        null
+    }
+
+    /** The offer's tap: the second step, for the check on show now. Nothing is forgotten yet. */
+    fun askToForgetUnknownDeletion() {
+        val check = forgetUnknownCheck()
+        val s = snapshotOrNull()
+        if (check == null || s == null) {
+            if (askKind == AskKind.FORGET_UNKNOWN) closeAsks()
+            return
+        }
+        contained {
+            openAsk(AskKind.FORGET_UNKNOWN, s)
+            forgetUnknownAskedFlow.value = ForgetUnknownAsk(check)
+        }
+    }
+
+    /** Cancel at the second step: back to the offer. */
+    fun keepUnknownDeletion() {
+        if (askKind == AskKind.FORGET_UNKNOWN) closeAsks()
+        forgetUnknownAskedFlow.value = null
+    }
+
+    /**
+     * The second step's button, from the person's own tap only: the check read now must be the one the step was opened
+     * for, and what it is about must still stand; otherwise the step closes and the offer asks again. DONE lands where
+     * the engine puts it (the first screen) and says nothing of its own; STALE closes the step; a throw is said in place
+     * and the step stays. A second tap while one is under way sends nothing.
+     */
+    fun forgetUnknownDeletion(section: Section? = null) {
+        val asked = forgetUnknownAskedFlow.value?.check ?: return
+        if (!askHolds(AskKind.FORGET_UNKNOWN) || forgetUnknownCheck() !== asked) {
+            closeAsks()
+            return
+        }
+        val settled = { r: PlainResult -> r.done || r == PlainResult.STALE }
+        val words = { r: PlainResult -> if (settled(r)) null else r.sentence?.let { Words.key(it) } ?: Words.ofResult() }
+        val after = { r: PlainResult ->
+            if (r.done) unknownDeletionForgotten()
+            if (settled(r) && forgetUnknownAskedFlow.value?.check === asked) closeAsks()
+        }
+        // Said where the step is drawn: the deletion section's own place on the deletion screen, the screen's otherwise.
+        runEnd(false, section, { forgetAfterUnknownDeletion(asked) }, words, after)
+    }
+
+    /**
+     * The person forgot an account whose deletion got no answer: the outcome this phone could not tell is no longer its
+     * to tell (the person was told so at the confirmation), so the first screen says nothing of it. The iPhone keeps no
+     * autofill records, so nothing else is forgotten here.
+     */
+    private fun unknownDeletionForgotten() {
+        deletionUnknownFor = null
+    }
+
+    private var lastPhase: AppPhase? = null
+
+    /** A lock, or a check that is no longer the one the second step was opened for, closes the second step. */
+    private fun followForgetUnknown(s: AppSnapshot) {
+        val locked = s.phase == AppPhase.LOCKED && lastPhase != null && lastPhase != AppPhase.LOCKED
+        lastPhase = s.phase
+        val asked = forgetUnknownAskedFlow.value ?: return
+        if (locked || forgetUnknownCheck() !== asked.check) closeAsks()
+    }
+
+    // ---- a device link made on this phone ----
+
+    /**
+     * The device-link screen was left (Back, or it left the screen for any other reason): a running link is cancelled at
+     * the server and closed; an approved or ended one is closed. Nothing is said: the person left. A lock and the end of
+     * the session cancel it in the engine, and the screen is gone by then, so this finds no link.
+     */
+    fun leaveDeviceLink() {
+        val host = snapshotOrNull()?.account?.deviceLink ?: return
+        if (deviceLinkRunning(host)) {
+            // A lock overtaking the cancel: the engine cancels the link at the lock itself, and the screen is gone.
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                val r = api.devices.cancelDeviceLink()
+                when {
+                    r.done -> api.devices.dismissDeviceLink()
+                    // The link ended meanwhile (approved, or another end): closing it is all that is left.
+                    r == PlainResult.STALE -> api.devices.dismissDeviceLink()
+                    // Never swallowed: the link is still on show, and the screen says why it was not cancelled.
+                    else -> note(placeOf(api.snapshot), r, wordsFor(r), Section.DEVICE_LINK)
+                }
+            }
+        } else {
+            contained { api.devices.dismissDeviceLink() }
+        }
+    }
+
+    /** The link is still running: leaving the screen cancels it. Approved and ended links are over here. */
+    private fun deviceLinkRunning(host: DeviceLinkHost): Boolean =
+        host is DeviceLinkHost.Shown || host is DeviceLinkHost.Claimed || host is DeviceLinkHost.TypeDigits || host is DeviceLinkHost.Approvable
+
+    // ---- the account's deletion, and how it ended once its screen is gone ----
+    // A deletion that is done is said by the engine's own first-screen notice (EntryScreen.FirstRun.accountDeleted).
+    // Only an outcome nobody can tell yet is the model's own here.
+
+    /**
+     * The deletion screen's button ([io.silencelen.andvari.core.app.AccountSettingsApi.deleteAccount]) with what the
+     * person typed: the person's own end of the session. Its answer is said in the deletion's section with the result
+     * itself; DONE and an outcome nobody can tell say nothing there (the first screen's notice, and the deletion screen's
+     * own state, say them). A second tap while one is under way sends nothing.
+     */
+    fun deleteAccount(screen: DeletionScreen, typedEmail: String, password: String, code: String?) {
+        runEnd(true, Section.DELETION, { settings.deleteAccount(screen, typedEmail, password, code) }, { r -> deletionWords(r) }) { deletionAnswered(it) }
+    }
+
+    /** What a deletion says in place: nothing for DONE and an outcome not known; never "deleted" for anything else. */
+    private fun deletionWords(r: DeletionResult): Words? =
+        if (r == DeletionResult.DONE || r == DeletionResult.OUTCOME_UNKNOWN) null else r.sentence?.let { Words.key(it) } ?: Words.ofResult()
+
+    /** A deletion of this account ([io.silencelen.andvari.core.app.AccountSnapshot.accountId]) answered with no outcome. */
+    private var deletionUnknownFor: String? = null
+
+    /** Call with what a deletion answered. */
+    fun deletionAnswered(r: DeletionResult) {
+        personEndAnswered(r == DeletionResult.DONE || r == DeletionResult.OUTCOME_UNKNOWN)
+        if (r == DeletionResult.DONE) deletionUnknownFor = null
+        // The session may have ended before the answer was taken: the account it was asked for counts.
+        if (r == DeletionResult.OUTCOME_UNKNOWN) deletionUnknownFor = snapshotOrNull()?.account?.accountId ?: lastAccountId
+    }
+
+    private var lastAccountId: String? = null
+
+    /** The address and the server of the last account open here: the account a deletion with no outcome was for. */
+    private var lastAccountAt: Pair<String, String?>? = null
+
+    /**
+     * Whether this phone still keeps a copy of the account whose deletion nobody can tell yet: on the lock screen (its
+     * session is stored), and on the first screen only while the account kept there ([AppSnapshot.keptSignedOut]) is
+     * that one.
+     */
+    fun deletionCopyKept(s: AppSnapshot = api.snapshot): Boolean {
+        if (s.phase == AppPhase.LOCKED) return true
+        val kept = s.keptSignedOut ?: return false
+        val at = lastAccountAt ?: return false
+        return kept.email.equals(at.first, ignoreCase = true) && (at.second == null || kept.instance.origin == at.second)
+    }
+
+    private fun followDeletion(s: AppSnapshot) {
+        val account = s.account
+        if (account != null) {
+            lastAccountId = account.accountId
+            lastAccountAt = account.email to s.instance?.label?.origin
+        }
+        val deletion = account?.deletion
+        when {
+            deletion?.outcomeUnknown == true -> deletionUnknownFor = account.accountId
+            // Another account opened here: an earlier one's unknown outcome is not this one's.
+            account != null && account.accountId != deletionUnknownFor -> deletionUnknownFor = null
+            // The preview or a check answered with the account there: it was not deleted.
+            account != null && deletion != null && deletion.plan != null -> deletionUnknownFor = null
+        }
+    }
+
+    /**
+     * The deletion's outcome is still unknown and the vault is no longer open: a lock, or the end of the session, which
+     * after an unknown outcome cannot be told from the deletion's own. The lock screen and the first screen say andvari
+     * cannot tell yet; never "deleted".
+     */
+    fun deletionCannotTell(s: AppSnapshot = api.snapshot): Boolean = deletionUnknownFor != null && s.phase != AppPhase.UNLOCKED
+
+    // ---- the name this account goes by in its links ----
+
+    private val nameAskFlow = MutableStateFlow<NameAsk?>(null)
+
+    /**
+     * The open question for the name, if any. Its [NameAsk.typed] is the person's own text, held here only, for the
+     * field: it goes with the ask, at the lock and on every way out, and no line is ever made of it.
+     */
+    val nameAsk: StateFlow<NameAsk?> get() = nameAskFlow
+
+    /** What the screen does once the act that waited for the name ran; dropped with the ask. */
+    private var nameAskAfter: ((IntentResult) -> Unit)? = null
+
+    private fun askName(act: LinkAct, after: (IntentResult) -> Unit, s: AppSnapshot) {
+        openAsk(AskKind.NAME, s)
+        nameAskFlow.value = NameAsk(act, null)
+        nameAskAfter = after
+    }
+
+    /**
+     * Do [act]. The engine keeps no name for an account made on another device, and the server serves none, so when
+     * [io.silencelen.andvari.core.app.LinksApi.ownName] is null, or the call answers `NAME_NEEDED` (nothing was made or
+     * sent), the person is asked for it first ([nameAsk]); the model never fills one in. [after] sees the act's result.
+     */
+    fun linkAct(act: LinkAct, after: (IntentResult) -> Unit = {}) {
+        val s = snapshotOrNull() ?: return
+        val name = try {
+            api.links.ownName()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            return
+        }
+        if (name == null) {
+            contained { askName(act, after, s) }
+            return
+        }
+        val intent: suspend AppApi.() -> IntentResult = when (act.kind) {
+            LinkActKind.MAKE_CONNECT_LINK -> { { links.createConnectLink(act.shares, act.minutes) } }
+            LinkActKind.MAKE_INVITATION -> { { links.createInvitation(act.minutes) } }
+            LinkActKind.CONNECT -> {
+                val opened = act.opened ?: return
+                { links.connect(opened) }
+            }
+            LinkActKind.RETRY_CONNECTION -> {
+                val prompt = act.prompt ?: return
+                { links.retryConnection(prompt) }
+            }
+        }
+        // NAME_NEEDED is said by the question itself, not as a refusal under the screen's top.
+        runSaying(intent, { r -> if (nameNeeded(r)) null else wordsFor(r) }) { r ->
+            if (nameNeeded(r)) {
+                val now = api.snapshot
+                current(act, now)?.let { askName(it, after, now) }
+            } else {
+                after(r)
+            }
+        }
+    }
+
+    private fun nameNeeded(r: IntentResult): Boolean = r == LinkCreateResult.NAME_NEEDED || r == ConnectResult.NAME_NEEDED
+
+    /**
+     * The person's answer to the question for the name: kept exactly as typed
+     * ([io.silencelen.andvari.core.app.LinksApi.setOwnName]), then the act that waited goes on. A name the engine refuses
+     * keeps the question open with its key and the typed text for the field; nothing was kept. An answer to a question
+     * whose subject is gone does nothing.
+     */
+    fun giveOwnName(name: String) {
+        val ask = nameAskFlow.value ?: return
+        val after = nameAskAfter ?: {}
+        if (!askHolds(AskKind.NAME) || snapshotOrNull()?.let { current(ask.act, it) } == null) {
+            closeAsks()
+            return
+        }
+        val place = placeOf(api.snapshot)
+        val r = try {
+            api.links.setOwnName(name)
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            return
+        }
+        when {
+            r == OwnNameResult.DONE -> {
+                closeAsks()
+                val act = current(ask.act, api.snapshot)
+                if (act != null) linkAct(act, after)
+            }
+            r == OwnNameResult.NOT_A_NAME -> nameAskFlow.value = NameAsk(ask.act, CopyKey.LINK_NAME_NOT_A_NAME, name)
+            else -> {
+                closeAsks()
+                if (overtakenByLock(place, r)) lockOvertook() else note(place, r, wordsFor(r))
+            }
+        }
+    }
+
+    /** Close the question for the name: nothing is kept, and the act that waited is not done. */
+    fun dropNameAsk() {
+        if (askKind == AskKind.NAME) closeAsks()
+        nameAskFlow.value = null
+        nameAskAfter = null
+    }
+
+    /** The question for the name goes with the open vault, and with the opened link or the prompt its act was for. */
+    private fun followNameAsk(s: AppSnapshot) {
+        val ask = nameAskFlow.value ?: return
+        if (current(ask.act, s) == null) closeAsks()
+    }
+
+    /**
+     * [act] as it stands in [s]: null once the vault is closed, the opened link was put away, or no connection is owed
+     * to that person any more. The prompt for an owed connection is republished when its reason changes, so it is found
+     * again by the person it is for.
+     */
+    private fun current(act: LinkAct, s: AppSnapshot): LinkAct? {
+        val account = s.account?.takeIf { s.phase == AppPhase.UNLOCKED } ?: return null
+        return when (act.kind) {
+            LinkActKind.CONNECT -> act.takeIf { account.opened === act.opened }
+            LinkActKind.RETRY_CONNECTION -> account.prompts.filterIsInstance<AccountPrompt.ConnectionNotMade>()
+                .firstOrNull { it.canRetry && it.from == act.prompt?.from }?.let { if (it === act.prompt) act else LinkAct.retryConnection(it) }
+            else -> act
+        }
+    }
+
+    // ---- app links ----
+
+    private var pendingLink: String? = null
+
+    /** The link kept for later, if any: the one the person tapped, never a line. */
+    val heldLink: String? get() = pendingLink
+
+    /** Whether [url] is this app's one app link: `https://<join host>/l`, with its fragment ([AppLinkRule]). */
+    fun isAppLink(url: String): Boolean = AppLinkRule.isAppLink(url, joinBase)
+
+    /**
+     * A link the system handed to the app. Anything but the `/l` app link is dropped unopened. The link is opened at
+     * once when a person can see what it opens, else kept and opened from [onSnapshot].
+     */
+    fun openLink(url: String) {
+        if (closed || !isAppLink(url)) return
+        pendingLink = url
+        contained { tryPendingLink(api.snapshot) }
+    }
+
+    /** Call on every snapshot: a kept link is opened once the app can show it. */
+    fun onSnapshot(shown: AppSnapshot) {
+        // The model ended: a drawn snapshot hands, opens and follows nothing.
+        if (closed) return
+        // A lock that fell due is made before anything of this snapshot is handed; the rest follows the snapshot after it.
+        var s = shown
+        kitContained { if (lockIfDue(shown)) s = api.snapshot }
+        // The cover stays for as long as a kit is on show, until the person uncovers it.
+        if (!kitOnShow(s)) {
+            kitCoverFlow.value = false
+            kitCoverByFaultFlow.value = false
+        }
+        kitContained { followKitOnShow(s) }
+        followKitRefusal(s)
+        kitHold.follow(if (kitCoverFlow.value) null else kitUnderClock(s))
+        if ((s.entry as? EntryScreen.SignIn)?.codeNeeded != true) codeSpentFlow.value = false
+        contained { followAsks(s) }
+        followDeletion(s)
+        // Each step reaches the shared code; a fault in one is contained and the others still run.
+        contained { refreshContent(s) }
+        contained { refreshUnreadable(s) }
+        contained { tryPendingLink(s) }
+    }
+
+    private var linkRunning = false
+
+    private fun tryPendingLink(s: AppSnapshot) {
+        val url = pendingLink ?: return
+        if (linkRunning || s.busy || !canShowLink(s)) return
+        linkRunning = true
+        val place = placeOf(s)
+        // A lock overtaking the opening keeps the link for the next chance, as STALE does.
+        // A fault in the opening keeps the link, as a lock does, and leaves later links openable.
+        scope.launchOvertakable(onLock = { linkRunning = false }, onFault = { linkRunning = false; fault(null) }) {
+            val r = api.openAppLink(url)
+            linkRunning = false
+            // STALE: the app could not take it after all (a kit came up meanwhile); keep it for the next chance.
+            if (r != InviteResult.STALE) {
+                // Only the link answered goes: one tapped while it was opening is kept for the next chance.
+                if (pendingLink == url) pendingLink = null
+                // The already-signed-in refusal is said by the account screen in the engine's words (inviteNotUsed).
+                if (r == InviteResult.NOT_USABLE_SIGNED_IN && api.snapshot.account?.inviteNotUsed != null) note(place, r, null) else note(place, r)
+            }
+        }
+    }
+
+    /** A link is acted on only when a person can see what it opens, and never over a screen that cannot be left. */
+    private fun canShowLink(s: AppSnapshot): Boolean = when (s.phase) {
+        AppPhase.UNLOCKED -> true
+        AppPhase.ENTRY -> when (s.entry) {
+            is EntryScreen.Kit, is EntryScreen.ServerSetup,
+            is EntryScreen.LinkDeviceWaiting, is EntryScreen.LinkDeviceCode, is EntryScreen.LinkDevicePassword,
+            null -> false
+            else -> true
+        }
+        AppPhase.STARTING, AppPhase.LOCKED -> false
+    }
+
+    // ---- a session the server ended ----
+
+    /** The open vault is the copy of a session the server ended, opened read-only: the account's own mark. */
+    fun openedSignedOutByServer(s: AppSnapshot = api.snapshot): Boolean = signedOutCopy(s)
+
+    /**
+     * The model's own subscription to the engine's snapshots, whatever the app's state: where the person's own end
+     * stands ([followPersonEnd]) and when a kit came on show are recorded here, as the engine publishes them. A kit that
+     * comes on show while the app is away is locked at once, the ordinary one included (the lock wipes it and its keys;
+     * the engine's notice or the next unlock then says what happened), and covered in case the lock leaves it in place.
+     * Whatever the model holds of a kit no longer on show is wiped.
+     */
+    private fun followSnapshots(s: AppSnapshot) {
+        followOpening(s)
+        // An ask whose subject the engine just ended closes as the engine publishes it, not at the next drawing.
+        contained { followAsks(s, refresh = false) }
+        // A content whose opening the engine just ended is retired as the engine publishes it, not at the next drawing.
+        contained { refreshContent(s) }
+        val onShow = kitOnShow(s)
+        val arrived = onShow && !kitWasOnShow
+        kitWasOnShow = onShow
+        followKitOnShow(s)
+        followPersonEnd(s)
+        kitHold.follow(kitUnderClock(s))
+        if (arrived && away) {
+            cover()
+            kitsLockedAway++
+            lockNow()
+        }
+        refreshKeepScreenOn()
+    }
+
+    companion object {
+        /** The default auto-lock window, used while no account's policy is open. */
+        const val DEFAULT_AUTO_LOCK_MS: Long = 5L * 60 * 1000
+
+        /** The default clipboard window, used while no account's policy is open. */
+        const val DEFAULT_CLIPBOARD_CLEAR_S: Int = 30
+
+        /** The idle limit on a verified recovery left on its new-password screen: 300 seconds. */
+        const val RECOVERY_IDLE_MS: Long = 300L * 1000
+    }
+
+    // Last in the class, so that everything it reaches is initialised: the subscription runs at once on an immediate
+    // dispatcher, with the snapshot on show now.
+    init {
+        following = scope.launch {
+            try {
+                api.snapshots.collect { s -> kitContained { followSnapshots(s) } }
+            } catch (t: Throwable) {
+                if (!Contained.isFault(t)) throw t
+                fault(null)
+            }
+        }
+    }
+}
+
+/** The open vault is a copy the server signed out ([io.silencelen.andvari.core.app.AccountSnapshot.signedOutByServer]). */
+fun signedOutCopy(s: AppSnapshot): Boolean = s.phase == AppPhase.UNLOCKED && s.account?.signedOutByServer == true

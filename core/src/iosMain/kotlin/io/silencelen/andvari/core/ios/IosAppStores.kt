@@ -6,7 +6,6 @@ import io.silencelen.andvari.core.app.BlobStore
 import io.silencelen.andvari.core.app.FillSnapshotStore
 import io.silencelen.andvari.core.app.content.KeptStorage
 import io.silencelen.andvari.core.client.DeviceStateFile
-import io.silencelen.andvari.core.client.OriginCanon
 import io.silencelen.andvari.core.client.pin.NamespaceMover
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -62,7 +61,8 @@ import platform.posix.usleep
  * app's only entitlement is `com.apple.security.application-groups`, and an App Group comes LAST in the default order
  * (Apple, "Sharing access to keychain items among a collection of apps"), so the default is the app's own
  * application-identifier group. MAC DAY: read the item back with `kSecReturnAttributes` and check that its
- * `kSecAttrAccessGroup` is `<team>.com.silencelen.andvari`, not `group.com.silencelen.andvari`; and anyone who adds a
+ * `kSecAttrAccessGroup` is the app's own `<team>.<app id>` (the new app id, `com.andvaripass.app`, decided on
+ * 24 November 2026), not its App Group ([IosHostChoices.APP_GROUP]); and anyone who adds a
  * `keychain-access-groups` entitlement must keep the app's own group first.
  *
  * **Unknown is never "no session"** (the rule the Android app keeps too, which this follows): the Keychain answers
@@ -240,47 +240,36 @@ internal object IosFiles {
 }
 
 /**
- * The host's side of a followed server move on the iPhone (design §4.4, [NamespaceMover]): Android's
- * `AndroidNamespaceMover`, rule for rule, over `<base>/ns/<originKey>/<userId>/`. Every account directory under the old
- * address's folder is moved into the new address's folder (one rename each: whole or not at all), then the emptied old
- * folder goes. It is called again after a crash or a failure, so nothing at the old address is success, a part-done move
- * is finished from where it stopped, and an account directory at BOTH addresses is never merged or overwritten: that is
- * a failure, and the new address stays closed.
- *
- * Where it differs from Android, and why: every rename is `renamex_np` with `RENAME_EXCL`, which never replaces what is
- * at the target; Java's `File.renameTo` (rename(2)) replaces an EMPTY directory there, which Android's code avoids by
- * looking first. A file system that refuses throws nothing here (Foundation answers false), so false is the failure.
+ * The host's side of a followed server move on the iPhone (design §4.4, [NamespaceMover]): the rule is [NamespaceMove]
+ * (Android's `AndroidNamespaceMover`, rule for rule, tested on every platform), over `<base>/ns/<originKey>/<userId>/`
+ * and the file calls of [IosNamespaceFiles].
  *
  * Today nothing of the new path's own lives under `ns/` on either platform (the kept records are named by core per
  * origin and account, and the vault cache's files are renamed through the cache's own rename): the mover is wired
  * because the engine closes the new address until it says true, and it must keep saying true for an empty layout.
  */
-internal class IosNamespaceMover(private val base: String) : NamespaceMover {
-    private fun originDir(origin: String): String = "$base/ns/${OriginCanon.pathSafe(OriginCanon.originKey(origin))}"
+internal class IosNamespaceMover(base: String) : NamespaceMover by NamespaceMove(base, IosNamespaceFiles)
 
-    override fun onMoved(from: String, to: String): Boolean {
-        val old = originDir(from)
-        val new = originDir(to)
-        if (old == new) return true
-        if (!IosFiles.exists(old)) return true
-        if (!IosFiles.isDir(old)) return false
-        if (IosFiles.exists(new) && !IosFiles.isDir(new)) return false
-        // The usual case: nothing at the new address yet, and the whole folder moves in one rename.
-        if (!IosFiles.exists(new) && renamex_np(old, new, RENAME_EXCL.convert()) == 0) return true
-        if (!IosFiles.isDir(new)) {
-            NSFileManager.defaultManager.createDirectoryAtPath(new, withIntermediateDirectories = true, attributes = null, error = null)
-            if (!IosFiles.isDir(new)) return false
-        }
-        val children = IosFiles.list(old) ?: return false
-        for (child in children) {
-            val target = "$new/$child"
-            if (IosFiles.exists(target)) return false
-            if (renamex_np("$old/$child", target, RENAME_EXCL.convert()) != 0) return false
-        }
-        // Everything moved: the old folder must be gone for the move to count (a later call then sees nothing there).
-        if (IosFiles.list(old)?.isEmpty() != true) return false
-        NSFileManager.defaultManager.removeItemAtPath(old, error = null)
-        return !IosFiles.exists(old)
+/**
+ * The file calls of a followed move on the iPhone. Every rename is `renamex_np` with `RENAME_EXCL`, which never
+ * replaces what is at the target (APFS supports it). A file system that refuses throws nothing here (Foundation answers
+ * false, `renamex_np` answers -1), so false is the failure.
+ */
+internal object IosNamespaceFiles : NamespaceFiles {
+    override fun exists(path: String): Boolean = IosFiles.exists(path)
+
+    override fun isDir(path: String): Boolean = IosFiles.isDir(path)
+
+    override fun list(dir: String): List<String>? = IosFiles.list(dir)
+
+    override fun makeDir(path: String) {
+        NSFileManager.defaultManager.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = null, error = null)
+    }
+
+    override fun renameNoReplace(from: String, to: String): Boolean = renamex_np(from, to, RENAME_EXCL.convert()) == 0
+
+    override fun removeEmptiedDir(path: String) {
+        NSFileManager.defaultManager.removeItemAtPath(path, error = null)
     }
 }
 
@@ -299,12 +288,7 @@ internal class IosKeptStorage(private val dir: String) : KeptStorage {
     override fun blobs(name: String): BlobStore = FileBlobStore("$dir/${safe(name)}")
 
     internal companion object {
-        private val NAME = Regex("^[A-Za-z0-9._-]{1,128}$")
-
-        /** Core's names are hex and dashes; anything else never names a file here. */
-        fun safe(name: String): String {
-            require(NAME.matches(name) && name != "." && name != "..") { "not a kept record's name" }
-            return name
-        }
+        /** Core's names are hex and dashes; anything else never names a file here ([KeptNames], the shared grammar). */
+        fun safe(name: String): String = KeptNames.safe(name)
     }
 }

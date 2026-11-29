@@ -606,6 +606,7 @@ internal class EngineVault private constructor(
             val items = ItemEngine(
                 AnsweredRev.Watch(WireItemTransport(client, null), answered), keys, gate, cache, userId, crypto, engine.clock,
                 answerPassed = answered::took,
+                afterRestore = engine.afterRestore,
             )
             // Signed out by the server (design §4.4): the copy is served read-only, nothing is sent or written.
             val byServer = app.keeper.session?.let { it.origin == origin && it.userId == userId && it.endedByServer } == true

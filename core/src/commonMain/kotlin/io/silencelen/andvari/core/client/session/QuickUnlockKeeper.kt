@@ -11,6 +11,7 @@ import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.model.wire.ClientPolicy
 import io.silencelen.andvari.core.model.wire.WireJson
 import io.silencelen.andvari.core.model.wire.WireRoute
+import io.silencelen.andvari.core.trust.TrustGrammar
 import kotlinx.serialization.Serializable
 
 /**
@@ -372,11 +373,13 @@ class QuickUnlockKeeper(
         if (!wrap.strongBiometric() || !allowed(open.origin)) return QuickEnrolOutcome.NOT_AVAILABLE
         val origin = open.origin
         val userId = open.userId
-        val slot = slotFor(origin, userId)
+        // An origin or account outside the grammar has no slot and no associated data: nothing is prompted or kept.
+        val slot = slotFor(origin, userId) ?: return QuickEnrolOutcome.NOT_AVAILABLE
+        val aad = aad(origin, userId) ?: return QuickEnrolOutcome.NOT_AVAILABLE
         val mine = kotlinx.atomicfu.locks.synchronized(enrolLock) { ++enrolments }
         // The consent first, with no key out of the guard: the prompt is a wait the guard cannot
         // be held across, so nothing of the UVK crosses it.
-        val prepared = when (val p = wrap.prepare(slot, aad(origin, userId))) {
+        val prepared = when (val p = wrap.prepare(slot, aad)) {
             is KeyWrapPrepare.Prepared -> p.sealer
             KeyWrapPrepare.Cancelled -> {
                 if (latest(mine)) wrap.destroy(slot)
@@ -454,12 +457,14 @@ class QuickUnlockKeeper(
         if (!trust.access(s.origin).mayReadLocal || trust.pinState(s.origin) == PinState.None) return QuickUnlockOutcome.BLOCKED
         val sealed = sealedFor(s.origin, s.userId) ?: return QuickUnlockOutcome.USE_PASSWORD
         if (!wrap.strongBiometric() || !allowed(s.origin) || !fresh(s.origin, s.userId)) return QuickUnlockOutcome.USE_PASSWORD
+        // An origin or account outside the grammar has no associated data: the password, with no prompt and nothing destroyed.
+        val aad = aad(s.origin, s.userId) ?: return QuickUnlockOutcome.USE_PASSWORD
         val bytes = runCatching { Bytes.fromB64(sealed.sealed) }.getOrNull()
         if (bytes == null) {
             wipe()
             return QuickUnlockOutcome.TURNED_OFF
         }
-        return when (val r = wrap.open(sealed.slot, bytes, aad(s.origin, s.userId))) {
+        return when (val r = wrap.open(sealed.slot, bytes, aad)) {
             is KeyWrapOpen.Opened -> {
                 // The session may have changed under the prompt: the key is for the account it was sealed for only.
                 val now = keeper.session
@@ -519,13 +524,15 @@ class QuickUnlockKeeper(
             // Every reason for which quick unlock itself would ask for the password, decided before any prompt.
             val sealed = sealedFor(origin, userId) ?: return PresenceOutcome.USE_PASSWORD
             if (!wrap.strongBiometric() || !allowed(origin) || !fresh(origin, userId)) return PresenceOutcome.USE_PASSWORD
+            // An origin or account outside the grammar has no associated data: the password, with no prompt and nothing destroyed.
+            val aad = aad(origin, userId) ?: return PresenceOutcome.USE_PASSWORD
             val enrolAt = kotlinx.atomicfu.locks.synchronized(enrolLock) { enrolments }
             val bytes = runCatching { Bytes.fromB64(sealed.sealed) }.getOrNull()
             if (bytes == null) {
                 wipe()
                 return PresenceOutcome.TURNED_OFF
             }
-            val r = wrap.openToConfirm(sealed.slot, bytes, aad(origin, userId), reason)
+            val r = wrap.openToConfirm(sealed.slot, bytes, aad, reason)
             // What the prompt was up over may have changed meanwhile: the vault locked or its session changed, or quick
             // unlock was switched on again (a newer record and key, which a wipe here must not touch).
             val stillOpen = keeper.established === open
@@ -651,10 +658,22 @@ class QuickUnlockKeeper(
         )
     }
 
-    private fun slotFor(origin: String, userId: String): String =
-        "andvari.ovh." + Bytes.toHexLower(crypto.sha256("$origin|$userId".encodeToByteArray())).take(32) + ".qk"
+    private fun slotFor(origin: String, userId: String): String? = quickUnlockSlot(crypto, origin, userId)
 
-    private fun aad(origin: String, userId: String): ByteArray = "andvari/ovh|quick-unlock|$origin|$userId".encodeToByteArray()
+    private fun aad(origin: String, userId: String): ByteArray? = quickUnlockAad(origin, userId)
+
+    /**
+     * What the app hands its extensions of quick unlock for [userId] at [origin] ([io.silencelen.andvari.core.app.FillUnlockRecord]):
+     * the sealed record's slot and bytes, the stamp of the last full-password use and the high water, as kept. Null when
+     * no sealed record or no stamp is kept for that account. It reads only: nothing kept changes (not even the high water).
+     */
+    internal fun sharedInputs(origin: String, userId: String): SharedQuickInputs? {
+        val sealed = sealedFor(origin, userId) ?: return null
+        val stamp = state.get(KEY_STAMP)?.let { runCatching { WireJson.json.decodeFromString(Stamp.serializer(), it) }.getOrNull() }
+            ?.takeIf { it.origin == origin && it.userId == userId } ?: return null
+        val highWater = state.get(KEY_HIGH_WATER)?.toLongOrNull() ?: 0L
+        return SharedQuickInputs(sealed.slot, sealed.sealed, stamp.wallMs, stamp.monotonicMs, stamp.bootRefMs, stamp.bootId, highWater)
+    }
 
     private fun offerKey(origin: String, userId: String) = "ovh.quick.offer|$origin|$userId"
 
@@ -665,3 +684,34 @@ class QuickUnlockKeeper(
         const val KEY_HIGH_WATER = "ovh.quick.hw"
     }
 }
+
+/**
+ * The associated data the quick-unlock record of [userId] at [origin] is bound to under the platform key: the app's
+ * keeper and the extensions build it the same way, so a record that names another origin or account than the key was
+ * made for is refused by the platform.
+ *
+ * The parts are joined by "|" and no length is written, so the bytes are unambiguous only while [origin] is a pinned
+ * origin ([TrustGrammar.isOrigin], which allows no "|") and [userId] a uuid ([TrustGrammar.isUuid]): anything else is
+ * refused here, as null, never as a throw. The bytes of a pair that passes are what they were before this check.
+ */
+internal fun quickUnlockAad(origin: String, userId: String): ByteArray? =
+    if (bindable(origin, userId)) "andvari/ovh|quick-unlock|$origin|$userId".encodeToByteArray() else null
+
+/** The platform key's slot of [userId] at [origin] (`andvari.ovh.<32 hex>.qk`); null for a pair [quickUnlockAad] refuses. */
+internal fun quickUnlockSlot(crypto: CryptoProvider, origin: String, userId: String): String? =
+    if (bindable(origin, userId)) "andvari.ovh." + Bytes.toHexLower(crypto.sha256("$origin|$userId".encodeToByteArray())).take(32) + ".qk" else null
+
+/** The grammar that keeps the joined parts unambiguous. */
+private fun bindable(origin: String, userId: String): Boolean = TrustGrammar.isOrigin(origin) && TrustGrammar.isUuid(userId)
+
+/** Quick unlock's kept records of one account, as [QuickUnlockKeeper.sharedInputs] reads them. */
+internal class SharedQuickInputs(
+    val slot: String,
+    /** The sealed record, base64, as kept. */
+    val sealed: String,
+    val stampWallMs: Long,
+    val stampMonotonicMs: Long,
+    val stampBootRefMs: Long,
+    val stampBootId: String?,
+    val highWaterWallMs: Long,
+)

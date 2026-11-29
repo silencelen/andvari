@@ -36,16 +36,17 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIDevice
 
 /**
- * Where the new path keeps its things on the iPhone. Nothing of it is the old path's: its own folder in the app's
- * container, its own folder in the App Group, its own Keychain service. So the first-launch wipe of the old stores
- * (§12.4, [IosOldStores]) can never reach the new path's, and the old path's code never reads the new path's.
+ * Where the new path keeps its things on the iPhone. The iPhone app of 1.0.0 installs as a new app under its own app id,
+ * beside the app of today, and nothing of the old app is deleted (decided on 24 November 2026): its container is its
+ * own, its App Group is the one named after the new id ([IosHostChoices.APP_GROUP]), and its Keychain service is its
+ * own. So the new app neither reads nor clears what the app of today stored.
  *
  * - [root]: `Application Support/andvari-ovh` in the app's own container (Android: `no_backup/ovh`), excluded from
  *   backup. The device state, the install marker, the vault cache, the kept records and `ns/`.
  * - [groupDir]: `<App Group container>/ovh`, or null where the group is not provisioned (then nothing is shared): the
  *   extensions' fill snapshot and save queue, and nothing else.
- * - [keychainService]: the session-grade store's Keychain service; the old path's is `io.silencelen.andvari` (and
- *   `.quickunlock`), matched exactly by the Keychain, so neither path's deletes reach the other's items.
+ * - [keychainService]: the session-grade store's Keychain service ([IosHostChoices.KEYCHAIN_SERVICE]); the old app's
+ *   are `io.silencelen.andvari` (and `.quickunlock`), matched exactly by the Keychain, so no delete here reaches them.
  */
 class IosAppLayout internal constructor(
     val root: String,
@@ -54,6 +55,9 @@ class IosAppLayout internal constructor(
 ) {
     internal val deviceStateDir: String get() = root
     internal val installMarker: String get() = "$root/.installed"
+
+    /** Beside [installMarker]: the Face ID keys an earlier install left are known to be gone ([FirstStart]). */
+    internal val earlierKeysMarker: String get() = "$root/.earlier-faceid-keys-gone"
     internal val vaultCacheDir: String get() = "$root/vault-cache"
     internal val keptDir: String get() = "$root/kept"
     internal val fillSnapshotPath: String? get() = groupDir?.let { "$it/autofill-snapshot.json" }
@@ -61,16 +65,19 @@ class IosAppLayout internal constructor(
 
     companion object {
         /** The new path's Keychain service. */
-        const val KEYCHAIN_SERVICE: String = "io.silencelen.andvari.ovh"
+        const val KEYCHAIN_SERVICE: String = IosHostChoices.KEYCHAIN_SERVICE
 
         /** The account of the one item that holds the session-grade store. */
         internal const val SECURE_ACCOUNT: String = "secure-state"
 
-        /** The shipping layout. */
+        /**
+         * The shipping layout. The App Group is the new app's ([IosHostChoices.APP_GROUP]); until the app is entitled to
+         * it the system answers no container, and then nothing is shared.
+         */
         fun shipping(): IosAppLayout {
             val support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).firstOrNull() as? String
                 ?: error("no Application Support directory")
-            val group = NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(IOS_APP_GROUP)?.path
+            val group = NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(IosHostChoices.APP_GROUP)?.path
             return IosAppLayout("$support/andvari-ovh", group?.let { "$it/ovh" }, KEYCHAIN_SERVICE)
         }
 
@@ -114,12 +121,12 @@ class IosAppSeam internal constructor(
          * be read: `UIApplication.protectedDataDidBecomeAvailableNotification`, or the next foreground).
          *
          * [keyWrap] is quick unlock's platform key. **Pass null today**: the iPhone's `PlatformKeyWrap` (the Face ID
-         * key wrap) is not written (its platform interface is about to change, census F2), and with no key wrap core
-         * shows quick unlock as [io.silencelen.andvari.core.app.QuickUnlockState.UNAVAILABLE] and offers nothing.
+         * key wrap, [faceIdKeyWrap]) is not wired until the Swift adapter brings the prompts' words, and with no key wrap
+         * core shows quick unlock as [io.silencelen.andvari.core.app.QuickUnlockState.UNAVAILABLE] and offers nothing.
          *
-         * [oldStores] is the first-launch wipe of the old app's stores (§12.4): [IosOldStores] in the app, since the
-         * iPhone keeps its bundle id and inherits them (Android's `NoOldStores` answers "gone" because Android installs
-         * under a new id and starts empty; that answer would be false here). [bakedSpec] is the text of
+         * [oldStores] is the first-launch wipe's answer (§12.4): [IosHostChoices.oldStores] in the app, which finds every
+         * old store gone and touches nothing, since the iPhone app installs under a new app id and starts empty (as
+         * Android's `NoOldStores`); the old app's stores belong to the old app. [bakedSpec] is the text of
          * `public-instance.json` from the app bundle (null: nothing baked).
          */
         fun build(
@@ -213,6 +220,8 @@ class IosAppSeam internal constructor(
                         layout.saveQueueDir?.let(::FileSaveQueue) ?: SaveQueueStore.None,
                         layout.fillSnapshotPath?.let { FileFillSnapshots(it, FileClasses.OPEN_OR_NEW) } ?: FillSnapshotStore.None,
                     ),
+                    // The iPhone takes what the server holds after a restore of the server (the host's choice).
+                    afterRestore = IosHostChoices.afterRestore,
                 ),
             )
             // Started where it is built, as on Android: nothing in the API works before start(), which is idempotent.
@@ -224,27 +233,41 @@ class IosAppSeam internal constructor(
         }
 
         /**
-         * The first start of an install (a fresh install, or a reinstall: the Keychain outlives an uninstall, the app's
-         * container does not) deletes what an earlier install of the NEW path left in the Keychain, the session-grade
-         * store, before anything reads it: otherwise a reinstall would find a session whose device state (its pins) is
-         * gone. The old path's rule (round-8 review L, `IosSeams`), on the new path's own marker and item.
-         *
-         * The marker is in the new path's folder of the app's container; its existence can be seen before the first
-         * unlock. Nothing is deleted unless it is absent AND the protected data can be read now (a launch iOS prewarmed
-         * before the first unlock cannot delete an item it cannot reach either). The marker is written once the delete
-         * succeeded or found nothing. False: not settled, so nothing may be built yet.
-         *
-         * Unlike the old path there is no "the private store already holds state" escape: the new path's device state
-         * is in the same folder as its marker, so a missing marker means a container with nothing of the new path in it.
-         * A marker that could not be written makes the next start delete again: a sign-in lost, never a stale one kept.
+         * The first start of an install ([FirstStart]: the rule, tested on every platform) over the new path's own
+         * marker ([IosAppLayout.installMarker]) and its Keychain item ([secure]): what an earlier install of the new path
+         * left in the Keychain goes before anything reads it, once the protected data can be read. False: not settled,
+         * so nothing may be built yet.
          */
-        internal fun firstStartSettled(layout: IosAppLayout, secure: KeychainStateFile, protectedDataAvailable: () -> Boolean): Boolean {
-            if (IosFiles.exists(layout.installMarker)) return true
-            if (!protectedDataAvailable()) return false
-            if (!secure.delete()) return false
-            IosFiles.touch(layout.installMarker)
-            return true
-        }
+        internal fun firstStartSettled(layout: IosAppLayout, secure: KeychainStateFile, protectedDataAvailable: () -> Boolean): Boolean =
+            FirstStart.settled(
+                object : FirstStartSteps {
+                    override fun markerThere(): Boolean = IosFiles.exists(layout.installMarker)
+
+                    override fun protectedDataReadable(): Boolean = protectedDataAvailable()
+
+                    // The session-grade store's item alone decides the first start.
+                    override fun deleteEarlierInstall(): Boolean = secure.delete()
+
+                    override fun writeMarker(): Boolean = IosFiles.touch(layout.installMarker)
+
+                    override fun earlierKeysMarkThere(): Boolean = IosFiles.exists(layout.earlierKeysMarker)
+
+                    // The Face ID keys of the new path's tags in the new path's group; a key of any other tag is never
+                    // touched (FaceIdEarlierInstall). MAC DAY: that a reinstall finds no key, and what the listing answers
+                    // in an app not entitled to the group (the start must still be built).
+                    override fun deleteEarlierKeys(): Boolean = FaceIdEarlierInstall.deleteKeys(IosSecureEnclave())
+
+                    override fun writeEarlierKeysMark(): Boolean = IosFiles.touch(layout.earlierKeysMarker)
+                },
+            )
+
+        /**
+         * The iPhone's Face ID key wrap over [layout], with the app's [words] for each prompt. It makes and opens no key
+         * until the first start has found the keys an earlier install left gone ([IosAppLayout.earlierKeysMarker]).
+         * Not wired yet: [build] is passed no key wrap until the Swift adapter brings the prompts' words.
+         */
+        internal fun faceIdKeyWrap(layout: IosAppLayout, crypto: CryptoProvider, words: (FaceIdPrompt) -> PromptWords): FaceIdKeyWrap =
+            FaceIdKeyWrap(IosSecureEnclave(), crypto, { IosFiles.exists(layout.earlierKeysMarker) }, words)
 
         /** The bundled spec's text: `public-instance.json` at the bundle's root, or null when the bundle has none. */
         fun bundledSpec(): String? =

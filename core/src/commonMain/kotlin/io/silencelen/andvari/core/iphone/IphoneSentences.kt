@@ -1,0 +1,734 @@
+package io.silencelen.andvari.core.iphone
+
+import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.AskOperatorResult
+import io.silencelen.andvari.core.app.CodeResult
+import io.silencelen.andvari.core.app.ComparisonResult
+import io.silencelen.andvari.core.app.ConnectResult
+import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.CreateAccountResult
+import io.silencelen.andvari.core.app.DeletionOutcomeUnknownNotice
+import io.silencelen.andvari.core.app.DeletionResult
+import io.silencelen.andvari.core.app.DeviceLinkScanResult
+import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.HeldOperatorAccount
+import io.silencelen.andvari.core.app.IntentResult
+import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.KitConfirmResult
+import io.silencelen.andvari.core.app.KitRecoverResult
+import io.silencelen.andvari.core.app.KitScanResult
+import io.silencelen.andvari.core.app.LinkCreateResult
+import io.silencelen.andvari.core.app.LinkDeviceEnd
+import io.silencelen.andvari.core.app.LinkPasswordResult
+import io.silencelen.andvari.core.app.MasterPasswordPrompt
+import io.silencelen.andvari.core.app.MoveResult
+import io.silencelen.andvari.core.app.OperatorResult
+import io.silencelen.andvari.core.app.PasswordChangeResult
+import io.silencelen.andvari.core.app.ProofResult
+import io.silencelen.andvari.core.app.QuickEnrolResult
+import io.silencelen.andvari.core.app.QuickUnlockResult
+import io.silencelen.andvari.core.app.RecoveryChangeResult
+import io.silencelen.andvari.core.app.ReplacePasswordResult
+import io.silencelen.andvari.core.app.ServerResult
+import io.silencelen.andvari.core.app.SignInAnswer
+import io.silencelen.andvari.core.app.SignUpStartResult
+import io.silencelen.andvari.core.app.Trouble
+import io.silencelen.andvari.core.app.TwoStepResult
+import io.silencelen.andvari.core.app.VaultActionResult
+import io.silencelen.andvari.core.app.VaultLogState
+import io.silencelen.andvari.core.app.VaultUnlockResult
+
+// The iPhone's words for what its screen model hands ([IphoneTrustModel]). The model hands values; this file says each
+// of them, as the Android app's sentence layer does. The design's sentences come from the shared code's copy
+// ([CopyKey], [CopyLine]) as they are; where neither the design nor the owner gave words, the line is a visible
+// placeholder ([IphonePlaceholder], shown as `⟦…⟧`), which may not ship. A name a server or a person chose goes into a
+// slot as a name ([NameSlot]), never as words of its own.
+
+/** A line of an iPhone screen, and whose words it is. */
+sealed class IphoneText {
+    /** Words the design or the owner gives (or values the state carries, such as an origin). */
+    class Plain internal constructor(val text: String) : IphoneText()
+
+    /**
+     * A line of [IphonePlaceholder]: shown in its approved [IphonePlaceholder.words] where it has them, else as a
+     * placeholder (its gloss). [ownGloss] is an outcome's own gloss ([IphoneOutcomeWords]), in place of the
+     * placeholder's; a line with one is always shown as a placeholder.
+     */
+    class Ph internal constructor(
+        val placeholder: IphonePlaceholder,
+        val args: List<String>,
+        val ownGloss: String? = null,
+        internal val unnamed: Set<Int> = emptySet(),
+    ) : IphoneText()
+
+    /**
+     * The text as shown. A placeholder is marked so nobody mistakes it for final copy, once: a value that is itself a
+     * placeholder's text loses its own marks inside it, so a placeholder never shows nested in another. Approved words
+     * that quote a slot (“{0}”) lose those quotes around a slot in [Ph.unnamed]: the words that stand where no name is
+     * known are not a name ([fillNames]).
+     */
+    fun shown(): String = when (this) {
+        is Plain -> text
+        is Ph -> if (ownGloss == null && placeholder.words != null) fillNames(placeholder.words, args, unnamed) else "⟦" + (ownGloss ?: placeholder.gloss) +
+            (if (args.isEmpty()) "" else ": " + args.joinToString(", ") { unmarked(it) }) + "⟧"
+    }
+
+    val isPlaceholder: Boolean get() = this is Ph && (ownGloss != null || placeholder.words == null)
+
+    internal companion object {
+        /** A key's sentence, from the shared code: the design's or the owner's approved words. A key still reserved there (an empty sentence) is a placeholder. */
+        fun of(key: CopyKey): IphoneText = when {
+            key.reserved -> Ph(IphonePlaceholder.RESERVED_COPY, listOf(key.name))
+            // A key awaiting the owner's wording: its english is a gloss, shown as a placeholder.
+            key.awaitingOwner -> Ph(IphonePlaceholder.AWAITING_OWNER, listOf(unbracket(key.english)))
+            else -> Plain(key.english)
+        }
+
+        fun of(line: CopyLine): IphoneText = when {
+            line.key.reserved -> Ph(IphonePlaceholder.RESERVED_COPY, listOf(line.key.name) + line.values)
+            line.key.awaitingOwner -> Ph(IphonePlaceholder.AWAITING_OWNER, listOf(unbracket(line.english)))
+            else -> Plain(line.english)
+        }
+
+        /** A key's sentence with [values] in place of `{0}`, `{1}`, … (the way the shared code fills a [CopyLine]). */
+        fun of(key: CopyKey, vararg values: String): IphoneText = when {
+            key.reserved -> Ph(IphonePlaceholder.RESERVED_COPY, listOf(key.name) + values)
+            key.awaitingOwner -> Ph(IphonePlaceholder.AWAITING_OWNER, listOf(unbracket(fillTemplate(key.english, values.toList()))))
+            else -> Plain(fillTemplate(key.english, values.toList()))
+        }
+
+        private fun unbracket(s: String): String = s.trim().removePrefix("⟦").removeSuffix("⟧")
+
+        /** [s] without a placeholder's marks anywhere in it. */
+        fun unmarked(s: String): String = s.replace("⟦", "").replace("⟧", "")
+
+        fun ph(p: IphonePlaceholder, vararg args: String): IphoneText = Ph(p, args.toList())
+
+        /** An outcome's own placeholder ([IphoneOutcomeWords]): its gloss says what happened, and no type's name is in it. */
+        fun outcome(gloss: String, vararg args: String): IphoneText = Ph(IphonePlaceholder.OUTCOME, args.toList(), gloss)
+
+        /** Approved words with [values] in place of `{0}`, `{1}`, … (filled the way the shared code fills a key). */
+        fun approved(template: String, vararg values: String): IphoneText = Plain(fillTemplate(template, values.toList()))
+
+        /**
+         * Approved words whose slots may hold names ([NameSlot]): a name goes in as it is and is quoted once, by the
+         * sentence; where no name is known, the words that say so stand there without the sentence's quotes.
+         */
+        fun approvedNamed(template: String, vararg slots: NameSlot): IphoneText =
+            Plain(fillNames(template, slots.map { it.text }, unnamedOf(slots)))
+
+        /** A key's sentence as [of] with values, with [approvedNamed]'s rule for its name slots. */
+        fun ofNamed(key: CopyKey, vararg slots: NameSlot): IphoneText =
+            if (key.reserved || key.awaitingOwner) of(key, *slots.map { it.text }.toTypedArray())
+            else Plain(fillNames(key.english, slots.map { it.text }, unnamedOf(slots)))
+
+        /** A placeholder as [ph], with [approvedNamed]'s rule for its name slots once it has words. */
+        fun phNamed(p: IphonePlaceholder, vararg slots: NameSlot): IphoneText = Ph(p, slots.map { it.text }, unnamed = unnamedOf(slots))
+
+        private fun unnamedOf(slots: Array<out NameSlot>): Set<Int> = slots.indices.filter { !slots[it].named }.toSet()
+
+        /**
+         * What an intent's result says in place: null when it was done; the design's sentence when the result carries
+         * one; the owner's approved words where they exist for it; otherwise the outcome's own placeholder
+         * ([IphoneOutcomeWords]: a trouble, or the intent's own refusal). Never a type's name.
+         */
+        fun forResult(result: IntentResult, retryAfterSeconds: Int): IphoneText? {
+            if (result.done) return null
+            result.sentence?.let { return of(it) }
+            if (result == VaultActionResult.SENT_PENDING) return Plain(IphoneApproved.VAULT_CHANGE_WAITING)
+            if (result == ComparisonResult.NOT_SAVED) return Plain(IphoneApproved.COMPARE_MATCHED_NOT_SAVED)
+            result.trouble?.let { return IphoneOutcomeWords.trouble(it, retryAfterSeconds) }
+            return IphoneOutcomeWords.refusal(result) ?: Ph(IphonePlaceholder.REFUSAL, emptyList())
+        }
+    }
+}
+
+/**
+ * One value of a sentence that may quote it: a name someone chose ([named]), or the words that stand where no name is
+ * known, which are not a name to quote. As the shared code fills its own lines.
+ */
+internal class NameSlot(val text: String, val named: Boolean) {
+    companion object {
+        /** [name], or [missing]'s words where it is not known (null or blank). */
+        fun of(name: String?, missing: IphoneText): NameSlot = if (name.isNullOrBlank()) NameSlot(missing.shown(), named = false) else NameSlot(name, named = true)
+
+        /** A value that is no name (a count, a date, an address), quoted as the sentence quotes it. */
+        fun said(text: String): NameSlot = NameSlot(text, named = true)
+    }
+}
+
+/**
+ * [template] filled as [fillTemplate] does, except that a slot in [unnamed] that the template quotes (“{n}”) goes in
+ * without those quotes. One pass, so a value that itself reads "{0}" is copied and never filled in again.
+ */
+internal fun fillNames(template: String, values: List<String>, unnamed: Set<Int>): String {
+    if (unnamed.isEmpty()) return fillTemplate(template, values)
+    val out = StringBuilder(template.length + 32)
+    var i = 0
+    while (i < template.length) {
+        val quoted = template[i] == '“' && i + 1 < template.length && template[i + 1] == '{'
+        val open = if (quoted) i + 1 else i
+        val close = if (template[open] == '{') template.indexOf('}', open) else -1
+        val index = if (close > open + 1) template.substring(open + 1, close).toIntOrNull()?.takeIf { it in values.indices } else null
+        if (index == null) {
+            out.append(template[i])
+            i++
+            continue
+        }
+        val closed = quoted && close + 1 < template.length && template[close + 1] == '”'
+        if (closed && index in unnamed) {
+            out.append(values[index])
+            i = close + 2
+        } else {
+            if (quoted) out.append('“')
+            out.append(values[index])
+            i = close + 1
+        }
+    }
+    return out.toString()
+}
+
+/** [template] with [values] in place of `{0}`, `{1}`, …: one pass, so a value that itself reads "{0}" is copied. */
+internal fun fillTemplate(template: String, values: List<String>): String {
+    val out = StringBuilder(template.length + 32)
+    var i = 0
+    while (i < template.length) {
+        val close = if (template[i] == '{') template.indexOf('}', i) else -1
+        val index = if (close > i + 1) template.substring(i + 1, close).toIntOrNull() else null
+        if (index != null && index in values.indices) {
+            out.append(values[index])
+            i = close + 1
+        } else {
+            out.append(template[i])
+            i++
+        }
+    }
+    return out.toString()
+}
+
+/**
+ * Words the owner approved for the Android app where the design gave none, which an iPhone screen says too (decided on
+ * 24 November 2026: the iPhone uses the Android app's approved words wherever they fit). Each is used exactly as
+ * approved.
+ */
+internal object IphoneApproved {
+    /** The codes matched and this device recorded it, but the account could not be told ([ComparisonResult.NOT_SAVED]). */
+    const val COMPARE_MATCHED_NOT_SAVED =
+        "The codes match, but your account couldn't be updated, so your other devices still show this person as not compared. Try again."
+
+    const val VAULT_HISTORY_FORKED =
+        "This shared vault's history has two versions that can't both be true. The server may be misbehaving. The vault is read-only on this device from now on. You can still read it, copy items out, or remove it from this device."
+
+    const val VAULT_KEY_MISSING =
+        "The server didn't give this device a key that opens this vault, so nothing in it can be shown here. Try again later. If it stays closed, ask the vault's owner to share it with you again. If you own it, open it on another of your devices and use Move everything to a new vault."
+
+    /** Where the change was made ([VaultActionResult.SENT_PENDING]). */
+    const val VAULT_CHANGE_WAITING =
+        "andvari sent your change but got no answer from this server, so it can't tell yet whether it went through. It will keep sending the same change until the server confirms it. You don't need to do it again."
+}
+
+/** A line with a count before its noun: [one], whose words carry the 1 and the noun for one, when [n] is 1; otherwise [many] with [slots] and then the count, which is its last value. */
+internal fun counted(n: Long, many: IphonePlaceholder, one: IphonePlaceholder, vararg slots: String): IphoneText =
+    if (n == 1L) IphoneText.ph(one, *slots) else IphoneText.ph(many, *slots, n.toString())
+
+/**
+ * The lines of the iPhone's screens the design does not give. Each is shown as `⟦gloss⟧` until it has [words]; the
+ * gloss says what the line is for and is not proposed wording. An entry of the same name as one of the Android app's
+ * has that entry's gloss, and its words where that entry has words; some have approved words here that the Android
+ * app's entry does not have yet.
+ */
+enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
+    // ---- generic ----
+    RESERVED_COPY("reserved copy key"),
+    AWAITING_OWNER("awaiting the owner's words"),
+    REFUSAL("result without wording", words = "andvari couldn't do that."),
+    TROUBLE("trouble without wording"),
+    WORKING("working", words = "Working…"),
+
+    // ---- the model's own lines ----
+    RECOVERY_IDLE_DROPPED("the recovery was left unattended and was dropped", words = "This recovery was left unfinished for too long, so andvari dropped it. Nothing was changed. Start again."),
+    LOCK_OVERTOOK("not done: andvari locked before this finished; do it again once unlocked", words = "andvari locked before this was done. Do it again once you've unlocked."),
+    SESSION_ENDED_OVERTOOK("not done: the server ended this phone's session before this finished; it cannot be done again in this session (the screen says what you can do now)"),
+    PERSON_ENDED_OVERTOOK("not done: this was still under way when you signed out, deleted the account, forgot the server or switched to another server here; nothing of it was done"),
+    VAULT_WENT_WRONG("something went wrong with this vault; your other vaults and the rest of andvari still work", words = "Something went wrong with this vault. Your other vaults and the rest of andvari still work."),
+    WENT_WRONG("something went wrong here; nothing else is affected, and you can try again", words = "Something went wrong here. Nothing else is affected, and you can try again."),
+
+    // ---- a second account while a server-ended one is kept ----
+    KEPT_ACCOUNT_SIGN_OUT_FIRST("this phone keeps another account that its server signed out: sign out of it first (account, server, address)"),
+    KEPT_ACCOUNT_PASSWORD_IN_FORCE("your new master password is in force, but this phone keeps another account that its server signed out: sign out of it, then sign in with the new password (account, server, address)"),
+    KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED("this phone keeps another account whose session it could not confirm with its server in time (nothing was sent again, so no other session ended): sign out of it first (account, server, address)"),
+    KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED("your new master password is in force, but this phone keeps another account whose session it could not confirm with its server in time: sign out of it, then sign in with the new password (account, server, address)"),
+    /** {0} the kept account, {1} its server's name, {2} the server's address. */
+    KEPT_ACCOUNT_SIGN_OUT_WARNING(
+        "signing out deletes this phone's copy of (account) on (server, address), with any changes not yet sent; it cannot be undone",
+        words = "Signing out deletes this phone's copy of {0} on {1} ({2}), with any changes not sent yet. This can't be undone.",
+    ),
+
+    // ---- the model's notices ----
+    SAVED_SIGN_IN_UNREADABLE("this device's saved sign-in can't be read right now; it is kept, and andvari reads it again at its next start (signing in again replaces it)", words = "andvari couldn't read the sign-in saved on this device. Sign in again to use your account here."),
+    SIGN_IN_CODE_STEP_SPENT(
+        "this two-step step has ended: the server will not take another code for it; start the sign-in again with your master password",
+        words = "This code can't be used any more. Start the sign-in again with your master password.",
+    ),
+    KIT_COVERED("the kit was hidden when andvari went to the background", words = "andvari hid your kit while it was in the background. Choose Show the kit again to see it."),
+
+    /** The iPhone's own: the cover a fault in the kit's own work makes while the app stays on screen. */
+    KIT_COVERED_BY_FAULT(
+        "the kit was hidden and closed because something went wrong while it was on show; it cannot be shown again",
+        words = "Something went wrong, so andvari hid your kit and closed it.",
+    ),
+
+    /** {0} the kit's day, as the phone writes a date in its own language: the month as a word, no time. */
+    KIT_MADE_ON("made on", words = "Made on {0}"),
+    LOCK_DELETION_OUTCOME_UNKNOWN("we cannot tell yet whether your account was deleted", words = "andvari asked the server to delete your account and got no answer, so it can't tell yet whether your account was deleted."),
+    DELETION_CANNOT_TELL("andvari can't tell yet whether your account was deleted; this phone keeps its copy; sign in again to find out", words = "The server signed this device out while your account was being deleted, so andvari can't tell whether it was deleted. The copy on this device is kept. Sign in again to find out: if your account still exists, you can."),
+    DELETION_CANNOT_TELL_NO_COPY(
+        "andvari can't tell yet whether your account was deleted; this phone keeps no copy of it; sign in again to find out: if your account still exists, you can",
+        words = "andvari can't tell yet whether your account was deleted, and this phone keeps no copy of it. Sign in again to find out: if it opens, your account is still there.",
+    ),
+
+    // ---- the asks ----
+    SIGN_OUT("sign out", words = "Sign out"),
+    SIGN_OUT_SECOND_CONFIRM("second confirmation's title: sign out of this phone although what was not sent is lost?", words = "Sign out anyway?"),
+    SIGN_OUT_ALL_THE_SAME("second confirmation's button: sign out all the same, losing what was not sent", words = "Sign out and lose unsent changes"),
+    SWITCH_SECOND_CONFIRM("second confirmation's title: switch to the other server although what was not sent is lost?", words = "Switch servers anyway?"),
+    SWITCH_ALL_THE_SAME("second confirmation's button: switch all the same, losing what was not sent", words = "Switch and lose unsent changes"),
+    FORGET_UNKNOWN_DELETION_CONFIRM("the button of the second step: forget this account on this phone now (the server is kept)", words = "Forget it on this phone"),
+    OPERATOR_HELD_REMOVE_CONFIRM("remove it from this phone", words = "Remove it from this phone"),
+
+    // ---- a shared vault's state ----
+    VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),
+
+    // ---- no internal name on a screen: each outcome its own placeholder ----
+    /** The kind of an outcome's own placeholder; the gloss shown is the outcome's ([IphoneOutcomeWords]). */
+    OUTCOME("outcome without approved words"),
+    TROUBLE_STALE("this screen was out of date, so nothing was done: look again and retry", words = "This screen was out of date, so nothing was done. Look again, then try again."),
+    TROUBLE_UNREACHABLE("the server did not answer: check the connection and try again", words = "The server didn't answer. Check your connection and try again."),
+    TROUBLE_RATE_LIMITED("the server asks you to wait before trying again (seconds)", words = "The server asks you to wait {0} seconds before trying again."),
+    TROUBLE_RATE_LIMITED_ONE("the server asks you to wait one second", words = "The server asks you to wait 1 second before trying again."),
+
+    /** The iPhone's own. {0} how long, as [IphoneOutcomeWords.waitLength] says a wait the server did not name; no count. */
+    TROUBLE_RATE_LIMITED_NO_WAIT("the server asks you to wait before trying again and named no length of time (how long)"),
+
+    // A wait the server named, as a length of time inside a sentence of the shared code's ([IphoneOutcomeWords.waitLength]).
+    // {0} the count.
+    WAIT_A_WHILE("a wait the server did not name: a while", words = "a while"),
+    WAIT_ONE_SECOND("a wait of one second", words = "1 second"),
+    WAIT_SECONDS("a wait in seconds (n)", words = "{0} seconds"),
+    WAIT_ONE_MINUTE("a wait of one minute", words = "1 minute"),
+    WAIT_MINUTES("a wait in whole minutes, rounded up (n)", words = "{0} minutes"),
+    WAIT_ONE_HOUR("a wait of one hour", words = "1 hour"),
+    WAIT_HOURS("a wait in whole hours, rounded up (n)", words = "{0} hours"),
+    TROUBLE_UPDATE_REQUIRED("this build is too old for this server: update andvari", words = "This version of andvari is too old for this server. Update andvari."),
+    TROUBLE_FAILED("that did not work: try again", words = "That didn't work. Try again."),
+}
+
+/**
+ * What the iPhone says for a result, a trouble or a state that the shared code gives no sentence for. A person never
+ * reads a type's name: each outcome without words has a placeholder of its own here, whose gloss says what happened
+ * (it is not proposed wording). Its test walks every result type of the shared code, so a new result fails until it
+ * has an entry.
+ */
+internal object IphoneOutcomeWords {
+
+    /** A trouble any intent can have. */
+    fun trouble(t: Trouble, retryAfterSeconds: Int): IphoneText = when (t) {
+        Trouble.STALE -> IphoneText.ph(IphonePlaceholder.TROUBLE_STALE)
+        Trouble.UNREACHABLE -> IphoneText.ph(IphonePlaceholder.TROUBLE_UNREACHABLE)
+        // No wait named (0): said as the wait rule says it, never as a count the server did not give.
+        Trouble.RATE_LIMITED -> if (retryAfterSeconds <= 0) IphoneText.ph(IphonePlaceholder.TROUBLE_RATE_LIMITED_NO_WAIT, waitLength(0).shown()) else counted(retryAfterSeconds.coerceAtLeast(1).toLong(), IphonePlaceholder.TROUBLE_RATE_LIMITED, IphonePlaceholder.TROUBLE_RATE_LIMITED_ONE)
+        Trouble.UPDATE_REQUIRED -> IphoneText.ph(IphonePlaceholder.TROUBLE_UPDATE_REQUIRED)
+        Trouble.FAILED -> IphoneText.ph(IphonePlaceholder.TROUBLE_FAILED)
+        // This device's copy is stopped and nothing was sent: the shared code's own line for it, as its results name it.
+        Trouble.SERVER_STOPPED -> IphoneText.of(CopyKey.RESTORED_NOT_ASKED)
+    }
+
+    /** An intent's own refusal with no sentence of the design's: its placeholder, or null when the table has none. */
+    fun refusal(r: IntentResult): IphoneText? = (r as? Enum<*>)?.let { refusals[it] }?.let { IphoneText.outcome(it) }
+
+    /**
+     * A sentence of the shared code that may carry the server's wait in its slot ({0}: a link refused as one of too many
+     * requests): filled with the wait where the server named one, empty where it did not. [tooMany] false: the sentence
+     * as it is. Null where there is no sentence.
+     */
+    fun tooManyLine(sentence: CopyKey?, tooMany: Boolean, retryAfterSeconds: Int): IphoneText? = when {
+        sentence == null -> null
+        tooMany -> IphoneText.of(sentence, waitLength(retryAfterSeconds).shown())
+        else -> IphoneText.of(sentence)
+    }
+
+    /**
+     * A wait the server named, in seconds, as a length of time a person reads: seconds under a minute, else whole minutes
+     * under an hour, else whole hours, each rounded up so a wait is never said shorter than the server asked; "a while"
+     * where it named none (0). The one place a wait in seconds becomes words of time.
+     */
+    fun waitLength(seconds: Int): IphoneText = when {
+        seconds <= 0 -> IphoneText.ph(IphonePlaceholder.WAIT_A_WHILE)
+        seconds < 60 -> counted(seconds.toLong(), IphonePlaceholder.WAIT_SECONDS, IphonePlaceholder.WAIT_ONE_SECOND)
+        seconds < 3600 -> counted(((seconds + 59) / 60).toLong(), IphonePlaceholder.WAIT_MINUTES, IphonePlaceholder.WAIT_ONE_MINUTE)
+        else -> counted(((seconds.toLong() + 3599) / 3600), IphonePlaceholder.WAIT_HOURS, IphonePlaceholder.WAIT_ONE_HOUR)
+    }
+
+    /** How a link of this device to another ended. */
+    fun linkDeviceEnd(e: LinkDeviceEnd, retryAfterSeconds: Int = 0): IphoneText = tooManyLine(e.sentence, e == LinkDeviceEnd.TOO_MANY, retryAfterSeconds) ?: IphoneText.outcome(
+        when (e) {
+            LinkDeviceEnd.EXPIRED -> "the link ran out of time; nothing was linked; start again from your other device"
+            LinkDeviceEnd.ALREADY_CLAIMED -> "another device picked up this link first; nothing was linked; start again from your other device"
+            LinkDeviceEnd.DID_NOT_CHECK_OUT -> "a check of the link failed, so it was stopped; nothing was linked; start again from your other device"
+            LinkDeviceEnd.NO_ANSWER -> "the server did not answer; nothing was linked; start again from your other device"
+            else -> "the link ended; nothing was linked; start again from your other device"
+        },
+    )
+
+    /** A shared vault's history state: the design's sentence, the owner's approved words, or its own placeholder. */
+    fun vaultLogState(s: VaultLogState): IphoneText? = s.sentence?.let { IphoneText.of(it) } ?: when (s) {
+        VaultLogState.VERIFIED -> null
+        VaultLogState.NOT_CHECKED_YET -> IphoneText.outcome("this vault's history is not checked on this device yet")
+        VaultLogState.FROZEN -> IphoneText.Plain(IphoneApproved.VAULT_HISTORY_FORKED)
+        VaultLogState.KEY_MISSING -> IphoneText.Plain(IphoneApproved.VAULT_KEY_MISSING)
+        VaultLogState.REMOVED -> IphoneText.ph(IphonePlaceholder.VAULT_REMOVED_UNVERIFIED)
+        VaultLogState.CONNECT_FIRST -> IphoneText.outcome("connect with the person who shared it first; nothing of it is opened until then")
+        VaultLogState.CONFIRM_FIRST -> IphoneText.outcome("confirm the person who shared it on this device first")
+        else -> IphoneText.outcome("this vault's history is in a state this build has no words for")
+    }
+
+    /** Every refusal with no sentence of the design's, by the result it is. */
+    val refusals: Map<Enum<*>, String> = mapOf(
+        // ---- quick unlock and its set-up ----
+        QuickEnrolResult.CANCELLED to "cancelled; quick unlock was not turned on",
+        QuickEnrolResult.NOT_AVAILABLE to "quick unlock cannot be turned on here now",
+        QuickUnlockResult.CANCELLED to "cancelled; use your master password",
+        QuickUnlockResult.USE_PASSWORD to "enter your master password: quick unlock needs it this time",
+        QuickUnlockResult.TURNED_OFF to "quick unlock is off now; turn it on again in Settings",
+        QuickUnlockResult.SERVER_BLOCKED to "this device's record of the server is damaged or gone, so the account was not opened",
+        QuickUnlockResult.IDENTITY_FAULT to "this device's keys do not match the account's record; nothing was opened, and quick unlock is off",
+        VaultUnlockResult.WRONG_PASSWORD to "the master password is wrong",
+        VaultUnlockResult.SERVER_BLOCKED to "this device's record of the server is damaged or gone, so the account was not opened",
+        VaultUnlockResult.IDENTITY_FAULT to "this device's keys do not match the account's record; nothing was opened",
+
+        // ---- Settings: two-step sign-in, the password, recovery, deletion ----
+        TwoStepResult.WRONG_PASSWORD to "the master password is wrong; nothing changed",
+        TwoStepResult.WRONG_CODE to "the code is wrong or was used already; wait for the next one",
+        TwoStepResult.NOT_PENDING to "two-step sign-in changed meanwhile; the screen now shows where it stands",
+        PasswordChangeResult.WRONG_PASSWORD to "the current master password is wrong; nothing changed",
+        PasswordChangeResult.WEAK_PASSWORD to "the new master password is too weak; nothing was sent",
+        PasswordChangeResult.CHANGED_ELSEWHERE to "the master password was changed on another device or by a recovery meanwhile; nothing changed here",
+        PasswordChangeResult.CHANGED_PREVIOUS_OPENS_HERE to "changed: the new password is in force for your account, but this phone's copy still opens with the previous one",
+        RecoveryChangeResult.WRONG_PASSWORD to "the master password is wrong; nothing changed",
+        RecoveryChangeResult.NOT_TICKED to "tick the box first; nothing was sent",
+        RecoveryChangeResult.OPERATOR_RECOVERY_UNAVAILABLE to "this server offers no recovery by its operator for this account",
+        RecoveryChangeResult.CHANGED_ELSEWHERE to "the master password was changed on another device meanwhile; nothing changed",
+        DeletionResult.EMAIL_MISMATCH to "that is not this account's email address; nothing was deleted",
+        DeletionResult.WRONG_PASSWORD to "the master password is wrong; nothing was deleted",
+        DeletionResult.CODE_NEEDED to "this account has two-step sign-in: type the current code; nothing was deleted",
+        DeletionResult.WRONG_CODE to "the two-step code is wrong or was used already; nothing was deleted",
+        DeletionResult.BLOCKED to "something now stands in the way (listed above); nothing was deleted",
+        DeletionResult.STILL_CHANGING to "your shared vaults kept changing while andvari tried; nothing was deleted; try again",
+        DeletionResult.CHANGED_ELSEWHERE to "the master password was changed on another device meanwhile; nothing was deleted",
+        DeletionResult.OUTCOME_UNKNOWN to "andvari can't tell yet whether the account was deleted: the answer never came",
+
+        // ---- people, devices ----
+        ComparisonResult.LINK_FAILED to "the connection could not be checked",
+        ProofResult.WRONG_PASSWORD to "the master password is wrong; nothing was approved",
+        ProofResult.BIOMETRICS_NOT_USED to "fingerprint or face cannot be used for this now: enter your master password",
+        ProofResult.CHANGED_ELSEWHERE to "the master password was changed on another device meanwhile; nothing was approved",
+        ProofResult.NOT_POSSIBLE to "that device is gone already, or it is this one",
+
+        // ---- links someone sent ----
+        InviteResult.NOT_AN_INVITE to "this is not a link andvari knows",
+        InviteResult.EXPIRED to "this link has expired: ask the person who sent it for a new one",
+        InviteResult.ALREADY_USED to "someone used this link already: ask the person who sent it for a new one",
+        InviteResult.NOT_FOUND to "this link is unknown, or whoever made it took it back",
+        InviteResult.OWN_LINK to "this is a link you made yourself",
+        InviteResult.DOES_NOT_CHECK_OUT to "this link did not check out; nothing was sent",
+        InviteResult.OTHER_ADDRESS to "this link's server names another address than the link; nothing was sent",
+        InviteResult.IDENTITY_CONFLICT to "the link's server is not the one this device knows at that address; nothing was sent",
+        InviteResult.SERVER_CHANGED to "the link's server changed since this device last saw it",
+        InviteResult.SETUP_ALREADY_DONE to "this server is set up already; the set-up link is no longer needed",
+        InviteResult.NOT_USABLE_SIGNED_IN to "this link cannot be used while you are signed in to this server",
+
+        // ---- choosing a server ----
+        ServerResult.NOT_SET_UP_YET to "this server is not set up yet",
+        ServerResult.IDENTITY_CONFLICT to "this server is not the one this device knows at that address",
+        ServerResult.CARD_NOT_ACCEPTED to "this server's identity card was not accepted; nothing was sent",
+        ServerResult.OTHER_ADDRESS to "this server's identity card names another address",
+        ServerResult.NOT_TAKING_ACCOUNTS to "this server takes no new accounts right now",
+        ServerResult.NO_OPERATOR_RECOVERY to "this server offers no recovery by its operator",
+        ServerResult.SETUP_LINK_NOT_USABLE to "this set-up link expired, was used, or did not check out",
+        ServerResult.SETUP_ALREADY_DONE to "this server is set up already",
+        ServerResult.WRONG_PASSWORD to "the master password is wrong; nothing was sent",
+        ServerResult.SERVER_CHANGED to "this server changed since this device last saw it",
+
+        // ---- sign-up ----
+        SignUpStartResult.INVALID_EMAIL to "that is not an email address",
+        SignUpStartResult.EMAIL_DOMAIN_NOT_ACCEPTED to "this server takes no addresses of that domain",
+        SignUpStartResult.AGE_CONFIRMATION_NEEDED to "confirm that you are 13 or older",
+        SignUpStartResult.SIGNUP_CLOSED to "sign-up is closed on this server",
+        SignUpStartResult.SIGNUP_FULL to "this server takes no more accounts",
+        SignUpStartResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first; nothing was sent",
+        CodeResult.WRONG_CODE to "that code is wrong, expired or used up: ask for another",
+        CreateAccountResult.WEAK_PASSWORD to "the master password is too weak; nothing was sent",
+        CreateAccountResult.INVALID_EMAIL to "that is not an email address",
+        CreateAccountResult.EMAIL_TAKEN to "an account with this address exists already: sign in",
+        CreateAccountResult.EMAIL_NOT_THE_LINKS to "this link was made for another email address",
+        CreateAccountResult.AGE_CONFIRMATION_NEEDED to "confirm that you are 13 or older",
+        CreateAccountResult.SIGNUP_CLOSED to "sign-up is closed on this server",
+        CreateAccountResult.SIGNUP_FULL to "this server takes no more accounts",
+        CreateAccountResult.DAILY_LIMIT to "this server takes no more new accounts today: try again tomorrow",
+        CreateAccountResult.VERIFICATION_EXPIRED to "the confirmed address ran out of time: start again",
+        CreateAccountResult.LINK_GONE to "the link expired, was used or was taken back meanwhile",
+        CreateAccountResult.SERVER_NOT_SET_UP to "this server is not set up yet",
+        CreateAccountResult.SETUP_ALREADY_DONE to "this server already has its operator",
+        CreateAccountResult.OPERATOR_RECOVERY_UNAVAILABLE to "this server offers no recovery by its operator",
+        CreateAccountResult.MAY_EXIST to "the account may exist: sign in",
+        CreateAccountResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first; no account was made",
+
+        // ---- sign-in, linking this device ----
+        SignInAnswer.CODE_NEEDED to "type the code from your authenticator app",
+        SignInAnswer.WRONG to "the email address, the master password or the code is wrong",
+        SignInAnswer.LINK_REQUIRED to "this account takes new devices only when one of its devices links them",
+        SignInAnswer.OPERATOR_NEEDS_COMPUTER to "the operator account signs in only on a computer",
+        SignInAnswer.TRUST_GATE_FIRST to "confirm this server first",
+        SignInAnswer.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first",
+        DeviceLinkScanResult.NOT_A_DEVICE_LINK to "this is not a link from your other device",
+        DeviceLinkScanResult.IDENTITY_CONFLICT to "the link's server is not the one this device knows at that address",
+        DeviceLinkScanResult.SERVER_CHANGED to "the link's server changed since this device last saw it",
+        DeviceLinkScanResult.CARD_NOT_ACCEPTED to "the link's server's identity card was not accepted; nothing was sent",
+        DeviceLinkScanResult.OTHER_ADDRESS to "the link's server names another address; start again from your other device",
+        LinkPasswordResult.CODE_NEEDED to "type the code from your authenticator app",
+        LinkPasswordResult.WRONG to "the master password or the code is wrong",
+        LinkPasswordResult.ENDED to "the link ended",
+        LinkPasswordResult.OPERATOR_NEEDS_COMPUTER to "the operator account signs in only on a computer",
+        LinkPasswordResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first",
+
+        // ---- recovery ----
+        KitScanResult.NOT_A_KIT to "this is not a recovery kit",
+        KitScanResult.INVALID_EMAIL to "that is not an email address; nothing was sent",
+        KitScanResult.IDENTITY_CONFLICT to "the kit's server is not the one this device knows at that address",
+        KitScanResult.SERVER_CHANGED to "the kit's server changed since this device last saw it",
+        KitScanResult.CARD_NOT_ACCEPTED to "the kit's server's identity card was not accepted; nothing was sent",
+        KitScanResult.OTHER_ADDRESS to "the kit's server names another address",
+        KitRecoverResult.KIT_NOT_ACCEPTED to "this kit was not accepted: it may be another account's, or a newer kit replaced it",
+        KitRecoverResult.OPERATOR_NEEDS_COMPUTER to "this is the operator account's kit: recover it on a computer; nothing was changed",
+        KitRecoverResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first; nothing was changed",
+        ReplacePasswordResult.WEAK_PASSWORD to "the new master password is too weak; nothing was sent",
+        ReplacePasswordResult.TOO_LATE to "the recovery ran out of time or was used: start again",
+        ReplacePasswordResult.ACCOUNT_DISABLED to "this account is disabled: the operator turns it on again first",
+        ReplacePasswordResult.MAY_HAVE_WORKED to "no answer came: the new password may be in force; sign in with it",
+        ReplacePasswordResult.OPERATOR_NEEDS_COMPUTER to "the new password is set, but the operator account signs in only on a computer",
+        AskOperatorResult.INVALID_EMAIL to "that is not an email address",
+
+        // ---- the server moved; the kit ----
+        MoveResult.ALREADY_PINNED_THERE to "this device already knows a server at the new address; nothing moved",
+        MoveResult.NOT_FINISHED to "the move stands, but this device's data could not be moved yet: try again",
+        MoveResult.MOVED_NOT_VERIFIED to "this device followed the move, but the new address did not check out",
+        KitConfirmResult.MISMATCH to "a group does not match your kit",
+        KitConfirmResult.REPLACED to "another device made a newer kit meanwhile, so this one no longer works",
+        KitConfirmResult.WRONG_PASSWORD to "the master password is wrong; no kit was made",
+
+        // ---- links this account makes, and answering one ----
+        LinkCreateResult.NOT_ALLOWED to "this account may not make this link here",
+        LinkCreateResult.TOO_MANY_OPEN_LINKS to "you have as many open links as the server allows: take one back first",
+        LinkCreateResult.TOO_MANY_CONTACTS to "you are connected with as many people as an account can be",
+        LinkCreateResult.BAD_LIFETIME to "a link cannot last that long",
+        ConnectResult.ALREADY_USED to "someone answered this link first",
+        ConnectResult.EXPIRED to "this link has expired",
+        ConnectResult.TOO_MANY_CONTACTS to "you are connected with as many people as an account can be",
+
+        // ---- the operator's panel (a computer's and the command-line tool's; never a phone's screen): kept so that
+        // every result of the shared code has words here too ----
+        OperatorResult.WRONG_PASSWORD to "the master password is wrong",
+        OperatorResult.NOT_THE_OPERATOR to "this account is not the server's operator",
+        OperatorResult.NO_SUCH_ACCOUNT to "there is no such account",
+        OperatorResult.CANNOT_TARGET_SELF to "the operator cannot do this to their own account",
+        OperatorResult.NOT_DISABLED_LONG_ENOUGH to "only an account disabled for 30 days can be deleted",
+        OperatorResult.BLOCKED_BY_SHARED_VAULT to "the account owns a shared vault that others hold",
+        OperatorResult.NO_SUCH_DEVICE to "there is no such device",
+        OperatorResult.NOT_TIGHTER to "sign-up can only be made stricter here",
+        OperatorResult.BAD_POLICY to "these settings are below what the server allows",
+        OperatorResult.NO_ESCROW to "this account did not choose recovery by the operator",
+        OperatorResult.REQUEST_NOT_READY to "this request is still waiting, was cancelled, or is gone",
+        OperatorResult.ANSWER_EMPTY to "there is no answer in what was pasted",
+        OperatorResult.ANSWER_IS_THE_COPY to "this is the recovery copy, not the answer the tool wrote",
+        OperatorResult.ANSWER_NOT_AN_ANSWER to "this is not an answer from the recovery tool",
+        OperatorResult.ANSWER_BARE to "only part of the answer was pasted: the whole last line is needed",
+        OperatorResult.ANSWER_OTHER_REQUEST to "this answer was made for another request",
+        OperatorResult.ANSWER_OTHER_REQUEST_KEY to "this answer was made for another request",
+        OperatorResult.ANSWER_CUT_SHORT to "part of the answer is missing",
+        OperatorResult.ANSWER_TOO_LONG to "the answer is longer than it can be",
+        OperatorResult.CARD_MOVED_ON to "another device changed the server's identity card meanwhile: look again and retry",
+        OperatorResult.CARD_REFUSED to "the server refused the identity card",
+        OperatorResult.ROTATION_REFUSED to "the change of the recovery key did not check out",
+        OperatorResult.SETUP_ALREADY_DONE to "there is nothing to finish: the server is set up",
+
+        // ---- shared vaults ----
+        VaultActionResult.NEEDS_UNCOMPARED_WARNING to "you have not compared codes with this person yet; nothing was shared",
+        VaultActionResult.NOT_OWNER to "only the vault's owner can do this",
+        VaultActionResult.NOT_ALLOWED to "the vault's rules do not allow this now; nothing was changed",
+        VaultActionResult.READ_ONLY to "this vault is read-only on this device; nothing was changed",
+        VaultActionResult.CHANGED_MEANWHILE to "the vault changed meanwhile; nothing was changed: try again",
+        VaultActionResult.OFFER_EXPIRED to "the offer has expired",
+        VaultActionResult.NOT_CONNECTED to "the server does not know you two as connected",
+        VaultActionResult.NOT_A_CONTACT_HERE to "this person is not confirmed on this device",
+        VaultActionResult.MEMBER_LIMIT to "this person is in as many shared vaults as an account can be",
+    )
+}
+
+/**
+ * What an ask of the person's says: its [title] where the ask has one of its own (null: the place's own title), its
+ * [lines] in order, and its confirming button's label ([confirm]; null: the place's own label).
+ */
+class IphoneAskWords internal constructor(val title: IphoneText?, val lines: List<IphoneText>, val confirm: IphoneText?)
+
+/**
+ * The sentence of each value the iPhone's screen model hands, one function each, named for the value. Each says the
+ * engine's keys and lines in their own words ([CopyKey.english]), the model's own lines and notices by
+ * [IphonePlaceholder], and a name a server or a person chose only inside its slot.
+ */
+object IphoneSentences {
+    /** What a [Said] says: its model line, its engine key or line, or else its result's own words; null when the result was done. */
+    fun said(said: Said): IphoneText? = words(said.words, said.result, said.retryAfterSeconds)
+
+    /** A contained fault's line; its vault id is never said. */
+    fun wentWrong(wentWrong: WentWrong): IphoneText = modelLine(wentWrong.line, null)
+
+    /** What stands beside the kit for its refusal; null where the kit's own line already says it. */
+    fun kitRefusal(refusal: KitRefusal): IphoneText? = refusal.words?.let { words(it, refusal.result, 0) }
+
+    /** One of the model's own lines; a kept-account line names [kept] (the account, its server's name, its address). */
+    fun modelLine(line: ModelLine, kept: MasterPasswordPrompt?): IphoneText = when (line) {
+        ModelLine.LOCK_OVERTOOK -> IphoneText.ph(IphonePlaceholder.LOCK_OVERTOOK)
+        ModelLine.PERSON_ENDED_OVERTOOK -> IphoneText.ph(IphonePlaceholder.PERSON_ENDED_OVERTOOK)
+        ModelLine.SESSION_ENDED_OVERTOOK -> IphoneText.ph(IphonePlaceholder.SESSION_ENDED_OVERTOOK)
+        ModelLine.WENT_WRONG -> IphoneText.ph(IphonePlaceholder.WENT_WRONG)
+        ModelLine.VAULT_WENT_WRONG -> IphoneText.ph(IphonePlaceholder.VAULT_WENT_WRONG)
+        ModelLine.RECOVERY_IDLE_DROPPED -> IphoneText.ph(IphonePlaceholder.RECOVERY_IDLE_DROPPED)
+        ModelLine.KEPT_ACCOUNT_SIGN_OUT_FIRST -> IphoneText.phNamed(IphonePlaceholder.KEPT_ACCOUNT_SIGN_OUT_FIRST, *keptSlots(kept))
+        ModelLine.KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED -> IphoneText.phNamed(IphonePlaceholder.KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED, *keptSlots(kept))
+        ModelLine.KEPT_ACCOUNT_PASSWORD_IN_FORCE -> IphoneText.phNamed(IphonePlaceholder.KEPT_ACCOUNT_PASSWORD_IN_FORCE, *keptSlots(kept))
+        ModelLine.KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED -> IphoneText.phNamed(IphonePlaceholder.KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED, *keptSlots(kept))
+    }
+
+    /** An engine key's sentence, as the shared code gives it (a key awaiting the owner's words is a placeholder). */
+    fun key(key: CopyKey): IphoneText = IphoneText.of(key)
+
+    /** An engine line, its slots filled by the engine, as the shared code gives it. */
+    fun line(line: CopyLine): IphoneText = IphoneText.of(line)
+
+    /** The notice that this device's saved sign-in cannot be read ([IphoneTrustModel.savedSignInUnreadable]); null without it. */
+    fun savedSignInUnreadable(unreadable: Boolean): IphoneText? = if (unreadable) IphoneText.ph(IphonePlaceholder.SAVED_SIGN_IN_UNREADABLE) else null
+
+    /** The line that the two-step code's step has ended ([IphoneTrustModel.signInCodeSpent]); null while it has not. */
+    fun signInCodeSpent(spent: Boolean): IphoneText? = if (spent) IphoneText.ph(IphonePlaceholder.SIGN_IN_CODE_STEP_SPENT) else null
+
+    /** The cover over a kit ([IphoneTrustModel.kitCovered]): the background's, or a fault's ([byFault]); null while none. */
+    fun kitCovered(covered: Boolean, byFault: Boolean): IphoneText? = when {
+        !covered -> null
+        byFault -> IphoneText.ph(IphonePlaceholder.KIT_COVERED_BY_FAULT)
+        else -> IphoneText.ph(IphonePlaceholder.KIT_COVERED)
+    }
+
+    /** The engine's warning before a kit is locked away ([IphoneTrustModel.kitIdleWarning]); null while none. */
+    fun kitIdleWarning(warning: CopyLine?): IphoneText? = warning?.let { IphoneText.of(it) }
+
+    /** The kit's date line: [date] is the kit's day ([KitHold.madeAtMs]) as the phone writes a date in its own language. */
+    fun kitMadeOn(date: String): IphoneText = IphoneText.ph(IphonePlaceholder.KIT_MADE_ON, date)
+
+    /**
+     * The line of the lock screen or the first screen for a deletion whose outcome nobody can tell yet, from the
+     * snapshot [s] and the model's own [cannotTell] ([IphoneTrustModel.deletionCannotTell]) and [copyKept]
+     * ([IphoneTrustModel.deletionCopyKept]); null where nothing is to be said. On a lock screen the person's own lock
+     * reached, the engine's flag ([io.silencelen.andvari.core.app.LockedScreen.deletionOutcomeUnknown]) says andvari
+     * asked and got no answer; a lock screen of a session the server ended keeps the line that the server signed this
+     * device out. On the first screen, the engine's notice ([EntryScreen.FirstRun.deletionOutcomeUnknown], dismissed with
+     * `dismissNotice`) where it gives one, else the model's own line: never both. Never "deleted".
+     */
+    fun deletionCannotTell(s: AppSnapshot, cannotTell: Boolean, copyKept: Boolean): IphoneText? {
+        val locked = s.locked
+        return deletionLine(
+            lockedUnknown = locked != null && locked.deletionOutcomeUnknown && (!locked.signedOutByServer || locked.sessionNotConfirmed),
+            notice = (s.entry as? EntryScreen.FirstRun)?.deletionOutcomeUnknown,
+            cannotTell = cannotTell,
+            copyKept = copyKept,
+        )
+    }
+
+    /** [deletionCannotTell] over the values it reads: the lock screen's flag of the person's own lock, then the engine's notice, then the model's own line. */
+    internal fun deletionLine(lockedUnknown: Boolean, notice: DeletionOutcomeUnknownNotice?, cannotTell: Boolean, copyKept: Boolean): IphoneText? = when {
+        lockedUnknown -> IphoneText.ph(IphonePlaceholder.LOCK_DELETION_OUTCOME_UNKNOWN)
+        notice != null -> IphoneText.of(notice.line)
+        else -> deletionCannotTell(cannotTell, copyKept)
+    }
+
+    /**
+     * Where the deletion's outcome cannot be told ([IphoneTrustModel.deletionCannotTell]): that this phone keeps the
+     * account's copy, or keeps none ([copyKept], [IphoneTrustModel.deletionCopyKept]); null where it can be told.
+     */
+    internal fun deletionCannotTell(cannotTell: Boolean, copyKept: Boolean): IphoneText? = when {
+        !cannotTell -> null
+        copyKept -> IphoneText.ph(IphonePlaceholder.DELETION_CANNOT_TELL)
+        else -> IphoneText.ph(IphonePlaceholder.DELETION_CANNOT_TELL_NO_COPY)
+    }
+
+    /** The warning before the kept account [kept] is signed out: what is deleted from this phone, and that it cannot be undone. */
+    fun keptSignOutWarning(kept: MasterPasswordPrompt): IphoneText = IphoneText.phNamed(IphonePlaceholder.KEPT_ACCOUNT_SIGN_OUT_WARNING, *keptSlots(kept))
+
+    /**
+     * A sign-out's confirmation where it stands ([SignOutAsk.state]); null while it is closed. The first step: the
+     * engine's line of the changes not sent, what sending them first answered, and the sign-out button (a switch's
+     * first step is its own place, with the engine's label). The second: its title and button, by [SignOutAskState.switching].
+     */
+    fun signOutAsk(state: SignOutAskState): IphoneAskWords? = when (state.step) {
+        SignOutStep.CLOSED -> null
+        SignOutStep.FIRST -> IphoneAskWords(
+            title = null,
+            lines = listOfNotNull(
+                state.check?.restoredLine?.let { IphoneText.of(it) },
+                state.check?.line?.let { IphoneText.of(it) },
+                state.sendAnswer?.let { IphoneText.forResult(it, 0) },
+                if (state.sending) IphoneText.ph(IphonePlaceholder.WORKING) else null,
+            ),
+            confirm = if (state.switching) null else IphoneText.ph(IphonePlaceholder.SIGN_OUT),
+        )
+        SignOutStep.SECOND -> IphoneAskWords(
+            title = IphoneText.ph(if (state.switching) IphonePlaceholder.SWITCH_SECOND_CONFIRM else IphonePlaceholder.SIGN_OUT_SECOND_CONFIRM),
+            lines = listOfNotNull(state.check?.restoredLine?.let { IphoneText.of(it) }, state.check?.line?.let { IphoneText.of(it) }),
+            confirm = IphoneText.ph(if (state.switching) IphonePlaceholder.SWITCH_ALL_THE_SAME else IphonePlaceholder.SIGN_OUT_ALL_THE_SAME),
+        )
+    }
+
+    /** The second step of forgetting an account whose deletion got no answer ([IphoneTrustModel.forgetUnknownAsked]); null while closed. */
+    fun forgetUnknownAsk(ask: ForgetUnknownAsk?): IphoneAskWords? = ask?.let {
+        IphoneAskWords(null, listOfNotNull(it.check.restoredLine?.let { r -> IphoneText.of(r) }, IphoneText.of(it.check.confirmLine), IphoneText.of(it.check.unsentLine)), IphoneText.ph(IphonePlaceholder.FORGET_UNKNOWN_DELETION_CONFIRM))
+    }
+
+    /** The question for the name a link carries ([IphoneTrustModel.nameAsk]), with the engine's reason a name was not kept; null while closed. */
+    fun nameAsk(ask: NameAsk?): IphoneAskWords? = ask?.let {
+        IphoneAskWords(null, listOfNotNull(IphoneText.of(CopyKey.LINK_NAME_NEEDED), it.refused?.let { r -> IphoneText.of(r) }), null)
+    }
+
+    /** The confirmation to remove the operator's account [held] from this phone ([IphoneTrustModel.removeHeldAsked]); null while closed. */
+    fun removeHeldAsked(asked: Boolean, held: HeldOperatorAccount?): IphoneAskWords? =
+        if (!asked || held == null) null else IphoneAskWords(null, listOf(IphoneText.of(held.removeLine)), IphoneText.ph(IphonePlaceholder.OPERATOR_HELD_REMOVE_CONFIRM))
+
+    /** A wait the server named, in seconds, as a length of time ("a while" for none). */
+    fun waitLength(seconds: Int): IphoneText = IphoneOutcomeWords.waitLength(seconds)
+
+    /** How a link of this device to another ended, with the server's wait where it names one. */
+    fun linkDeviceEnd(end: LinkDeviceEnd, retryAfterSeconds: Int): IphoneText = IphoneOutcomeWords.linkDeviceEnd(end, retryAfterSeconds)
+
+    /** A shared vault's history state; null where it is verified. */
+    fun vaultLogState(state: VaultLogState): IphoneText? = IphoneOutcomeWords.vaultLogState(state)
+
+    private fun words(w: Words, result: IntentResult?, retryAfterSeconds: Int): IphoneText? {
+        w.own?.let { return modelLine(it, w.kept) }
+        w.key?.let { return IphoneText.of(it) }
+        w.line?.let { return IphoneText.of(it) }
+        return result?.let { IphoneText.forResult(it, retryAfterSeconds) }
+    }
+
+    /** The kept account, its server's name and its address, in that order: each goes into its slot as it is; none without [kept]. */
+    private fun keptSlots(kept: MasterPasswordPrompt?): Array<NameSlot> =
+        if (kept == null) emptyArray() else arrayOf(NameSlot(kept.email.orEmpty(), named = true), NameSlot(kept.instance.name, named = true), NameSlot.said(kept.instance.origin))
+}

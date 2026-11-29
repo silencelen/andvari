@@ -149,6 +149,20 @@ class AppEngine(
      * passes its always-kept protected store here.
      */
     val requestStore: DeviceState? = null,
+    /**
+     * What a vault's item engine does when a pull shows that the server was restored from a backup: stop and keep the
+     * copy read-only ([io.silencelen.andvari.core.client.items.AfterRestore.STOP], the default), or take what the server
+     * holds. Set by the host alone; nothing served or kept on the device changes it.
+     */
+    val afterRestore: io.silencelen.andvari.core.client.items.AfterRestore = io.silencelen.andvari.core.client.items.AfterRestore.STOP,
+    /**
+     * Where the record the app hands its extensions is kept ([io.silencelen.andvari.core.app.FillUnlockRecord]: the
+     * iPhone's AutoFill extension and the Safari extension's native handler read it, through
+     * [io.silencelen.andvari.core.app.ExtensionFill]). The engine derives it from its own records at every change and
+     * only writes or deletes it, never reads it. [io.silencelen.andvari.core.app.FillUnlockStore.None], the default,
+     * keeps nothing: a host with no such extension passes nothing.
+     */
+    val fillUnlock: io.silencelen.andvari.core.app.FillUnlockStore = io.silencelen.andvari.core.app.FillUnlockStore.None,
 )
 
 /**
@@ -1151,7 +1165,57 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             policyWipeOwed = this::keeper.isInitialized && keeper.session?.let { policyWipe.marked(it.origin, it.userId) } == true,
         )
         flow.value = s
+        // The extensions' record follows the app's own records at every change the screens see, the start's included.
+        shareFillUnlock()
         for (l in listeners.toList()) l(s)
+    }
+
+    /** The bytes this process last wrote to [AppEngine.fillUnlock] (null: deleted); [fillUnlockKnown] false until then. */
+    private var fillUnlockWritten: ByteArray? = null
+    private var fillUnlockKnown = false
+
+    /**
+     * Write the record the extensions read ([io.silencelen.andvari.core.app.FillUnlockRecord]) as derived now, or delete
+     * it, only when that differs from what this process last wrote: the first call of a process always writes or
+     * deletes. The store is never read: anything in the shared storage can change it, and nothing of the app depends
+     * on what it holds. A write the store refuses deletes what is there and is tried again at the next publish; a
+     * removal the store fails (its answer is not "nothing is left") is tried again at every publish until it answers so.
+     */
+    private fun shareFillUnlock() {
+        val store = engine.fillUnlock
+        if (store === io.silencelen.andvari.core.app.FillUnlockStore.None) return
+        val bytes = fillUnlockRecord()?.encode()
+        if (fillUnlockKnown && bytes.contentEquals(fillUnlockWritten)) return
+        if (bytes != null && runCatching { store.write(bytes) }.getOrDefault(false)) {
+            fillUnlockWritten = bytes
+            fillUnlockKnown = true
+            return
+        }
+        // Known as gone only when the store says nothing is left: a removal that failed is tried again at every publish.
+        val gone = runCatching { store.delete() }.getOrDefault(false)
+        fillUnlockWritten = null
+        fillUnlockKnown = bytes == null && gone
+    }
+
+    /**
+     * The record for the kept session, while the app's own quick unlock could run for it without a prompt being refused
+     * by a gate the app decides: a session that is neither ended by its server nor held as its operator's, a sealed
+     * record and stamp of that account at that origin, a kept policy that allows keeping data on the device, and a pin of
+     * that origin that may be read here. Null otherwise. Freshness (the stamp's and the policy's age) is not looked at:
+     * the extension judges it on its own clock.
+     */
+    private fun fillUnlockRecord(): io.silencelen.andvari.core.app.FillUnlockRecord? {
+        if (!this::keeper.isInitialized || !this::trust.isInitialized || !this::policies.isInitialized) return null
+        val s = keeper.session ?: return null
+        if (s.endedByServer || s.heldAsOperator) return null
+        val q = quick?.sharedInputs(s.origin, s.userId) ?: return null
+        val p = policies.get(s.origin)?.takeIf { it.offlineCacheAllowed } ?: return null
+        if (!trust.access(s.origin).mayReadLocal || trust.pinState(s.origin) == io.silencelen.andvari.core.client.pin.PinState.None) return null
+        return io.silencelen.andvari.core.app.FillUnlockRecord(
+            io.silencelen.andvari.core.app.FillUnlockRecord.VERSION, io.silencelen.andvari.core.app.FillUnlockRecord.KIND,
+            s.origin, s.userId, s.emailNorm, q.slot, q.sealed, q.stampWallMs, q.stampMonotonicMs, q.stampBootRefMs, q.stampBootId,
+            q.highWaterWallMs, p.offlineCacheAllowed, p.fetchedAtMs,
+        )
     }
 
     /** Run [body] with [AppSnapshot.busy] set. */

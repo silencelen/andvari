@@ -29,6 +29,8 @@ import io.silencelen.andvari.core.client.pin.PinStore
 import io.silencelen.andvari.core.client.pin.TrustGateWording
 import io.silencelen.andvari.core.client.session.BearerTransport
 import io.silencelen.andvari.core.client.session.KeptPhase
+import io.silencelen.andvari.core.client.session.quickUnlockAad
+import io.silencelen.andvari.core.client.session.quickUnlockSlot
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.model.wire.WireRoute
 import kotlinx.coroutines.Dispatchers
@@ -452,6 +454,50 @@ class EngineEntryTest {
         assertTrue(e.transport.sent.isEmpty())
         assertEquals(ServerResult.NOT_SET_UP_YET, a.entry.submitServerAddress(own, "bare.example"))
         assertEquals(ServerResult.UNREACHABLE, a.entry.submitServerAddress(own, "nobody.example"))
+    }
+
+    /**
+     * Every form of a typed address the engine takes reaches the Trust Gate with an origin that quick unlock binds (its
+     * associated data and its slot), so no person signs in to a server where quick unlock would be refused unseen; every
+     * form it refuses is "not an address", before anything is dialed.
+     */
+    @Test fun everyTypedAddressTheEngineTakesIsOneQuickUnlockBinds() = runBlocking<Unit> {
+        val user = "123e4567-e89b-42d3-a456-426614174000"
+        val taken = listOf(
+            "vault.example" to "https://vault.example",
+            "VAULT.Example" to "https://vault.example",
+            "https://vault.example/" to "https://vault.example",
+            "  https://vault.example  " to "https://vault.example",
+            "HTTPS://vault.example" to "https://vault.example",
+            "vault.example:8443" to "https://vault.example:8443",
+            "xn--bcher-kva.example" to "https://xn--bcher-kva.example",
+            "http://localhost" to "http://localhost",
+            "http://localhost:8080" to "http://localhost:8080",
+            "HTTP://LOCALHOST:8080" to "http://localhost:8080",
+            "http://127.0.0.1:8080" to "http://127.0.0.1:8080",
+        )
+        for ((typed, origin) in taken) {
+            val a = app(env(FakeInstance(crypto, origin = origin)))
+            a.entry.openOwnServer(a.at())
+            assertEquals(ServerResult.DONE, a.entry.submitServerAddress(a.at(), typed), "'$typed' reaches the gate")
+            val gate = a.at<EntryScreen.TrustGate>()
+            assertEquals(origin, gate.prompt.origin, "'$typed'")
+            assertNotNull(quickUnlockAad(gate.prompt.origin, user), "'$typed': quick unlock binds ${gate.prompt.origin}")
+            assertNotNull(quickUnlockSlot(crypto, gate.prompt.origin, user), "'$typed': and names its slot")
+        }
+        val refused = listOf(
+            "https://vault.example:443", "vault.example:443", "192.168.1.9", "http://192.168.1.9:8080", "https://[::1]", "http://[::1]:8080",
+            "vault.example.", "bücher.example", "vault.example/andvari", "http://localhost:80", "localhost", "https://user@vault.example",
+            "http://vault.example", "vault.example:08443",
+        )
+        assertEquals(25, taken.size + refused.size)
+        for (typed in refused) {
+            val e = env()
+            val a = app(e)
+            a.entry.openOwnServer(a.at())
+            assertEquals(ServerResult.NOT_AN_ADDRESS, a.entry.submitServerAddress(a.at(), typed), "'$typed'")
+            assertTrue(e.transport.sent.isEmpty(), "'$typed': nothing was dialed")
+        }
     }
 
     @Test fun aServerThatServesAnotherServersCardIsNotPinned() = runBlocking<Unit> {

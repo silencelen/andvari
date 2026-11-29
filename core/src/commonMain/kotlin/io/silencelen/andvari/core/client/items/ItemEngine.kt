@@ -41,6 +41,27 @@ import kotlin.concurrent.Volatile
 internal typealias BeforeDrain = suspend (waitingPuts: Set<String>) -> ItemFailure?
 
 /**
+ * What a device with a copy does when a pull shows that the server was restored from a backup since its last sync (the
+ * number of the server's last jump, served with the answer, lies above the device's cursor). Only the host that builds
+ * the engine chooses it; nothing the server serves, and nothing kept on the device, sets it.
+ */
+enum class AfterRestore {
+    /**
+     * The device stops: it takes nothing of the answer, writes a lasting mark into its copy and stays read-only, so what
+     * only this device held stays readable here.
+     */
+    STOP,
+
+    /**
+     * The device takes what the server holds: it asks for the full list and replaces its copy of every served vault with
+     * it, as after a `410`, and goes on syncing. What only this device held is lost. A copy that already carries the stop's
+     * mark stays stopped. A server number below the cursor is still a rollback, and what the device verified (the vault
+     * logs' heads, the pins, the identity records) stays as it is: the full list is judged against it like any other pull.
+     */
+    TAKE_WHAT_THE_SERVER_HOLDS,
+}
+
+/**
  * The item plane on the new session: pull with its cursor and resync rule, the durable outbound queue and its drain,
  * conflict copies, tombstones, trash, item history, attachments, move and copy, and the offline cache contract
  * (spec 02 §1–§8, spec 03 §4, §5, §5.1, §9). It is the item half of the old `SyncEngine`, cut free of the old account,
@@ -87,6 +108,8 @@ class ItemEngine(
      * event bell's rings are measured against and the account's count of recovery requests.
      */
     private val answerPassed: (SyncResponse) -> Unit = {},
+    /** What this engine does when a pull shows that the server was restored from a backup ([AfterRestore]). */
+    private val afterRestore: AfterRestore = AfterRestore.STOP,
 ) {
     private val store = ItemStore(cache)
     private val codec = ItemCodec(crypto)
@@ -509,14 +532,26 @@ class ItemEngine(
             resyncing = true
             answer = transport.pull(0)
         }
-        val served = answer.orStop()
+        var served = answer.orStop()
         // The server's restore command ran since this device last synced: the number of its last jump, served with the
         // answer, lies above this device's cursor. The same test on both roads (a delta, or the full list after a 410),
-        // before anything of the answer is used (the rollback guard, the trust engine, any row). The mark is written into
-        // the copy first, in its own transaction; then the engine halts as any halt does. Nothing of the answer is
-        // applied, no full list is asked for and nothing more is sent. Every device with a copy stops: it does not try to
-        // tell whether it holds anything newer than the server.
-        if (jumped(since, served.lastJumpRev)) {
+        // before anything of the answer is used (the rollback guard, the trust engine, any row).
+        //
+        // A host that takes what the server holds ([AfterRestore.TAKE_WHAT_THE_SERVER_HOLDS]) writes no mark and does not
+        // halt: it takes the full list as a resync, the road a 410 takes. On a delta, or on a full list nobody asked
+        // for, it asks for the full list first; after a 410 it already holds it. The answer that showed the restore is
+        // not used. The full list then passes the same rollback guard and the same trust engine as any other pull, so a
+        // number below the cursor is still a rollback, and what this device verified judges the served vaults as always.
+        if (afterRestore == AfterRestore.TAKE_WHAT_THE_SERVER_HOLDS && jumped(since, served.lastJumpRev)) {
+            if (!resyncing) {
+                resyncing = true
+                served = transport.pull(0).orStop()
+            }
+            log.warn(EVENT_TOOK_AFTER_RESTORE, "the server's change counter jumped since this device last synced: its full list is taken")
+        } else if (jumped(since, served.lastJumpRev)) {
+            // The mark is written into the copy first, in its own transaction; then the engine halts as any halt does.
+            // Nothing of the answer is applied, no full list is asked for and nothing more is sent. Every device with a
+            // copy stops: it does not try to tell whether it holds anything newer than the server.
             store.atomically { store.setRestoredStop(since, served.rev) }
             jumpStopped = true
             haltedFlag = true
@@ -2567,6 +2602,9 @@ class ItemEngine(
 
         /** [CoreLog] event: a pull met a jump of the server's change counter and stopped, or the engine started over a copy that did. */
         const val EVENT_STOPPED_AT_JUMP = "item_engine_stopped_at_jump"
+
+        /** [CoreLog] event: a pull met a jump of the server's change counter and the engine took the server's full list. */
+        const val EVENT_TOOK_AFTER_RESTORE = "item_engine_took_after_restore"
     }
 }
 

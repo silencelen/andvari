@@ -13,8 +13,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * `KotlinByteArray`, element by element): `NSData` in, and `NSData` or a wipeable `NSMutableData` out. The old path's
  * `IosSessionController` wrappers, call for call, over the new path's [VaultContent].
  *
- * The content is read from [api] at EVERY call ([AppApi.content] is a new instance per unlock, and one kept past a lock
- * answers `NotDone`), so a Swift screen may keep this object for the life of the process. While locked: a call that
+ * The content is read through [contentNow] at EVERY call (in the app, the iPhone screen model's: none after its lock,
+ * a failed lock or its end; [AppApi.content] by default), so a Swift screen may keep this object for the life of the
+ * process. While locked: a call that
  * answers an [ActionResult] answers [ActionResult.NotDone]; one that answers a file answers null; [openAttachment]
  * answers neither bytes nor an error (the content's own "it was closed meanwhile").
  *
@@ -23,8 +24,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * but cannot be wiped by Kotlin. An export is handed over as `NSMutableData` so that Swift zeroes it once written
  * (`resetBytes(in:)`); a CSV is plaintext.
  */
-class IosAppFiles internal constructor(private val api: AppApi) {
-    private val content: VaultContent? get() = api.content
+class IosAppFiles internal constructor(api: AppApi, private val contentNow: () -> VaultContent? = { api.content }) {
+    private val content: VaultContent? get() = contentNow()
 
     /** One file of an item, decrypted, for a preview or to save to Files: in memory only, which the app writes nowhere. */
     @Throws(CancellationException::class)
@@ -115,11 +116,12 @@ object AndvariBridgeApp {
         val seam = IosAppSeam.build(
             layout = IosAppLayout.shipping(),
             keyWrap = NO_KEY_WRAP_YET,
-            oldStores = IosOldStores(IosOldLayout.shipping()),
+            // The app installs under a new app id and nothing of the old app is deleted (decided on 24 November 2026).
+            oldStores = IosHostChoices.oldStores,
             bakedSpec = IosAppSeam.bundledSpec(),
         ) ?: return null
         built = seam
-        builtFiles = IosAppFiles(seam.api)
+        builtFiles = IosAppFiles(seam.api) { io.silencelen.andvari.core.iphone.IphoneApp.contentNow() }
         return seam
     }
 

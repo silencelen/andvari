@@ -250,6 +250,33 @@ class KeepStaysOnStoppedWordsTest {
     }
 
     @Test
+    fun nobodySignedInOverAStoppedCopyTheSignOutCheckIsNotReadAndTheFirstFormIsSaid() {
+        val handed = lockedNoQuestion(ownStopped = false).api.signOutCheck()
+        assertNotNull(handed)
+        assertFalse(handed.restoredStop, "a check that, if read, would say the copy is another account's")
+        val sw = Switch(on = true)
+        val fake = FakeScenes.desktopAt(FakeScene.FIRST_RUN)
+        sw.api = fake
+        sw.stoppedAtRest = true
+        var reads = 0
+        val api = object : DesktopAppApi by fake {
+            override fun keepOffCheck(): io.silencelen.andvari.core.app.KeepOffCheck? = null
+            override fun signOutCheck(): io.silencelen.andvari.core.app.SignOutCheck? {
+                reads++
+                return handed
+            }
+        }
+        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, sw.keeping)
+        m.onSnapshot(api.snapshot)
+        assertNull(api.snapshot.account)
+        assertNull(api.snapshot.locked)
+        m.setKeepSignIn(false)
+        assertKeepStaysForm(Placeholder.KEEP_STAYS_ON_STOPPED_OPEN, said(m), "nobody signed in, a check at hand")
+        assertEquals(0, reads, "the check is not read with nobody signed in")
+        assertTrue(sw.on, "nothing is switched off")
+    }
+
+    @Test
     fun theFourLinesHaveWordsWithNoSlotAllDifferAndTheFirstTwoShareTheirFirstSentence() {
         val four = listOf(
             Placeholder.KEEP_STAYS_ON_STOPPED_OPEN,
