@@ -99,7 +99,8 @@ describe("the sign-out ask of a stopped copy", () => {
       expect(live.some((t) => t.startsWith(RESTORED_KEEP_SAVES))).toBe(true);
       expect(signedOut).toBe(0);
       await click(buttonNamed(d.page, SIGN_OUT_ARMED_LABEL));
-      expect(signedOut).toBe(1);
+      // The second click reads the copy's state again before it signs out, so its effect is waited for like the first's.
+      await vi.waitFor(() => expect(signedOut).toBe(1), { timeout: 5_000, interval: 10 });
     } finally {
       await d.unmount();
     }

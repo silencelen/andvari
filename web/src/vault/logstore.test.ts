@@ -352,7 +352,7 @@ describe("the web's vault log store", () => {
     expect([...second.get(vaultId)!]).toEqual([...keys.get(vaultId)!]);
   });
 
-  it("a prompt answered after the vault's log turned withheld adopts nothing, also when it turns while the answer is written", async () => {
+  it("a prompt answered after the vault's log turned withheld adopts nothing; one whose log turns withheld while the answer is written takes the key read-only", async () => {
     const server = new LogServer();
     const { a, b, vaultId } = await shared(server);
     const acct = new Account();
@@ -378,8 +378,12 @@ describe("the web's vault log store", () => {
       await mine.refresh(vaultId, null, null, true);
       return r;
     }) as never;
-    expect(await mine.answerIncoming(ask, true)).toEqual({ kind: "refused", vaultId, reason: "log_not_verified" });
-    expect(keys.has(vaultId)).toBe(false);
+    // The accept's own read, begun after its mark, is answered below the record: the key is taken read-only, as the
+    // shared engine takes it, and nothing is posted for it.
+    expect(await mine.answerIncoming(ask, true)).toEqual({ kind: "adopted", vaultId, source: "grant" });
+    expect(mine.status(vaultId).kind).toBe("withheld");
+    expect(mine.writeAllowed(vaultId)).toBe(false);
+    expect(server.selfWraps).toEqual([]);
   });
 
   it("a vault from someone who is not a current contact is 'connect first', and nothing is decrypted", async () => {

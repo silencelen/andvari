@@ -10,6 +10,7 @@ import {
   ONE_TAP_LATER,
   ONE_TAP_TITLE,
   SHARE_ACCEPT,
+  SHARE_ACCEPT_WAITS,
   SHARE_ASK,
   SHARE_ASK_WAITING,
   SHARE_ASK_WAITING_ONE,
@@ -39,6 +40,7 @@ export function shareAnswerText(a: Adoption): string | null {
     if (a.frozen !== undefined) return a.frozen === "stored" ? SHARE_DECLINE_FROZEN_STORED : a.frozen === "refused" ? SHARE_DECLINE_FROZEN_REFUSED : SHARE_DECLINE_FROZEN_UNKNOWN;
     return a.leave === "waiting" ? SHARE_DECLINE_WAITING : a.leave === "not_stored" ? SHARE_DECLINE_NOT_STORED : null;
   }
+  if (a.kind === "accept_waits") return SHARE_ACCEPT_WAITS;
   if (a.kind !== "not_recorded") return null;
   return a.reason === "unknown" ? SHARE_ANSWER_UNKNOWN : SHARE_NOT_RECORDED;
 }

@@ -101,7 +101,7 @@ class IphoneOvertakenTest {
             val m = model(api, crashes)
             var answered: PasswordChangeResult? = null
             lockDuring(api, m, crashes) {
-                m.runIn(Section.PASSWORD_CHANGE, { settings.changeMasterPassword(FakeScenes.PASSWORD, "a much longer master password, 2026!") }) { answered = it }
+                m.runIn(SaidSection.PASSWORD_CHANGE, { settings.changeMasterPassword(FakeScenes.PASSWORD, "a much longer master password, 2026!") }) { answered = it }
             }
             assertEquals(AppPhase.LOCKED, api.snapshot.phase)
             assertEquals(ModelLine.LOCK_OVERTOOK, ownSaid(api, m))
@@ -116,9 +116,9 @@ class IphoneOvertakenTest {
             val api = fake(FakeScene.HOST_LINK_TYPE_DIGITS)
             val m = model(api, crashes)
             val typing = assertIs<DeviceLinkHost.TypeDigits>(assertNotNull(api.snapshot.account).deviceLink)
-            m.runIn(Section.DEVICE_LINK, { devices.submitDeviceDigits(typing, api.script.joiningDeviceCode) })
+            m.runIn(SaidSection.DEVICE_LINK, { devices.submitDeviceDigits(typing, api.script.joiningDeviceCode) })
             val approvable = assertIs<DeviceLinkHost.Approvable>(assertNotNull(api.snapshot.account).deviceLink)
-            lockDuring(api, m, crashes) { m.runIn(Section.DEVICE_LINK, { devices.approveWithPassword(approvable, FakeScenes.PASSWORD) }) }
+            lockDuring(api, m, crashes) { m.runIn(SaidSection.DEVICE_LINK, { devices.approveWithPassword(approvable, FakeScenes.PASSWORD) }) }
             assertEquals(AppPhase.LOCKED, api.snapshot.phase)
             assertEquals(ModelLine.LOCK_OVERTOOK, ownSaid(api, m))
         }
@@ -204,7 +204,7 @@ class IphoneOvertakenTest {
             val api = fake(FakeScene.VAULTS)
             val m = model(api)
             api.script.holdNext()
-            m.runIn(Section.PASSWORD_CHANGE, { settings.changeMasterPassword(FakeScenes.PASSWORD, "a much longer master password, 2026!") })
+            m.runIn(SaidSection.PASSWORD_CHANGE, { settings.changeMasterPassword(FakeScenes.PASSWORD, "a much longer master password, 2026!") })
             assertTrue(api.script.holding)
             signOut(m)
             assertIs<EntryScreen.FirstRun>(api.snapshot.entry)

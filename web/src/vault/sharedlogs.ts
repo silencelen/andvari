@@ -295,12 +295,12 @@ export class SharedLogSession {
 
   /**
    * Vaults whose key is not in use yet and whose outcome can change without a new vault row: "connect first" (a
-   * contact may become current here, by the one-tap list or a confirmation), an unrecorded answer, or an open ask.
-   * The store re-decides them on every pull.
+   * contact may become current here, by the one-tap list or a confirmation), an unrecorded answer, an open ask, or an
+   * accept that waits for a read of the vault's log of its own. The store re-decides them on every pull.
    */
   undecided(): string[] {
     const out: string[] = [];
-    for (const [id, a] of this.outcomes) if (a.kind === "connect_first" || a.kind === "not_recorded" || a.kind === "ask") out.push(id);
+    for (const [id, a] of this.outcomes) if (a.kind === "connect_first" || a.kind === "not_recorded" || a.kind === "ask" || a.kind === "accept_waits") out.push(id);
     return out;
   }
 

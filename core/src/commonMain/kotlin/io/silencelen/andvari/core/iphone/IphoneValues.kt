@@ -55,7 +55,7 @@ enum class ModelLine {
 }
 
 /** The part of a screen that shows an answer in place, beside its own fields, rather than under the screen's top. */
-enum class Section {
+enum class SaidSection {
     DEVICE_LINK,
     TWO_STEP,
     PASSWORD_CHANGE,
@@ -107,7 +107,7 @@ class Said internal constructor(
     val place: Place,
     val result: IntentResult?,
     val words: Words,
-    val section: Section? = null,
+    val section: SaidSection? = null,
     val retryAfterSeconds: Int = 0,
 )
 

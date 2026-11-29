@@ -277,17 +277,17 @@ class IphoneSaidTest {
     fun anAnswerInASectionIsSaidOnlyInThatSection() {
         val (api, m) = openVault()
         api.script.forceNext(io.silencelen.andvari.core.app.PasswordChangeResult.WRONG_PASSWORD)
-        m.runIn(Section.PASSWORD_CHANGE, { settings.changeMasterPassword("not it", "a much longer master password, 2026!") })
+        m.runIn(SaidSection.PASSWORD_CHANGE, { settings.changeMasterPassword("not it", "a much longer master password, 2026!") })
         val s = api.snapshot
-        val said = assertNotNull(m.saidIn(s, Section.PASSWORD_CHANGE), "said in the password change's section")
-        assertEquals(Section.PASSWORD_CHANGE, said.section)
-        assertNull(m.saidIn(s, Section.DELETION), "not in another section")
-        assertNull(m.saidIn(s, Section.DEVICE_LINK))
+        val said = assertNotNull(m.saidIn(s, SaidSection.PASSWORD_CHANGE), "said in the password change's section")
+        assertEquals(SaidSection.PASSWORD_CHANGE, said.section)
+        assertNull(m.saidIn(s, SaidSection.DELETION), "not in another section")
+        assertNull(m.saidIn(s, SaidSection.DEVICE_LINK))
         api.script.forceNext(VaultActionResult.NOT_ALLOWED)
         m.run({ vaults.createVault("Trips") })
         val plain = assertNotNull(m.saidOn(api.snapshot))
         assertNull(plain.section, "a plain answer is under the screen's top")
-        assertNull(m.saidIn(api.snapshot, Section.PASSWORD_CHANGE), "and the section's answer went with it")
+        assertNull(m.saidIn(api.snapshot, SaidSection.PASSWORD_CHANGE), "and the section's answer went with it")
     }
 
     /**

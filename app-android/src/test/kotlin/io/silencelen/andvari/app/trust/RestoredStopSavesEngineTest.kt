@@ -569,20 +569,11 @@ class RestoredStopSavesEngineTest {
         assertTrue(p.files.deleted.isEmpty(), "nothing is deleted")
         assertEquals(0, rec.deletes)
         p.files.openFails = false
-        // A failed try leaves the shared code's check a new object, so the next press over the old one answers STALE:
-        // the question stands again, read afresh (still the copy that cannot be opened), and nothing is deleted.
+        // Once the file opens, the shared code's reading of the copy's mark succeeds and its check becomes a new object;
+        // the next press over the check the question kept still tries, since a try deletes nothing, and opens the vault.
         ask.tryAgain()
-        assertEquals(listOf(PlainResult.FAILED, PlainResult.STALE), answers)
-        assertEquals(SignOutAsk.Step.FIRST, ask.step)
-        val fresh = assertDeadEndAsk(ask, unlockTries = false)
-        assertNotSame(check, fresh)
-        assertSame(p.api.signOutCheck(), fresh)
-        assertNull(p.api.content, "the copy has not been tried yet")
-        assertTrue(p.files.deleted.isEmpty())
-        answers.clear()
-        ask.tryAgain()
-        assertEquals(listOf(PlainResult.DONE), answers)
-        assertEquals(3, rec.tries)
+        assertEquals(listOf(PlainResult.FAILED, PlainResult.DONE), answers)
+        assertEquals(2, rec.tries)
         assertEquals(SignOutAsk.Step.CLOSED, ask.step)
         assertFalse(ask.trying)
         assertNotNull(p.api.content, "the vault is open")

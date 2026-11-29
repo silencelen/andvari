@@ -54,7 +54,7 @@ const DIRECT_READS: Record<string, readonly [number, string]> = {
   hardDropLocal: [2, "the drop of a vault's rows, called only by dropWithoutHeldCopy"],
   moveStoredOutside: [1, "the removal's notice: the items a move's deletion left behind"],
   materializeConflict: [2, "a conflict copy of a row this pull served; sealed under the seal's gate and sent through the one sender"],
-  materializeConflictFromServerItem: [1, "a conflict copy the server's answer to this browser's own change displaced; sent through the one sender"],
+  conflictCopyMutation: [1, "a conflict copy the server's answer to this browser's own change displaced; sealed here, and sent through the one sender or the kept queue"],
   noteBroughtBack: [1, "the name of an item a change of this browser brought back, for its notice"],
   coalesceQueuedPuts: [1, "the queue's own: the pre-edit value of a change already made here"],
   revertDeniedMutation: [1, "the queue's own: a change the server denied is reverted"],

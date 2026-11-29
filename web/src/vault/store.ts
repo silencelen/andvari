@@ -42,7 +42,7 @@ import {
 } from "./itemhome";
 import type { ClientStateStore } from "./accountstatesync";
 import { type Roster, type SharedLogSession, vaultNameUnder } from "./sharedlogs";
-import { itemLogHead } from "./itemhead";
+import { itemLogHead, stampLogHead } from "./itemhead";
 import type { AppendOpts, AppendOutcome, HeldChange, HeldKnown, LogAction, LogStatus, MoveRecord, ResendOutcome, WatchFinding } from "./logstore";
 import { VAULT_META_MOVE_OF } from "./logstore";
 import type { VaultState } from "../crypto/trust/vaultlog";
@@ -56,13 +56,14 @@ import { counterJumped, markRestoreStop, restoreStopped } from "./restorestop";
  *
  * `baseItemRev`/`pre` are what the folded put rides: the oldest folded row's base rev, and the
  * burst's original pre-edit value. `rows` is the fold itself — the dequeued mutations with their
- * durable pre-edit blobs, in their original FIFO order — kept so the one path that throws the
- * folding save away can put the member's offline backlog back instead of destroying it.
+ * durable pre-edit blobs and their in-memory pre-edit snapshots, in their original FIFO order —
+ * kept so that every path that throws the folding save away can put the member's offline backlog
+ * back instead of destroying it, snapshots included (a later fold or denial reads them).
  */
 type FoldedPuts = {
   baseItemRev: number;
   pre: VaultItem | null;
-  rows: Array<{ mutation: Mutation; preEdit?: QueuedPreEdit }>;
+  rows: Array<{ mutation: Mutation; preEdit?: QueuedPreEdit; snapshot?: PreEditSnapshot }>;
 };
 
 export interface VaultItem {
@@ -159,6 +160,29 @@ interface Displaced {
   item: WireItem;
   winnerRev: number;
   pushedVaultId: string;
+  /** This browser's put that the server answered `conflict` and that displaced [item]. */
+  put?: Mutation;
+}
+
+/** The mark at the end of a conflict copy's name: " (conflict <the displaced value's date>)". */
+const CONFLICT_MARK = / \(conflict [+-]?\d{4,6}-\d{2}-\d{2}\)$/;
+
+/**
+ * [doc] with one conflict mark taken off the end of its name, as JSON that compares by content alone. The shared vault's
+ * log head that each write carries (stampLogHead) is left out: it says which device wrote when, not what was saved.
+ */
+function contentApartFromMark(doc: ItemDoc): string {
+  return canonicalJson(stampLogHead({ ...doc, name: doc.name.replace(CONFLICT_MARK, "") }, null));
+}
+
+/** How many revisions below an item's newest are tried when a copy's id is checked against that item. */
+const COPY_ID_SEARCH = 4096;
+
+/** A conflict copy that is not in the kept queue: the displaced value, and the mutation id its put is sent under at every
+ *  try, so that a send whose answer was lost is answered by the server's dedup and never makes a second copy. */
+interface HeldCopy {
+  displaced: Displaced;
+  mutationId: string;
 }
 
 /** The reason a grant went away (spec 03 §11), as delivered in removedGrantsInfo. */
@@ -805,11 +829,10 @@ export const READ_ONLY_COPY_REFUSED = "Not saved: this server's identity changed
 export const READ_ONLY_ENDED_REFUSED = "Not saved: the server signed this browser out, so this copy is read-only until you sign in again. You can still read, copy and export it.";
 
 /**
- * PLACEHOLDER (24 November 2026): what a write says on a browser that stopped after a jump of the server's counter (the
- * server was put back from a backup; vault/restorestop.ts). A draft, not approved. Must say: nothing can be saved in this
- * browser now, and what ends that: signing out, then signing in again.
+ * What a save says on a copy that stopped because the server's counter jumped (the server was put back to an earlier
+ * state; vault/restorestop.ts): nothing can be saved here until the person signs out and signs in again.
  */
-export const READ_ONLY_RESTORED_REFUSED = "⟦Nothing can be saved here until you sign out and sign in again.⟧";
+export const READ_ONLY_RESTORED_REFUSED = "Not saved: andvari stopped using this server on this device. Nothing can be saved here until you sign out and sign in again.";
 
 /**
  * Why a session is a read-only copy (design §4.4): its pin is forked, the server ended the session, or the server's
@@ -1144,6 +1167,16 @@ export class VaultStore {
    *  reverted in flushChunk; kept here (mutationId → reason) so save()/remove() can learn
    *  their own row's fate and throw the honest editor error instead of reporting success. */
   private rejectedMutationIds = new Map<string, string>();
+  /** The changes of saves whose send is under way (mutationId → whether the server has taken it):
+   *  flushChunk marks a watched row true when the server answered it applied, as a duplicate of
+   *  one applied, or as a conflict settled in its favour. A send goes in parts, so a later part
+   *  can fail after the part with the save's change was taken; the save reads this to tell that
+   *  apart from a change that was never taken. Only a save adds or removes an entry. */
+  private sendsWatched = new Map<string, boolean>();
+  /** Conflict copies that could not go into the kept queue (its storage refused the row, the seal refused, or this
+   *  browser keeps no queue) and are not made yet. The displaced value exists only in the server's answer, so it is held
+   *  here and the copy is sent at this store's next send, each copy on its own. Not kept across a reload. */
+  private unmadeConflictCopies: HeldCopy[] = [];
   /** H38: the highest rev a live bell has announced. A bell that rings while a pull is in
    *  flight JOINS that pull (single-flight) — whose GET /sync was issued before the bell's
    *  commit — so its rev would otherwise be discarded and the change stay invisible until
@@ -2972,11 +3005,17 @@ export class VaultStore {
           // NullCache: the buffered enqueue was a no-op — send the in-memory copies directly
           // through the same result-settling path (memory-only stores keep replay-on-restore;
           // a transport loss here is the pre-cache posture, nothing durable exists to keep).
+          // A later slice that fails does not skip the copies of the slices the server took: each is made on its own,
+          // and one it cannot make is held for the next send (neither step throws).
           const displaced: Displaced[] = [];
-          for (let i = 0; i < replayMutations.length; i += VaultStore.SERVER_BATCH_MAX) {
-            await this.flushChunk(replayMutations.slice(i, i + VaultStore.SERVER_BATCH_MAX), displaced);
+          try {
+            for (let i = 0; i < replayMutations.length; i += VaultStore.SERVER_BATCH_MAX) {
+              await this.flushChunk(replayMutations.slice(i, i + VaultStore.SERVER_BATCH_MAX), displaced);
+            }
+          } finally {
+            await this.keepConflictCopies(displaced, []);
+            await this.makeHeldConflictCopies();
           }
-          for (const d of displaced) await this.materializeConflictFromServerItem(d);
         }
       } catch (e) {
         console.warn("reinstate replay flush failed — the replayed edits stay queued for the next sync", e);
@@ -3013,19 +3052,118 @@ export class VaultStore {
 
   private async flushQueueOnce(): Promise<void> {
     const displaced: Displaced[] = []; // PDD-1: (losing serverItem, winner rev)
-    for (;;) {
-      // Read under the copy's lock before each batch: a stop another tab made after a jump of the server's counter sends
-      // nothing more of this queue (vault/restorestop.ts).
-      if (await this.restoreStopMarked()) return;
-      // A queued change of a vault this browser may not write to now stays queued, unsent: until the removal's rule has
-      // run (it then goes with the vault's held copy, as a removed person's unsent changes do, moveToHolding), or until
-      // a withheld vault's log has been read through. A frozen vault's change is never sent.
-      const chunk = (await this.cache.pending()).filter((m) => this.mayWrite(m.vaultId)).slice(0, VaultStore.SERVER_BATCH_MAX);
-      if (chunk.length === 0) break;
-      const progressed = await this.flushChunk(chunk, displaced); // rejects offline → propagates
-      if (!progressed) break; // defensive: the server returns one result per mutation
+    // The conflict copies this drain put into the kept queue. The drain's parts leave them out, and they are sent after
+    // the parts, on the road that ends the drain with a failure too, each on its own: a copy's own failure leaves it
+    // queued and changes nothing of what the drain answers.
+    const copies: Mutation[] = [];
+    try {
+      for (;;) {
+        // Read under the copy's lock before each batch: a stop another tab made after a jump of the server's counter sends
+        // nothing more of this queue (vault/restorestop.ts).
+        if (await this.restoreStopMarked()) return;
+        // A queued change of a vault this browser may not write to now stays queued, unsent: until the removal's rule has
+        // run (it then goes with the vault's held copy, as a removed person's unsent changes do, moveToHolding), or until
+        // a withheld vault's log has been read through. A frozen vault's change is never sent.
+        const ownCopies = new Set(copies.map((m) => m.mutationId));
+        const chunk = (await this.cache.pending())
+          .filter((m) => this.mayWrite(m.vaultId) && !ownCopies.has(m.mutationId))
+          .slice(0, VaultStore.SERVER_BATCH_MAX);
+        if (chunk.length === 0) break;
+        let progressed: boolean;
+        try {
+          progressed = await this.flushChunk(chunk, displaced); // rejects offline → propagates
+        } finally {
+          // The values a part's conflicts displaced exist only in the server's answers: each copy goes into the kept
+          // queue at once, also when a bisected half of the part failed after the other half was answered. Only a
+          // change the server answered adds to them, so a part that failed adds none.
+          await this.keepConflictCopies(displaced.splice(0), copies);
+        }
+        if (!progressed) break; // defensive: the server returns one result per mutation
+      }
+    } catch (e) {
+      // A later part failed after earlier parts were taken: their copies are sent now, before the failure goes on. One
+      // whose own send fails stays where it is (the queue, or memory) for the next send, and the caller gets the send's
+      // failure, not the copy's.
+      await this.sendQueuedCopies(copies);
+      await this.makeHeldConflictCopies();
+      throw e;
     }
-    for (const d of displaced) await this.materializeConflictFromServerItem(d);
+    await this.sendQueuedCopies(copies);
+    await this.makeHeldConflictCopies();
+  }
+
+  /**
+   * Puts the conflict copy of each of [ds] into the kept queue as a change of its own: sealed now, under the displaced
+   * row's vault, with its own mutation id, so that a send whose answer was lost is answered by the server's dedup and a
+   * reload sends it like any other waiting change. One the queue cannot take (its storage refuses the row, the seal
+   * refuses, or this browser keeps no queue) is held in memory with its mutation id for the next send. Never throws.
+   */
+  private async keepConflictCopies(ds: Displaced[], copies: Mutation[]): Promise<void> {
+    for (const d of ds) {
+      const held: HeldCopy = { displaced: d, mutationId: crypto.randomUUID() };
+      try {
+        const ms = await this.conflictCopyMutation(d, held.mutationId);
+        if (ms.length === 0) continue;
+        const queued: Mutation[] = [];
+        if (this.cache.durable) {
+          for (const m of ms) {
+            if (!(await this.cache.enqueue(m))) break;
+            queued.push(m);
+          }
+        }
+        copies.push(...queued);
+        // Sealed again from the displaced value, the held copy's puts carry the same mutation ids, so one that did go
+        // into the queue is answered once.
+        if (queued.length === ms.length) continue;
+      } catch (e) {
+        console.warn("a conflict copy could not be kept in the queue; it is held in memory and sent at the next send", e);
+      }
+      this.unmadeConflictCopies.push(held);
+    }
+  }
+
+  /**
+   * Sends each of [copies], rows of the kept queue, on its own, and settles its row as the drain settles every row. One
+   * whose send fails stays queued for the next drain; nothing is sent while a restore stop holds. A copy's put conflicts
+   * where the copy's derived id is already taken on the server: by the same copy sent from another tab, by another
+   * device's copy of the live value, or by an edit of such a copy. What it displaced is settled by
+   * {@link conflictCopyMutation} like any displaced value, and what that keeps is queued and sent here too. Never throws.
+   */
+  private async sendQueuedCopies(copies: Mutation[]): Promise<void> {
+    for (let m = copies.shift(); m !== undefined; m = copies.shift()) {
+      const displaced: Displaced[] = [];
+      try {
+        if (await this.restoreStopMarked()) {
+          copies.splice(0);
+          return;
+        }
+        await this.flushChunk([m], displaced);
+      } catch (copyFailure) {
+        console.warn("a conflict copy could not be sent; it stays in the queue for the next drain", copyFailure);
+      }
+      await this.keepConflictCopies(displaced, copies);
+    }
+  }
+
+  /** Sends each conflict copy held in memory on its own, under its own mutation id; one whose send fails is held again.
+   *  Never throws. */
+  private async makeHeldConflictCopies(): Promise<void> {
+    if (this.unmadeConflictCopies.length === 0 || (await this.restoreStopMarked())) return;
+    for (const held of this.unmadeConflictCopies.splice(0)) {
+      try {
+        const ms = await this.conflictCopyMutation(held.displaced, held.mutationId);
+        if (ms.length > 0) await this.push(ms);
+      } catch (copyFailure) {
+        console.warn("a conflict copy could not be sent; it is held in memory and sent at the next send", copyFailure);
+        this.unmadeConflictCopies.push(held);
+      }
+    }
+  }
+
+  /** Whether the conflict copy [copyId] waits to be sent: in the kept queue, or held in memory. */
+  private async conflictCopyWaits(copyId: string): Promise<boolean> {
+    for (const h of this.unmadeConflictCopies) if ((await conflictCopyId(h.displaced.item.itemId, h.displaced.winnerRev)) === copyId) return true;
+    return (await this.cache.pending()).some((m) => m.itemId === copyId);
   }
 
   /**
@@ -3104,11 +3242,12 @@ export class VaultStore {
         if (r.status === "conflict" && m.op === "put" && r.serverItem?.deleted === true) {
           this.noteBroughtBack(m, r.newItemRev);
         } else if (r.status === "conflict" && m.op === "put" && r.serverItem && r.newItemRev != null) {
-          displaced.push({ item: r.serverItem, winnerRev: r.newItemRev, pushedVaultId: m.vaultId });
+          displaced.push({ item: r.serverItem, winnerRev: r.newItemRev, pushedVaultId: m.vaultId, put: m });
         } else if (r.status === "conflict" && m.op === "put" && r.serverItemOmitted === true && r.newItemRev != null) {
           const d = await this.displacedFromHistory(m.itemId, m.vaultId, r.newItemRev);
-          if (d !== null) displaced.push(d);
+          if (d !== null) displaced.push({ ...d, put: m });
         }
+        if (this.sendsWatched.has(m.mutationId)) this.sendsWatched.set(m.mutationId, true); // taken, whatever comes later
         await this.cache.dequeue(m.mutationId); // applied / duplicate / handled conflict — definitive
         this.pendingSyncItemIds.delete(m.itemId);
         this.preEditByMutation.delete(m.mutationId); // committed — the C2 snapshot is obsolete
@@ -3806,7 +3945,16 @@ export class VaultStore {
     const mutations: Mutation[] = [];
     // A row this browser's own put brought back from a deletion (noteBroughtBack) displaced no version: its mark (an
     // older server's, or a replay journaled before the server stopped storing it) is only cleared, and nothing copied.
-    if (!this.itemsById.has(copyId) && !this.broughtBack.has(`${item.itemId}|${item.rev}`)) {
+    // A copy made from the displaced value that still waits to be sent (in the kept queue, or held in memory) is that
+    // copy: the flagged value, which is this browser's own, is not copied in its place. A flagged conflict copy (its name
+    // ends with the mark) is not copied either: the put that displaced a value from it settled that value
+    // (conflictCopyMutation), and a copy of the copy would only repeat the live value under a second mark.
+    if (
+      !this.itemsById.has(copyId) &&
+      !this.broughtBack.has(`${item.itemId}|${item.rev}`) &&
+      !CONFLICT_MARK.test(doc.name) &&
+      !(await this.conflictCopyWaits(copyId))
+    ) {
       const stamp = new Date(item.updatedAt).toISOString().slice(0, 10);
       const copyDoc: ItemDoc = { ...doc, name: `${doc.name} (conflict ${stamp})` };
       mutations.push(this.putMutation(provenance, copyId, copyDoc, 0));
@@ -3884,25 +4032,124 @@ export class VaultStore {
   }
 
   private async materializeConflictFromServerItem(d: Displaced): Promise<void> {
+    const ms = await this.conflictCopyMutation(d, crypto.randomUUID());
+    if (ms.length > 0) await this.push(ms);
+  }
+
+  /**
+   * The sealed puts that keep [d]'s displaced value, the first under [mutationId] and any second under an id derived
+   * from it (so a put sealed again for a re-send is answered by the server's dedup), or none (a reader, the wrong vault,
+   * a value this browser cannot open, a copy already here, nothing to keep). Where the put that displaced the value was
+   * not itself a conflict copy, the one put is the value's conflict copy, the mark at the end of its name; where it was,
+   * {@link keepFromConflictCopy} decides. A seal that refuses throws.
+   */
+  private async conflictCopyMutation(d: Displaced, mutationId: string): Promise<Mutation[]> {
     const losing = d.item;
-    if (this.account.roleFor(losing.vaultId) === "reader" || !this.account.canSealUnder(losing.vaultId)) return; // a reader's push would be denied
+    if (this.account.roleFor(losing.vaultId) === "reader" || !this.account.canSealUnder(losing.vaultId)) return []; // a reader's push would be denied
     // INV-CONFLICT (A1b): the displaced value must be the item we wrote, in the vault we wrote it to and its home; its
     // AD vault is then the vault the copy is sealed under (provenance (a)).
     if (serverItemDecision(d.pushedVaultId, losing.vaultId, this.homes.get(losing.itemId)) === "abort") {
       this.wrongVault.note(losing.vaultId);
-      return;
+      return [];
     }
+    const ownCopy = d.put === undefined ? null : this.openedConflictCopy(d.put);
+    if (ownCopy !== null) return this.keepFromConflictCopy(d, ownCopy, mutationId);
     let losingDoc: ItemDoc;
     try {
       losingDoc = this.account.decryptItem(losing);
     } catch {
-      return; // losing version under a held key (formatVersion too new) — nothing safe to copy
+      return []; // losing version under a held key (formatVersion too new) — nothing safe to copy
     }
     const copyId = await conflictCopyId(losing.itemId, d.winnerRev);
-    if (this.itemsById.has(copyId)) return; // already materialized
+    if (this.itemsById.has(copyId)) return []; // already materialized
     const stamp = new Date(losing.updatedAt).toISOString().slice(0, 10);
     const copyDoc: ItemDoc = { ...losingDoc, name: `${losingDoc.name} (conflict ${stamp})` };
-    await this.push([this.putMutation(envelopeProvenance(losing.vaultId), copyId, copyDoc, 0)]);
+    return [{ ...this.putMutation(envelopeProvenance(losing.vaultId), copyId, copyDoc, 0), mutationId }];
+  }
+
+  /**
+   * [put]'s own value where [put] is a conflict copy: a put whose value opens here and whose name ends with the conflict
+   * mark. Null for any other put, and where its value does not open (it is then settled like any other put's conflict).
+   */
+  private openedConflictCopy(put: Mutation): ItemDoc | null {
+    if (put.op !== "put" || put.item === undefined) return null;
+    let doc: ItemDoc;
+    try {
+      doc = this.account.decryptItem({
+        itemId: put.itemId,
+        vaultId: put.vaultId,
+        rev: put.baseItemRev,
+        createdAt: 0,
+        updatedAt: 0,
+        deleted: false,
+        conflict: false,
+        formatVersion: put.item.formatVersion,
+        attachmentIds: put.item.attachmentIds,
+        blob: put.item.blob,
+      });
+    } catch {
+      return null;
+    }
+    return CONFLICT_MARK.test(doc.name) ? doc : null;
+  }
+
+  /**
+   * [d.put], a conflict copy whose value is [ownCopy], displaced [d.item]: its derived id was already taken, or the copy
+   * was changed elsewhere. What was displaced is kept unless it is known to be somewhere else:
+   *  - it is the copy's own value apart from the mark (the same copy, sent from another tab or device): nothing is made;
+   *  - it is the live value of the item the copy was made from, apart from the mark (another device's copy of the value
+   *    the person still has, made by its pull while this copy waited): nothing is made;
+   *  - otherwise it may be a value a person saved (an edit of a copy, or an older value that is nowhere else): it is
+   *    kept as an item of its own under an id derived from the copy and the winning revision, with its name as it is,
+   *    so it never gets a second mark;
+   *  - it cannot be opened here: it cannot be compared nor sealed again, so it is put back as it is under the copy's id,
+   *    and the copy's own value is kept as an item of its own under the derived id.
+   * A comparison that cannot be made keeps the value: the live item is gone, or its revisions are too many to check.
+   */
+  private async keepFromConflictCopy(d: Displaced, ownCopy: ItemDoc, mutationId: string): Promise<Mutation[]> {
+    const put = d.put!;
+    const losing = d.item;
+    const keptId = await conflictCopyId(put.itemId, d.winnerRev);
+    if (this.openedItem(keptId) !== undefined) return []; // already kept
+    let losingDoc: ItemDoc | null;
+    try {
+      losingDoc = this.account.decryptItem(losing);
+    } catch {
+      losingDoc = null;
+    }
+    const provenance = envelopeProvenance(losing.vaultId);
+    if (losingDoc === null) {
+      if (losing.blob === null) return [];
+      const putBack: Mutation = {
+        mutationId: await uuidFromLabel(`put back|${mutationId}`),
+        op: "put",
+        itemId: put.itemId,
+        vaultId: losing.vaultId,
+        baseItemRev: d.winnerRev,
+        item: { formatVersion: losing.formatVersion, attachmentIds: losing.attachmentIds, blob: losing.blob },
+      };
+      return [{ ...this.putMutation(provenance, keptId, ownCopy, 0), mutationId }, putBack];
+    }
+    const displacedContent = contentApartFromMark(losingDoc);
+    if (displacedContent === contentApartFromMark(ownCopy)) return [];
+    if (await this.isLiveValueOfCopiedItem(put.itemId, losing, displacedContent)) return [];
+    return [{ ...this.putMutation(provenance, keptId, losingDoc, 0), mutationId }];
+  }
+
+  /**
+   * Whether [content] (an opened value apart from the mark) is the live value, apart from the mark, of the item that the
+   * conflict copy [copyItemId] was made from: an item of [displaced]'s vault whose derived copy id, at one of its
+   * revisions up to the newest this browser knows of it or of [displaced], is [copyItemId].
+   */
+  private async isLiveValueOfCopiedItem(copyItemId: string, displaced: WireItem, content: string): Promise<boolean> {
+    for (const live of this.openedItems()) {
+      if (live.vaultId !== displaced.vaultId || live.itemId === copyItemId || contentApartFromMark(live.doc) !== content) continue;
+      const newest = Math.max(live.rev, displaced.rev);
+      for (let rev = newest; rev >= 1 && newest - rev < COPY_ID_SEARCH; rev--) {
+        if ((await conflictCopyId(live.itemId, rev)) === copyItemId) return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -4312,9 +4559,10 @@ export class VaultStore {
     } catch {
       blobs = new Map();
     }
-    const rows: Array<{ mutation: Mutation; preEdit?: QueuedPreEdit }> = pending.map((q) => ({
+    const rows: FoldedPuts["rows"] = pending.map((q) => ({
       mutation: q,
       preEdit: blobs.get(q.mutationId),
+      snapshot: this.preEditByMutation.get(q.mutationId),
     }));
     for (const q of pending) {
       await this.cache.dequeue(q.mutationId);
@@ -4326,11 +4574,14 @@ export class VaultStore {
 
   /**
    * R32: put the folded rows back, in their original FIFO order, when the save that folded them
-   * is being thrown away. Called from exactly one place — save()'s definitive-error path — and
-   * deliberately best-effort: it runs while an error is already propagating, so a cache that
-   * refuses the re-enqueue must not replace the caller's real error with a cache error. The
-   * worst case of a failure here is the pre-R32 behaviour (the backlog is gone), which is what
-   * the caller was about to do anyway.
+   * is being thrown away: from the fold until the save's own row is seen in the queue (or its
+   * change has reached the server), every way out of save() that does not keep that change
+   * calls this first. Deliberately best-effort: it runs while an error is already propagating, so a cache that
+   * refuses the re-enqueue must not replace the caller's real error with a cache error. A row that
+   * does not go back is not in the queue any more: its edit is then only in this page's memory, which
+   * the caller keeps shown with the item marked as waiting, and a reload loses it. Each row that
+   * does go back gets its in-memory pre-edit snapshot back too, so a later fold starts from the
+   * burst's original value and a later denial reverts to it, as after a reload's hydrate.
    *
    * NOT a core twin, deliberately: core's sendOrQueue leaves the folding mutation QUEUED on an
    * ApiException (only an IOException on a non-durable cache dequeues it), so the newest doc
@@ -4343,13 +4594,40 @@ export class VaultStore {
    * whole queue is what the drain guarantees — not FIFO by authorship time.
    */
   private async restoreFoldedPuts(folded: FoldedPuts): Promise<void> {
+    // A row that is refused, or that does not land (a copy whose connection closed, or no copy at
+    // all), leaves its edit only in this page's memory; see above.
     for (const r of folded.rows) {
       try {
-        await this.cache.enqueue(r.mutation, r.preEdit);
+        if ((await this.cache.enqueue(r.mutation, r.preEdit)) && r.snapshot) this.preEditByMutation.set(r.mutation.mutationId, r.snapshot);
       } catch {
         // keep going: a partial restore is strictly better than none, and the caller is
         // already throwing the error the user will actually see.
       }
+    }
+  }
+
+  /**
+   * After the folded rows were put back (or tried to be), the page shows what it showed before the
+   * save that folded them: `before`, the newest of those edits, with the item marked as waiting,
+   * since those edits are unsent. Never the burst's original value: that would hide edits that are
+   * still queued (or, where they could not go back, are only on this page).
+   */
+  private async showPutBack(id: string, before: VaultItem | undefined): Promise<void> {
+    await this.revertOptimisticSave(id, before);
+    this.pendingSyncItemIds.add(id);
+  }
+
+  /**
+   * The send of a save's change failed after its row was queued and the folded rows were put back,
+   * and that row cannot be removed: it stays queued and carries every folded edit. The put-back
+   * rows are taken out again, so that a replay sends that one change and no older draft after it.
+   * A removal that throws here stops this (nothing more is tried) and its error propagates: the
+   * queue then holds the save's row first and the rows not yet taken out after it.
+   */
+  private async takeOutPutBack(folded: FoldedPuts): Promise<void> {
+    for (const r of folded.rows) {
+      await this.cache.dequeue(r.mutation.mutationId);
+      this.preEditByMutation.delete(r.mutation.mutationId);
     }
   }
 
@@ -4495,16 +4773,19 @@ export class VaultStore {
    * (the pull shows the server's truth for the item, e.g. a peer's tombstone; a failed
    * reconcile is not the point here) and then throw an ApiError carrying the server's reason
    * so the 413 row renders its upload sentence and everything else "Save failed — nothing
-   * was changed." (true after the revert).
+   * was changed." (true after the revert). Without [reconcile] it throws at once: a save that
+   * has just put its folded edits back leaves them for the next drain to send.
    */
-  private async throwIfRejected(m: Mutation): Promise<void> {
+  private async throwIfRejected(m: Mutation, reconcile = true): Promise<void> {
     const reason = this.rejectedMutationIds.get(m.mutationId);
     if (reason === undefined) return;
     this.rejectedMutationIds.delete(m.mutationId);
-    try {
-      await this.sync();
-    } catch {
-      /* the rejection is the verdict that matters; a failed reconcile trues up later */
+    if (reconcile) {
+      try {
+        await this.sync();
+      } catch {
+        /* the rejection is the verdict that matters; a failed reconcile trues up later */
+      }
     }
     const status = reason === "item_attachment_quota" || reason === "body_too_large" ? 413 : 400;
     throw new ApiError(status, reason, `the server refused this write: ${reason}`);
@@ -4638,52 +4919,61 @@ export class VaultStore {
     // H37: fold this item's own unsent queued puts into THIS one first — the folded base rev
     // (and the folded pre-edit truth) then ride the mutation below. See coalesceQueuedPuts.
     const folded = await this.coalesceQueuedPuts(id);
-    // A13 (q54): the fold has DURABLY dequeued this item's backlog, and the seal below is the step that can still
-    // refuse (sealDecision, INV-WRITE-KEY, or a removal/hold that landed during the fold's awaits). A refusal must put
-    // the backlog back — the R32 restore — before it propagates, or the member's offline edits vanish here while the
-    // optimistic envelope still shows them.
+    // The fold has DURABLY dequeued this item's backlog: until m's own row is seen in the queue, or m has reached the
+    // server, the folded rows exist only in `folded`. So every step up to the send that can still throw (the seal, which
+    // can refuse; the check whether the queue may be used; the queueing itself, which a full storage refuses; the
+    // optimistic apply and the envelope) puts the backlog back before the error propagates, and the send's own failure
+    // path below does the same. Without that the member's offline edits vanish here while the page still shows them.
     let m: Mutation;
+    let mayQueue: boolean;
+    let committedAt: number;
+    let optimisticRev: number;
+    let preEdit: VaultItem | null;
+    let enqueued = false;
     try {
       m = this.putMutation(provenance, id, doc, folded ? folded.baseItemRev : (existing?.rev ?? 0));
+      mayQueue = newFiles.length === 0 && (await this.offlineQueueAllowed());
+
+      committedAt = Date.now();
+      optimisticRev = (existing?.rev ?? 0) + 1; // the reconcile pull trues the rev up
+      // C2 snapshot: the value to restore if THIS write is later refused. When puts were folded
+      // that is the burst's ORIGINAL pre-edit value, not the intermediate draft `existing` now
+      // holds — reverting to a draft the user never confirmed would leave the refused edit half
+      // standing. (optimisticRev / optimisticUpdatedAt stay THIS save's: they are the guard that
+      // the live row is still ours to revert.)
+      preEdit = folded ? folded.pre : (existing ?? null);
+      // Enqueue durably BEFORE the send (D4: a retry converges on server dedup — the fresh-
+      // mutationId non-idempotent retry is gone). On NullCache this is a no-op (mayQueue already
+      // false there), so the direct flushChunk branch below sends m instead. M2: the pre-edit
+      // snapshot rides the row (sealed, local-only) so a denial classified only after a restart
+      // still reverts — hydrate reloads it into preEditByMutation.
+      // CR-01 (breaker #1): enqueue() now VERIFIES the row landed. A durable cache whose connection
+      // closed mid-session (sibling wipe / force-close) keeps durable=true but no-ops every write
+      // (§D.2a) — so an unverified enqueue would black-hole this save yet flushQueue would drain an
+      // empty queue and report SUCCESS. When the row did NOT land, demote the dead handle and refuse
+      // the queue so the send below routes to the REAL flushChunk (refuse-not-degrade), never silent.
+      enqueued = await this.cache.enqueue(m, this.durablePreEdit(preEdit, "put", optimisticRev, committedAt));
+      if (!enqueued) {
+        this.demoteCache(); // no-op if already cache-less; else sever the dead handle
+        mayQueue = false; // this write can't be durably queued — do the real send or refuse
+      }
+      // Optimistic apply — memory AND disk — so the item renders immediately with a "pending
+      // sync" mark and survives a restart (the queue row carries the mutation, not the envelope).
+      // C2 (a): the pre-edit truth, keyed by mutationId — if this write is later classified a
+      // GENUINE denial, surfaceStagedDenials restores exactly this (memory + disk) so the
+      // refused value cannot outlive its refusal.
+      this.preEditByMutation.set(m.mutationId, { pre: preEdit, op: "put", optimisticRev, optimisticUpdatedAt: committedAt });
+      this.itemsById.set(id, { itemId: id, vaultId: targetVaultId, rev: optimisticRev, updatedAt: committedAt, formatVersion: m.item!.formatVersion, doc });
+      this.undecryptableById.delete(id); // it decrypts by construction — we wrote it
+      this.pendingSyncItemIds.add(id);
+      await this.persistEnvelope(id, targetVaultId, committedAt, optimisticRev, m);
     } catch (e) {
-      if (folded) await this.restoreFoldedPuts(folded);
+      // Once m's row is in the queue it carries the backlog, and putting the folded rows back as well would replay
+      // older drafts after it. Memory is left as it is: it shows the edits and keeps the item marked as waiting, which
+      // is true whether or not the rows could be put back.
+      if (folded && !enqueued) await this.restoreFoldedPuts(folded);
       throw e;
     }
-    let mayQueue = newFiles.length === 0 && (await this.offlineQueueAllowed());
-
-    const committedAt = Date.now();
-    const optimisticRev = (existing?.rev ?? 0) + 1; // the reconcile pull trues the rev up
-    // C2 snapshot: the value to restore if THIS write is later refused. When puts were folded
-    // that is the burst's ORIGINAL pre-edit value, not the intermediate draft `existing` now
-    // holds — reverting to a draft the user never confirmed would leave the refused edit half
-    // standing. (optimisticRev / optimisticUpdatedAt stay THIS save's: they are the guard that
-    // the live row is still ours to revert.)
-    const preEdit = folded ? folded.pre : (existing ?? null);
-    // Enqueue durably BEFORE the send (D4: a retry converges on server dedup — the fresh-
-    // mutationId non-idempotent retry is gone). On NullCache this is a no-op (mayQueue already
-    // false there), so the direct flushChunk branch below sends m instead. M2: the pre-edit
-    // snapshot rides the row (sealed, local-only) so a denial classified only after a restart
-    // still reverts — hydrate reloads it into preEditByMutation.
-    // CR-01 (breaker #1): enqueue() now VERIFIES the row landed. A durable cache whose connection
-    // closed mid-session (sibling wipe / force-close) keeps durable=true but no-ops every write
-    // (§D.2a) — so an unverified enqueue would black-hole this save yet flushQueue would drain an
-    // empty queue and report SUCCESS. When the row did NOT land, demote the dead handle and refuse
-    // the queue so the send below routes to the REAL flushChunk (refuse-not-degrade), never silent.
-    const enqueued = await this.cache.enqueue(m, this.durablePreEdit(preEdit, "put", optimisticRev, committedAt));
-    if (!enqueued) {
-      this.demoteCache(); // no-op if already cache-less; else sever the dead handle
-      mayQueue = false; // this write can't be durably queued — do the real send or refuse
-    }
-    // Optimistic apply — memory AND disk — so the item renders immediately with a "pending
-    // sync" mark and survives a restart (the queue row carries the mutation, not the envelope).
-    // C2 (a): the pre-edit truth, keyed by mutationId — if this write is later classified a
-    // GENUINE denial, surfaceStagedDenials restores exactly this (memory + disk) so the
-    // refused value cannot outlive its refusal.
-    this.preEditByMutation.set(m.mutationId, { pre: preEdit, op: "put", optimisticRev, optimisticUpdatedAt: committedAt });
-    this.itemsById.set(id, { itemId: id, vaultId: targetVaultId, rev: optimisticRev, updatedAt: committedAt, formatVersion: m.item!.formatVersion, doc });
-    this.undecryptableById.delete(id); // it decrypts by construction — we wrote it
-    this.pendingSyncItemIds.add(id);
-    await this.persistEnvelope(id, targetVaultId, committedAt, optimisticRev, m);
 
     // SEND m (breaker #3 ONE denial path; C3 FIFO): on a DURABLE cache the send goes through
     // flushQueue itself — the drain is FIFO over the WHOLE queue, single-flighted, and §D.5
@@ -4695,6 +4985,7 @@ export class VaultStore {
     // NullCache path (enqueue is a no-op) sends m directly via flushChunk. Either way a
     // `denied` result is STAGED (not thrown) and an OFFLINE reject propagates.
     const displaced: Displaced[] = [];
+    this.sendsWatched.set(m.mutationId, false);
     try {
       if (this.cache.durable && enqueued) {
         await this.flushQueue(); // materializes its own displaced conflicts internally
@@ -4703,27 +4994,60 @@ export class VaultStore {
         await this.flushChunk([m], displaced);
       }
     } catch (e) {
-      // m was NOT sent (transport reject). success-as-QUEUED only while durable persistence is
-      // granted AND this is transport (never an ApiError — the server ANSWERED for those);
-      // otherwise refuse-not-degrade → drop the row, undo the optimistic apply, rethrow.
-      if (mayQueue && !(e instanceof ApiError)) return; // the item keeps its optimistic apply + pending-sync mark
-      // R32: this save is being thrown away, so UNDO the fold before dropping it. H37 folds the
-      // item's unsent queued puts into this one and dequeues them permanently — sound while the
-      // fold's row survives to carry them, and destructive here, where it does not. Without the
-      // restore, a member who edited offline for an hour and then hit a 429/5xx on the first save
-      // after reconnecting lost the entire durable backlog for that item, back to the pre-burst
-      // value, from rows that would simply have stayed queued before H37. Restore FIRST, so a
-      // dequeue/revert failure below cannot leave the queue emptied.
-      if (folded) await this.restoreFoldedPuts(folded);
-      await this.cache.dequeue(m.mutationId);
-      this.preEditByMutation.delete(m.mutationId);
-      await this.revertOptimisticSave(id, preEdit ?? undefined); // H37: the burst's original value, not the folded draft
-      // The server could not be reached (a fetch that never got an answer) and the change could not wait here: say why.
-      if (e instanceof TypeError) throw new OfflineNotSavedError(!this.cache.durable ? "no_offline_copy" : "not_persistent", e);
-      throw e;
+      // The drain sends the queue in parts: when the part with m was taken and a LATER part failed, m is saved. Its row
+      // is out of the queue and the server holds the change that carries the folded edits, so nothing is put back and
+      // the page keeps the new value; the save goes on as one that reached the server (its reconcile below fails like
+      // any reconcile whose pull fails, and the other items' rows stay queued for the next drain).
+      if (this.sendsWatched.get(m.mutationId) !== true) {
+        this.sendsWatched.delete(m.mutationId);
+        // m was NOT sent (transport reject). success-as-QUEUED only while durable persistence is
+        // granted AND this is transport (never an ApiError — the server ANSWERED for those);
+        // otherwise refuse-not-degrade → drop the row, undo the optimistic apply, rethrow.
+        if (mayQueue && !(e instanceof ApiError)) return; // the item keeps its optimistic apply + pending-sync mark
+        // R32: this save is being thrown away, so UNDO the fold before dropping it. H37 folds the
+        // item's unsent queued puts into this one and dequeues them permanently — sound while the
+        // fold's row survives to carry them, and destructive here, where it does not. Without the
+        // restore, a member who edited offline for an hour and then hit a 429/5xx on the first save
+        // after reconnecting lost the entire durable backlog for that item, back to the pre-burst
+        // value, from rows that would simply have stayed queued before H37. Restore FIRST, so a
+        // dequeue/revert failure below cannot leave the queue emptied.
+        if (folded) await this.restoreFoldedPuts(folded);
+        try {
+          await this.cache.dequeue(m.mutationId);
+        } catch (removal) {
+          if (!folded) throw removal;
+          // m's row stays queued and carries the folded edits, so it is the put-back rows that go: m then waits to be
+          // sent alone, shown with its new value and marked as waiting, as a save queued offline is.
+          await this.takeOutPutBack(folded);
+          return;
+        }
+        this.preEditByMutation.delete(m.mutationId);
+        // Without a fold this is the value from before this save. With one, it is the newest of the edits just put
+        // back, shown as waiting (showPutBack), whether or not each of them could go back.
+        if (folded) await this.showPutBack(id, existing);
+        else await this.revertOptimisticSave(id, existing);
+        // The server could not be reached (a fetch that never got an answer) and the change could not wait here: say why.
+        if (e instanceof TypeError) throw new OfflineNotSavedError(!this.cache.durable ? "no_offline_copy" : "not_persistent", e);
+        throw e;
+      }
+    } finally {
+      this.sendsWatched.delete(m.mutationId);
     }
-    for (const d of displaced) await this.materializeConflictFromServerItem(d);
-    await this.throwIfRejected(m);
+    // The direct send (no queue here, or its row did not land): each copy is made on its own, and one whose send fails is
+    // held for the next send instead of failing a save that reached the server.
+    await this.keepConflictCopies(displaced, []);
+    await this.makeHeldConflictCopies();
+    // The server refused m's row alone (per row, or a refused send narrowed down to it): the drain dropped the row and
+    // reverted the page to the burst's original value. Put the folded rows back, as on every way out of a save that
+    // does not keep its change, and show the newest of them as waiting. They wait for the next drain: the reconcile
+    // that throwIfRejected runs first would send them inside the very save that was refused, so it is left out here.
+    const refusedWithFold = folded !== null && this.rejectedMutationIds.has(m.mutationId);
+    if (refusedWithFold) {
+      await this.restoreFoldedPuts(folded);
+      // Only where the drain's revert ran: a fresher row that a pull brought in meanwhile is left as it is.
+      if (this.openedItem(id) === (preEdit ?? undefined)) await this.showPutBack(id, existing);
+    }
+    await this.throwIfRejected(m, !refusedWithFold);
 
     // m settled (applied → dequeued; or denied → staged) — or, if this call joined a drain
     // already past its row, it is still pending and the sync()'s own flushQueue sends it.
@@ -6885,10 +7209,10 @@ export class VaultStore {
       if (r.status === "conflict" && m?.op === "put" && r.serverItem?.deleted === true) {
         this.noteBroughtBack(m, r.newItemRev);
       } else if (r.status === "conflict" && m?.op === "put" && r.serverItem && r.newItemRev != null) {
-        displaced.push({ item: r.serverItem, winnerRev: r.newItemRev, pushedVaultId: m.vaultId });
+        displaced.push({ item: r.serverItem, winnerRev: r.newItemRev, pushedVaultId: m.vaultId, put: m });
       } else if (r.status === "conflict" && m?.op === "put" && r.serverItemOmitted === true && r.newItemRev != null) {
         const d = await this.displacedFromHistory(m.itemId, m.vaultId, r.newItemRev);
-        if (d !== null) displaced.push(d);
+        if (d !== null) displaced.push({ ...d, put: m });
       }
     }
     for (const d of displaced) await this.materializeConflictFromServerItem(d);

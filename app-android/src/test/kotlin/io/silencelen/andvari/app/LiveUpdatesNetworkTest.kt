@@ -177,18 +177,22 @@ class LiveUpdatesNetworkTest {
             val origin = "http://127.0.0.1:${s.port}"
             val (app, dialed) = sockets(origin)
             val watch = BellNetworkWatch("wifi", { app.endAll() }, {}, { 0L }, { _, _ -> })
+            val gotFirst = CompletableFuture<Unit>()
             runBlocking {
                 val read = async {
                     dialed.open(origin, ticket) { link ->
                         link.send("""{"type":"ping"}""")
                         val first = link.receive()
                         val t0 = System.nanoTime()
+                        gotFirst.complete(Unit)
                         val after = link.receive()
                         Triple(first, after, (System.nanoTime() - t0) / 1_000_000)
                     }
                 }
                 assertTrue(until(10_000) { dialed.connected.value })
                 assertTrue(until(10_000) { s.accepted.get() == 1 })
+                // The network goes away only after the first answer was read; the short wait lets the second read begin.
+                assertTrue(until(10_000) { gotFirst.isDone }, "the first answer was read")
                 delay(200)
                 watch.lost("wifi")
                 val (first, after, ms) = read.await()!!
@@ -280,7 +284,8 @@ class LiveUpdatesNetworkTest {
                 assertTrue(until(5_000) { bell.state == BellState.OPEN && s.accepted.get() == 2 }, "back: ${bell.state}")
                 val ms = (System.nanoTime() - t0) / 1_000_000
                 assertTrue(ms < 5_000, "back in $ms ms")
-                assertEquals(2, pongs.get())
+                // The server counts a pong on its own thread, after it has sent it: the count is waited for.
+                assertTrue(until(5_000) { pongs.get() == 2 }, "pongs: ${pongs.get()}")
                 assertEquals(2, client.mints.get(), "a fresh ticket for the new socket, minted by the bell as always")
                 assertEquals(1, watch.redials)
                 bell.stop()

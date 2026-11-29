@@ -2210,10 +2210,12 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     override suspend fun tryOpeningAgain(check: io.silencelen.andvari.core.app.SignOutCheck): PlainResult {
         kotlin.coroutines.coroutineContext.ensureActive()
         val now = signOutCheck() ?: return PlainResult.STALE
-        if (now !== check || !now.unopenableCopy) return PlainResult.STALE
+        // A try deletes nothing, so it is made over whichever check of this account the press carried, as long as the check
+        // handed now says the copy cannot be opened; only the answer says whether the carried check still holds.
+        if (!now.unopenableCopy || now.origin != check.origin || now.userId != check.userId) return PlainResult.STALE
         // Locked, this device holds no keys and no opening can be tried: answered as it is, nothing changed or published
         // (the check says so, [io.silencelen.andvari.core.app.SignOutCheck.unlockTriesAgain]; the unlock is the try there).
-        if (keeper.established == null) return PlainResult.FAILED
+        if (keeper.established == null) return answeredOver(check)
         // The same composition as the opening's; nothing is deleted on either road.
         val opened = try {
             openVault()
@@ -2229,9 +2231,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         if (!opened || v == null) {
             // A cancellation that the composition's own reads took for a failure is thrown on, not answered.
             kotlin.coroutines.coroutineContext.ensureActive()
-            if (kept == null) return PlainResult.FAILED
+            if (kept == null) return answeredOver(check)
             publish()
-            return PlainResult.FAILED
+            return answeredOver(check)
         }
         // The vault opened: what an opening does after its composition, before a cancellation meanwhile is thrown on, so
         // that an open vault is never left unpublished or without those steps.
@@ -2239,6 +2241,14 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         kotlin.coroutines.coroutineContext.ensureActive()
         return PlainResult.DONE
     }
+
+    /**
+     * The answer of a try of [tryOpeningAgain] that did not open the vault, or could not be made: FAILED where the check
+     * handed now is the very one the press carried, so an app that keeps it keeps this engine's own; STALE where it is
+     * another, or none is handed any more, so the app shows what holds now.
+     */
+    private fun answeredOver(check: io.silencelen.andvari.core.app.SignOutCheck): PlainResult =
+        if (signOutCheck() === check) PlainResult.FAILED else PlainResult.STALE
 
     /**
      * Whether the kept account's copy is stopped at a jump of the server's change counter, for the sign-out's check: with

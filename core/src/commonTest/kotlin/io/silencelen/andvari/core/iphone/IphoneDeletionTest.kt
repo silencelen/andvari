@@ -55,7 +55,7 @@ class IphoneDeletionTest {
         m.askToForgetUnknownDeletion()
         assertNotNull(m.forgetUnknownAsked.value, "the offer's second step")
         assertEquals(0, api.count("forgetUnknown"), "nothing is forgotten by the step")
-        m.forgetUnknownDeletion(Section.DELETION)
+        m.forgetUnknownDeletion(SaidSection.DELETION)
         m.onSnapshot(api.snapshot)
         assertEquals(1, api.count("forgetUnknown"))
         assertEquals(AppPhase.ENTRY, api.snapshot.phase, "the account is forgotten on this phone")
@@ -89,14 +89,14 @@ class IphoneDeletionTest {
     fun eachDeletionAnswerIsAValueInTheDeletionSection() {
         val (api, m) = at(FakeScene.DELETION)
         m.delete(api.fake, email = "someone.else@example.com")
-        val said = assertNotNull(m.saidIn(api.snapshot, Section.DELETION))
+        val said = assertNotNull(m.saidIn(api.snapshot, SaidSection.DELETION))
         assertEquals(DeletionResult.EMAIL_MISMATCH, said.result)
         assertNull(said.words.own)
         assertNull(m.saidOn(api.snapshot)?.takeIf { it.section == null }, "not under the screen's top")
         assertEquals(AppPhase.UNLOCKED, api.snapshot.phase)
 
         m.deleteAccount(assertNotNull(api.snapshot.account?.deletion), FakeScenes.EMAIL, "not the password", null)
-        assertEquals(DeletionResult.WRONG_PASSWORD, m.saidIn(api.snapshot, Section.DELETION)?.result)
+        assertEquals(DeletionResult.WRONG_PASSWORD, m.saidIn(api.snapshot, SaidSection.DELETION)?.result)
         assertNotNull(api.snapshot.account)
     }
 

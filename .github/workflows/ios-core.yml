@@ -102,11 +102,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Not on public-next yet, for a push to it or a pull request into it: the app is rebuilt in pieces and builds there once they have landed.
+  # Builds the app for the iOS simulator unsigned, then builds it again signed ad hoc and runs the one UI test that
+  # needs no server: a Debug build started with -AndvariNewEngine draws the new engine's first screen. Keeps the logs
+  # and the Kotlin framework's generated header, the interface Swift calls.
   app:
     name: app builds for the iOS simulator
     runs-on: macos-26
-    if: github.ref != 'refs/heads/public-next' && github.base_ref != 'public-next'
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -154,3 +155,61 @@ jobs:
           grep -E ': warning: ' xcodebuild.log | grep '/app-ios/' | sort -u | head -100
           tail -40 xcodebuild.log
           exit "$status"
+
+      # A fresh iPhone simulator on the newest installed iOS, chosen as app-ios/uitest/boot-simulator.sh chooses one
+      # (that script also trusts the UI tests' CA, which this test has no use for). The build for the test is signed
+      # ad hoc, as the UI tests' build is, so the simulator sees the entitlements (App Group). No team, no profile.
+      - name: The new engine's first screen on the simulator
+        run: |
+          mkdir -p out
+          NAME="andvari-bridge"
+          xcrun simctl delete "$NAME" > /dev/null 2>&1 || true
+          read -r RUNTIME DEVICE_TYPE < <(xcrun simctl list -j runtimes devicetypes | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          runtimes = [r for r in data["runtimes"] if r.get("isAvailable") and r.get("platform", "iOS") == "iOS" and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS")]
+          runtimes.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
+          runtime = runtimes[-1]
+          supported = [d["identifier"] for d in runtime.get("supportedDeviceTypes", []) if d.get("productFamily") == "iPhone"]
+          # A Face ID phone of the current line when there is one; any iPhone otherwise.
+          preferred = [d for d in supported if d.endswith(("iPhone-17", "iPhone-17-Pro", "iPhone-16", "iPhone-16-Pro"))]
+          print(runtime["identifier"], (preferred or supported)[0])
+          ') || true
+          if [ -z "${DEVICE_TYPE:-}" ]; then
+            echo "::error::no iPhone simulator runtime found"; xcrun simctl list runtimes; exit 1
+          fi
+          echo "runtime: $RUNTIME, device type: $DEVICE_TYPE"
+          UDID="$(xcrun simctl create "$NAME" "$DEVICE_TYPE" "$RUNTIME")"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          set +e
+          xcodebuild build-for-testing -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            > out/xcodebuild-build.log 2>&1
+          status=$?
+          grep -E ': error: ' out/xcodebuild-build.log | sort -u | head -100
+          if [ "$status" -ne 0 ]; then
+            tail -40 out/xcodebuild-build.log
+            exit "$status"
+          fi
+          xcodebuild test-without-building -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+            -only-testing:AndvariUITests/BridgeUITests -resultBundlePath out/BridgeUITests.xcresult \
+            > out/xcodebuild-test.log 2>&1
+          status=$?
+          grep -E "^Test Case .* (passed|failed|skipped)|error:|BridgeUITests: " out/xcodebuild-test.log | head -200
+          tail -15 out/xcodebuild-test.log
+          exit "$status"
+
+      - name: Keep the logs and the framework's header
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ios-app
+          path: |
+            xcodebuild.log
+            out
+            core/build/bin/iosSimulatorArm64/releaseFramework/AndvariCore.framework/Headers/AndvariCore.h
+          if-no-files-found: warn
+          retention-days: 7

@@ -716,6 +716,11 @@ export const SHARE_NOT_RECORDED = "Your answer wasn't saved. Nothing changed. Tr
  */
 export const SHARE_ANSWER_UNKNOWN = "andvari can't tell whether your answer was saved. If it was, the vault appears after the next sync; if it doesn't, answer again.";
 /**
+ * After the person accepted a shared vault whose history this browser has not yet read from the server since the
+ * accept: the answer is saved and the vault opens once that read is made. Shown only for that outcome.
+ */
+export const SHARE_ACCEPT_WAITS = "Your answer is saved. andvari checks the vault's history with the server before it opens the vault here. You don't need to do anything.";
+/**
  * PLACEHOLDER: the person declined a shared vault; the decline is saved on their account, but the message that tells
  * the owner (it also takes back their access) got no answer from the server, and is sent again the next time they
  * unlock. Must say: you declined it; the owner may still see you as invited until it goes through; nothing to do.
@@ -1232,12 +1237,10 @@ export const ROSTER_NONE = "andvari hasn't checked this vault's history yet, so 
 /** Approved wording (decided on 2026-11-17): the log does not verify now; the list is the last one this browser verified. */
 export const ROSTER_STALE = "This shared vault's history doesn't check out right now. These are the members andvari last checked.";
 /**
- * PLACEHOLDER: the members' status line of a shared vault frozen on this browser (the server's record of the vault
- * contradicts itself), in place of ROSTER_STALE. Must say: the server's record of this vault contradicts itself, so
- * andvari has stopped checking and changing this vault in this browser, for good, and these are the members andvari
- * last checked. Never "right now".
+ * The status line of the members panel of a shared vault that is frozen in this browser because the server's record of it
+ * contradicts itself; it shows in place of ROSTER_STALE and tells the person that andvari has stopped for good.
  */
-export const ROSTER_FROZEN = "⟦The server's record of this vault contradicts itself, so andvari has stopped checking it in this browser, for good. These are the members andvari last checked.⟧";
+export const ROSTER_FROZEN = "The server's record of this vault contradicts itself, so andvari has stopped checking and changing it in this browser, for good. These are the members andvari last checked.";
 /** Approved wording (decided on 2026-11-17): the incoming-offer card; the offer is the owner's signed log entry (§3.5). {0} the owner's label. */
 export const OFFER_SIGNED = "The offer is signed by {0} in this vault's history. As its owner you would manage its members, and only you could rename it, hand it over or delete it.";
 /** Approved wording (decided on 2026-11-17): the generator over an existing password asks first ("tap" said nothing to a mouse or a keyboard). */

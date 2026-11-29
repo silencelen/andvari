@@ -70,37 +70,37 @@ class SentRequestWordOverOkHttpTest {
     fun aRequestTheServerTookWholeOnAKeptConnectionThatDropsIsMayHaveArrivedWhenTheSecondTryFindsNoServer() {
         val listener = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val origin = "http://127.0.0.1:${listener.localPort}"
-        // Which connection each request came on, and whether it was read whole (the server took it).
-        val taken = CopyOnWriteArrayList<Pair<Int, String>>()
+        // Every request the server read whole (the server took it). The server accepts one connection only, so every
+        // request it reads came on that one kept connection.
+        val taken = CopyOnWriteArrayList<String>()
         val connections = CopyOnWriteArrayList<Socket>()
         val server = thread(isDaemon = true) {
             runCatching {
+                // The one connection is accepted and served on this thread, so no thread waits in accept when the
+                // listener is closed below, and the close stops it listening at once. A close from another thread while
+                // one waits in accept leaves the socket listening until that wait ends: on a busy machine the library's
+                // second try was accepted in that gap.
+                val conn = listener.accept()
+                conn.soTimeout = 10_000
+                connections += conn
+                val input = conn.getInputStream()
+                val out = conn.getOutputStream()
                 while (true) {
-                    val conn = listener.accept()
-                    conn.soTimeout = 10_000
-                    connections += conn
-                    val index = connections.size
-                    thread(isDaemon = true) {
-                        runCatching {
-                            val input = conn.getInputStream()
-                            val out = conn.getOutputStream()
-                            while (true) {
-                                val request = readRequest(input) ?: break
-                                taken += index to request
-                                if (taken.size == 1) {
-                                    out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}".toByteArray())
-                                    out.flush()
-                                } else {
-                                    // Taken whole; the server goes before the connection drops, so a second try finds nothing.
-                                    listener.close()
-                                    conn.close()
-                                    break
-                                }
-                            }
-                        }
+                    val request = readRequest(input) ?: break
+                    taken += request
+                    if (taken.size == 1) {
+                        out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}".toByteArray())
+                        out.flush()
+                    } else {
+                        // Taken whole; the server goes before the connection drops, so a second try finds nothing.
+                        listener.close()
+                        conn.close()
+                        break
                     }
                 }
             }
+            // However the exchange ended, nothing listens after it.
+            runCatching { listener.close() }
         }
         val client = Dialer(PinStore(pinned(origin)), androidHttpClient(), "android").open(origin, null)
         try {
@@ -108,9 +108,8 @@ class SentRequestWordOverOkHttpTest {
             assertIs<WireResult.Ok<String>>(first, "the first request is answered, and its connection is kept")
             val second = runBlocking { client.call(WireRoute.PUSH, emptyMap(), null, body, false) { it } }
 
-            assertEquals(2, taken.size, "the server read both requests")
-            assertEquals(listOf(1, 1), taken.map { it.first }, "both on the one kept connection")
-            assertTrue(taken[1].second.endsWith(body), "the second was taken whole, its body included")
+            assertEquals(2, taken.size, "the server read both requests, both on the one kept connection")
+            assertTrue(taken[1].endsWith(body), "the second was taken whole, its body included")
             val none = assertIs<WireResult.NoAnswer>(second, "no answer came")
             assertEquals(NoAnswerKind.TRANSPORT, none.kind)
             assertEquals(false, none.neverLeft, "a request the server took is \"may have arrived\", never \"not sent\"")

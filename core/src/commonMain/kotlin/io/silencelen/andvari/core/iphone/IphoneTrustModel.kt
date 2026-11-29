@@ -170,11 +170,11 @@ class IphoneTrustModel(
      * As [runSaying], with the answer shown in place by the part of the screen [section], not under the screen's top.
      * [words] null: as [run] would say it.
      */
-    fun <R : IntentResult> runIn(section: Section, intent: suspend AppApi.() -> R, words: ((R) -> Words?)? = null, after: (R) -> Unit = {}): Job =
+    fun <R : IntentResult> runIn(section: SaidSection, intent: suspend AppApi.() -> R, words: ((R) -> Words?)? = null, after: (R) -> Unit = {}): Job =
         launchIntent(intent, words, after, section) ?: notLaunched()
 
     /** What was said in place by [section] on the screen [s] shows; null otherwise. */
-    fun saidIn(s: AppSnapshot, section: Section): Said? = saidOn(s)?.takeIf { it.section == section }
+    fun saidIn(s: AppSnapshot, section: SaidSection): Said? = saidOn(s)?.takeIf { it.section == section }
 
     /** As [run], with the screen's own [words] for a result. [words] answering null says nothing. */
     fun <R : IntentResult> runSaying(intent: suspend AppApi.() -> R, words: (R) -> Words?, after: (R) -> Unit = {}): Job =
@@ -193,7 +193,7 @@ class IphoneTrustModel(
      * read) is said above the screen, nothing is launched and nothing escapes; null is answered then, so that a caller's
      * mark of work under way is cleared at once.
      */
-    private fun <R : IntentResult> launchIntent(intent: suspend AppApi.() -> R, words: ((R) -> Words?)?, after: (R) -> Unit, section: Section? = null): Job? {
+    private fun <R : IntentResult> launchIntent(intent: suspend AppApi.() -> R, words: ((R) -> Words?)?, after: (R) -> Unit, section: SaidSection? = null): Job? {
         // The model ended: nothing is sent.
         if (closed) return null
         val place: Place
@@ -269,7 +269,7 @@ class IphoneTrustModel(
      * [asked], in [section]), nothing escapes, and the model can act afterwards. The keys being gone there is the lock,
      * said as the lock; a cancellation goes on as before.
      */
-    private inline fun answering(asked: Place, section: Section?, endsLandedAtAsk: Int, block: () -> Unit) {
+    private inline fun answering(asked: Place, section: SaidSection?, endsLandedAtAsk: Int, block: () -> Unit) {
         try {
             block()
         } catch (t: Throwable) {
@@ -420,7 +420,7 @@ class IphoneTrustModel(
      */
     internal fun <R : IntentResult> runEnd(
         personsEnd: Boolean,
-        section: Section?,
+        section: SaidSection?,
         intent: suspend AppApi.() -> R,
         words: ((R) -> Words?)?,
         after: (R) -> Unit,
@@ -660,7 +660,7 @@ class IphoneTrustModel(
         return r.sentence?.let { Words.key(it) } ?: Words.ofResult()
     }
 
-    internal fun note(place: Place, r: IntentResult, words: Words? = resultWords(r), section: Section? = null) {
+    internal fun note(place: Place, r: IntentResult, words: Words? = resultWords(r), section: SaidSection? = null) {
         saidFlow.value = words?.let { Said(place, r, it, section, api.retryAfterSeconds()) }
     }
 
@@ -1430,7 +1430,7 @@ class IphoneTrustModel(
      * the engine puts it (the first screen) and says nothing of its own; STALE closes the step; a throw is said in place
      * and the step stays. A second tap while one is under way sends nothing.
      */
-    fun forgetUnknownDeletion(section: Section? = null) {
+    fun forgetUnknownDeletion(section: SaidSection? = null) {
         val asked = forgetUnknownAskedFlow.value?.check ?: return
         if (!askHolds(AskKind.FORGET_UNKNOWN) || forgetUnknownCheck() !== asked) {
             closeAsks()
@@ -1483,7 +1483,7 @@ class IphoneTrustModel(
                     // The link ended meanwhile (approved, or another end): closing it is all that is left.
                     r == PlainResult.STALE -> api.devices.dismissDeviceLink()
                     // Never swallowed: the link is still on show, and the screen says why it was not cancelled.
-                    else -> note(placeOf(api.snapshot), r, wordsFor(r), Section.DEVICE_LINK)
+                    else -> note(placeOf(api.snapshot), r, wordsFor(r), SaidSection.DEVICE_LINK)
                 }
             }
         } else {
@@ -1506,7 +1506,7 @@ class IphoneTrustModel(
      * own state, say them). A second tap while one is under way sends nothing.
      */
     fun deleteAccount(screen: DeletionScreen, typedEmail: String, password: String, code: String?) {
-        runEnd(true, Section.DELETION, { settings.deleteAccount(screen, typedEmail, password, code) }, { r -> deletionWords(r) }) { deletionAnswered(it) }
+        runEnd(true, SaidSection.DELETION, { settings.deleteAccount(screen, typedEmail, password, code) }, { r -> deletionWords(r) }) { deletionAnswered(it) }
     }
 
     /** What a deletion says in place: nothing for DONE and an outcome not known; never "deleted" for anything else. */

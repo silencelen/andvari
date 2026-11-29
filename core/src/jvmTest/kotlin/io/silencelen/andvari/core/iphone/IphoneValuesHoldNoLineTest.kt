@@ -20,7 +20,7 @@ import kotlin.test.assertTrue
 class IphoneValuesHoldNoLineTest {
     /** Every value type the model hands a screen, over all its evenings. */
     private val valueTypes: List<Class<*>> = listOf(
-        ModelLine::class.java, Section::class.java, Place::class.java, Words::class.java, Said::class.java,
+        ModelLine::class.java, SaidSection::class.java, Place::class.java, Words::class.java, Said::class.java,
         WentWrong::class.java, KitRefusal::class.java, LinkActKind::class.java, LinkAct::class.java, NameAsk::class.java,
         SignOutStep::class.java, SignOutAskState::class.java, ForgetUnknownAsk::class.java,
     )

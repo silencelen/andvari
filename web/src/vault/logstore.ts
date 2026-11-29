@@ -161,6 +161,12 @@ export type Adoption =
        */
       readonly outcomeNotKnown?: true;
     }
+  /**
+   * The account records the person's accept of this `add`, and the key is not taken yet: no read of the vault's log that
+   * began after the accept has completed in this tab ({@link VaultLogStore.acceptWaits}). Nothing opens the vault and
+   * nothing asks again; the outcome is decided again at every pull, which reads the log.
+   */
+  | { readonly kind: "accept_waits"; readonly vaultId: string }
   | { readonly kind: "refused"; readonly vaultId: string; readonly reason: AdoptionRefusal };
 
 export type LogAction =
@@ -710,6 +716,11 @@ interface Standing {
   readonly frozeNow: boolean;
 }
 
+/** When a read of a vault's log began: this store's counter. */
+interface ReadBegin {
+  readonly tick: number;
+}
+
 export class VaultLogStore {
   private readonly identityPub: Uint8Array;
   /** The vaults whose decline this session signed a leave for (the answer itself, or {@link leaveAgainForDeclines}). */
@@ -731,6 +742,108 @@ export class VaultLogStore {
     private readonly clock: () => number = Date.now,
   ) {
     this.identityPub = identity.publicKey;
+  }
+
+  /**
+   * The order of what this store notes (a read's begin, the first sight of an accept): a counter, raised at each read's
+   * begin. It lives as long as this store, one tab's session, and is shared with nothing: no clock and nothing in the
+   * browser's storage decides whether a read came after an accept.
+   */
+  private tick = 0;
+  /**
+   * By vault: the accept of an `add` that the account records and this store has seen, with the counter at its first
+   * sight. It is noted at an accept given here before the account is written, and for an accept given in another tab or
+   * on another device at the first evaluation that finds it in the account's state ({@link sightOfAccept}). Only a read
+   * whose begin is above it counts for that accept, so the evaluation that notes it never takes the key in the same step.
+   */
+  private readonly firstSight = new Map<string, { readonly add: number; readonly tick: number }>();
+  /** By vault: when the latest-begun read of this store began that completed (verified to the head it served, nothing withheld). */
+  private readonly completeReads = new Map<string, ReadBegin>();
+  /** By vault: when the latest-begun read of this store began that the server answered below what is held, or with a fork. */
+  private readonly shortReads = new Map<string, ReadBegin>();
+
+  private noteRead(reads: Map<string, ReadBegin>, vaultId: string, begun: ReadBegin): void {
+    const had = reads.get(vaultId);
+    if (had === undefined || had.tick < begun.tick) reads.set(vaultId, begun);
+  }
+
+  /**
+   * Whether the standing a read wrote is what the storage holds now. An accept is decided from what is stored, so a read
+   * whose result the storage did not keep (a full storage, whose failure the app's storage seam swallows) ends no wait:
+   * a leave it found would otherwise be decided from the state before it.
+   */
+  private kept(vaultId: string, w: Standing): boolean {
+    const s = this.loadState(vaultId);
+    const same = w.state === null ? s === null : s !== null && s.head.seq === w.state.head.seq && s.head.hash === w.state.head.hash;
+    return same && this.flag(vaultId) === w.flag;
+  }
+
+  /**
+   * Notes the first sight of the account's accept of [vaultId] where the account records one of an `add` that this
+   * browser has no record of having adopted, and this store has not seen it yet: at the counter as it stands, so a read
+   * begun before this moment, or still in flight, never counts for it. A decline the account records ends the sight.
+   */
+  private sightOfAccept(vaultId: string): void {
+    const acc = this.account.local().accepted.get(vaultId);
+    if (acc === undefined) return;
+    if (acc.decision !== "accept") {
+      this.firstSight.delete(vaultId);
+      return;
+    }
+    if (this.firstSight.get(vaultId)?.add === acc.addSeq) return;
+    if (this.storage.get(this.k(vaultId, "adoptedAdd")) === String(acc.addSeq)) return;
+    this.firstSight.set(vaultId, { add: acc.addSeq, tick: this.tick });
+  }
+
+  /** Whether a read of [reads] began after this store first saw the accept of [add]; a read begun at that moment does not. */
+  private readSinceAccept(reads: Map<string, ReadBegin>, vaultId: string, add: number): boolean {
+    const r = reads.get(vaultId);
+    const seen = this.firstSight.get(vaultId);
+    return r !== undefined && seen !== undefined && seen.add === add && r.tick > seen.tick;
+  }
+
+  /**
+   * Whether a `leave` of this account may be stored for [vaultId] without this browser having seen it: one held here
+   * (on its way or waiting), or one kept as a watch after it was withdrawn or given up. While one may be, a key is never
+   * taken on the strength of a read alone.
+   */
+  private leaveOfMineMayBeStored(vaultId: string): boolean {
+    const mine = (frame: string): boolean => {
+      const parsed = parseLogEntry(fromB64(frame));
+      return parsed.ok && parsed.value.entry.kind === "leave" && parsed.value.entry.actor === this.me;
+    };
+    const p = this.pendingFor(vaultId);
+    if (p !== null && mine(p.frame)) return true;
+    return this.watchesOf(vaultId).some((w) => mine(w.frame));
+  }
+
+  /**
+   * Whether the person's accept of [vaultId] waits for a read of its own (the shared engine's rule): the account records
+   * an accept of this account's latest `add` in [s], this browser has no record that it adopted the vault under that
+   * `add` (`adoptedAdd`), and the key is not in this session's ring, or is but a leave of this account may be stored;
+   * and no read that began after this store first saw the accept has completed here. A leave of this account that may
+   * be stored keeps it waiting whatever the reads. The owner never waits: an owner cannot leave its own vault. Each call
+   * first notes the sight of an accept it finds ({@link sightOfAccept}).
+   */
+  acceptWaits(vaultId: string, s: VaultState | null = this.loadState(vaultId)): boolean {
+    this.sightOfAccept(vaultId);
+    if (s === null || s.owner === this.me || !(this.me in s.members)) return false;
+    const acc = this.account.local().accepted.get(vaultId);
+    if (acc === undefined || acc.decision !== "accept" || acc.addSeq !== latestAddSeq(s, this.me)) return false;
+    if (this.storage.get(this.k(vaultId, "adoptedAdd")) === String(acc.addSeq)) return false;
+    const leave = this.leaveOfMineMayBeStored(vaultId);
+    if (this.keys.has(vaultId) && !leave) return false;
+    return leave || !this.readSinceAccept(this.completeReads, vaultId, acc.addSeq);
+  }
+
+  /**
+   * Whether a waiting accept may take the key read-only (the shared engine's rule): a read begun after this store first
+   * saw the accept was answered below what this browser holds or with a fork, and no leave of this account may be stored
+   * for the vault.
+   */
+  private shortReadEndsWait(vaultId: string): boolean {
+    const acc = this.account.local().accepted.get(vaultId);
+    return acc !== undefined && this.readSinceAccept(this.shortReads, vaultId, acc.addSeq) && !this.leaveOfMineMayBeStored(vaultId);
   }
 
   /** The store's one question before a change leaves this browser (Account.mayWrite); until attached, every vault may be written. */
@@ -963,7 +1076,12 @@ export class VaultLogStore {
     // head, read from the account's state after this browser's last fetch, is one the served log must still reach. No
     // shortcut then: the log is read, and found withheld where the server serves less.
     const belowRecord = s !== null && recordAboveHead(record, s);
-    if (!force && !flagged && !belowRecord && s !== null && servedSeq === s.head.seq && servedHash === s.head.hash) return this.status(vaultId);
+    // An accept that waits for a read of its own is never answered by a served head equal to the one held. Asked before
+    // this read begins, so an accept this store sees here for the first time is noted first, and this read counts for it.
+    const waits = this.acceptWaits(vaultId, s);
+    if (!force && !flagged && !belowRecord && s !== null && servedSeq === s.head.seq && servedHash === s.head.hash && !waits) return this.status(vaultId);
+    // When this read began, before anything is fetched: only a read begun after the first sight of an accept ends its wait.
+    const begun: ReadBegin = { tick: ++this.tick };
     const hashes = this.hashes(vaultId);
     const known = new Map(hashes);
     if (record && s && record.genesisHash !== s.genesisHash) {
@@ -1000,6 +1118,7 @@ export class VaultLogStore {
         const fork = step.verdict === "fork";
         const at = (s?.head.seq ?? -1) + 1;
         const w = this.writeStanding(vaultId, { state: s, hashes }, fork ? { kind: "fork", at } : { kind: "failed", verdict: step.verdict });
+        if ((fork || w.frozeNow) && this.kept(vaultId, w)) this.noteRead(this.shortReads, vaultId, begun);
         if (fork || w.frozeNow) this.forgetFrozen(vaultId, null);
         return this.status(vaultId);
       }
@@ -1013,12 +1132,14 @@ export class VaultLogStore {
     // Joined with what is stored now: a higher state another tab stored stands, and this read goes on with the joined
     // state and hashes (a joined head above the served head is withheld, and the read ends here).
     const w = this.writeStanding(vaultId, { state: s, hashes }, { kind: "read", servedSeq: page.head.seq, short: s.head.seq < heldSeq || page.head.seq < s.head.seq, purgedAt: page.purged?.purgedAt ?? null });
+    if ((w.frozeNow || w.short) && this.kept(vaultId, w)) this.noteRead(this.shortReads, vaultId, begun);
     if (w.frozeNow) this.forgetFrozen(vaultId, null);
     if (w.state === null || w.frozeNow) return this.status(vaultId);
     this.noteGrace(w.state, page.head, page.deleted, true);
     if (w.short) return this.status(vaultId);
     // [seen]: the log was read from the server and verified to the head it served, nothing withheld.
     if (seen !== undefined) seen.read = true;
+    if (this.kept(vaultId, w)) this.noteRead(this.completeReads, vaultId, begun);
     // A change the server's own answer called stored, and another entry at its position in the log as verified now: the
     // server contradicted its own word, and the vault freezes at THIS read, whether or not anything touches that change
     // later (a look, a re-send, a withdrawal, a move's step). Nothing is said of the change, and it is dropped (freeze).
@@ -1133,6 +1254,10 @@ export class VaultLogStore {
   async adoption(vaultId: string): Promise<Adoption> {
     const s = this.loadState(vaultId);
     if (s === null || this.flag(vaultId).startsWith("failed:")) return { kind: "refused", vaultId, reason: "log_not_verified" };
+    // An accept with no read of its own takes no key, from the grant or from any wrap in the row (a cached one too). A
+    // log withheld or frozen by a read begun after the accept gives it read-only, as {@link readOnlyAdoption} does.
+    const standing = this.status(vaultId).kind;
+    if (this.acceptWaits(vaultId, s) && !((standing === "withheld" || standing === "frozen") && this.shortReadEndsWait(vaultId))) return { kind: "accept_waits", vaultId };
     const hashes = this.hashes(vaultId);
     const served: string[] = [];
     for (let i = 0; i <= s.head.seq; i++) served.push(hashes.get(i) ?? "");
@@ -1192,6 +1317,10 @@ export class VaultLogStore {
     const s = st.state;
     if (this.keys.has(vaultId)) return { kind: "adopted", vaultId, source: s.owner === this.me ? "owner_wrap" : "self_wrap" };
     if (st.kind === "frozen" && this.ownFrozenLeaveTaken(vaultId)) return null;
+    // An accept that waits takes the key here only where a read begun after it was answered short or with a fork and
+    // no leave of this account may be stored.
+    const waits = this.acceptWaits(vaultId, s) && !this.shortReadEndsWait(vaultId);
+    if (waits && online) return null;
     const served = this.servedOf(vaultId, s);
     const doc = this.account.local();
     const record = doc.vaults.get(vaultId) ?? null;
@@ -1200,6 +1329,11 @@ export class VaultLogStore {
     const w = await checkWrap(this.me, this.uvk, s, served, row !== null && row.wrappedVk !== "" ? row.wrappedVk : null, record, accepted, st);
     if (w.adopt) {
       if (online) return this.adopted(s, w.vk, w.source);
+      // The cached row: a wrap in it opens nothing while the accept waits.
+      if (waits) {
+        w.vk.fill(0);
+        return null;
+      }
       this.keys.set(vaultId, w.vk, memberAddOf(s, this.me));
       return { kind: "adopted", vaultId, source: w.source };
     }
@@ -1260,6 +1394,16 @@ export class VaultLogStore {
     // key out, and a key adopted again after it carries its new `add`).
     if (this.keys.has(s.vaultId)) vk.fill(0);
     else this.keys.set(s.vaultId, vk, memberAddOf(s, this.me));
+    // Which `add` this browser took the key under, kept for every tab and session: a reload with no connection opens the
+    // vault again with no read. One that cannot be written costs a read at the next start, never an opening.
+    const add = latestAddSeq(s, this.me);
+    if (add !== null && s.owner !== this.me) {
+      try {
+        this.storage.set(this.k(s.vaultId, "adoptedAdd"), String(add));
+      } catch {
+        /* the next start reads the log first */
+      }
+    }
     // Adopting writes the account's vault record (§3.6 (e)); nothing is written when it is already current.
     await this.writeVaultRecord(s);
     return { kind: "adopted", vaultId: s.vaultId, source };
@@ -1282,7 +1426,8 @@ export class VaultLogStore {
   /**
    * The person's answer to an incoming vault (T-R4). The prompt is derived again from this browser's own verified
    * state: only the vault id, the `add` and the owner the person was shown are taken from the caller, and an answer
-   * to a prompt that no longer stands changes nothing. Accept records `accepted` for that `add` and adopts; decline
+   * to a prompt that no longer stands changes nothing. Accept notes this store's first sight of it, records `accepted`
+   * for that `add`, reads the log once and adopts only after that read, or waits ({@link acceptWaits}); decline
    * records it and signs a `leave`, so the owner sees it and the server revokes the grant.
    */
   async answerIncoming(ask: { readonly vaultId: string; readonly addSeq: number; readonly owner: string }, accept: boolean): Promise<Adoption> {
@@ -1295,6 +1440,16 @@ export class VaultLogStore {
     if (early) return early;
     const s = this.loadState(ask.vaultId);
     if (s === null) return { kind: "refused", vaultId: ask.vaultId, reason: "log_not_verified" };
+    if (accept) {
+      // This store's first sight of the accept, before the account records it and in this store's memory only: only a
+      // read begun after it takes the key here. Another tab, or a later start, notes its own when it finds the accept in
+      // the account's state. Nothing is written to the browser's storage before the account write.
+      this.firstSight.set(ask.vaultId, { add: fresh.addSeq, tick: this.tick });
+    } else {
+      // A decline ends this browser's record of an adoption of the vault: what opens it again is a read.
+      this.firstSight.delete(ask.vaultId);
+      this.storage.remove(this.k(ask.vaultId, "adoptedAdd"));
+    }
     // Recording the answer writes the vault record too, so a re-add of the same vault is checked against this genesis.
     const w = await this.account.update((doc) =>
       withVaultHead(withAccepted(doc, { vaultId: ask.vaultId, owner: fresh.owner, addSeq: fresh.addSeq, at: this.clock(), decision: accept ? "accept" : "decline" }), ask.vaultId, s.genesisHash, s.head.seq, s.head.hash),
@@ -1320,9 +1475,22 @@ export class VaultLogStore {
       return { kind: "declined", vaultId: ask.vaultId, leave };
     }
     // An accept that is not in the account state adopts nothing: (d) needs the record. The person is asked again.
-    // [reason] "unknown" only for a write that went out and whose outcome cannot be told: it may be saved.
+    // [reason] "unknown" only for a write that went out and whose outcome cannot be told: it may be saved. The sight
+    // noted for it goes: should the account record the accept after all, the evaluation that finds it notes a later one.
+    if (!recorded) this.firstSight.delete(ask.vaultId);
     if (!recorded) return { kind: "not_recorded", vaultId: ask.vaultId, reason: w.kind === "refused" ? w.code : w.kind === "unknown" ? (w.sent ? "unknown" : "unreachable") : w.kind, ...(w.kind === "unknown" ? { outcomeNotKnown: true as const } : {}) };
-    return unverified() ?? this.adoption(ask.vaultId); // The log may have turned while the answer was written
+    // The accept's own read, before anything is decided: a leave of this account stored meanwhile (a decline on another
+    // device this browser has not heard of) is found here, and the vault opens nothing. A read that fails leaves the
+    // accept waiting; a stopped copy's traffic fails it before anything leaves the browser.
+    try {
+      await this.refresh(ask.vaultId, null, null, true);
+    } catch {
+      /* decided from the last verified state: the accept waits */
+    }
+    const after = this.status(ask.vaultId);
+    // A read begun after the accept and answered short or with a fork takes the key read-only, where nothing else stops it.
+    if (after.kind === "withheld" || after.kind === "frozen") return (await this.readOnlyAdoption(ask.vaultId, true)) ?? (this.acceptWaits(ask.vaultId) ? { kind: "accept_waits", vaultId: ask.vaultId } : { kind: "refused", vaultId: ask.vaultId, reason: "log_not_verified" });
+    return unverified() ?? this.adoption(ask.vaultId);
   }
 
   /**

@@ -721,16 +721,22 @@ open class FakeAppApi(
 
     override suspend fun tryOpeningAgain(check: io.silencelen.andvari.core.app.SignOutCheck): PlainResult {
         val now = signOutCheck() ?: return PlainResult.STALE
-        if (now !== check || !now.unopenableCopy) return PlainResult.STALE
-        // As the engine: locked, no keys are held, so the try answers FAILED and changes nothing (the unlock is the try).
-        if (phase == AppPhase.LOCKED) return PlainResult.FAILED
-        if (script.openingFailsOn) return PlainResult.FAILED
+        // As the engine: a try over whichever check of this account the press carried, while the check now says the copy
+        // cannot be opened.
+        if (!now.unopenableCopy || now.origin != check.origin || now.userId != check.userId) return PlainResult.STALE
+        // As the engine: locked, no keys are held, so no try is made and nothing changes (the unlock is the try).
+        if (phase == AppPhase.LOCKED) return answeredOver(check)
+        if (script.openingFailsOn) return answeredOver(check)
         val (server, account) = storedSession ?: return PlainResult.STALE
         opened(server, account)
-        if (phase != AppPhase.UNLOCKED || content == null) return PlainResult.FAILED
+        if (phase != AppPhase.UNLOCKED || content == null) return answeredOver(check)
         unopenableShown = false
         return PlainResult.DONE
     }
+
+    /** As the engine: a try that did not open the vault is FAILED over the very check handed now, STALE otherwise. */
+    private fun answeredOver(check: io.silencelen.andvari.core.app.SignOutCheck): PlainResult =
+        if (signOutCheck() === check) PlainResult.FAILED else PlainResult.STALE
 
     /** The sign-out's check said [io.silencelen.andvari.core.app.SignOutCheck.unopenableCopy], and no vault has opened since. */
     private var unopenableShown = false

@@ -304,11 +304,14 @@ interface AppApi {
 
     /**
      * The first answer where [SignOutCheck.unopenableCopy] ([SignOutCheck.tryAgainLabel]): the opening of this device's
-     * copy is tried again. [PlainResult.DONE] where a vault is now open over the copy ([signOutCheck] then hands the
-     * ordinary check of that copy); [PlainResult.FAILED] where it still cannot be opened (the copy and the same check
-     * stay); [PlainResult.STALE] where [check] is not what [signOutCheck] says now or does not say
-     * [SignOutCheck.unopenableCopy]. Never deletes anything and never signs out: the second answer is [signOutConfirmed]
-     * of the check. Additive.
+     * copy is tried again whenever the check [signOutCheck] hands now is of the same account as [check] and says
+     * [SignOutCheck.unopenableCopy], whichever check object [check] is: a try deletes nothing, so it needs no confirmation
+     * of the exact facts the person was shown. [PlainResult.DONE] where a vault is now open over the copy ([signOutCheck]
+     * then hands the ordinary check of that copy). Where it still cannot be opened, or no try can be made because this
+     * device is locked: [PlainResult.FAILED] where [signOutCheck] then hands [check] itself (the copy and that check
+     * stay), [PlainResult.STALE] where it hands another check or none. [PlainResult.STALE], and no try, where the check
+     * now is of another account, does not say [SignOutCheck.unopenableCopy], or there is none. Never deletes anything and
+     * never signs out: the second answer is [signOutConfirmed] of the very check the person saw. Additive.
      */
     suspend fun tryOpeningAgain(check: SignOutCheck): PlainResult
 
@@ -902,7 +905,8 @@ class SignOutCheck internal constructor(
     /**
      * Where [unopenableCopy] and this device is locked (it holds no keys, so no opening can be tried without the password):
      * the first answer leads to the unlock, which tries the opening again, instead of [AppApi.tryOpeningAgain] (which
-     * answers [PlainResult.FAILED] there and changes nothing). False everywhere else. Additive.
+     * tries nothing there and changes nothing: [PlainResult.FAILED] over this very check, [PlainResult.STALE] over another).
+     * False everywhere else. Additive.
      */
     val unlockTriesAgain: Boolean = false,
 ) {

@@ -113,7 +113,7 @@ class IphoneSignInResultsTest {
     /** Walked against the fake: each screen that asks for the master password, with the server refusing the proof. */
     @Test
     fun everyScreenThatAsksForTheMasterPasswordSaysARefusedProofAsTheServersRefusal() {
-        fun check(m: IphoneTrustModel, api: FakeAppApi, section: Section? = null, what: String) {
+        fun check(m: IphoneTrustModel, api: FakeAppApi, section: SaidSection? = null, what: String) {
             val said = assertNotNull(if (section == null) m.saidOn(api.snapshot) else m.saidIn(api.snapshot, section), what)
             assertEquals("PROOF_REFUSED", (said.result as Enum<*>).name, what)
             assertEquals(CopyKey.SERVER_REFUSED_PROOF, said.words.key, what)
@@ -122,8 +122,8 @@ class IphoneSignInResultsTest {
         var api = fake(FakeScene.VAULTS)
         var m = model(api)
         api.script.serverRefusesProof = true
-        m.runIn(Section.PASSWORD_CHANGE, { settings.changeMasterPassword(FakeScenes.PASSWORD, "a much longer master password, 2026!") })
-        check(m, api, Section.PASSWORD_CHANGE, "the password change")
+        m.runIn(SaidSection.PASSWORD_CHANGE, { settings.changeMasterPassword(FakeScenes.PASSWORD, "a much longer master password, 2026!") })
+        check(m, api, SaidSection.PASSWORD_CHANGE, "the password change")
         m.run({ settings.openTwoStep() })
         m.run({ settings.startTwoStep(assertNotNull(assertNotNull(snapshot.account).twoStep), FakeScenes.PASSWORD) })
         check(m, api, what = "turning two-step sign-in on")
@@ -141,8 +141,8 @@ class IphoneSignInResultsTest {
         api.script.serverRefusesProof = true
         m.run({ devices.submitDeviceDigits(assertIs(assertNotNull(snapshot.account).deviceLink), api.script.joiningDeviceCode) })
         val host = assertIs<DeviceLinkHost.Approvable>(assertNotNull(api.snapshot.account).deviceLink)
-        m.runIn(Section.DEVICE_LINK, { devices.approveWithPassword(host, FakeScenes.PASSWORD) })
-        check(m, api, Section.DEVICE_LINK, "approving a new device")
+        m.runIn(SaidSection.DEVICE_LINK, { devices.approveWithPassword(host, FakeScenes.PASSWORD) })
+        check(m, api, SaidSection.DEVICE_LINK, "approving a new device")
         assertIs<DeviceLinkHost.Approvable>(assertNotNull(api.snapshot.account).deviceLink, "nothing was approved")
 
         api = fake(FakeScene.RECOVERY)
@@ -155,8 +155,8 @@ class IphoneSignInResultsTest {
         m = model(api)
         api.script.serverRefusesProof = true
         val deletion = assertNotNull(assertNotNull(api.snapshot.account).deletion)
-        m.runIn(Section.DELETION, { settings.deleteAccount(deletion, deletion.email, FakeScenes.PASSWORD, null) })
-        check(m, api, Section.DELETION, "deleting the account")
+        m.runIn(SaidSection.DELETION, { settings.deleteAccount(deletion, deletion.email, FakeScenes.PASSWORD, null) })
+        check(m, api, SaidSection.DELETION, "deleting the account")
         assertEquals(AppPhase.UNLOCKED, api.snapshot.phase, "nothing was deleted")
 
         api = fake(FakeScene.KIT_NOT_MADE)
