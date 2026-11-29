@@ -800,8 +800,8 @@ class ForgetUnknownDeletion internal constructor(
      */
     val restoredStop: Boolean = false,
 ) {
-    /** Where [restoredStop]: [CopyKey.RESTORED_KEEP_SAVES], the question about a backup file, shown before [unsentLine]; null otherwise. Additive. */
-    val restoredLine: CopyLine? get() = if (restoredStop) CopyLine.of(CopyKey.RESTORED_KEEP_SAVES) else null
+    /** Where [restoredStop]: [CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT], the question about a backup file, shown before [unsentLine]; null otherwise. Additive. */
+    val restoredLine: CopyLine? get() = if (restoredStop) CopyLine.of(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT) else null
 
     val offerLine: CopyLine get() = CopyLine.of(CopyKey.DELETION_UNKNOWN_FORGET_OFFER)
     val confirmLine: CopyLine get() = CopyLine.of(CopyKey.DELETION_UNKNOWN_FORGET_CONFIRM, email, instance.name, instance.origin)

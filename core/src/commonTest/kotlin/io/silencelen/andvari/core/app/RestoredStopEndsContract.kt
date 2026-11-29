@@ -208,7 +208,7 @@ abstract class RestoredStopEndsContract {
         b.app.lock()
         val check = assertNotNull(b.app.forgetAfterUnknownDeletionCheck())
         assertTrue(check.restoredStop, "the check carries the stop")
-        assertEquals(CopyKey.RESTORED_KEEP_SAVES, check.restoredLine?.key, "and asks about the backup file")
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT, check.restoredLine?.key, "and asks about the backup file")
 
         val other = ForgetUnknownDeletion(check.email, check.instance, check.origin, check.userId, check.unsentChanges, check.restoredStop)
         assertEquals(PlainResult.STALE, b.app.forgetAfterUnknownDeletion(other), "twin: a check not on show")

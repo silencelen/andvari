@@ -176,7 +176,7 @@ class EngineRestoredStopOtherEndsTest {
         assertEquals(SaveQueued.QUEUED, ContentCapture.queue(e.queue, crypto, site, "caught@example.com", "caught-pass", e.instance.now))
         val check = assertNotNull(e.app.forgetAfterUnknownDeletionCheck())
         assertTrue(check.restoredStop, "the check carries the stop")
-        assertEquals(CopyKey.RESTORED_KEEP_SAVES, check.restoredLine?.key, "and asks about the backup file")
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT, check.restoredLine?.key, "and asks about the backup file")
         assertNull(check.unsentChanges, "locked: it cannot tell")
 
         val other = ForgetUnknownDeletion(check.email, check.instance, check.origin, check.userId, check.unsentChanges, check.restoredStop)

@@ -285,6 +285,118 @@ class RestoredStopUnreadableSettingsSignOutTest {
 
     private fun mode(f: File): String = PosixFilePermissions.toString(java.nio.file.Files.getPosixFilePermissions(f.toPath()))
 
+    @Test fun theQuestionOverUnreadableSettingsSaysTheBeforeLineWhileACopyIsKeptAndTheAfterLineFromASignInOn() = runBlocking<Unit> {
+        for (stopped in listOf(false, true)) {
+            val (r, _) = bed("andvari-line-$stopped", stopped)
+            val s = r.restart { damageSettings() }
+            assertTrue(s.m.keepUnknown.value, "the settings cannot be read")
+            assertEquals(Placeholder.KEEP_UNKNOWN_BEFORE_SIGN_IN, s.m.keepUnknownLine.value, "stopped=$stopped: a copy is kept, nobody has signed in")
+            s.signIn()
+            assertEquals(Placeholder.KEEP_UNKNOWN, s.m.keepUnknownLine.value, "stopped=$stopped: signed in")
+            s.lock()
+            assertEquals(Placeholder.KEEP_UNKNOWN, s.m.keepUnknownLine.value, "stopped=$stopped: locked")
+            s.api.close()
+        }
+    }
+
+    @Test fun aSignOutToTheFirstScreenAfterASignInLeavesTheAfterLine() = runBlocking<Unit> {
+        val (r, _) = bed("andvari-line-signout", stopped = true)
+        val s = r.restart { damageSettings() }
+        assertEquals(Placeholder.KEEP_UNKNOWN_BEFORE_SIGN_IN, s.m.keepUnknownLine.value, "a copy is kept, nobody has signed in")
+        s.signUp(OTHER)
+        assertEquals(Placeholder.KEEP_UNKNOWN, s.m.keepUnknownLine.value, "signed in")
+        val out = SignOutAsk(s.m, SignOutAct.SignOut) {}
+        out.proceed()
+        if (out.second) out.confirmLoss()
+        s.m.onSnapshot(s.api.snapshot)
+        assertEquals(AppPhase.ENTRY, s.api.snapshot.phase, "signed out to the first screen")
+        assertTrue(s.home.copyAtRest(), "a copy is still kept")
+        assertEquals(Placeholder.KEEP_UNKNOWN, s.m.keepUnknownLine.value, "after a sign-in the line stays the after line")
+        s.api.close()
+    }
+
+    @Test fun theQuestionSaysWhatRemovingRemovesOnlyWhileNoStoppedCopyIsKeptHere() = runBlocking<Unit> {
+        for (stopped in listOf(false, true)) {
+            val (r, _) = bed("andvari-removes-$stopped", stopped)
+            val s = r.restart { damageSettings() }
+            assertTrue(s.m.keepUnknown.value, "the settings cannot be read")
+            assertEquals(!stopped, s.m.keepUnknownRemoves.value, "stopped=$stopped: before a sign-in")
+            s.signIn()
+            assertEquals(!stopped, s.m.keepUnknownRemoves.value, "stopped=$stopped: after a sign-in")
+            s.api.close()
+        }
+    }
+
+    @Test fun noCopyAtRestAndNoSignInUnderUnreadableSettingsStillSaysWhatRemovingRemoves() = runBlocking<Unit> {
+        val instance = FakeInstance(crypto)
+        val first = start(java.nio.file.Files.createTempDirectory("andvari-removes-none").toFile(), ItemServer(instance), instance)
+        first.api.close()
+        first.damageSettings()
+        val s = start(first.dir, first.server, first.instance)
+        assertTrue(s.m.keepUnknown.value, "the settings cannot be read")
+        assertFalse(s.home.copyAtRest(), "no copy is kept")
+        assertTrue(s.m.keepUnknownRemoves.value)
+        s.api.close()
+    }
+
+    @Test fun aCopyWhoseMarkCannotBeReadMeansTheLineIsNotSaid() = runBlocking<Unit> {
+        for (stopped in listOf(false, true)) {
+            val (r, named) = bed("andvari-removes-mark-$stopped", stopped)
+            val s = r.restart {
+                damageSettings()
+                File(home.cacheDir, named.first).writeText("not a database")
+            }
+            assertTrue(s.m.keepUnknown.value, "the settings cannot be read")
+            assertFalse(s.m.keepUnknownRemoves.value, "stopped=$stopped: a mark that cannot be read counts as stopped")
+            s.api.close()
+        }
+    }
+
+    @Test fun theLineIsTrueWhereItIsSaidRemovingTurnsTheSwitchOffAndTakesTheCopy() = runBlocking<Unit> {
+        val (r, named) = bed("andvari-removes-answer", stopped = false)
+        val s = r.restart { damageSettings() }
+        assertTrue(s.m.keepUnknownRemoves.value, "the line is said")
+        assertTrue(File(s.home.cacheDir, named.first).exists(), "a copy that is not stopped is kept")
+        s.m.answerKeepUnknown(false)
+        assertFalse(s.m.keepUnknown.value, "the question is answered")
+        assertFalse(s.m.keepSignIn.value, "the switch is off")
+        assertFalse(File(s.home.cacheDir, named.first).exists(), "the copy is gone")
+        assertFalse(s.m.keepUnknownRemoves.value, "and the line with the question")
+        s.api.close()
+    }
+
+    @Test fun overAStoppedCopyTheSecondAnswerStillChangesNothingAndTheLineIsNotSaid() = runBlocking<Unit> {
+        val (r, named) = bed("andvari-removes-stopped", stopped = true)
+        val s = r.restart { damageSettings() }
+        assertFalse(s.m.keepUnknownRemoves.value, "the line is not said")
+        s.m.answerKeepUnknown(false)
+        assertTrue(s.m.keepUnknown.value, "the question stands")
+        assertTrue(File(s.home.cacheDir, named.first).exists(), "the stopped copy stays")
+        assertFalse(s.m.keepUnknownRemoves.value)
+        s.api.close()
+    }
+
+    @Test fun noCopyAtRestUnderUnreadableSettingsSaysTheAfterLineFromTheStart() = runBlocking<Unit> {
+        val instance = FakeInstance(crypto)
+        val first = start(java.nio.file.Files.createTempDirectory("andvari-line-none").toFile(), ItemServer(instance), instance)
+        first.api.close()
+        first.damageSettings()
+        val s = start(first.dir, first.server, first.instance)
+        assertTrue(s.m.keepUnknown.value, "the settings cannot be read")
+        assertFalse(s.home.copyAtRest(), "no copy is kept")
+        assertEquals(Placeholder.KEEP_UNKNOWN, s.m.keepUnknownLine.value)
+        s.api.close()
+    }
+
+    @Test fun aSignUpUnderUnreadableSettingsCountsAsASignIn() = runBlocking<Unit> {
+        val (r, _) = bed("andvari-line-signup", stopped = false)
+        val s = r.restart { damageSettings() }
+        assertEquals(Placeholder.KEEP_UNKNOWN_BEFORE_SIGN_IN, s.m.keepUnknownLine.value, "a copy is kept, nobody has signed in")
+        s.signUp("bob@example.com")
+        assertEquals(Placeholder.KEEP_UNKNOWN, s.m.keepUnknownLine.value)
+        s.api.close()
+    }
+
     @Test fun aSignInUnderUnreadableSettingsOpensTheStoppedCopyAsKeepMeSignedInDoes() = runBlocking<Unit> {
         // The same copy opened under "Keep me signed in": the course every stopped copy takes.
         val (k0, keptName) = bed("andvari-stopped-kept", stopped = true)
@@ -489,6 +601,42 @@ class RestoredStopUnreadableSettingsSignOutTest {
         assertEquals(AppPhase.ENTRY, s.api.snapshot.phase, "signed out")
         assertNull(markAt(s.home, named), "the answered sign-out ends the stop: the copy and its mark go")
         assertFalse(s.home.stoppedCopyAtRest(), "no stopped copy is left at rest")
+        s.api.close()
+    }
+
+    /** "Remove it from this computer" over the stopped copy at rest: the line says whose copy it is; nothing is written, the question stays. */
+    private fun Run.removeKeepsTheCopyAndSays(expected: Placeholder, message: String) {
+        assertTrue(m.keepUnknown.value, "$message: the settings cannot be read")
+        m.answerKeepUnknown(false)
+        assertEquals(expected, (m.said.value?.text as? UiText.Ph)?.placeholder, message)
+        assertTrue(m.keepUnknown.value, "$message: the question stays")
+        assertNull(m.keepOffAsked.value, "$message: the shared code's question is not raised")
+        assertEquals("{damaged", File(File(dir, DesktopHome.NEW_DIR), "desktop-prefs.json").readText(), "$message: nothing is written")
+    }
+
+    @Test fun removeOverTheOpenAccountsOwnStoppedCopyUnderUnreadableSettingsSaysTheOwnForm() = runBlocking<Unit> {
+        val (r, _) = bed("andvari-remove-own", stopped = true)
+        val s = r.restart { damageSettings() }
+        s.signIn()
+        assertEquals(3, assertNotNull(s.api.snapshot.account).restoredStop.size, "the stopped copy is open")
+        s.removeKeepsTheCopyAndSays(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN, "open, own stopped copy")
+        s.api.close()
+    }
+
+    @Test fun removeOverAnotherAccountsStoppedCopyUnderUnreadableSettingsSaysTheOtherForm() = runBlocking<Unit> {
+        val (r, _) = bed("andvari-remove-other", stopped = true)
+        val s = r.restart { damageSettings() }
+        s.signUp(OTHER)
+        assertEquals(0, assertNotNull(s.api.snapshot.account).restoredStop.size, "its own copy is not stopped")
+        s.removeKeepsTheCopyAndSays(Placeholder.KEEP_STAYS_ON_STOPPED_OTHER, "open, another account's stopped copy")
+        s.api.close()
+    }
+
+    @Test fun removeWithNobodySignedInOverAStoppedCopyUnderUnreadableSettingsSaysTheUnreadableForm() = runBlocking<Unit> {
+        val (r, _) = bed("andvari-remove-nobody", stopped = true)
+        val s = r.restart { damageSettings() }
+        assertEquals(AppPhase.ENTRY, s.api.snapshot.phase, "the first screen")
+        s.removeKeepsTheCopyAndSays(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE, "nobody signed in")
         s.api.close()
     }
 }

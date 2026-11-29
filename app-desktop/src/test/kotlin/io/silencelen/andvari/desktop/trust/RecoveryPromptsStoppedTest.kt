@@ -184,7 +184,7 @@ class RecoveryPromptsStoppedTest {
         val lines = a.alert(p)
         assertTrue(shown(CopyKey.CANCEL) in lines, "the Cancel stays: $lines")
         assertTrue(shown(CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP) in lines, lines.toString())
-        assertTrue(shown(CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED) in lines, lines.toString())
+        assertTrue(shown(CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED_BESIDE) in lines, lines.toString())
         assertFalse(settings in lines, lines.toString())
     }
 

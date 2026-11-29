@@ -152,6 +152,9 @@ class DesktopHome(
      */
     fun stoppedCopyAtRest(): Boolean = cacheFiles.stoppedAtRest()
 
+    /** Some copy of a vault, stopped or not, is kept on this computer. */
+    fun copyAtRest(): Boolean = cacheFiles.anyAtRest()
+
     /** The platform's consent to keep a copy at rest, as the engine reads it: on only while the switch says on. */
     fun keepsAtRest(): Boolean = keepNow() == Keep.ON
 
@@ -288,6 +291,9 @@ class OptInCacheFiles(private val dir: File, private val within: File, private v
      * read is held as a stopped one is (decided on 27 November 2026).
      */
     fun stoppedAtRest(): Boolean = copies().any { markOf(it) != false }
+
+    /** Some copy of a vault is kept here, stopped or not; read from the folder, whatever the settings say. */
+    fun anyAtRest(): Boolean = copies().isNotEmpty()
 
     /**
      * This computer's own deletion of one copy (the switch off at a start, at an opening, at its switch-off): no answer of

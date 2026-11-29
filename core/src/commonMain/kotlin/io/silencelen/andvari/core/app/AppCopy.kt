@@ -720,6 +720,12 @@ enum class CopyKey(
     RESTORED_KEEP_SAVES_FORGET("This device may hold saves the server no longer has. To keep them, make a backup file before you forget this server; it holds your items and the files you added here, but not files it would have to fetch from the server. Then sign in again to see what the server holds."),
 
     /**
+     * [ForgetUnknownDeletion.restoredLine]: what to do before an account is forgotten on this device after a deletion whose
+     * outcome is not known, over a copy stopped at a jump of the server's counter; the server's pin stays.
+     */
+    RESTORED_KEEP_SAVES_FORGET_ACCOUNT("This device may hold saves the server no longer has. To keep them, make a backup file before you forget this account here; it holds your items and the files you added here, but not files it would have to fetch from the server."),
+
+    /**
      * The sentence of [Trouble.SERVER_STOPPED]: an ask this device did not send because its copy is stopped at a jump of the
      * server's counter. Approved on 26 November 2026.
      */
@@ -795,6 +801,12 @@ enum class CopyKey(
      * start is [RECOVERY_REQUEST_UNREADABLE]'s.
      */
     RECOVERY_REQUEST_UNREADABLE_STOPPED("The server says someone asked the operator to reset this account, but this device couldn't read the request, so it can't cancel it. Ask the operator to stop it."),
+
+    /**
+     * [AccountPrompt.RecoveryRequest.unreadableLine] on a stopped copy where a request this device could read is listed
+     * beside the one it could not read.
+     */
+    RECOVERY_REQUEST_UNREADABLE_STOPPED_BESIDE("The server also lists a request this device couldn't read, so it can't cancel that one. Ask the operator to stop it."),
 
     /** [AccountPrompt.RecoveryRequest.wasMe]: the alert's second button. */
     RECOVERY_REQUEST_WAS_ME("This was me"),

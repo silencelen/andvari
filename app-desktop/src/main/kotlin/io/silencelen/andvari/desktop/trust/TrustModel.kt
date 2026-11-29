@@ -84,6 +84,7 @@ class TrustModel(
         // A restore belongs to the content it was opened over: a lock, or another content, ends it on screen.
         if (restoreFlow.value?.content.let { it != null && it !== now }) restoreFlow.value = null
         quietly { keepFollows(s) }
+        quietly { keepUnknownLineFlow.value = keepUnknownLineFor(s) }
         quietly { keepOffFollows() }
         quietly { keepRefresh() }
         quietly { devicesFollowTheLink(s) }
@@ -938,6 +939,32 @@ class TrustModel(
      */
     val keepUnknown: StateFlow<Boolean> get() = keepUnknownFlow
 
+    /** An account has been open, or the lock screen has stood, in this run; kept in memory only. */
+    private var signedInThisRun = false
+
+    private fun keepUnknownLineFor(s: AppSnapshot): Placeholder {
+        if (s.account != null || s.locked != null) signedInThisRun = true
+        return if (signedInThisRun || !keeping.unknown || !keeping.copyAtRest) Placeholder.KEEP_UNKNOWN else Placeholder.KEEP_UNKNOWN_BEFORE_SIGN_IN
+    }
+
+    private val keepUnknownLineFlow = MutableStateFlow(keepUnknownLineFor(api.snapshot))
+
+    /**
+     * The line of the question over settings that could not be read ([keepUnknown]): the longer one before anyone has
+     * signed in in this run while a copy of a vault is kept here, the shorter one from then on.
+     */
+    val keepUnknownLine: StateFlow<Placeholder> get() = keepUnknownLineFlow
+
+    private val keepUnknownRemovesFlow = MutableStateFlow(keepUnknownRemovesNow())
+
+    private fun keepUnknownRemovesNow(): Boolean = keeping.unknown && !keeping.stoppedCopyAtRest
+
+    /**
+     * True while the question over settings that could not be read stands and no copy that andvari stopped using is
+     * kept here: then "Remove it from this computer" removes the copies kept, and the question says so.
+     */
+    val keepUnknownRemoves: StateFlow<Boolean> get() = keepUnknownRemovesFlow
+
     /** The server's policy, once read, forbids an offline copy: it wins over the switch, which stays off. */
     fun keepForbidden(s: AppSnapshot = api.snapshot): Boolean = s.account?.policy?.let { it.known && !it.offlineCacheAllowed } ?: false
 
@@ -994,28 +1021,36 @@ class TrustModel(
         // A stopped copy at rest with no question to ask: the store would refuse the switch-off, so nothing is switched;
         // the switch reads on, and the person is told why (it goes with that copy).
         if (keeping.stoppedCopyAtRest) {
-            val own = api.snapshot.account
-            var signedIn = own != null
-            var ownCopyStopped = own?.restoredStop?.isNotEmpty() == true
-            if (own == null && api.snapshot.locked != null) {
-                // Behind the lock screen no account is open: the sign-out's check tells, from what this device knows of the
-                // copy at rest, whether the locked account's own copy is the stopped one. Where it hands none, or reading it
-                // fails, whose copy it is cannot be told, and the first form is said.
-                val check = try {
-                    api.signOutCheck()
-                } catch (t: Throwable) {
-                    if (t is kotlinx.coroutines.CancellationException) throw t
-                    null
-                }
-                if (check != null) {
-                    signedIn = true
-                    ownCopyStopped = check.restoredStop
-                }
-            }
+            val (signedIn, ownCopyStopped) = whoseStoppedCopy()
             return staysOnStopped(keepStaysLine(signedIn = signedIn, ownCopyStopped = ownCopyStopped, unreadableRoad = false))
         }
         switchOff()
         return null
+    }
+
+    /**
+     * Whether an account is signed in here and whether the copy andvari stopped using is its own. Open, the open account
+     * carries the stop or not. Behind the lock screen no account is open: the sign-out's check tells, from what this device
+     * knows of the copy at rest, whether the locked account's own copy is the stopped one. Where it hands none, or reading
+     * it fails, whether anyone is signed in cannot be told, and the answer is nobody.
+     */
+    private fun whoseStoppedCopy(): Pair<Boolean, Boolean> {
+        val own = api.snapshot.account
+        var signedIn = own != null
+        var ownCopyStopped = own?.restoredStop?.isNotEmpty() == true
+        if (own == null && api.snapshot.locked != null) {
+            val check = try {
+                api.signOutCheck()
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                null
+            }
+            if (check != null) {
+                signedIn = true
+                ownCopyStopped = check.restoredStop
+            }
+        }
+        return signedIn to ownCopyStopped
     }
 
     /** The switch stays on over a stopped copy at rest: it reads as the store has it, and why is said in place. */
@@ -1266,7 +1301,8 @@ class TrustModel(
         // "No" over a stopped copy at rest: the store keeps the settings as they are, unread, so the question stays up;
         // why is said under it.
         if (!keep && keeping.stoppedCopyAtRest) {
-            staysOnStopped(keepStaysLine(signedIn = api.snapshot.account != null || api.snapshot.locked != null, ownCopyStopped = false, unreadableRoad = true))
+            val (signedIn, ownCopyStopped) = whoseStoppedCopy()
+            staysOnStopped(keepStaysLine(signedIn = signedIn, ownCopyStopped = ownCopyStopped, unreadableRoad = true))
             return
         }
         keeping.answerUnknown(keep, if (keep) api.snapshot.account?.accountId else null)
@@ -1323,6 +1359,7 @@ class TrustModel(
     private fun keepRefresh() {
         noKeyStoreFlow.value = askFlow.value || keeping.choiceNeeded
         unopenableFlow.value = keeping.keptUnopenable
+        keepUnknownRemovesFlow.value = keepUnknownRemovesNow()
     }
 
 
@@ -1386,6 +1423,8 @@ class TrustModel(
  * screen, and its own copy is not stopped.
  */
 internal fun keepStaysLine(signedIn: Boolean, ownCopyStopped: Boolean, unreadableRoad: Boolean): Placeholder = when {
+    unreadableRoad && signedIn && ownCopyStopped -> Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN
+    unreadableRoad && signedIn -> Placeholder.KEEP_STAYS_ON_STOPPED_OTHER
     unreadableRoad -> Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE
     signedIn && !ownCopyStopped -> Placeholder.KEEP_STAYS_ON_STOPPED_OTHER
     else -> Placeholder.KEEP_STAYS_ON_STOPPED_OPEN

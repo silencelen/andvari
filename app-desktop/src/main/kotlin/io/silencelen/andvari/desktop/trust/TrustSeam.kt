@@ -162,6 +162,9 @@ interface SignInKeeping {
      */
     val stoppedCopyAtRest: Boolean get() = false
 
+    /** Some copy of a vault, stopped or not, is kept on this computer. */
+    val copyAtRest: Boolean get() = false
+
     /**
      * Whether this computer's key store can wrap the kept session now (note N2). False means the switch asks first: a
      * file only your account can read, or not kept.
@@ -212,6 +215,8 @@ internal class HomeSignInKeeping(private val home: DesktopHome) : SignInKeeping 
     override fun answerUnknown(on: Boolean, account: String?) = home.answerUnreadablePrefs(on, account)
 
     override val stoppedCopyAtRest: Boolean get() = home.stoppedCopyAtRest()
+
+    override val copyAtRest: Boolean get() = home.copyAtRest()
 
     override fun keyStoreReady(): Boolean = home.secureFile.keyStoreReady()
 

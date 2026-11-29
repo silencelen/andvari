@@ -292,7 +292,7 @@ class StoppedCopyQuestionRoadsRealEngineTest {
         val offer = assertNotNull(r.m.forgetUnknownCheck(), "the forgetting is offered while open")
         assertTrue(offer.restoredStop, "the engine's check carries the stop while open")
         assertEquals(
-            listOf(UiText.of(CopyKey.RESTORED_KEEP_SAVES).shown(), UiText.of(offer.confirmLine).shown(), UiText.of(offer.unsentLine).shown()),
+            listOf(UiText.of(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT).shown(), UiText.of(offer.confirmLine).shown(), UiText.of(offer.unsentLine).shown()),
             forgetUnknownConfirmLines(offer).map { it.shown() },
         )
         assertTrue(forgetUnknownBackupOffered(r.m, offer))

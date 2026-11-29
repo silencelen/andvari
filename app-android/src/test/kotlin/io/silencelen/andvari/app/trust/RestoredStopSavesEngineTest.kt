@@ -597,7 +597,7 @@ class RestoredStopSavesEngineTest {
         assertTrue(check.restoredStop, "the check carries the stop")
         assertFalse(name in p.files.deleted, "nothing deleted before the confirmation")
         assertNotNull(p.mark(), "the copy keeps its mark before the confirmation")
-        assertEquals(CopyKey.RESTORED_KEEP_SAVES, check.restoredLine?.key)
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT, check.restoredLine?.key)
         val second = forgetUnknownLines(check, confirming = true).map { it.shown() }
         val restored = assertNotNull(check.restoredLine)
         assertEquals(listOf(restored, check.confirmLine, check.unsentLine).map { UiText.of(it).shown() }, second, "the second step starts with the restored line")

@@ -20,6 +20,7 @@ internal val KEEP_STAYS_FORMS: List<Placeholder> = listOf(
     Placeholder.KEEP_STAYS_ON_STOPPED_OPEN,
     Placeholder.KEEP_STAYS_ON_STOPPED_OTHER,
     Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE,
+    Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN,
 )
 
 /**
@@ -278,18 +279,21 @@ class KeepStaysOnStoppedWordsTest {
 
     @Test
     fun theFourLinesHaveWordsWithNoSlotAllDifferAndTheFirstTwoShareTheirFirstSentence() {
-        val four = listOf(
+        val five = listOf(
             Placeholder.KEEP_STAYS_ON_STOPPED_OPEN,
             Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE,
             Placeholder.KEEP_STAYS_ON_STOPPED_OTHER,
             Placeholder.KEEP_FORBIDDEN_STOPPED,
+            Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN,
         )
-        val words = four.map { assertNotNull(it.words, it.name) }
-        for ((p, w) in four.zip(words)) assertFalse('{' in w, "${p.name} holds a slot")
-        assertEquals(four.size, words.toSet().size, "all four differ")
+        val words = five.map { assertNotNull(it.words, it.name) }
+        for ((p, w) in five.zip(words)) assertFalse('{' in w, "${p.name} holds a slot")
+        assertEquals(five.size, words.toSet().size, "all five differ")
         val open = words[0]
         val unreadable = words[1]
+        val own = words[4]
         val firstSentence = open.substring(0, open.indexOf('.') + 1)
         assertTrue(unreadable.startsWith("$firstSentence "), "the first two begin with the same sentence")
+        assertTrue(own.startsWith("$firstSentence "), "the new form begins with the same sentence")
     }
 }

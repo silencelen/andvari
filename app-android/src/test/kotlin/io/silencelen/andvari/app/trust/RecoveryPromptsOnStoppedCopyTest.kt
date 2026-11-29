@@ -109,7 +109,7 @@ class RecoveryPromptsOnStoppedCopyTest {
         val p = api.alert()
         assertEquals(1, p.requests.size)
         assertEquals(
-            listOf(CopyKey.RECOVERY_REQUEST_ALERT, CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP, CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED).map { UiText.of(it).shown() },
+            listOf(CopyKey.RECOVERY_REQUEST_ALERT, CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP, CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED_BESIDE).map { UiText.of(it).shown() },
             alertLines(p).map { it.shown() },
             "every line as the prompt hands it",
         )

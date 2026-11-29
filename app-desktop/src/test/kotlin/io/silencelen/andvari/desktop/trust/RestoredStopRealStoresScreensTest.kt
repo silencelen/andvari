@@ -797,8 +797,8 @@ class RestoredStopRealStoresScreensTest {
             val offer = assertNotNull(r.m.forgetUnknownCheck(), "the forgetting is offered")
             val lines = forgetUnknownConfirmLines(offer).map { it.shown() }
             if (stopped) {
-                assertEquals(CopyKey.RESTORED_KEEP_SAVES, assertNotNull(offer.restoredLine).key)
-                assertEquals(UiText.of(CopyKey.RESTORED_KEEP_SAVES).shown(), lines.first(), "the second step starts with the backup line")
+                assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT, assertNotNull(offer.restoredLine).key)
+                assertEquals(UiText.of(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT).shown(), lines.first(), "the second step starts with the backup line")
                 assertEquals(3, lines.size)
             } else {
                 assertNull(offer.restoredLine)

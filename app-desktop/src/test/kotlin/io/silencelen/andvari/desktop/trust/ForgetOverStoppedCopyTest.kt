@@ -106,7 +106,7 @@ class ForgetOverStoppedCopyTest {
 
     private fun shownAs(key: CopyKey): String = UiText.of(key).shown()
 
-    private val backupLine = UiText.of(CopyKey.RESTORED_KEEP_SAVES).shown()
+    private val backupLine = UiText.of(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT).shown()
     private val backupButton = UiText.ph(Placeholder.EXPORT_BACKUP).shown()
     private val cancel = UiText.of(CopyKey.CANCEL).shown()
     private val forgetButton = UiText.ph(Placeholder.FORGET_UNKNOWN_CONFIRM).shown()
@@ -131,7 +131,7 @@ class ForgetOverStoppedCopyTest {
         a.stop()
         val c = assertNotNull(a.m.forgetUnknownCheck())
         assertTrue(c.restoredStop)
-        assertEquals(CopyKey.RESTORED_KEEP_SAVES, assertNotNull(c.restoredLine).key)
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT, assertNotNull(c.restoredLine).key)
         assertEquals(CopyKey.DELETION_UNKNOWN_FORGET_CONFIRM, c.confirmLine.key)
         assertTrue(c.unsentLine.key in unsentKeys)
         val expected = listOf(backupLine, UiText.of(c.confirmLine).shown(), UiText.of(c.unsentLine).shown())

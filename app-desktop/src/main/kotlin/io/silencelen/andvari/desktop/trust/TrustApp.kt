@@ -216,11 +216,14 @@ internal fun quitQuestionLine(ask: QuitAsk): UiText =
 @Composable
 private fun KeepUnknownQuestion(model: TrustModel) {
     val unknown by model.keepUnknown.collectAsState()
+    val line by model.keepUnknownLine.collectAsState()
+    val removes by model.keepUnknownRemoves.collectAsState()
     if (!unknown) return
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Say(Placeholder.KEEP_UNKNOWN)
+        Say(line)
         Quieter(UiText.ph(Placeholder.KEEP_UNKNOWN_YES)) { model.answerKeepUnknown(true) }
         Quieter(UiText.ph(Placeholder.KEEP_UNKNOWN_NO)) { model.answerKeepUnknown(false) }
+        if (removes) Quiet(UiText.ph(Placeholder.KEEP_UNKNOWN_NO_REMOVES))
     }
 }
 

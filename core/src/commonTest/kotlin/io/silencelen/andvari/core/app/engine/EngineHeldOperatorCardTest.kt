@@ -280,7 +280,7 @@ class EngineHeldOperatorCardTest {
         }
         val a = assertNotNull(e.alert())
         assertEquals(1, a.requests.size, "PRE: one row")
-        assertEquals(CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED, a.unreadableLine)
+        assertEquals(CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED_BESIDE, a.unreadableLine)
         assertEquals(CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP, a.stoppedLine)
     }
 }

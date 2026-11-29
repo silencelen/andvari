@@ -65,7 +65,7 @@ class StoppedCopyPromptLinesTest {
         assertNotNull(f.script.someoneAsksOperator(AppPlatform.WINDOWS))
         val beside = assertNotNull(f.prompt())
         assertEquals(1, beside.requests.size, "a row")
-        assertEquals(CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED, beside.unreadableLine)
+        assertEquals(CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED_BESIDE, beside.unreadableLine)
         assertEquals(CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP, beside.stoppedLine)
     }
 

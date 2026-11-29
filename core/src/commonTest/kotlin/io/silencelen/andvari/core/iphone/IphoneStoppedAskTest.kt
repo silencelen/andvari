@@ -17,6 +17,7 @@ import kotlin.test.assertTrue
  */
 class IphoneStoppedAskTest {
     private val keep = IphoneText.of(CopyKey.RESTORED_KEEP_SAVES).shown()
+    private val keepForgetAccount = IphoneText.of(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT).shown()
 
     private fun IphoneAskWords.said(): List<String> = lines.map { it.shown() }
 
@@ -90,7 +91,7 @@ class IphoneStoppedAskTest {
         assertTrue(check.restoredStop)
         val words = assertNotNull(IphoneSentences.forgetUnknownAsk(m.forgetUnknownAsked.value))
         assertEquals(IphoneText.of(assertNotNull(check.restoredLine)).shown(), words.said().firstOrNull())
-        assertEquals(keep, words.said().firstOrNull())
+        assertEquals(keepForgetAccount, words.said().firstOrNull())
         assertTrue(IphoneText.of(check.confirmLine).shown() in words.said(), "its own lines are still said")
         assertTrue(IphoneText.of(check.unsentLine).shown() in words.said(), "its own lines are still said")
     }
@@ -103,6 +104,6 @@ class IphoneStoppedAskTest {
         val check = assertNotNull(m.forgetUnknownAsked.value).check
         assertFalse(check.restoredStop)
         assertNull(check.restoredLine)
-        assertFalse(keep in assertNotNull(IphoneSentences.forgetUnknownAsk(m.forgetUnknownAsked.value)).said())
+        assertFalse(keepForgetAccount in assertNotNull(IphoneSentences.forgetUnknownAsk(m.forgetUnknownAsked.value)).said())
     }
 }

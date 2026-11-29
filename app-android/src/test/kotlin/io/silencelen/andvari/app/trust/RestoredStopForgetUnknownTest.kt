@@ -46,7 +46,7 @@ class RestoredStopForgetUnknownTest {
         val (_, m) = at(stopped = true)
         val check = assertNotNull(m.forgetUnknownCheck())
         assertTrue(check.restoredStop)
-        assertEquals(CopyKey.RESTORED_KEEP_SAVES, check.restoredLine?.key)
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT, check.restoredLine?.key)
         assertEquals(CopyKey.DELETION_UNKNOWN_FORGET_CONFIRM, check.confirmLine.key)
         assertEquals(CopyKey.DELETION_UNKNOWN_FORGET_ALL_SENT, check.unsentLine.key)
         val restored = assertNotNull(check.restoredLine)

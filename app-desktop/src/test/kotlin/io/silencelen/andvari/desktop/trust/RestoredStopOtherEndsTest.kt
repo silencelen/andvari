@@ -81,7 +81,7 @@ class RestoredStopOtherEndsTest {
         assertEquals(AppPhase.LOCKED, api.snapshot.phase)
     }
 
-    private val backupLine = UiText.of(CopyKey.RESTORED_KEEP_SAVES).shown()
+    private val backupLine = UiText.of(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT).shown()
 
     private fun drawn(content: @Composable () -> Unit): List<String> {
         val d = RestoreTestKit.Drawn(content)
@@ -153,7 +153,7 @@ class RestoredStopOtherEndsTest {
         a.lock()
         val offer = assertNotNull(a.m.forgetUnknownCheck(), "offered on the lock screen")
         assertTrue(offer.restoredStop, "its check carries the stop")
-        assertEquals(CopyKey.RESTORED_KEEP_SAVES, assertNotNull(offer.restoredLine).key)
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET_ACCOUNT, assertNotNull(offer.restoredLine).key)
         assertEquals(backupLine, UiText.of(assertNotNull(offer.restoredLine)).shown())
         assertEquals(listOf(backupLine) + confirmAndUnsent(offer), forgetUnknownConfirmLines(offer).map { it.shown() })
         assertFalse(forgetUnknownBackupOffered(a.m, offer), "no way to the backup while locked")
@@ -349,9 +349,10 @@ class RestoredStopOtherEndsTest {
         assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_OPEN, keepStaysLine(signedIn = false, ownCopyStopped = false, unreadableRoad = false))
         assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_OPEN, keepStaysLine(signedIn = false, ownCopyStopped = true, unreadableRoad = false))
         assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_OTHER, keepStaysLine(signedIn = true,ownCopyStopped = false, unreadableRoad = false))
-        for (open in listOf(true, false)) for (own in listOf(true, false)) {
-            assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE, keepStaysLine(open, own, unreadableRoad = true), "open=$open own=$own")
-        }
+        assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN, keepStaysLine(signedIn = true, ownCopyStopped = true, unreadableRoad = true))
+        assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_OTHER, keepStaysLine(signedIn = true, ownCopyStopped = false, unreadableRoad = true))
+        assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE, keepStaysLine(signedIn = false, ownCopyStopped = false, unreadableRoad = true))
+        assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE, keepStaysLine(signedIn = false, ownCopyStopped = true, unreadableRoad = true))
     }
 
     /**
@@ -400,7 +401,7 @@ class RestoredStopOtherEndsTest {
         assertNull(a.m.keepOffAsked.value, "this answer does not raise it")
         assertEquals(emptyList(), sw.sets, "nothing is written")
         assertTrue(a.m.keepUnknown.value, "the question stays")
-        assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE, (a.m.saidOn(a.api.snapshot)?.text as? UiText.Ph)?.placeholder, "why is said")
+        assertEquals(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN, (a.m.saidOn(a.api.snapshot)?.text as? UiText.Ph)?.placeholder, "why is said")
     }
 
     /** Locked, "no" to the unreadable settings with no stopped copy at rest: written as off at once, as before. */
@@ -413,5 +414,110 @@ class RestoredStopOtherEndsTest {
         assertEquals(listOf(false), sw.sets, "the answer is written as off")
         assertFalse(a.m.keepUnknown.value)
         assertKeepStaysForm(null, (a.m.said.value?.text as? UiText.Ph)?.placeholder, "nothing says it stays")
+    }
+
+    /** The unreadable settings answered "no" over a stopped copy at rest: what must hold on every road. */
+    private fun At.answeredNoHolds(expected: Placeholder, message: String) {
+        m.answerKeepUnknown(false)
+        assertEquals(expected, saidPlaceholder(m), message)
+        assertEquals(emptyList(), sw.sets, "$message: nothing is written")
+        assertTrue(m.keepUnknown.value, "$message: the question stays")
+        assertNull(m.keepOffAsked.value, "$message: the shared code's question is not raised")
+    }
+
+    /** Locked over a stopped copy at rest, the sign-out's check read through [check] (the shared code's own unless replaced). */
+    private fun lockedUnknownOver(
+        ownStopped: Boolean,
+        check: (FakeDesktopAppApi) -> io.silencelen.andvari.core.app.SignOutCheck? = { it.signOutCheck() },
+    ): At {
+        val sw = Switch(on = false, unknownAtStart = true)
+        val fake = FakeScenes.desktopAt(FakeScene.LOCKED)
+        sw.api = fake
+        val api = object : io.silencelen.andvari.core.app.DesktopAppApi by fake {
+            override fun signOutCheck(): io.silencelen.andvari.core.app.SignOutCheck? = check(fake)
+        }
+        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, sw.keeping)
+        m.onSnapshot(api.snapshot)
+        m.run({ unlock(assertNotNull(snapshot.locked), FakeScenes.PASSWORD) })
+        m.onSnapshot(api.snapshot)
+        assertEquals(AppPhase.UNLOCKED, api.snapshot.phase)
+        val a = At(fake, m, sw)
+        if (ownStopped) a.stop()
+        sw.stoppedAtRest = true
+        a.lock()
+        return a
+    }
+
+    @Test
+    fun openOverItsOwnStoppedCopyTheUnreadableSettingsAnswerSaysTheOwnForm() {
+        val sw = Switch(on = false, unknownAtStart = true)
+        val a = unlocked(sw)
+        a.stop()
+        sw.stoppedAtRest = true
+        a.answeredNoHolds(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN, "open, own stopped copy")
+    }
+
+    @Test
+    fun lockedOverItsOwnStoppedCopyTheUnreadableSettingsAnswerSaysTheOwnFormAndLeavesTheCheckBe() {
+        val a = lockedUnknownOver(ownStopped = true)
+        val before = assertNotNull(a.api.signOutCheck())
+        assertTrue(before.restoredStop, "the check says its own copy is stopped")
+        a.answeredNoHolds(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN, "locked, own stopped copy")
+        assertTrue(before === a.api.signOutCheck(), "the check is the same object after the answer")
+    }
+
+    @Test
+    fun openOverAnotherAccountsStoppedCopyTheUnreadableSettingsAnswerSaysTheOtherForm() {
+        val sw = Switch(on = false, unknownAtStart = true)
+        val a = unlocked(sw)
+        assertTrue(assertNotNull(a.api.snapshot.account).restoredStop.isEmpty(), "its own copy is not stopped")
+        sw.stoppedAtRest = true
+        a.answeredNoHolds(Placeholder.KEEP_STAYS_ON_STOPPED_OTHER, "open, another account's stopped copy")
+    }
+
+    @Test
+    fun lockedOverAnotherAccountsStoppedCopyTheUnreadableSettingsAnswerSaysTheOtherForm() {
+        val a = lockedUnknownOver(ownStopped = false)
+        assertFalse(assertNotNull(a.api.signOutCheck()).restoredStop, "its own copy is not stopped")
+        a.answeredNoHolds(Placeholder.KEEP_STAYS_ON_STOPPED_OTHER, "locked, another account's stopped copy")
+    }
+
+    @Test
+    fun nobodySignedInOverAStoppedCopyTheUnreadableSettingsAnswerSaysTheUnreadableForm() {
+        val sw = Switch(on = false, unknownAtStart = true)
+        val api = FakeScenes.desktopAt(FakeScene.FIRST_RUN)
+        sw.api = api
+        sw.stoppedAtRest = true
+        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, sw.keeping)
+        m.onSnapshot(api.snapshot)
+        assertNull(api.snapshot.account)
+        assertNull(api.snapshot.locked)
+        At(api, m, sw).answeredNoHolds(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE, "nobody signed in")
+    }
+
+    @Test
+    fun lockedWhereTheCheckHandsNothingTheUnreadableSettingsAnswerSaysTheUnreadableForm() {
+        lockedUnknownOver(ownStopped = true, check = { null })
+            .answeredNoHolds(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE, "locked, no check")
+    }
+
+    @Test
+    fun lockedWhereReadingTheCheckThrowsTheUnreadableSettingsAnswerSaysTheUnreadableFormAndEscapesNothing() {
+        lockedUnknownOver(ownStopped = true, check = { throw IllegalStateException("cannot read") })
+            .answeredNoHolds(Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE, "locked, the check throws")
+    }
+
+    @Test
+    fun lockedWhereReadingTheCheckIsCancelledTheCancellationIsThrownOnAndNothingIsWritten() {
+        val a = lockedUnknownOver(ownStopped = true, check = { throw kotlinx.coroutines.CancellationException("cancelled") })
+        var thrown: Throwable? = null
+        try {
+            a.m.answerKeepUnknown(false)
+        } catch (t: Throwable) {
+            thrown = t
+        }
+        assertTrue(thrown is kotlinx.coroutines.CancellationException, "the cancellation is thrown on")
+        assertEquals(emptyList(), a.sw.sets, "nothing is written")
+        assertTrue(a.m.keepUnknown.value, "the question stays")
     }
 }

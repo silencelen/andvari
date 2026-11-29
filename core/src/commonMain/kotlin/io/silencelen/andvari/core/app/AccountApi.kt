@@ -415,13 +415,15 @@ sealed class AccountPrompt {
 
         /**
          * Where [unreadable]: the line said with the alert. On a stopped copy [CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED]
-         * (this device can't cancel it; ask the operator), with no button under it; otherwise
+         * (this device can't cancel it; ask the operator), or, where a request it could read is listed in [requests]
+         * beside it, [CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED_BESIDE], with no button under either; otherwise
          * [CopyKey.RECOVERY_REQUEST_UNREADABLE], with the way to Settings' recovery screen ([offersRecoverySettings]). Null
          * where the request could be read. Additive.
          */
         val unreadableLine: CopyKey?
             get() = when {
                 !unreadable -> null
+                stopped && requests.isNotEmpty() -> CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED_BESIDE
                 stopped -> CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED
                 else -> CopyKey.RECOVERY_REQUEST_UNREADABLE
             }
