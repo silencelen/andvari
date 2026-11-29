@@ -744,8 +744,8 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
           {/* The signed-in appbar carries the brand as every other header a browser draws does
               (the extension's popup and options headers, the web app's first screen): the rune,
               then the drawn name, so inside a browser the signed-in vault does not read as another
-              product's chrome. The two native signed-in toolbars stay plain on purpose (the
-              desktop's and the phone's title bars set the name as text in their title style): a
+              product's chrome. The two native signed-in toolbars (the desktop's and the phone's
+              title bars) draw the same name at their title style's size, without the rune: a
               platform toolbar is not browser chrome, and the phone shows its mark on its launcher
               icon. This is the lockup extension/popup.html ships (rune, then name, no whitespace
               between them: they are in inline flow, so a newline from JSX formatting would render

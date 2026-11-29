@@ -142,6 +142,7 @@ class KeepUnknownRemovesLineTest {
 
     @Test
     fun theKeyHasWordsWithoutASlot() {
+        assertFalse(UiText.ph(removes).isPlaceholder, "the line has its words")
         val shown = UiText.ph(removes).shown()
         assertTrue(shown.isNotBlank())
         assertFalse("{" in shown)

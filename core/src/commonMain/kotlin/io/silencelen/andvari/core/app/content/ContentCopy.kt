@@ -1,14 +1,13 @@
 package io.silencelen.andvari.core.app.content
 
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.client.CalendarDay
 import io.silencelen.andvari.core.client.items.ItemFailure
 import io.silencelen.andvari.core.client.items.ItemNotice
 import io.silencelen.andvari.core.client.items.ItemRefusal
 import io.silencelen.andvari.core.client.items.VaultClosedReason
 import io.silencelen.andvari.core.client.items.Written
-import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 
 /**
  * What the vault's content says. The sentences the old controller and `HouseholdCopy` said are kept word for word
@@ -604,10 +603,11 @@ object ContentCopy {
     /**
      * "November 19": the day of the instant [ms] in [zone]. A line of Recently removed names the day in this device's
      * time zone, which the content takes from its host ([ContentHost.timeZone]) and hands in; the default, UTC, is only
-     * for callers that name no zone.
+     * for callers that name no zone. Every [ms] has a day: a time beyond the years [CalendarDay] names is named by the
+     * day of that range's end.
      */
     fun day(ms: Long, zone: TimeZone = TimeZone.UTC): String {
-        val date = Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).date
+        val date = CalendarDay.of(ms, zone)
         return "${MONTHS[date.monthNumber - 1]} ${date.dayOfMonth}"
     }
 }

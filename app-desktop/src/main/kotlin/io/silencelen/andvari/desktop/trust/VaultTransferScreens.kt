@@ -123,6 +123,10 @@ internal suspend fun importPicked(c: VaultContent, file: File): String? =
 internal fun importButton(v: CsvImportView): Placeholder =
     if (v.error != null && v.retryable) Placeholder.TRY_AGAIN else Placeholder.IMPORT_CONFIRM
 
+/** The export's count: "1 item in this export" for one, "N items in this export" for every other number, none included. */
+internal fun exportCountWords(count: Int): UiText =
+    if (count == 1) UiText.ph(Placeholder.EXPORT_COUNT_ONE) else UiText.ph(Placeholder.EXPORT_COUNT, count.toString())
+
 internal fun csvTooLarge(): String = UiText.ph(Placeholder.IMPORT_TOO_LARGE, sizeText(CsvImport.MAX_BYTES.toLong())).shown()
 
 @Composable
@@ -260,7 +264,7 @@ internal fun ExportPanel(model: TrustModel, c: VaultContent, v: ExportView) {
             Text(vault.name + " (" + vault.itemCount + ")")
         }
     }
-    Say(Placeholder.EXPORT_COUNT, v.count.toString())
+    Say(exportCountWords(v.count))
     Buckets(v.warnings)
     if (v.kind == ExportKind.CSV && v.formulaCells.isNotEmpty()) {
         v.formulaCells.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }

@@ -39,13 +39,13 @@ class FollowsCurrentAppTest {
         return api to m
     }
 
-    /** vault-list: the current app's bar has five icons and no menu; with a sixth the name broke over two lines. */
+    /** vault-list: the current app's bar has five icons and no menu; the name is a drawing that is drawn smaller where they leave it little room. */
     @Test
     fun theVaultsBarHasTheCurrentAppsFiveActionsAndNoMenu() {
         val bar = body(src("VaultHome.kt"), "internal fun VaultTopBar(")
         assertEquals(5, Regex("""IconButton\(""").findAll(bar).count(), "import, health, sharing, trash, settings")
         assertTrue("DropdownMenu" !in bar && "MoreVert" !in bar, "no menu in the vault's bar")
-        assertTrue("maxLines = 1" in bar, "the name stays on one line")
+        assertTrue("title = { Wordmark(" in bar && "Text(\"andvari\"" !in bar, "the name is one drawing, which is never broken over lines")
         val order = listOf("Icons.Default.FileUpload", "Icons.Default.Favorite", "Icons.Default.Group", "Icons.Default.Delete", "Icons.Default.Settings")
         assertEquals(order, order.sortedBy { bar.indexOf(it) }, "in the current app's order")
     }

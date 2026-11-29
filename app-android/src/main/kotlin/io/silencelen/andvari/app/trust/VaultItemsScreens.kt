@@ -739,6 +739,10 @@ internal fun deletedVaultListLine(v: io.silencelen.andvari.core.app.DeletedVault
 /** The kinds the editors make, as [ItemSummary.type] names them. */
 internal val EDITOR_KINDS = listOf("login", "card", "note")
 
+/** The editing screen's title: "Edit login", "Edit note", "Edit card" for an item that exists; a new item keeps its own line. */
+internal fun itemEditorTitle(itemId: String?, kind: String): UiText =
+    if (itemId == null) UiText.ph(Placeholder.ITEM_NEW, kindWords(kind).shown()) else UiText.ph(Placeholder.ITEM_EDIT, kind)
+
 /** Anything can be saved at all: the server is not stopped on this device. */
 internal fun canSave(state: ContentState): Boolean = !state.serverStopped && state.sync != VaultSyncState.STOPPED
 
@@ -798,7 +802,7 @@ private fun ItemEditor(
     }
     // Then the title large, the vault a new item goes to, the fields, and Save as the main button.
     TextButton(onClick = { confirmDiscard = true }) { Text(UiText.ph(Placeholder.ITEM_CANCEL).shown()) }
-    Say(UiText.ph(if (itemId == null) Placeholder.ITEM_NEW else Placeholder.ITEM_EDIT, kindWords(kind).shown()), style = MaterialTheme.typography.headlineMedium)
+    Say(itemEditorTitle(itemId, kind), style = MaterialTheme.typography.headlineMedium)
     Spacer(Modifier.height(8.dp))
     // No vault is offered for a new item while the copy is being removed: "New" stays, and the removal's line says why
     // (a save meanwhile is refused, and its answer says so).
@@ -1027,7 +1031,7 @@ private fun ItemDetailView(model: TrustModel, c: VaultContent, state: ContentSta
     if (canDelete(d, c.state)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (d.type in EDITOR_KINDS) {
-                Button(onClick = onEdit, modifier = Modifier.weight(1f)) { Text(UiText.ph(Placeholder.ITEM_EDIT, kindWords(d.type).shown()).shown()) }
+                Button(onClick = onEdit, modifier = Modifier.weight(1f)) { Text(UiText.ph(Placeholder.ITEM_EDIT_BUTTON).shown()) }
                 Spacer(Modifier.width(12.dp))
             }
             DeleteItem(c, d, onBack)

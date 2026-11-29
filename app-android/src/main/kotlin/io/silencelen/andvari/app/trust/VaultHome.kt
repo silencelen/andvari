@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.silencelen.andvari.app.EmptySigil
 import io.silencelen.andvari.app.SigilMark
+import io.silencelen.andvari.app.Wordmark
 import io.silencelen.andvari.app.launchOvertakable
 import io.silencelen.andvari.core.app.ItemSummary
 import io.silencelen.andvari.core.app.content.ContentState
@@ -116,9 +117,10 @@ internal class VaultBarActions(
 internal fun VaultTopBar(a: VaultBarActions, working: Boolean) {
     Column {
         TopAppBar(
-            // One line: at the largest font the five icons leave the name little room, and a name broken into
-            // two lines pushed the bar's text off its edge.
-            title = { Text("andvari", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            // The drawn name, at the size of the title style. Where the five icons leave it less room than its natural
+            // width (the largest font, a narrow phone) it is drawn smaller, whole and in proportion: text would be
+            // shortened with an ellipsis, a drawing is never cut.
+            title = { Wordmark(MaterialTheme.typography.titleLarge.fontSize) },
             actions = {
                 a.importCsv?.let { IconButton(onClick = it, enabled = a.enabled) { Icon(Icons.Default.FileUpload, UiText.ph(Placeholder.IMPORT_CSV).shown()) } }
                 IconButton(onClick = a.health, enabled = a.enabled) { Icon(Icons.Default.Favorite, UiText.ph(Placeholder.HEALTH).shown()) }

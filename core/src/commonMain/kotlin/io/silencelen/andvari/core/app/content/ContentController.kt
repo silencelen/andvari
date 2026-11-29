@@ -27,7 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.toLocalDateTime
 import io.silencelen.andvari.core.app.LoginInput
 import io.silencelen.andvari.core.app.NoteInput
 import io.silencelen.andvari.core.app.OneTimeCode
@@ -35,6 +34,7 @@ import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.Subscription
 import io.silencelen.andvari.core.app.VaultChoiceView
 import io.silencelen.andvari.core.app.VaultNoticeView
+import io.silencelen.andvari.core.client.CalendarDay
 import io.silencelen.andvari.core.client.CardData
 import io.silencelen.andvari.core.client.CardDisplay
 import io.silencelen.andvari.core.client.ItemDoc
@@ -2147,7 +2147,7 @@ internal class ContentController(
         if (closed) return null
         val card = source.item(itemId)?.doc?.takeIf { it.type == "card" }?.card ?: return null
         val label = CardDisplay.expiryLabel(card) ?: return null
-        val today = kotlinx.datetime.Instant.fromEpochMilliseconds(wallMs()).toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+        val today = CalendarDay.of(wallMs(), kotlinx.datetime.TimeZone.currentSystemDefault())
         return CardExpiryView(
             label,
             CardDisplay.isExpired(card.expMonth, card.expYear, today.year, today.monthNumber),

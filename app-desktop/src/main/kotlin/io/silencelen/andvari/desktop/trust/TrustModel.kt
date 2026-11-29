@@ -1417,10 +1417,12 @@ class TrustModel(
 }
 
 /**
- * The line said while the switch stays on over a stopped copy kept at rest. The answer given while the settings could not
- * be read ([unreadableRoad]) says how to open the copy; otherwise the copy is the signed-in account's own, or no one is
- * signed in (the first form), or it is another account's: an account is signed in here, open or behind the lock
- * screen, and its own copy is not stopped.
+ * The line said while the switch stays on over a stopped copy kept at rest. Over the road of the answer given while the
+ * settings could not be read ([unreadableRoad]) the line follows whose copy it is: with no one signed in it says how to
+ * open the copy; with the signed-in account's own copy stopped it says that Remove it can be chosen after the sign-out;
+ * with another account's copy it says so. On any other road the copy is the signed-in account's own, or no one is signed
+ * in (the first form), or it is another account's: an account is signed in here, open or behind the lock screen, and its
+ * own copy is not stopped.
  */
 internal fun keepStaysLine(signedIn: Boolean, ownCopyStopped: Boolean, unreadableRoad: Boolean): Placeholder = when {
     unreadableRoad && signedIn && ownCopyStopped -> Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN

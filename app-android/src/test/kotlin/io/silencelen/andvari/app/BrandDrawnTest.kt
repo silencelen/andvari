@@ -9,8 +9,9 @@ import kotlin.test.assertTrue
 /**
  * The brand on the phone's screens (decided on 21 November 2026): the name is one drawing in the theme's text color,
  * never text in a serif, and a screen reader still reads it as "andvari"; the line under it stays text, word for
- * word; the vault's top bar keeps the name as plain text in its title style. The drawing's outline and the rune's
- * points are compared with assets/brand/ by web/src/ui/brand-assets.test.ts; here, that the screens use them.
+ * word; the vault's top bar draws the name too, without the rune, at its title style's size. The drawing's outline
+ * and the rune's points are compared with assets/brand/ by web/src/ui/brand-assets.test.ts; here, that the screens
+ * use them.
  */
 class BrandDrawnTest {
     private fun source(relative: String): String =
@@ -47,8 +48,10 @@ class BrandDrawnTest {
     }
 
     @Test
-    fun thePlainTitleBarKeepsTheNameAsText() {
-        assertTrue(source(kt + "trust/VaultHome.kt").contains("title = { Text(\"andvari\", style = MaterialTheme.typography.titleLarge"))
+    fun theVaultsTitleBarDrawsTheNameAtTheSizeOfItsTitleStyle() {
+        val bar = body(source(kt + "trust/VaultHome.kt"), "internal fun VaultTopBar(")
+        assertTrue(bar.contains("title = { Wordmark(MaterialTheme.typography.titleLarge.fontSize) }"), "the name at the size of the title it stands in for")
+        assertFalse(bar.contains("Text(\"andvari\""), "the name is never text in the platform serif")
     }
 
     @Test

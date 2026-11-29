@@ -23,6 +23,7 @@ import io.silencelen.andvari.core.client.BackupPayload
 import io.silencelen.andvari.core.client.BackupSkipped
 import io.silencelen.andvari.core.client.BackupSkippedItem
 import io.silencelen.andvari.core.client.BackupVault
+import io.silencelen.andvari.core.client.CalendarDay
 import io.silencelen.andvari.core.client.CsvImport
 import io.silencelen.andvari.core.client.ExportCsv
 import io.silencelen.andvari.core.client.ExportPlanner
@@ -39,9 +40,7 @@ import io.silencelen.andvari.core.crypto.KdfParams
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 
 /**
  * Import (spec 06) and export (spec 07) for [ContentController]: the old controller's flows, over a [ContentSource].
@@ -509,7 +508,7 @@ internal class ContentPorts(
     }
 
     /** Today's date for the file's name, as the other apps name it (yyyy-MM-dd, this device's time zone). */
-    private fun exportDate(): String = Instant.fromEpochMilliseconds(host.wallMs()).toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
+    private fun exportDate(): String = CalendarDay.of(host.wallMs(), TimeZone.currentSystemDefault()).toString()
 
     /** A made backup did not open again as made (spec 07 §2.6): nothing is handed over. */
     private class BackupVerifyException : Exception("the backup did not open again as made")

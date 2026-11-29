@@ -546,7 +546,7 @@ class EnginePolicyWipeTest {
     }
 
     /**
-     * Defect B (the check's p5). The session was ended by its server, with the platform's own content stores (as both
+     * Defect B. The session was ended by its server, with the platform's own content stores (as both
      * apps pass): the queue was read, nothing was sent, and no kept-save record exists. Before, "cannot tell" hid the
      * known 3 and said the copy could not be opened. Now the notice says 3 were lost.
      */
@@ -722,19 +722,23 @@ class EnginePolicyWipeTest {
         assertTrue(e.cacheName() in e.files.deleted)
     }
 
-    /** Sequence 3. 1,000 waiting, each request answered just inside its own limit: the whole limit ends it, the request out is "may or may not". */
+    /**
+     * Sequence 3. 1,000 waiting: the first three requests are answered at once, the fourth is taken and never answered, and
+     * a request's own limit is far beyond the whole limit, so only the whole limit can end it; the request out is "may or may
+     * not". No answer depends on the speed of the machine: the count of answers is the server's, not a race of delays.
+     */
     @Test fun theWholeLimitEndsTheAttemptWithTheRequestInFlightUnsure() = runBlocking<Unit> {
         val e = env()
         e.waiting(0)
         e.queueMany(1_000)
-        e.app.policyWipe.requestMs = 400
+        e.app.policyWipe.requestMs = 600_000
         e.app.policyWipe.wholeMs = 1_000
-        e.server.pushDelay = { 290 }
+        e.server.pushDelay = { n -> if (n >= 3) 3_600_000 else 0 }
         e.flip()
         e.app.unlockNow()
         val started = kotlin.time.TimeSource.Monotonic.markNow()
         e.runEnds()
-        assertTrue(started.elapsedNow().inWholeMilliseconds < 1_500, "the wipe follows the whole limit")
+        assertTrue(started.elapsedNow().inWholeMilliseconds < 60_000, "the wipe follows the whole limit, not the request's")
         val notice = assertNotNull(e.app.snapshot.policyWipe)
         assertEquals(300, e.server.taken.size - 100, "three answered, and the fourth taken without an answer in time")
         assertEquals(100, notice.unsure)
@@ -812,6 +816,22 @@ class EnginePolicyWipeTest {
         assertEquals(1, e.server.taken.size)
         assertFalse(e.server.taken.any { it.startsWith("held-change") }, "parked changes are not sent")
         assertEquals(3, assertNotNull(e.app.snapshot.policyWipe).notSent)
+    }
+
+    /**
+     * A held vault kept until the earliest time a number can name (a time handed in by the server or read from a file):
+     * the vault opens. That time has passed, so the opening's sync drops the held copy as it drops every copy whose time
+     * is up, and the holding area no longer shows it.
+     */
+    @Test fun aHeldVaultKeptUntilTheEarliestTimeLetsTheVaultOpen() = runBlocking<Unit> {
+        val e = env()
+        e.waiting(0)
+        e.cache().putHeld(HeldVaultRecord(WireVault("held-vault", "shared", 1, "", 0L), null, emptyList(), "removed", true, null, null, emptyList(), Long.MIN_VALUE))
+        e.app.unlockNow()
+        assertEquals(AppPhase.UNLOCKED, e.app.snapshot.phase)
+        val c = assertNotNull(e.app.content, "the vault opens")
+        assertTrue(c.state.held.none { it.vaultId == "held-vault" }, "a copy whose time is up is dropped")
+        assertTrue(e.app.vault!!.queued().held.none { it.vault.vaultId == "held-vault" })
     }
 
     /**

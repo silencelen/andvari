@@ -15,7 +15,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The three lines that say the switch stays on over a stopped copy kept at rest. */
+/** The forms of the line that say the switch stays on over a stopped copy kept at rest. */
 internal val KEEP_STAYS_FORMS: List<Placeholder> = listOf(
     Placeholder.KEEP_STAYS_ON_STOPPED_OPEN,
     Placeholder.KEEP_STAYS_ON_STOPPED_OTHER,
@@ -24,8 +24,8 @@ internal val KEEP_STAYS_FORMS: List<Placeholder> = listOf(
 )
 
 /**
- * Holds that the line said is [expected] among the three forms that say the switch stays on, and none of the other two;
- * with a null [expected] no one of the three is said.
+ * Holds that the line said is [expected] among the forms that say the switch stays on, and none of the others;
+ * with a null [expected] no one of them is said.
  */
 internal fun assertKeepStaysForm(expected: Placeholder?, said: Placeholder?, message: String = "") {
     for (form in KEEP_STAYS_FORMS) {
@@ -278,7 +278,7 @@ class KeepStaysOnStoppedWordsTest {
     }
 
     @Test
-    fun theFourLinesHaveWordsWithNoSlotAllDifferAndTheFirstTwoShareTheirFirstSentence() {
+    fun theLinesOverAStoppedCopyHaveWordsWithNoSlotAllDifferAndSomeShareTheirFirstSentence() {
         val five = listOf(
             Placeholder.KEEP_STAYS_ON_STOPPED_OPEN,
             Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE,
@@ -286,9 +286,10 @@ class KeepStaysOnStoppedWordsTest {
             Placeholder.KEEP_FORBIDDEN_STOPPED,
             Placeholder.KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN,
         )
-        val words = five.map { assertNotNull(it.words, it.name) }
+        for (p in five) assertFalse(UiText.ph(p).isPlaceholder, "${p.name} has its words")
+        val words = five.map { UiText.ph(it).shown() }
         for ((p, w) in five.zip(words)) assertFalse('{' in w, "${p.name} holds a slot")
-        assertEquals(five.size, words.toSet().size, "all five differ")
+        assertEquals(five.size, words.toSet().size, "all differ")
         val open = words[0]
         val unreadable = words[1]
         val own = words[4]

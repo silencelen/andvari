@@ -1,8 +1,6 @@
 package io.silencelen.andvari.core.client
 
-import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 
 /**
  * What a lifecycle notice (spec 03 §11) says, and whether it is a warning. Android's `noticeBody` (SharingScreen.kt)
@@ -69,13 +67,13 @@ object LifecycleNoticeCopy {
     /** "November 19" (UTC), or "soon" when there is no date: Android's `fmtDay` in English. */
     fun englishDay(ms: Long?): String {
         if (ms == null || ms <= 0) return "soon"
-        val date = Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.UTC).date
+        val date = CalendarDay.of(ms, TimeZone.UTC)
         return "${MONTHS[date.monthNumber - 1]} ${date.dayOfMonth}"
     }
 }
 
 /**
- * What "Recently removed" says of a vault in the holding area (sharing review 2026-11, item 6), by the reason the server
+ * What "Recently removed" says of a vault in the holding area, by the reason the server
  * gave and how its proof checked on this device ([HeldVaultInfo.proof]), and whether the line is a warning. [sentence]
  * is the iOS wording; [fragment] the Android and desktop lists'. A removal whose proof verified no longer reads as
  * unverified.

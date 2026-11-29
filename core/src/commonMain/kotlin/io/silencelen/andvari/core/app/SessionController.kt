@@ -122,7 +122,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.datetime.toLocalDateTime
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -1567,7 +1566,7 @@ open class SessionController(
     private fun removedVaults(live: VaultSession.Unlocked): List<RemovedVaultView> =
         // A vault this account can still restore is listed once, under Recently deleted, not again here.
         runCatching { live.engine.heldVaultInfos() }.getOrDefault(emptyList()).filter { it.vaultId !in deletedVaults }.map { h ->
-            // Sharing review 2026-11 (item 6): by how the removal's proof checked here, the same words on every client.
+            // By how the removal's proof checked here, the same words on every client.
             val (line, warning) = HeldVaultCopy.sentence(h)
             RemovedVaultView(h.vaultId, h.name, line, warning)
         }
@@ -1737,7 +1736,7 @@ open class SessionController(
         val vault = runCatching { live.engine.vaultInfos() }.getOrDefault(emptyList()).firstOrNull { it.vaultId == vaultId }
             ?: return@action ActionResult.Failed(SharingCopy.VAULT_GONE)
         if (vault.type != "shared") return@action ActionResult.Failed(SharingCopy.VAULT_GONE)
-        // Sharing review 2026-11 (item 8): the server's owner label never keeps this account in a vault awaiting review, one
+        // The server's owner label never keeps this account in a vault awaiting review, one
         // whose key nothing verified; leaving it is the safe way out. The server refuses an owner that really is one.
         val awaitingReview = runCatching { live.engine.legacyReviewVaults() }.getOrDefault(emptyList()).any { it.vaultId == vaultId }
         if (vault.role == "owner" && !awaitingReview) return@action ActionResult.Failed(SharingCopy.OWNER_CANNOT_LEAVE)
@@ -1803,7 +1802,7 @@ open class SessionController(
             canAdd = owner && runCatching { live.engine.ownsVault(vaultId) }.getOrDefault(false),
             members = rows, adding = newMember?.takeIf { it.vaultId == vaultId }?.let { newMemberView(live, it) },
             offer = pending?.takeIf { it.toUserId != live.account.userId && it.expiresAt > clocks.wallMs() }?.let { p ->
-                // Sharing review 2026-11 (item 5): "You asked" only for this account's own offer, whose proof checks.
+                // "You asked" only for this account's own offer, whose proof checks.
                 val target = rows?.firstOrNull { it.userId == p.toUserId }
                 OwnerOfferView(
                     p.toUserId, target?.verifiedName ?: target?.name ?: MembersCopy.A_MEMBER, p.expiresAt,
@@ -2061,7 +2060,7 @@ open class SessionController(
 
     /**
      * Offer to make a member the owner (owner). Nothing changes until they accept in their app, within 14 days; until
-     * then the owner can cancel. Only to someone verified on this device (sharing review 2026-11, item 4), named as they
+     * then the owner can cancel. Only to someone verified on this device, named as they
      * were recorded then. The offer's proof is made with the vault's key, which every member holds, so it tells their
      * devices only that some member made it; this account's devices know it as their own by their record of the offers
      * it made ([SyncEngine.offerTransfer]). Afterwards they manage the vault and this account stays in it as a writer.
@@ -2116,7 +2115,7 @@ open class SessionController(
         val live = session.get() ?: return@action ActionResult.NotDone(null)
         val offer = state.ownershipOffers.firstOrNull { it.vaultId == vaultId } ?: return@action ActionResult.Failed(MembersCopy.OFFER_GONE)
         busy()
-        // Sharing review 2026-11 (item 2): the offer shown, and no other.
+        // The offer shown, and no other.
         runBounded(BoundedOps.FLAT_MS) { live.engine.acceptTransfer(vaultId, offer.offerId) }
         if (session.get() !== live) return@action ActionResult.NotDone(null)
         publishSharing(live, MembersCopy.ownershipAccepted(offer.vaultName))
@@ -3642,7 +3641,7 @@ open class SessionController(
 
     /** Today's date for the file's name, as the other apps name it (yyyy-MM-dd, this device's time zone). */
     private fun exportDate(): String =
-        kotlinx.datetime.Instant.fromEpochMilliseconds(clocks.wallMs()).toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date.toString()
+        io.silencelen.andvari.core.client.CalendarDay.of(clocks.wallMs(), kotlinx.datetime.TimeZone.currentSystemDefault()).toString()
 
     /** A made backup did not open again as made (spec 07 §2.6): nothing is handed over. */
     private class BackupVerifyException : Exception("the backup did not open again as made")

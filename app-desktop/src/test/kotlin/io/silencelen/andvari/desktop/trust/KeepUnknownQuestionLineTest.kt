@@ -194,6 +194,8 @@ class KeepUnknownQuestionLineTest {
 
     @Test
     fun bothLinesHaveWordsWithoutASlotAndTheyDiffer() {
+        assertFalse(UiText.ph(before).isPlaceholder, "the line before a sign-in has its words")
+        assertFalse(UiText.ph(after).isPlaceholder, "the line after a sign-in has its words")
         val b = UiText.ph(before).shown()
         val a = UiText.ph(after).shown()
         assertTrue(b.isNotBlank())

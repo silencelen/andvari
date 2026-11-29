@@ -56,6 +56,7 @@ import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceDetails
 import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.desktop.Wordmark
 
 /**
  * The lock screen of a kept session (IF-3 author note 5): it names the account, the instance and its origin
@@ -396,8 +397,10 @@ private fun SignedInTopBar(model: TrustModel, fork: Boolean, operator: Boolean, 
     val scope = rememberWorkScope()
     var answer by remember(content) { mutableStateOf<String?>(null) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        // One line, never broken a letter at a time (found at a width under the window's floor, where no window manager holds it).
-        Text("andvari", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false)
+        // The drawn name at the start of the slot the icons leave it, at the size of the title style. Under a width
+        // where the icons leave it less than its natural width (below the window's floor, where no window manager
+        // holds it) it is drawn smaller, whole and in proportion, never broken or cut.
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { Wordmark(MaterialTheme.typography.titleLarge.fontSize) }
         val c = content
         if (!fork && c != null) {
             val state by c.states.collectAsState()

@@ -143,6 +143,10 @@ internal fun ImportSourceDialog(onChoose: () -> Unit, onCancel: () -> Unit) {
     )
 }
 
+/** The export's count: "1 item in this export" for one, "N items in this export" for every other number, none included. */
+internal fun exportCountWords(count: Int): UiText =
+    if (count == 1) UiText.ph(Placeholder.EXPORT_COUNT_ONE) else UiText.ph(Placeholder.EXPORT_COUNT, count.toString())
+
 /** The import's own space line: shown while the content's check for a CSV import says it does not fit. */
 internal fun importSpaceLine(state: ContentState): UiText? {
     val s = state.space ?: return null
@@ -350,7 +354,7 @@ private fun ExportBody(
             Text(vault.name + " (" + vault.itemCount + ")")
         }
     }
-    Say(Placeholder.EXPORT_COUNT, v.count.toString())
+    Say(exportCountWords(v.count))
     Buckets(v.warnings)
     if (v.kind == ExportKind.CSV && v.formulaCells.isNotEmpty()) {
         v.formulaCells.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }

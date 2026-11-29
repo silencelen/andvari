@@ -260,6 +260,10 @@ internal fun sentence(r: ActionResult): String? = when (r) {
 /** The kinds the editors make, as [ItemSummary.type] names them. */
 internal val EDITOR_KINDS = listOf("login", "card", "note")
 
+/** The editing screen's title: "Edit login", "Edit note", "Edit card" for an item that exists; a new item keeps its own line. */
+internal fun itemEditorTitle(itemId: String?, kind: String): UiText =
+    UiText.ph(if (itemId == null) Placeholder.ITEM_NEW else Placeholder.ITEM_EDIT, kind)
+
 /** Anything can be saved at all, as the content says: the server is not stopped on this computer (a fork stops traffic, not reading). */
 internal fun canSaveState(state: ContentState): Boolean = !state.serverStopped && state.sync != VaultSyncState.STOPPED
 
@@ -1142,7 +1146,7 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
             confirmButton = { TextButton(onClick = { discard = false; onDone() }) { Say(UiText.ph(Placeholder.EDITOR_DISCARD)) } },
         )
     }
-    Say(UiText.ph(if (e.itemId == null) Placeholder.ITEM_NEW else Placeholder.ITEM_EDIT, kind), style = MaterialTheme.typography.headlineMedium)
+    Say(itemEditorTitle(e.itemId, kind), style = MaterialTheme.typography.headlineMedium)
     // While the copy is being removed no vault is offered for a new item: the removal's line, and Save stays offered (the
     // shared code refuses it with the same line); what was typed stays.
     if (e.itemId == null && choices.isEmpty()) state.removingLine?.let { Say(UiText.Plain(it)) }
