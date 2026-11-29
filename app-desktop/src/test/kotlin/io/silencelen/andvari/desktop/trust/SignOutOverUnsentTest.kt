@@ -337,6 +337,19 @@ class SignOutOverUnsentTest {
         assertTrue(question.contains("ConfirmationButtons(UiText.ph(Placeholder.STAY_SIGNED_IN), close, ask, s, UiText.ph(Placeholder.SIGN_OUT))"), question)
         assertFalse(question.contains("dismissButton"), "no second button slot the dialog could stack above the way out")
 
+        // The window over a copy that cannot be opened is drawn from the same question, after the check is read and before
+        // the second confirmation; its row holds the way out first (never disabled), then the first answer, then the deletion.
+        assertTrue(question.contains("if (ask.unopenable) return UnopenableCopyQuestion(ask, model, kept, s)"), question)
+        assertTrue(question.indexOf("ask.reread() }") < question.indexOf("if (ask.unopenable) return UnopenableCopyQuestion(") &&
+            question.indexOf("if (ask.unopenable) return UnopenableCopyQuestion(") < question.indexOf("if (ask.second)"), question)
+        val unopenable = body(src("SignOutOverUnsent.kt"), "internal fun UnopenableCopyQuestion(")
+        val wayOutAt = unopenable.indexOf("DialogButton(UiText.ph(Placeholder.STAY_SIGNED_IN), onClick = ask::leave)")
+        assertTrue(wayOutAt >= 0, "the way out is a button that is never given an enabled flag: $unopenable")
+        assertTrue(wayOutAt < unopenable.indexOf("ask.tryAgain()") && unopenable.indexOf("ask.tryAgain()") < unopenable.indexOf("ask.deleteCopy()"), unopenable)
+        assertTrue(unopenable.contains("onDismissRequest = ask::leave"), "dismissing the window is the way out")
+        assertFalse(unopenable.contains("dismissButton"), "no second button slot the dialog could stack above the way out")
+        assertFalse(unopenable.contains("model.signOut(") || unopenable.contains("ask.proceed()") || unopenable.contains("ask.confirmLoss()"), "nothing signs out but the check's second answer")
+
         val window = body(src("LinksScreens.kt"), "internal fun OtherInstanceWindow(")
         assertTrue(window.contains("SignOutAsk(model, SignOutAct.Switch(opened))") && window.contains("LaunchedEffect(s) { ask.reread() }"), window)
         assertTrue(window.contains("UnsentLines(ask)") && window.contains("ask.proceed()"))

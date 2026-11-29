@@ -21,6 +21,52 @@ test("the popup is one column capped at Chrome's 600px, and only the vault gives
   assert.ok(!read("../options.html").includes("pop-head") && !read("../connector.html").includes("pop-head"));
 });
 
+test("a card row gives its text the row's width: the buttons stand under it and the destination line wraps", () => {
+  // At 360px the buttons kept their room beside the text, so the name, the masked number and where a fill would go all
+  // ended in an ellipsis. Only a card row matches these rules; login rows are drawn as before.
+  const cardRowSource = popup.slice(popup.indexOf("function cardRow("), popup.indexOf("/** The card details a fill writes"));
+  assert.ok(cardRowSource.includes('r.className = "item card";'));
+  assert.ok(css.includes(".item.card { flex-wrap: wrap;"));
+  assert.ok(css.includes(".item.card .acts { flex: 1 0 100%;"));
+  const dest = css.split("\n").find((l) => l.startsWith(".item.card .card-fill-dest")) ?? "";
+  assert.ok(dest.includes("white-space: normal;"), dest);
+  assert.ok(dest.includes("overflow: visible;"), dest);
+  assert.ok(dest.includes("text-overflow: clip;"), dest);
+  assert.ok(dest.includes("overflow-wrap: anywhere;"), dest);
+  // No rule of the card row matches a login row, and the buttons keep their smallest width and their hover reveal.
+  for (const l of css.split("\n").filter((x) => x.startsWith(".item.card"))) assert.ok(!l.includes("#site-list") && !l.includes("#all-list"), l);
+  assert.ok(popup.includes('r.className = "item";'), "login rows keep the plain item class");
+  assert.ok(css.includes(".acts .fill-btn { min-width: 46px;"));
+  assert.ok(css.includes(".item:hover .acts, .item:focus-within .acts { opacity: 1; }"));
+});
+
+// Read from the style sheet's text: each rule is the selector list and its declarations up to the closing brace.
+const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length)).matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ at: m.index ?? 0, sel: m[1].trim(), body: m[2] }));
+const opacityOf = (body: string) => /(^|[;\s])opacity:\s*([^;]+?)\s*(;|$)/.exec(body)?.[2];
+
+test("a card row shows its buttons at rest, and no later rule takes that back", () => {
+  const cardActs = rules.filter((r) => r.sel === ".item.card .acts");
+  assert.equal(cardActs.length, 1);
+  assert.equal(opacityOf(cardActs[0].body), "1");
+  const after = rules.filter((r) => r.at > cardActs[0].at && /\.acts/.test(r.sel) && opacityOf(r.body) !== undefined);
+  assert.deepEqual(after.map((r) => r.sel), []);
+});
+
+test("a login row keeps its buttons hidden at rest: only a card row's rule shows them", () => {
+  const base = rules.filter((r) => r.sel === ".item .acts");
+  assert.equal(base.length, 1);
+  assert.equal(opacityOf(base[0].body), "0");
+  for (const r of rules.filter((x) => opacityOf(x.body) === "1" && /\.acts/.test(x.sel) && !/:hover|:focus-within/.test(x.sel))) {
+    assert.equal(r.sel, ".item.card .acts");
+  }
+});
+
+test("the pointer or the focus on a row still shows its buttons, for every row", () => {
+  const reveal = rules.filter((r) => r.sel === ".item:hover .acts, .item:focus-within .acts");
+  assert.equal(reveal.length, 1);
+  assert.equal(opacityOf(reveal[0].body), "1");
+});
+
 test("the password label is never uppercased: it names an email and an origin", () => {
   assert.ok(css.includes("#password-label { text-transform: none;"));
 });

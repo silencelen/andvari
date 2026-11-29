@@ -17,6 +17,7 @@ import io.silencelen.andvari.core.app.VaultLogState
 import java.io.File
 import java.util.zip.ZipFile
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -148,6 +149,7 @@ class IphoneSentencesEveryValueTest {
                                 continue
                             }
                             assertNotNull(words, what)
+                            assertNull(words.tryAgain, "$what: the ordinary question has one answer")
                             val texts = listOfNotNull(words.title, words.confirm) + words.lines
                             // A switch's first step is its own place, with the engine's label: with nothing waiting, the ask adds nothing there.
                             if (step == SignOutStep.SECOND || !switching) assertTrue(texts.isNotEmpty(), "$what: says something")
@@ -163,6 +165,37 @@ class IphoneSentencesEveryValueTest {
             val first = assertNotNull(IphoneSentences.signOutAsk(SignOutAskState(SignOutStep.SECOND, checks[1], null, false, switching)))
             val other = assertNotNull(IphoneSentences.signOutAsk(SignOutAskState(SignOutStep.SECOND, checks[1], null, false, !switching)))
             assertTrue(first.confirm!!.shown() != other.confirm!!.shown(), "a switch and a sign-out are told apart")
+        }
+
+        // Over a copy that cannot be opened: at either step, its one line and its two answers, and nothing of the
+        // ordinary question (no backup line, no count, no answer of a send, no title of a second step).
+        val working = IphoneText.ph(IphonePlaceholder.WORKING).shown()
+        for (switching in listOf(false, true)) {
+            for (step in listOf(SignOutStep.FIRST, SignOutStep.SECOND)) {
+                for (unsent in listOf(null, 0, 3)) {
+                    for (stopped in listOf(false, true)) {
+                        for (unlockTries in listOf(false, true)) {
+                            val check = SignOutCheck(unsent, false, "https://home.example", "u1", stopped, true, unlockTries)
+                            for (answer in listOf(null) + SendFirstResult.entries) {
+                                for (sending in listOf(false, true)) {
+                                    for (trying in listOf(false, true)) {
+                                        val what = "unopenable, $step, switching $switching, $unsent unsent, stopped $stopped, unlock $unlockTries, answer $answer, sending $sending, trying $trying"
+                                        val words = assertNotNull(IphoneSentences.signOutAsk(SignOutAskState(step, check, answer, sending, switching, trying)), what)
+                                        assertNull(words.title, "$what: the place's own title")
+                                        val line = IphoneText.of(assertNotNull(check.unopenableLine)).shown()
+                                        assertEquals(if (trying) listOf(line, working) else listOf(line), words.lines.map { it.shown() }, "$what: its own line only")
+                                        val tryAgain = assertNotNull(words.tryAgain, "$what: the first answer").shown()
+                                        val delete = assertNotNull(words.confirm, "$what: the second answer").shown()
+                                        assertEquals(IphoneText.of(assertNotNull(check.tryAgainLabel)).shown(), tryAgain, what)
+                                        assertEquals(IphoneText.of(assertNotNull(check.deleteCopyLabel)).shown(), delete, what)
+                                        (listOf(tryAgain, delete) + words.lines.map { it.shown() }).forEach { assertNoInternalName(it, what, step.name, answer?.name ?: "") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

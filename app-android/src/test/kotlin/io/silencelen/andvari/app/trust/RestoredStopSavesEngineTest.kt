@@ -22,6 +22,7 @@ import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.LoginInput
 import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.crypto.KeysGoneException
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignUpStartResult
@@ -58,11 +59,16 @@ import io.silencelen.andvari.core.model.wire.SyncResponse
 import io.silencelen.andvari.core.model.wire.SyncVault
 import io.silencelen.andvari.core.model.wire.WireJson
 import io.silencelen.andvari.core.model.wire.WireRoute
+import io.silencelen.andvari.core.app.SignOutCheck
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -104,8 +110,14 @@ class RestoredStopSavesEngineTest {
     private class CacheFiles : VaultCacheFiles {
         val caches = HashMap<String, VaultCache>()
         val deleted = ArrayList<String>()
-        override fun open(fileName: String, userId: String): VaultCache =
-            caches.getOrPut(fileName) { object : VaultCache by InMemoryVaultCache() { override val durable: Boolean get() = true } }
+
+        /** While on, no copy's file opens. */
+        var openFails = false
+
+        override fun open(fileName: String, userId: String): VaultCache {
+            if (openFails) throw IllegalStateException("this cache file cannot be opened now")
+            return caches.getOrPut(fileName) { object : VaultCache by InMemoryVaultCache() { override val durable: Boolean get() = true } }
+        }
 
         override fun delete(fileName: String): Boolean {
             deleted += fileName
@@ -364,6 +376,286 @@ class RestoredStopSavesEngineTest {
     }
 
     private val keepSaves: List<String> get() = listOf(UiText.of(CopyKey.RESTORED_KEEP_SAVES).shown())
+
+    /** The sign-in whose opening of the kept copy fails: signed in, keys held, no vault. The file opens again once [CacheFiles.openFails] is off. */
+    private fun Phone.signedInIntoTheDeadEnd() {
+        copyAtRest()
+        restartedWithoutSession()
+        step { entry.openSignIn(at()) }
+        step { entry.openPasswordSignIn(at()) }
+        assertEquals(ServerResult.DONE, done { entry.chooseOwnServer(at(), server.origin) })
+        (api.snapshot.entry as? EntryScreen.TrustGate)?.let { gate -> assertEquals(ServerResult.DONE, done { entry.confirmTrustGate(gate) }) }
+        files.openFails = true
+        assertTrue(runCatching { runBlocking { api.entry.submitSignIn(at(), alice, strong) } }.isFailure, "the sign-in's opening fails")
+        m.onSnapshot(api.snapshot)
+    }
+
+    /** A model over [rec], a recording wrapper of this phone's shared code, and its sign-out question open. */
+    private fun Phone.askOver(rec: RecordingSignOutApi): Pair<TrustModel, SignOutAsk> {
+        val model = TrustModel(rec, CoroutineScope(Dispatchers.Unconfined), BuildConstants.JOIN_BASE, { 0L })
+        model.onSnapshot(api.snapshot)
+        val ask = model.signOutAsk()
+        ask.open()
+        return model to ask
+    }
+
+    private fun assertDeadEndAsk(ask: SignOutAsk, unlockTries: Boolean): SignOutCheck {
+        val check = assertNotNull(ask.check)
+        assertTrue(check.unopenableCopy, "the copy cannot be opened")
+        assertEquals(unlockTries, check.unlockTriesAgain)
+        assertEquals(listOf(CopyKey.SIGN_OUT_COPY_UNOPENABLE), unopenableLines(check).map { it.key })
+        assertEquals(listOf(CopyKey.SIGN_OUT_UNOPENABLE_TRY_AGAIN, CopyKey.SIGN_OUT_UNOPENABLE_DELETE), unopenableAnswers(check).map { it.key })
+        assertEquals(SignOutAsk.Step.FIRST, ask.step)
+        return check
+    }
+
+    @Test
+    fun overTheSignInsDeadEndTheFirstAnswerDoneClosesTheQuestionAfterOneCall() = walk {
+        val p = Phone()
+        p.signedInIntoTheDeadEnd()
+        val rec = RecordingSignOutApi(p.api).also { it.answer = { PlainResult.DONE } }
+        val (_, ask) = p.askOver(rec)
+        val check = assertDeadEndAsk(ask, unlockTries = false)
+        ask.tryAgain()
+        assertEquals(1, rec.tries)
+        assertSame(check, rec.triedWith)
+        assertEquals(SignOutAsk.Step.CLOSED, ask.step)
+        assertFalse(ask.trying)
+    }
+
+    @Test
+    fun overTheSignInsDeadEndTheFirstAnswerFailedKeepsTheSameQuestionAndSaysNothing() = walk {
+        val p = Phone()
+        p.signedInIntoTheDeadEnd()
+        val rec = RecordingSignOutApi(p.api).also { it.answer = { PlainResult.FAILED } }
+        val (model, ask) = p.askOver(rec)
+        val check = assertDeadEndAsk(ask, unlockTries = false)
+        val readsBefore = rec.reads
+        ask.tryAgain()
+        assertEquals(1, rec.tries)
+        assertEquals(readsBefore, rec.reads, "the check is not read again")
+        assertEquals(SignOutAsk.Step.FIRST, ask.step)
+        assertSame(check, ask.check, "the same check stands")
+        assertEquals(1, unopenableLines(ask.check).size)
+        assertNull(model.saidOn(p.api.snapshot))
+        assertFalse(ask.trying)
+    }
+
+    @Test
+    fun overTheSignInsDeadEndTheFirstAnswerStaleOpensTheQuestionAgainWithTheCheckHandedNow() = walk {
+        val p = Phone()
+        p.signedInIntoTheDeadEnd()
+        val rec = RecordingSignOutApi(p.api).also { it.answer = { PlainResult.STALE } }
+        val (_, ask) = p.askOver(rec)
+        assertDeadEndAsk(ask, unlockTries = false)
+        val readsBefore = rec.reads
+        ask.tryAgain()
+        assertEquals(1, rec.tries)
+        assertEquals(readsBefore + 1, rec.reads, "the check is read again")
+        val now = assertDeadEndAsk(ask, unlockTries = false)
+        assertSame(p.api.signOutCheck(), now, "the check the shared code hands now")
+        assertFalse(ask.trying)
+    }
+
+    @Test
+    fun overTheSignInsDeadEndTheSecondAnswerDeletesTheCopyWithTheCheckOnShowAtTheFirstScreen() = walk {
+        val p = Phone()
+        p.signedInIntoTheDeadEnd()
+        val rec = RecordingSignOutApi(p.api)
+        val (_, ask) = p.askOver(rec)
+        val check = assertDeadEndAsk(ask, unlockTries = false)
+        ask.deleteCopy()
+        assertEquals(1, rec.deletes)
+        assertSame(check, rec.deletedWith)
+        assertEquals(0, rec.tries)
+        assertNotSame(SignOutAsk.Step.SECOND, ask.step)
+        assertEquals(AppPhase.ENTRY, p.api.snapshot.phase)
+        assertTrue(p.files.deleted.isNotEmpty(), "the copy's file is deleted")
+    }
+
+    @Test
+    fun aSecondPressWhileTheFirstAnswerIsOnItsWayCallsNothingAndBothWorkAgainAfterwards() = walk {
+        val p = Phone()
+        p.signedInIntoTheDeadEnd()
+        val gate = CompletableDeferred<PlainResult>()
+        val rec = RecordingSignOutApi(p.api).also { it.answer = { gate.await() } }
+        val (_, ask) = p.askOver(rec)
+        assertDeadEndAsk(ask, unlockTries = false)
+        ask.tryAgain()
+        assertTrue(ask.trying)
+        ask.tryAgain()
+        ask.deleteCopy()
+        assertEquals(1, rec.tries)
+        assertEquals(0, rec.deletes)
+        gate.complete(PlainResult.FAILED)
+        assertFalse(ask.trying)
+        ask.tryAgain()
+        assertEquals(2, rec.tries, "the first answer works again")
+        ask.deleteCopy()
+        assertEquals(1, rec.deletes, "the second answer works again")
+    }
+
+    @Test
+    fun aFaultAndACancellationOfTheTryLeaveItNotTryingAndTheQuestionStanding() = walk {
+        val p = Phone()
+        p.signedInIntoTheDeadEnd()
+        val rec = RecordingSignOutApi(p.api)
+        val (_, ask) = p.askOver(rec)
+        val check = assertDeadEndAsk(ask, unlockTries = false)
+        for (failure in listOf<Throwable>(IllegalStateException("the copy's own failure"), CancellationException("cancelled"))) {
+            rec.answer = { throw failure }
+            ask.tryAgain()
+            assertFalse(ask.trying, "not trying after ${failure::class.simpleName}")
+            assertEquals(SignOutAsk.Step.FIRST, ask.step)
+            assertSame(check, ask.check)
+        }
+        assertEquals(2, rec.tries)
+    }
+
+    @Test
+    fun anAnswerThatArrivesAfterThePersonClosedTheQuestionOpensNothing() = walk {
+        val p = Phone()
+        p.signedInIntoTheDeadEnd()
+        for (late in listOf(PlainResult.FAILED, PlainResult.STALE)) {
+            val gate = CompletableDeferred<PlainResult>()
+            val rec = RecordingSignOutApi(p.api).also { it.answer = { gate.await() } }
+            val (_, ask) = p.askOver(rec)
+            assertDeadEndAsk(ask, unlockTries = false)
+            ask.tryAgain()
+            ask.close()
+            gate.complete(late)
+            assertEquals(SignOutAsk.Step.CLOSED, ask.step, "$late arrives late")
+            assertFalse(ask.trying)
+        }
+    }
+
+    @Test
+    fun aConfirmPressedTwiceOverTheSignInsDeadEndMakesNoCall() = walk {
+        val p = Phone()
+        p.signedInIntoTheDeadEnd()
+        val rec = RecordingSignOutApi(p.api)
+        val (_, ask) = p.askOver(rec)
+        assertDeadEndAsk(ask, unlockTries = false)
+        repeat(2) {
+            ask.confirm()
+            assertEquals(SignOutAsk.Step.FIRST, ask.step)
+        }
+        assertEquals(0, rec.tries)
+        assertEquals(0, rec.deletes)
+        assertTrue(p.files.deleted.isEmpty())
+    }
+
+    /**
+     * The engine's own try, reached from the question over the sign-in's dead end: while the file cannot be opened the
+     * answer is FAILED, the same question stands and nothing is deleted; once the file opens again the same press
+     * answers DONE, the question closes, the vault is open and still nothing was deleted.
+     */
+    @Test
+    fun theEnginesOwnTryFromTheQuestionFailsWhileTheFileIsBadAndOpensTheVaultOnceItHeals() = walk {
+        val p = Phone()
+        p.signedInIntoTheDeadEnd()
+        val rec = RecordingSignOutApi(p.api)
+        val (model, ask) = p.askOver(rec)
+        val check = assertDeadEndAsk(ask, unlockTries = false)
+        val answers = ArrayList<PlainResult>()
+        rec.answer = { p.api.tryOpeningAgain(assertNotNull(rec.triedWith)).also { answers += it } }
+        ask.tryAgain()
+        assertEquals(listOf(PlainResult.FAILED), answers, "the file is still bad")
+        assertEquals(SignOutAsk.Step.FIRST, ask.step)
+        assertSame(check, ask.check)
+        assertNull(model.saidOn(p.api.snapshot))
+        assertFalse(ask.trying)
+        assertNull(p.api.content, "no vault yet")
+        assertTrue(p.files.deleted.isEmpty(), "nothing is deleted")
+        assertEquals(0, rec.deletes)
+        p.files.openFails = false
+        // A failed try leaves the shared code's check a new object, so the next press over the old one answers STALE:
+        // the question stands again, read afresh (still the copy that cannot be opened), and nothing is deleted.
+        ask.tryAgain()
+        assertEquals(listOf(PlainResult.FAILED, PlainResult.STALE), answers)
+        assertEquals(SignOutAsk.Step.FIRST, ask.step)
+        val fresh = assertDeadEndAsk(ask, unlockTries = false)
+        assertNotSame(check, fresh)
+        assertSame(p.api.signOutCheck(), fresh)
+        assertNull(p.api.content, "the copy has not been tried yet")
+        assertTrue(p.files.deleted.isEmpty())
+        answers.clear()
+        ask.tryAgain()
+        assertEquals(listOf(PlainResult.DONE), answers)
+        assertEquals(3, rec.tries)
+        assertEquals(SignOutAsk.Step.CLOSED, ask.step)
+        assertFalse(ask.trying)
+        assertNotNull(p.api.content, "the vault is open")
+        assertEquals(AppPhase.UNLOCKED, p.api.snapshot.phase)
+        assertTrue(p.files.deleted.isEmpty(), "nothing is deleted")
+        assertEquals(0, rec.deletes)
+    }
+
+    /**
+     * A lock overtakes the try, and the try's answer arrives after it: whichever answer it is, the question opens
+     * nothing (no vault), deletes nothing, and is no longer trying.
+     */
+    @Test
+    fun aLockThatOvertakesTheTryLeavesTheLateAnswerOpeningNothingAndDeletingNothing() = walk {
+        for (late in listOf<Any>(PlainResult.FAILED, PlainResult.STALE, PlainResult.DONE, KeysGoneException())) {
+            val p = Phone()
+            p.signedInIntoTheDeadEnd()
+            val gate = CompletableDeferred<PlainResult>()
+            val rec = RecordingSignOutApi(p.api).also { it.answer = { gate.await() } }
+            val (_, ask) = p.askOver(rec)
+            assertDeadEndAsk(ask, unlockTries = false)
+            ask.tryAgain()
+            assertTrue(ask.trying)
+            p.step { lock() }
+            assertEquals(AppPhase.LOCKED, p.api.snapshot.phase, "the lock overtook the try")
+            if (late is Throwable) gate.completeExceptionally(late) else gate.complete(late as PlainResult)
+            val name = late.toString()
+            assertFalse(ask.trying, "after $name")
+            assertNull(p.api.content, "no vault opened after $name")
+            assertEquals(AppPhase.LOCKED, p.api.snapshot.phase, "after $name")
+            assertEquals(0, rec.deletes, "after $name")
+            assertTrue(p.files.deleted.isEmpty(), "nothing deleted after $name")
+            assertEquals(1, rec.tries, "no second try after $name")
+            assertEquals(
+                when (late) {
+                    PlainResult.DONE -> SignOutAsk.Step.CLOSED
+                    else -> SignOutAsk.Step.FIRST
+                },
+                ask.step,
+                "the question after $name",
+            )
+        }
+    }
+
+    /**
+     * Locked after an unlock whose opening failed: the lock screen's question says the copy cannot be opened, its first
+     * answer closes it with no call to the shared code (the unlock is the try), and the copy's file stays; once the file
+     * opens, the unlock opens the vault.
+     */
+    @Test
+    fun lockedAfterAFailedUnlockTheFirstAnswerClosesTheQuestionWithNoCallAndTheNextUnlockOpens() = walk {
+        val p = Phone()
+        p.copyAtRest()
+        p.stopsNow()
+        p.lockNow()
+        p.files.openFails = true
+        assertTrue(runCatching { runBlocking { p.api.unlock(assertNotNull(p.api.snapshot.locked), strong) } }.isFailure, "the unlock fails")
+        p.m.onSnapshot(p.api.snapshot)
+        assertEquals(AppPhase.LOCKED, p.api.snapshot.phase)
+        val rec = RecordingSignOutApi(p.api)
+        val (_, ask) = p.askOver(rec)
+        assertDeadEndAsk(ask, unlockTries = true)
+        ask.tryAgain()
+        assertEquals(SignOutAsk.Step.CLOSED, ask.step)
+        assertEquals(0, rec.tries)
+        assertEquals(0, rec.deletes)
+        assertTrue(p.files.deleted.isEmpty(), "the copy's file is not deleted")
+        assertEquals(AppPhase.LOCKED, p.api.snapshot.phase)
+        p.files.openFails = false
+        p.unlockNow()
+        assertEquals(AppPhase.UNLOCKED, p.api.snapshot.phase)
+        assertNotNull(p.api.content, "the vault opened")
+    }
 
     /**
      * Unlocked over a stopped copy, "Save to andvari?" takes no login: the person reads "not now", and nothing waits beside

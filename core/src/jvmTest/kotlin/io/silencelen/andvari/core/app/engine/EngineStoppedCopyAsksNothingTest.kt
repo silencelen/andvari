@@ -121,15 +121,39 @@ class EngineStoppedCopyAsksNothingTest {
 
     private class Step(val key: String, val routes: List<WireRoute>, val result: Any?, val threw: Throwable?)
 
+    /**
+     * What the walk's "try the opening again" saw: its [result], whether the check it was given said the copy cannot be
+     * opened ([unopenable], null where there was no check), and whether the open vault, the check and the copy at rest
+     * with its mark stayed as they were (nothing deleted).
+     */
+    internal data class TryAgainStep(val result: PlainResult, val unopenable: Boolean?, val leftAsItWas: Boolean)
+
+    /** Over an open stopped copy: the check carries no flag, so the act answers STALE and leaves everything as it was. */
+    internal val tryAgainOverAnOpenCopy = TryAgainStep(PlainResult.STALE, unopenable = false, leftAsItWas = true)
+
     private fun table(e: RestoredStopRig.Env): LinkedHashMap<String, suspend () -> Any?> =
-        table(e.app as DesktopAppApi, e.instance.now, e.server.origin, account = { e.account() })
+        table(e.app as DesktopAppApi, e.instance.now, e.server.origin, account = { e.account() }, atRest = { atRest(e) })
+
+    /**
+     * The account's copy at rest as the walk compares it: the file (the same object while it is not deleted and made
+     * again), its mark of a stop, and what was deleted so far.
+     */
+    internal fun atRest(e: RestoredStopRig.Env): Any? {
+        val name = e.cacheName()
+        val cache = e.files.caches[name]
+        return Triple(cache, cache?.clientState(ItemStore.RESTORED_STOP), e.files.deleted.toList())
+    }
 
     /**
      * Every intent of [a], by its key, in the order walked: the sign-out and the end of the app come last. [now] is the
      * server's clock, [origin] the server's address, [account] the account open (as origin and user id), [strong] its
-     * master password. The one table: the stand-in's walk drives it too.
+     * master password, [atRest] the copy at rest as the caller reads it (null where it reads none). The one table: the
+     * stand-in's walk drives it too.
      */
-    internal fun table(a: DesktopAppApi, now: Long, origin: String, account: () -> Pair<String, String>, strong: String = this.strong): LinkedHashMap<String, suspend () -> Any?> {
+    internal fun table(
+        a: DesktopAppApi, now: Long, origin: String, account: () -> Pair<String, String>, strong: String = this.strong,
+        atRest: () -> Any? = { null },
+    ): LinkedHashMap<String, suspend () -> Any?> {
         val t = LinkedHashMap<String, suspend () -> Any?>()
         fun w(key: String, f: suspend () -> Any?) {
             check(key !in t) { "walked twice: $key" }
@@ -517,6 +541,15 @@ class EngineStoppedCopyAsksNothingTest {
         w("AppApi.signOutCheck/0") { a.signOutCheck() }
         w("AppApi.waitingInMemory/0") { a.waitingInMemory() }
         w("AppApi.sendBeforeSignOut/1") { a.sendBeforeSignOut(a.signOutCheck() ?: any()) }
+        // The first answer of the sign-out over a copy that cannot be opened. Over an open copy the check does not say
+        // so: the act answers STALE and opens, deletes and sends nothing (what it leaves is pinned by the walks).
+        w("AppApi.tryOpeningAgain/1") {
+            val before = a.content
+            val check = a.signOutCheck()
+            val copyBefore = atRest()
+            val answer = a.tryOpeningAgain(check ?: any())
+            TryAgainStep(answer, check?.unopenableCopy, before != null && a.content === before && a.signOutCheck() === check && atRest() == copyBefore)
+        }
         w("AppApi.forgetAfterUnknownDeletionCheck/0") { a.forgetAfterUnknownDeletionCheck() }
         w("AppApi.forgetAfterUnknownDeletion/1") { a.forgetAfterUnknownDeletion(a.forgetAfterUnknownDeletionCheck() ?: any()) }
         w("AppApi.retryOldDataRemoval/1") { a.retryOldDataRemoval(any()) }
@@ -627,6 +660,9 @@ class EngineStoppedCopyAsksNothingTest {
         fun step(key: String) = steps.single { it.key == key }.let { Triple(it.routes, it.result, it.threw?.javaClass) }
         assertEquals(step("AppApi.quickUnlock/1"), step("UnlockForFilling.quickUnlockForFilling/1"), "the filling surface's quick unlock asks and answers as the app's own")
         assertEquals(step("VaultContent.dismissNotice/0"), step("VaultContent.noticeShown/1"), "a notice reported shown asks nothing and answers as a notice dismissed")
+        val tried = steps.single { it.key == "AppApi.tryOpeningAgain/1" }
+        assertEquals(tryAgainOverAnOpenCopy, tried.result, "the first answer over an open stopped copy: STALE, the vault and the check as they were (${tried.threw})")
+        assertEquals(emptyList(), tried.routes, "the first answer over an open stopped copy sends nothing")
         val refused = steps.filter { s -> (s.result as? IntentResult)?.trouble?.name == "SERVER_STOPPED" }.map { it.key }
         println("WALK-REFUSED ${refused.size} $refused")
         for (key in sendersOverTheStop) {

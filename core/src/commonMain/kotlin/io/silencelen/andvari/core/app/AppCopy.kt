@@ -684,6 +684,18 @@ enum class CopyKey(
     /** [SendFirstResult.NOT_ALL_SENT]. */
     SIGN_OUT_SEND_FIRST_FAILED("Not every change could be sent. The ones that weren't are still only on this device."),
 
+    /**
+     * [SignOutCheck.unopenableLine]: the sign-out's confirmation where this device holds the account's own copy and its
+     * opening failed, so no backup file can be made of it.
+     */
+    SIGN_OUT_COPY_UNOPENABLE("andvari can't open this device's copy of your vault, so it can't make a backup file. Signing out deletes that copy, with any changes in it that haven't been sent yet."),
+
+    /** [SignOutCheck.tryAgainLabel]: the first answer of that confirmation, which tries the opening again. */
+    SIGN_OUT_UNOPENABLE_TRY_AGAIN("Try again"),
+
+    /** [SignOutCheck.deleteCopyLabel]: the second answer of that confirmation, which signs out and deletes the copy. */
+    SIGN_OUT_UNOPENABLE_DELETE("Sign out and delete the copy"),
+
     /** [PlainResult.UNSENT_NOT_CONFIRMED], [ServerResult.UNSENT_NOT_CONFIRMED]. */
     UNSENT_NOT_CONFIRMED("You're still signed in. Some changes may not have been sent, so signing out needs you to confirm that they will be lost."),
 

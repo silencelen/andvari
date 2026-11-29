@@ -838,6 +838,22 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
     fun jumpStopsTheCopy() = app.stopCopyAtJump()
 
     /**
+     * This device's copy of the account cannot be opened while [on], as the engine's after a failed opening: with the
+     * vault not open, the sign-out's check says so ([io.silencelen.andvari.core.app.SignOutCheck.unopenableCopy]) and
+     * [io.silencelen.andvari.core.app.AppApi.tryOpeningAgain] answers FAILED; an unlock throws and leaves the device
+     * locked. Once off, the unlock opens the vault where the device is locked
+     * ([io.silencelen.andvari.core.app.SignOutCheck.unlockTriesAgain]; the try answers FAILED there), and the try opens it
+     * where it is not.
+     */
+    fun openingFails(on: Boolean) {
+        openingFailsOn = on
+    }
+
+    /** [openingFails]'s switch. */
+    internal var openingFailsOn = false
+        private set
+
+    /**
      * On a computer, "Keep me signed in" was turned off while the vault is open: the copy goes on in memory, and a stop
      * at a jump of the server's counter ([jumpStopsTheCopy]) ends with the copy at rest.
      */

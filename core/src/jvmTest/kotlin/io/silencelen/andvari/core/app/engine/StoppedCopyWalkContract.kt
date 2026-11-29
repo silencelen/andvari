@@ -20,8 +20,14 @@ import kotlin.test.assertNotNull
  * the interfaces by reflection both ways, so that a new intent fails here until it is walked. JVM only (reflection).
  */
 abstract class StoppedCopyWalkContract {
-    /** An app at an open stopped copy with every page that asks on show; [account] as origin and user id. */
-    protected class Scene(val app: DesktopAppApi, val now: Long, val origin: String, val password: String, val account: () -> Pair<String, String>)
+    /**
+     * An app at an open stopped copy with every page that asks on show; [account] as origin and user id; [atRest] the copy
+     * at rest as the scene reads it (null where it reads none).
+     */
+    protected class Scene(
+        val app: DesktopAppApi, val now: Long, val origin: String, val password: String,
+        val atRest: () -> Any? = { null }, val account: () -> Pair<String, String>,
+    )
 
     protected abstract suspend fun stoppedScene(): Scene
 
@@ -30,7 +36,7 @@ abstract class StoppedCopyWalkContract {
 
     @Test fun everyIntentOverAStoppedCopyAnswersTheStoppedServersRefusalExactlyWhereTheRuleRefusesIt() = runBlocking<Unit> {
         val s = stoppedScene()
-        val table = walk.table(s.app, s.now, s.origin, s.account, s.password)
+        val table = walk.table(s.app, s.now, s.origin, s.account, s.password, s.atRest)
         val counted = walk.methods()
         assertEquals(emptyList(), (counted.keys - table.keys).sorted(), "an intent of the interface that the walk does not drive")
         assertEquals(emptyList(), (table.keys - counted.keys).sorted(), "a walked name that the interface no longer has")
@@ -38,6 +44,8 @@ abstract class StoppedCopyWalkContract {
         println("WALK-ANSWERS ${javaClass.simpleName} ${answers.size}")
         val refused = answers.filter { (_, r) -> (r.getOrNull() as? IntentResult)?.trouble == Trouble.SERVER_STOPPED }.map { it.first }
         assertEquals(walk.sendersOverTheStop.sorted(), refused.sorted(), "the intents that answer the stopped server's own refusal")
+        val tried = answers.single { it.first == "AppApi.tryOpeningAgain/1" }.second
+        assertEquals(walk.tryAgainOverAnOpenCopy, tried.getOrNull(), "the first answer over an open stopped copy: STALE, the vault and the check as they were (${tried.exceptionOrNull()})")
     }
 }
 
@@ -45,7 +53,8 @@ abstract class StoppedCopyWalkContract {
 class StoppedCopyWalkOnEngineTest : StoppedCopyWalkContract() {
     override suspend fun stoppedScene(): Scene {
         val e = EngineStoppedCopyAsksNothingTest().scene(stopped = true)
-        return Scene(e.app as DesktopAppApi, e.instance.now, e.server.origin, RestoredStopRig.STRONG) { e.account() }
+        val walk = EngineStoppedCopyAsksNothingTest()
+        return Scene(e.app as DesktopAppApi, e.instance.now, e.server.origin, RestoredStopRig.STRONG, atRest = { walk.atRest(e) }) { e.account() }
     }
 }
 

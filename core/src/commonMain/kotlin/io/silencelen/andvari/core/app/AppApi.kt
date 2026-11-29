@@ -303,6 +303,16 @@ interface AppApi {
     suspend fun sendBeforeSignOut(check: SignOutCheck): SendFirstResult
 
     /**
+     * The first answer where [SignOutCheck.unopenableCopy] ([SignOutCheck.tryAgainLabel]): the opening of this device's
+     * copy is tried again. [PlainResult.DONE] where a vault is now open over the copy ([signOutCheck] then hands the
+     * ordinary check of that copy); [PlainResult.FAILED] where it still cannot be opened (the copy and the same check
+     * stay); [PlainResult.STALE] where [check] is not what [signOutCheck] says now or does not say
+     * [SignOutCheck.unopenableCopy]. Never deletes anything and never signs out: the second answer is [signOutConfirmed]
+     * of the check. Additive.
+     */
+    suspend fun tryOpeningAgain(check: SignOutCheck): PlainResult
+
+    /**
      * Where a deletion of the kept account got no answer and its outcome is still not known (on its deletion screen, its
      * lock screen, or the first screen's notice): the offer to forget that account on this device, the same object for as
      * long as it holds. Null where none is offered. Additive.
@@ -882,26 +892,52 @@ class SignOutCheck internal constructor(
      * what this device knows of the copy at rest. Additive.
      */
     val restoredStop: Boolean = false,
+    /**
+     * This device holds the account's own copy, an opening of it failed in this run of the app and no vault has opened
+     * since: no backup file can be made of it. The confirmation says so ([unopenableLine]) and offers two answers: the
+     * first tries the opening again ([AppApi.tryOpeningAgain], [tryAgainLabel]), the second is [AppApi.signOutConfirmed]
+     * of this check, which deletes the copy ([deleteCopyLabel]). Additive.
+     */
+    val unopenableCopy: Boolean = false,
+    /**
+     * Where [unopenableCopy] and this device is locked (it holds no keys, so no opening can be tried without the password):
+     * the first answer leads to the unlock, which tries the opening again, instead of [AppApi.tryOpeningAgain] (which
+     * answers [PlainResult.FAILED] there and changes nothing). False everywhere else. Additive.
+     */
+    val unlockTriesAgain: Boolean = false,
 ) {
     /**
      * The act needs the person's second confirmation of this check: changes would be lost, or this device cannot tell, or
-     * the copy is stopped at a jump of the server's counter ([restoredStop]: its saves may be what the server no longer has).
+     * the copy is stopped at a jump of the server's counter ([restoredStop]: its saves may be what the server no longer has),
+     * or the copy cannot be opened ([unopenableCopy]).
      */
-    val needsConfirmation: Boolean get() = unsentChanges != 0 || restoredStop
+    val needsConfirmation: Boolean get() = unsentChanges != 0 || restoredStop || unopenableCopy
 
     /**
      * Where [restoredStop]: [CopyKey.RESTORED_KEEP_SAVES], the question about a backup file, shown before [line]; null
-     * otherwise. Additive.
+     * otherwise, and null where [unopenableCopy] (no backup file can be made there). Additive.
      */
-    val restoredLine: CopyLine? get() = if (restoredStop) CopyLine.of(CopyKey.RESTORED_KEEP_SAVES) else null
+    val restoredLine: CopyLine? get() = if (restoredStop && !unopenableCopy) CopyLine.of(CopyKey.RESTORED_KEEP_SAVES) else null
+
+    /**
+     * Where [unopenableCopy]: [CopyKey.SIGN_OUT_COPY_UNOPENABLE], which says that the copy cannot be opened, that no
+     * backup file can be made, and that the changes not sent go with it; null otherwise. Additive.
+     */
+    val unopenableLine: CopyLine? get() = if (unopenableCopy) CopyLine.of(CopyKey.SIGN_OUT_COPY_UNOPENABLE) else null
+
+    /** Where [unopenableCopy]: the first answer, the button for [AppApi.tryOpeningAgain]; null otherwise. Additive. */
+    val tryAgainLabel: CopyLine? get() = if (unopenableCopy) CopyLine.of(CopyKey.SIGN_OUT_UNOPENABLE_TRY_AGAIN) else null
+
+    /** Where [unopenableCopy]: the second answer, the button for [AppApi.signOutConfirmed]; null otherwise. Additive. */
+    val deleteCopyLabel: CopyLine? get() = if (unopenableCopy) CopyLine.of(CopyKey.SIGN_OUT_UNOPENABLE_DELETE) else null
 
     /**
      * The line of that confirmation; null when nothing waits. Over a copy stopped at a jump of the server's counter
      * ([restoredStop]) it counts what goes with the copy, or says that it cannot count while locked (decided on
-     * 26 November 2026).
+     * 26 November 2026). Null where [unopenableCopy]: [unopenableLine] says it there, and no unlock makes a backup file.
      */
     val line: CopyLine?
-        get() = when (unsentChanges) {
+        get() = if (unopenableCopy) null else when (unsentChanges) {
             null -> CopyLine.of(if (restoredStop) CopyKey.RESTORED_UNSENT_UNKNOWN else CopyKey.SIGN_OUT_UNSENT_UNKNOWN)
             0 -> null
             1 -> if (restoredStop) CopyLine.of(CopyKey.RESTORED_UNSENT_ONE) else CopyLine.of(CopyKey.SIGN_OUT_UNSENT_LOST, "1")

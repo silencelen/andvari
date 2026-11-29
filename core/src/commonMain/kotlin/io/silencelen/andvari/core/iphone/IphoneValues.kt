@@ -169,7 +169,11 @@ enum class SignOutStep {
     /** Not asking. */
     CLOSED,
 
-    /** The confirmation: the engine's line, "try sending them first", and the sign-out button. */
+    /**
+     * The confirmation: the engine's line, "try sending them first", and the sign-out button. Over this phone's copy that
+     * cannot be opened ([SignOutCheck.unopenableCopy]) it is the only step: the engine's line, the first answer that tries
+     * the opening again ([SignOutCheck.tryAgainLabel]) and the second that deletes the copy ([SignOutCheck.deleteCopyLabel]).
+     */
     FIRST,
 
     /** The second confirmation, over changes that would be lost or that this phone cannot count. */
@@ -178,8 +182,9 @@ enum class SignOutStep {
 
 /**
  * Where one sign-out confirmation stands: its [step], the engine's [check] as it shows it, what the last "try sending
- * them first" answered ([sendAnswer]), whether that is running ([sending]), and whether it is the switch to another
- * server's invitation ([switching]) rather than a plain sign-out.
+ * them first" answered ([sendAnswer]), whether that is running ([sending]), whether it is the switch to another
+ * server's invitation ([switching]) rather than a plain sign-out, and whether the first answer over a copy that cannot be
+ * opened, the opening tried again, is running ([trying]).
  */
 class SignOutAskState internal constructor(
     val step: SignOutStep,
@@ -187,6 +192,7 @@ class SignOutAskState internal constructor(
     val sendAnswer: SendFirstResult?,
     val sending: Boolean,
     val switching: Boolean,
+    val trying: Boolean = false,
 )
 
 /** The second step of forgetting an account whose deletion got no answer, open for the engine's [check]. */

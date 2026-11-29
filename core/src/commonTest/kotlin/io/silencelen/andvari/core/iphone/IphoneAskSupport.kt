@@ -70,6 +70,11 @@ internal class Ends(val fake: FakeAppApi) : AppApi by fake {
         return fake.sendBeforeSignOut(check)
     }
 
+    override suspend fun tryOpeningAgain(check: SignOutCheck): PlainResult {
+        pass("tryOpening")
+        return fake.tryOpeningAgain(check)
+    }
+
     override fun dismissPolicyWipe(notice: PolicyWipeNotice) {
         calls["dismissPolicyWipe"] = count("dismissPolicyWipe") + 1
         fake.dismissPolicyWipe(notice)

@@ -488,6 +488,8 @@ open class FakeAppApi(
             script.identityFault = false
             return VaultUnlockResult.IDENTITY_FAULT
         }
+        // As the engine where the opening of the copy fails at an unlock: the failure is thrown, the device stays locked.
+        failOpeningAtUnlock()
         // The master password was typed: the 30-day clock of quick unlock starts again, and the put-off offer counts it.
         script.passwordDue = false
         if (!script.quickUnlock) {
@@ -570,9 +572,21 @@ open class FakeAppApi(
             publish()
             return QuickUnlockResult.IDENTITY_FAULT
         }
+        // As the password unlock where the opening of the copy fails: thrown, and still locked.
+        failOpeningAtUnlock()
         // Nothing is sent, and no password is involved: the account's key opens what this device holds.
         opened(server, account, forFilling)
         return QuickUnlockResult.DONE
+    }
+
+    /**
+     * [FakeScript.openingFails]: the opening of this device's copy at an unlock throws, the same failure each time, and
+     * the device stays locked with nothing else changed; the sign-out's check says the copy cannot be opened.
+     */
+    private fun failOpeningAtUnlock() {
+        if (!script.openingFailsOn) return
+        unopenableShown = true
+        throw IllegalStateException("this device's copy cannot be opened now")
     }
 
     /** The fake's content keeps no save queue: nothing to read. */
@@ -689,14 +703,37 @@ open class FakeAppApi(
         // As the engine: a copy stopped at a jump of the server's counter asks about the backup file, open or locked.
         val restored = keptCopyStoppedAtJump()
         val canSend = open != null && count != null && count > 0 && !open.state.serverStopped && !signedOutByServer && !restored
+        // As the engine after a failed opening ([FakeScript.openingFails]): with no vault open, the copy cannot be opened,
+        // and that is remembered until a vault opens (a file that opens again changes nothing until the try).
+        if (open != null) unopenableShown = false
+        val unopenable = open == null && (unopenableShown || script.openingFailsOn)
+        if (unopenable) unopenableShown = true
+        // As the engine: locked, no keys are held, and only the unlock can try the opening again.
+        val unlockTries = unopenable && phase == AppPhase.LOCKED
         val shown = checkShown
         if (shown != null && shown.origin == server.origin && shown.userId == account.userId && shown.unsentChanges == count && shown.canSendFirst == canSend &&
-            shown.restoredStop == restored
+            shown.restoredStop == restored && shown.unopenableCopy == unopenable && shown.unlockTriesAgain == unlockTries
         ) {
             return shown
         }
-        return io.silencelen.andvari.core.app.SignOutCheck(count, canSend, server.origin, account.userId, restored).also { checkShown = it }
+        return io.silencelen.andvari.core.app.SignOutCheck(count, canSend, server.origin, account.userId, restored, unopenable, unlockTries).also { checkShown = it }
     }
+
+    override suspend fun tryOpeningAgain(check: io.silencelen.andvari.core.app.SignOutCheck): PlainResult {
+        val now = signOutCheck() ?: return PlainResult.STALE
+        if (now !== check || !now.unopenableCopy) return PlainResult.STALE
+        // As the engine: locked, no keys are held, so the try answers FAILED and changes nothing (the unlock is the try).
+        if (phase == AppPhase.LOCKED) return PlainResult.FAILED
+        if (script.openingFailsOn) return PlainResult.FAILED
+        val (server, account) = storedSession ?: return PlainResult.STALE
+        opened(server, account)
+        if (phase != AppPhase.UNLOCKED || content == null) return PlainResult.FAILED
+        unopenableShown = false
+        return PlainResult.DONE
+    }
+
+    /** The sign-out's check said [io.silencelen.andvari.core.app.SignOutCheck.unopenableCopy], and no vault has opened since. */
+    private var unopenableShown = false
 
     /** The kept account's copy, open or closed by a lock, is stopped at a jump of the server's counter. */
     internal fun keptCopyStoppedAtJump(): Boolean =
@@ -841,6 +878,7 @@ open class FakeAppApi(
         val stored = storedSession ?: return PlainResult.STALE
         if (!signOutPossible()) return PlainResult.STALE
         checkShown = null
+        unopenableShown = false
         // The server is told, best effort; the session is gone from this device whatever it answered.
         stored.second.devices.firstOrNull { it.deviceId == deviceId }?.live = false
         endSession(null)

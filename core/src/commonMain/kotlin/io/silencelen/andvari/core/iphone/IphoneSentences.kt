@@ -32,6 +32,7 @@ import io.silencelen.andvari.core.app.RecoveryChangeResult
 import io.silencelen.andvari.core.app.ReplacePasswordResult
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
+import io.silencelen.andvari.core.app.SignOutCheck
 import io.silencelen.andvari.core.app.SignUpStartResult
 import io.silencelen.andvari.core.app.Trouble
 import io.silencelen.andvari.core.app.TwoStepResult
@@ -577,9 +578,15 @@ internal object IphoneOutcomeWords {
 
 /**
  * What an ask of the person's says: its [title] where the ask has one of its own (null: the place's own title), its
- * [lines] in order, and its confirming button's label ([confirm]; null: the place's own label).
+ * [lines] in order, its confirming button's label ([confirm]; null: the place's own label), and [tryAgain].
  */
-class IphoneAskWords internal constructor(val title: IphoneText?, val lines: List<IphoneText>, val confirm: IphoneText?)
+class IphoneAskWords internal constructor(
+    val title: IphoneText?,
+    val lines: List<IphoneText>,
+    val confirm: IphoneText?,
+    /** The first answer where the ask has two; null: none. */
+    val tryAgain: IphoneText? = null,
+)
 
 /**
  * The sentence of each value the iPhone's screen model hands, one function each, named for the value. Each says the
@@ -678,8 +685,27 @@ object IphoneSentences {
      * A sign-out's confirmation where it stands ([SignOutAsk.state]); null while it is closed. The first step: the
      * engine's line of the changes not sent, what sending them first answered, and the sign-out button (a switch's
      * first step is its own place, with the engine's label). The second: its title and button, by [SignOutAskState.switching].
+     * Over a copy that cannot be opened ([SignOutCheck.unopenableCopy]), at either step and for a switch too: the engine's
+     * line alone (with the working mark while the opening is tried again), the first answer that tries it again
+     * ([IphoneAskWords.tryAgain]) and the second that deletes the copy ([IphoneAskWords.confirm]).
      */
-    fun signOutAsk(state: SignOutAskState): IphoneAskWords? = when (state.step) {
+    fun signOutAsk(state: SignOutAskState): IphoneAskWords? = when {
+        state.step == SignOutStep.CLOSED -> null
+        state.check?.unopenableCopy == true -> unopenableAsk(state.check, state.trying)
+        else -> ordinarySignOutAsk(state)
+    }
+
+    private fun unopenableAsk(check: SignOutCheck, trying: Boolean): IphoneAskWords = IphoneAskWords(
+        title = null,
+        lines = listOfNotNull(
+            check.unopenableLine?.let { IphoneText.of(it) },
+            if (trying) IphoneText.ph(IphonePlaceholder.WORKING) else null,
+        ),
+        confirm = check.deleteCopyLabel?.let { IphoneText.of(it) },
+        tryAgain = check.tryAgainLabel?.let { IphoneText.of(it) },
+    )
+
+    private fun ordinarySignOutAsk(state: SignOutAskState): IphoneAskWords? = when (state.step) {
         SignOutStep.CLOSED -> null
         SignOutStep.FIRST -> IphoneAskWords(
             title = null,

@@ -324,6 +324,8 @@ android {
                 // -PandvariScreensOnly=a,b draws only the shots of those names (while working on a few screens).
                 (project.findProperty("andvariScreensOnly") as String?)?.let { only -> it.systemProperty("andvari.screens.only", only) }
                 it.maxHeapSize = "3g"
+                // A screens run draws pictures only: the ordinary tests need the platform stand-ins, which are left out here.
+                it.filter.includeTestsMatching("*.ScreenImages*")
             } else {
                 it.filter.excludeTestsMatching("*.ScreenImages*")
             }
@@ -335,9 +337,34 @@ android {
         getByName("test") {
             kotlin.srcDir(rootProject.file("core/src/jvmTripwire/kotlin"))
             resources.srcDir(rootProject.file("core/src/jvmTripwire/resources"))
+            // src/testStandIns holds stand-ins for platform classes (android.os.Trace: the Compose runtime calls it,
+            // and its native part does not exist on the JVM), which the ordinary unit tests need. The screen images
+            // are drawn by layoutlib, which brings the real platform classes: a stand-in of the same name on the
+            // class path takes their place, layoutlib cannot register their native methods, and the process ends.
+            // So the folder is a source of the unit tests only when no screens are being drawn.
+            if (!project.hasProperty("andvariScreens")) kotlin.srcDir("src/testStandIns/java")
         }
     }
 }
+
+// A class in a package that starts with android. in the ordinary test sources would be on the class path of the screen
+// images too, and shadow layoutlib's own. Such stand-ins belong in src/testStandIns (see above).
+val checkNoPlatformClassesInTests by tasks.registering {
+    val testSources = fileTree("src/test") { include("**/*.kt", "**/*.java") }
+    doLast {
+        val offenders = testSources.files.filter { f ->
+            f.useLines { lines -> lines.any { Regex("""^\s*package\s+android(\.|\s*;?\s*$)""").containsMatchIn(it) } }
+        }
+        if (offenders.isNotEmpty()) {
+            throw GradleException(
+                "A class in a package starting with android. is in the ordinary test sources, where the screen images " +
+                    "would load it in place of layoutlib's own class and abort. Move it to src/testStandIns: " +
+                    offenders.joinToString { it.path },
+            )
+        }
+    }
+}
+tasks.matching { it.name.startsWith("test") && it.name.endsWith("UnitTest") }.configureEach { dependsOn(checkNoPlatformClassesInTests) }
 apply(from = rootProject.file("gradle/zero-key-tripwire.gradle.kts"))
 
 dependencies {

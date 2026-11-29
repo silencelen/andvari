@@ -1345,7 +1345,7 @@ function renderCards(items: CardItem[]): void {
  *  gated on the SW's has* flags. The subtitle is the SW's masked line ("Visa ••4242"). */
 function cardRow(it: CardItem): HTMLElement {
   const r = document.createElement("div");
-  r.className = "item";
+  r.className = "item card";
   r.title = T.COPY_CARD_DETAILS;
 
   const glyph = document.createElement("span");

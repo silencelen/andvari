@@ -22,6 +22,11 @@ import kotlinx.coroutines.flow.StateFlow
 //   button opens a second confirmation, and only that one signs out ([AppApi.signOutConfirmed] with the check it
 //   showed, or [io.silencelen.andvari.core.app.LinksApi.switchInstanceConfirmed]).
 // - Locked: the line says this phone cannot tell, and the second confirmation is still asked.
+// - This phone's copy cannot be opened ([SignOutCheck.unopenableCopy]): the one confirmation says so
+//   ([SignOutCheck.unopenableLine]) and has two answers. The first tries the opening again ([AppApi.tryOpeningAgain];
+//   where this phone is locked, [SignOutCheck.unlockTriesAgain], the ask closes and the unlock tries it): the copy
+//   opened closes the ask, and nothing is deleted. The second signs out at once ([AppApi.signOutConfirmed] with the
+//   check it showed), with no second confirmation.
 // - A check that is no longer the one on show when the person confirms (another change, a save sent, a lock, another
 //   account): nothing is deleted, and the first confirmation is shown again with the new check.
 //
@@ -44,6 +49,7 @@ class SignOutAsk internal constructor(
     private var check: SignOutCheck? = null
     private var sendAnswer: SendFirstResult? = null
     private var sending = false
+    private var trying = false
 
     private val flow = MutableStateFlow(SignOutAskState(SignOutStep.CLOSED, null, null, false, switching))
 
@@ -51,7 +57,7 @@ class SignOutAsk internal constructor(
     val state: StateFlow<SignOutAskState> get() = flow
 
     private fun publish() {
-        flow.value = SignOutAskState(step, check, sendAnswer, sending, switching)
+        flow.value = SignOutAskState(step, check, sendAnswer, sending, switching, trying)
     }
 
     /** The second confirmation is needed for the check on show. */
@@ -69,9 +75,10 @@ class SignOutAsk internal constructor(
     /**
      * Read the check again (the snapshot changed): the first confirmation, and the switch's screen, show what holds
      * now. The second confirmation keeps the check it shows; the answer finds out whether it still holds.
+     * Nothing is read again while a send or a try of the opening is under way.
      */
     fun refresh() {
-        if (step == SignOutStep.CLOSED || step == SignOutStep.SECOND || sending) return
+        if (step == SignOutStep.CLOSED || step == SignOutStep.SECOND || sending || trying) return
         check = model.signOutCheckNow()
         publish()
     }
@@ -100,11 +107,12 @@ class SignOutAsk internal constructor(
     /**
      * The sign-out button. On the first confirmation: signs out when nothing waits, otherwise opens the second one. On
      * the second: signs out with the check it showed. A closed ask, an end under way (any of the model's, whichever
-     * confirmation started it) or a send under way does nothing; an ask whose subject is gone closes; a check that is no
-     * longer the one on show is shown again, first step.
+     * confirmation started it), a send under way or a try of the opening under way does nothing; an ask whose subject is
+     * gone closes; a check that is no longer the one on show is shown again, first step. Over a copy that cannot be
+     * opened ([SignOutCheck.unopenableCopy]) the first confirmation signs out with the check it shows.
      */
     fun confirm() {
-        if (step == SignOutStep.CLOSED || model.endUnderWay || sending) return
+        if (step == SignOutStep.CLOSED || model.endUnderWay || sending || trying) return
         if (!model.signOutAskHolds(this)) {
             close()
             return
@@ -120,7 +128,10 @@ class SignOutAsk internal constructor(
         val c = check
         when (step) {
             SignOutStep.SECOND -> if (c != null) go { confirmed(this, c) } else go(plain)
-            else -> if (c?.needsConfirmation == true) {
+            // The copy cannot be opened: the confirming answer is the deletion itself, with no second step.
+            else -> if (c?.unopenableCopy == true) {
+                go { confirmed(this, c) }
+            } else if (c?.needsConfirmation == true) {
                 step = SignOutStep.SECOND
                 publish()
             } else {
@@ -170,6 +181,55 @@ class SignOutAsk internal constructor(
         // Nothing was launched (a fault at the tap, said above): no send is left under way.
         if (launched == null) {
             sending = false
+            publish()
+        }
+    }
+
+    /**
+     * The first answer over this phone's copy that cannot be opened ([SignOutCheck.unopenableCopy]): the opening is tried
+     * again ([AppApi.tryOpeningAgain]). Nothing is deleted. A closed ask, an end under way, a try under way or a check
+     * that does not say the copy cannot be opened does nothing; an ask whose subject is gone closes. Locked
+     * ([SignOutCheck.unlockTriesAgain]) the ask closes, and the unlock is what tries the opening again. The copy opened:
+     * the ask closes. Still not opened: the ask stays as it was. Any other answer: the check is read again, first step.
+     */
+    fun tryAgain() {
+        if (step == SignOutStep.CLOSED || model.endUnderWay || trying) return
+        val c = check ?: return
+        if (!c.unopenableCopy) return
+        if (!model.signOutAskHolds(this)) {
+            close()
+            return
+        }
+        if (c.unlockTriesAgain) {
+            close()
+            return
+        }
+        trying = true
+        publish()
+        val launched = model.launchOrNull({
+            try {
+                tryOpeningAgain(c)
+            } finally {
+                trying = false
+                publish()
+            }
+        }, { null }) { r ->
+            // An ask closed meanwhile stays closed: the answer is not a reason to show it again.
+            if (step == SignOutStep.CLOSED) return@launchOrNull
+            when (r) {
+                PlainResult.DONE -> close()
+                // Still not opened: the question stays as it was, nothing read again and nothing added.
+                PlainResult.FAILED -> Unit
+                else -> {
+                    check = model.signOutCheckNow()
+                    step = SignOutStep.FIRST
+                    publish()
+                }
+            }
+        }
+        // Nothing was launched (a fault at the tap, said above): no try is left under way.
+        if (launched == null) {
+            trying = false
             publish()
         }
     }

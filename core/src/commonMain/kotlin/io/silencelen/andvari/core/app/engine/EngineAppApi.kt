@@ -74,6 +74,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -456,7 +457,19 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // What a lock kept of a copy in memory only goes into this composition of the same account (and only that one).
         val across = waitingAcrossLock?.takeIf { it.origin == open.origin && it.userId == open.userId }
         val mine = carry?.takeIf { it.origin == open.origin && it.userId == open.userId }
-        val v = EngineVault.compose(this, open, mine ?: across, haltForUpdate, inMemory)
+        // A composition that throws (the copy's mark cannot be read, or it says stopped and the file then cannot be opened
+        // or read again) is remembered for the sign-out's check ([failedOpening]) and thrown on; a cancellation is only
+        // thrown on.
+        val v = try {
+            EngineVault.compose(this, open, mine ?: across, haltForUpdate, inMemory)
+        } catch (c: kotlin.coroutines.cancellation.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            failedOpening = open.origin to open.userId
+            throw t
+        }
+        // The copy opened: what was remembered of a failed opening goes.
+        failedOpening = null
         // A composition at rest keeps its file's queue by itself: what the lock kept in memory is added to it.
         if (across != null && mine == null && v.keptAtRest) v.takeCarry(across)
         if (across != null) waitingAcrossLock = null
@@ -908,8 +921,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         }
         // The person's own end takes the copy, and with it any wipe still owed for it.
         if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) policyWipe.forget(origin, userId)
-        // What was kept of the copy's stop goes with the copy.
+        // What was kept of the copy's stop goes with the copy, and so does a failed opening of it.
         forgetStopOf(origin, userId)
+        forgetFailedOpeningOf(origin, userId)
         // After an account's deletion, or forgetting it with its server, nothing of it stays: its notice neither. A
         // sign-out keeps it (the person reads it at the next sign-in or on the first screen).
         if (why == CopyDeletion.ACCOUNT_DELETED || why == CopyDeletion.FORGOT_SERVER) policyWipe.forgetNotice(origin, userId)
@@ -1542,7 +1556,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         if (phase != AppPhase.LOCKED) return QuickUnlockResult.STALE
         return when (answer) {
             QuickUnlockOutcome.UNLOCKED -> {
-                opened()
+                openedAtUnlock()
                 QuickUnlockResult.DONE
             }
             QuickUnlockOutcome.CANCELLED -> QuickUnlockResult.CANCELLED
@@ -1789,6 +1803,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         var gone: Boolean? = null
         policyWipe.lock.now { gone = deleteCopyAtRest(check.origin, check.userId, road) }
         forgetStopOf(check.origin, check.userId)
+        if (gone == true) forgetFailedOpeningOf(check.origin, check.userId)
         publish()
         return if (gone == true) PlainResult.DONE else PlainResult.FAILED
     }
@@ -1905,7 +1920,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                     // Spec 01 §7: the quiet re-key, once the vault is open, inside this opening, with the password it verified.
                     try {
                         openedWithoutKit = kitLeft
-                        opened()
+                        openedAtUnlock()
                         withContext(engine.work) { keeper.reKeyAfterOpening(forKit, putOffReKey) { policies.fetch(it, engine.clock())?.kdfParams } }
                     } finally {
                         forKit.fill('\u0000')
@@ -2167,13 +2182,62 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // A stopped copy sends nothing: "Try sending them first" would only fail.
         val canSend = v != null && count != null && count > 0 && phase == AppPhase.UNLOCKED &&
             !v.signedOutByServer && !v.haltedForUpdate && kept.endedByServer != true && !restored
+        // The account's own copy is held here, an opening of it failed in this run and no vault is open over it, whatever
+        // phase that failure left: no backup file can be made, and the sign-out says so and offers to try again.
+        val unopenable = unopenableCopyOf(kept.origin, kept.userId, v)
+        // Locked, no keys are held: only the unlock can try the opening again.
+        val unlockTries = unopenable && keeper.established == null
         val shown = checkShown
         if (shown != null && shown.origin == kept.origin && shown.userId == kept.userId && shown.unsentChanges == count && shown.canSendFirst == canSend &&
-            shown.restoredStop == restored
+            shown.restoredStop == restored && shown.unopenableCopy == unopenable && shown.unlockTriesAgain == unlockTries
         ) {
             return shown
         }
-        return io.silencelen.andvari.core.app.SignOutCheck(count, canSend, kept.origin, kept.userId, restored).also { checkShown = it }
+        return io.silencelen.andvari.core.app.SignOutCheck(count, canSend, kept.origin, kept.userId, restored, unopenable, unlockTries).also { checkShown = it }
+    }
+
+    /** For the sign-out's check: [failedOpening] holds the kept account, its copy is held here, and no vault [open] is over it. */
+    private fun unopenableCopyOf(origin: String, userId: String, open: EngineVault?): Boolean {
+        val failed = failedOpening ?: return false
+        // The kept session is another account's: nothing of the failed opening carries over.
+        if (failed != origin to userId) {
+            failedOpening = null
+            return false
+        }
+        return open == null && (origin to userId) in held()
+    }
+
+    override suspend fun tryOpeningAgain(check: io.silencelen.andvari.core.app.SignOutCheck): PlainResult {
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val now = signOutCheck() ?: return PlainResult.STALE
+        if (now !== check || !now.unopenableCopy) return PlainResult.STALE
+        // Locked, this device holds no keys and no opening can be tried: answered as it is, nothing changed or published
+        // (the check says so, [io.silencelen.andvari.core.app.SignOutCheck.unlockTriesAgain]; the unlock is the try there).
+        if (keeper.established == null) return PlainResult.FAILED
+        // The same composition as the opening's; nothing is deleted on either road.
+        val opened = try {
+            openVault()
+            true
+        } catch (c: kotlin.coroutines.cancellation.CancellationException) {
+            throw c
+        } catch (failure: Throwable) {
+            // Answered: the copy still cannot be opened (the failure is what [failedOpening] keeps).
+            false
+        }
+        val kept = keeper.session
+        val v = kept?.let { k -> vault?.takeIf { !it.closed && it.origin == k.origin && it.userId == k.userId } }
+        if (!opened || v == null) {
+            // A cancellation that the composition's own reads took for a failure is thrown on, not answered.
+            kotlin.coroutines.coroutineContext.ensureActive()
+            if (kept == null) return PlainResult.FAILED
+            publish()
+            return PlainResult.FAILED
+        }
+        // The vault opened: what an opening does after its composition, before a cancellation meanwhile is thrown on, so
+        // that an open vault is never left unpublished or without those steps.
+        if (phase == AppPhase.UNLOCKED) afterOpening() else publish()
+        kotlin.coroutines.coroutineContext.ensureActive()
+        return PlainResult.DONE
     }
 
     /**
@@ -2272,6 +2336,18 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     /** What is kept of the stop of [userId]'s copy at [origin] goes (a composition of that account, a deletion of its copy). */
     private fun forgetStopOf(origin: String, userId: String) {
         if (stopRemembered?.let { it.origin == origin && it.userId == userId } == true) stopRemembered = null
+    }
+
+    /**
+     * The account (origin, user id) whose own copy's opening failed in this run ([openVault]) with no vault opened since:
+     * the sign-out's check then says that the copy cannot be opened ([io.silencelen.andvari.core.app.SignOutCheck.unopenableCopy]).
+     * It goes when a composition succeeds, when that copy is deleted, and when the kept session is another account's.
+     */
+    private var failedOpening: Pair<String, String>? = null
+
+    /** What [failedOpening] holds of [userId] at [origin] goes (a deletion of that copy). */
+    private fun forgetFailedOpeningOf(origin: String, userId: String) {
+        if (failedOpening == origin to userId) failedOpening = null
     }
 
     /**
@@ -2428,6 +2504,35 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         openVault()
         // The opening can end the session at once (the bell's `revoked`): nothing more opens then.
         if (phase != AppPhase.UNLOCKED) return
+        afterOpening()
+    }
+
+    /**
+     * [opened] at an unlock (by password or quick unlock). Where the opening of the copy throws and leaves the phase
+     * UNLOCKED with no vault open, the device ends locked inside as on its screen: the keys the unlock derived are dropped
+     * as a lock drops them and the lock screen is published. Nothing else of the opening had started (the composition
+     * failed before any part of the account opened), so nothing else needs ending. What was put off until the next unlock
+     * stays taken: the next opening asks again. The record of the failed opening stays, so the sign-out's check still says
+     * the copy cannot be opened, and the next unlock tries the opening again. The failure is thrown on as it was; a
+     * cancellation meanwhile is thrown on in its place.
+     */
+    private suspend fun openedAtUnlock() {
+        try {
+            opened()
+        } catch (failure: Throwable) {
+            if (phase == AppPhase.UNLOCKED && vault?.takeIf { !it.closed } == null) {
+                openedWithoutKit = false
+                keeper.lock()
+                phase = AppPhase.LOCKED
+                publish()
+                if (failure !is kotlin.coroutines.cancellation.CancellationException) kotlin.coroutines.coroutineContext.ensureActive()
+            }
+            throw failure
+        }
+    }
+
+    /** What an opening does once its vault is composed ([opened], and the sign-out's [tryOpeningAgain]). */
+    private fun afterOpening() {
         // Back from a trip away in the middle of a two-step setup: its screen opens again on the confirm step.
         twoStepPart.resume()
         publish()

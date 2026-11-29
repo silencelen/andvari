@@ -95,7 +95,11 @@ internal object RestoredStopRig {
 
         /** The files, by name, whose mark cannot be read ([stopMarked] answers null) while they still open as before. */
         val markUnreadable = HashSet<String>()
+
+        /** Runs at the start of every opening of a file, before it fails or opens (a cancellation in the middle of it). */
+        var duringOpen: (() -> Unit)? = null
         override fun open(fileName: String, userId: String): VaultCache {
+            duringOpen?.invoke()
             if (failOpen || openFails || fileName in unreadable) throw IllegalStateException("this cache file cannot be opened now")
             if (memoryOnly) return InMemoryVaultCache()
             opened += fileName

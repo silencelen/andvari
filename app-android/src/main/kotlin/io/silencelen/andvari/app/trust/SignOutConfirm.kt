@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.PlainResult
@@ -75,6 +76,48 @@ class SignOutAsk internal constructor(
     var sending: Boolean by mutableStateOf(false)
         private set
 
+    /** The first answer of a copy that cannot be opened ([tryAgain]) is on its way. */
+    var trying: Boolean by mutableStateOf(false)
+        private set
+
+    /**
+     * The first answer, only at the first step over a check that says [SignOutCheck.unopenableCopy], and never while it
+     * is on its way. Where the shared code says the unlock is the try ([SignOutCheck.unlockTriesAgain]) the question
+     * closes and nothing is called. Otherwise [AppApi.tryOpeningAgain]: DONE closes, FAILED leaves the same question
+     * standing, STALE opens it again with a fresh check; an answer after the person closed the question opens nothing.
+     */
+    fun tryAgain() {
+        val c = check ?: return
+        if (step != Step.FIRST || !c.unopenableCopy || trying) return
+        if (c.unlockTriesAgain) {
+            close()
+            return
+        }
+        trying = true
+        val job = model.runSaying({ tryOpeningAgain(c) }, { null }) { r ->
+            if (step == Step.FIRST) {
+                when (r) {
+                    PlainResult.DONE -> close()
+                    PlainResult.STALE -> open()
+                    else -> Unit
+                }
+            }
+        }
+        // However the call ends (an answer, a fault, a lock that overtakes it, a cancellation) it is no longer on its way.
+        job.invokeOnCompletion { trying = false }
+    }
+
+    /**
+     * The second answer: deletes the copy with the sign-out of the check on show, exactly as the second confirmation of
+     * any sign-out does. Only at the first step over a check that says [SignOutCheck.unopenableCopy], never while the
+     * first answer is on its way.
+     */
+    fun deleteCopy() {
+        val c = check ?: return
+        if (step != Step.FIRST || !c.unopenableCopy || trying) return
+        go { confirmed(this, c) }
+    }
+
     /** The confirmation opens: the check is read now. */
     fun open() {
         check = model.api.signOutCheck()
@@ -87,7 +130,7 @@ class SignOutAsk internal constructor(
      * now. The second confirmation keeps the check it shows; the shared code refuses it if it no longer holds.
      */
     fun refresh() {
-        if (step != Step.SECOND && !sending) check = model.api.signOutCheck()
+        if (step != Step.SECOND && !sending && !trying) check = model.api.signOutCheck()
     }
 
     /** The person backs out: nothing is deleted. */
@@ -132,6 +175,8 @@ class SignOutAsk internal constructor(
      */
     fun confirm() {
         val c = check
+        // Over a copy that cannot be opened the two answers are the only ways on; this button is not one of them.
+        if (step == Step.FIRST && c?.unopenableCopy == true) return
         when (step) {
             Step.SECOND -> if (c != null) go { confirmed(this, c) } else go(plain)
             else -> if (c == null || !c.needsConfirmation) {
@@ -189,6 +234,12 @@ internal val LocalDrawnAsk = androidx.compose.runtime.staticCompositionLocalOf<S
  */
 internal fun restoredLines(check: SignOutCheck?): List<UiText> = listOfNotNull(check?.restoredLine?.let { UiText.of(it) })
 
+/** The line a copy that cannot be opened is asked with, as handed; nothing for any other check. */
+internal fun unopenableLines(check: SignOutCheck?): List<CopyLine> = listOfNotNull(check?.unopenableLine)
+
+/** The two answers over a copy that cannot be opened, in this order, as handed; nothing for any other check. */
+internal fun unopenableAnswers(check: SignOutCheck?): List<CopyLine> = listOfNotNull(check?.tryAgainLabel, check?.deleteCopyLabel)
+
 /** Whether this phone holds a login caught by autofill, readable locked and open; false when it cannot be read. */
 internal fun phoneHoldsCaughtLogins(context: android.content.Context): Boolean =
     runCatching { TrustSeam.saveQueue(context).entries().isNotEmpty() }.getOrDefault(false)
@@ -226,6 +277,11 @@ internal fun SignOutConfirm(ask: SignOutAsk, s: AppSnapshot, title: UiText, warn
     // confirmation, which closes when it is asked; what the opening answered stands under the sign-out button.
     val backup = ask.backupContent?.let { rememberTransferActions(it) }
     backup?.answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+    // A copy that cannot be opened has a question of its own; the ordinary one below is not drawn over it.
+    if (ask.step == SignOutAsk.Step.FIRST && ask.check?.unopenableCopy == true) {
+        UnopenableSignOutConfirm(ask, title, dismiss)
+        return
+    }
     when (ask.step) {
         SignOutAsk.Step.CLOSED -> Unit
         SignOutAsk.Step.FIRST -> AlertDialog(
@@ -251,6 +307,28 @@ internal fun SignOutConfirm(ask: SignOutAsk, s: AppSnapshot, title: UiText, warn
         )
         SignOutAsk.Step.SECOND -> SecondSignOutConfirm(ask, dismiss) { ask.close() }
     }
+}
+
+/**
+ * The first confirmation over a copy that cannot be opened: [title], the shared code's line in the error colour, and its
+ * two answers (try opening it again, delete the copy), both held while the first is on its way; the way out closes it.
+ * Nothing of the ordinary question is drawn: no backup is possible and no count of changes is known.
+ */
+@Composable
+internal fun UnopenableSignOutConfirm(ask: SignOutAsk, title: UiText, dismiss: UiText) {
+    AlertDialog(
+        onDismissRequest = { ask.close() },
+        title = { Say(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                for (line in unopenableLines(ask.check)) Say(UiText.of(line), color = MaterialTheme.colorScheme.error)
+                val answers = unopenableAnswers(ask.check)
+                answers.getOrNull(0)?.let { Second(UiText.of(it), enabled = !ask.trying) { ask.tryAgain() } }
+                answers.getOrNull(1)?.let { Second(UiText.of(it), enabled = !ask.trying) { ask.deleteCopy() } }
+            }
+        },
+        confirmButton = { TextButton(onClick = { ask.close() }) { Say(dismiss) } },
+    )
 }
 
 /**

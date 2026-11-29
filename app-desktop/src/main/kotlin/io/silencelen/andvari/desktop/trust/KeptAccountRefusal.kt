@@ -248,6 +248,7 @@ internal fun SignOutQuestion(model: TrustModel, kept: MasterPasswordPrompt?, s: 
     val ask = remember { SignOutAsk(model, SignOutAct.SignOut, close) }
     // The page changed under the open confirmation (a lock, a sync, the server's end): the check is read again.
     LaunchedEffect(s) { ask.reread() }
+    if (ask.unopenable) return UnopenableCopyQuestion(ask, model, kept, s)
     if (ask.second) return SecondConfirmation(ask, s, close)
     val unsent = ask.line != null || ask.said != null
     val restoring = unfinishedRestore(model)

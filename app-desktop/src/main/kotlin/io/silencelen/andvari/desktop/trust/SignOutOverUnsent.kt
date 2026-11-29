@@ -16,10 +16,12 @@ import androidx.compose.ui.Modifier
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.IntentResult
+import io.silencelen.andvari.core.app.MasterPasswordPrompt
 import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignOutCheck
+import kotlinx.coroutines.Job
 
 // No copy on this computer is deleted over changes that were not sent without the person being told how many (the rule
 // of 2026-11-17, design §4.4: a sign-out deletes this computer's copy). Every place that signs an account out here
@@ -66,10 +68,61 @@ internal class SignOutAsk(private val model: TrustModel, val act: SignOutAct, pr
     /** "Try sending them first", where the shared code offers it. */
     val sendFirstLabel: UiText? get() = check?.sendFirstLabel?.let { UiText.of(it) }
 
+    /** The copy cannot be opened (the shared code's [SignOutCheck.unopenableCopy]): the question offers trying again, and the deletion. */
+    val unopenable: Boolean get() = check?.unopenableCopy == true
+
+    /** The shared code's three lines of that question. */
+    val unopenableLine: UiText? get() = check?.unopenableLine?.let { UiText.of(it) }
+    val tryAgainLabel: UiText? get() = check?.tryAgainLabel?.let { UiText.of(it) }
+    val deleteCopyLabel: UiText? get() = check?.deleteCopyLabel?.let { UiText.of(it) }
+
+    /** The answer of this question that is on its way; the answers wait for it, whichever way it ends. */
+    private var answer: Job? by mutableStateOf(null)
+
+    /** An answer is on its way: another press does nothing. */
+    val answering: Boolean get() = answer?.isActive == true
+
     /** Read the check again (the page changed under the confirmation: a lock, a sync). */
     fun reread() {
         check = model.api.signOutCheck()
-        if (check?.needsConfirmation != true) second = false
+        if (check?.needsConfirmation != true || check?.unopenableCopy == true) second = false
+    }
+
+    /**
+     * The first answer over a copy that cannot be opened. Where the shared code says that the unlock is the try
+     * ([SignOutCheck.unlockTriesAgain]), the question closes and nothing else happens; otherwise the opening is tried
+     * again: done closes the question, a failure leaves it as it stands, a stale check shows the new one.
+     */
+    fun tryAgain() {
+        if (answering) return
+        val c = check ?: return
+        if (c.unlockTriesAgain) return closed()
+        said = null
+        track(model.runSaying({ tryOpeningAgain(c) }, { null }) { r ->
+            if (leftOut) return@runSaying
+            if (r === PlainResult.DONE) closed() else reread()
+        })
+    }
+
+    /** The second answer over a copy that cannot be opened: the confirmed sign-out of the check on show, which deletes the copy. */
+    fun deleteCopy() {
+        if (answering) return
+        val c = check ?: return
+        said = null
+        track(go(c))
+    }
+
+    /** The way out of the question over a copy that cannot be opened: it closes, and an answer still on its way opens nothing. */
+    fun leave() {
+        leftOut = true
+        closed()
+    }
+
+    private var leftOut = false
+
+    private fun track(job: Job) {
+        answer = job
+        job.invokeOnCompletion { if (answer === job) answer = null }
     }
 
     /**
@@ -81,7 +134,10 @@ internal class SignOutAsk(private val model: TrustModel, val act: SignOutAct, pr
         said = null
         val c = check
         if (c?.needsConfirmation == true) {
-            if (c.restoredLine != null && c.line == null) return go(c)
+            if (c.restoredLine != null && c.line == null) {
+                go(c)
+                return
+            }
             second = true
             return
         }
@@ -95,7 +151,7 @@ internal class SignOutAsk(private val model: TrustModel, val act: SignOutAct, pr
 
     /** The second confirmation's button: signs out (or switches) over the check on show. */
     fun confirmLoss() {
-        val c = check ?: return go(null)
+        val c = check
         go(c)
     }
 
@@ -110,12 +166,11 @@ internal class SignOutAsk(private val model: TrustModel, val act: SignOutAct, pr
         }
     }
 
-    private fun go(confirmed: SignOutCheck?) {
+    private fun go(confirmed: SignOutCheck?): Job =
         when (act) {
             SignOutAct.SignOut -> model.signOut(confirmed) { answered(it, it === PlainResult.UNSENT_NOT_CONFIRMED) }
             is SignOutAct.Switch -> model.switchInstance(act.opened, confirmed) { answered(it, it === ServerResult.UNSENT_NOT_CONFIRMED) }
         }
-    }
 
     /**
      * The shared code refused because the check no longer holds (more changes, a lock): the new check is shown in the
@@ -180,6 +235,37 @@ internal fun RestoredStopAsk(model: TrustModel, ask: SignOutAsk, s: AppSnapshot,
 internal fun UnsentLines(ask: SignOutAsk) {
     ask.line?.let { Say(it, color = MaterialTheme.colorScheme.error) }
     ask.said?.let { Say(it, color = MaterialTheme.colorScheme.error) }
+}
+
+/**
+ * The sign-out question over a copy of the account that cannot be opened, and so cannot be backed up first: the shared
+ * code's line says so, and its two answers stand beside the way out, which comes first and is never disabled. The first
+ * answer tries the opening again, the second deletes the copy; neither is available while an answer is on its way.
+ */
+@Composable
+internal fun UnopenableCopyQuestion(ask: SignOutAsk, model: TrustModel, kept: MasterPasswordPrompt?, s: AppSnapshot) {
+    AlertDialog(
+        onDismissRequest = ask::leave,
+        title = { Say(Placeholder.SIGN_OUT_CONFIRM) },
+        text = {
+            Column {
+                if (kept != null) {
+                    kept.email?.let { Say(UiText.Plain(it)) }
+                    InstanceName(kept.instance, MaterialTheme.typography.bodyMedium)
+                }
+                ask.unopenableLine?.let { Say(it, color = MaterialTheme.colorScheme.error) }
+                ask.said?.let { Say(it, color = MaterialTheme.colorScheme.error) }
+                UnfinishedRestoreLine(model)
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f, fill = false)) { DialogButton(UiText.ph(Placeholder.STAY_SIGNED_IN), onClick = ask::leave) }
+                ask.tryAgainLabel?.let { Box(Modifier.weight(1f, fill = false)) { DialogButton(it, enabled = !s.busy && !ask.answering) { ask.tryAgain() } } }
+                ask.deleteCopyLabel?.let { Box(Modifier.weight(1f, fill = false)) { DialogButton(it, enabled = !s.busy && !ask.answering) { ask.deleteCopy() } } }
+            }
+        },
+    )
 }
 
 /**

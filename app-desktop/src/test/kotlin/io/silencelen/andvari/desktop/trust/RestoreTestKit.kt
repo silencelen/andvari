@@ -378,6 +378,9 @@ internal abstract class RestoreTestKit {
             return owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }.firstOrNull { textOf(it) == text }
         }
 
+        /** Where the node that shows [text] is laid out (null when no such text is drawn). */
+        fun bounds(text: String): androidx.compose.ui.geometry.Rect? = node(text)?.boundsInRoot
+
         /** The tick box [text] is drawn in: true or false as it is ticked, null when the text is drawn in none (or not drawn). */
         fun ticked(text: String): Boolean? {
             var n: SemanticsNode? = node(text) ?: return null
