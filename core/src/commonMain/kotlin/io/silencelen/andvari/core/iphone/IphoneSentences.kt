@@ -297,6 +297,19 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     SWITCH_ALL_THE_SAME("second confirmation's button: switch all the same, losing what was not sent", words = "Switch and lose unsent changes"),
     FORGET_UNKNOWN_DELETION_CONFIRM("the button of the second step: forget this account on this phone now (the server is kept)", words = "Forget it on this phone"),
     OPERATOR_HELD_REMOVE_CONFIRM("remove it from this phone", words = "Remove it from this phone"),
+    OPERATOR_HELD_REMOVE("remove this account from this phone", words = "Remove this account from this phone"),
+
+    // ---- the first two entry screens: their back and close buttons, their notices and the sign-up lines ----
+    BACK("back", words = "Back"),
+    DISMISS("dismiss", words = "Close"),
+    RESUME_OPERATOR_HELP("resume the request for the operator's help", words = "Check on your request for help"),
+    NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "The server signed this device out. That happens when this device is removed from your account, when your master password is changed or reset on another device, or when the operator turns your account off. To use your account here, sign in again."),
+    NOTICE_OPERATOR_NEEDS_COMPUTER("notice: this account now runs the server, so this phone signed it out; use the desktop app or the command-line tool", words = "This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),
+    RECOVERY_CHECK_STOPPED("notice: the recovery stopped because the account the operator restored is not the person's own; nothing was changed", words = "andvari stopped. No password was set and nothing was changed. Tell the operator that the account they restored wasn't yours."),
+    FIRST_SIGNUP_CLOSED("the first screen's second button while sign-up is closed", words = "Sign-up is closed right now"),
+    FIRST_SIGNUP_CLOSED_LINE("the line under the first screen's second button while sign-up is closed", words = "You can still sign in to an account you already have."),
+    FIRST_SIGNUP_INVITATION_ONLY("the first screen's second button while sign-up needs an invitation", words = "Sign-up is invitation-only right now"),
+    FIRST_SIGNUP_INVITATION_ONLY_LINE("the line under the first screen's second button while sign-up needs an invitation (the first button's label)", words = "If someone sent you an invitation link, use {0}."),
 
     // ---- a shared vault's state ----
     VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),
@@ -323,6 +336,13 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     WAIT_HOURS("a wait in whole hours, rounded up (n)", words = "{0} hours"),
     TROUBLE_UPDATE_REQUIRED("this build is too old for this server: update andvari", words = "This version of andvari is too old for this server. Update andvari."),
     TROUBLE_FAILED("that did not work: try again", words = "That didn't work. Try again."),
+
+    // ---- the rows of a screen ([IphoneRow]) ----
+    /** The one line of a screen whose rows are not built yet. */
+    SCREEN_NOT_DRAWN("this screen is not drawn yet"),
+
+    /** Every word of the gallery of rows: none of it is a sentence for a person. Its parts say what the row shows. */
+    GALLERY("gallery"),
 }
 
 /**
@@ -619,6 +639,21 @@ object IphoneSentences {
 
     /** An engine key's sentence, as the shared code gives it (a key awaiting the owner's words is a placeholder). */
     fun key(key: CopyKey): IphoneText = IphoneText.of(key)
+
+    /**
+     * The line of one [IphonePlaceholder]: its approved words, or its gloss marked where it has none. An entry whose
+     * words hold a part (`{`) cannot be shown bare, so it is given as its marked gloss; its own function fills the part.
+     */
+    fun placeholder(placeholder: IphonePlaceholder): IphoneText =
+        if (placeholder.words?.contains('{') == true) IphoneText.Ph(placeholder, emptyList(), ownGloss = placeholder.gloss)
+        else IphoneText.ph(placeholder)
+
+    /**
+     * The line under the first screen's second button while sign-up needs an invitation. Its part is the first
+     * button's label, which on the iPhone is the shared sentence [CopyKey.FIRST_SCAN_INVITE].
+     */
+    fun firstSignupInvitationOnlyLine(): IphoneText =
+        IphoneText.ph(IphonePlaceholder.FIRST_SIGNUP_INVITATION_ONLY_LINE, key(CopyKey.FIRST_SCAN_INVITE).shown())
 
     /** An engine line, its slots filled by the engine, as the shared code gives it. */
     fun line(line: CopyLine): IphoneText = IphoneText.of(line)

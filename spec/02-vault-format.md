@@ -990,7 +990,7 @@ never blocks anything.
 | Record | Shape | Merge rule |
 |---|---|---|
 | `contacts` | `userId → {userId, identityPub, label: <name>, method: "link", verifiedAt, compared: bool, madeOn: <deviceId>}`, plus tombstones | Per `userId`: the newest `verifiedAt` wins, and a tombstone not older than a pin removes it (an unpin's tombstone is pushed to the removed pin's `verifiedAt`, so the newest human act wins whatever the clocks say). A different key for the same `userId` is never merged silently: the record keeping the key this device already uses stays, and the other goes to the key-change prompt (spec 03 §15.9). `compared` merges as OR between records with the same key; a record with a different key starts at `false`. `method` has the single value `"link"`; a decoder refuses any other. |
-| `vaults` | `vaultId → {genesisHash, seq, hash}` | `genesisHash` is immutable: a copy with another genesis for the same `vaultId` is an anomaly, and the local record stays. Otherwise the higher `seq` wins. The same `seq` with a different `hash` is a **fork** (§10.5). A removed vault keeps its record, so a re-add of the same vault is checked against the same genesis. |
+| `vaults` | `vaultId → {genesisHash, seq, hash}`, plus `parted` once set | `genesisHash` is immutable: a copy with another genesis for the same `vaultId` is an anomaly, and the local record stays. Otherwise the higher `seq` wins. The same `seq` with a different `hash` is a **fork** (§10.5). A removed vault keeps its record, so a re-add of the same vault is checked against the same genesis. |
 | `accepted` | `vaultId → {owner, addSeq, at, decision: "accept" \| "decline"}` | The higher `addSeq` wins per vault. For the same `addSeq`, `decline` wins whatever `at` says (a leave is final for that `add`); between two records with the same decision the newest `at` wins. A record whose `addSeq` is not the `seq` of this account's latest `add` in the verified log answers nothing, so the person is asked again (§10.4).  A device that **creates** a vault writes `{owner: its own account, addSeq: 0, decision: "accept"}` (`0` stands for the genesis: no `add` has that position). A device that signs, or verifies, a `leave` or `remove` of this account writes `"decline"` for the current `addSeq`. Both exist for the extension, which reads `decision` only and so opens no wrap, owner wraps included, of a vault without an `accept` record (spec 01 §6.5). |
 | `recovery` | `{posture: "private" \| "operator", fp: <hex64> \| "none", at}` | The newest `at` wins; ties go to `private`. A device acts on an `operator` record only with its own mirror (spec 04 §2). |
 
@@ -1000,7 +1000,7 @@ never blocks anything.
 {"v":2,"userId":<uuid>,"seq":<int>,
  "contacts":{<userId>:<contact>},
  "contactTombstones":{<userId>:<removedAt ms>},
- "vaults":{<vaultId>:{"genesisHash":<hex64>,"seq":<int>,"hash":<hex64>}},
+ "vaults":{<vaultId>:{"genesisHash":<hex64>,"seq":<int>,"hash":<hex64>,"parted":<int>}},
  "accepted":{<vaultId>:{"owner":<uuid>,"addSeq":<int>,"at":<ms>,"decision":"accept"|"decline"}},
  "recovery":{"posture":"private"|"operator","fp":<hex64n>,"at":<ms>}}
 ```
@@ -1018,7 +1018,12 @@ stored (a `label` is its base64url string), byte by byte. Two documents are merg
 whatever their `seq` values; the result's `seq` is the larger of the two. An unknown key present in
 both stays as the copy with the larger `seq` has it, and as the local copy has it when they are equal.
 A vault record that forks (the same `seq`, another `hash`) keeps the local record and reports the
-fork. A rolled-back served copy is merged the same way. At the caps the newest are kept (`verifiedAt`
+fork. A vault record may carry `parted`, an int of zero or more: the place in the vault's history at
+which a device of the account saw two histories of the vault part. It is absent until a device has seen
+that. A `parted` that is not an int of zero or more is read as 0; it never causes the record to be
+dropped. When two copies of a vault record are merged, the record is picked as above, and the result
+carries `parted` if either copy carries it, as the smaller of the two values where both do. This holds
+in every case of the pick, also where the genesis hashes differ and where the record forks. A device that advances a vault record keeps the record's `parted` and every field of it that it does not know. A rolled-back served copy is merged the same way. At the caps the newest are kept (`verifiedAt`
 for contacts, `removedAt` for tombstones), and among equals the smaller `userId`.
 **A record that supersedes another is stamped later than it.** When a device writes a record meant to
 replace one it holds (a new recovery choice, a contact verified again after it was removed, a tombstone
@@ -1031,7 +1036,7 @@ document that lacks one of the four maps is read as having that map empty; one w
 fit, unknown keys go first (largest first), then the `vaults` and `accepted` records of vaults the
 account has left (`decline`), oldest `at` first, then the smaller `vaultId`; `recovery` is never
 dropped; a document that still does not fit is not written (`account_state_full`), and one whose `seq`
-cannot be advanced is not written (`account_state_damaged`); the merged document is still read.
+cannot be advanced is not written (`account_state_damaged`); the merged document is still read. A vault whose record carries `parted` is never dropped by this cut: its `vaults` and `accepted` records both stay.
 
 **Size.** An account holds **at most 1,000 contacts** (the app refuses a new one beyond that) and at
 most 1,000 contact tombstones (the oldest dropped first). Each shared vault adds a `vaults` and an

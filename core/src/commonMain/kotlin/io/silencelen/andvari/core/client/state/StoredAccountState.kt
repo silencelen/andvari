@@ -109,7 +109,18 @@ class StoredAccountState(
         if (cas != null) state.set(kCas, cas.toString())
     }
 
-    override suspend fun read(): AccountStateRead {
+    /**
+     * GET, open, merge, keep; and when the merge gained a vault's `parted` mark over the served copy (a server that
+     * serves an older copy), the merged document is written back once (see [writeBack]), so that the account's other
+     * devices get the mark without waiting for this device's next change.
+     */
+    override suspend fun read(): AccountStateRead = readMerged(writeBack = true)
+
+    /**
+     * The read itself. [writeBack] is false for an update's own read: the update's put carries the merged document, so
+     * that read writes nothing of its own.
+     */
+    private suspend fun readMerged(writeBack: Boolean): AccountStateRead {
         stop()?.let { return AccountStateRead.Stopped(it) }
         val r = client.call(WireRoute.ACCOUNT_STATE_GET, decode = { WireJson.json.decodeFromString(AccountStateResponse.serializer(), it) })
         val resp = when (r) {
@@ -132,14 +143,63 @@ class StoredAccountState(
         val merged = AccountMerge.merge(local, served, limits)
         anomalies += merged.anomalies
         keep(merged.document, resp.seq)
+        if (writeBack && gainedMark(merged.document, served)) writeBack(merged.document)?.let { return AccountStateRead.Ok(it, anomalies) }
         return AccountStateRead.Ok(merged.document, anomalies)
     }
 
-    override suspend fun update(change: (AccountDocument) -> AccountDocument): AccountStateWrite =
-        updateVia(change) { put ->
-            client.call(WireRoute.ACCOUNT_STATE_PUT, bodyJson = WireJson.json.encodeToString(AccountStatePut.serializer(), put),
-                decode = { WireJson.json.decodeFromString(AccountStateResponse.serializer(), it) })
+    /** True when [merged] carries for some vault a `parted` that [served] does not carry, or carries with a larger value. */
+    private fun gainedMark(merged: AccountDocument, served: AccountDocument): Boolean =
+        merged.vaults.any { (id, r) ->
+            val mark = r.parted ?: return@any false
+            val had = served.vaults[id]?.parted
+            had == null || had > mark
         }
+
+    /**
+     * [merged] written once by the road an update takes ([put]): the document written, or null when it was not. A
+     * write-back that fails (no answer, a conflict, a refusal, a document that cannot be written) is not tried again
+     * here and changes nothing the read returns; this device's copy keeps the mark, and the next read finds the same
+     * difference and tries once more. Nothing is sent from a stopped state.
+     */
+    private suspend fun writeBack(merged: AccountDocument): AccountDocument? {
+        if (stop() != null) return null
+        return (put(merged, merged, ::sendPlain) as? AccountStateWrite.Written)?.document
+    }
+
+    private suspend fun sendPlain(put: AccountStatePut): WireResult<AccountStateResponse> =
+        client.call(WireRoute.ACCOUNT_STATE_PUT, bodyJson = WireJson.json.encodeToString(AccountStatePut.serializer(), put),
+            decode = { WireJson.json.decodeFromString(AccountStateResponse.serializer(), it) })
+
+    /**
+     * [next] written over [base]: its seq advanced past [base]'s, held to the caps and the size, sealed, and handed to
+     * [send] with the held compare-and-set token; kept on success. Null on a `409 stale_state` (the caller decides
+     * whether to merge and retry); every other outcome is the write's result.
+     */
+    private suspend fun put(base: AccountDocument, next: AccountDocument, send: suspend (AccountStatePut) -> WireResult<AccountStateResponse>): AccountStateWrite? {
+        // A document whose in-blob seq cannot be advanced is damaged: nothing is written, no loop.
+        if (base.seq >= MAX_SEQ) return AccountStateWrite.Refused(DAMAGED)
+        // The caps and the size rule hold on write as on merge (§5.4): unknown keys go first, then the
+        // records of vaults the account has left. A document that still does not fit is not written; the
+        // merged document this read kept is still the one read.
+        val bounded = AccountMerge.bound(next.copy(seq = base.seq + 1), limits)
+        if (!bounded.fits) return AccountStateWrite.Refused(FULL)
+        val doc = bounded.document
+        val sealed = seal(doc)
+        if (sealed.length > limits.sealedChars) return AccountStateWrite.Refused(FULL)
+        val cas = state.get(kCas)?.toLongOrNull() ?: 0L
+        return when (val w = send(AccountStatePut(sealed, cas))) {
+            is WireResult.Ok -> {
+                keep(doc, w.value.seq)
+                noteServed(doc.seq, sealed)
+                state.set(kSeen, "1")
+                AccountStateWrite.Written(doc)
+            }
+            is WireResult.Refused -> if (w.code != WireErrors.STALE_STATE) AccountStateWrite.Refused(w.code) else null
+            is WireResult.NoAnswer -> AccountStateWrite.Unknown
+        }
+    }
+
+    override suspend fun update(change: (AccountDocument) -> AccountDocument): AccountStateWrite = updateVia(change, ::sendPlain)
 
     /**
      * [update], with the sealed document handed to [send] instead of `PUT /account/state`: a route that carries
@@ -149,7 +209,8 @@ class StoredAccountState(
      */
     suspend fun updateVia(change: (AccountDocument) -> AccountDocument, send: suspend (AccountStatePut) -> WireResult<AccountStateResponse>): AccountStateWrite {
         repeat(maxAttempts) {
-            when (val read = read()) {
+            // The update's own read writes nothing back: the put below carries the merged document.
+            when (val read = readMerged(writeBack = false)) {
                 is AccountStateRead.Ok -> {}
                 AccountStateRead.Unopenable -> return AccountStateWrite.Refused("unopenable")
                 AccountStateRead.Unreachable -> return AccountStateWrite.Unknown
@@ -158,27 +219,7 @@ class StoredAccountState(
             val base = local()
             val next = change(base)
             if (next == base) return AccountStateWrite.Unchanged(base)
-            // A document whose in-blob seq cannot be advanced is damaged: nothing is written, no loop.
-            if (base.seq >= MAX_SEQ) return AccountStateWrite.Refused(DAMAGED)
-            // The caps and the size rule hold on write as on merge (§5.4): unknown keys go first, then the
-            // records of vaults the account has left. A document that still does not fit is not written; the
-            // merged document this read kept is still the one read.
-            val bounded = AccountMerge.bound(next.copy(seq = base.seq + 1), limits)
-            if (!bounded.fits) return AccountStateWrite.Refused(FULL)
-            val doc = bounded.document
-            val sealed = seal(doc)
-            if (sealed.length > limits.sealedChars) return AccountStateWrite.Refused(FULL)
-            val cas = state.get(kCas)?.toLongOrNull() ?: 0L
-            when (val w = send(AccountStatePut(sealed, cas))) {
-                is WireResult.Ok -> {
-                    keep(doc, w.value.seq)
-                    noteServed(doc.seq, sealed)
-                    state.set(kSeen, "1")
-                    return AccountStateWrite.Written(doc)
-                }
-                is WireResult.Refused -> if (w.code != WireErrors.STALE_STATE) return AccountStateWrite.Refused(w.code)
-                is WireResult.NoAnswer -> return AccountStateWrite.Unknown
-            }
+            put(base, next, send)?.let { return it }
         }
         return AccountStateWrite.Contended
     }

@@ -16,34 +16,23 @@ enum NewEngineSwitch {
 /// The new engine's root: what the iPhone's screen model in the shared code hands, drawn as it is. It shows the engine's
 /// phase and, while the phase is the entry's, the entry's screen through the router. Where the model could not be
 /// built, one plain line says why; that line is a diagnostic of the Debug build. The app's events (its scene's phases,
-/// a touch, a link it is opened with, its protected data becoming readable) go to the model as they come.
+/// a touch, a link it is opened with, its protected data becoming readable) go to the model as they come. A symbol
+/// control opens the gallery of rows in its place (and a start with `-AndvariRowGallery` opens on it).
 struct NewRootView: View {
     @StateObject private var model = IphoneModel.shared
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showingRows = RowGallerySwitch.isOn
 
     var body: some View {
-        VStack(spacing: 16) {
-            if let reason = model.notBuilt {
-                Text(verbatim: reason)
-                    .font(.footnote.monospaced())
-                    .accessibilityIdentifier("new-root-not-built")
+        Group {
+            if showingRows {
+                RowGalleryView(model: model) {
+                    showingRows = false
+                }
             } else {
-                if let phase = model.phaseName {
-                    Text(verbatim: phase)
-                        .font(.footnote.monospaced())
-                        .accessibilityIdentifier("new-root-phase")
-                }
-                if let entry = model.entryScreen {
-                    EntryRouter(screen: entry, model: model)
-                } else if let title = model.firstRunTitle {
-                    Text(verbatim: title)
-                        .font(.title2)
-                        .multilineTextAlignment(.center)
-                        .accessibilityIdentifier("new-root-first-run-title")
-                }
+                root
             }
         }
-        .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityHidden(model.kitCovered)
         .overlay {
@@ -76,6 +65,37 @@ struct NewRootView: View {
         ) { _ in
             model.protectedDataBecameAvailable()
         }
+    }
+
+    private var root: some View {
+        VStack(spacing: 16) {
+            if let reason = model.notBuilt {
+                Text(verbatim: reason)
+                    .font(.footnote.monospaced())
+                    .accessibilityIdentifier("new-root-not-built")
+            } else {
+                if let phase = model.phaseName {
+                    Text(verbatim: phase)
+                        .font(.footnote.monospaced())
+                        .accessibilityIdentifier("new-root-phase")
+                }
+                if let entry = model.entryScreen {
+                    EntryRouter(screen: entry, model: model)
+                } else if let title = model.firstRunTitle {
+                    Text(verbatim: title)
+                        .font(.title2)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("new-root-first-run-title")
+                }
+                Button {
+                    showingRows = true
+                } label: {
+                    Image(systemName: "rectangle.grid.1x2")
+                }
+                .accessibilityIdentifier("new-root-rows-gallery")
+            }
+        }
+        .padding()
     }
 }
 #endif

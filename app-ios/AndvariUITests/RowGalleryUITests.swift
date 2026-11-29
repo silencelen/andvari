@@ -1,0 +1,127 @@
+import XCTest
+
+/// The gallery of rows of the shared code, drawn by the one view that draws any list of rows, in a Debug build started
+/// with `-AndvariNewEngine -AndvariRowGallery`. It walks every page and finds each row by its id (the ids of the shared
+/// code's gallery): an echoed input changes the title that follows it, a pick and a tick change the lines that follow
+/// them, and a press that sends two of three inputs is enabled only once both hold text, and answers when pressed. It
+/// reads no words: a line is held only against what it said before. When it fails, it prints what the app shows.
+final class RowGalleryUITests: XCTestCase {
+    private let app = XCUIApplication(bundleIdentifier: "com.silencelen.andvari")
+    private let wait: TimeInterval = 60
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    func testTheGalleryOfRowsWalksEveryPage() {
+        app.launchArguments = ["-AndvariNewEngine", "-AndvariRowGallery"]
+        app.launch()
+
+        // Page 1 of 5: words.
+        require("words.title", "the gallery's first page")
+        require("words.line.mono", "the first page's lines")
+        require("words.code.numbered", "the first page's code")
+        next()
+
+        // Page 2: notices and waiting.
+        require("notices.caution", "the notices page")
+        require("notices.waiting.percent", "the notices page's waiting bar")
+        next()
+
+        // Page 3: presses and picks. A pick changes the line that follows it.
+        require("presses.main", "the presses page")
+        let pickLine = require("presses.pick.line", "the line that follows the picks")
+        let pickBefore = pickLine.label
+        require("presses.pick.two", "the second pick").tap()
+        changes(pickLine, from: pickBefore, "the line that follows the picks")
+        next()
+
+        // Page 4: inputs. The echoed input changes the title that follows it.
+        let echoTitle = require("inputs.echo.title", "the title that follows the echoed input")
+        let echoBefore = echoTitle.label
+        let echo = require("inputs.echo", "the echoed input")
+        echo.tap()
+        echo.typeText("abc\n")
+        changes(echoTitle, from: echoBefore, "the title that follows the echoed input")
+
+        // The press that sends the first and the third of three inputs waits for both.
+        let send = require("inputs.three.send", "the press that sends two of three inputs")
+        XCTAssertFalse(send.isEnabled, "the press is enabled before its inputs hold text; \(describeScreen())")
+        let first = require("inputs.three.a", "the first of three inputs")
+        first.tap()
+        first.typeText("one\n")
+        XCTAssertFalse(send.isEnabled, "the press is enabled while its third input holds no text; \(describeScreen())")
+        let third = require("inputs.three.c", "the third of three inputs")
+        third.tap()
+        third.typeText("three\n")
+        enabled(send, "the press that sends two of three inputs")
+        send.tap()
+        require("inputs.said", "the line its answer says")
+
+        // A tick changes the line that follows it.
+        let tickLine = require("inputs.tick.line", "the line that follows the tick")
+        let tickBefore = tickLine.label
+        require("inputs.tick", "the tick").tap()
+        changes(tickLine, from: tickBefore, "the line that follows the tick")
+        require("inputs.scan", "the camera's stand-in")
+        next()
+
+        // Page 5: questions, in place and over the screen.
+        require("asks.inPlace", "the question in place")
+        require("asks.inPlace.yes", "the question's answer")
+        require("asks.over.open", "the press that asks over the screen").tap()
+        let alert = app.alerts.firstMatch
+        guard alert.waitForExistence(timeout: wait) else {
+            XCTFail("no question over the screen; \(describeScreen())")
+            return
+        }
+        alert.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(holds(NSPredicate(format: "exists == false"), alert), "the question over the screen stayed; \(describeScreen())")
+        XCTAssertFalse(element("rows-gallery-next").isEnabled, "the last page offers a next page; \(describeScreen())")
+    }
+
+    /// The element of the row or control with this id, wherever it stands; it must come within the wait.
+    @discardableResult
+    private func require(_ id: String, _ what: String) -> XCUIElement {
+        let found = element(id)
+        if !found.waitForExistence(timeout: wait) {
+            XCTFail("no \(what) (\(id)); \(describeScreen())")
+        }
+        return found
+    }
+
+    private func element(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func next() {
+        require("rows-gallery-next", "control to the next page").tap()
+    }
+
+    private func changes(_ element: XCUIElement, from before: String, _ what: String) {
+        XCTAssertTrue(holds(NSPredicate(format: "label != %@", before), element), "\(what) did not change; \(describeScreen())")
+    }
+
+    private func enabled(_ element: XCUIElement, _ what: String) {
+        XCTAssertTrue(holds(NSPredicate(format: "isEnabled == true"), element), "\(what) stayed disabled; \(describeScreen())")
+    }
+
+    /// Whether the predicate comes to hold for the element within the wait.
+    private func holds(_ predicate: NSPredicate, _ element: XCUIElement) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: wait) == .completed
+    }
+
+    /// Everything the app shows as text, printed in full, and the gallery's page in a short form for the failure's
+    /// own message.
+    private func describeScreen() -> String {
+        print("RowGalleryUITests: the app's static texts:")
+        for text in app.staticTexts.allElementsBoundByIndex {
+            print("RowGalleryUITests:   [\(text.identifier)] \(text.label)")
+        }
+        print("RowGalleryUITests: the app's element tree:\n\(app.debugDescription)")
+        let page = app.staticTexts["rows-gallery-page"]
+        return "app state: \(app.state.rawValue); page: \(page.exists ? page.label : "absent")"
+    }
+}

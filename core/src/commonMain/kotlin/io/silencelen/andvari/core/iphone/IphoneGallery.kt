@@ -1,0 +1,182 @@
+package io.silencelen.andvari.core.iphone
+
+/**
+ * The gallery of rows: lists that hold every kind of row in every look, style, tone and kind, and every behaviour a
+ * row has (an echo that changes a title, a press that sends two of three inputs, a reset after an answer and none after
+ * a fault, a return-key chain, a tick and a pick that change a line, an ask with a body in place and over the screen, a
+ * notice with its two presses, waiting in its three forms, a busy press, a press that returns a file). The Swift view
+ * is walked over it. None of its words is a sentence for a person: every one is a part of the one placeholder
+ * [IphonePlaceholder.GALLERY], so nothing of it can be taken for final copy.
+ */
+internal class IphoneGallery(private val form: IphoneForm) {
+    /** The run of the slow press, answered by its own answer press. */
+    private var slow: IphoneRun? = null
+
+    fun page(page: Int): IphoneRowList {
+        val p = page.coerceIn(0, PAGES - 1)
+        return when (p) {
+            0 -> form.list("gallery:words", true, false, false) { words() }
+            1 -> form.list("gallery:notices", false, false, true) { notices() }
+            2 -> form.list("gallery:presses", false, false, false) { presses() }
+            3 -> form.list("gallery:inputs", false, false, false) { inputs() }
+            else -> form.list("gallery:asks", false, true, false) { asks() }
+        }
+    }
+
+    private fun g(vararg parts: String): IphoneText = IphoneText.ph(IphonePlaceholder.GALLERY, *parts)
+
+    /** What a press of the page said, as the line under the page's title. */
+    private fun said(page: String): List<IphoneRow> = form.said?.let { listOf(IphoneRow.Line("$page.said", it, IphoneLineLook.QUIET)) } ?: emptyList()
+
+    private fun saying(vararg parts: String): (Map<String, String>, IphoneRun) -> Unit = { _, run ->
+        form.say(g(*parts))
+        run.done()
+    }
+
+    // ---- 0: the words ----
+
+    private fun words(): List<IphoneRow> = buildList {
+        add(IphoneRow.Mark("words.mark"))
+        add(IphoneRow.Title("words.title", g("a title"), false, false))
+        add(IphoneRow.Title("words.title.small", g("a small title"), true, false))
+        add(IphoneRow.Title("words.title.shrink", g("a title that shrinks at large type"), false, true))
+        addAll(said("words"))
+        for (look in IphoneLineLook.entries) add(IphoneRow.Line("words.line." + look.name.lowercase(), g("a line", look.name.lowercase()), look))
+        add(IphoneRow.Moment("words.moment", g("a moment"), MOMENT_MS))
+        add(IphoneRow.Gap("words.gap"))
+        add(IphoneRow.Code("words.code.numbered", g("a numbered code"), listOf("ABCD", "EFGH", "JKMN", "PQRS", "TUVW"), true, false))
+        add(IphoneRow.Code("words.code.large", g("a large code"), listOf("123", "456"), false, true))
+        add(form.back("words.back", g("back"), true) { form.say(g("back was pressed")) })
+    }
+
+    // ---- 1: notices and waiting ----
+
+    private fun notices(): List<IphoneRow> = buildList {
+        add(IphoneRow.Title("notices.title", g("notices and waiting"), false, false))
+        addAll(said("notices"))
+        for (tone in IphoneTone.entries) {
+            val id = "notices." + tone.name.lowercase()
+            if (form.flag("$id.closed")) continue
+            val dismiss = form.press("$id.dismiss", g("close"), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+                form.setFlag("$id.closed", true)
+                run.done()
+            }
+            val action = form.press("$id.action", g("the notice's own control"), null, IphonePressStyle.QUIET, true, false, emptyList(), saying("the notice's control was pressed", tone.name.lowercase()))
+            add(IphoneRow.Notice(id, g("a notice", tone.name.lowercase()), tone, tone != IphoneTone.PLAIN, dismiss, action))
+        }
+        add(IphoneRow.Notice("notices.bare", g("a notice with no control"), IphoneTone.PLAIN, false, null, null))
+        add(form.press("notices.again", g("show the closed notices again"), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
+            for (tone in IphoneTone.entries) form.setFlag("notices." + tone.name.lowercase() + ".closed", false)
+            run.done()
+        })
+        add(IphoneRow.Gap("notices.gap"))
+        add(IphoneRow.Waiting("notices.waiting.spinner", g("waiting with a spinner"), true, false, 0))
+        add(IphoneRow.Waiting("notices.waiting.percent", g("waiting with a bar"), false, true, 40))
+        add(IphoneRow.Waiting("notices.waiting.line", g("waiting as a line only"), false, false, 0))
+    }
+
+    // ---- 2: presses and picks ----
+
+    private fun presses(): List<IphoneRow> = buildList {
+        add(IphoneRow.Title("presses.title", g("presses"), false, false))
+        addAll(said("presses"))
+        for (style in IphonePressStyle.entries) {
+            val name = style.name.lowercase()
+            add(form.press("presses.$name", g("a press", name), null, style, true, false, emptyList(), saying("pressed", name)))
+        }
+        add(form.press("presses.under", g("a press with a line under it"), g("the line under it"), IphonePressStyle.CHOICE, true, false, emptyList(), saying("pressed", "with a line under it")))
+        add(form.press("presses.disabled", g("a press that is not enabled"), null, IphonePressStyle.MAIN, false, false, emptyList(), saying("a press that is not enabled ran")))
+        add(form.press("presses.busy", g("a busy press"), null, IphonePressStyle.MAIN, true, true, emptyList(), saying("a busy press ran")))
+        // In flight until the next press answers it: busy meanwhile, and a second press of it does nothing.
+        add(form.press("presses.slow", g("a press that waits for its answer"), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run -> slow = run })
+        add(form.press("presses.slow.answer", g("answer the waiting press"), null, IphonePressStyle.QUIET, form.running("presses.slow"), false, emptyList()) { _, run ->
+            slow?.done()
+            slow = null
+            run.done()
+        })
+        add(form.filePress("presses.file", g("a press that returns a file"), IphonePressStyle.SECOND, true, emptyList()) { _ -> IphoneFile(FILE_BYTES.encodeToByteArray(), FILE_NAME) })
+        add(IphoneRow.Gap("presses.gap"))
+        for (n in PICKS) add(form.pick("presses.pick.$n", "presses.pick", g("a choice", n), g("its second line", n), true))
+        add(form.pick("presses.pick.disabled", "presses.pick", g("a choice that is not enabled"), null, false))
+        add(IphoneRow.Line("presses.pick.line", g("chosen", form.chosen("presses.pick") ?: "nothing"), IphoneLineLook.PLAIN))
+    }
+
+    // ---- 3: inputs, ticks and the camera ----
+
+    private fun inputs(): List<IphoneRow> = buildList {
+        add(IphoneRow.Title("inputs.echo.title", g("a title that follows the echoed input", form.echoed("inputs.echo")), false, false))
+        addAll(said("inputs"))
+        add(form.input("inputs.echo", g("an echoed input"), IphoneInputKind.PLAIN, false, false, false, true, null))
+        for (kind in IphoneInputKind.entries) {
+            val name = kind.name.lowercase()
+            val eye = kind == IphoneInputKind.PASSWORD || kind == IphoneInputKind.NEW_PASSWORD
+            add(form.input("inputs.kind.$name", g("an input", name), kind, kind == IphoneInputKind.ADDRESS, eye, kind == IphoneInputKind.NEW_PASSWORD, false, null))
+        }
+        add(IphoneRow.Gap("inputs.gap.three"))
+        for (n in THREE) add(form.input("inputs.three.$n", g("one of three inputs", n), IphoneInputKind.PLAIN, false, false, false, false, null))
+        add(form.press("inputs.three.send", g("send the first and the third"), null, IphonePressStyle.MAIN, true, false, listOf("inputs.three.a", "inputs.three.c")) { typed, run ->
+            form.say(g("the press got", typed.keys.sorted().joinToString(" ")))
+            run.done()
+        })
+        add(IphoneRow.Gap("inputs.gap.reset"))
+        add(form.input("inputs.reset", g("an input forgotten after the answer"), IphoneInputKind.PLAIN, false, false, false, false, null))
+        add(form.press("inputs.reset.answer", g("answer"), null, IphonePressStyle.MAIN, true, false, listOf("inputs.reset")) { _, run ->
+            form.say(g("answered: the input is forgotten"))
+            run.answered(listOf("inputs.reset"))
+        })
+        add(form.press("inputs.reset.fault", g("a press whose action faults"), null, IphonePressStyle.DANGER, true, false, listOf("inputs.reset")) { _, _ ->
+            throw IllegalStateException("the gallery's fault")
+        })
+        add(IphoneRow.Gap("inputs.gap.chain"))
+        add(form.input("inputs.chain.first", g("the return key moves on"), IphoneInputKind.USERNAME, false, false, false, false, "inputs.chain.second"))
+        add(form.input("inputs.chain.second", g("the return key presses"), IphoneInputKind.PASSWORD, false, true, false, false, "inputs.chain.go"))
+        add(form.press("inputs.chain.go", g("the press the return key stands for"), null, IphonePressStyle.MAIN, true, false, listOf("inputs.chain.first", "inputs.chain.second"), saying("the chain was sent")))
+        add(IphoneRow.Gap("inputs.gap.tick"))
+        add(form.tickRow("inputs.tick", g("a tick"), true))
+        add(IphoneRow.Line("inputs.tick.line", g("the tick is", if (form.ticked("inputs.tick")) "on" else "off"), IphoneLineLook.PLAIN))
+        add(form.tickRow("inputs.tick.disabled", g("a tick that is not enabled"), false))
+        add(form.scan("inputs.scan", g("read a code"), true) { text -> form.say(g("a code was read", text.length.toString())) })
+        add(form.scan("inputs.scan.disabled", g("a camera that is not enabled"), false) { _ -> })
+    }
+
+    // ---- 4: asks ----
+
+    private fun asks(): List<IphoneRow> = buildList {
+        add(IphoneRow.Title("asks.title", g("questions"), false, false))
+        addAll(said("asks"))
+        val body = listOf(
+            IphoneRow.Line("asks.inPlace.line", g("a line of the question's body"), IphoneLineLook.PLAIN),
+            IphoneRow.Notice("asks.inPlace.notice", g("a notice of the question's body"), IphoneTone.CAUTION, false, null, null),
+            form.press("asks.inPlace.more", g("a press of the question's body"), null, IphonePressStyle.QUIET, true, false, emptyList(), saying("the body's press was pressed")),
+        )
+        val yes = form.press("asks.inPlace.yes", g("yes"), null, IphonePressStyle.DANGER, true, false, emptyList(), saying("yes was answered in place"))
+        val no = form.press("asks.inPlace.no", g("no"), null, IphonePressStyle.SECOND, true, false, emptyList(), saying("no was answered in place"))
+        add(IphoneRow.Ask("asks.inPlace", g("a question in place"), body, yes, no, false))
+        add(form.press("asks.over.open", g("ask over the screen"), null, IphonePressStyle.MAIN, !form.flag("asks.over"), false, emptyList()) { _, run ->
+            form.setFlag("asks.over", true)
+            run.done()
+        })
+        if (form.flag("asks.over")) {
+            val overBody = listOf(IphoneRow.Line("asks.over.line", g("a line of the question over the screen"), IphoneLineLook.QUIET))
+            val overYes = form.press("asks.over.yes", g("yes"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, run ->
+                form.setFlag("asks.over", false)
+                form.say(g("yes was answered over the screen"))
+                run.done()
+            }
+            val overNo = form.press("asks.over.no", g("no"), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
+                form.setFlag("asks.over", false)
+                run.done()
+            }
+            add(IphoneRow.Ask("asks.over", g("a question over the screen"), overBody, overYes, overNo, true))
+        }
+    }
+
+    companion object {
+        const val PAGES = 5
+        private const val MOMENT_MS = 1_764_000_000_000L
+        private const val FILE_NAME = "gallery.txt"
+        private const val FILE_BYTES = "a file of the gallery"
+        private val PICKS = listOf("one", "two", "three")
+        private val THREE = listOf("a", "b", "c")
+    }
+}

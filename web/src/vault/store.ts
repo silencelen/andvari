@@ -175,6 +175,22 @@ function contentApartFromMark(doc: ItemDoc): string {
   return canonicalJson(stampLogHead({ ...doc, name: doc.name.replace(CONFLICT_MARK, "") }, null));
 }
 
+/**
+ * The name of a value that a conflict displaced, whose last save is dated [updatedAt]: [name] with one conflict mark
+ * taken off its end where it has one, then the mark dated from that save. A name never carries the mark twice, and the
+ * mark always says when the displaced value was saved. Two values displaced on the same day get the same name.
+ * The date comes from the server: where it cannot be written as a date with a year from 0000 to 9999 (beyond the range
+ * of a Date, or a year that would need more digits than the mark has), [name] is returned as it is, with no mark taken
+ * off and none added, so the displaced value is still kept and its name is never one the mark's pattern misreads.
+ */
+function conflictCopyName(name: string, updatedAt: number): string {
+  const date = new Date(updatedAt);
+  const year = date.getUTCFullYear();
+  if (!(year >= 0 && year <= 9999)) return name;
+  const stamp = date.toISOString().slice(0, 10);
+  return `${name.replace(CONFLICT_MARK, "")} (conflict ${stamp})`;
+}
+
 /** How many revisions below an item's newest are tried when a copy's id is checked against that item. */
 const COPY_ID_SEARCH = 4096;
 
@@ -3127,7 +3143,9 @@ export class VaultStore {
    * whose send fails stays queued for the next drain; nothing is sent while a restore stop holds. A copy's put conflicts
    * where the copy's derived id is already taken on the server: by the same copy sent from another tab, by another
    * device's copy of the live value, or by an edit of such a copy. What it displaced is settled by
-   * {@link conflictCopyMutation} like any displaced value, and what that keeps is queued and sent here too. Never throws.
+   * {@link conflictCopyMutation} like any displaced value, and what that keeps is queued (or held in memory) and sent at
+   * the next drain, not in this one: each copy given is sent once, so the sending ends whatever the server answers.
+   * Never throws.
    */
   private async sendQueuedCopies(copies: Mutation[]): Promise<void> {
     for (let m = copies.shift(); m !== undefined; m = copies.shift()) {
@@ -3141,18 +3159,25 @@ export class VaultStore {
       } catch (copyFailure) {
         console.warn("a conflict copy could not be sent; it stays in the queue for the next drain", copyFailure);
       }
-      await this.keepConflictCopies(displaced, copies);
+      // Kept apart from [copies]: a copy of a copy waits for the next drain, which reads it from the queue.
+      await this.keepConflictCopies(displaced, []);
     }
   }
 
-  /** Sends each conflict copy held in memory on its own, under its own mutation id; one whose send fails is held again.
-   *  Never throws. */
+  /**
+   * Sends each conflict copy held in memory on its own, under its own mutation id; one whose send fails, or is denied, is
+   * held again. What a copy's own put displaced is settled by {@link conflictCopyMutation} and kept (queued, or held),
+   * and it is sent at the next send, not in this one: so the sending ends. Never throws.
+   */
   private async makeHeldConflictCopies(): Promise<void> {
     if (this.unmadeConflictCopies.length === 0 || (await this.restoreStopMarked())) return;
     for (const held of this.unmadeConflictCopies.splice(0)) {
       try {
         const ms = await this.conflictCopyMutation(held.displaced, held.mutationId);
-        if (ms.length > 0) await this.push(ms);
+        if (ms.length === 0) continue;
+        const { displaced, denied } = await this.sendCollectingDisplaced(ms);
+        await this.keepConflictCopies(displaced, []);
+        if (denied) throw new ApiError(403, "denied", "write denied");
       } catch (copyFailure) {
         console.warn("a conflict copy could not be sent; it is held in memory and sent at the next send", copyFailure);
         this.unmadeConflictCopies.push(held);
@@ -3935,7 +3960,7 @@ export class VaultStore {
     }
     const provenance = envelopeProvenance(item.vaultId);
     // PDD-1: the CORRECT conflict copy is built from the DISPLACED (losing) version, which
-    // only the pushing client receives (materializeConflictFromServerItem, below). On a plain
+    // only the pushing client receives (kept by push(), keepConflictCopies). On a plain
     // pull we hold only the flagged value, so this path is a FALLBACK plus the flag-clearer: if
     // the push side already materialized the copy (deterministic id over (itemId, rev), spec 03
     // §5), skip re-creating it and just clear the flag; otherwise (the conflict was caused by a
@@ -3955,24 +3980,13 @@ export class VaultStore {
       !CONFLICT_MARK.test(doc.name) &&
       !(await this.conflictCopyWaits(copyId))
     ) {
-      const stamp = new Date(item.updatedAt).toISOString().slice(0, 10);
-      const copyDoc: ItemDoc = { ...doc, name: `${doc.name} (conflict ${stamp})` };
+      const copyDoc: ItemDoc = { ...doc, name: conflictCopyName(doc.name, item.updatedAt) };
       mutations.push(this.putMutation(provenance, copyId, copyDoc, 0));
     }
     mutations.push(this.putMutation(provenance, item.itemId, doc, item.rev)); // clears conflict flag
     await this.push(mutations);
   }
 
-  /**
-   * Materialize the conflict copy from the server-returned LOSING version (spec 03 §5, PDD-1).
-   * The pushing client is the ONLY party that receives the displaced value (as
-   * MutationResult.serverItem); the pull side sees only the winner. Creates just the copy —
-   * the conflict flag is cleared by the pull-side materializeConflict on the reconcile pull,
-   * which holds the live winner (at push time our own itemsById still holds the pre-edit
-   * value). The copy id is deterministic over (itemId, winnerRev) — the same derivation the
-   * pull side uses — so a copy already present (our retry, a peer, or the pull fallback) is a
-   * no-op.
-   */
   /**
    * Spec 03 §5: a conflicting put's answer omitted the displaced item. The server archived it in the
    * item's history when ours replaced it, so it is the newest archived version below the winner's rev; it is fetched
@@ -4031,11 +4045,6 @@ export class VaultStore {
     });
   }
 
-  private async materializeConflictFromServerItem(d: Displaced): Promise<void> {
-    const ms = await this.conflictCopyMutation(d, crypto.randomUUID());
-    if (ms.length > 0) await this.push(ms);
-  }
-
   /**
    * The sealed puts that keep [d]'s displaced value, the first under [mutationId] and any second under an id derived
    * from it (so a put sealed again for a re-send is answered by the server's dedup), or none (a reader, the wrong vault,
@@ -4062,8 +4071,8 @@ export class VaultStore {
     }
     const copyId = await conflictCopyId(losing.itemId, d.winnerRev);
     if (this.itemsById.has(copyId)) return []; // already materialized
-    const stamp = new Date(losing.updatedAt).toISOString().slice(0, 10);
-    const copyDoc: ItemDoc = { ...losingDoc, name: `${losingDoc.name} (conflict ${stamp})` };
+    // A displaced value whose name already ends with the mark (a copy whose mark was cleared here) gets no second one.
+    const copyDoc: ItemDoc = { ...losingDoc, name: conflictCopyName(losingDoc.name, losing.updatedAt) };
     return [{ ...this.putMutation(envelopeProvenance(losing.vaultId), copyId, copyDoc, 0), mutationId }];
   }
 
@@ -4100,8 +4109,11 @@ export class VaultStore {
    *  - it is the live value of the item the copy was made from, apart from the mark (another device's copy of the value
    *    the person still has, made by its pull while this copy waited): nothing is made;
    *  - otherwise it may be a value a person saved (an edit of a copy, or an older value that is nowhere else): it is
-   *    kept as an item of its own under an id derived from the copy and the winning revision, with its name as it is,
-   *    so it never gets a second mark;
+   *    kept as an item of its own under an id derived from the copy and the winning revision. Where [d.put] edited an
+   *    item that was already there (base revision above 0), a conflict happened now: the kept value is named as any
+   *    displaced value is ({@link conflictCopyName}), so it differs from the copy's name when its date does and says
+   *    that it was displaced. Where [d.put] made a new copy (base revision 0) that found its id taken, the kept value
+   *    keeps its name as it is: it was not displaced by an edit, and it never gets a second mark;
    *  - it cannot be opened here: it cannot be compared nor sealed again, so it is put back as it is under the copy's id,
    *    and the copy's own value is kept as an item of its own under the derived id.
    * A comparison that cannot be made keeps the value: the live item is gone, or its revisions are too many to check.
@@ -4133,7 +4145,8 @@ export class VaultStore {
     const displacedContent = contentApartFromMark(losingDoc);
     if (displacedContent === contentApartFromMark(ownCopy)) return [];
     if (await this.isLiveValueOfCopiedItem(put.itemId, losing, displacedContent)) return [];
-    return [{ ...this.putMutation(provenance, keptId, losingDoc, 0), mutationId }];
+    const keptDoc: ItemDoc = put.baseItemRev > 0 ? { ...losingDoc, name: conflictCopyName(losingDoc.name, losing.updatedAt) } : losingDoc;
+    return [{ ...this.putMutation(provenance, keptId, keptDoc, 0), mutationId }];
   }
 
   /**
@@ -5349,7 +5362,8 @@ export class VaultStore {
       await this.restoreRemoved(itemId, existing);
       throw e;
     }
-    for (const d of displaced) await this.materializeConflictFromServerItem(d);
+    // A delete displaces no value (flushChunk collects only a put's); kept the way every send keeps one all the same.
+    await this.keepConflictCopies(displaced, []);
     await this.throwIfRejected(m);
     try {
       await this.sync();
@@ -7191,20 +7205,44 @@ export class VaultStore {
     return this.wire.uploadAttachment(id, itemId, vaultId, body);
   }
 
+  /**
+   * Sends [mutations] and answers with the server's answer to them. The values their conflicts displaced are kept as the
+   * queue's drain keeps them, before anything is thrown: each copy goes into the kept queue (or is held in memory) under
+   * a mutation id of its own and is sent at once; one whose send fails waits for the next send and fails nothing here,
+   * since the server took the change that displaced it. A denied change then throws, as it always has.
+   */
   private async push(mutations: Mutation[]): Promise<PushResponse> {
+    const { resp, displaced, denied } = await this.sendCollectingDisplaced(mutations);
+    const copies: Mutation[] = [];
+    await this.keepConflictCopies(displaced, copies);
+    await this.sendQueuedCopies(copies);
+    await this.makeHeldConflictCopies();
+    if (denied) throw new ApiError(403, "denied", "write denied");
+    return resp;
+  }
+
+  /**
+   * Sends [mutations] and reads the whole answer: the values their conflicts displaced, and whether any was denied.
+   * Throws only where the send itself fails.
+   */
+  private async sendCollectingDisplaced(mutations: Mutation[]): Promise<{ resp: PushResponse; displaced: Displaced[]; denied: boolean }> {
     const resp = await this.sendItemChanges(mutations);
     // PDD-1: on a conflicting PUT the server keeps OUR value live (LWW) and returns the
-    // DISPLACED (losing) version as serverItem. Materialize the conflict copy from THAT here,
-    // synchronously — the pull side only ever sees the winner and would otherwise copy the
-    // wrong (surviving) value (spec 03 §5). Collect first, then materialize, so the loop over
-    // resp.results isn't re-entered by the nested copy push. Guard on op==="put": a DELETE that
+    // DISPLACED (losing) version as serverItem. The copy is made from THAT — the pull side
+    // only ever sees the winner and would otherwise copy the wrong (surviving) value (spec 03
+    // §5). Every result is read, also after a denied one, so that no displaced value is
+    // passed over. Guard on op==="put": a DELETE that
     // loses to a newer edit (edit-beats-delete) ALSO returns conflict+serverItem, but there
     // serverItem is the SURVIVING winner, not a losing value — copying it would spawn a
     // spurious duplicate of the still-live item.
     const byId = new Map(mutations.map((m) => [m.mutationId, m]));
     const displaced: Displaced[] = [];
+    let denied = false;
     for (const r of resp.results) {
-      if (r.status === "denied") throw new ApiError(403, "denied", "write denied");
+      if (r.status === "denied") {
+        denied = true;
+        continue;
+      }
       const m = byId.get(r.mutationId);
       if (r.status === "conflict" && m?.op === "put" && r.serverItem?.deleted === true) {
         this.noteBroughtBack(m, r.newItemRev);
@@ -7215,7 +7253,6 @@ export class VaultStore {
         if (d !== null) displaced.push({ ...d, put: m });
       }
     }
-    for (const d of displaced) await this.materializeConflictFromServerItem(d);
-    return resp;
+    return { resp, displaced, denied };
   }
 }

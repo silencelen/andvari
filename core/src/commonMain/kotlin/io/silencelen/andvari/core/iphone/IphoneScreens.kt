@@ -60,6 +60,9 @@ class IphoneScreens internal constructor(
     private val onChange: (IphoneScreenPart) -> Unit,
     internal val watched: List<Pair<IphoneScreenPart, StateFlow<*>>> = watchedOf(model),
 ) {
+    /** What a Swift screen calls on the model: its plain methods and typed parts ([IphoneActions]). */
+    val actions: IphoneActions = IphoneActions(model)
+
     private var closed = false
 
     /** The model's line this watcher said for a throw of [onChange], while it is on show: said once. */
@@ -113,6 +116,41 @@ class IphoneScreens internal constructor(
             }
         }
     }
+
+    // ---- the screen as rows ([IphoneRowList]) ----
+
+    /**
+     * What the screen's rows keep beside typed text ([IphoneForm]): a change of it calls [onChange] as a change of the
+     * snapshot does, so that Swift asks for the rows again. A tap of it also holds its key against the model's screen
+     * now, so that a tap pressed after the screen moved, before Swift read the new list, does nothing.
+     */
+    internal val form = IphoneForm(model, { IphoneScreenRows.keyOf(model.placeOf(model.snapshots.value)) }, { shown = it }) { call(IphoneScreenPart.SNAPSHOT) }
+
+    /** The gallery's own form: reading the gallery leaves [form] as it is, and reading [rows] leaves this one. */
+    internal val galleryForm = IphoneForm(model, null, { shown = it }) { call(IphoneScreenPart.SNAPSHOT) }
+
+    /** The form whose list was read last: the one [tick] and [typed] reach. */
+    private var shown: IphoneForm = form
+
+    private val galleryRows = IphoneGallery(galleryForm)
+
+    /** The screen on show, as rows. Reading it asks the engine nothing. */
+    val rows: IphoneRowList get() = IphoneScreenRows.of(form, model.placeOf(model.snapshots.value))
+
+    /** A [IphoneRow.Tick] of the newest list was ticked or cleared; another id changes nothing. */
+    fun tick(id: String, on: Boolean) = shown.tick(id, on)
+
+    /**
+     * The text of an echoed [IphoneRow.Input] of the newest list changed. Any other id (a secret kind above all) changes
+     * nothing and is kept nowhere.
+     */
+    fun typed(id: String, text: String) = shown.typed(id, text)
+
+    /** How many pages the gallery of rows has. */
+    val galleryPages: Int get() = IphoneGallery.PAGES
+
+    /** One page of the gallery of rows: every kind of row and every behaviour; a page out of range is the nearest one. */
+    fun gallery(page: Int): IphoneRowList = galleryRows.page(page)
 
     /** The end of the model and of this watcher: nothing is called after it. */
     fun close() {

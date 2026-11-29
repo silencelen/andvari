@@ -1,0 +1,87 @@
+package io.silencelen.andvari.core.iphone
+
+import io.silencelen.andvari.core.app.AppPhase
+import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.fake.FakeScene
+import io.silencelen.andvari.core.app.fake.FakeScenes
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/**
+ * By reflection: the gallery of rows holds every kind of row and every value of every enum a row carries, so a kind
+ * added later without its gallery row is red; and every entry screen gets its list that says it is not drawn yet.
+ */
+class IphoneRowsEveryKindTest {
+
+    /** Every row of every gallery page, the question over the screen opened too. */
+    private fun galleryRows(): List<IphoneRow> {
+        val b = RowsBed()
+        val out = ArrayList<IphoneRow>()
+        for (p in 0 until b.screens.galleryPages) out += b.all(b.screens.gallery(p))
+        out.filterIsInstance<IphoneRow.Press>().filter { it.id == "asks.over.open" }.forEach { it.tap.press(emptyMap()) }
+        out += b.all(b.screens.gallery(b.screens.galleryPages - 1))
+        return out
+    }
+
+    private val kinds: List<Class<*>> = IphoneRow::class.java.declaredClasses.filter { IphoneRow::class.java.isAssignableFrom(it) }
+
+    /** Attack: a kind of row, or a look, a style, a tone or a kind of input, that no gallery list holds. */
+    @Test
+    fun everyKindOfRowAndEveryValueOfItsEnumsIsInTheGallery() {
+        val rows = galleryRows()
+        val seen = rows.map { it.javaClass }.toSet()
+        assertTrue(kinds.size >= 15, "the kinds are found: $kinds")
+        for (k in kinds) assertTrue(k in seen, "the gallery holds a ${k.simpleName}")
+
+        val fields = kinds.flatMap { k -> k.declaredFields.filter { it.type.isEnum } }
+        val enums = fields.map { it.type }.toSet()
+        assertTrue(
+            enums.containsAll(listOf(IphoneLineLook::class.java, IphoneTone::class.java, IphonePressStyle::class.java, IphoneInputKind::class.java)),
+            "the enums are found: $enums",
+        )
+        val values = HashSet<Any>()
+        for (f in fields) {
+            f.isAccessible = true
+            for (r in rows) if (f.declaringClass.isInstance(r)) values += f.get(r)
+        }
+        for (e in enums) for (v in e.enumConstants) assertTrue(v in values, "the gallery holds ${e.simpleName}.$v")
+    }
+
+    /** Attack: an entry screen without its list, or with another screen's id or key. */
+    @Test
+    fun everyEntryScreenGetsItsNotDrawnList() {
+        val screens = EntryScreen::class.java.declaredClasses.filter { EntryScreen::class.java.isAssignableFrom(it) && it != EntryScreen::class.java }
+        assertTrue(screens.size >= 31, "the entry screens are found: ${screens.size}")
+        val b = RowsBed()
+        val keys = HashSet<String>()
+        for (c in screens) {
+            val l = IphoneScreenRows.notDrawn(b.form, Place(AppPhase.ENTRY, c.kotlin))
+            val line = assertIs<IphoneRow.Line>(l.rows.single(), c.simpleName)
+            assertTrue(line.id.contains(c.simpleName), "${c.simpleName}: ${line.id}")
+            assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, assertIs<IphoneText.Ph>(line.text).placeholder)
+            assertTrue(keys.add(l.screenKey), "${c.simpleName} has a key of its own: ${l.screenKey}")
+        }
+    }
+
+    /** Attack: a screen the engine's fake reaches is drawn as anything but its not-drawn list. */
+    @Test
+    fun everySceneOfTheFakeGetsTheListOfItsScreen() {
+        val reached = HashSet<Class<*>>()
+        for (scene in FakeScene.entries) {
+            val api = if (FakeScenes.desktopOnly(scene)) FakeScenes.desktopAt(scene) else fake(scene)
+            val crashes = Crashes()
+            val screens = IphoneScreens(model(api, crashes), crashes.scope, {})
+            val l = screens.rows
+            val s = api.snapshot
+            val name = s.entry?.javaClass?.simpleName ?: s.locked?.javaClass?.simpleName ?: "none"
+            s.entry?.let { reached += it.javaClass }
+            val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene")
+            assertEquals("notDrawn.$name", line.id, "$scene")
+            assertEquals(s.phase.name + ":" + name, l.screenKey, "$scene")
+            crashes.none()
+        }
+        assertTrue(reached.isNotEmpty())
+    }
+}

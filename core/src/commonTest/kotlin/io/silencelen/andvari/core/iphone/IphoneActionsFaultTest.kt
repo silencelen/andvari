@@ -1,0 +1,480 @@
+package io.silencelen.andvari.core.iphone
+
+import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.EntryApi
+import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.HeldOperatorAccount
+import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.QuickUnlockResult
+import io.silencelen.andvari.core.app.SendFirstResult
+import io.silencelen.andvari.core.app.ServerKind
+import io.silencelen.andvari.core.app.ServerResult
+import io.silencelen.andvari.core.app.SignInAnswer
+import io.silencelen.andvari.core.app.SignOutCheck
+import io.silencelen.andvari.core.app.VaultUnlockResult
+import io.silencelen.andvari.core.app.fake.FakeAppApi
+import io.silencelen.andvari.core.app.fake.FakeScene
+import io.silencelen.andvari.core.app.fake.FakeScenes
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * The fake, with a snapshot that cannot be read when the case says so, and every member a plain call of Swift reaches
+ * made to throw at once when the case says so.
+ */
+internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
+    /** How many reads of the snapshot from now on fail: none at 0, every one at -1. */
+    var failing = 0
+
+    /** One read fails as soon as this holds (it is dropped then). */
+    var failWhen: (() -> Boolean)? = null
+
+    /** What a read that fails throws. */
+    var fault: () -> Throwable = { IllegalStateException("the snapshot cannot be read") }
+
+    /** Every member below throws. */
+    var membersThrow = false
+
+    /** How often the snapshot was read: a call that loops on a fault reads it without end. */
+    var reads = 0
+
+    /** The members asked, by name. */
+    val asked = ArrayList<String>()
+
+    private fun failNow(): Boolean {
+        reads++
+        val w = failWhen
+        if (w != null && w()) {
+            failWhen = null
+            return true
+        }
+        if (failing == 0) return false
+        if (failing > 0) failing--
+        return true
+    }
+
+    fun heal() {
+        failing = 0
+        failWhen = null
+        membersThrow = false
+    }
+
+    override val snapshot: AppSnapshot
+        get() {
+            if (failNow()) throw fault()
+            return fake.snapshot
+        }
+
+    override val snapshots: StateFlow<AppSnapshot>
+        get() {
+            if (failNow()) throw fault()
+            return fake.snapshots
+        }
+
+    private inline fun <T> member(name: String, real: () -> T): T {
+        asked += name
+        if (membersThrow) throw IllegalStateException("the engine's fault")
+        return real()
+    }
+
+    override fun start() = member("start") { fake.start() }
+    override fun lock() = member("lock") { fake.lock() }
+    override fun signInAgain(screen: LockedScreen) = member("signInAgain") { fake.signInAgain(screen) }
+    override fun returnedToForeground() = member("returnedToForeground") { fake.returnedToForeground() }
+    override fun wentAway() = member("wentAway") { fake.wentAway() }
+    override fun networkReturned() = member("networkReturned") { fake.networkReturned() }
+    override fun signOutCheck(): SignOutCheck? = member("signOutCheck") { fake.signOutCheck() }
+    override suspend fun signOut(): PlainResult = member("signOut") { fake.signOut() }
+    override suspend fun signOutConfirmed(check: SignOutCheck): PlainResult = member("signOutConfirmed") { fake.signOutConfirmed(check) }
+    override suspend fun sendBeforeSignOut(check: SignOutCheck): SendFirstResult = member("sendBeforeSignOut") { fake.sendBeforeSignOut(check) }
+    override suspend fun tryOpeningAgain(check: SignOutCheck): PlainResult = member("tryOpeningAgain") { fake.tryOpeningAgain(check) }
+    override suspend fun openAppLink(url: String): InviteResult = member("openAppLink") { fake.openAppLink(url) }
+    override suspend fun unlock(screen: LockedScreen, password: String): VaultUnlockResult = member("unlock") { fake.unlock(screen, password) }
+    override suspend fun quickUnlock(screen: LockedScreen): QuickUnlockResult = member("quickUnlock") { fake.quickUnlock(screen) }
+
+    override val entry: EntryApi = object : EntryApi by fake.entry {
+        override fun back(): Boolean = member("back") { fake.entry.back() }
+        override fun startOver() = member("startOver") { fake.entry.startOver() }
+        override fun openInviteEntry(screen: EntryScreen.FirstRun) = member("openInviteEntry") { fake.entry.openInviteEntry(screen) }
+        override fun dismissNotice(screen: EntryScreen.FirstRun) = member("dismissNotice") { fake.entry.dismissNotice(screen) }
+        override fun openOwnServer(screen: EntryScreen.FirstRun) = member("openOwnServer") { fake.entry.openOwnServer(screen) }
+        override fun openSignIn(screen: EntryScreen.FirstRun) = member("openSignIn") { fake.entry.openSignIn(screen) }
+        override fun openLinkDevice(screen: EntryScreen.SignInChoice) = member("openLinkDevice") { fake.entry.openLinkDevice(screen) }
+        override fun openPasswordSignIn(screen: EntryScreen.SignInChoice) = member("openPasswordSignIn") { fake.entry.openPasswordSignIn(screen) }
+        override fun openForgot(screen: EntryScreen.SignInChoice) = member("openForgot") { fake.entry.openForgot(screen) }
+        override fun linkInstead(screen: EntryScreen.LinkRequired) = member("linkInstead") { fake.entry.linkInstead(screen) }
+
+        override suspend fun createAccountOnAndvari(screen: EntryScreen.FirstRun): ServerResult =
+            member("createAccountOnAndvari") { fake.entry.createAccountOnAndvari(screen) }
+
+        override suspend fun resumeOperatorHelp(screen: EntryScreen.FirstRun): ServerResult =
+            member("resumeOperatorHelp") { fake.entry.resumeOperatorHelp(screen) }
+
+        override suspend fun removeHeldOperatorAccount(account: HeldOperatorAccount): PlainResult =
+            member("removeHeldOperatorAccount") { fake.entry.removeHeldOperatorAccount(account) }
+
+        override suspend fun choosePublicInstance(screen: EntryScreen.SignInServer): ServerResult =
+            member("choosePublicInstance") { fake.entry.choosePublicInstance(screen) }
+
+        override suspend fun chooseOwnServer(screen: EntryScreen.SignInServer, address: String): ServerResult =
+            member("chooseOwnServer") { fake.entry.chooseOwnServer(screen, address) }
+
+        override suspend fun submitSignIn(screen: EntryScreen.SignIn, email: String, password: String): SignInAnswer =
+            member("submitSignIn") { fake.entry.submitSignIn(screen, email, password) }
+
+        override suspend fun submitSignInCode(screen: EntryScreen.SignIn, code: String): SignInAnswer =
+            member("submitSignInCode") { fake.entry.submitSignInCode(screen, code) }
+    }
+}
+
+/** One model over the faulty engine, with the watcher Swift holds, on the screen a call is made on. */
+internal class FaultBed(row: FaultRow) {
+    val crashes = Crashes()
+    val api = FaultyEngine(fake(row.scene))
+    val m = model(api, crashes)
+    val screens = IphoneScreens(m, crashes.scope, onChange = {})
+    val actions = screens.actions
+
+    /** The sign-out's confirmation the case asks on. */
+    var ask: SignOutAsk? = null
+
+    /** The app link the case opens. */
+    var link = ""
+
+    /** The snapshot Swift drew last, read while it could be read. */
+    var shown: AppSnapshot = api.snapshot
+
+    /** Every line said above the screen, in the order it was said. */
+    val faultsSaid = ArrayList<WentWrong>()
+
+    init {
+        crashes.scope.launch { m.wentWrong.collect { if (it != null) faultsSaid += it } }
+        row.setUp(this)
+        shown = api.snapshot
+    }
+
+    inline fun <reified T : EntryScreen> entry(): T = assertIs<T>(api.snapshot.entry)
+
+    fun seen() = m.onSnapshot(api.snapshot)
+
+    /** Where the engine's journey stands: the phase and the kind of screen. */
+    fun place(): Pair<Any, Any?> = api.fake.snapshot.let { s -> s.phase to (s.entry?.let { it::class } ?: s.locked?.let { it::class }) }
+}
+
+/**
+ * One plain call Swift makes. [bind] reads what the call needs (the screen on show) while the snapshot can be read, and
+ * answers the call, to be made with a callback later: a method with a callback hands it on, a getter hands it its value.
+ */
+internal class FaultRow(
+    val name: String,
+    val scene: FakeScene,
+    val answers: Boolean = false,
+    val getter: Boolean = false,
+    /** Once, as the bed is made: the way to the screen the call is made on. */
+    val setUp: (FaultBed) -> Unit = {},
+    /** Before every call: what it needs open (a confirmation, a cover), made while the snapshot can be read. */
+    val arm: (FaultBed) -> Unit = {},
+    /**
+     * After the engine's member threw, the next call is refused: a code that may have reached the server is spent, and
+     * stays so for as long as the sign-in asks for that code.
+     */
+    val memberFaultSpends: Boolean = false,
+    val bind: (FaultBed) -> ((Any?) -> Unit) -> Unit,
+)
+
+private fun move(name: String, scene: FakeScene, setUp: (FaultBed) -> Unit = {}, bind: (FaultBed) -> () -> Unit) =
+    FaultRow(name, scene, setUp = setUp) { b -> val f = bind(b); { _ -> f() } }
+
+private fun asking(name: String, scene: FakeScene, setUp: (FaultBed) -> Unit = {}, arm: (FaultBed) -> Unit = {}, spends: Boolean = false, bind: (FaultBed) -> ((Any?) -> Unit) -> Unit) =
+    FaultRow(name, scene, answers = true, setUp = setUp, arm = arm, memberFaultSpends = spends, bind = bind)
+
+private fun getter(name: String, read: (IphoneActions) -> Any?) =
+    FaultRow(name, FakeScene.FIRST_RUN, getter = true) { b -> { cb -> cb(read(b.actions)) } }
+
+private fun plain(name: String, scene: FakeScene, setUp: (FaultBed) -> Unit = {}, arm: (FaultBed) -> Unit = {}, f: (FaultBed) -> Unit) =
+    FaultRow(name, scene, setUp = setUp, arm = arm) { b -> { _ -> f(b) } }
+
+private val toChoice: (FaultBed) -> Unit = { b ->
+    b.actions.openSignIn(b.entry())
+    b.seen()
+}
+
+private val heldAccount: (FaultBed) -> Unit = { b ->
+    b.api.fake.script.handoverMadeThisAccountTheOperator()
+    b.seen()
+}
+
+private val askToRemove: (FaultBed) -> Unit = { b ->
+    b.actions.askRemoveHeldOperator()
+    assertTrue(b.actions.removeHeldAsked, "the bed: the confirmation is open")
+}
+
+private val signOutMade: (FaultBed) -> Unit = { b -> b.ask = b.actions.askSignOut() }
+private val signOutOpen: (FaultBed) -> Unit = { b -> assertNotNull(b.ask).open() }
+private val nothingOpen: (FaultBed) -> Unit = {}
+
+private fun signOut(name: String, open: Boolean = true, f: (SignOutAsk) -> Unit) =
+    plain("signOut.$name", FakeScene.VAULTS, setUp = signOutMade, arm = if (open) signOutOpen else nothingOpen) { b -> f(assertNotNull(b.ask)) }
+
+/**
+ * Every plain call Swift makes, by name: the layer's methods and getters (`actions.`), the model's own calls Swift makes
+ * as they are (`model.`), the watcher's end (`screens.`) and the steps of a sign-out's confirmation (`signOut.`).
+ */
+internal val faultRows: List<FaultRow> = listOf(
+    move("actions.back", FakeScene.SIGN_IN_SERVER) { b -> { b.actions.back() } },
+    move("actions.startOver", FakeScene.SIGN_IN_SERVER) { b -> { b.actions.startOver() } },
+    move("actions.openInviteEntry", FakeScene.FIRST_RUN) { b -> val s = b.entry<EntryScreen.FirstRun>(); { b.actions.openInviteEntry(s) } },
+    move("actions.dismissNotice", FakeScene.FIRST_RUN) { b -> val s = b.entry<EntryScreen.FirstRun>(); { b.actions.dismissNotice(s) } },
+    move("actions.openOwnServer", FakeScene.FIRST_RUN) { b -> val s = b.entry<EntryScreen.FirstRun>(); { b.actions.openOwnServer(s) } },
+    move("actions.openSignIn", FakeScene.FIRST_RUN) { b -> val s = b.entry<EntryScreen.FirstRun>(); { b.actions.openSignIn(s) } },
+    move("actions.openLinkDevice", FakeScene.FIRST_RUN, toChoice) { b -> val s = b.entry<EntryScreen.SignInChoice>(); { b.actions.openLinkDevice(s) } },
+    move("actions.openPasswordSignIn", FakeScene.FIRST_RUN, toChoice) { b -> val s = b.entry<EntryScreen.SignInChoice>(); { b.actions.openPasswordSignIn(s) } },
+    move("actions.openForgot", FakeScene.FIRST_RUN, toChoice) { b -> val s = b.entry<EntryScreen.SignInChoice>(); { b.actions.openForgot(s) } },
+    move("actions.linkInstead", FakeScene.LINK_REQUIRED) { b -> val s = b.entry<EntryScreen.LinkRequired>(); { b.actions.linkInstead(s) } },
+    move("actions.signInAgain", FakeScene.LOCKED) { b -> val s = assertNotNull(b.api.snapshot.locked); { b.actions.signInAgain(s) } },
+    move("actions.dismissSavedSignInNotice", FakeScene.FIRST_RUN) { b -> { b.actions.dismissSavedSignInNotice() } },
+    move("actions.askRemoveHeldOperator", FakeScene.VAULTS, heldAccount) { b -> { b.actions.askRemoveHeldOperator() } },
+    FaultRow("actions.keepHeldOperator", FakeScene.VAULTS, setUp = heldAccount, arm = askToRemove) { b -> { _ -> b.actions.keepHeldOperator() } },
+    move("actions.askSignOut", FakeScene.VAULTS) { b -> { b.actions.askSignOut() } },
+    asking("actions.createAccountOnAndvari", FakeScene.FIRST_RUN) { b ->
+        val s = b.entry<EntryScreen.FirstRun>(); { cb -> b.actions.createAccountOnAndvari(s) { cb(it) } }
+    },
+    asking("actions.resumeOperatorHelp", FakeScene.FIRST_RUN_HELP_WAITING) { b ->
+        val s = b.entry<EntryScreen.FirstRun>(); { cb -> b.actions.resumeOperatorHelp(s) { cb(it) } }
+    },
+    asking("actions.removeHeldOperator", FakeScene.VAULTS, heldAccount, askToRemove) { b -> { cb -> b.actions.removeHeldOperator { cb(it) } } },
+    asking("actions.choosePublicInstance", FakeScene.SIGN_IN_SERVER) { b ->
+        val s = b.entry<EntryScreen.SignInServer>(); { cb -> b.actions.choosePublicInstance(s) { cb(it) } }
+    },
+    asking("actions.chooseOwnServer", FakeScene.SIGN_IN_SERVER) { b ->
+        val s = b.entry<EntryScreen.SignInServer>(); { cb -> b.actions.chooseOwnServer(s, "https://vault.example.com") { cb(it) } }
+    },
+    asking("actions.submitSignIn", FakeScene.SIGN_IN) { b ->
+        val s = b.entry<EntryScreen.SignIn>(); { cb -> b.actions.submitSignIn(s, "ada@example.com", FakeScenes.PASSWORD) { cb(it) } }
+    },
+    asking("actions.submitSignInCode", FakeScene.SIGN_IN_CODE_NEEDED, spends = true) { b ->
+        val s = b.entry<EntryScreen.SignIn>(); { cb -> b.actions.submitSignInCode(s, "123456") { cb(it) } }
+    },
+    asking("actions.unlock", FakeScene.LOCKED) { b ->
+        val s = assertNotNull(b.api.snapshot.locked); { cb -> b.actions.unlock(s, FakeScenes.PASSWORD) { cb(it) } }
+    },
+    asking("actions.quickUnlock", FakeScene.LOCKED) { b ->
+        val s = assertNotNull(b.api.snapshot.locked); { cb -> b.actions.quickUnlock(s) { cb(it) } }
+    },
+    getter("actions.snapshot") { it.snapshot },
+    getter("actions.said") { it.said },
+    getter("actions.wentWrong") { it.wentWrong },
+    getter("actions.content") { it.content },
+    getter("actions.savedSignInUnreadable") { it.savedSignInUnreadable },
+    getter("actions.kitCovered") { it.kitCovered },
+    getter("actions.kitCoveredByFault") { it.kitCoveredByFault },
+    getter("actions.kitIdleWarning") { it.kitIdleWarning },
+    getter("actions.keepScreenOn") { it.keepScreenOn },
+    getter("actions.kitRefusal") { it.kitRefusal },
+    getter("actions.signInCodeSpent") { it.signInCodeSpent },
+    getter("actions.removeHeldAsked") { it.removeHeldAsked },
+    getter("actions.forgetUnknownAsked") { it.forgetUnknownAsked },
+    getter("actions.nameAsk") { it.nameAsk },
+    plain("model.start", FakeScene.VAULTS) { it.m.start() },
+    plain("model.openedAsTheApp", FakeScene.VAULTS) { it.m.openedAsTheApp() },
+    plain("model.returnedToForeground", FakeScene.VAULTS) { it.m.returnedToForeground() },
+    plain("model.networkReturned", FakeScene.VAULTS) { it.m.networkReturned() },
+    plain("model.touched", FakeScene.VAULTS) { it.m.touched() },
+    plain("model.tick", FakeScene.KIT_REVEAL) { it.m.tick() },
+    plain("model.backgrounded", FakeScene.VAULTS) { it.m.backgrounded() },
+    plain("model.wentAway", FakeScene.KIT_REVEAL) { it.m.wentAway() },
+    plain("model.lock", FakeScene.VAULTS) { it.m.lock() },
+    plain("model.uncoverKit", FakeScene.KIT_REVEAL, arm = { b -> b.m.wentAway(); b.m.returnedToForeground() }) { it.m.uncoverKit() },
+    plain("model.openLink", FakeScene.FIRST_RUN, setUp = { b ->
+        val script = b.api.fake.script
+        b.link = script.connectInvite(script.addServer("https://vault.friends.example", "Friends", ServerKind.PRIVATE_SERVER), "Cy")
+    }) { it.m.openLink(it.link) },
+    plain("model.isAppLink", FakeScene.FIRST_RUN) { it.m.isAppLink("$JOIN_BASE/l") },
+    plain("model.onSnapshot", FakeScene.VAULTS) { it.m.onSnapshot(it.shown) },
+    plain("model.dismissWentWrong", FakeScene.FIRST_RUN) { it.m.dismissWentWrong() },
+    plain("model.clearSaid", FakeScene.FIRST_RUN) { it.m.clearSaid() },
+    plain("screens.close", FakeScene.FIRST_RUN) { it.screens.close() },
+    signOut("open", open = false) { it.open() },
+    signOut("refresh") { it.refresh() },
+    signOut("close") { it.close() },
+    signOut("back") { it.back() },
+    signOut("confirm") { it.confirm() },
+    signOut("sendFirst") { it.sendFirst() },
+    signOut("tryAgain") { it.tryAgain() },
+    signOut("asksTwice") { it.asksTwice },
+)
+
+/**
+ * No fault leaves a plain call Swift makes: a snapshot that cannot be read, or a member of the engine that throws, is
+ * contained, said once above the screen or in place, and the model goes on as if nothing had happened.
+ */
+class IphoneActionsFaultTest {
+    private class Got {
+        val answers = ArrayList<Any?>()
+        val callback: (Any?) -> Unit = { answers += it }
+    }
+
+    private fun sameValue(expected: Any?, actual: Any?, label: String) =
+        if (expected is Boolean) assertEquals(expected, actual, label) else assertSame(expected, actual, label)
+
+    /** The call made with the fault [arm] sets, then once more with none, beside a bed where nothing threw. */
+    private fun faultThenAgain(row: FaultRow, times: Int, armFault: (FaultyEngine) -> Unit): FaultBed {
+        val b = FaultBed(row)
+        val before = if (row.getter) Got().also { row.bind(b)(it.callback) }.answers.single() else null
+        row.arm(b)
+        val call = row.bind(b)
+        armFault(b.api)
+        val readsBefore = b.api.reads
+        repeat(times) { i ->
+            val got = Got()
+            val thrown = runCatching { call(got.callback) }.exceptionOrNull()
+            assertNull(thrown, "${row.name}, call ${i + 1}: the call returns")
+            if (row.answers) assertEquals(listOf<Any?>(null), got.answers, "${row.name}, call ${i + 1}: once, with null")
+            if (row.getter) sameValue(before, got.answers.single(), "${row.name}, call ${i + 1}: what it answered before")
+        }
+        assertTrue(b.api.reads - readsBefore < 100 * times, "${row.name}: nothing loops (${b.api.reads - readsBefore} reads)")
+        b.crashes.none()
+
+        // The fault is gone: the call works as on a bed where nothing threw.
+        b.api.heal()
+        val spent = row.memberFaultSpends && b.actions.signInCodeSpent
+        val clean = FaultBed(row)
+        val cleanGot = Got()
+        row.arm(clean)
+        row.bind(clean)(cleanGot.callback)
+        val again = Got()
+        row.arm(b)
+        row.bind(b)(again.callback)
+        if (spent) {
+            assertEquals(listOf<Any?>(null), again.answers, "${row.name}: the spent code is not sent again")
+        } else if (row.answers) {
+            assertEquals(cleanGot.answers, again.answers, "${row.name}: the next call answers as if nothing had happened")
+        }
+        if (row.getter) sameValue(before, again.answers.single(), "${row.name}: the next read")
+        assertEquals(clean.place(), b.place(), "${row.name}: the next call goes where it goes with no fault")
+        b.crashes.none()
+        clean.crashes.none()
+        return b
+    }
+
+    /** Attack: the snapshot cannot be read once, at the call: the fault leaves the call, or the model is left stuck. */
+    @Test
+    fun aSnapshotThatCannotBeReadOnceLeavesNoCall() {
+        for (row in faultRows) faultThenAgain(row, 1) { it.failing = 1 }
+    }
+
+    /** Attack: the snapshot cannot be read at all: a call loops on it, lets it out, or says the fault once per call. */
+    @Test
+    fun aSnapshotThatCannotBeReadAtAllLeavesNoCallAndIsSaidOnce() {
+        for (row in faultRows) {
+            val b = faultThenAgain(row, 2) { it.failing = -1 }
+            assertTrue(b.faultsSaid.size <= 1, "${row.name}: said once, not once per call: ${b.faultsSaid.size}")
+            b.faultsSaid.forEach { assertEquals(ModelLine.WENT_WRONG, it.line, "${row.name}: the model's own line") }
+        }
+    }
+
+    /** Attack: the engine's member the call reaches throws: the fault leaves the call, or the model is left stuck. */
+    @Test
+    fun aMemberOfTheEngineThatThrowsLeavesNoCall() {
+        for (row in faultRows) faultThenAgain(row, 1) { it.membersThrow = true }
+    }
+
+    /** Attack: a fault after the code send's guard was taken: the callback is not answered, or the guard stays taken. */
+    @Test
+    fun aFaultAfterTheCodeSendsGuardReleasesIt() {
+        val row = faultRows.single { it.name == "actions.submitSignInCode" }
+        val b = FaultBed(row)
+        val s = b.entry<EntryScreen.SignIn>()
+        // The guard is taken before the first read of the snapshot; that read fails.
+        b.api.failing = 1
+        val first = Got()
+        b.actions.submitSignInCode(s, "123456", first.callback)
+        assertEquals(listOf<Any?>(null), first.answers, "once, with null")
+        assertEquals(emptyList(), b.api.asked, "the bed: nothing was sent")
+        val second = Got()
+        b.actions.submitSignInCode(s, "123456", second.callback)
+        assertEquals(listOf("submitSignInCode"), b.api.asked, "the second press sends the code")
+        assertEquals(1, second.answers.size, "the second press is answered once")
+        assertNotNull(second.answers.single(), "with the engine's answer")
+        b.crashes.none()
+    }
+
+    /** Attack: a fault after the removal's guard was taken: the callback is not answered, or the removal is refused for ever. */
+    @Test
+    fun aFaultAfterTheRemovalsGuardReleasesIt() {
+        val row = faultRows.single { it.name == "actions.removeHeldOperator" }
+        for (memberThrows in listOf(false, true)) {
+            val b = FaultBed(row)
+            askToRemove(b)
+            // The guard is the model's mark of an end under way; the read after it fails, or the engine's member throws.
+            if (memberThrows) b.api.membersThrow = true else b.api.failWhen = { b.m.endUnderWay }
+            val first = Got()
+            b.actions.removeHeldOperator(first.callback)
+            assertEquals(listOf<Any?>(null), first.answers, "member throws $memberThrows: once, with null")
+            assertTrue(!b.m.endUnderWay, "member throws $memberThrows: the guard is released")
+            b.api.heal()
+            b.api.asked.clear()
+            askToRemove(b)
+            val second = Got()
+            b.actions.removeHeldOperator(second.callback)
+            assertEquals(listOf("removeHeldOperatorAccount"), b.api.asked, "member throws $memberThrows: asked again, the removal is made")
+            assertEquals(listOf<Any?>(PlainResult.DONE), second.answers, "member throws $memberThrows: with the engine's answer")
+            b.crashes.none()
+        }
+    }
+
+    /**
+     * A cancellation is how work ends, never a fault: it is not contained, as everywhere in the model. A call that asks
+     * the engine still answers its callback once, with null, before the cancellation goes on.
+     */
+    @Test
+    fun aCancellationAtTheCallIsNotContained() {
+        val move = FaultBed(faultRows.single { it.name == "actions.back" })
+        move.api.fault = { CancellationException("cancelled") }
+        move.api.failing = 1
+        assertIs<CancellationException>(runCatching { move.actions.back() }.exceptionOrNull(), "a move")
+        assertNull(move.actions.wentWrong, "a move: nothing said")
+
+        val ask = FaultBed(faultRows.single { it.name == "actions.unlock" })
+        val s = assertNotNull(ask.api.snapshot.locked)
+        ask.api.fault = { CancellationException("cancelled") }
+        ask.api.failing = 1
+        val got = Got()
+        assertIs<CancellationException>(runCatching { ask.actions.unlock(s, FakeScenes.PASSWORD, got.callback) }.exceptionOrNull(), "an ask")
+        assertEquals(listOf<Any?>(null), got.answers, "an ask: once, with null")
+    }
+
+    /** An error that is not an exception is a fault as any other: contained, and said above the screen. */
+    @Test
+    fun anErrorThatIsNotAnExceptionIsContained() {
+        val move = FaultBed(faultRows.single { it.name == "actions.back" })
+        move.api.fault = { NotAnException() }
+        move.api.failing = 1
+        assertNull(runCatching { move.actions.back() }.exceptionOrNull(), "a move")
+        assertEquals(ModelLine.WENT_WRONG, move.actions.wentWrong?.line, "a move: said above the screen")
+
+        val ask = FaultBed(faultRows.single { it.name == "actions.unlock" })
+        val s = assertNotNull(ask.api.snapshot.locked)
+        ask.api.fault = { NotAnException() }
+        ask.api.failing = 1
+        val got = Got()
+        assertNull(runCatching { ask.actions.unlock(s, FakeScenes.PASSWORD, got.callback) }.exceptionOrNull(), "an ask")
+        assertEquals(listOf<Any?>(null), got.answers, "an ask: once, with null")
+        assertEquals(ModelLine.WENT_WRONG, ask.actions.wentWrong?.line, "an ask: said above the screen")
+        move.crashes.none()
+        ask.crashes.none()
+    }
+
+    private class NotAnException : Error("an error of the shared code")
+}

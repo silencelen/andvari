@@ -34,6 +34,13 @@ final class IphoneModel: ObservableObject {
     @Published private(set) var revision = 0
 
     private var screens: IphoneScreens?
+
+    /// The shared code's screens, for the views that draw its rows; nil until the model is built. A change of what they
+    /// draw comes through the same change handler as every other change, so `revision` grows with it.
+    var rowScreens: IphoneScreens? {
+        screens
+    }
+
     /// The snapshot read last and not yet reported as drawn.
     private var undrawn: AppSnapshot?
     /// The snapshot reported as drawn last: the same one is not reported twice.

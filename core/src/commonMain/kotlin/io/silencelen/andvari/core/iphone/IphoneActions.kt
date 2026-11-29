@@ -1,0 +1,178 @@
+package io.silencelen.andvari.core.iphone
+
+import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.IntentResult
+import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.QuickUnlockResult
+import io.silencelen.andvari.core.app.ServerResult
+import io.silencelen.andvari.core.app.SignInAnswer
+import io.silencelen.andvari.core.app.VaultUnlockResult
+import io.silencelen.andvari.core.app.content.VaultContent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+
+/**
+ * What a Swift screen calls: one plain method for each thing a person can do on a screen, and one typed getter for
+ * each part of a screen Swift watches ([IphoneScreenPart]). Swift cannot make the model's own calls: they take a
+ * suspending function with a receiver, a generic result and default arguments. Every method here is plain: not
+ * suspending, no generic of its own, no default argument, and every parameter is the screen's own object, a string, a
+ * flag or a callback.
+ *
+ * - **A method that asks the engine something** takes one callback and calls it exactly once, on the model's thread:
+ *   with the engine's answer in its own type, or with null where the call did not run to an answer (the model is
+ *   closed, the snapshot could not be read, the work was cancelled, a fault was contained and said by the model, or
+ *   the model's own guard sent nothing). The callback may be called before the method returns.
+ * - **A method that only moves between screens** answers nothing and goes through [IphoneTrustModel.act], contained
+ *   as every act is.
+ * - Where the model has its own call for a thing (a code that must not be sent twice, a question asked first), the
+ *   method goes through that call, so that its guard holds.
+ *
+ * It keeps nothing but the model: no password, no code, no screen and no result. A secret goes straight into the call.
+ * Handed to Swift as [IphoneScreens.actions].
+ */
+class IphoneActions internal constructor(private val model: IphoneTrustModel) {
+
+    // ---- every entry screen ----
+
+    /** Back to the screen before ([io.silencelen.andvari.core.app.EntryApi.back]). */
+    fun back() = model.act { entry.back() }
+
+    /** Abandon the journey for the first screen ([io.silencelen.andvari.core.app.EntryApi.startOver]). */
+    fun startOver() = model.act { entry.startOver() }
+
+    // ---- the first screen ----
+
+    fun openInviteEntry(screen: EntryScreen.FirstRun) = model.act { entry.openInviteEntry(screen) }
+
+    fun createAccountOnAndvari(screen: EntryScreen.FirstRun, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.createAccountOnAndvari(screen) }, after) }
+
+    fun dismissNotice(screen: EntryScreen.FirstRun) = model.act { entry.dismissNotice(screen) }
+
+    fun openOwnServer(screen: EntryScreen.FirstRun) = model.act { entry.openOwnServer(screen) }
+
+    fun openSignIn(screen: EntryScreen.FirstRun) = model.act { entry.openSignIn(screen) }
+
+    fun resumeOperatorHelp(screen: EntryScreen.FirstRun, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.resumeOperatorHelp(screen) }, after) }
+
+    /** Take away the first screen's "this device's saved sign-in could not be read". */
+    fun dismissSavedSignInNotice() = model.dismissSavedSignInNotice()
+
+    /** "Remove this account from this phone": the confirmation opens ([IphoneTrustModel.askRemoveHeldOperator]). */
+    fun askRemoveHeldOperator() = model.askRemoveHeldOperator()
+
+    /** The person backs out of that confirmation: nothing is removed. */
+    fun keepHeldOperator() = model.keepHeldOperator()
+
+    /** The confirmation's answer ([IphoneTrustModel.removeHeldOperator]): null when nothing was asked of the engine. */
+    fun removeHeldOperator(answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.removeHeldOperatorAnswering(after) }
+
+    // ---- the sign-in's choice ----
+
+    fun openLinkDevice(screen: EntryScreen.SignInChoice) = model.act { entry.openLinkDevice(screen) }
+
+    fun openPasswordSignIn(screen: EntryScreen.SignInChoice) = model.act { entry.openPasswordSignIn(screen) }
+
+    fun openForgot(screen: EntryScreen.SignInChoice) = model.act { entry.openForgot(screen) }
+
+    // ---- the sign-in's server ----
+
+    fun choosePublicInstance(screen: EntryScreen.SignInServer, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.choosePublicInstance(screen) }, after) }
+
+    fun chooseOwnServer(screen: EntryScreen.SignInServer, address: String, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.chooseOwnServer(screen, address) }, after) }
+
+    // ---- the sign-in ----
+
+    fun submitSignIn(screen: EntryScreen.SignIn, email: String, password: String, answer: (SignInAnswer?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.submitSignIn(screen, email, password) }, after) }
+
+    /**
+     * The two-step code, through [IphoneTrustModel.submitSignInCode]'s guard: while a code is spent or one is being
+     * sent, nothing is sent and [answer] gets null.
+     */
+    fun submitSignInCode(screen: EntryScreen.SignIn, code: String, answer: (SignInAnswer?) -> Unit) =
+        answerOnce(answer) { after -> model.sendSignInCode(screen, code, after) }
+
+    // ---- an account that must be linked ----
+
+    fun linkInstead(screen: EntryScreen.LinkRequired) = model.act { entry.linkInstead(screen) }
+
+    // ---- the lock screen ----
+
+    fun unlock(screen: LockedScreen, password: String, answer: (VaultUnlockResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ this.unlock(screen, password) }, after) }
+
+    fun quickUnlock(screen: LockedScreen, answer: (QuickUnlockResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ this.quickUnlock(screen) }, after) }
+
+    fun signInAgain(screen: LockedScreen) = model.act { this.signInAgain(screen) }
+
+    /**
+     * The sign-out's confirmation, as the model makes it ([IphoneTrustModel.signOutAsk]): closed until the screen calls
+     * its [SignOutAsk.open]. Its steps ([SignOutAsk.confirm], [SignOutAsk.back], [SignOutAsk.sendFirst],
+     * [SignOutAsk.tryAgain], [SignOutAsk.close]) are plain already and are called on it.
+     */
+    fun askSignOut(): SignOutAsk = model.signOutAsk()
+
+    // ---- what a screen draws: each the model's value as it stands ----
+
+    val snapshot: AppSnapshot get() = model.snapshots.value
+    val said: Said? get() = model.said.value
+    val wentWrong: WentWrong? get() = model.wentWrong.value
+    val content: VaultContent? get() = model.content.value
+    val savedSignInUnreadable: Boolean get() = model.savedSignInUnreadable.value
+    val kitCovered: Boolean get() = model.kitCovered.value
+    val kitCoveredByFault: Boolean get() = model.kitCoveredByFault.value
+    val kitIdleWarning: CopyLine? get() = model.kitIdleWarning.value
+    val keepScreenOn: Boolean get() = model.keepScreenOn.value
+    val kitRefusal: KitRefusal? get() = model.kitRefusal.value
+    val signInCodeSpent: Boolean get() = model.signInCodeSpent.value
+    val removeHeldAsked: Boolean get() = model.removeHeldAsked.value
+    val forgetUnknownAsked: ForgetUnknownAsk? get() = model.forgetUnknownAsked.value
+    val nameAsk: NameAsk? get() = model.nameAsk.value
+
+    // ---- one answer for every call ----
+
+    /**
+     * Ask through [ask], which hands the model the callback for the answer and returns the job it launched (null or a
+     * finished job when nothing was launched). [answer] is called once: with the answer, or with null once the job ends
+     * without one, or at once when nothing was launched. The job ends on the model's scope, after the answer if there
+     * was one, so a null never follows an answer.
+     */
+    private fun <R : IntentResult> answerOnce(answer: (R?) -> Unit, ask: ((R) -> Unit) -> Job?) {
+        val once = Once(model, answer)
+        val job = try {
+            ask { once.give(it) }
+        } catch (t: Throwable) {
+            once.give(null)
+            throw t
+        }
+        if (job == null) once.give(null) else job.invokeOnCompletion { once.give(null) }
+    }
+
+    /**
+     * A callback that is called at most once. A fault the callback throws is contained as the model contains one: said
+     * above the screen, never thrown into the model's scope or into Swift.
+     */
+    private class Once<R>(private val model: IphoneTrustModel, private val answer: (R?) -> Unit) {
+        private var given = false
+
+        fun give(r: R?) {
+            if (given) return
+            given = true
+            try {
+                answer(r)
+            } catch (t: Throwable) {
+                if (t is CancellationException || !Contained.isFault(t)) throw t
+                model.fault(null)
+            }
+        }
+    }
+}

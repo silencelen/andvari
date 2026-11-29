@@ -35,6 +35,11 @@ export interface VaultRecord {
   readonly seq: number;
   readonly hash: string;
   readonly extra: Extra;
+  /**
+   * `parted`: the place in the vault's history at which a device of the account saw two histories of the vault
+   * part. Absent until a device has seen that; once present, no merge, write or size cut of this device loses it.
+   */
+  readonly parted?: number;
 }
 
 export type Decision = "accept" | "decline";
@@ -126,7 +131,7 @@ const inByteOrder = <V>(m: ReadonlyMap<string, V>): [string, V][] => [...m].sort
 
 const KNOWN = new Set(["v", "userId", "seq", "contacts", "contactTombstones", "vaults", "accepted", "recovery"]);
 const CONTACT_FIELDS = new Set(["userId", "identityPub", "label", "method", "verifiedAt", "compared", "madeOn"]);
-const VAULT_FIELDS = new Set(["genesisHash", "seq", "hash"]);
+const VAULT_FIELDS = new Set(["genesisHash", "seq", "hash", "parted"]);
 const ACCEPTED_FIELDS = new Set(["owner", "addSeq", "at", "decision"]);
 const RECOVERY_FIELDS = new Set(["posture", "fp", "at"]);
 
@@ -203,7 +208,11 @@ export function decodeDocument(userId: string, text: string): Decoded | null {
     const s = intOf(v.get("seq"));
     const hash = strOf(v.get("hash"));
     if (genesisHash === null || !isHex64(genesisHash) || s === null || hash === null || !isHex64(hash)) return null;
-    return { vaultId: id, genesisHash, seq: s, hash, extra: extraOf(v, VAULT_FIELDS) };
+    const extra = extraOf(v, VAULT_FIELDS);
+    if (!v.has("parted")) return { vaultId: id, genesisHash, seq: s, hash, extra };
+    // A mark that is not an int of zero or more is parted at 0 and keeps the record: a dropped record would open
+    // what the mark closes.
+    return { vaultId: id, genesisHash, seq: s, hash, extra, parted: intOf(v.get("parted")) ?? 0 };
   });
 
   const accepted = records<AcceptedRecord>("accepted", (id, a) => {
@@ -257,7 +266,16 @@ export function encodeDocument(userId: string, doc: AccountDocument): string {
       ),
   );
   parts.push(`"contactTombstones":` + mapOf(doc.contactTombstones, (at) => String(at)));
-  parts.push(`"vaults":` + mapOf(doc.vaults, (v) => withExtra([`"genesisHash":${q(v.genesisHash)}`, `"seq":${v.seq}`, `"hash":${q(v.hash)}`], v.extra, VAULT_FIELDS)));
+  parts.push(
+    `"vaults":` +
+      mapOf(doc.vaults, (v) =>
+        withExtra(
+          [`"genesisHash":${q(v.genesisHash)}`, `"seq":${v.seq}`, `"hash":${q(v.hash)}`, ...(v.parted === undefined ? [] : [`"parted":${v.parted}`])],
+          v.extra,
+          VAULT_FIELDS,
+        ),
+      ),
+  );
   parts.push(
     `"accepted":` +
       mapOf(doc.accepted, (a) => withExtra([`"owner":${q(a.owner)}`, `"addSeq":${a.addSeq}`, `"at":${a.at}`, `"decision":${q(a.decision)}`], a.extra, ACCEPTED_FIELDS)),
@@ -365,15 +383,21 @@ export function mergeDocuments(local: AccountDocument, served: AccountDocument, 
   for (const id of keysOf(local.vaults, served.vaults)) {
     const l = local.vaults.get(id);
     const s = served.vaults.get(id);
-    if (!l) vaults.set(id, s!);
-    else if (!s) vaults.set(id, l);
+    let picked: VaultRecord;
+    if (!l) picked = s!;
+    else if (!s) picked = l;
     else if (l.genesisHash !== s.genesisHash) {
       anomalies.push({ kind: "vault_genesis_mismatch", local: l, served: s });
-      vaults.set(id, l);
+      picked = l;
     } else if (l.seq === s.seq && l.hash !== s.hash) {
       anomalies.push({ kind: "vault_record_fork", local: l, served: s });
-      vaults.set(id, l);
-    } else vaults.set(id, s.seq > l.seq ? s : l);
+      picked = l;
+    } else picked = s.seq > l.seq ? s : l;
+    // The mark of parted histories survives whichever record is picked, in every case of the pick: the smaller of
+    // the marks present, so the earliest place a device saw the histories part is the one every device keeps.
+    const marks = [l?.parted, s?.parted].filter((p): p is number => p !== undefined);
+    const mark = marks.length === 0 ? undefined : Math.min(...marks);
+    vaults.set(id, picked.parted === mark ? picked : { ...picked, parted: mark });
   }
 
   const accepted = new Map<string, AcceptedRecord>();
@@ -405,7 +429,8 @@ export function sealedChars(doc: AccountDocument): number {
  * Holds [doc] to [limits], on merge and on write alike (§5.4): the contact and tombstone caps keep the newest,
  * among equals the smaller userId; over the sealed size, unknown top-level keys go first, the largest first;
  * then the `vaults` and `accepted` records of vaults the account has left (decline), the smallest `at` first,
- * then the smaller vaultId. `recovery` is never dropped. `fits` is false when it is still over after all that.
+ * then the smaller vaultId; a vault whose record carries `parted` is never shed. `recovery` is never dropped. `fits`
+ * is false when it is still over after all that.
  */
 export function boundDocument(doc: AccountDocument, limits: AccountLimits): { document: AccountDocument; fits: boolean } {
   let d = doc;
@@ -431,6 +456,8 @@ export function boundDocument(doc: AccountDocument, limits: AccountLimits): { do
 
   const left = [...d.accepted.values()].filter((a) => a.decision === "decline").sort((a, b) => a.at - b.at || compareBytes(a.vaultId, b.vaultId));
   for (const a of left) {
+    // A vault whose record carries the parted mark keeps both its records: shedding it would take the mark away.
+    if (d.vaults.get(a.vaultId)?.parted !== undefined) continue;
     const vaults = new Map(d.vaults);
     vaults.delete(a.vaultId);
     const accepted = new Map(d.accepted);
@@ -497,7 +524,9 @@ export function withVaultHead(doc: AccountDocument, vaultId: string, genesisHash
   const held = doc.vaults.get(vaultId);
   if (held && (held.genesisHash !== genesisHash || held.seq >= seq)) return doc;
   const vaults = new Map(doc.vaults);
-  vaults.set(vaultId, { vaultId, genesisHash, seq, hash, extra: held?.extra ?? new Map() });
+  // The held record's mark and every field this build does not know go on with the advanced head.
+  const next: VaultRecord = { vaultId, genesisHash, seq, hash, extra: held?.extra ?? new Map() };
+  vaults.set(vaultId, held?.parted === undefined ? next : { ...next, parted: held.parted });
   return { ...doc, vaults };
 }
 

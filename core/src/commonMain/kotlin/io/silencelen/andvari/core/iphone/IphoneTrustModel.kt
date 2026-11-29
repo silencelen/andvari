@@ -30,6 +30,7 @@ import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.OwnNameResult
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.PolicyWipeNotice
+import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignOutCheck
 import io.silencelen.andvari.core.app.Trouble
 import io.silencelen.andvari.core.app.content.VaultContent
@@ -131,7 +132,8 @@ class IphoneTrustModel(
     /** How long a copied secret stays on the clipboard: the account's policy, else 30 s. */
     fun clipboardClearMs(): Long = (api.snapshot.account?.policy?.clipboardClearSeconds ?: DEFAULT_CLIPBOARD_CLEAR_S) * 1000L
 
-    val snapshots: StateFlow<AppSnapshot> get() = api.snapshots
+    /** The engine's flow, taken once: its value is the last snapshot published, and reading it asks the engine nothing. */
+    val snapshots: StateFlow<AppSnapshot> = api.snapshots
 
     private val saidFlow = MutableStateFlow<Said?>(null)
 
@@ -424,8 +426,17 @@ class IphoneTrustModel(
         intent: suspend AppApi.() -> R,
         words: ((R) -> Words?)?,
         after: (R) -> Unit,
-    ): Boolean {
-        if (endUnderWay) return false
+    ): Boolean = runEndJob(personsEnd, section, intent, words, after) != null
+
+    /** As [runEnd], answering the end's job: null when nothing was launched. */
+    internal fun <R : IntentResult> runEndJob(
+        personsEnd: Boolean,
+        section: SaidSection?,
+        intent: suspend AppApi.() -> R,
+        words: ((R) -> Words?)?,
+        after: (R) -> Unit,
+    ): Job? {
+        if (endUnderWay) return null
         endUnderWay = true
         if (personsEnd) personEnds()
         val job = try {
@@ -441,7 +452,7 @@ class IphoneTrustModel(
             throw t
         }
         if (job == null) endNotLaunched(personsEnd)
-        return job != null
+        return job
     }
 
     private fun endNotLaunched(personsEnd: Boolean) {
@@ -518,7 +529,18 @@ class IphoneTrustModel(
     fun act(intent: AppApi.() -> Unit) {
         if (closed) return
         saidFlow.value = null
-        val place = placeOf(api.snapshot)
+        // A snapshot that cannot be read is contained as an intent's fault is: the place cannot be read, so it is said
+        // above the screen; the lock is said as the lock, and a cancellation leaves the call.
+        val place = try {
+            placeOf(api.snapshot)
+        } catch (t: Throwable) {
+            when {
+                Overtaken.isLock(t) -> contained { lockOvertook() }
+                Contained.isFault(t) -> fault(null)
+                else -> throw t
+            }
+            return
+        }
         personAsks()
         val endsLandedAtAsk = personEndsLanded
         try {
@@ -536,6 +558,12 @@ class IphoneTrustModel(
         // A lock (or any end of what an ask is about) that this act made closes the asks in this same call.
         contained { snapshotOrNull()?.let { followAsks(it) } }
     }
+
+    /**
+     * Work of a row's tap ([IphoneTap]) that a lock overtook: said where the person now is, as [act] says the lock it
+     * meets before its intent.
+     */
+    internal fun sayLockOvertook() = contained { lockOvertook() }
 
     // ---- a fault the model contained ----
 
@@ -574,7 +602,11 @@ class IphoneTrustModel(
             if (!Contained.isFault(t)) throw t
             false
         }
-        wentWrongFlow.value = WentWrong(vaultId, if (open) ModelLine.VAULT_WENT_WRONG else ModelLine.WENT_WRONG)
+        val line = if (open) ModelLine.VAULT_WENT_WRONG else ModelLine.WENT_WRONG
+        // The same line already on show stays: a fault that recurs on every call is said once, not once per call.
+        val shown = wentWrongFlow.value
+        if (shown != null && shown.vaultId == vaultId && shown.line == line) return
+        wentWrongFlow.value = WentWrong(vaultId, line)
     }
 
     fun dismissWentWrong() {
@@ -1065,7 +1097,15 @@ class IphoneTrustModel(
      * while a code is spent or while one is being sent.
      */
     fun submitSignInCode(screen: EntryScreen.SignIn, code: String, after: () -> Unit = {}) {
-        if (codeSpentFlow.value || codeSending) return
+        sendSignInCode(screen, code) { after() }
+    }
+
+    /**
+     * As [submitSignInCode], with the engine's answer handed to [after], and the job that sends it: null when nothing
+     * was sent (the code is spent, one is being sent, or a fault at the tap), so that a caller knows no answer comes.
+     */
+    internal fun sendSignInCode(screen: EntryScreen.SignIn, code: String, after: (SignInAnswer) -> Unit): Job? {
+        if (codeSpentFlow.value || codeSending) return null
         codeSending = true
         val launched = launchIntent({
             try {
@@ -1078,10 +1118,11 @@ class IphoneTrustModel(
         }, null, { r ->
             codeSending = false
             if (!r.done && stillAsksForCode()) codeSpentFlow.value = true
-            after()
+            after(r)
         })
         // Nothing was sent (a fault at the tap, said above): the step is not left waiting for a code under way.
         if (launched == null) codeSending = false
+        return launched
     }
 
     /**
@@ -1306,22 +1347,30 @@ class IphoneTrustModel(
      * confirmation is open and stands; a held account that changed under it is asked about again, not removed.
      */
     fun removeHeldOperator() {
-        if (!removeHeldAskFlow.value) return
+        removeHeldOperatorAnswering {}
+    }
+
+    /**
+     * As [removeHeldOperator], with the engine's answer handed to [after], and the job that removes it: null when
+     * nothing was asked of the engine (no confirmation stands, it was asked again, or a removal is under way).
+     */
+    internal fun removeHeldOperatorAnswering(after: (PlainResult) -> Unit): Job? {
+        if (!removeHeldAskFlow.value) return null
         if (!askHolds(AskKind.REMOVE_HELD)) {
             closeAsks()
-            return
+            return null
         }
         val held = (snapshotOrNull()?.entry as? EntryScreen.FirstRun)?.heldAsOperator
         if (held == null) {
             closeAsks()
-            return
+            return null
         }
         if (held !== removeHeldFor) {
             removeHeldFor = held
-            return
+            return null
         }
         closeAsks()
-        runEnd(false, null, { entry.removeHeldOperatorAccount(held) }, null) {}
+        return runEndJob(false, null, { entry.removeHeldOperatorAccount(held) }, null, after)
     }
 
     /**

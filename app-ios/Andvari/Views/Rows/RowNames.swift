@@ -1,0 +1,117 @@
+#if DEBUG
+import AndvariCore
+import Foundation
+
+/// Every name of the shared code's rows that the row views use and whose Swift spelling is not certain, behind one
+/// accessor each: the views name the shared code's rows through here, so that where Kotlin/Native exports a name in
+/// another spelling, one line here is corrected and nothing else. Beside each accessor, a comment gives the other
+/// likely spelling. Debug builds only, behind `NewEngineSwitch`.
+enum RowNames {
+    // MARK: - A row's identity
+
+    /// A row's id, unique within its list. Kotlin's `id`; it crosses as `id`, as another class's `id` already does.
+    static func id(_ row: IphoneRow) -> String {
+        row.id
+    }
+
+    // MARK: - Words
+
+    /// The words of a text as the shared code shows them; a placeholder already carries its marks.
+    static func words(_ text: IphoneText) -> String {
+        text.shown()
+    }
+
+    /// Whether the words are a placeholder that is drawn marked.
+    static func isPlaceholder(_ text: IphoneText) -> Bool {
+        text.isPlaceholder
+        // Other likely spelling: text.isPlaceholder() (a getter crossing as a method)
+    }
+
+    // MARK: - Looks, tones, styles and kinds
+
+    static var lookQuiet: IphoneLineLook { IphoneLineLook.quiet }
+    static var lookMono: IphoneLineLook { IphoneLineLook.mono }
+    static var lookError: IphoneLineLook { IphoneLineLook.error }
+
+    static var toneCaution: IphoneTone { IphoneTone.caution }
+    static var toneError: IphoneTone { IphoneTone.error }
+
+    static var styleMain: IphonePressStyle { IphonePressStyle.main }
+    static var styleSecond: IphonePressStyle { IphonePressStyle.second }
+    static var styleQuiet: IphonePressStyle { IphonePressStyle.quiet }
+    static var styleDanger: IphonePressStyle { IphonePressStyle.danger }
+    static var styleChoice: IphonePressStyle { IphonePressStyle.choice }
+
+    /// The input kind for a person's name. Kotlin's `NAME`; it may cross as `.name_`, beside the enum's own `name`.
+    static var kindName: IphoneInputKind {
+        IphoneInputKind.name
+        // Other likely spelling: IphoneInputKind.name_
+    }
+
+    static var kindEmail: IphoneInputKind { IphoneInputKind.email }
+    static var kindUsername: IphoneInputKind { IphoneInputKind.username }
+    static var kindAddress: IphoneInputKind { IphoneInputKind.address }
+    static var kindNumber: IphoneInputKind { IphoneInputKind.number }
+    /// Kotlin's `ONE_TIME_CODE`; other likely spelling: `.one_time_code`.
+    static var kindOneTimeCode: IphoneInputKind { IphoneInputKind.oneTimeCode }
+    static var kindPassword: IphoneInputKind { IphoneInputKind.password }
+    /// Kotlin's `NEW_PASSWORD`; other likely spelling: `.new_password`.
+    static var kindNewPassword: IphoneInputKind { IphoneInputKind.newPassword }
+    /// Kotlin's `NO_LEARN`; other likely spelling: `.no_learn`.
+    static var kindNoLearn: IphoneInputKind { IphoneInputKind.noLearn }
+
+    /// The kinds whose text is a secret: it is never echoed to the shared code, whatever a row says.
+    static func isSecret(_ kind: IphoneInputKind) -> Bool {
+        kind == kindOneTimeCode || kind == kindPassword || kind == kindNewPassword || kind == kindNoLearn
+    }
+
+    // MARK: - What Swift hands to the shared code
+
+    /// A press of a press, a back or a pick, with the typed texts of exactly the inputs its row sends.
+    static func press(_ tap: IphoneTap, typed: [String: String]) {
+        tap.press(typed: typed)
+    }
+
+    /// The file a press that returns a file makes, as bytes Swift can save; nil when it made none.
+    static func file(_ tap: IphoneTap, typed: [String: String]) -> RowFile? {
+        guard let made = tap.file(typed: typed) else { return nil }
+        let bytes = made.bytes
+        // KotlinByteArray: `size` is an Int32, `get(index:)` an Int8. Other likely spelling: bytes.get(index_: ...).
+        let count = Int(bytes.size)
+        var data = Data(count: count)
+        var index = 0
+        while index < count {
+            data[index] = UInt8(bitPattern: bytes.get(index: Int32(index)))
+            index += 1
+        }
+        return RowFile(data: data, name: made.name)
+    }
+
+    /// A code the camera read, handed to the scan row's reader.
+    static func read(_ row: IphoneRow.Scan, text: String) {
+        row.read.read(text: text)
+    }
+
+    /// A tick of the newest list was ticked or cleared.
+    static func tick(_ screens: IphoneScreens, id: String, on: Bool) {
+        screens.tick(id: id, on: on)
+    }
+
+    /// A change of an echoed input's text.
+    static func typed(_ screens: IphoneScreens, id: String, text: String) {
+        screens.typed(id: id, text: text)
+    }
+
+    // MARK: - The gallery
+
+    /// How many pages the gallery has. Kotlin's `Int` crosses as `Int32`.
+    static func galleryPages(_ screens: IphoneScreens) -> Int {
+        Int(screens.galleryPages)
+    }
+
+    /// One page of the gallery; the shared code takes a page out of range as the nearest one.
+    static func gallery(_ screens: IphoneScreens, page: Int) -> IphoneRowList {
+        screens.gallery(page: Int32(page))
+    }
+}
+#endif

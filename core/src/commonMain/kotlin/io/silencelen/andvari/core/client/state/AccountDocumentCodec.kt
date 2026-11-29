@@ -14,7 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
  * {"v":2,"userId":…,"seq":…,
  *  "contacts":{<userId>:{"userId","identityPub","label","method":"link","verifiedAt","compared","madeOn"}},
  *  "contactTombstones":{<userId>:<removedAt>},
- *  "vaults":{<vaultId>:{"genesisHash","seq","hash"}},
+ *  "vaults":{<vaultId>:{"genesisHash","seq","hash","parted"}},   ("parted" absent until a device saw the histories part)
  *  "accepted":{<vaultId>:{"owner","addSeq","at","decision"}},
  *  "recovery":{"posture","fp","at"},   (absent until chosen)
  *  …every other key, preserved as it came}
@@ -22,14 +22,15 @@ import kotlinx.serialization.json.buildJsonObject
  *
  * Decoding is strict per record and lenient per document: a record that fails its grammar (a `method`
  * other than `link`, a key that is not 32 bytes, a `decision` other than accept or decline, …) is
- * dropped and counted, never trusted; a document of another version or another account is refused as a
+ * dropped and counted, never trusted. A vault record's `parted` mark that is not an int of zero or more reads as
+ * parted at 0 and keeps the record: a dropped record would open what the mark closes. A document of another version or another account is refused as a
  * whole. Unknown top-level keys are kept verbatim so a newer build's records survive (design §5.4).
  */
 object AccountDocumentCodec {
     const val VERSION = 2L
     private val KNOWN = setOf("v", "userId", "seq", "contacts", "contactTombstones", "vaults", "accepted", "recovery")
     private val CONTACT_FIELDS = setOf("userId", "identityPub", "label", "method", "verifiedAt", "compared", "madeOn")
-    private val VAULT_FIELDS = setOf("genesisHash", "seq", "hash")
+    private val VAULT_FIELDS = setOf("genesisHash", "seq", "hash", "parted")
     private val ACCEPTED_FIELDS = setOf("owner", "addSeq", "at", "decision")
     private val RECOVERY_FIELDS = setOf("posture", "fp", "at")
 
@@ -50,7 +51,11 @@ object AccountDocumentCodec {
         }))
         put("contactTombstones", JsonObject(inByteOrder(doc.contactTombstones).mapValues { (_, t) -> JsonPrimitive(t.removedAt) }))
         put("vaults", JsonObject(inByteOrder(doc.vaults).mapValues { (_, v) ->
-            buildJsonObject { put("genesisHash", JsonPrimitive(v.genesisHash)); put("seq", JsonPrimitive(v.seq)); put("hash", JsonPrimitive(v.hash)); putExtra(v.extra, VAULT_FIELDS) }
+            buildJsonObject {
+                put("genesisHash", JsonPrimitive(v.genesisHash)); put("seq", JsonPrimitive(v.seq)); put("hash", JsonPrimitive(v.hash))
+                v.parted?.let { put("parted", JsonPrimitive(it)) }
+                putExtra(v.extra, VAULT_FIELDS)
+            }
         }))
         put("accepted", JsonObject(inByteOrder(doc.accepted).mapValues { (_, a) ->
             buildJsonObject { put("owner", JsonPrimitive(a.owner)); put("addSeq", JsonPrimitive(a.addSeq)); put("at", JsonPrimitive(a.at)); put("decision", JsonPrimitive(a.decision)); putExtra(a.extra, ACCEPTED_FIELDS) }
@@ -128,7 +133,9 @@ object AccountDocumentCodec {
             val g = WireGrammar.stringOf(v["genesisHash"])?.takeIf(WireGrammar::isHex64) ?: return@records null
             val s = WireGrammar.intOf(v["seq"]) ?: return@records null
             val h = WireGrammar.stringOf(v["hash"])?.takeIf(WireGrammar::isHex64) ?: return@records null
-            VaultRecord(id, g, s, h, extraOf(v, VAULT_FIELDS))
+            // An absent mark stays absent; any other value that is not an int of zero or more is parted at 0.
+            val parted = if (v.containsKey("parted")) WireGrammar.intOf(v["parted"]) ?: 0L else null
+            VaultRecord(id, g, s, h, extraOf(v, VAULT_FIELDS), parted)
         }
         val accepted = records("accepted") { id, a ->
             if (!WireGrammar.isUuid(id)) return@records null

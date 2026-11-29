@@ -202,8 +202,21 @@ export class AccountStateStore {
     if (cas !== null) this.storage.set(this.kCas, String(cas));
   }
 
-  /** GET, open, merge with the local copy, persist (§5.4: merge on every read). */
-  async read(): Promise<StateRead> {
+  /**
+   * GET, open, merge with the local copy, persist (§5.4: merge on every read). Where the merged document carries a
+   * vault's parted mark that the served copy lacks, or carries with a larger value, the merged document is written to
+   * the server once, by the road an update takes, so that the mark reaches the account's other devices without
+   * waiting for this browser's next change ({@link writeBack}).
+   */
+  read(): Promise<StateRead> {
+    return this.readMerged(true);
+  }
+
+  /**
+   * [read], with the write-back of a gained parted mark made only when [writeBack] is true. An update reads with it
+   * false: its own write carries the merged document, so a write-back there would be a second write of the same change.
+   */
+  private async readMerged(writeBack: boolean): Promise<StateRead> {
     let resp: AccountStateResponseV2;
     try {
       resp = await this.wire.accountState();
@@ -237,7 +250,51 @@ export class AccountStateStore {
     const merged = mergeDocuments(local, served, this.limits);
     anomalies.push(...merged.anomalies);
     this.keep(merged.document, resp.seq);
+    if (writeBack && gainsMark(served, merged.document)) {
+      const written = await this.writeBack(merged.document);
+      if (written !== null) return { kind: "ok", document: written, anomalies, dropped };
+    }
     return { kind: "ok", document: merged.document, anomalies, dropped };
+  }
+
+  /**
+   * Writes [merged], just read and kept, to the server once: its seq advanced by one, bound, sealed and sent with
+   * compare-and-set, as an update writes. The written document when the server took it and this browser kept it;
+   * otherwise null, and nothing else changes: a write that cannot be made (a document that does not fit or whose seq
+   * cannot advance), no answer, a conflict, a refusal, the browser's traffic gate, a storage that does not keep the
+   * write. The read's own answer then stands, the copy this read kept still holds the mark, and the next read finds
+   * the same difference and tries once more; nothing is tried again here, so a server that keeps serving the older
+   * copy costs one write per read and no loop.
+   */
+  private async writeBack(merged: AccountDocument): Promise<AccountDocument | null> {
+    const put = this.prepare(merged, merged);
+    if ("code" in put) return null;
+    try {
+      const w = await this.wire.putAccountState(put.sealedState, put.baseSeq);
+      this.keep(put.doc, w.seq);
+      this.storage.set(this.kSeen, "1");
+      return put.doc;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The write of [next] over [base] as it goes to the server: the in-blob seq advanced by one, the caps and the size
+   * rule applied, sealed, beside the compare-and-set token held. A code instead where it cannot be written: a document
+   * whose seq cannot be advanced is damaged, and one that does not fit is full.
+   */
+  private prepare(base: AccountDocument, next: AccountDocument): (AccountStatePut & { readonly doc: AccountDocument }) | { readonly code: string } {
+    // A document whose in-blob seq cannot be advanced is damaged: nothing is written, and nothing loops.
+    if (base.seq >= MAX_SEQ) return { code: ACCOUNT_STATE_DAMAGED };
+    // The caps and the size rule hold on write as on merge.
+    const bounded = boundDocument({ ...next, seq: base.seq + 1 }, this.limits);
+    if (!bounded.fits) return { code: ACCOUNT_STATE_FULL };
+    const doc = bounded.document;
+    const sealedState = this.sealDoc(doc);
+    if (sealedState.length > this.limits.sealedChars) return { code: ACCOUNT_STATE_FULL };
+    const cas = Number(this.storage.get(this.kCas) ?? "0");
+    return { doc, sealedState, baseSeq: Number.isSafeInteger(cas) ? cas : 0 };
   }
 
   /** Applies [change] to the freshly merged document and writes it with compare-and-set, merging and retrying on `409 stale_state`. */
@@ -252,25 +309,20 @@ export class AccountStateStore {
    */
   async updateVia(change: (doc: AccountDocument) => AccountDocument, send: (put: AccountStatePut) => Promise<AccountStateResponseV2>): Promise<StateWrite> {
     for (let attempt = 0; attempt < this.maxAttempts; attempt++) {
-      const read = await this.read();
+      // The update's own read writes nothing back: the write below carries the merged document, marks and all.
+      const read = await this.readMerged(false);
       if (read.kind === "unopenable") return { kind: "refused", code: "unopenable" };
       if (read.kind === "unreachable") return { kind: "unknown", error: read.error, sent: false };
       // Built on the document just read and merged, never on the copy at rest (which a full storage may not have kept).
       const base = read.document;
       const next = change(base);
       if (next === base || encodeDocument(this.userId, next) === encodeDocument(this.userId, base)) return { kind: "unchanged", document: base };
-      // A document whose in-blob seq cannot be advanced is damaged: nothing is written, and nothing loops.
-      if (base.seq >= MAX_SEQ) return { kind: "refused", code: ACCOUNT_STATE_DAMAGED };
-      // The caps and the size rule hold on write as on merge.
-      const bounded = boundDocument({ ...next, seq: base.seq + 1 }, this.limits);
-      if (!bounded.fits) return { kind: "refused", code: ACCOUNT_STATE_FULL };
-      const doc = bounded.document;
-      const sealed = this.sealDoc(doc);
-      if (sealed.length > this.limits.sealedChars) return { kind: "refused", code: ACCOUNT_STATE_FULL };
-      const cas = Number(this.storage.get(this.kCas) ?? "0");
+      const put = this.prepare(base, next);
+      if ("code" in put) return { kind: "refused", code: put.code };
+      const doc = put.doc;
       let w: AccountStateResponseV2;
       try {
-        w = await send({ sealedState: sealed, baseSeq: Number.isSafeInteger(cas) ? cas : 0 });
+        w = await send({ sealedState: put.sealedState, baseSeq: put.baseSeq });
       } catch (e) {
         if (e instanceof ApiError && e.code === "stale_state") continue;
         // Nothing left the browser (its traffic gate stopped the write before it was sent): nothing changed.
@@ -294,6 +346,20 @@ export class AccountStateStore {
     }
     return { kind: "contended" };
   }
+}
+
+/**
+ * Whether [merged] carries for some vault a parted mark that [served] does not carry, or carries with a larger value:
+ * the server's copy then lacks what this browser knows of a vault whose histories parted. A mark this browser only
+ * learned from [served] is not one.
+ */
+function gainsMark(served: AccountDocument, merged: AccountDocument): boolean {
+  for (const [id, v] of merged.vaults) {
+    if (v.parted === undefined) continue;
+    const s = served.vaults.get(id)?.parted;
+    if (s === undefined || s > v.parted) return true;
+  }
+  return false;
 }
 
 /** For tests and diagnostics: the plaintext a sealed blob holds, or null. */

@@ -1,0 +1,219 @@
+package io.silencelen.andvari.core.iphone
+
+// An iPhone screen as a list of rows from top to bottom. The shared code decides what each screen shows and when a
+// control is enabled, and tests it here; one Swift view draws any list. Swift keeps only what must be Swift: how a kind
+// of row looks, the text a person is typing, the camera and the phone's services. Every class here is plain for Swift:
+// no generic of its own, no default argument, nothing suspending, and no nullable number (a Boolean says whether a
+// number counts). Swift reads the rows and never builds one: every constructor is the shared code's.
+
+/** How the words of a [IphoneRow.Line] look. */
+enum class IphoneLineLook {
+    PLAIN,
+
+    /** Small and grey. */
+    QUIET,
+
+    /** An address or an id, in a fixed-width face; the shared code has already put its break marks into it. */
+    MONO,
+    ERROR,
+}
+
+/** The tone of a [IphoneRow.Notice]'s frame. */
+enum class IphoneTone {
+    PLAIN,
+    CAUTION,
+    ERROR,
+}
+
+/** How a [IphoneRow.Press] is drawn. */
+enum class IphonePressStyle {
+    MAIN,
+    SECOND,
+
+    /** A text link. */
+    QUIET,
+    DANGER,
+
+    /** One of several equal, tall buttons. */
+    CHOICE,
+}
+
+/**
+ * What an [IphoneRow.Input] takes: it sets the keyboard, the autofill hint and what the keyboard may learn. A secret
+ * kind is never echoed to the shared code ([IphoneRow.Input.echo]).
+ */
+enum class IphoneInputKind(internal val secret: Boolean) {
+    PLAIN(false),
+    NAME(false),
+    EMAIL(false),
+
+    /** The email of a sign-in. */
+    USERNAME(false),
+    ADDRESS(false),
+    NUMBER(false),
+    ONE_TIME_CODE(true),
+    PASSWORD(true),
+    NEW_PASSWORD(true),
+
+    /** A secret that is shown as typed: no correction, no suggestions, not learned. */
+    NO_LEARN(true),
+}
+
+/**
+ * One screen as Swift draws it. [screenKey] is the model's phase and the screen's class: it changes exactly when
+ * another kind of screen comes on show, and Swift then forgets every typed text and tells a screen reader that the
+ * screen changed. [centred]: the rows stand in the middle of the screen's height where they are shorter than it.
+ * [backRefused]: the system's own way back does nothing. [keepAwake]: the screen does not dim while the list is on show.
+ */
+class IphoneRowList internal constructor(
+    val screenKey: String,
+    val rows: List<IphoneRow>,
+    val centred: Boolean,
+    val backRefused: Boolean,
+    val keepAwake: Boolean,
+)
+
+/**
+ * One row of a screen. Every row, a gap too, has an [id] that is stable and unique within its list (the rows inside an
+ * [Ask] and the presses inside a [Notice] count): Swift uses it as the row's identity and as its accessibility
+ * identifier, and keeps a typed text under it.
+ */
+sealed class IphoneRow(val id: String) {
+    /** A heading; a screen reader hears it as one. */
+    class Title internal constructor(id: String, val text: IphoneText, val small: Boolean, val shrinkAtLargeType: Boolean) : IphoneRow(id)
+
+    /** Words. */
+    class Line internal constructor(id: String, val text: IphoneText, val look: IphoneLineLook) : IphoneRow(id)
+
+    /** A moment in time, written after [label] in the phone's own way of writing dates; [atMs] is since the epoch. */
+    class Moment internal constructor(id: String, val label: IphoneText, val atMs: Long) : IphoneRow(id)
+
+    /**
+     * Words set apart in a frame. [announce]: a screen reader speaks it when the row appears or its text changes.
+     * [dismiss] (a quiet close) and [action] (one more control) are drawn inside the frame where they are there.
+     */
+    class Notice internal constructor(
+        id: String,
+        val text: IphoneText,
+        val tone: IphoneTone,
+        val announce: Boolean,
+        val dismiss: Press?,
+        val action: Press?,
+    ) : IphoneRow(id)
+
+    /**
+     * A button or a text link. [under]: a line of words under the label. [busy]: a spinner stands in place of the label
+     * and a press does nothing. [sends]: the ids of the [Input] rows whose typed text this press hands to [tap]; it is
+     * enabled only while each of them holds text, and its tap gets no other text. [returnsFile]: Swift calls
+     * [IphoneTap.file] in place of [IphoneTap.press] and offers the file it gets to be saved.
+     */
+    class Press internal constructor(
+        id: String,
+        val label: IphoneText,
+        val under: IphoneText?,
+        val style: IphonePressStyle,
+        val enabled: Boolean,
+        val busy: Boolean,
+        val sends: List<String>,
+        val returnsFile: Boolean,
+        val tap: IphoneTap,
+    ) : IphoneRow(id)
+
+    /** The screen's way back, drawn where the iPhone draws one. */
+    class Back internal constructor(id: String, val label: IphoneText, val enabled: Boolean, val tap: IphoneTap) : IphoneRow(id)
+
+    /**
+     * One line of typed text, which lives in Swift only, under the row's [id]. [eye]: the text is hidden and a show or
+     * hide control stands in the field. [strength]: Swift draws the shared code's strength lines of the typed text
+     * under it. [echo] (never on a secret kind): Swift hands every change of the text to [IphoneScreens.typed].
+     * [reset]: when it differs from the last list's number for this id, Swift forgets the typed text. [returnKey]: the
+     * id of the [Input] the return key moves to, or of the [Press] it stands for; null for none.
+     */
+    class Input internal constructor(
+        id: String,
+        val label: IphoneText,
+        val kind: IphoneInputKind,
+        val mono: Boolean,
+        val eye: Boolean,
+        val strength: Boolean,
+        echo: Boolean,
+        val reset: Int,
+        val returnKey: String?,
+    ) : IphoneRow(id) {
+        /** The row itself refuses an echo of a secret kind, whatever it was built with. */
+        val echo: Boolean = echo && !kind.secret
+    }
+
+    /** A box with words; Swift calls [IphoneScreens.tick] and the state lives in the shared code's form. */
+    class Tick internal constructor(id: String, val label: IphoneText, val on: Boolean, val enabled: Boolean) : IphoneRow(id)
+
+    /** One of several choices, of which one is [chosen], with a second line of words. */
+    class Pick internal constructor(
+        id: String,
+        val label: IphoneText,
+        val detail: IphoneText?,
+        val chosen: Boolean,
+        val enabled: Boolean,
+        val tap: IphoneTap,
+    ) : IphoneRow(id)
+
+    /** Something is going on: a spinner, or a bar at [percent] where [hasPercent], or only the line. */
+    class Waiting internal constructor(id: String, val text: IphoneText, val spinner: Boolean, val hasPercent: Boolean, val percent: Int) : IphoneRow(id)
+
+    /** Groups of characters a person reads off or compares, in a fixed-width face, each with its number where [numbered]. */
+    class Code internal constructor(id: String, val label: IphoneText, val groups: List<String>, val numbered: Boolean, val large: Boolean) : IphoneRow(id)
+
+    /** A control that opens the camera in place to read a QR code; a code that was read goes to [read]. */
+    class Scan internal constructor(id: String, val label: IphoneText, val enabled: Boolean, val read: IphoneScanRead) : IphoneRow(id)
+
+    /**
+     * A question with two answers, [body] drawn between the question and the answers. [over] false: drawn in place;
+     * true: drawn over the screen as the iPhone's own question.
+     */
+    class Ask internal constructor(id: String, val question: IphoneText, val body: List<IphoneRow>, val yes: Press, val no: Press, val over: Boolean) : IphoneRow(id)
+
+    /** The app's mark at the top of a first screen. */
+    class Mark internal constructor(id: String) : IphoneRow(id)
+
+    /** Space between two groups of rows. */
+    class Gap internal constructor(id: String) : IphoneRow(id)
+}
+
+/** A file a press made, to be offered to the phone's own way of saving a file. */
+class IphoneFile internal constructor(val bytes: ByteArray, val name: String)
+
+/**
+ * What a [IphoneRow.Press], a [IphoneRow.Back] or a [IphoneRow.Pick] does. Swift calls it from the main thread with the
+ * texts of the [IphoneRow.Press.sends] rows. It returns nothing and never throws into Swift: what happened shows in the
+ * next list. A press already running is not started a second time. A tap of a list that is no longer the newest of its
+ * screen, or whose screen has moved on, does nothing.
+ */
+class IphoneTap internal constructor(
+    private val form: IphoneForm,
+    internal val key: String?,
+    internal val listGeneration: Int,
+    internal val id: String,
+    internal val sends: List<String>,
+    internal val live: Boolean,
+    internal val action: ((Map<String, String>, IphoneRun) -> Unit)?,
+    internal val makeFile: ((Map<String, String>) -> IphoneFile?)?,
+) {
+    fun press(typed: Map<String, String>) = form.press(this, typed)
+
+    /** The file of a press that [IphoneRow.Press.returnsFile]; null when there is none (nothing to save). */
+    fun file(typed: Map<String, String>): IphoneFile? = form.file(this, typed)
+}
+
+/**
+ * Where a [IphoneRow.Scan] hands a code it read. It never throws into Swift. A scan that is not enabled, or of a list that
+ * is no longer on show, hands the code to nobody.
+ */
+class IphoneScanRead internal constructor(
+    private val form: IphoneForm,
+    internal val key: String?,
+    internal val listGeneration: Int,
+    internal val enabled: Boolean,
+    internal val reader: (String) -> Unit,
+) {
+    fun read(text: String) = form.read(this, text)
+}

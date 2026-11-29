@@ -2702,6 +2702,126 @@ class StoredVaultLogsTest {
     }
 
     /**
+     * A device of the owner's whose record of a vault was written at seq 1 (its adoption), while the owner grew the served
+     * log to seq 3. [verifyAtThree] verifies seq 3 inside the batching interval, so the record stays at seq 1;
+     * [laterHead] waits past the interval first, so the verify writes the record at seq 3.
+     */
+    private inner class RecordBed {
+        val server = Server()
+        val owner = engine(server, alice, SharedState(), mapOf(bob.userId to bob.pub))
+        val state = SharedState()
+        val d = engine(server, alice, state, emptyMap())
+        lateinit var v: String
+
+        suspend fun start(): RecordBed {
+            v = assertIs<AppendOutcome.Appended>(owner.append(null, LogAction.Create("Family"))).state.vaultId
+            now += 1000
+            assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Add(bob.userId, "writer")))
+            assertIs<VaultLogStatus.Verified>(d.refresh(v, null, null, force = true))
+            assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), d.adoption(v))
+            assertEquals(at(1), held(), "the adoption writes the record at seq 1")
+            now += 1000
+            assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Role(bob.userId, "reader")))
+            now += 1000
+            assertIs<AppendOutcome.Appended>(owner.append(v, LogAction.Role(bob.userId, "writer")))
+            return this
+        }
+
+        suspend fun verifyAtThree() =
+            assertEquals(3, assertIs<VaultLogStatus.Verified>(d.refresh(v, null, null, force = true)).state.headSeq)
+
+        suspend fun laterHead() {
+            now += 11 * 60_000L
+            verifyAtThree()
+        }
+
+        fun at(seq: Int, extra: Map<String, String> = emptyMap(), parted: Long? = null) =
+            io.silencelen.andvari.core.client.state.VaultRecord(v, hashAt(server, v, 0), seq.toLong(), hashAt(server, v, seq), extra, parted)
+
+        fun held() = state.doc.vaults[v]
+
+        fun hold(r: io.silencelen.andvari.core.client.state.VaultRecord) {
+            state.doc = state.doc.copy(vaults = state.doc.vaults + (v to r))
+        }
+
+        fun text() = io.silencelen.andvari.core.client.state.AccountDocumentCodec.encode(alice.userId, state.doc)
+    }
+
+    /** A mark the document holds (brought by a merge) stays on the record when this device writes a later verified head. */
+    @Test fun aHeldPartedMarkSurvivesThisDevicesWriteOfALaterHead() = runBlocking<Unit> {
+        val b = RecordBed().start()
+        b.hold(b.at(1, parted = 1))
+        b.laterHead()
+        assertEquals(b.at(3, parted = 1), b.held())
+    }
+
+    /** A field this build does not know, beside the mark, survives the write as written, and so does the mark. */
+    @Test fun anUnknownFieldBesideTheMarkSurvivesThisDevicesWrite() = runBlocking<Unit> {
+        val b = RecordBed().start()
+        val unknown = mapOf("later" to """{"a":[1,2]}""")
+        b.hold(b.at(1, unknown, parted = 2))
+        b.laterHead()
+        assertEquals(b.at(3, unknown, parted = 2), b.held())
+        val record = "\"hash\":\"" + hashAt(b.server, b.v, 3) + "\",\"parted\":2,\"later\":{\"a\":[1,2]}}"
+        assertTrue(b.text().contains(record), b.text())
+    }
+
+    /** The first write of a vault's record, with no record held: no mark, and no `parted` key in the text. */
+    @Test fun theFirstWriteOfAVaultRecordCarriesNoMark() = runBlocking<Unit> {
+        val b = RecordBed().start()
+        assertNull(b.held()?.parted)
+        assertEquals(b.at(1), b.held())
+        assertFalse(b.text().contains("\"parted\""), b.text())
+    }
+
+    /**
+     * The mark arrives between this device's read of its document and its write (the update is given a document that
+     * holds one where the read had none): the written record carries it.
+     */
+    @Test fun aMarkThatArrivesBetweenTheReadAndTheWriteIsCarried() = runBlocking<Unit> {
+        val b = RecordBed().start()
+        b.verifyAtThree()
+        assertEquals(b.at(1), b.held(), "the batching keeps the record at seq 1")
+        now += 11 * 60_000L
+        var arrived = false
+        b.state.onUpdate = {
+            b.hold(b.held()!!.copy(parted = 7))
+            arrived = true
+        }
+        b.d.flushVaultRecords()
+        assertTrue(arrived, "the update ran")
+        assertEquals(b.at(3, parted = 7), b.held())
+    }
+
+    /** A held record of another genesis, or at the same or a later seq, is not written over: it stays with its mark. */
+    @Test fun aRecordThatIsNotWrittenOverKeepsItsMark() = runBlocking<Unit> {
+        val outcomes = listOf("another genesis", "the same seq", "a later seq").map { case ->
+            val b = RecordBed().start()
+            b.verifyAtThree()
+            val held = when (case) {
+                "another genesis" -> io.silencelen.andvari.core.client.state.VaultRecord(b.v, "c".repeat(64), 0, "d".repeat(64), parted = 4)
+                "the same seq" -> b.at(3, parted = 5)
+                else -> io.silencelen.andvari.core.client.state.VaultRecord(b.v, hashAt(b.server, b.v, 0), 7, "e".repeat(64), parted = 6)
+            }
+            b.hold(held)
+            val before = b.state.doc
+            now += 11 * 60_000L
+            b.d.flushVaultRecords()
+            case to (b.state.doc == before && b.held() == held)
+        }
+        assertEquals(listOf("another genesis" to true, "the same seq" to true, "a later seq" to true), outcomes)
+    }
+
+    /** A mark of 0 is a mark: it survives the write as 0. */
+    @Test fun aMarkOfZeroSurvivesTheWriteAsZero() = runBlocking<Unit> {
+        val b = RecordBed().start()
+        b.hold(b.at(1, parted = 0))
+        b.laterHead()
+        assertEquals(0L, b.held()?.parted)
+        assertEquals(b.at(3, parted = 0), b.held())
+    }
+
+    /**
      * A change this device signed at the place after its head before the server was put back, whose request got no
      * answer, is never sent after the vault froze over the departing chain: it names an entry the served chain does not
      * hold, so it can never be stored, and the vault takes no change.

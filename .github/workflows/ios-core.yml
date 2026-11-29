@@ -195,10 +195,10 @@ jobs:
           fi
           xcodebuild test-without-building -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
             -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
-            -only-testing:AndvariUITests/BridgeUITests -resultBundlePath out/BridgeUITests.xcresult \
+            -only-testing:AndvariUITests/BridgeUITests -only-testing:AndvariUITests/RowGalleryUITests -resultBundlePath out/BridgeUITests.xcresult \
             > out/xcodebuild-test.log 2>&1
           status=$?
-          grep -E "^Test Case .* (passed|failed|skipped)|error:|BridgeUITests: " out/xcodebuild-test.log | head -200
+          grep -E "^Test Case .* (passed|failed|skipped)|error:|BridgeUITests: |RowGalleryUITests: " out/xcodebuild-test.log | head -200
           tail -15 out/xcodebuild-test.log
           exit "$status"
 

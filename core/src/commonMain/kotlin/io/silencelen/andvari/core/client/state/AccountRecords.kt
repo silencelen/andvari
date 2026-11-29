@@ -48,6 +48,11 @@ data class VaultRecord(
     val hash: String,
     /** Fields this build does not know, kept as written (design §5.4 "Edges"). */
     val extra: Map<String, String> = emptyMap(),
+    /**
+     * `parted`: the place in the vault's history at which a device of the account saw two histories of the vault
+     * part, or null while no device has seen that. A merge never removes it and never raises it (spec 02 §9).
+     */
+    val parted: Long? = null,
 )
 
 /** `accepted[vaultId]` (design §3.6): the person's answer to the `add` at [addSeq]. [decision] is `accept` or `decline`. */
@@ -197,13 +202,17 @@ object AccountMerge {
         for (id in local.vaults.keys + served.vaults.keys) {
             val l = local.vaults[id]
             val s = served.vaults[id]
-            vaults[id] = when {
+            val picked = when {
                 l == null -> s!!
                 s == null -> l
                 l.genesisHash != s.genesisHash -> { anomalies += MergeAnomaly.VaultGenesisMismatch(l, s); l }
                 l.seq == s.seq && l.hash != s.hash -> { anomalies += MergeAnomaly.VaultRecordFork(l, s); l }
                 else -> if (s.seq > l.seq) s else l
             }
+            // The mark of parted histories survives whichever record is picked: the smaller of the marks present, so
+            // that no copy of the document, older or newer, can take it away or move it.
+            val mark = listOfNotNull(l?.parted, s?.parted).minOrNull()
+            vaults[id] = if (picked.parted == mark) picked else picked.copy(parted = mark)
         }
         // Accepted records.
         val accepted = HashMap<String, AcceptedRecord>()
@@ -234,7 +243,8 @@ object AccountMerge {
      * - the contact and tombstone caps keep the newest (`verifiedAt`, `removedAt`), among equals the smaller `userId`;
      * - when the sealed document would exceed `sealedChars`, unknown top-level keys go first, the largest first;
      *   then the `vaults` and `accepted` records of vaults the account has left (its `accepted` record says
-     *   `decline`), the smallest `at` first, then the smaller `vaultId`; `recovery` is never dropped.
+     *   `decline`), the smallest `at` first, then the smaller `vaultId`; `recovery` is never dropped. A vault whose
+     *   record carries the `parted` mark keeps both its records: shedding it would take the mark away.
      * [Bounded.fits] is false when it is still over after all that.
      */
     fun bound(doc: AccountDocument, limits: AccountLimits): Bounded {
@@ -263,6 +273,7 @@ object AccountMerge {
         val left = d.accepted.values.filter { it.decision == AcceptedRecord.DECLINE }
             .sortedWith(compareBy<AcceptedRecord> { it.at }.thenComparator { a, b -> byteCompare(a.vaultId, b.vaultId) })
         for (a in left) {
+            if (d.vaults[a.vaultId]?.parted != null) continue
             d = d.copy(vaults = d.vaults - a.vaultId, accepted = d.accepted - a.vaultId)
             if (sealedChars(d) <= limits.sealedChars) return Bounded(d, true)
         }

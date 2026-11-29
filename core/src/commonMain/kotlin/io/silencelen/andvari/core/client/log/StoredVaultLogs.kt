@@ -807,7 +807,10 @@ class StoredVaultLogs(
         account.update { doc ->
             val cur = doc.vaults[s.vaultId]
             if (cur != null && (cur.genesisHash != candidate.genesisHash || cur.seq >= candidate.seq)) doc
-            else doc.copy(vaults = doc.vaults + (s.vaultId to candidate))
+            // The new head keeps what the held record carries beside it, as the document given to this update holds it
+            // (not as an earlier read saw it): its `parted` mark, which a device that lost it would open, and the fields
+            // this build does not know.
+            else doc.copy(vaults = doc.vaults + (s.vaultId to candidate.copy(extra = cur?.extra ?: emptyMap(), parted = cur?.parted)))
         }
         putRecord(k(s.vaultId, "recordAt"), now.toString())
     }
