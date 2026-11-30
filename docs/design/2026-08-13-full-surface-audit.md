@@ -20,7 +20,7 @@ client security; autofill correctness and field-classification safety; usability
 copy; accessibility; code quality and optimization; test and gate integrity; public-facing docs and
 professionalism; supply chain, CI and release hygiene.
 
-Every critical or high finding then went to an independent agent instructed to **refute** it — to
+Every critical or high finding then went to an independent reviewer instructed to **refute** it — to
 assume the reporter was careless, read the code afresh, and default to "refuted" under genuine
 uncertainty. That pass killed four findings outright (§5) and corrected the mechanism or severity of
 several more. The surviving set was deduplicated across lanes, ranked by real-world risk to a
@@ -165,7 +165,7 @@ future review does not re-find them.
   <br><sub>Originally: Web item Detail — every value field is an unnamed control and every action button is named only "Copy"</sub>
 - **`a11y--2`** — The finding's central claim — "focus is stranded on <body> after every item open, **close**, and layer switch", i.e. "every other transition moves none" — is half false, and the half that is false is exactly the half carrying the impact argument.
 
-WHAT I READ
+WHAT WAS READ
 
 1. The `.wrap` switch is as described (web/src/ui/Vault.tsx:475-604): a mutually-exclusive ternary chain, `openItem` at :342-345 (`closeLay
   <br><sub>Originally: Web vault performs no focus management on view transitions — focus is stranded on <body> after every item open, close, and layer switch</sub>

@@ -1,6 +1,6 @@
 # andvari — Web durable offline cache (encrypted IndexedDB)
 
-**Status: SHIPPED — DEPLOYED to CT122 2026-07-15 (explicit owner OK; snapshot-first, served==built
+**Status: SHIPPED — DEPLOYED to the reference server 2026-07-15 (explicit owner OK; snapshot-first, served==built
 byte-verified through CF, healthz + register_public_disabled re-confirmed, offline-cache markers
 present in the served bundle). Unit suite (592 web tests + tsc) and live e2e green (PHASE C: A2
 ciphertext-only tripwire, offline unlock round-trip, torn-cache resync-to-byte-identical,
@@ -539,7 +539,7 @@ committed on `main` (S1 `41c68c0` → S6). S4's two load-bearing findings (persi
 unification) are implemented. Verified by the unit suite + `scripts/e2e.sh` PHASE C (live server +
 real crypto + fake-indexeddb; the A2 scan is non-vacuous — sentinel present in the decrypted item,
 absent from every stored value/key raw + base64url-decoded). Web-only; no `ANDVARI_CLIENT_VERSION`
-bump. Ships as a unit on the next CT122 web deploy (owner-gated).
+bump. Ships as a unit on the next reference-server web deploy (owner-gated).
 
 ## I. Breaker verdicts and dispositions (2026-07-13)
 

@@ -2,7 +2,7 @@
 
 > Owner: *"is there a point to specifying different browsers with each their own import popup,
 > or can we have a universal importer, and just specify to the user that its universal"* →
-> survey (session agent, 2026-07-11) → *"go ahead with the universal importer after N3."*
+> survey (2026-07-11 survey session) → *"go ahead with the universal importer after N3."*
 
 ## Ground truth (from the survey — evidence in the session log)
 
@@ -85,8 +85,7 @@ context-free — the honest line is NOT on screen at error time (it is on web). 
 
 **A-docs:** the migration runbook goes stale — `docs/runbooks/real-secrets-migration-day.md`
 lines ~59-62 ("all 8 guided sources supported", "pick the matching source (guided steps)")
-must be rewritten to the universal flow, and `docs/PLAN-autonomous-2026-07c.md`'s "guided
-import per member" line likewise. Both belong to WS-core+web. (ROADMAP/CHANGELOG/PICKUP-v9
+must be rewritten to the universal flow. That belongs to WS-core+web. (ROADMAP/CHANGELOG/PICKUP-v9
 mentions are dated history — leave.)
 
 **Sizing honesty (reframe):** fleet net is ≈ −180 lines, not −490 (web's 85-line steps table

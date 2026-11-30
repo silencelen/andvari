@@ -140,7 +140,7 @@ campaign could not provide.
 | `hygiene-docs--7` | M | Wave 2 |
 | `hygiene-docs--8` | M | Closeout pass (`1b12380`) |
 | `hygiene-docs--9` | M | Wave 2 |
-| `hygiene-release--2` | M | Fixed by scripting the ceremony end to end: `release-spec.sh` + `prestige-release.ps1` (b1ebc17) and the verify-and-publish watcher (netplan 55423a5) — first run end-to-end 2026-07-29 |
+| `hygiene-release--2` | M | Fixed by scripting the ceremony end to end: `release-spec.sh` + the Windows release script and the verify-and-publish watcher (the deployment's own tooling) — first run end-to-end 2026-07-29 |
 | `hygiene-release--3` | M | Wave 2 |
 | `hygiene-release--4` | M | Wave 2 |
 | `hygiene-release--5` | M | Wave 2 |
@@ -375,8 +375,7 @@ activity still re-arms via `reveal`, `allItems`, `capturedCredential`, `resolveP
 `:app-desktop` target at all**, not even a compile. Desktop has three real suites (including
 `EndpointSwitchTest`, which stands up an actual header-capturing HTTP server to prove token
 isolation) whose results XML is dated 2.5 days before HEAD. "verify.sh is green at HEAD" has been
-saying nothing about desktop. The house has already been burned by this exact hole
-(`docs/PLAN-autonomous-2026-07.md:61`).
+saying nothing about desktop. The house has already been burned by this exact hole.
 
 **Fix:** add `:app-desktop:test` to the flock'd gradle line. One line, ~1–2 min of gate time.
 
@@ -526,7 +525,7 @@ high-visibility work in the release.
   and it matters: full git history (267 commits from the root) shows these directories were **never
   in this repository** — they are the private instance's out-of-tree area, referenced back when the
   repo was household-private. So this is reference rot to retarget or drop, not a scrub to reverse.
-- **`v6-backlog.md:145` F30** (refresh token in localStorage) is a signed-off accepted risk whose
+- **F30** (refresh token in localStorage) is a signed-off accepted risk whose
   stated premise — "not worth M for a tailnet-only household" — was invalidated by the public pivot.
   Its own revisit trigger ("if the web client ever goes public") has fired. Re-decide and record.
 - **Test-vector provenance is overstated:** `README.md:24` and `spec/00:7-9` say vectors are emitted
@@ -662,12 +661,12 @@ three named in §8).
 | 32 | M | S | UPHELD | HIBP relay has no request timeout and reports upstream failures as 400 — a hung upstream wedges the browser breach scan forever | `server/src/main/kotlin/io/silencelen/andvari/server/Hibp.kt` |
 | 33 | M | S | CORRECTED | PUT /account/password has no rate bucket, unlike the sibling route doing the same argon2 verify | `server/src/main/kotlin/io/silencelen/andvari/server/App.kt` |
 | 34 | M | S | UPHELD | Health view shows stale rows during live sync — memo keyed on never-changing [store] | `web/src/ui/Health.tsx` |
-| 35 | M | S | UPHELD (inline) | v6-backlog: F30 accepted-risk premise invalidated by the public pivot; MSI-1 and F49 rows never closed | `docs/v6-backlog.md` |
+| 35 | M | S | UPHELD (inline) | The backlog: F30 accepted-risk premise invalidated by the public pivot; MSI-1 and F49 rows never closed | `docs/` |
 | 36 | M | S | UPHELD (inline) | CHANGELOG has no ext-0.19.0 entry and the chip design doc still says DRAFT — release-hygiene debt the polish release inherits | `CHANGELOG.md` |
 | 37 | M | S | UPHELD (inline) | Test-vector provenance overstated: 6 of 22 vector files have no generator, no manifest says which is which | `spec/test-vectors/` |
 | 38 | M | M | CORRECTED | 20+ files, including normative spec 03/04, reference directories scrubbed at the public flip | `spec/03-wire-protocol.md` |
 | 39 | M | S | UPHELD (inline) | self-hosting.md claims the source repo is private — inverts the public-flip trust story | `docs/self-hosting.md` |
-| 40 | M | M | UNVERIFIED | Compliance review published with an unresolved-looking HIGH and no closure ledger | `docs/compliance/2026-07-15-compliance-review.md` |
+| 40 | M | M | UNVERIFIED | Compliance review published with an unresolved-looking HIGH and no closure ledger | `docs/compliance/` |
 | 41 | M | M | UPHELD | Extension store-publishing runbook: stale artifact versions and household/Tailscale listing copy that seeds the live store listings | `docs/runbooks/extension-store-publishing.md` |
 | 42 | M | S | UPHELD | INSTALL.txt shipped in every extension zip still frames sideload-from-disk as the product | `extension/INSTALL.txt` |
 | 43 | M | M | UNVERIFIED | Release ritual is ~13 un-scripted steps whose glue lives in operator memory | `scripts/verify.sh` |
@@ -738,7 +737,7 @@ three named in §8).
 | 108 | L | S | UNVERIFIED | Trash loads with one sequential itemVersions round trip per deleted item | `web/src/vault/store.ts` |
 | 109 | L | S | UNVERIFIED | TOTP-setup clipboard no-auto-clear is deliberate cross-platform design, not a bug — but web lacks the documenting comment and error handling | `web/src/ui/Settings.tsx` |
 | 110 | L | S | UNVERIFIED | Trash and ItemHistory render raw UTC ISO dates, off-by-a-day near midnight and off-idiom | `web/src/ui/Vault.tsx` |
-| 111 | L | S | UNVERIFIED | Point-in-time internal docs sit unbannered beside living docs at docs/ top level | `docs/PLAN-autonomous-2026-07.md` |
+| 111 | L | S | UNVERIFIED | Point-in-time internal docs sit unbannered beside living docs at docs/ top level | `docs/` |
 | 112 | L | S | UNVERIFIED | web/package.json version is a never-maintained 0.0.1 | `web/package.json` |
 | 113 | L | S | UNVERIFIED | 1.8 MB frontend-audit HTML twin tracked in the public repo | `docs/design/2026-07-12-frontend-ui-audit.html` |
 | 114 | L | S | UNVERIFIED | LICENSING flip checklist carries an unchecked owner-decision box | `LICENSING.md` |

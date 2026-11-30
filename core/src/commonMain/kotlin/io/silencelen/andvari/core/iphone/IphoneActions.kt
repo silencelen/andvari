@@ -80,6 +80,12 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     fun openForgot(screen: EntryScreen.SignInChoice) = model.act { entry.openForgot(screen) }
 
+    // ---- the forgotten password ----
+
+    fun openKitEntry(screen: EntryScreen.Forgot) = model.act { entry.openKitEntry(screen) }
+
+    fun openAskOperator(screen: EntryScreen.Forgot) = model.act { entry.openAskOperator(screen) }
+
     // ---- the sign-in's server ----
 
     fun choosePublicInstance(screen: EntryScreen.SignInServer, answer: (ServerResult?) -> Unit) =

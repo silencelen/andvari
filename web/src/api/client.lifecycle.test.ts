@@ -3,7 +3,7 @@ import { ApiClient } from "./client";
 
 /**
  * The eight vault-lifecycle routes (spec 03 §11) map to the exact method + path + body the
- * live CT122 server exposes. A stubbed fetch records each request; each test asserts the wire
+ * live reference server exposes. A stubbed fetch records each request; each test asserts the wire
  * shape (an off-by-one path or a wrong verb is silent breakage the typed method must prevent).
  */
 

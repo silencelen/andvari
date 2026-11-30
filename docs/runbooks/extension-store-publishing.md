@@ -184,7 +184,7 @@ The listing screenshots show the unlocked experience.
 
 Deployed 2026-07-14: `docs/legal/privacy-extension.md` rendered as a static, theme-aware HTML page
 on monahanhosting.com (served from the maintainer's web host at `/var/www/monahanhosting.com/andvari/privacy/index.html`;
-mirrored in netplan `nginx-configs/webroot/monahanhosting.com/andvari/privacy/`). Verified 200
+mirrored in the deployment's own tooling). Verified 200
 through Cloudflare. If the markdown policy changes, re-render + redeploy both copies.
 
 ## D. Store assets (generated 2026-07-14 — `extension/store-assets/`)

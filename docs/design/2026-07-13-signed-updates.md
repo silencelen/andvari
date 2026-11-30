@@ -7,13 +7,13 @@
 
 *The paragraph below is the clients as this design found them. The desktop now asks the server it is attached to or the project's GitHub releases, and its banner points only at an address on the publisher's hosts (§N); the extension asks only the shipped reference origin (§N, last point).*
 
-The desktop `checkForUpdate` (`app-desktop/.../desktop/Platform.kt:64`) fetches `{base}/downloads/manifest.json`, parses a per-OS `PlatformBuild{version,url,sha256}`, and **discards the `sha256`** — it only compares the version and shows a banner pointing at the download. The extension does the same via `background.ts` → `isNewerVersion` (`version.ts`). Both read the manifest from **CT122**, and the installers are unsigned. So a **T1 server compromise** (the model's primary in-scope adversary, otherwise bounded to "ciphertext only") can bump the manifest version + drop a trojaned `.deb`/`.msi`/extension zip, and the *trusted in-app banner* leads the user to install it → **client RCE + master-password capture**.
+The desktop `checkForUpdate` (`app-desktop/.../desktop/Platform.kt:64`) fetches `{base}/downloads/manifest.json`, parses a per-OS `PlatformBuild{version,url,sha256}`, and **discards the `sha256`** — it only compares the version and shows a banner pointing at the download. The extension does the same via `background.ts` → `isNewerVersion` (`version.ts`). Both read the manifest from **the reference server**, and the installers are unsigned. So a **T1 server compromise** (the model's primary in-scope adversary, otherwise bounded to "ciphertext only") can bump the manifest version + drop a trojaned `.deb`/`.msi`/extension zip, and the *trusted in-app banner* leads the user to install it → **client RCE + master-password capture**.
 
 **Goal:** a client must refuse any update whose provenance it cannot cryptographically verify against a key the server does not hold — turning a hostile manifest/installer into a no-op, not RCE.
 
 ## §A Key custody — Option B (owner workstation)
 
-The signing **private key MUST NOT live on CT122** (or a server compromise re-signs trojans, voiding the scheme). Owner chose **Option B**: the private key lives on the **owner's dev workstation** (the same anchor that already pushes releases). Releases are signed there. huginn (which builds artifacts) never sees the private key; it produces the *unsigned* manifest + installer shas, the owner signs on the workstation, and the signed manifest is what lands in `/downloads`.
+The signing **private key MUST NOT live on the reference server** (or a server compromise re-signs trojans, voiding the scheme). Owner chose **Option B**: the private key lives on the **owner's dev workstation** (the same anchor that already pushes releases). Releases are signed there. The build host (which builds artifacts) never sees the private key; it produces the *unsigned* manifest + installer shas, the owner signs on the workstation, and the signed manifest is what lands in `/downloads`.
 
 - Rejected **A (offline/air-gapped)**: max security but a manual per-release offline step — overkill for household cadence.
 - The **public key** is a compile-time constant in every client (see §E). The server cannot change it.
@@ -62,8 +62,8 @@ Desktop `checkForUpdate` and extension `checkForUpdate` change from "compare ver
 
 ## §F Keygen ceremony (owner, on the workstation)
 
-1. On the workstation (NOT huginn/CT122), mint an Ed25519 keypair (the signer tool's `keygen`, or `age-keygen`-style). Private key → the workstation's secret store (e.g. `~/.andvari/update-signing.key`, 600); **never** leaves the workstation.
-2. Owner sends huginn/me the **public key only** (32 bytes base64). I bake it into `UpdateKey.PUBLIC` (+ JS mirror), rebuild the clients, re-release.
+1. On the workstation (NOT the build host or the reference server), mint an Ed25519 keypair (the signer tool's `keygen`, or `age-keygen`-style). Private key → the workstation's secret store (e.g. `~/.andvari/update-signing.key`, 600); **never** leaves the workstation.
+2. The owner hands over the **public key only** (32 bytes base64); it is baked into `UpdateKey.PUBLIC` (+ JS mirror), and the clients are rebuilt and re-released.
 3. Record the pubkey fingerprint in `docs/runbooks/` next to the escrow/recovery ceremony record; a lost private key = mint a new one + re-pin + re-release (no data at risk — it only signs updates).
 
 ## §G Signer tool
@@ -71,7 +71,7 @@ Desktop `checkForUpdate` and extension `checkForUpdate` change from "compare ver
 A small offline CLI in `tools/` (pattern: `recovery-cli` — no network on the classpath): `andvari-sign-updates`:
 - `keygen` → prints the keypair (private to a 600 file, public to stdout).
 - `sign <manifest.json> --key <privkey>` → validates the manifest, injects `seq`/`signedAt`, computes the canonical/raw payload, signs it, emits the signed manifest (or `manifest.signed.json` + `.sig`). Runs on the owner's workstation.
-- Release flow: huginn builds artifacts + emits an *unsigned* manifest with the installer shas → owner runs `sign` on the workstation → the **signed** manifest is what `deploy`/`/downloads`-publish uploads.
+- Release flow: the build host builds artifacts + emits an *unsigned* manifest with the installer shas → owner runs `sign` on the workstation → the **signed** manifest is what `deploy`/`/downloads`-publish uploads.
 
 ## §H Rollout (no client breakage)
 
@@ -87,7 +87,7 @@ A small offline CLI in `tools/` (pattern: `recovery-cli` — no network on the c
 
 ## §J APK / devstore note
 
-The APK updates via **devstore (VM115 sindri)** — a **separate trust domain from CT122**, and Android already enforces same-signer for APK updates (a differently-signed trojan APK is rejected on update). So the APK is lower-priority for the CT122-T1 threat. The same manifest-signing pattern applies to `dist/latest.json` if we want to harden the devstore path too (optional follow-on).
+The APK updates via **devstore (on the app-store host)** — a **separate trust domain from the reference server**, and Android already enforces same-signer for APK updates (a differently-signed trojan APK is rejected on update). So the APK is lower-priority for the reference-server T1 threat. The same manifest-signing pattern applies to `dist/latest.json` if we want to harden the devstore path too (optional follow-on).
 
 ## §K Build plan & tests
 
@@ -125,26 +125,26 @@ The breaker returned **GO-WITH-CHANGES** with one verdict-changing finding. **§
 
 **D8 (LOW-MED). `seq` source.** A workstation counter file can be lost/reset → self-inflicted denial-of-update. → derive seq as `max(currently-published manifest seq)+1` (read the live manifest, ensure strictly greater; guard NTP backsteps) — stateless, self-correcting.
 
-**D9 (LOW). Drop hard HTTPS-only.** It breaks the documented LAN-dev path (`http://192.168.2.122:8080`, `DesktopSession.kt:126` + `network_security_config.xml`) and is redundant once signed (an on-path LAN attacker can only DoS the fetch → fail-closed, which they can do anyway). → drop it, or scope to allow the RFC1918/loopback dev hosts already allow-listed, and don't emit the scary warning for a known-dev http base.
+**D9 (LOW). Drop hard HTTPS-only.** It breaks the documented plain-http LAN-dev path (`http://192.0.2.122:8080`, `DesktopSession.kt:126` + `network_security_config.xml`) and is redundant once signed (an on-path LAN attacker can only DoS the fetch → fail-closed, which they can do anyway). → drop it, or scope to allow the RFC1918/loopback dev hosts already allow-listed, and don't emit the scary warning for a known-dev http base.
 
-**D10 (context). The web `/downloads` hub can never be a verifier** — CT122 re-serves the bundle every load, so T1 rewrites any web-JS check. Only the *installed* desktop binary + *installed*/store extension are valid verifiers.
+**D10 (context). The web `/downloads` hub can never be a verifier** — the reference server re-serves the bundle every load, so T1 rewrites any web-JS check. Only the *installed* desktop binary + *installed*/store extension are valid verifiers.
 
 ### Revised control stack (what actually closes H2)
-1. **LOAD-BEARING — installer integrity the OS/store enforces:** Authenticode MSI + GPG deb + store-published extension. Independent of CT122; protects the bytes the user runs.
+1. **LOAD-BEARING — installer integrity the OS/store enforces:** Authenticode MSI + GPG deb + store-published extension. Independent of the reference server; protects the bytes the user runs.
 2. **SECONDARY — signed manifest + pinned key-set + seq/`signedAt` + fail-closed-quiet:** kills the fabricated nag + downgrade-steering + makes withholding detectable. Buildable by me (with D2/D3/D6 fixes) using a test key until the owner pins the real one.
 
 ### Owner decisions this surfaces (H2 is more owner-gated than it first looked)
 - **MSI code-signing cert** (for Authenticode) — buy/provision + sign on the Windows box.
 - **GPG key** for the deb (owner-held).
 - **Extension:** publish to Chrome Web Store + AMO (real signing), or accept the sideload residual.
-- **Manifest-sig keypair:** mint Ed25519 on the workstation, send me the pubkey (§F) — the one piece I can wire immediately.
+- **Manifest-sig keypair:** mint Ed25519 on the workstation, hand over the pubkey (§F) — the one piece that can be wired at once.
 
 ## §L Open questions for the breaker (RESOLVED — see §M)
 
 1. Canonical-JSON-in-place vs. raw-bytes-detached-`.sig` (§C) — recommend raw-bytes; confirm.
 2. `seq` source of truth + how the signer increments it monotonically (a counter file on the workstation? derive from a UTC timestamp?).
 3. Extension self-update reality: the extension is **sideloaded** (unpacked/zip), so the browser won't auto-apply an update — the "update" is a user action. Confirm the verify gate belongs on the *nag* (don't tell the user to update to an unverifiable build) and that there's no auto-apply path to also gate.
-4. Does refusing `http://` base URLs break the documented LAN-cleartext dev path (`.2.122`)? If so, scope the HTTPS-only requirement to the update fetch only, or allow the LAN IP explicitly.
+4. Does refusing `http://` base URLs break the documented LAN-cleartext dev path (a plain-http LAN address)? If so, scope the HTTPS-only requirement to the update fetch only, or allow the LAN IP explicitly.
 
 ## §N — The desktop channel: who may relay a list, and where the banner points (2026-11; authoritative for the desktop, supersedes §D/§M where they conflict)
 

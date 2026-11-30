@@ -214,8 +214,7 @@ text with a bare spinner → render the `Text` alongside the indicator, or add
 (keep the placeholder). Bare checkbox rows (`Ui.kt:302`, `:2004`, `:2011`): the Android P1 idiom
 verbatim — `Row(Modifier.toggleable(value, role = Role.Checkbox, onValueChange = …)) { Checkbox(onCheckedChange = null); Text(...) }`
 (new imports `androidx.compose.foundation.selection.toggleable`, `androidx.compose.ui.semantics.Role` —
-desktop has none today). This ports web F80 (bare ExportPanel checkbox labels) to desktop, which
-`docs/v6-backlog.md:139` scoped web-only.
+desktop has none today). This ports web F80 (bare ExportPanel checkbox labels) to desktop.
 
 **P4 — F72 keyboard affordances (a11ydesk-04).** The 0.14.0 vault-management flows missed them:
 `.submitOnEnter(save)` on the Rename field (`Ui.kt:1126`, carrying its existing
@@ -468,12 +467,12 @@ untouched by the lockstep gate: `extension/manifest.json:5`, `extension/manifest
 **Ship path per surface:**
 
 - **Web (this cycle's live deploy):** `ops/deploy.sh` — builds the web dist (and, harmlessly, the
-  unchanged server jar), stages on heimdall, `pct push`/tars into **CT 122**, restarts `andvari.service`.
+  unchanged server jar), stages on the hypervisor host, copies/tars into **the reference server**, restarts `andvari.service`.
 - **Extension:** `npm run package` → `artifacts/andvari-extension-{chrome,firefox}-0.11.0.zip` → scp to
-  heimdall → `pct push 122` both zips into `/opt/andvari/downloads/` → **MERGE (never overwrite)** the
+  the hypervisor host → copy both zips into the server's container at `/opt/andvari/downloads/` → **MERGE (never overwrite)** the
   `browserExtension` key into `/opt/andvari/downloads/manifest.json` via the read-modify-write python
   pattern (preserving the `linux`/`windows` keys) → chown → verify
-  `https://andvari.taila2dff2.ts.net/downloads/manifest.json` shows all three keys.
+  `https://andvari.<tailnet-domain>/downloads/manifest.json` shows all three keys.
 - **Android APK / desktop deb + MSI — OWNER release steps (noted, not performed here):** the Android APK
   (`assembleRelease`, signed via `~/.andvari/keystore.properties`) and the desktop `packageDeb` /
   `packageMsi` are owner-driven build+publish steps; this design does not build them. Their contrast/focus

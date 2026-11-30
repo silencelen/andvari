@@ -154,7 +154,7 @@ escrowFingerprint = ""` — true P4 parity; the screen gate alone was belt witho
 **Notes folded:** the AttentionArea signed-in gate is an EXHAUSTIVE `when(screen)` (no
 `else`, no `is`-chain) so a future screen can't silently skip it. Exactly one `when` over
 `DesktopScreen` exists (Ui.kt dispatch) — WS-S's sealed entry breaks Ui.kt compilation
-until WS-U lands; the combined gate is the orchestrator's. Manual Lock mid-copy stays
+until WS-U lands; the combined gate is the coordinating pass's. Manual Lock mid-copy stays
 unguarded (parity; degrades safely — error on the Unlock screen; re-running the rescue
 after re-unlock may duplicate already-copied items, same as Android process death —
 accepted). `busy`-during-poll button flicker is pre-existing desktop-wide behavior —
@@ -168,7 +168,7 @@ accepted now; a `syncing` split like Android's V:121-126 is a future item.
   the dispatch branch — Kotlin `when` over sealed interfaces in Ui.kt has an `else`? If the
   existing `when (val s = state.screen)` is exhaustive without else, ADDING the sealed entry
   breaks Ui.kt compilation → coordinate: WS-S adds the sealed entry; the combined tree only
-  compiles after WS-U. Each agent runs syntax-level checks; the ORCHESTRATOR runs the
+  compiles after WS-U. Each workstream runs syntax-level checks; the coordinating pass runs the
   combined gate.)
 - **WS-U — `Ui.kt` ONLY:** the `when` branch + header IconButton, `SharingScreen` (list/
   settings branches, VaultListRow with gear on shared rows, OwnerVaultPanel = RenameHeader +
@@ -186,4 +186,4 @@ slice) as the source of truth; this doc only pins scope + the contract above.
 find→refute review (full, it's an L cycle). No server/wire changes expected — if a builder
 thinks one is needed, STOP and report. Version lockstep ×4 → 0.14.0, CHANGELOG, snapshot +
 vzdump, deploy web/server (rebuilt jar, same behavior), APK ship (lockstep), deb + manifest
-MERGE, byte-verify, Telegram statement.
+MERGE, byte-verify, status message.

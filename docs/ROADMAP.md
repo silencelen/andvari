@@ -11,8 +11,8 @@ disagree, the commit wins. This is the SSOT for *direction* only.
 >
 > **Two conventions in the older sections.** (1) Paths under `ops/` and `docs/{assess,pentest,recon,drills}/`
 > were never in this repository — they are the reference instance's private, out-of-tree operational
-> area; read them as "recorded elsewhere", not as broken links. (2) `CT122` and similar names are that
-> one instance's host labels, not part of the product; andvari is endpoint-agnostic and every client
+> area; read them as "recorded elsewhere", not as broken links. (2) "the reference server", "the release workstation" and "the build host" name the machines of
+> one deployment by their role, not parts of the product; andvari is endpoint-agnostic and every client
 > works with any server (spec 00 "System shape", `docs/self-hosting.md`).
 
 ## CI posture — what runs pre-merge, and what deliberately does not (2026-09-13)
@@ -60,7 +60,7 @@ Four releases landed after the 2026-07-27 reconcile. Per-release prose is `CHANG
 the direction-level record of what they closed.
 
 > **Publication state, re-checked against the live channel 2026-08-23 (supersedes the note this
-> replaces).** 0.22.0–0.25.0 are **complete on every channel.** The two PRESTIGE-only steps that
+> replaces).** 0.22.0–0.25.0 are **complete on every channel.** The two release-workstation-only steps that
 > were outstanding when this section was first written have both closed: `/downloads/manifest.json`
 > now serves **seq 8** (`signedAt 2026-08-23T09:42:19Z`, linux/windows/browserExtension all
 > 0.25.0) and the Windows `.msi` returns 206 from `/downloads`. Verified by fetching the served
@@ -103,7 +103,7 @@ the direction-level record of what they closed.
 > `v0.26.3` / `39bf5944`): linux 0.26.3 (deb `c0a32424…cc9e77`), windows 0.26.3 (MSI
 > `9d2831bb…680111`, 117 235 712 B), browserExtension 0.26.0. The publish was run BY HAND from an
 > interactive session one minute ahead of the cron tick and therefore appears in neither the
-> watcher log nor the Telegram audit log — the archive
+> watcher log nor the notification log — the archive
 > (`~/.andvari/manifest-archive/seq12-20260905T230007Z/`) is the only primary record and every file
 > in it re-hashes to its bundle.json. Detail + the watcher fix: `docs/runbooks/release-signing-keys.md`
 > § Status. Owner step: redeploy the watcher to `/usr/local/bin`.
@@ -152,9 +152,9 @@ the direction-level record of what they closed.
 > served pair re-verified against the pinned key `e_2TpyoQ…` with the update-signer CLI; linux
 > 0.26.1 / windows 0.26.1 / browserExtension 0.25.0; the served MSI's sha256 matches the signed
 > manifest byte-for-byte over a full download through CF. Every named artifact returns 206.
-> devstore on vc 20325888. CT122 healthz 200, bundle `index.BdRIgAwl.js`.
+> devstore on vc 20325888. The reference server's healthz 200, bundle `index.BdRIgAwl.js`.
 >
-> **0.26.0 was published (tag, GitHub release, devstore, CT122) but never SIGNED** — the manifest
+> **0.26.0 was published (tag, GitHub release, devstore, the reference server) but never SIGNED** — the manifest
 > never left seq 8. 0.26.1 superseded it before the ceremony ran, so exactly one signing happened.
 > 0.26.1 added the biometric-unlock steering that was the owner's stated condition for accepting
 > lock-on-background; shipping the behaviour change without it would have delivered half of an
@@ -167,7 +167,7 @@ Design: `docs/design/2026-08-23-android-vault-health.md`.
 > **State:** all three layers + §7 on `main`; `scripts/verify.sh` green at fleet 0.26.0 (extension
 > unchanged at 0.25.0). Gates: core 453 · web 1076 · extension 302 · android 88 + assembleDebug ·
 > desktop 76 · server 216, all 0 failures. **Not tagged and not published** — the release needs
-> the owner's Windows box (`signandvari`, see the `andvari-release-sign` skill).
+> the owner's Windows box (`signandvari`, see docs/runbooks/release-signing-keys.md).
 >
 > Two things the build changed about the plan, both recorded in the design doc: the `ItemDoc`
 > promotion risk turned out narrower than feared (item docs were never byte-identical across
@@ -237,7 +237,7 @@ NOT re-decide: the multi-tenant pivot (`2026-07-15-multi-tenant-endpoints.md`, o
 the secret scan (`docs/assess/2026-07-16-public-release-secret-scan.md`, SAFE-AFTER-TREE-FIXES —
 its §4 MUSTs + the pivot's tailnet-scrub gates block the flip itself).
 
-Lanes for the orchestrator (each with stated gates in the design doc):
+Workstreams (each with stated gates in the design doc):
 - **W1 whitepaper** — assemble from specs 00–07 post-genericization; embeds the §5 table, the
   R3/R4/T6 caveats, and the PCI/SOC-2 non-applicability statements.
 - **W2 wire-egress harness (flagship)** — proxy-instrumented all-flows run asserting every
@@ -260,12 +260,11 @@ execute at the flip; W6/W7 post-flip.
 
 ## 0.17.0 campaign — 2026-07-14 (a wide multi-wave sweep; SHIPPED to the tree, DEPLOY per §ship)
 
-One orchestrated campaign closed most of the open 2026-07 queue in module-disjoint parallel waves
+One coordinated campaign closed most of the open 2026-07 queue in module-disjoint parallel waves
 (each cut: breaker where risky → build → find→refute review → per-module gate → commit). **Not yet
-deployed to CT122 / not yet a native release** at time of writing — see the deploy/ship steps.
+deployed to the reference server / not yet a native release** at time of writing — see the deploy/ship steps.
 
-- **recovery-cut-2 + the cross-device recovery race** (design `2026-07-13-recovery-confirm-binding.md`,
-  schema **v8**): a confirm is now bound to a server-minted opaque `pieceId` and every setup clears
+- **recovery-cut-2 + the cross-device recovery race** (schema **v8**): a confirm is now bound to a server-minted opaque `pieceId` and every setup clears
   `recoveryConfirmed`, so two devices racing the capture gate can never leave the flag attesting an
   uncaptured piece (silent-total-loss class, closed). Native **self-recovery screens** (android +
   desktop forgot-password) shipped; natives route recovery through the shared core `AndvariApi` (no
@@ -294,7 +293,7 @@ extension's fail-closed-quiet update state in the popup (§M-D4b)~~ **DONE 2026-
 `updateStatus` carries `quietReason`, rendered as one muted popup line** · the determinism metaV-regression
 warning is console-only (a user-facing banner needs a UI pass) · a cross-device `recoverySelfSetup`
 race noted earlier is superseded by the piece-binding above. **web-offline durable cache** = SHIPPED
-(S1–S6 built+verified, DEPLOYED to CT122 2026-07-15; `docs/design/2026-07-13-web-offline-cache.md`) —
+(S1–S6 built+verified, DEPLOYED to the reference server 2026-07-15; `docs/design/2026-07-13-web-offline-cache.md`) —
 encrypted IndexedDB twin of the native cache, offline unlock + reads, durable persist-gated write
 queue; unit suite + live e2e (`scripts/e2e.sh` PHASE C: A2 ciphertext-only, offline unlock, torn-cache
 resync, queued flush) green; web-only, no wire/schema/version change; ~~ON by default for private/
@@ -394,7 +393,7 @@ this list predated and contradicted until 2026-07-27):
 A 14-lens recon (168 raw → 84 deduped findings) drove eight reviewed batches, all shipped
 same-day (each: gates → high-effort adversarial review → fix → deploy): web vault-chrome +
 honest connectivity dot (owner gripe 4); the nightly-backup hotfix (silently dead since
-night 2, verified fixed on CT122); **Android autofill resurrected** (four kill switches +
+night 2, verified fixed on the reference server); **Android autofill resurrected** (four kill switches +
 the Autofill Status diagnostic screen; the bring-up protocol became the general guide
 `docs/autofill-fold-debugging.md`);
 web error-truthfulness; release/update-version truth (MSI rebuild now safe); the sole-admin
@@ -407,10 +406,8 @@ hygiene, locked-screen sign-out revocation, hand-typeable TOTP, reader-role gati
 "0.5.0-era refinement batches" section (the heading it now lives under).
 
 **Cycle wrap (2026-07-08):** the **Skipti** shared-vault lifecycle **SHIPPED in 0.5.0**
-(design `docs/design/2026-07-07-shared-vault-lifecycle-skipti.md`; schema v4 live on CT122
-with a pre-migration snapshot). The finding tail is **triaged into `docs/v6-backlog.md`**
-(9 already-fixed / 19 quick-wins / 8 fold-ins / 8 standalone / 1 won't-fix — the honest v6
-work queue). Round-2 recon (live-WS, MSI wire-compat, attachments E2E, prod parity,
+(design `docs/design/2026-07-07-shared-vault-lifecycle-skipti.md`; schema v4 live on the reference server
+with a pre-migration snapshot). Round-2 recon (live-WS, MSI wire-compat, attachments E2E, prod parity,
 autofill, lifecycle cross-slice + persona walks, all findings adversarially verified) ran
 2026-07-08 — report in `docs/recon/`. **Owner-actionable now:** update the Android app
 (devstore vc 16260489) and run the Fold autofill protocol; rebuild the MSI (now safe —
@@ -419,7 +416,7 @@ camera-scan — do it right after the QW1 deploy).
 
 ## Where we were at 0.4.0 (2026-07-06) — historical snapshot, kept for the feature trail
 
-v1 is feature-complete and deployed (CT 122). **0.4.0 (same day, v4 cycle)** adds: spec 07
+v1 is feature-complete and deployed (the reference server). **0.4.0 (same day, v4 cycle)** adds: spec 07
 export/backup (`.andvari` container + CSV w/ totp round-trip + `backup-cli`), enforced
 auto-lock + policy clipboard-clear, the spec 02 §3 unknown-field round-trip fix
 (ExtrasOverlaySerializer + itemdoc.json vector; also fixed live favorite/passwordHistory/
@@ -450,14 +447,14 @@ The code is ready. These operational steps are not, and must complete **in order
 importing any real password:
 
 1. ~~**Air-gapped escrow-genesis ceremony**~~ **DONE 2026-07-07.** keygen ran air-gapped on
-   prestige; canary make+verify PASSED from the printed sheet; CT122 pinned + restarted and
+   the release workstation; canary make+verify PASSED from the printed sheet; the reference server pinned + restarted and
    now serves fingerprint `b26efdd3eafc9dad…` (TEST key `e3c0418f…` retired, backed up).
    Seed on 2 sheets + USB, offline only. Owner-verified canary at
-   `/etc/andvari/escrow-canary.b64`. The pre-swap TEST account is already gone — CT122 reads
+   `<config dir>/escrow-canary.b64`. The pre-swap TEST account is already gone — the reference server reads
    `users=1, escrow=1` (owner only), so `recovery-cli verify` is all-PASS.
 2. ~~**Enroll the first admin**~~ **DONE** (bootstrap token consumed + stripped; owner admin
    enrolled against the real key). **Still open: enroll server-TOTP** (web → Settings) —
-   break-glass public login is impossible without it, and CT122 shows it not yet enrolled.
+   break-glass public login is impossible without it, and the reference server shows it not yet enrolled.
 3. ~~**Windows MSI rebuild** on the owner box (fielded MSI still 0.2.x)~~ **DONE — the 0.2.x MSI
    was retired at 0.17.0** (`0dd0d63`, 2026-07-14; the card-create Option-A unhide was explicitly
    gated on that retirement and fired). MSI builds remain a manual, owner-run step (jpackage/WiX
@@ -508,7 +505,7 @@ Prioritized; each is additive and back-compatible.
   a frame-egress contract). **One owner decision** (rollout timing A/B) is in the design doc's last
   section; default A (card-create dark until the 0.2.x MSI is retired). Target release 0.7.0.
   **STATUS 2026-07-09: ALL PHASES COMPLETE — 0.7.0 CUT.** Phases 1-2 (`4ab5049`/`ed7b531`,
-  server+web DEPLOYED CT122), 3+5 native UI (`106096f`), 4 Android autofill (`3255c1f`),
+  server+web DEPLOYED to the reference server), 3+5 native UI (`106096f`), 4 Android autofill (`3255c1f`),
   6 extension (`f68abcb`), release cut (APK devstore, .deb + extension zips /downloads).
   Card-create DARK on every client per Option A — flip checklist in the design doc, fires
   when the 0.2.x MSI is retired. Owner steps: Windows MSI, Fold autofill re-run, extension
@@ -532,12 +529,12 @@ Prioritized; each is additive and back-compatible.
   0.6.1/0.7.0 — the item below is the open follow-on.)*
 - **Extension self-update / update-available signal** — *owner dev note 2026-07-10.* The
   self-hosted, load-unpacked extension has no store-update path, so a newer version on
-  CT122 `/downloads` is invisible to an installed copy today. Two honest tiers: (1) **cheap,
+  The reference server's `/downloads` is invisible to an installed copy today. Two honest tiers: (1) **cheap,
   do first** — the SW periodically fetches `/downloads/manifest.json` (already carries the
   `browserExtension` version), compares to its own `MAX_ITEM_FORMAT_VERSION`-adjacent version
   const, and surfaces an "update available → download & reload" badge in the popup + Devices
   hub (no silent reinstall — Chrome forbids it for unpacked). (2) **real auto-update** — a
-  signed Firefox `.xpi` with an `update_url` + `updates.json` on CT122 auto-updates natively;
+  signed Firefox `.xpi` with an `update_url` + `updates.json` on the reference server auto-updates natively;
   Chrome needs the Web Store or an enterprise `update_url` + CRX (owner call whether store
   distribution is wanted). Start with (1); it's ~a version-check + popup surface reusing the
   manifest the Devices hub already reads. **Tier 1 DONE (extension 0.8.0, `201428b`);
@@ -640,8 +637,7 @@ Prioritized; each is additive and back-compatible.
   **Owner dev-note 2026-07-10 — import destination vault picker:** imports currently
   commit to the Personal vault only; the user should choose the destination vault
   (writable vaults, F18 picker semantics) at the confirm step, web + natives, per-import
-  for v1. F75 dedupe scoping must follow the chosen vault. Tracked in
-  `docs/PLAN-autonomous-2026-07.md` §"Owner dev-notes queued". **DONE (S2, 0.10.1,
+  for v1. F75 dedupe scoping must follow the chosen vault. **DONE (S2, 0.10.1,
   `c9a0d4d`).**
   **Superseded 0.14.1 (2026-07-11):** the per-source picker described above was folded into
   ONE universal import screen (`docs/design/2026-07-11-universal-importer.md`) — the parser
@@ -655,7 +651,7 @@ Prioritized; each is additive and back-compatible.
   handing the token over by hand. **Not a UI-only tweak — the real cost is net-new server email
   capability:** andvari has ZERO mail infra today (grep-confirmed; invites are deliberately
   hand-delivered out-of-band), so this needs an SMTP client + config + a credential in
-  `andvari.env` + an email template on CT 122, plus a client→server flag on `createInvite`
+  `andvari.env` + an email template on the reference server, plus a client→server flag on `createInvite`
   (`server/.../AdminService.kt:32`). Size **M–L** (server capability), not S.
   **Threat-model note (must be weighed before build):** emailing the enroll link widens the
   invite-delivery surface — the token lands in an inbox + the mail provider's hands, weakening
@@ -666,15 +662,13 @@ Prioritized; each is additive and back-compatible.
   Cross-check whether emailed invites should be limited to the private origin. Pitch-until-ratified
   (exploration/N7 lane); no build without the owner signing the mail-surface tradeoff.
   **STATUS 2026-07-12: RATIFIED (owner chose "email the token, hardened") + DESIGNED + BREAKER-VETTED
-  — build-ready, gated on OWNER OPS.** Full design + the binding breaker findings (2 BLOCKERs + 8
-  amendments) in `docs/design/2026-07-12-email-invite.md`. Relay = the household **M365 tenant**
+  — build-ready, gated on OWNER OPS.** Relay = the household **M365 tenant**
   (`smtp.office365.com:587`, from a no-reply `@monahanhosting.com`). The breaker's threat-model
   correction: the printed-sheet fingerprint is PUBLIC and does NOT bind a token holder (per cut 2),
   so the emailed token is a bearer credential contained only by a forced ≤60 min TTL + private-origin
   + public-register-refused. Owner chose to **land the vetted design now + build as a focused next
   pass** (the code is inert until the ops below). **OWNER OPS (the long pole):** (1) a no-reply M365
-  mailbox with SMTP AUTH enabled (or a Graph app-registration); (2) a VLAN-2 outbound firewall rule
-  CT122 → `smtp.office365.com:587`; (3) `ANDVARI_SMTP_*` + `ANDVARI_INVITE_BASE_URL` (a CANONICAL
+  mailbox with SMTP AUTH enabled (or a Graph app-registration); (2) an outbound firewall rule from the reference server's network segment to `smtp.office365.com:587`; (3) `ANDVARI_SMTP_*` + `ANDVARI_INVITE_BASE_URL` (a CANONICAL
   origin — no trailing slash/`:443`/uppercase, or every emailed link is DOA) in `andvari.env`.
   Next-session build: EmailSender(SMTP, TLS-required) + `createInvite(sendEmail)` reusing
   `core.EnrollLink.compose` + address-validation (B1) + boot base-URL self-test (B2) + off-thread
@@ -769,7 +763,7 @@ overwrite and delete that no client can reach), plus the daily-delight queue
   ZK design stays auditable.
 
 **Cycle doctrine (constitutional):** every cycle ships one *trust* feature, one
-*daily-delight* feature, and one hardening/debt batch from `docs/v6-backlog.md`; wide
+*daily-delight* feature, and one hardening/debt batch; wide
 solution spaces get a design tournament; every diff gets the high-effort adversarial
 review before deploy (5-for-5 catching data-loss past green gates); recon re-runs after
 each cycle. Small reviewed batches, additive wire, docs true as you go.

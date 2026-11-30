@@ -13,7 +13,7 @@ import kotlin.system.exitProcess
 /**
  * andvari update-signer — OFFLINE Ed25519 signing for the `/downloads` update manifest (H2, design
  * 2026-07-13-signed-updates §F/§G). Runs on the OWNER'S WORKSTATION (Option B): the private key never
- * leaves it and never touches CT122. No network on the classpath. Signs the EXACT bytes of the
+ * leaves it and never touches the reference server. No network on the classpath. Signs the EXACT bytes of the
  * manifest (raw-bytes-detached, §M-D6) so the client verifies over what it fetched, no canonical-JSON.
  *
  * Commands:

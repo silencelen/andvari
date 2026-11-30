@@ -1,7 +1,7 @@
 # andvari — public-release trust & attestation strategy (design, 2026-07-16)
 
-> Status: DRAFT for owner ratification — **orchestrator pickup planned.** Source: interactive
-> strategy session 2026-07-16 (tmux `andvari3rdpart`), grounded against spec 02 §5 / spec 05 at
+> Status: DRAFT for owner ratification — **pickup by the coordinating pass planned.** Source: interactive
+> strategy session 2026-07-16, grounded against spec 02 §5 / spec 05 at
 > HEAD `30bdc22`. Companion docs (this one deliberately does NOT re-decide anything they settled):
 > `2026-07-15-multi-tenant-endpoints.md` (the self-hostable / endpoint-agnostic pivot — owner
 > decisions locked) and the internal pre-publication secret scan (2026-07-16, held privately in `andvari-internal`; safe-to-publish
@@ -63,12 +63,12 @@ anchor).
 - **Secret-scan remediation list** (the internal pre-publication secret scan §4, held privately
   in `andvari-internal`) — the flip gate. Not duplicated here.
 
-## 3. Workstreams (orchestrator lanes)
+## 3. Workstreams
 
 Each lane is independently shippable; gates are stated so a wave can be find→refute reviewed.
 
 **W1 — Security whitepaper.** Assemble the public whitepaper from specs 00–07 after the pivot's
-deployment-genericization sweep (pivot §10 DOCS — "the server", not CT 122). Dual-register
+deployment-genericization sweep (pivot §10 DOCS — "the server", not one deployment's host label). Dual-register
 (lay summary over normative detail); embeds the spec 02 §5 table verbatim, the trust thesis +
 caveats of §1, and the PCI/SOC2 non-goal statements. *Gate:* every claim traceable to a spec
 section or a named test; no claim about the web client stronger than T6 allows.

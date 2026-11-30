@@ -4,9 +4,9 @@
 # that already builds the .deb. Same bytes under /opt/<name>/ as the .deb ships, so every path
 # the app assumes (bin/<name>, lib/<name>.png, lib/app/*.cfg) is identical on both families.
 #
-# CANONICAL COPY: netplan scripts/active/package-arch.sh. Each app repo carries a verbatim copy
-# beside its own release script (huginn mobile/scripts/, andvari scripts/, bifrost scripts/,
-# yggdrasil scripts/). `diff` against the canonical copy before editing either side; the
+# CANONICAL COPY: kept with the deployment's own tooling. Each project that uses this script
+# carries a verbatim copy beside its own release script.
+# `diff` against the canonical copy (kept with that tooling) before editing either side; the
 # `--self-test` below is the compatibility contract every copy must keep passing.
 #
 # WHY HAND-ROLLED, NOT makepkg: makepkg refuses to run as root (the reference build host builds as root), needs
@@ -18,7 +18,7 @@
 # Usage:
 #   package-arch.sh --app-image DIR --name PKG --version X.Y.Z [--release N] \
 #       --desc "one line" --url URL [--license custom|GPL-3.0-or-later] [--license-file FILE] \
-#       [--display-name "Huginn"] [--categories "Utility;"] [--desktop-line "Key=Value"]... \
+#       [--display-name "Example"] [--categories "Utility;"] [--desktop-line "Key=Value"]... \
 #       [--depends "a b c"] [--optdepend "pkg: why"]... [--install FILE] \
 #       [--extra-file SRC:DEST]... [--packager "Name <email>"] [--out DIR]
 #   package-arch.sh --self-test        # builds a dummy package and verifies it end to end

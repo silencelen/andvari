@@ -113,6 +113,8 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         override fun openLinkDevice(screen: EntryScreen.SignInChoice) = member("openLinkDevice") { fake.entry.openLinkDevice(screen) }
         override fun openPasswordSignIn(screen: EntryScreen.SignInChoice) = member("openPasswordSignIn") { fake.entry.openPasswordSignIn(screen) }
         override fun openForgot(screen: EntryScreen.SignInChoice) = member("openForgot") { fake.entry.openForgot(screen) }
+        override fun openKitEntry(screen: EntryScreen.Forgot) = member("openKitEntry") { fake.entry.openKitEntry(screen) }
+        override fun openAskOperator(screen: EntryScreen.Forgot) = member("openAskOperator") { fake.entry.openAskOperator(screen) }
         override fun linkInstead(screen: EntryScreen.LinkRequired) = member("linkInstead") { fake.entry.linkInstead(screen) }
 
         override suspend fun createAccountOnAndvari(screen: EntryScreen.FirstRun): ServerResult =
@@ -210,6 +212,12 @@ private val toChoice: (FaultBed) -> Unit = { b ->
     b.seen()
 }
 
+private val toForgot: (FaultBed) -> Unit = { b ->
+    toChoice(b)
+    b.actions.openForgot(b.entry())
+    b.seen()
+}
+
 private val heldAccount: (FaultBed) -> Unit = { b ->
     b.api.fake.script.handoverMadeThisAccountTheOperator()
     b.seen()
@@ -241,6 +249,8 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.openLinkDevice", FakeScene.FIRST_RUN, toChoice) { b -> val s = b.entry<EntryScreen.SignInChoice>(); { b.actions.openLinkDevice(s) } },
     move("actions.openPasswordSignIn", FakeScene.FIRST_RUN, toChoice) { b -> val s = b.entry<EntryScreen.SignInChoice>(); { b.actions.openPasswordSignIn(s) } },
     move("actions.openForgot", FakeScene.FIRST_RUN, toChoice) { b -> val s = b.entry<EntryScreen.SignInChoice>(); { b.actions.openForgot(s) } },
+    move("actions.openKitEntry", FakeScene.FIRST_RUN, toForgot) { b -> val s = b.entry<EntryScreen.Forgot>(); { b.actions.openKitEntry(s) } },
+    move("actions.openAskOperator", FakeScene.FIRST_RUN, toForgot) { b -> val s = b.entry<EntryScreen.Forgot>(); { b.actions.openAskOperator(s) } },
     move("actions.linkInstead", FakeScene.LINK_REQUIRED) { b -> val s = b.entry<EntryScreen.LinkRequired>(); { b.actions.linkInstead(s) } },
     move("actions.signInAgain", FakeScene.LOCKED) { b -> val s = assertNotNull(b.api.snapshot.locked); { b.actions.signInAgain(s) } },
     move("actions.dismissSavedSignInNotice", FakeScene.FIRST_RUN) { b -> { b.actions.dismissSavedSignInNotice() } },

@@ -51,7 +51,7 @@ test("site key: the autofill/duplicates authority — eTLD+1; www/port/case coll
 });
 
 test("site key: unresolvable hosts key as themselves; garbage keys as nothing", () => {
-  assert.equal(siteKeyOfHost("192.168.7.50", resolve), "192.168.7.50");
+  assert.equal(siteKeyOfHost("192.0.2.50", resolve), "192.0.2.50");
   assert.equal(siteKeyOfHost("localhost", resolve), "localhost");
   assert.equal(siteKeyOfHost("", resolve), null);
 });

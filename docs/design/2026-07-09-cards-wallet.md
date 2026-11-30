@@ -47,7 +47,7 @@ error bar, `0c52a2d` flushQueue:148-153 — no wedge, no head-of-line block).
 
 ### What each fielded client does the moment it syncs a card (all additive; nothing 404s/wedges)
 
-- **Web 0.6.0 (CT122):** fail-closes pre-decrypt into `store.ts` undecryptableById; card invisible
+- **Web 0.6.0 (the reference server):** fail-closes pre-decrypt into `store.ts` undecryptableById; card invisible
   (0.7.0 adds the web needs-update banner — see below); can never load a card into an editor, so it
   cannot drop fields; all edits to its own items unaffected. Deploy order makes this window ~zero.
 - **Android 0.6.0 APK:** same fail-close; ciphertext envelope retained in SqliteVaultCache;
@@ -157,8 +157,7 @@ update path).
 > above was aspirational — the shipped 0.7.0–0.9.0 extension copy path had **no clipboard
 > clear-timer at all** (`clipboardClearSeconds` was typed but never read). Clipboard auto-clear
 > (a local per-copy timer plus a service-worker alarm backstop that survives the popup closing,
-> per spec 01 §8) actually lands in **extension 0.10.0** — see
-> `docs/design/2026-07-11-extension-hardening.md` (E1-4).
+> per spec 01 §8) actually lands in **extension 0.10.0**.
 
 ## UI ×3
 
@@ -219,7 +218,7 @@ Extension: fv-const pin; CVV suppression. e2e.sh: create card on web → row fv=
 
 ## Build order (backstop before the first card can exist; web-invisible window ~zero)
 
-0. **Pre-flight:** vzdump CT122 + DB snapshot (doctrine, though schema is untouched); confirm owner MSI status.
+0. **Pre-flight:** vzdump the reference server + DB snapshot (doctrine, though schema is untouched); confirm owner MSI status.
 1. **Core** (contract everything consumes): CardData + serializer; ITEM_FORMAT_VERSION=2 + docFloor +
    monotonic reseal; FieldKind ×6 + classifier changes + `CardForm.refine`; CardNormalize; all vectors +
    the mixed-fleet JVM suite incl. the 0.2.x simulation. **DONE (`4ab5049`, reviewed 7/7 fixed).**
@@ -262,7 +261,7 @@ Extension: fv-const pin; CVV suppression. e2e.sh: create card on web → row fv=
    the naive "bump the const" would have sealed logins at fv2 and broken fleet bit-compat. 3-lens
    review: 2 low fixed (README scope, structural pin strengthening).**
 8. **Release:** APK/deb/MSI cut; card-create UI held dark until the Option A gate clears; announce.
-   **CUT 2026-07-09: APK → devstore, .deb + 0.7.0 extension zips + manifest → CT122 /downloads;
+   **CUT 2026-07-09: APK → devstore, .deb + 0.7.0 extension zips + manifest → the reference server's /downloads;
    MSI + Fold protocol + extension load-unpacked = owner steps; card-create dark per Option A.**
 
 Each slice ends with the standing high-effort adversarial review; verify.sh + e2e.sh green before any

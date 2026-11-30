@@ -591,7 +591,7 @@ class SessionStore(context: Context) : SessionPersistence {
 
     /**
      * Wave-4 v2 (design §6): one-time bump of the persisted server URL from EITHER historical shipped
-     * default (the VLAN-2 LAN host OR the tailnet HTTPS host) to the public reference default. Only the
+     * default (the LAN host OR the tailnet HTTPS host) to the public reference default. Only the
      * two exact legacy defaults rewrite — a deliberate custom URL (a self-hoster's) is left alone. Runs
      * from `init` BEFORE [adoptNamespacesOnce] (see the ordering note there), so a pre-namespacing
      * install's unscoped data adopts under the PUBLIC origin's key. A new flag (`baseUrlMigratedPublic`)

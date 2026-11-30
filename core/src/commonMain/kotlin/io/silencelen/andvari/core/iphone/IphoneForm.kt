@@ -12,11 +12,15 @@ import kotlinx.coroutines.CancellationException
  * A tap acts only while the form it was built for has not been dropped since, where [keyNow] gives the key of the screen
  * on show now, while that key is still the tap's, and while exactly one row of the newest list of this form still draws
  * the same tap (same kind, same id, a pick's same group) enabled at the same place (at the top of the list, or inside the
- * body, the yes or the no of the question of one id, or as the dismiss or the action of the notice of one id); it then
- * acts as that newest tap does. Where two rows of one list claim one offer, neither is offered: that is a fault of the
- * screen's code, and the wrong action never runs for it. A tap built outside a list read is never offered. Reading the
- * same screen again with nothing changed therefore leaves every tap of the earlier list acting. A run in flight keeps its
- * press of its key busy until it ends, whatever lists are read in between.
+ * body, the yes or the no of the question of one id, or as the dismiss or the action of the notice of one id). The list
+ * is then built again by the build of that newest list, as the state stands at the moment of the tap: only when exactly
+ * one row of that fresh list draws the same tap enabled at the same place does it act, and it acts as the fresh row does
+ * (its action, its sends). A tap the fresh list no longer offers does nothing and tells the change once, so that the view
+ * reads the list again; a build that throws at a tap is said as a tap's fault is said. Where two rows of one list claim
+ * one offer, neither is offered: that is a fault of the screen's code, and the wrong action never runs for it. A tap
+ * built outside a list read is never offered. Reading the same screen again with nothing changed therefore leaves every
+ * tap of the earlier list acting. A run in flight keeps its press of its key busy until it ends, whatever lists are read
+ * in between. A screen's build therefore reads the state it draws when it runs, not when the list was first asked for.
  *
  * Every change calls [changed] once, so that Swift asks for the rows again; every list read calls [listed]. Taps run
  * inside the containment of a plain call of [IphoneActions]: a fault is said once above the screen, the lock is said as
@@ -42,8 +46,14 @@ internal class IphoneForm(
      * The taps and scans the newest list draws enabled, each under its [IphoneTap.offer] followed by its place, where
      * exactly one row of that list claims that offer at that place: only what is here acts.
      */
-    private var offers = HashMap<List<String>, IphoneTap>()
-    private var scans = HashMap<List<String>, IphoneScanRead>()
+    private var offers: Map<List<String>, IphoneTap> = HashMap()
+    private var scans: Map<List<String>, IphoneScanRead> = HashMap()
+
+    /**
+     * The build of the newest list of this form ([list]): a tap that the newest list offers is checked against the list
+     * this build makes at the moment of the tap, and acts through that fresh list's row.
+     */
+    private var build: (() -> List<IphoneRow>)? = null
 
     /** How many lists this form has read: a tap's place is set by the read it was walked in ([IphoneTap.placedIn]). */
     private var reads = 0
@@ -83,6 +93,7 @@ internal class IphoneForm(
         tickIds = emptySet()
         offers = HashMap()
         scans = HashMap()
+        build = null
     }
 
     /**
@@ -92,7 +103,30 @@ internal class IphoneForm(
     fun list(screenKey: String, centred: Boolean, backRefused: Boolean, keepAwake: Boolean, build: () -> List<IphoneRow>): IphoneRowList {
         follow(screenKey)
         listed(this)
+        this.build = build
         val rows = build()
+        val walked = walked(rows)
+        echoIds = walked.echo
+        tickIds = walked.tick
+        offers = walked.taps
+        scans = walked.scans
+        echoes.keys.retainAll(walked.echo)
+        return IphoneRowList(screenKey, rows, centred, backRefused, keepAwake)
+    }
+
+    /** What one built list offers: its enabled taps and scans by offer and place, its echoed inputs and enabled ticks. */
+    private class Walked(
+        val taps: Map<List<String>, IphoneTap>,
+        val scans: Map<List<String>, IphoneScanRead>,
+        val echo: Set<String>,
+        val tick: Set<String>,
+    )
+
+    /**
+     * Walk [rows] as one list read: each tap and scan gets its place, and only an enabled one claimed by exactly one row
+     * at its place is offered.
+     */
+    private fun walked(rows: List<IphoneRow>): Walked {
         val read = ++reads
         val echo = HashSet<String>()
         val tick = HashSet<String>()
@@ -132,12 +166,22 @@ internal class IphoneForm(
                 scanned -= at
             }
         }
-        echoIds = echo
-        tickIds = tick
-        offers = offered
-        scans = scanned
-        echoes.keys.retainAll(echo)
-        return IphoneRowList(screenKey, rows, centred, backRefused, keepAwake)
+        return Walked(offered, scanned, echo, tick)
+    }
+
+    /**
+     * The list the newest build makes now, walked; null when there is no build or it threw. A throw is said as a tap's
+     * own fault is said ([tell]), and nothing acts for it.
+     */
+    private fun fresh(): Walked? {
+        val make = build ?: return null
+        val rows = try {
+            make()
+        } catch (t: Throwable) {
+            tell(t)
+            return null
+        }
+        return walked(rows)
     }
 
     // ---- what Swift hands ----
@@ -186,28 +230,67 @@ internal class IphoneForm(
 
     // ---- what a screen's taps change ----
 
+    /*
+     * The form's own setFlag, choose and say act only from inside a tap's own call ([acting]): a run that goes on after
+     * that call returned changes nothing through the form, and changes it through the run instead ([IphoneRun.setFlag],
+     * [IphoneRun.choose], [IphoneRun.say]), which acts only while the run's form and screen live. A waiting run never
+     * opens this guard. What the form cannot tell is a run's code that calls the form's own functions while some other
+     * tap is inside its own call: such a change acts as that tap's.
+     */
+
     fun setFlag(name: String, on: Boolean) {
+        if (acting > 0) putFlag(name, on)
+    }
+
+    fun choose(group: String, id: String) {
+        if (acting > 0) putPick(group, id)
+    }
+
+    /** A line said by the screen itself, only from inside a tap's own call (see above). */
+    fun say(line: IphoneText?) {
+        if (acting > 0) putLine(line)
+    }
+
+    private fun putFlag(name: String, on: Boolean) {
         val was = name in flags
         if (was == on) return
         if (on) flags += name else flags -= name
         changed()
     }
 
-    fun choose(group: String, id: String) {
+    private fun putPick(group: String, id: String) {
         if (picks[group] == id) return
         picks[group] = id
         changed()
     }
 
-    /**
-     * A line said by the screen itself, only from inside a tap's own call ([acting]): a run that goes on after that call
-     * returned, whose form may have been dropped since, says nothing through the form.
-     */
-    fun say(line: IphoneText?) {
-        if (acting == 0 || saidLine === line) return
+    private fun putLine(line: IphoneText?) {
+        if (saidLine === line) return
         saidLine = line
         changed()
     }
+
+    // A change made by a run of form [of] started on [keyOf] (its end not yet come; [IphoneRun] checks that) acts only
+    // while the run's form holds it ([runHolds]); otherwise it does nothing and tells nothing.
+
+    internal fun runFlag(of: Int, keyOf: String?, name: String, on: Boolean) {
+        if (runHolds(of, keyOf)) putFlag(name, on)
+    }
+
+    internal fun runPick(of: Int, keyOf: String?, group: String, id: String) {
+        if (runHolds(of, keyOf)) putPick(group, id)
+    }
+
+    internal fun runLine(of: Int, keyOf: String?, line: IphoneText?) {
+        if (runHolds(of, keyOf)) putLine(line)
+    }
+
+    /**
+     * A run of form [of] started on [keyOf] may change the form: the form was not dropped since the run began, and the
+     * screen on show now (where [keyNow] can tell it) is still the run's key.
+     */
+    private fun runHolds(of: Int, keyOf: String?): Boolean =
+        of == generation && keyOf == key && (keyNow == null || keyNow.invoke() == keyOf)
 
     // ---- the rows that carry a tap or keep a state here ----
 
@@ -262,18 +345,25 @@ internal class IphoneForm(
         of == generation && keyOf == key && (keyNow == null || keyNow.invoke() == keyOf)
 
     /**
-     * The tap of the newest list that [tap] stands for, when the form still holds [tap] and exactly one row of that list
-     * draws it enabled at the place of [tap]'s own row.
+     * The tap of the list built now that [tap] stands for: the form still holds [tap], exactly one row of the newest list
+     * read draws it enabled at the place of [tap]'s own row, and exactly one row of the list the newest build makes at
+     * this moment does too. The build runs once for the tap, and only when the newest list read offers it. Where the
+     * fresh list no longer offers it, nothing acts and the change is told once, so that the view reads the list again.
      */
     private fun offered(tap: IphoneTap): IphoneTap? {
-        val place = tap.place ?: return null
-        return if (holds(tap.key, tap.generation)) offers[tap.offer + place] else null
+        val at = tap.offer + (tap.place ?: return null)
+        if (!holds(tap.key, tap.generation) || offers[at] == null) return null
+        val now = fresh() ?: return null
+        return now.taps[at] ?: run {
+            changed()
+            null
+        }
     }
 
     /**
-     * A press acts as the newest list's same press: its action gets the texts that row [IphoneTap.sends] and no other,
-     * and runs only while each of them holds text. One run in flight for each press of each key: a second press before
-     * the first ended does nothing.
+     * A press acts as the same press of the list built at the tap: its action gets the texts that row [IphoneTap.sends]
+     * and no other, and runs only while each of them holds text. One run in flight for each press of each key: a second
+     * press before the first ended does nothing.
      */
     fun press(tap: IphoneTap, typed: Map<String, String>) {
         val now = offered(tap) ?: return
@@ -296,9 +386,12 @@ internal class IphoneForm(
         return made
     }
 
+    /** A scan read hands its code to the reader of the same scan of the list built at the read, as [offered] says. */
     fun read(scan: IphoneScanRead, text: String) {
-        val place = scan.place ?: return
-        val now = (if (holds(scan.key, scan.generation)) scans[scan.offer + place] else null) ?: return
+        val at = scan.offer + (scan.place ?: return)
+        if (!holds(scan.key, scan.generation) || scans[at] == null) return
+        val fresh = fresh() ?: return
+        val now = fresh.scans[at] ?: return changed()
         contained({}) { now.reader(text) }
     }
 
@@ -341,13 +434,18 @@ internal class IphoneForm(
             block()
         } catch (t: Throwable) {
             after()
-            when {
-                t is CancellationException -> throw t
-                Overtaken.isLock(t) -> model.sayLockOvertook()
-                else -> model.fault(null)
-            }
+            tell(t)
         } finally {
             acting--
+        }
+    }
+
+    /** [t], thrown by a tap's call or by a build at a tap: a cancellation leaves, the lock is said as the lock, else a fault. */
+    private fun tell(t: Throwable) {
+        when {
+            t is CancellationException -> throw t
+            Overtaken.isLock(t) -> model.sayLockOvertook()
+            else -> model.fault(null)
         }
     }
 
@@ -401,7 +499,7 @@ internal class IphoneForm(
 
 /**
  * One run of a press: it is in flight until [answered] or [done] is called, or until its action throws. Only the first
- * of these counts.
+ * of these counts. An action that waits changes its form only through its run ([say], [setFlag], [choose]).
  */
 internal class IphoneRun(private val form: IphoneForm, private val generation: Int, private val key: String?, private val id: String) {
     private var over = false
@@ -411,6 +509,27 @@ internal class IphoneRun(private val form: IphoneForm, private val generation: I
 
     /** The run ended with nothing to forget. */
     fun done() = end(emptyList(), false)
+
+    /*
+     * What an awaited action changes of its form, after its wait as well as inside its own call: each acts only while
+     * the run has not ended, its form was not dropped since it began and the screen on show is still its key; otherwise
+     * it does nothing and tells nothing. A change made is told once as a change of the form, like a tap's.
+     */
+
+    /** Say [line] above the screen (null takes the line away), as [IphoneForm.say] does inside a tap. */
+    fun say(line: IphoneText?) {
+        if (!over) form.runLine(generation, key, line)
+    }
+
+    /** Set or clear the flag [name], as [IphoneForm.setFlag] does inside a tap. */
+    fun setFlag(name: String, on: Boolean) {
+        if (!over) form.runFlag(generation, key, name, on)
+    }
+
+    /** Choose [id] in [group], as [IphoneForm.choose] does inside a tap. */
+    fun choose(group: String, id: String) {
+        if (!over) form.runPick(generation, key, group, id)
+    }
 
     internal fun end(resetIds: List<String>, thrown: Boolean) {
         if (over) return

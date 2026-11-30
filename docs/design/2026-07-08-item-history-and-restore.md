@@ -2,7 +2,7 @@
 
 **Status:** v6 exploration-lane feature. Batch 1 (server route + core decode + tests + spec text +
 this doc) then batch 2 (web History panel). Selected as the idea-tournament #1 (4/5-lens
-convergence) — `docs/design/2026-07-08-v6-idea-tournament.md`. Resolves backlog **F63** (and answers
+convergence). Resolves backlog **F63** (and answers
 **SB-3**/**F62**: once history ships, `passwordHistory` is redundant → mark reserved, not built).
 
 ## The problem

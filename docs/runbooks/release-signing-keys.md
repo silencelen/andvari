@@ -1,6 +1,6 @@
 # Release-signing keys (H2) — public record
 
-_Ceremony run 2026-07-14 on the owner's Windows workstation (PRESTIGE). All PRIVATE keys stay on that
+_Ceremony run 2026-07-14 on the owner's Windows workstation (the release workstation). All PRIVATE keys stay on that
 machine, ACL/file-perm locked, uncommitted and un-uploaded. Only the PUBLIC material below leaves it._
 Sibling to the escrow/recovery-ceremony record (`docs/drills/escrow-genesis-ceremony.md` — **recorded elsewhere**: `docs/drills/` was never part of this repository, it is the reference instance's private, out-of-tree operational area, so read that as a pointer and not a broken link; same note as `CHANGELOG.md` and `docs/ROADMAP.md` carry).
 
@@ -308,13 +308,13 @@ So the provenance chain is deliberately made of things that *are* checkable:
    statement of what was built from where.
 2. **The signed manifest** — `manifest.json` + `manifest.json.sig` over the exact published bytes,
    verified against the pinned key by every armed client (§1).
-3. **The tag check, enforced.** The build-host watcher (netplan
-   `scripts/active/andvari-manifest-watch.sh`, CHECK 2b) refuses to publish unless
-   `bundle.json.commit` equals the commit of `v<version>` in huginn's own checkout, and unless
+3. **The tag check, enforced.** The build-host watcher (in the
+   deployment's own tooling, CHECK 2b) refuses to publish unless
+   `bundle.json.commit` equals the commit of `v<version>` in the build host's own checkout, and unless
    `bundle.json.version` is the version the dropped manifest names. A mismatch **quarantines** the
-   bundle with `off-tag-build` and telegrams; nothing reaches `/downloads`. **There is no off-tag
+   bundle with `off-tag-build` and sends a status message; nothing reaches `/downloads`. **There is no off-tag
    flag, by design** — a build from a branch is precisely the artifact nobody can audit later. If
-   you need to ship a fix, tag the commit you built and re-drop. A tag huginn's clone has not
+   you need to ship a fix, tag the commit you built and re-drop. A tag the build host's clone has not
    fetched yet is a *transient* stop, not a rejection: `git fetch --tags origin` and the next tick
    proceeds.
 
@@ -331,10 +331,10 @@ commit the build host says it cut, before the signing box runs a line of the tre
   `background.checkForUpdate` run it ONLY when the configured server is the shipped default origin —
   a self-host/custom origin never fetches the manifest (quiet "disabled", exactly the un-armed
   posture), so this single key never renders anyone else's `/downloads` "unverified".
-- Private key: `~/.andvari/update-signing.key` on PRESTIGE (ACL: `PRESTIGE\silence:(R)`).
+- Private key: `~/.andvari/update-signing.key` on the release workstation (ACL: read-only for the signing account).
 - **Per-release step (every time `/downloads/manifest.json` changes):** bump `seq` to
   max(published)+1 (§D8; first signed manifest = seq 1, 2026-07-18), refresh `signedAt` (ISO-8601
-  UTC; clients treat > 30–45 d as a stale channel), then on PRESTIGE:
+  UTC; clients treat > 30–45 d as a stale channel), then on the release workstation:
   `java -jar tools\update-signer\build\libs\andvari-update-signer.jar sign manifest.json --key %USERPROFILE%\.andvari\update-signing.key`
   and publish `manifest.json` + `manifest.json.sig` to the instance's downloads dir TOGETHER
   (the sig is over the exact bytes — any re-serialization breaks it). **In practice this is one
@@ -347,7 +347,7 @@ commit the build host says it cut, before the signing box runs a line of the tre
 ## 2. Windows MSI code-signing — Authenticode (self-signed, household)
 - **Certificate:** `CN=andvari household releases`
 - **Thumbprint:** `35DFD21A…` (full value in the workstation cert store `Cert:\CurrentUser\My`)
-- **Expires:** 2031. **Public cert:** `~/.andvari/andvari-codesign-pub.cer` on PRESTIGE.
+- **Expires:** 2031. **Public cert:** `~/.andvari/andvari-codesign-pub.cer` on the release workstation.
 - **Trust step:** import the `.cer` into **Trusted Publishers** on each household Windows machine →
   Windows then shows the andvari MSI as a known publisher and warns on anyone else's. SmartScreen may
   still warn on first run until reputation builds.
@@ -483,17 +483,16 @@ without its signature. Anything not matching a known artifact name is reported a
 
 **Manifest backups leave the web root.** `manifest.json.<anything>` / `manifest.json.sig.<anything>`
 are *moved* to `/opt/andvari/manifest-backups` (not served), never deleted — the durable archive is
-`~/.andvari/manifest-archive` on huginn, and an older but still validly-signed manifest pair sitting
+`~/.andvari/manifest-archive` on the build host, and an older but still validly-signed manifest pair sitting
 publicly beside the live one is not something this directory should offer.
 
 **How it reaches the instance: `ANDVARI_DOWNLOADS_EXEC`, and there is no default** (R29). The
 prefix names one household's host, and this repo is public, so `--downloads` refuses to run until
 you export it — the same shape as `signandvari.ps1`'s `$env:ANDVARI_RELEASE_DROP`. This runbook is
-the place that may name the real one, because it is the exempt operator document that already
-names the machines the ceremony runs on:
+the place that shows the shape, with a documentation address:
 
 ```
-export ANDVARI_DOWNLOADS_EXEC='ssh -o BatchMode=yes -o ConnectTimeout=15 root@192.168.7.131 pct exec 122 --'
+export ANDVARI_DOWNLOADS_EXEC='ssh -o BatchMode=yes -o ConnectTimeout=15 root@192.0.2.131 <container exec prefix> --'
 ```
 
 (The generic shapes, for any other instance: `ssh you@host docker exec -i andvari`, or
@@ -513,16 +512,16 @@ would hurt most — an old `.xpi` that `firefox-updates.json` still points at mu
 ## Status (2026-09-13)
 - **Publish record — seq 12 (0.26.3), signed 2026-09-05** (history, not a current claim — see (2) below): linux **0.26.3**, windows **0.26.3**, browserExtension
   0.26.0; `signedAt 2026-09-05T22:56:25Z`, bundle ref `v0.26.3` / commit `39bf5944`. Recorded here from
-  the archive on huginn (`~/.andvari/manifest-archive/seq12-20260905T230007Z/`) and re-verified for the
+  the archive on the build host (`~/.andvari/manifest-archive/seq12-20260905T230007Z/`) and re-verified for the
   2026-09-13 audit, because the publish itself left **no line in the watcher log and no PUBLISHED
-  telegram** (audit H47): it was run by hand from an interactive tmux session at 16:00:07 local, about
+  status message** (audit H47): it was run by hand from an interactive session at 16:00:07 local, about
   three minutes after the bundle landed (every bundle file mtime 15:57) and one minute before the
   cron tick would have taken it — against this runbook's own "do NOT run it by hand" rule. Hashes of
   record: `manifest.json` sha256 `bb94611b…0501be` (688 B), `manifest.json.sig` sha256
   `4ec672d9…8d1cd0`, `andvari-0.26.3.msi` sha256 `9d2831bb…680111` (117 235 712 B, matches
   `windows.sha256`), deb `c0a32424…cc9e77`; every file in the archive re-hashes to the bundle.json it
-  was signed with. **Fix landed in the watcher's mirror of record** (netplan
-  `scripts/active/andvari-manifest-watch.sh`): the script now opens its own log, refuses a real
+  was signed with. **Fix landed in the watcher's mirror of record** (in the
+  deployment's own tooling): the script now opens its own log, refuses a real
   publish from a tty unless `--interactive-ok` AND the log is writable, and names the supported hand
   path (`systemd-run --wait --pipe --collect …`, which has a writable /var/log for both logs).
   **Operator step outstanding: redeploy it to `/usr/local/bin/andvari-manifest-watch.sh`** — the

@@ -138,7 +138,7 @@ desia-3: `Sharing.tsx:108-109` aria-label/title "Recently deleted vaults" → in
 
 **Pinned contract (the one cross-builder seam):** spec02-1's `readMetaV(vaultId, metaBlob) → Long?`
 and the "incoming < held ⇒ keep held metaBlob, accept the rest, warn" rule — identical semantics in
-core (C) and web (W). The orchestrator runs the combined gate. No other seam (files are disjoint).
+core (C) and web (W). The coordinating pass runs the combined gate. No other seam (files are disjoint).
 
 ## Ship (cut 3 = server+web additive, fleet stays 0.15.0)
 
@@ -148,7 +148,7 @@ core (C) and web (W). The orchestrator runs the combined gate. No other seam (fi
 - **Server jar changes** (spec03-01) → **snapshot-first `VACUUM INTO` + vzdump** before deploy (the
   "jar changes" trigger; NO schema change — additive code only) → `ops/deploy.sh` (server+web) →
   byte-verify served web bundle sha == build + a fresh-jar boot with 0 errors + healthz. NO
-  APK/deb/MSI (no core touch). CHANGELOG owner-voice. Telegram statement.
+  APK/deb/MSI (no core touch). CHANGELOG owner-voice. Status message.
 - Gate: `verify.sh` EXIT=0 (server route test + the flipped web `store.test` + 357+ web/tsc).
 
 ## (3b) Ship for the DEFERRED core/cli set — when built

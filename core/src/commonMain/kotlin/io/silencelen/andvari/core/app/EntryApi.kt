@@ -22,6 +22,13 @@ import io.silencelen.andvari.core.client.pin.TrustGateWording
  */
 sealed class EntryScreen private constructor(internal val flow: EntryFlow?) {
     /**
+     * Tells one journey from another, and nothing else: a view keeps what a person typed only while the journey is
+     * the same. Compare it by identity; it is null on a screen that belongs to no server, and is never made from text
+     * that a server or a link sent.
+     */
+    val journey: Any? get() = flow
+
+    /**
      * §12.1: the first screen. Three buttons of equal size and style, none preselected or focused
      * ([CopyKey.FIRST_SCAN_INVITE] or, on desktop, [CopyKey.FIRST_PASTE_INVITE_LINK]; [CopyKey.FIRST_CREATE_ACCOUNT]
      * with [CopyKey.FIRST_CREATE_ACCOUNT_LINE]; [CopyKey.FIRST_OWN_SERVER]), and below them, as text,

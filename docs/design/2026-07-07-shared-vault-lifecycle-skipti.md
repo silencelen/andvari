@@ -180,7 +180,7 @@ Safe shape (every tournament fatal/serious on this path closed):
 
 ---
 
-## 9. DB migration v3 → v4 (⚠ CT122 vzdump snapshot BEFORE deploy — house rule)
+## 9. DB migration v3 → v4 (⚠ vzdump snapshot of the reference server BEFORE deploy — house rule)
 
 All additive O(1) ALTERs in one tx inside the existing `if (version < 4)` block; no rewrites, no backfill, no NOT NULL additions:
 ```sql
@@ -234,8 +234,8 @@ Mixed-fleet `VirtualClient` matrix ships with the batch: 0.2-shaped, 0.4-shaped,
 - **Anomaly warning (proof invalid / bare revocation of a held vault):** The server says you lost access to "Family", but this couldn't be verified as a real owner action. A sealed copy of its data is kept on this device for 30 days (Settings → Recently removed). If nobody in your household did this, tell your admin — the server may be misbehaving.
 - **LEAVE dialog:** Leave "Family"? You'll lose access on all your devices, and any edits you haven't synced will be discarded. The items stay with the owner and other members; only the owner can add you back. (Leaving doesn't erase what this device already knew.) [Cancel] [Leave vault]
 - **Owner-tries-to-leave error:** You own "Family", so you can't just leave it — make someone else the owner first, or delete it.
-- **TRANSFER offer dialog:** Make Brynn the owner of "Family"? Nothing changes until she accepts in her app (she has 14 days; you can cancel anytime). Afterwards she manages members and only she can rename, transfer, or delete it — you'll stay in it as a writer. [Cancel] [Ask Brynn to take over] **Pending chip:** Ownership offer to Brynn — expires July 21 · [Cancel offer]
-- **TRANSFER accept screen (renders only after the proof verifies):** Jacob wants to make you the owner of "Family". ✓ This offer was verified with the vault's own key. To be sure it really came from Jacob — and not a compromised server — confirm with him in person or by phone. As owner you'd manage members and be the only one who can rename, transfer, or delete it. [Decline] [Become the owner] **Completion (all members):** "Family" is now owned by Brynn. Jacob is a writer.
+- **TRANSFER offer dialog:** Make Ana the owner of "Family"? Nothing changes until she accepts in her app (she has 14 days; you can cancel anytime). Afterwards she manages members and only she can rename, transfer, or delete it — you'll stay in it as a writer. [Cancel] [Ask Ana to take over] **Pending chip:** Ownership offer to Ana — expires July 21 · [Cancel offer]
+- **TRANSFER accept screen (renders only after the proof verifies):** Sam wants to make you the owner of "Family". ✓ This offer was verified with the vault's own key. To be sure it really came from Sam — and not a compromised server — confirm with him in person or by phone. As owner you'd manage members and be the only one who can rename, transfer, or delete it. [Decline] [Become the owner] **Completion (all members):** "Family" is now owned by Ana. Sam is a writer.
 - **RENAME (inline):** field + helper: Encrypted — readable only with this vault's key. Syncs to every member. *(never "only people in this vault can ever read it" — R7.)*
 - **friendlyError additions:** `owner_must_transfer_or_delete`, `vault_deleted` ("This vault was deleted. The owner can restore it for a few more days."), `vault_gone` ("The restore window has passed — this vault's data has been erased."), `vault_state_changed` ("This vault changed since you tried that — reload and try again."), `transfer_not_pending` ("This ownership offer is no longer active."), `stale_meta`, `not_a_member` ("They have to be a member of this vault first."), `user_inactive`, recovery-bucket 429.
 
@@ -285,7 +285,7 @@ Mixed-fleet `VirtualClient` matrix ships with the batch: 0.2-shaped, 0.4-shaped,
 
 ## 14. Residual risks (accepted, documented)
 
-1. The janitor's vault purge is andvari's first data-destruction code: mitigated by 7d grace, in-tx re-checks, dry-run week, CT122 snapshot, PBS/B2 (~30d) backstop, per-vault audit, and the purge-stall alert — residual accepted.
+1. The janitor's vault purge is andvari's first data-destruction code: mitigated by 7d grace, in-tx re-checks, dry-run week, reference-server snapshot, PBS/B2 (~30d) backstop, per-vault audit, and the purge-stall alert — residual accepted.
 2. Proofs are MACs: any current keyholder could mint one; server-side authz is the real gate. If a future authz bug exposes a lifecycle route, proofs won't stop a malicious family member. Signatures land with P6.
 3. A malicious server can still withhold vaults, delay lifecycle delivery, or serve one member stale-but-genuine state older than their last verified seq — availability/staleness class, accepted T1.
 4. Old (0.4.0) clients still hard-drop on removedGrants and discard denied offline edits; the grace window cannot protect them (their dequeue behavior is fielded — verified). Bounded regression: exactly today's behavior; fixed by updating.

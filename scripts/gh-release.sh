@@ -58,7 +58,7 @@
 #
 #     android: none (deliberate)
 #
-# into the release body, and devstore-sync (netplan scripts/active/devstore-sync.sh) reads it: the
+# into the release body, and the installer's sync script reads it: the
 # app is left at its current APK with an INFO line and no warning. Without the marker the warning
 # stands, which is the point — the flag is an assertion by a human, not a default.
 #
@@ -81,8 +81,8 @@ export GH_REPO
 VERSION="" EXT_VERSION="" STAGE="" MSI="" APK="" NOTES="" DRY=0 DRAFT=0 NO_ANDROID=0
 EXTRA=()
 
-# The exact line devstore-sync greps for. Both sides must agree on it literally; if it ever
-# changes, change it in netplan scripts/active/devstore-sync.sh in the same commit.
+# The exact line the installer's sync script greps for. Both sides must agree on it literally; if it ever
+# changes, change it in the installer's sync script in the same commit.
 ANDROID_NONE_MARKER='android: none (deliberate)'
 
 usage() { awk 'NR>1 && /^#/{sub(/^# ?/,"");print;next} NR>1{exit}' "$0"; }

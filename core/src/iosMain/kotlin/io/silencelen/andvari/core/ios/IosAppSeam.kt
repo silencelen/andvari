@@ -159,7 +159,7 @@ class IosAppSeam internal constructor(
             // Redirects: the Dialer turns ktor's off (`followRedirects = false`). NSURLSession follows them by itself
             // unless its delegate's `willPerformHTTPRedirection` hands back nil ("NULL to refuse the redirect and return
             // the body of the redirect response", Apple); ktor's Darwin delegate implements that method (its klib names
-            // it) and, as I read ktor, answers nil so that ktor's own plugin decides. Background sessions follow
+            // it) and, as ktor's code reads, answers nil so that ktor's own plugin decides. Background sessions follow
             // redirects regardless (Apple), and this client is a default session.
             // MAC DAY: a server answering 302 to another host must come back as a 3xx answer, the other host never dialed.
             //

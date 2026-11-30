@@ -50,8 +50,8 @@ dedupe → **0 critical, 4 high, 49 medium, 85 low**. Plans: 108 fix, 25 owner, 
 0 are missing** (§6).
 
 *Mechanics, for the record:* the run was paused and resumed across usage windows with a drain sentinel
-every agent checks before it starts; every lane result and verifier verdict was persisted to disk, so no
-finding was lost to a pause. Final run: 113 agents, 0 errors, 86 minutes.
+every reviewer checks before it starts; every result and every verdict was persisted to disk, so no
+finding was lost to a pause. Final run: 113 parallel reviewers, 0 errors, 86 minutes.
 
 ## 2. Verdict
 
@@ -102,10 +102,10 @@ fixed silently. Each carries its options in the ledger detail; the one-line summ
 - **H85** — duplicated F61 KDF re-key: approve the hoist into core jvmShared (the G39 class of refactor on a security routine).
 - **H94** — Android crypto actual never vector-graded: provide an emulator/device leg in the release checklist for an instrumented vector run.
 - **H100** — Dependabot PR #57 / alerts #13–#15: dismiss with a lane-4 citation and close, or open lane 4 deliberately (vite 8 + vitest 5 + plugin-react together).
-- **H103** — binding shipped installers to the tag: where the bundle.json.commit assertion lives (PRESTIGE post-condition vs huginn watcher) and whether -AllowOffTag is acceptable; record jar/MSI non-reproducibility in the runbook now.
+- **H103** — binding shipped installers to the tag: where the bundle.json.commit assertion lives (release-workstation post-condition vs build-host watcher) and whether -AllowOffTag is acceptable; record jar/MSI non-reproducibility in the runbook now.
 - **H105** — Android-less releases: pick the explicit opt-out signal for devstore (marker asset, release-body token, or fall-back to the newest release with latest.json) and record 0.26.3's state in CHANGELOG/ROADMAP.
 - **H106** — 'Android isn't published yet' on the reference instance: let the reference manifest carry an android entry pointing at devstore (watcher allow-list + release-spec change) or change the row copy to something true.
-- **H107** — /downloads retention on CT122: decide what old installers stay reachable; then the manifest backups leave the web root and the rule goes into prune-artifacts.sh.
+- **H107** — /downloads retention on the reference server: decide what old installers stay reachable; then the manifest backups leave the web root and the rule goes into prune-artifacts.sh.
 - **H117** — design §4 post-`bad` offer: build the 'open the item' offer row (web, then Android) or add a shipped-state correction block as G47 did.
 - **H130** — .deb metadata: state the maintainer address, copyright holder line and whether licenseFile may also add a license page to the MSI.
 - **H134** — extension Appearance: whether options.html grows a Light/Dark row mirroring the web's data-theme (the token-derived plates and reduced-motion block are mechanical and can go ahead).
@@ -167,7 +167,7 @@ marks a regression of, or residue from, a previously-closed finding. Plan is the
 | H44 | medium | supply-chain | web/package-lock.json, extension/package-lock.json, .github/workflows/scorecard.yml | The tree's own stated standard — a clean OpenSSF Scorecard vulnerability check — is red (6/10, four OSV ids, alert #23): two are one merge (PR #56) away, two came in with the G17 web-ext pin and have no upstream fix | fix |
 | H45 | medium | supply-chain | .github/dependabot.yml, .github/workflows/codeql.yml | The github-actions Dependabot ecosystem has no groups:, so codeql-action init and analyze are bumped in separate PRs that each fail CI (PRs #53/#54 confirmed) and would redden CodeQL on main if merged alone | fix |
 | H46 | medium | release | extension, docs | CHANGELOG 0.26.3 tells users the browser-extension icons were refreshed, but no extension build carrying them is published on any channel — CWS, AMO and /downloads all serve 0.26.0 | owner |
-| H47 | medium | release | scripts, docs | The seq 12 manifest publish left no record in the watcher's log or the Telegram audit log — run by hand against the skill's rule, one minute before the cron tick would have done it | fix |
+| H47 | medium | release | scripts, docs | The seq 12 manifest publish left no record in the watcher's log or the notification log — run by hand against the release procedure's rule, one minute before the cron tick would have done it | fix |
 | H48 | medium | polish | web, docs | Offline-copy copy promises 'you can open it even when the server can't be reached' while the design's own D1 divergence says the web shell cannot load offline (no service worker) — true only in an already-open tab | owner |
 | H49 | medium | polish | web | The global uppercase-letterspaced label rule is never scoped out of label.check / label.inline-check, so every sentence-length consent acknowledgment renders as multi-line ALL CAPS and its emphasis words are erased — the 2026-07-12 action item #8 never landed | fix |
 | H50 | medium | polish | web | The staleness run's 'Move to Deleted items' button carries className="danger", defined nowhere, so the one destructive control in the confirm row renders as a raw unstyled browser button | fix |
@@ -223,11 +223,11 @@ marks a regression of, or residue from, a previously-closed finding. Plan is the
 | H100 | low | supply-chain | .github/dependabot.yml, web/package.json, docs/ROADMAP.md | Dependabot PR #57 is the exact shape ROADMAP lane 4 says never to merge (a solo vitest major without vite/plugin-react), and the three vitest alerts behind it are devDependency-only noise | owner |
 | H101 | low | supply-chain | core | core's Android target hardcodes the lazysodium-android and JNA versions beside a catalog that already declares both, with a comment promising they match and nothing checking that they do | fix |
 | H102 | low | release | scripts, docs/runbooks/release-signing-keys.md | No script produces the GitHub release, so its asset layout is retyped per release and drifts (v0.26.3 native-name deb with served-name signature, v0.26.2 the opposite, runbook verify command matching neither); SHA256SUMS is unsigned _(reg G16)_ | fix |
-| H103 | low | release | scripts/prestige-release.ps1, scripts/signandvari.ps1, docs/runbooks/release-signing-keys.md | Nothing binds a shipped MSI/deb to the release tag: the ceremony accepts any -Ref, bundle.json's commit is never checked by the publisher, and the desktop jar hash is non-reproducible — recorded only in session memory | owner |
+| H103 | low | release | scripts/<windows-release>.ps1, scripts/signandvari.ps1, docs/runbooks/release-signing-keys.md | Nothing binds a shipped MSI/deb to the release tag: the ceremony accepts any -Ref, bundle.json's commit is never checked by the publisher, and the desktop jar hash is non-reproducible — recorded nowhere durable | owner |
 | H104 | low | release | scripts, docs | 0.26.2 release-record gaps: SHA256SUMS-0.26.2.txt omits the AMO-signed .xpi the live manifest points at, and two byte-different MSIs were published under one filename (seq 10 → 11 re-cut) with no in-tree record _(reg G16)_ | fix |
 | H105 | low | release | docs, scripts | The deliberate Android-less 0.26.3 release is unrecorded in-tree and has turned devstore's 'no latest.json — SKIPPING' safety alarm into a standing every-15-minute warning, so a genuinely forgotten latest.json next release is indistinguishable | owner |
 | H106 | low | release | web, scripts | On the reference instance the web 'Get andvari on your other devices' card says the Android app 'isn't published yet' while the devstore channel is live — and the watcher's pinned ALLOWED_CHANGE_KEYS means the reference manifest can never carry an android entry | owner |
-| H107 | low | release | scripts, docs | CT122's public /downloads has no retention policy: operator manifest backups, two still-valid signed manifest pairs from seq 3–4, every deb since 0.6.0 including unsigned ones and the known-broken 0.26.2 MSI — 4.6 GB on a 16 GB rootfs | owner |
+| H107 | low | release | scripts, docs | The reference server's public /downloads has no retention policy: operator manifest backups, two still-valid signed manifest pairs from seq 3–4, every deb since 0.6.0 including unsigned ones and the known-broken 0.26.2 MSI — 4.6 GB on a 16 GB rootfs | owner |
 | H108 | low | release | deploy | bringup.sh --caddy never arms ANDVARI_FORCE_HSTS and prints the HSTS reminder only on the non-caddy branch, although the env template says HSTS is 'always right behind the caddy overlay' | fix |
 | H109 | low | professionalism | spec, docs, scripts | The CHANGELOG says the doc-leak scan 'covers the whole public tree'; it scans docs/ plus five root files for three literals, and the normative spec — unscanned — names the operator's private hosts in MUST-level text _(reg G55)_ | fix |
 | H110 | low | docs | docs/runbooks/release-signing-keys.md, scripts/signandvari.ps1 | The signing-keys runbook's channel-state paragraph rotted again within one release of its G48 rewrite (seq 9 / 0.26.1 vs the wire's seq 12 / 0.26.3), and the automated check it proposes is still unbuilt _(reg G48)_ | fix |
@@ -241,7 +241,7 @@ marks a regression of, or residue from, a previously-closed finding. Plan is the
 | H118 | low | docs | docs, android | An undated, un-bannered owner-only debugging protocol sits in the current-facing docs/ root, opens with a claim false at HEAD ('the autofill service is fill-only') and tells the reader to run a script that does not exist _(reg G05)_ | fix |
 | H119 | low | docs | docs | The Wave-4 promotion runbook still presents itself as an un-run owner gate two months after 0.19.0 executed it, and the signing-keys runbook cites a docs/drills/ record not in the tree with no 'recorded elsewhere' note _(reg G42)_ | fix |
 | H120 | low | docs | extension, docs | extension/README pins the extension at '0.25.0 as of this writing' (manifest is 0.26.0) and, with the store runbook, still describes the icons 0.26.3 replaced _(reg G43)_ | fix |
-| H121 | low | docs | docs | v6-backlog still records passwordHistory as written by no client and F54's web policy-frame handler as existing — both false at HEAD and contradicted by other in-tree records _(reg G45)_ | fix |
+| H121 | low | docs | docs | The backlog still records passwordHistory as written by no client and F54's web policy-frame handler as existing — both false at HEAD and contradicted by other in-tree records _(reg G45)_ | fix |
 | H122 | low | polish | extension, core, web | The weakened-KDF security sentence, declared a byte-twin across the three canons, ends 'contact your admin' in the extension and 'contact your administrator' in core and web | fix |
 | H123 | low | polish | app-android, web | The G31 all-snoozed staleness empty state was written twice with different sentences although the Android fix cites 'web's twin' _(reg G31)_ | fix |
 | H124 | low | polish | extension, app-android | Auto-saved and site-linked logins always store https://<host> even when the capture came from an http page (the F27-supported loopback/intranet posture), so 'open site' points at an origin that does not exist | fix |
@@ -427,10 +427,10 @@ CI test job (H39) in one paragraph.
    (H99); the next CHANGELOG entry (draft below) carries H109/H126's sentences.
 
 **Verification stance, stated plainly.** Everything above was executed, not inferred: two fresh gate
-runs with per-suite counts, every re-read finding re-tested by the closing agent, the extension parity
+runs with per-suite counts, every re-read finding re-tested by the closing pass, the extension parity
 fix proven red-when-reverted. What is *not* proven: H110 and H102 (dry-run only), the device smokes,
 and R30. The single-lens verification debt of §7 was paid by the eleven-reviewer re-read: of 49
-findings it raised, none was disputed by the closing agent.
+findings it raised, none was disputed by the closing pass.
 
 **Draft changelog for the next cut** (house voice; the owner sets the version):
 
@@ -464,14 +464,14 @@ findings it raised, none was disputed by the closing agent.
 
 ### 8a. Shipped as 0.27.0 (2026-09-14)
 
-**Tag `v0.27.0` = `798c2f8`, main pushed to the public repo. Every channel huginn can drive is live;
+**Tag `v0.27.0`, main pushed to the public repo. Every channel the build host can drive is live;
 the Windows MSI and the signed manifest (seq 12 → 13) are the owner's `signandvari 0.27.0` ceremony.**
 
 - **Owner-decision rows:** all 25 (§4) plus the three needs-verification rows landed first, as the
   owner decided (`ca9352f`): 6 directory lanes + 6 clusters, 12 adversarial reviewers → 53 findings,
   0 disputed, all applied; two fresh gates green (1130 Kotlin tests). Fleet and extension bumped to
   0.27.0 in lockstep (`b19def6`); CHANGELOG entry written.
-- **Reference instance (CT122):** server + web deployed with three rollback points
+- **Reference instance (the reference server):** server + web deployed with three rollback points
   (`*.pre-0.27.0-20260913-190800`; an earlier set `-185842` from the first attempt); healthz 200
   through Cloudflare; bundle `index.zHjH-qh2.js`. **Deploy incident, recorded honestly:** the first
   deploy extracted the web tarball one directory too deep, so `/` and the new bundle answered 404 for
@@ -491,7 +491,7 @@ the Windows MSI and the signed manifest (seq 12 → 13) are the owner's `signand
   night by pinning `GH_REPO`; the assets were uploaded from the script's own staged set.
 - **Devstore:** current at versionCode 22124824 (`ship.sh --verify`), pulled from the release.
 - **Operator tooling deployed:** the manifest watcher (H47 log of record, H103 bundle-commit ==
-  tag) to `/usr/local/bin` with the previous copy kept; `devstore-sync.sh` (H105 marker) on devserv.
+  tag) to `/usr/local/bin` with the previous copy kept; `devstore-sync.sh` (H105 marker) on the app-store host.
 - **GitHub housekeeping:** PR #56 closed as superseded, PR #57 closed per ROADMAP lane 4, alerts
   #13–#15 dismissed with the citation, #11/#16 closed by the lock bump on push; the 0.26.2 SUMS asset
   repaired with the `.xpi` digest (H104). New for the next cycle: alert #17 (adm-zip, devDependency).
@@ -501,7 +501,7 @@ the Windows MSI and the signed manifest (seq 12 → 13) are the owner's `signand
   Android crypto actual is unchanged from 0.26.x, which is the mitigation) — owner runs it on the
   Fold; the TalkBack smokes (H09/H31/H32) likewise; H110's `signandvari` read-back sees its first live
   run in the owner's ceremony.
-- **Ceremony done (2026-09-14 23:47Z):** `signandvari 0.27.0` on PRESTIGE built and Authenticode-
+- **Ceremony done (2026-09-14 23:47Z):** `signandvari 0.27.0` on the release workstation built and Authenticode-
   signed `andvari-0.27.0.msi` (117,362,688 B, sha256 `5f099955…`), minted **manifest seq 13** over the
   live seq 12 base, and dropped the bundle in payload-then-signature order; the watcher passed all six
   checks — including the new bundle-commit-equals-tag check (H103, its first live run) — published
@@ -512,7 +512,7 @@ the Windows MSI and the signed manifest (seq 12 → 13) are the owner's `signand
   nine artifacts and re-signed. **Every armed desktop is offered 0.27.0; every channel is complete.**
 - **Owner steps still open:** flip the ghcr package public (H43); the TalkBack smokes (H09/H31/H32)
   and the instrumented Android vector run (H94) on the Fold; watch the Chrome Web Store review.
-- ~~**Owner steps, in order:** `signandvari 0.27.0` on PRESTIGE from a clean `v0.27.0` checkout
+- ~~**Owner steps, in order:** `signandvari 0.27.0` on the release workstation from a clean `v0.27.0` checkout
   (`-SignToolPath` as always) → the watcher publishes seq 13 → add the MSI to the GitHub release
   (`scripts/gh-release.sh … --msi <file>` refuses to clobber real artifacts, so a re-cut gets a new
   name) → flip the ghcr package public → the device smokes above.

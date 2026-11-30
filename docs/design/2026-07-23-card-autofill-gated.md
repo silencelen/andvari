@@ -169,7 +169,7 @@ Data-free discovery; both merely OPEN the popup (no in-page picker, no new egres
 - **Ops checklist (owner deploy, OUTSIDE the gate — the release the campaign deferred):**
   AMO-sign the Firefox xpi + append `firefox-updates.json`; merge the `browserExtension` entry
   into the server `/downloads` manifest; enqueue the Chrome zip via the cws-push-queue; build +
-  publish the fleet 0.20.0 (APK with a fresh `ANDVARI_VERSIONCODE`, deb/MSI signed on PRESTIGE);
+  publish the fleet 0.20.0 (APK with a fresh `ANDVARI_VERSIONCODE`, deb/MSI signed on the release workstation);
   the two new permissions trigger a Chrome/AMO re-review — release notes state both are
   "open andvari from the page/keyboard; neither reads page content."
 

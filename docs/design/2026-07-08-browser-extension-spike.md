@@ -3,7 +3,7 @@
 **Status:** go/no-go feasibility spike (owner-requested 2026-07-07). **Verdict: GO**, with one real
 blocker that has a clean resolution (crypto-in-MV3). Chromium (MV3) first; Firefox (MV3) second.
 This doc resolves the four unknowns, recommends an architecture, and lists what must be verified on
-a real browser (I can't load an unpacked extension in this environment — same class of owner-step as
+a real browser (an unpacked extension cannot be loaded in this environment — same class of owner-step as
 the Fold autofill / Windows MSI).
 
 ## Goal
@@ -88,7 +88,7 @@ Recommendation: **B + worker for v1**; revisit the hybrid only if testers find u
 
 ### 2. host_permissions vs CORS — **solved, not a blocker**
 
-`host_permissions: ["https://andvari.taila2dff2.ts.net/*"]` lets the extension `fetch` that origin
+`host_permissions: ["https://andvari.<tailnet-domain>/*"]` lets the extension `fetch` that origin
 cross-origin **without CORS** (extensions with host permissions are exempt). The server needs no CORS
 header for the extension, and the tailnet-only origin stays private (the extension only works when the
 machine is on Tailscale — same as the web app). Bearer-token auth reuses the web `AndvariApi` as-is.
@@ -118,13 +118,13 @@ pieces (UriMatch, the API client, the wire format) reuse directly.
 
 ## What must be verified on a real browser (owner/dev step)
 
-I scaffolded `extension/` (manifest + worker + content + popup starting points) but cannot
-`load unpacked` here. On a real Chromium:
+`extension/` was scaffolded (manifest + worker + content + popup starting points) but cannot be
+loaded unpacked here. On a real Chromium:
 
 1. Load `extension/` unpacked → the worker registers, no CSP violation in the console.
 2. **The crypto smoke test** (the go/no-go proof): the worker inits its crypto (@noble PoC or the
    sandbox) and round-trips one XChaCha20-Poly1305 encrypt/decrypt — no `eval`/CSP error.
-3. A `fetch` to `https://andvari.taila2dff2.ts.net/api/v1/client-policy` succeeds (host_permissions,
+3. A `fetch` to `https://andvari.<tailnet-domain>/api/v1/client-policy` succeeds (host_permissions,
    no CORS error).
 4. The content script logs detected login fields on a real login page.
 Then the same on Firefox (MV3) — mainly to confirm the sandbox/offscreen difference if path A is used.

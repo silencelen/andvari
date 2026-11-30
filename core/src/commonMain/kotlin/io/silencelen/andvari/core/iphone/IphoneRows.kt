@@ -190,9 +190,9 @@ class IphoneFile internal constructor(val bytes: ByteArray, val name: String)
  * What a [IphoneRow.Press], a [IphoneRow.Back] or a [IphoneRow.Pick] does. Swift calls it from the main thread with the
  * texts of the [IphoneRow.Press.sends] rows. It returns nothing and never throws into Swift: what happened shows in the
  * next list. A press already running is not started a second time. A tap may be kept across lists of its screen: it acts
- * while exactly one row of the newest list of its screen draws the same tap enabled at the same place, and then as that
- * newest tap does. A tap whose screen has moved on, or was left and read again since, does nothing; so does a tap that
- * was never read in a list.
+ * while exactly one row of the newest list of its screen draws the same tap enabled at the same place, and exactly one
+ * row of that list built again at the tap does too, and then as the tap of that fresh list does. A tap whose screen has
+ * moved on, or was left and read again since, does nothing; so does a tap that was never read in a list.
  */
 class IphoneTap internal constructor(
     private val form: IphoneForm,
@@ -220,7 +220,7 @@ class IphoneTap internal constructor(
 
 /**
  * Where a [IphoneRow.Scan] hands a code it read. It never throws into Swift. A scan that is not drawn enabled by exactly
- * one row of the newest list of its screen at the same place, whose screen has moved on or was left and read again
+ * one row of the newest list of its screen at the same place, and of that list built again at the read, whose screen has moved on or was left and read again
  * since, or that was never read in a list, hands the code to nobody.
  */
 class IphoneScanRead internal constructor(

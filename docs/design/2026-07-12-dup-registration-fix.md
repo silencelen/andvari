@@ -13,7 +13,7 @@ Both surfaces decide "new vs update" using a signal a password-only re-login **z
 - **Extension** (`extension/src/background.ts:966` + resolve mirror `:1016`): the update-target
   lookup is `matchesFor(host).find(i => (i.doc.login?.username ?? "") === username)`. A password-only
   submit sends `username === ""` (`content.ts` only sets username when a field has one), so the real
-  item (username `jacob@…`) never matches → `existing = undefined` → `updatesItemId = null` → the
+  item (username `sam@…`) never matches → `existing = undefined` → `updatesItemId = null` → the
   unchanged-password suppress branch (`:967`) is skipped → `putNewLogin` → **duplicate**. The
   content-ui banner ALREADY renders an "Update the password for X?" variant when `updatesItemId` is
   set (`content-ui.ts`), so the fix is purely in the decision logic.
@@ -118,7 +118,7 @@ Mirror the `CardPlan` / `cardPlanFor` pattern exactly (proven 0.7.0 code):
   the two new unit tests. Extension ship = `npm run package` → /downloads zips + manifest MERGE
   (`browserExtension` key; preserve `linux`/`windows`). APK = `scripts/ship.sh release` → devstore.
   **No vzdump / no server touch** (zero server/jar/schema change). Byte-verify served zip shas +
-  manifest; APK vc on devstore. Telegram statement.
+  manifest; APK vc on devstore. Status message.
 
 ## Breaker amendments (2026-07-12) — BINDING (fold before build)
 
@@ -169,7 +169,7 @@ preserving username/uris/totp/passwordHistory/notes/favorite/extras/attachments 
 internally — `DatasetBuilder.kt:171/199` calls it 2-arg). **CORRECTED by the cut-2 review (Finding
 1, security):** `creds.webDomain` is ATTACKER-CONTROLLED (any app populates its own
 `AssistStructure`; `SaveExtractor` reads `node.webDomain` raw — it does NOT null it for
-non-browsers, so my "already mirrors the trust gate" premise was FALSE). The fill side gates it
+non-browsers, so the premise that it "already mirrors the trust gate" was FALSE). The fill side gates it
 (`DatasetBuilder.targetFor:296-297` → `TrustedBrowsers.isTrusted`); the save side MUST too, or a
 malicious non-browser app can set `webDomain="github.com"` and drive an Update that clobbers the
 real github login. Build:

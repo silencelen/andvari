@@ -119,7 +119,7 @@ Report semantics are vector-pinned in `import-foreign.json` (cases carry an
 ## F56 perf pack (measure-first; its own workstream)
 
 Fixture: a seeding tool creating a 10k-login vault against a scratch local server (the
-e2e harness pattern — NEVER CT122). Measure and RECORD in this doc's addendum: (a) full
+e2e harness pattern — NEVER the reference server). Measure and RECORD in this doc's addendum: (a) full
 since=0 pull wall-time + payload size, (b) the OR-join item query plans (`EXPLAIN QUERY
 PLAN`) from Service.kt's pull, (c) orphan-GC lock hold time with the blob dir populated,
 (d) web list render with 10k items (manual observation + React profiler note), (e) import

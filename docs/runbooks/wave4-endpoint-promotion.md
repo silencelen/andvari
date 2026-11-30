@@ -32,11 +32,11 @@ refresh/recovery/sharing and demands TOTP. So: promote the origin first, verify 
 
 ## 0. Preconditions (verify before touching anything)
 
-- [ ] Local `main` carries Waves 1–4 (endpoint pivot), gate-green. `grep -rnE "taila2dff2|192\.168\.2\.122" app-android/src app-desktop/src extension/src web/src` returns **only** the two `LEGACY_` match-target constants (Session.kt, DesktopSession.kt).
-- [ ] **CF tunnel token rotated** (secret-scan §4 #1 — independently overdue): CF Zero Trust → regenerate the andvari tunnel token → write to `/etc/andvari/cloudflared.env` (0600) on CT122 → `systemctl restart cloudflared-andvari` → confirm `andvari.monahanhosting.com` still serves. Do this whether or not you release today.
+- [ ] Local `main` carries Waves 1–4 (endpoint pivot), gate-green. `grep -rnE "<the tailnet's name>|<the old LAN address>" app-android/src app-desktop/src extension/src web/src`, with the deployment's own two values put in, returns **only** the two `LEGACY_` match-target constants (both in Session.kt).
+- [ ] **CF tunnel token rotated** (secret-scan §4 #1 — independently overdue): CF Zero Trust → regenerate the andvari tunnel token → write to `<config dir>/cloudflared.env` (0600) on the reference server → `systemctl restart cloudflared-andvari` → confirm `andvari.monahanhosting.com` still serves. Do this whether or not you release today.
 - [ ] Confirm the fleet: no member device on a pre-namespacing build depends on the tailnet front being the *only* front (it stays up regardless — see §5).
 
-## 1. Flip the server env (§7.4) — one maintenance window on CT122
+## 1. Flip the server env (§7.4) — one maintenance window on the reference server
 
 On the server (`server/deploy/env` or wherever `ANDVARI_*` is set), change:
 
@@ -81,7 +81,7 @@ The clients are already coded for the public default; releasing = bump + build +
       `Devices.tsx` already fetches same-origin `/downloads/manifest.json` correctly. The only action is
       the reference build/publish step: cut the GitHub Release (canonical) and populate the reference
       instance's `/downloads` from it.
-- [ ] Web + server deploy to CT122 (byte-verify, as prior deploys).
+- [ ] Web + server deploy to the reference server (byte-verify, as prior deploys).
 
 ## 4. Verify the migration on a real device
 
@@ -96,7 +96,7 @@ untouched.
 
 ## 5. Tailnet front lifetime (§6.5 / B2-11 — do NOT retire early)
 
-Keep the `tailscale serve` front for `andvari.taila2dff2.ts.net` **active ≥ 90 days AND until fleet
+Keep the `tailscale serve` front for `andvari.<tailnet-domain>` **active ≥ 90 days AND until fleet
 telemetry shows no pre-migration clients** (un-updated 0.17/0.18 natives + 0.14/0.15 ext point at it
 forever). Retiring it is a *later, deliberate* owner step — never a side effect of this release.
 

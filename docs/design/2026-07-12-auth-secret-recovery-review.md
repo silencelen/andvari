@@ -112,7 +112,7 @@ The **blind** property is real: the server holds no VK and never decrypts item c
 
 ### B.4 Transmission
 
-- HTTPS JSON under `/api/v1`, 1 MiB cap. Primary origin `https://andvari.taila2dff2.ts.net` (tailnet, `tailscale serve` → loopback); break-glass `andvari.monahanhosting.com` (always-on Cloudflare tunnel). Both terminate TLS at the edge; Ktor listens plaintext on `localhost:8080` behind them.
+- HTTPS JSON under `/api/v1`, 1 MiB cap. Primary origin `https://andvari.<tailnet-domain>` (private network, `tailscale serve` → loopback); break-glass `andvari.monahanhosting.com` (always-on Cloudflare tunnel). Both terminate TLS at the edge; Ktor listens plaintext on `localhost:8080` behind them.
 - `Authorization: Bearer <accessToken>`; server stores only `sha256(token)`. Login sends `authKey`, never the password. (No app-level cert-pinning of the andvari server was found — a possible future hardening item, not a gap in the ZK contract.)
 
 ### B.5 The storage decision this surfaces
@@ -137,13 +137,13 @@ A per-member recovery piece is a **symmetric** secret the member holds at both s
 
 - **At signup**, client generates `recoverySecret` = **≥128 bits from `crypto.randomBytes`** (generated, *never user-typed*). HKDF-split into `recoveryWrapKey` + `recoveryAuthKey` (mirrors the existing auth/wrap split). Wrap the UVK: `recoveryWrappedUvk = Envelope(recoveryWrapKey, UVK, ad="andvari/v1|recovery-uvk|{userId}")`. Show the secret **once**, "type it back to confirm you saved it," then drop it from memory.
 - **Server stores** a new `member_recovery(userId, recoveryWrappedUvk, recoveryVerifier)` row — `recoveryVerifier = crypto_pwhash_str(recoveryAuthKey)` (one-way, exactly like the login verifier). **ZK preserved:** server sees only ciphertext + a one-way hash.
-- **Recovery flow** `POST /recovery/self`: member enters the piece → client re-derives keys, fetches + unwraps `recoveryWrappedUvk` → **UVK in hand** → picks a new password → re-wraps UVK. Server **verifies `recoveryAuthKey` against `recoveryVerifier`** (rate-limited like login), then applies the same reset as admin recovery (overwrite verifier/wrappedUvk/kdf, revoke sessions — `AdminService.kt:99-108`). *This verifier gate is the "account-takeover auth flow" the v6 trustee idea was vetoed for lacking (`docs/design/2026-07-08-v6-idea-tournament.md:23`).*
+- **Recovery flow** `POST /recovery/self`: member enters the piece → client re-derives keys, fetches + unwraps `recoveryWrappedUvk` → **UVK in hand** → picks a new password → re-wraps UVK. Server **verifies `recoveryAuthKey` against `recoveryVerifier`** (rate-limited like login), then applies the same reset as admin recovery (overwrite verifier/wrappedUvk/kdf, revoke sessions — `AdminService.kt:99-108`). *This verifier gate is the "account-takeover auth flow" the v6 trustee idea was vetoed for lacking.*
 - **Entropy:** 128 bits generated is computationally unreachable → **HKDF alone suffices, no Argon2id on the recovery path** (unlike the human-chosen master password). This makes the piece *stronger* than the master password — it strengthens the weakest-link posture, **provided the "generated, never typed" rule holds.**
 - **Form:** reuse the **exact printable sheet + QR** format `recovery-cli` already renders (`Main.kt:79-91`) — zero new deps. (A BIP39 phrase is nicer UX but needs a 2048-word list vendored byte-parity across all four crypto stacks — a follow-up, not MVP. One-time codes are the wrong pattern — they're a 2FA-backup shape, not a key-derivation shape.)
 
 ### C.3 Migration is additive — no re-enroll, no password change, UVK unchanged
 
-Existing accounts (jacob) have an org `escrow` row and no `member_recovery` row. On the next **authenticated, unlocked** session (UVK in memory), the server returns `recoverySetupNeeded=true`; the client offers "set up your recovery phrase," wraps the in-memory UVK, `PUT /recovery/self-setup`. **Because the UVK never changes, the org escrow blob stays valid too** — jacob keeps his admin backstop *and* gains a self-service piece. Same shape as the existing F57 "re-seal on next unlock" nudge.
+Existing accounts (`sam`) have an org `escrow` row and no `member_recovery` row. On the next **authenticated, unlocked** session (UVK in memory), the server returns `recoverySetupNeeded=true`; the client offers "set up your recovery phrase," wraps the in-memory UVK, `PUT /recovery/self-setup`. **Because the UVK never changes, the org escrow blob stays valid too** — `sam` keeps his admin backstop *and* gains a self-service piece. Same shape as the existing F57 "re-seal on next unlock" nudge.
 
 ---
 
@@ -179,7 +179,7 @@ Your stated model wants every client to hold a usable local copy; today only nat
 
 ## E. Build plan once decided (for the recommended Hybrid path)
 
-Full doctrine: design → adversarial breaker → parallel disjoint builders → file-logged gates → find→refute review → fix confirmed → commit → snapshot-first ship → byte-verify → Telegram statement.
+Full doctrine: design → adversarial breaker → parallel disjoint builders → file-logged gates → find→refute review → fix confirmed → commit → snapshot-first ship → byte-verify → status message.
 
 **Change surface (from the survey):**
 - `core/.../crypto/MemberRecovery.kt` (new) — HKDF split + `Envelope`-wrap the UVK under a new `Ad.recovery(userId)`. **Org `Escrow.kt` untouched.**

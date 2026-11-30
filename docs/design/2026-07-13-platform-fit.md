@@ -36,7 +36,7 @@ promised.
 
 ## 1. Extension quick-unlock tier
 
-**User story.** Brynn unlocks the extension at 9:00 to fill one login. At 9:20 she fills
+**User story.** Ana unlocks the extension at 9:00 to fill one login. At 9:20 she fills
 another: the popup demands the full master password again and sits on "unsealing your vault —
 about 6 seconds" (popup.html's own copy). She does this six times a day. She wants the
 Android experience — a quick gesture between full unlocks — without the household's ZK story
@@ -182,7 +182,7 @@ copy (separate audit item).
 
 ## 2. Desktop menu bar + Ctrl+L panic-lock
 
-**User story.** Jacob has the desktop vault open when someone walks in. He hits Ctrl+L —
+**User story.** Sam has the desktop vault open when someone walks in. He hits Ctrl+L —
 muscle memory from every browser and Bitwarden — and the vault locks. Today that key does
 nothing: the only lock is an icon-only button on the Vault screen's toolbar, invisible from
 Settings/Sharing/Trash, and the app has no menu bar at all — six unlabeled icons are the

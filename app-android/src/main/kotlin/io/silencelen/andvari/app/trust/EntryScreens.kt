@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,39 +39,43 @@ import io.silencelen.andvari.core.client.pin.TrustGateWording
 /** One composable per signed-out screen ([EntryScreen]); a screen whose slice has not landed says so. */
 @Composable
 internal fun EntryScreens(model: TrustModel, s: AppSnapshot, screen: EntryScreen) {
-    when (screen) {
-        is EntryScreen.FirstRun -> FirstRunScreen(model, s, screen)
-        is EntryScreen.InviteEntry -> InviteEntryScreen(model, s, screen)
-        is EntryScreen.OwnServer -> OwnServerScreen(model, s, screen)
-        is EntryScreen.TrustGate -> TrustGateScreen(model, s, screen)
-        is EntryScreen.ServerChanged -> ServerChangedScreen(model, s, screen)
-        is EntryScreen.AddressMismatch -> AddressMismatchScreen(model, s, screen)
-        is EntryScreen.Server -> ServerScreen(model, s, screen)
-        is EntryScreen.SignInChoice -> SignInChoiceScreen(model, s, screen)
-        is EntryScreen.Forgot -> ForgotScreen(model, s, screen)
-        is EntryScreen.JoinInvite -> JoinInviteScreen(model, s, screen)
-        is EntryScreen.NotTakingAccounts -> NotTakingAccountsScreen(model, s, screen)
-        is EntryScreen.SignUpEmail -> SignUpEmailScreen(model, s, screen)
-        is EntryScreen.SignUpCode -> SignUpCodeScreen(model, s, screen)
-        is EntryScreen.CreateAccount -> CreateAccountScreen(model, s, screen)
-        is EntryScreen.RecoveryWarning -> RecoveryWarningScreen(model, s, screen)
-        is EntryScreen.Kit -> KitScreenView(model, s, screen.kit)
-        is EntryScreen.SignInServer -> SignInServerScreen(model, s, screen)
-        is EntryScreen.SignIn -> SignInScreen(model, s, screen)
-        is EntryScreen.LinkRequired -> LinkRequiredScreen(model, s, screen)
-        is EntryScreen.LinkDeviceEntry -> LinkDeviceEntryScreen(model, s, screen)
-        is EntryScreen.LinkDeviceWaiting -> LinkDeviceWaitingScreen(model, s, screen)
-        is EntryScreen.LinkDeviceCode -> LinkDeviceCodeScreen(model, s, screen)
-        is EntryScreen.LinkDevicePassword -> LinkDevicePasswordScreen(model, s, screen)
-        is EntryScreen.LinkDeviceEnded -> LinkDeviceEndedScreen(model, s, screen)
-        is EntryScreen.KitEntry -> KitEntryScreen(model, s, screen)
-        is EntryScreen.KitRecover -> KitRecoverScreen(model, s, screen)
-        is EntryScreen.ReplacePassword -> ReplacePasswordScreen(model, s, screen)
-        is EntryScreen.AskOperator -> AskOperatorScreen(model, s, screen)
-        is EntryScreen.OperatorHelp -> OperatorHelpScreen(model, s, screen)
-        is EntryScreen.CheckAccount -> CheckAccountScreen(model, s, screen)
-        // Desktop and CLI only (§9.5): a phone never reaches a server's setup.
-        is EntryScreen.ServerSetup -> NotBuilt(model, s, "ServerSetup")
+    // What a person typed stays only while the journey is the same: a screen of the same class for another server
+    // (a tapped link over an open form, or Back from it) starts with empty fields.
+    key(screen.journey) {
+        when (screen) {
+            is EntryScreen.FirstRun -> FirstRunScreen(model, s, screen)
+            is EntryScreen.InviteEntry -> InviteEntryScreen(model, s, screen)
+            is EntryScreen.OwnServer -> OwnServerScreen(model, s, screen)
+            is EntryScreen.TrustGate -> TrustGateScreen(model, s, screen)
+            is EntryScreen.ServerChanged -> ServerChangedScreen(model, s, screen)
+            is EntryScreen.AddressMismatch -> AddressMismatchScreen(model, s, screen)
+            is EntryScreen.Server -> ServerScreen(model, s, screen)
+            is EntryScreen.SignInChoice -> SignInChoiceScreen(model, s, screen)
+            is EntryScreen.Forgot -> ForgotScreen(model, s, screen)
+            is EntryScreen.JoinInvite -> JoinInviteScreen(model, s, screen)
+            is EntryScreen.NotTakingAccounts -> NotTakingAccountsScreen(model, s, screen)
+            is EntryScreen.SignUpEmail -> SignUpEmailScreen(model, s, screen)
+            is EntryScreen.SignUpCode -> SignUpCodeScreen(model, s, screen)
+            is EntryScreen.CreateAccount -> CreateAccountScreen(model, s, screen)
+            is EntryScreen.RecoveryWarning -> RecoveryWarningScreen(model, s, screen)
+            is EntryScreen.Kit -> KitScreenView(model, s, screen.kit)
+            is EntryScreen.SignInServer -> SignInServerScreen(model, s, screen)
+            is EntryScreen.SignIn -> SignInScreen(model, s, screen)
+            is EntryScreen.LinkRequired -> LinkRequiredScreen(model, s, screen)
+            is EntryScreen.LinkDeviceEntry -> LinkDeviceEntryScreen(model, s, screen)
+            is EntryScreen.LinkDeviceWaiting -> LinkDeviceWaitingScreen(model, s, screen)
+            is EntryScreen.LinkDeviceCode -> LinkDeviceCodeScreen(model, s, screen)
+            is EntryScreen.LinkDevicePassword -> LinkDevicePasswordScreen(model, s, screen)
+            is EntryScreen.LinkDeviceEnded -> LinkDeviceEndedScreen(model, s, screen)
+            is EntryScreen.KitEntry -> KitEntryScreen(model, s, screen)
+            is EntryScreen.KitRecover -> KitRecoverScreen(model, s, screen)
+            is EntryScreen.ReplacePassword -> ReplacePasswordScreen(model, s, screen)
+            is EntryScreen.AskOperator -> AskOperatorScreen(model, s, screen)
+            is EntryScreen.OperatorHelp -> OperatorHelpScreen(model, s, screen)
+            is EntryScreen.CheckAccount -> CheckAccountScreen(model, s, screen)
+            // Desktop and CLI only (§9.5): a phone never reaches a server's setup.
+            is EntryScreen.ServerSetup -> NotBuilt(model, s, "ServerSetup")
+        }
     }
 }
 

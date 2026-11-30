@@ -178,7 +178,7 @@ the state column is updated as each is closed.
 | G42 | low | docs | docs, scripts | 'spec/05 §5.5' is a dangling citation in CONTRIBUTING.md and verify.sh — spec 05 has no §5.5; the rule lives in the 2026-07-15 multi-tenant design doc | fix |
 | G43 | low | docs | extension, docs | extension/README claims the extension 'ships in lockstep with the other clients' — false at HEAD and contradicted by verify.sh's own version-track doctrine | fix |
 | G44 | low | docs | spec | spec 02 §3 passwordHistory writer attribution stale since 0.26.0 (names web as the sole writer; schema comment still says 'no v1 client writes it'), plus 'usage tracking is client-local' misdescribing §8.2 | fix |
-| G45 | low | docs | docs | v6-backlog again lists shipped work as open: F51 (fixed 2026-07-27) unmarked; F54's 'notifyRevoked has zero callers' false at HEAD | fix |
+| G45 | low | docs | docs | The backlog again lists shipped work as open: F51 (fixed 2026-07-27) unmarked; F54's 'notifyRevoked has zero callers' false at HEAD | fix |
 | G46 | low | docs | extension | Stale TODO(extension) on sealedVk marks member shared-vault grants as unbuilt in the extension, which has shipped them since the day the TODO was written | fix |
 | G47 | low | docs | android | Design doc overstates the Android ItemDetail health line: the promised on-demand breach check never shipped | fix |
 | G48 | low | professionalism | docs, scripts | Public signing-keys runbook's Status section contradicts ROADMAP at the same HEAD, and the signed-channel lag it describes has recurred with no automated check | fix |
@@ -203,7 +203,7 @@ the state column is updated as each is closed.
 ## 6. Closure
 
 **Fixed and gate-green (57 of 65):** every finding in §5 marked `fix`, applied across nine
-file-disjoint module agents and verified centrally. The three cross-lane duplicates folded in (the
+file-disjoint module reviewers and verified centrally. The three duplicates across modules folded in (the
 prune no-callsites cluster is the exception — see below), the F03-class native seams (G32, G35, the
 reader-gate trio G21/G22/G23), the a11y set (G24–G28, G31, G57, G58), the usage-teardown race (G03 on
 both native clients), and the ship-blocker (G01) are all closed. Test pins that asserted now-changed

@@ -74,7 +74,7 @@ JSON (not canonical — round-trips freely), `type` inside the ciphertext:
     "until": 1758400000000               //   security input. Older clients preserve it as an unknown key.
   },
   "login": {                             // when type=login
-    "username": "jacob",
+    "username": "sam",
     "password": "…",
     "uris": ["https://github.com/login"],
     "totp": "otpauth://totp/…?secret=BASE32&…",   // optional, full otpauth URI

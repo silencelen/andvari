@@ -1,6 +1,6 @@
 # Quick unlock (Android biometric) + KDF upgrade — design (2026-07-10)
 
-**Status:** cycle-2 design (PLAN-autonomous-2026-07 item 2), resolves backlog **F84** (quick
+**Status:** cycle-2 design, resolves backlog **F84** (quick
 unlock) with **F61** (KDF upgrade) riding along. Spec deltas landed with this doc:
 spec 01 §7 (F61 normative), spec 01 §8.1 (Android quick unlock normative, Windows explicitly
 deferred), spec 05 (asset A7 + the quick-unlock at-rest threat rows). Android **only** this

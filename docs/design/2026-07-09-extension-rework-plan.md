@@ -2,7 +2,7 @@
 
 **Trigger (owner, verbatim):** "the extension installed. and i can log in with it. but its very
 basic, no functionality right now other than the basic popup. not consistent with our theme and
-style. and it does not autofill or save fills" — plus an explicit ask for a deep multi-agent
+style. and it does not autofill or save fills" — plus an explicit ask for a deep parallel-reviewer
 audit → plan → implement pass.
 
 **Method:** 5-lens parallel audit (autofill mechanics, product parity, theme/design,

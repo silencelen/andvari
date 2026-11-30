@@ -77,7 +77,14 @@ class IphoneRowsEveryKindTest {
             val s = api.snapshot
             val name = s.entry?.javaClass?.simpleName ?: s.locked?.javaClass?.simpleName ?: "none"
             s.entry?.let { reached += it.javaClass }
-            val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene")
+            assertEquals(s.phase.name + ":" + name, l.screenKey, "$scene")
+            // The sign-in choice and the forgotten password are drawn as their own rows (IphoneSignInChoiceRowsTest,
+            // IphoneForgotRowsTest); every other screen is not yet.
+            if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot) {
+                crashes.none()
+                continue
+            }
+            val line =assertIs<IphoneRow.Line>(l.rows.single(), "$scene")
             assertEquals("notDrawn.$name", line.id, "$scene")
             assertEquals(s.phase.name + ":" + name, l.screenKey, "$scene")
             crashes.none()

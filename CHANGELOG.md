@@ -1698,7 +1698,7 @@ the web client is unchanged except its version string. Card creation stays dark 
   Desktop gained Enter-to-submit / Escape-to-dismiss everywhere, note creation, and a shared-vault
   badge; its two-factor status stopped spinning forever beside its own error. The autofill process
   now locks on idle like the app does. A password is never offered into a one-time-code box.
-- **Web daily-UX (QW-2, already live on CT122).** Master-password strength floor at enrollment and
+- **Web daily-UX (QW-2, already live on the reference server).** Master-password strength floor at enrollment and
   change; search covers notes, every website, and card names; Back steps through screens instead of
   dumping you to the lock screen; masked editor password with a confirm before Generate overwrites;
   session token lifetimes editable in Admin.
@@ -1744,20 +1744,19 @@ device; the server sees only ordinary encrypted puts.
   the sync pull's OR-join lost its index bound and scanned every granted item on every
   pull — rewritten as two disjoint indexed arms (no-op pull query ~150× faster); orphan GC
   no longer holds the DB lock across filesystem work (max request stall 591 ms → ≤16 ms);
-  a partial index makes the Trash janitor scan O(tombstones). Full measurements in
-  `docs/design/2026-07-09-importers-perf-addendum.md`; pull paging deliberately
+  a partial index makes the Trash janitor scan O(tombstones). Pull paging is deliberately
   recommend-only (10.4 MB / ~300 ms at 10k does not justify a wire change yet).
 
 ## 0.7.0 — cards & wallet items (2026-07-09, cross-platform release; card-create dark under Option A)
 
 The full cards cycle in one day (design: `docs/design/2026-07-09-cards-wallet.md`,
-tournament-settled), built phase-by-phase as parallel subagent workstreams with an
+tournament-settled), built phase-by-phase as parallel workstreams with an
 adversarial review gating every slice (4 review workflows, 15 confirmed findings across
 them, ALL fixed same-day). Additive end to end: fielded 0.6.0 web/Android, the 0.2.x
 desktop MSI, and the 0.6.1 extension keep working untouched. **Card CREATION ships dark on
 every client** (`CARD_CREATE_ENABLED` ×2 + the extension's save-flow scope — the Option A
 rollout gate; the flip checklist lives in the design doc and fires when the 0.2.x MSI is
-retired). Server+web deployed to CT122; Android APK on devstore; Linux `.deb` + 0.7.0
+retired). Server+web deployed to the reference server; Android APK on devstore; Linux `.deb` + 0.7.0
 extension zips on `/downloads`; Windows `.msi` = owner build (`ops/windows-build.md`).
 
 - **Native card UI (Android + desktop).** Thin per-client editor/detail sections over a new
@@ -1817,7 +1816,7 @@ extension zips on `/downloads`; Windows `.msi` = owner build (`ops/windows-build
 The "fat-finger seatbelt" release — the version bump (0.5.0 → 0.6.0) that gathers this cycle's
 user-facing features into a coordinated release across web, Android, and desktop. Additive and
 backward-compatible: the server's per-platform `minVersion` gate is unset, so older 0.5.0 clients
-keep working. Web + server deployed to CT122; Android APK on devstore; Linux `.deb` published to
+keep working. Web + server deployed to the reference server; Android APK on devstore; Linux `.deb` published to
 `/downloads`; Windows `.msi` follows (owner build). Every server-side piece was DB-snapshotted,
 health-checked, and adversarially reviewed before ship.
 
@@ -1840,10 +1839,10 @@ health-checked, and adversarially reviewed before ship.
   from the printed sheet), F59 admin escrow-download, a passed account-recovery drill, and the
   pre-migration integrity batch — together unblocking the real-secrets migration.
 
-## v6-QW1 — TOTP-QR + devices hub + purge gauges (2026-07-08, deployed CT122)
+## v6-QW1 — TOTP-QR + devices hub + purge gauges (2026-07-08, deployed to the reference server)
 
 Additive to 0.5.0 (no client-version bump — web+server only; Android/desktop unchanged at
-0.5.0). Deployed to CT122 and verified (bundle sha matches repo dist, both new gauges live in
+0.5.0). Deployed to the reference server and verified (bundle sha matches repo dist, both new gauges live in
 `/metrics`); adversarial review 7/7 confirmed → fixed/documented before ship.
 
 - **Two-factor QR + a "get andvari on your devices" hub (v6-QW1, web + server).** Server-TOTP
@@ -1861,7 +1860,7 @@ Additive to 0.5.0 (no client-version bump — web+server only; Android/desktop u
 ## 0.5.0 — shared-vault lifecycle "Skipti" (2026-07-08)
 
 Owner gripe 1 closed fleet-wide: shared vaults are no longer immortal. Server schema v4
-(live on CT122, migrated with a pre-v4 snapshot), web UI deployed, Android APK
+(live on the reference server, migrated with a pre-v4 snapshot), web UI deployed, Android APK
 vc 16260489 on devstore; the desktop app inherits the client protections through the
 shared engine (UI parity rides the future MSI rebuild). All wire changes additive —
 fielded 0.4.0/0.2.x clients unaffected, no minVersion pin armed.
@@ -1987,7 +1986,7 @@ constant was pinned once, by batch B4).
   escrow uploads are structurally validated; a typed 426 upgrade-path surfaced in the
   client API + an admin drill doc; recovery-cli gained an offline escrow-canary
   `verify` and a portable fat jar; Uptime-Kuma now watches `/healthz` via a
-  heimdall-relayed push monitor (dead-mans if heimdall dies too).
+  hypervisor-relayed push monitor (dead-mans if the hypervisor host dies too).
 - Fielded 0.3.0 clients keep working; no wire or schema changes require upgrade.
 
 ## 0.3.0 — family sharing, offline cache, CSV import, autofill
@@ -2017,8 +2016,8 @@ constant was pinned once, by batch B4).
 
 ## 0.2.4 — default to the tailnet server
 
-- Default server URL is now https://andvari.taila2dff2.ts.net (reachable from any
-  Tailscale device; the old .2.122 LAN IP isn't, from off-VLAN-2). Existing installs
+- Default server URL is now https://andvari.<tailnet-domain> (reachable from any
+  Tailscale device; the old LAN address isn't, from off its own network segment). Existing installs
   on the old default auto-migrate once. Changing the server now reloads the recovery
   key immediately (no restart).
 
@@ -2057,7 +2056,7 @@ constant was pinned once, by batch B4).
 First Android client for the in-house andvari password manager.
 
 - Sign in and enroll (invite + recovery-fingerprint confirmation) against the
-  andvari server (default CT 122, `192.168.2.122`; configurable in the sign-in
+  andvari server (by default the reference server's address; configurable in the sign-in
   screen).
 - Zero-knowledge: your master password derives all keys on-device; the server only
   ever sees ciphertext. A relaunch re-prompts for the master password (the vault key

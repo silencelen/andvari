@@ -236,4 +236,4 @@ Sharing.tsx only), so ownership stays disjoint.
 find→refute review before any cut. Version lockstep ×4 → 0.13.1. Server jar changes (janitor) →
 snapshot-first deploy (`VACUUM INTO` script + integrity check + **vzdump** since the jar
 changes), then web/server via `ops/deploy.sh`, APK via ship pipeline, deb + manifest MERGE.
-Verify served bytes. Telegram statement after.
+Verify served bytes. Status message after.

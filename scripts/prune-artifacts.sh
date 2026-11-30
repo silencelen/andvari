@@ -36,7 +36,7 @@
 #      only reason to serve an old installer from a public path at all. Older ones are pruned.
 #   3. Operator manifest BACKUPS leave the web root. `manifest.json.<anything>` and
 #      `manifest.json.sig.<anything>` are moved to $DL_BACKUP_DIR (a sibling directory the server
-#      does not serve), never deleted — the durable archive lives on huginn under
+#      does not serve), never deleted — the durable archive lives on the build host under
 #      ~/.andvari/manifest-archive, and these are a second copy, but they are ALSO a publicly
 #      fetchable, still-validly-signed older manifest pair sitting next to the live one, which is
 #      not something a public directory should offer.
@@ -193,7 +193,7 @@ if [ "$DO_DL" = 1 ]; then
 EOM
     exit 2
   }
-  # Word-split on purpose: this is a command PREFIX ("ssh host pct exec 122 --"), not one word.
+  # Word-split on purpose: this is a command PREFIX ("ssh host <container exec prefix> --"), not one word.
   # shellcheck disable=SC2206
   DL_EXEC_ARGV=( $DL_EXEC )
   dl_sh() { "${DL_EXEC_ARGV[@]}" sh -c "$1"; }
