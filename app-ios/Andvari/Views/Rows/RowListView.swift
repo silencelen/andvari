@@ -168,6 +168,8 @@ struct RowView: View {
             RowMarkView(row: r)
         case let r as IphoneRow.Gap:
             RowGapView(row: r)
+        case let r as IphoneRow.Many:
+            RowManyView(row: r)
         default:
             RowUnknownView(row: row)
         }

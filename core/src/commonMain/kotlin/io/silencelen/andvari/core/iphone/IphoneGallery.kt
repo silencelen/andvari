@@ -19,7 +19,8 @@ internal class IphoneGallery(private val form: IphoneForm) {
             1 -> form.list("gallery:notices", false, false, true) { notices() }
             2 -> form.list("gallery:presses", false, false, false) { presses() }
             3 -> form.list("gallery:inputs", false, false, false) { inputs() }
-            else -> form.list("gallery:asks", false, true, false) { asks() }
+            4 -> form.list("gallery:asks", false, true, false) { asks() }
+            else -> form.list("gallery:lists", false, false, false) { lists() }
         }
     }
 
@@ -171,8 +172,24 @@ internal class IphoneGallery(private val form: IphoneForm) {
         }
     }
 
+    // ---- 5: a long list ----
+
+    private fun lists(): List<IphoneRow> = buildList {
+        add(IphoneRow.Title("lists.title", g("a long list"), false, false))
+        addAll(said("lists"))
+        val entries = (1..ENTRIES).map { n ->
+            val id = "e" + n.toString().padStart(2, '0')
+            form.entry("lists.many", id, g("entry", n.toString()), if (n % 2 == 1) g("its second line", n.toString()) else null, n != 2) { run ->
+                form.say(g("tapped", id))
+                run.done()
+            }
+        }
+        add(form.many("lists.many", entries))
+    }
+
     companion object {
-        const val PAGES = 5
+        const val PAGES = 6
+        private const val ENTRIES = 40
         private const val MOMENT_MS = 1_764_000_000_000L
         private const val FILE_NAME = "gallery.txt"
         private const val FILE_BYTES = "a file of the gallery"

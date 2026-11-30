@@ -109,7 +109,7 @@ class IphoneTapPlaceTest {
     fun noListTheProductBuildsHasTwoRowsThatClaimOneOffer() {
         val b = RowsBed()
         val lists = (0 until b.screens.galleryPages).map { b.screens.gallery(it) } + b.screens.rows
-        assertEquals(6, lists.size, "the gallery's pages and the screen on show")
+        assertEquals(b.screens.galleryPages + 1, lists.size, "the gallery's pages and the screen on show")
         for (l in lists) {
             val claims = ArrayList<List<String>>()
             placed(l.rows, listOf("top")) { r, place ->

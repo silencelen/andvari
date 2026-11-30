@@ -31,7 +31,7 @@ class IphoneRowsEveryKindTest {
      * Kinds the iPhone app cannot draw yet, so no gallery page shows them (the app walks every gallery page). A kind
      * leaves this set when its gallery page is added; while it is here, the gallery must not show it.
      */
-    private val notDrawnYet: Set<Class<*>> = setOf(IphoneRow.Many::class.java)
+    private val notDrawnYet: Set<Class<*>> = emptySet()
 
     /** Attack: a kind of row, or a look, a style, a tone or a kind of input, that no gallery list holds. */
     @Test

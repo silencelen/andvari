@@ -3,7 +3,8 @@ import XCTest
 /// The gallery of rows of the shared code, drawn by the one view that draws any list of rows, in a Debug build started
 /// with `-AndvariNewEngine -AndvariRowGallery`. It walks every page and finds each row by its id (the ids of the shared
 /// code's gallery): an echoed input changes the title that follows it, a pick and a tick change the lines that follow
-/// them, and a press that sends two of three inputs is enabled only once both hold text, and answers when pressed. It
+/// them, a press that sends two of three inputs is enabled only once both hold text, and answers when pressed, and an
+/// entry of a long list, scrolled to where the lazy list has not built it yet, changes the line that names it. It
 /// reads no words: a line is held only against what it said before. When it fails, it prints what the app shows.
 final class RowGalleryUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.silencelen.andvari")
@@ -18,7 +19,7 @@ final class RowGalleryUITests: XCTestCase {
         app.launchArguments = ["-AndvariNewEngine", "-AndvariRowGallery"]
         app.launch()
 
-        // Page 1 of 5: words.
+        // Page 1 of 6: words.
         require("words.title", "the gallery's first page")
         require("words.line.mono", "the first page's lines")
         require("words.code.numbered", "the first page's code")
@@ -78,7 +79,38 @@ final class RowGalleryUITests: XCTestCase {
         }
         alert.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(holds(NSPredicate(format: "exists == false"), alert), "the question over the screen stayed; \(describeScreen())")
+        next()
+
+        // Page 6: a long list. Each entry is found by its row's id and its own id; a tap changes the line it says.
+        require("lists.title", "the long list's page")
+        require("lists.many.e01", "the long list's first entry")
+        XCTAssertFalse(require("lists.many.e02", "the entry that is not enabled").isEnabled, "an entry that is not enabled can be tapped; \(describeScreen())")
+        require("lists.many.e03", "the long list's third entry").tap()
+        let said = require("lists.said", "the line that names the entry tapped last")
+        let saidThird = said.label
+        require("lists.many.e05", "the long list's fifth entry").tap()
+        changes(said, from: saidThird, "the line that names the entry tapped last")
+        let saidFifth = said.label
+        let last = scrollTo("lists.many.e40", "the long list's last entry")
+        last.tap()
+        changes(said, from: saidFifth, "the line that names the entry tapped last")
         XCTAssertFalse(element("rows-gallery-next").isEnabled, "the last page offers a next page; \(describeScreen())")
+    }
+
+    /// The element with this id, scrolled to: a lazy list builds an entry only once it comes near the screen, so the
+    /// screen is swiped up, at most twelve times, until the entry is there and can be tapped.
+    private func scrollTo(_ id: String, _ what: String) -> XCUIElement {
+        let found = element(id)
+        var swipes = 0
+        while !(found.exists && found.isHittable) {
+            if swipes >= 12 {
+                XCTFail("no \(what) (\(id)) after \(swipes) swipes; \(describeScreen())")
+                break
+            }
+            app.swipeUp()
+            swipes += 1
+        }
+        return found
     }
 
     /// The element of the row or control with this id, wherever it stands; it must come within the wait.
