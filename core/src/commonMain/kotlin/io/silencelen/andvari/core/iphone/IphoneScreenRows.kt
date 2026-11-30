@@ -23,6 +23,8 @@ internal object IphoneScreenRows {
         val entry = snapshot.entry
         val frame: (List<IphoneRow>) -> List<IphoneRow> = { own -> IphoneFrameRows.inFront(form, model, now, own) }
         return when {
+            place.screen == EntryScreen.FirstRun::class && entry is EntryScreen.FirstRun ->
+                IphoneEntryRows.firstRun(form, keyOf(place), now, actions, frame)
             place.screen == EntryScreen.SignInChoice::class && entry is EntryScreen.SignInChoice ->
                 IphoneEntryRows.signInChoice(form, keyOf(place), now, actions, frame)
             place.screen == EntryScreen.Forgot::class && entry is EntryScreen.Forgot ->

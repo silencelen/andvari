@@ -348,6 +348,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     /** The one line of a screen whose rows are not built yet. */
     SCREEN_NOT_DRAWN("this screen is not drawn yet"),
 
+    /** The one line of a screen whose rows could not be built when it was read: the fault is said above the screen. */
+    SCREEN_DRAW_FAILED("this screen could not be drawn"),
+
     /** Every word of the gallery of rows: none of it is a sentence for a person. Its parts say what the row shows. */
     GALLERY("gallery"),
 }

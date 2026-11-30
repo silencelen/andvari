@@ -175,7 +175,7 @@ class IphoneForgotRowsTest {
         for (scene in FakeScene.entries) {
             val b = RowsBed(scene)
             val s = b.api.snapshot
-            if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot) continue
+            if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun) continue
             phases += s.phase
             val place = b.m.placeOf(s)
             val l = b.screens.rows

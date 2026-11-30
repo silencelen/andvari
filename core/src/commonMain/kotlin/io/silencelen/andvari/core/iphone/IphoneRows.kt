@@ -105,7 +105,9 @@ sealed class IphoneRow(val id: String) {
      * A button or a text link. [under]: a line of words under the label. [busy]: a spinner stands in place of the label
      * and a press does nothing. [sends]: the ids of the [Input] rows whose typed text this press hands to [tap]; it is
      * enabled only while each of them holds text, and its tap gets no other text. [returnsFile]: Swift calls
-     * [IphoneTap.file] in place of [IphoneTap.press] and offers the file it gets to be saved.
+     * [IphoneTap.file] in place of [IphoneTap.press] and offers the file it gets to be saved. [givesClip]: Swift calls
+     * [IphoneTap.clip] in place of [IphoneTap.press], puts the text it gets on the clipboard and takes it off again once
+     * the clip's time is up.
      */
     class Press internal constructor(
         id: String,
@@ -116,6 +118,7 @@ sealed class IphoneRow(val id: String) {
         val busy: Boolean,
         val sends: List<String>,
         val returnsFile: Boolean,
+        val givesClip: Boolean,
         val tap: IphoneTap,
     ) : IphoneRow(id)
 
@@ -176,6 +179,13 @@ sealed class IphoneRow(val id: String) {
      */
     class Ask internal constructor(id: String, val question: IphoneText, val body: List<IphoneRow>, val yes: Press, val no: Press, val over: Boolean) : IphoneRow(id)
 
+    /**
+     * One row that holds an ordered list of [entries], however long (a vault's hundreds of logins, say). The tap of an
+     * entry is told apart by this row's [id] and the entry's own id, never by where the entry stands in the list, so an
+     * entry added or taken away above another, or a new order, does not change what a kept tap acts on. May be empty.
+     */
+    class Many internal constructor(id: String, val entries: List<IphoneEntry>) : IphoneRow(id)
+
     /** The app's mark at the top of a first screen. */
     class Mark internal constructor(id: String) : IphoneRow(id)
 
@@ -183,16 +193,38 @@ sealed class IphoneRow(val id: String) {
     class Gap internal constructor(id: String) : IphoneRow(id)
 }
 
+/**
+ * One entry of a [IphoneRow.Many]: an [id] unique within its row, a [title], an optional second line [detail], and
+ * whether it is [enabled]. Swift uses the row's id with [id] as the entry's identity and accessibility identifier, and
+ * calls [IphoneTap.press] of [tap] with no texts when the entry is tapped. [row] is the id of the row it was made for:
+ * drawn in a row of another id, it never acts.
+ */
+class IphoneEntry internal constructor(
+    val id: String,
+    val title: IphoneText,
+    val detail: IphoneText?,
+    val enabled: Boolean,
+    internal val row: String,
+    val tap: IphoneTap,
+)
+
 /** A file a press made, to be offered to the phone's own way of saving a file. */
 class IphoneFile internal constructor(val bytes: ByteArray, val name: String)
 
 /**
- * What a [IphoneRow.Press], a [IphoneRow.Back] or a [IphoneRow.Pick] does. Swift calls it from the main thread with the
+ * A text a press made at its tap for the clipboard, and the milliseconds after which the copy must be gone from it. Made
+ * anew at each tap and kept nowhere by the shared code; a plain class, so that its text never shows when it is printed.
+ */
+class IphoneClip internal constructor(val text: String, val goneAfterMs: Long)
+
+/**
+ * What a [IphoneRow.Press], a [IphoneRow.Back], a [IphoneRow.Pick] or an [IphoneEntry] does. Swift calls it from the main thread with the
  * texts of the [IphoneRow.Press.sends] rows. It returns nothing and never throws into Swift: what happened shows in the
  * next list. A press already running is not started a second time. A tap may be kept across lists of its screen: it acts
  * while exactly one row of the newest list of its screen draws the same tap enabled at the same place, and exactly one
  * row of that list built again at the tap does too, and then as the tap of that fresh list does. A tap whose screen has
- * moved on, or was left and read again since, does nothing; so does a tap that was never read in a list.
+ * moved on, or was left and read again since, does nothing; so does a tap that was never read in a list. The place of
+ * an [IphoneEntry] is its row's id, whatever its position among the row's entries.
  */
 class IphoneTap internal constructor(
     private val form: IphoneForm,
@@ -205,6 +237,7 @@ class IphoneTap internal constructor(
     internal val live: Boolean,
     internal val action: ((Map<String, String>, IphoneRun) -> Unit)?,
     internal val makeFile: ((Map<String, String>) -> IphoneFile?)?,
+    internal val makeClip: (() -> IphoneClip?)?,
 ) {
     /** Where the list that read this tap draws its row ([IphoneForm.list]); null before a list read and for two places. */
     internal var place: List<String>? = null
@@ -213,6 +246,9 @@ class IphoneTap internal constructor(
 
     /** The file of a press that [IphoneRow.Press.returnsFile]; null when there is none (nothing to save). */
     fun file(typed: Map<String, String>): IphoneFile? = form.file(this, typed)
+
+    /** The clip of a press that [IphoneRow.Press.givesClip], made at this call; null when there is none (nothing to copy). */
+    fun clip(): IphoneClip? = form.clip(this)
 }
 
 /**

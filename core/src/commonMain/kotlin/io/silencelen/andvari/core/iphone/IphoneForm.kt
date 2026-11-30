@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.client.ClientPolicyClamps
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -168,6 +169,12 @@ internal class IphoneForm(
         // no place, so it acts at neither.
         val tapPlaces = HashMap<IphoneTap, List<String>?>()
         val scanPlaces = HashMap<IphoneScanRead, List<String>?>()
+        fun claim(tap: IphoneTap, place: List<String>, offerable: Boolean) {
+            val at = tap.offer + place
+            claims[at] = (claims[at] ?: 0) + 1
+            tapPlaces[tap] = if (tap !in tapPlaces || tapPlaces[tap] == place) place else null
+            if (tap.live && offerable) offered[at] = tap
+        }
         placed(rows, TOP) { r, place ->
             if (r is IphoneRow.Input && r.echo) echo += r.id
             if (r is IphoneRow.Tick && r.enabled) tick += r.id
@@ -177,11 +184,12 @@ internal class IphoneForm(
                 is IphoneRow.Pick -> r.tap
                 else -> null
             }
-            if (tap != null) {
-                val at = tap.offer + place
-                claims[at] = (claims[at] ?: 0) + 1
-                tapPlaces[tap] = if (tap !in tapPlaces || tapPlaces[tap] == place) place else null
-                if (tap.live) offered[at] = tap
+            if (tap != null) claim(tap, place, true)
+            if (r is IphoneRow.Many) {
+                // Every entry of the row stands at one place, the row's own, so that its position among the entries
+                // never decides which entry a tap acts on; two entries of one id in one row claim one offer at it.
+                val at = listOf("many", r.id)
+                for (e in r.entries) claim(e.tap, at, e.row == r.id)
             }
             if (r is IphoneRow.Scan) {
                 val scan = r.read
@@ -341,12 +349,33 @@ internal class IphoneForm(
         action: (Map<String, String>, IphoneRun) -> Unit,
     ): IphoneRow.Press {
         val shownBusy = busy || running(id)
-        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, sends, false, tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null))
+        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, sends, false, false, tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null))
     }
 
     /** A press whose tap makes a file to save ([IphoneTap.file]); its [IphoneTap.press] does nothing. */
     fun filePress(id: String, label: IphoneText, style: IphonePressStyle, enabled: Boolean, sends: List<String>, file: (Map<String, String>) -> IphoneFile?): IphoneRow.Press =
-        IphoneRow.Press(id, label, null, style, enabled, false, sends, true, tapOf(listOf("file", id), id, sends, enabled, null, file))
+        IphoneRow.Press(id, label, null, style, enabled, false, sends, true, false, tapOf(listOf("file", id), id, sends, enabled, null, file))
+
+    /**
+     * A press whose tap gives a text for the clipboard ([IphoneTap.clip]); its [IphoneTap.press] and [IphoneTap.file] do
+     * nothing. [text] and [goneAfterMs] are called only at a tap the list built then offers, once each, never at a read;
+     * a null or empty [text] gives no clip, and the time is clamped into one second to the clipboard's ceiling.
+     */
+    fun clipPress(
+        id: String,
+        label: IphoneText,
+        under: IphoneText?,
+        style: IphonePressStyle,
+        enabled: Boolean,
+        goneAfterMs: () -> Long,
+        text: () -> String?,
+    ): IphoneRow.Press {
+        val clip = {
+            val made = text()
+            if (made.isNullOrEmpty()) null else IphoneClip(made, clipTime(goneAfterMs()))
+        }
+        return IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), false, true, tapOf(listOf("clip", id), id, emptyList(), enabled, null, null, clip))
+    }
 
     fun back(id: String, label: IphoneText, enabled: Boolean, action: () -> Unit): IphoneRow.Back =
         IphoneRow.Back(id, label, enabled, tapOf(listOf("back", id), id, emptyList(), enabled && !running(id), { _, run -> action(); run.done() }, null))
@@ -354,6 +383,21 @@ internal class IphoneForm(
     /** One choice of [group]; its tap chooses it. */
     fun pick(id: String, group: String, label: IphoneText, detail: IphoneText?, enabled: Boolean): IphoneRow.Pick =
         IphoneRow.Pick(id, label, detail, chosen(group) == id, enabled, tapOf(listOf("pick", group, id), id, emptyList(), enabled, { _, run -> choose(group, id); run.done() }, null))
+
+    /** A row of [entries] in their order, each made by [entry] for this row's [id]; it may hold none. */
+    fun many(id: String, entries: List<IphoneEntry>): IphoneRow.Many = IphoneRow.Many(id, entries)
+
+    /**
+     * An entry of the [IphoneRow.Many] of id [row]. Its tap is told apart by [row] and [id], never by its position: it
+     * acts as the entry of that id in that row of the list built at the tap, while exactly one entry of that id stands
+     * enabled in that row both of the newest list read and of the list built at the tap. One run in flight for each
+     * entry of each key: a second tap before [action]'s run ended does nothing.
+     */
+    fun entry(row: String, id: String, title: IphoneText, detail: IphoneText?, enabled: Boolean, action: (IphoneRun) -> Unit): IphoneEntry {
+        val runId = entryRun(row, id)
+        val tap = tapOf(listOf("entry", row, id), runId, emptyList(), enabled && !running(runId), { _, run -> action(run) }, null)
+        return IphoneEntry(id, title, detail, enabled, row, tap)
+    }
 
     fun tickRow(id: String, label: IphoneText, enabled: Boolean): IphoneRow.Tick = IphoneRow.Tick(id, label, ticked(id), enabled, IphoneTickTap(this, key, generation, id))
 
@@ -368,8 +412,15 @@ internal class IphoneForm(
      * A tap that holds the form being built on: this form's key and generation, and what the tap is ([offer]). It is
      * offered only once a list read walks its row.
      */
-    private fun tapOf(offer: List<String>, id: String, sends: List<String>, live: Boolean, action: ((Map<String, String>, IphoneRun) -> Unit)?, file: ((Map<String, String>) -> IphoneFile?)?) =
-        IphoneTap(this, key, generation, offer, id, sends, live, action, file)
+    private fun tapOf(
+        offer: List<String>,
+        id: String,
+        sends: List<String>,
+        live: Boolean,
+        action: ((Map<String, String>, IphoneRun) -> Unit)?,
+        file: ((Map<String, String>) -> IphoneFile?)?,
+        clip: (() -> IphoneClip?)? = null,
+    ) = IphoneTap(this, key, generation, offer, id, sends, live, action, file, clip)
 
     // ---- the taps ----
 
@@ -423,6 +474,15 @@ internal class IphoneForm(
         val given = named(now.sends, typed) ?: return null
         var made: IphoneFile? = null
         contained({}) { made = make(given) }
+        return made
+    }
+
+    /** The clip of the same clip press of the list built at the tap, made now, as [offered] says; null for any other tap. */
+    fun clip(tap: IphoneTap): IphoneClip? {
+        val now = offered(tap) ?: return null
+        val make = now.makeClip ?: return null
+        var made: IphoneClip? = null
+        contained({}) { made = make() }
         return made
     }
 
@@ -494,6 +554,15 @@ internal class IphoneForm(
     companion object {
         /** The place of a row drawn straight in the list. */
         private val TOP = listOf("top")
+
+        /** The time after which a copy must be gone, clamped into one second to the clipboard's ceiling. */
+        private fun clipTime(ms: Long): Long = ms.coerceIn(1_000L, ClientPolicyClamps.CLIPBOARD_CLEAR_MAX_SECONDS * 1_000L)
+
+        /**
+         * The name under which the run of the entry [id] of row [row] is kept in flight: the row's length first, so that
+         * no two pairs of a row and an entry share one.
+         */
+        private fun entryRun(row: String, id: String): String = "entry:${row.length}:$row:$id"
 
         /**
          * Every row of [rows] with its place: [place] for the rows of [rows] themselves; inside a question of id q, its

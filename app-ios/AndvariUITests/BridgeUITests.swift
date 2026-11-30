@@ -2,8 +2,8 @@ import XCTest
 
 /// The new engine's first screen, drawn by a Debug build started with `-AndvariNewEngine`. It needs no server and no
 /// seeded account: a fresh install shows the first screen. The root draws the rows the shared code hands for the screen
-/// on show; the first screen has no rows of its own yet, so its list is the one line of a screen not drawn, under an id
-/// that holds the screen's class. When it fails, it prints what the app shows, so the job's log says why.
+/// on show; the first screen's first row is its invite choice. When it fails, it prints what the app shows, so the
+/// job's log says why.
 final class BridgeUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.silencelen.andvari")
 
@@ -16,7 +16,7 @@ final class BridgeUITests: XCTestCase {
         app.launchArguments = ["-AndvariNewEngine"]
         app.launch()
 
-        let line = app.descendants(matching: .any).matching(identifier: "notDrawn.FirstRun").firstMatch
+        let line = app.descendants(matching: .any).matching(identifier: "firstRun.invite").firstMatch
         guard line.waitForExistence(timeout: 60) else {
             XCTFail("no row of the first screen on the new root; \(describeScreen())")
             return

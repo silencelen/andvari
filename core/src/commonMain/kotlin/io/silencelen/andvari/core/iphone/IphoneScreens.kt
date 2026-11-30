@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AppSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -67,6 +68,10 @@ class IphoneScreens internal constructor(
     scope: CoroutineScope,
     private val onChange: (IphoneScreenPart) -> Unit,
     internal val watched: List<Pair<IphoneScreenPart, StateFlow<*>>> = watchedOf(model),
+    /** The list of the screen on show, built over the form it is given ([IphoneScreenRows.of]). */
+    private val screenOf: (IphoneForm, IphoneTrustModel, Place, AppSnapshot, IphoneActions, () -> AppSnapshot) -> IphoneRowList = IphoneScreenRows::of,
+    /** The gallery's pages, built over the form it is given ([IphoneGallery.page]). */
+    galleryOf: (IphoneForm) -> (Int) -> IphoneRowList = { IphoneGallery(it)::page },
 ) {
     /** What a Swift screen calls on the model: its plain methods and typed parts ([IphoneActions]). */
     val actions: IphoneActions = IphoneActions(model)
@@ -144,10 +149,60 @@ class IphoneScreens internal constructor(
     /** The form whose list was read last: the one [tick] and [typed] reach. */
     private var shown: IphoneForm = form
 
-    private val galleryRows = IphoneGallery(galleryForm)
+    private val galleryPage: (Int) -> IphoneRowList = galleryOf(galleryForm)
 
-    /** The screen on show, as rows. Reading it asks the engine nothing. */
-    val rows: IphoneRowList get() = model.snapshots.value.let { s -> IphoneScreenRows.of(form, model, model.placeOf(s), s, actions) { model.snapshots.value } }
+    /**
+     * The screen on show, as rows. Reading it asks the engine nothing, and it never throws: a build that throws reads
+     * as one line ([drawFailed]).
+     */
+    val rows: IphoneRowList get() {
+        val s = model.snapshots.value
+        val place = model.placeOf(s)
+        return drawn(form, { IphoneScreenRows.keyOf(place) }) { screenOf(form, model, place, s, actions) { model.snapshots.value } }
+    }
+
+    /** Each form with the key of the screen whose failed build was said, until a read of that form builds again. */
+    private val failedSaid = HashMap<IphoneForm, String>()
+
+    /**
+     * [read] of a list of [of], contained: Swift's reads of the rows are not marked as throwing, so a throw that left
+     * them would end the app. A cancellation leaves as it leaves a tap's build; anything else reads as [drawFailed].
+     */
+    private inline fun drawn(of: IphoneForm, key: () -> String, read: () -> IphoneRowList): IphoneRowList {
+        val list = try {
+            read()
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            return drawFailed(of, key(), t)
+        }
+        failedSaid.remove(of)
+        return list
+    }
+
+    /**
+     * The list under [key] of a screen whose build threw [t]: one line that says it could not be drawn, and nothing to
+     * tap, read through [of] so that a tap kept from the list before acts no more. [t] is said as a tap's build says it
+     * (the lock as the lock, anything else as a fault), once for the screen while its build keeps throwing: each thing
+     * said is a change, and a change makes Swift read the rows again, so saying it at each read would never end. The
+     * next read builds anew.
+     *
+     * Read from inside a build of [of] (a read inside the screen's own build, or inside a tap's), the form refuses even
+     * this list: [t] is then left to that build, whose own containment says it.
+     */
+    private fun drawFailed(of: IphoneForm, key: String, t: Throwable): IphoneRowList {
+        val list = try {
+            of.list(key, false, false, false) {
+                listOf(IphoneRow.Line("drawFailed.$key", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_DRAW_FAILED), IphoneLineLook.QUIET))
+            }
+        } catch (busy: IllegalStateException) {
+            throw t
+        }
+        if (failedSaid[of] != key) {
+            failedSaid[of] = key
+            if (Overtaken.isLock(t)) model.sayLockOvertook() else model.fault(null)
+        }
+        return list
+    }
 
     /**
      * For the shared code's own tests: a [IphoneRow.Tick] of the newest list was ticked or cleared; another id changes
@@ -164,8 +219,16 @@ class IphoneScreens internal constructor(
     /** How many pages the gallery of rows has. */
     val galleryPages: Int get() = IphoneGallery.PAGES
 
-    /** One page of the gallery of rows: every kind of row and every behaviour; a page out of range is the nearest one. */
-    fun gallery(page: Int): IphoneRowList = galleryRows.page(page)
+    /**
+     * One page of the gallery of rows: every kind of row and every behaviour; a page out of range is the nearest one. It
+     * never throws: a build that throws reads as one line, as [rows] does.
+     */
+    fun gallery(page: Int): IphoneRowList = drawn(galleryForm, { galleryForm.key ?: GALLERY_KEY }) { galleryPage(page) }
+
+    private companion object {
+        /** The key of a gallery page whose build threw before the gallery's form took the page's own key. */
+        const val GALLERY_KEY = "gallery"
+    }
 
     /** The end of the model and of this watcher: nothing is called after it. */
     fun close() {

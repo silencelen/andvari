@@ -153,8 +153,8 @@ class IphoneSignInChoiceRowsTest {
         for (scene in FakeScene.entries) {
             val b = RowsBed(scene)
             val s = b.api.snapshot
-            // The forgotten password is drawn as its own rows too (IphoneForgotRowsTest).
-            if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot) continue
+            // The forgotten password and the first screen are drawn as their own rows too (IphoneForgotRowsTest, IphoneFirstRunRowsTest).
+            if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun) continue
             phases += s.phase
             val place = b.m.placeOf(s)
             val l = b.screens.rows

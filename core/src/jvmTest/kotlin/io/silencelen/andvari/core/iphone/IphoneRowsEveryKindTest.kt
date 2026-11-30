@@ -27,13 +27,25 @@ class IphoneRowsEveryKindTest {
 
     private val kinds: List<Class<*>> = IphoneRow::class.java.declaredClasses.filter { IphoneRow::class.java.isAssignableFrom(it) }
 
+    /**
+     * Kinds the iPhone app cannot draw yet, so no gallery page shows them (the app walks every gallery page). A kind
+     * leaves this set when its gallery page is added; while it is here, the gallery must not show it.
+     */
+    private val notDrawnYet: Set<Class<*>> = setOf(IphoneRow.Many::class.java)
+
     /** Attack: a kind of row, or a look, a style, a tone or a kind of input, that no gallery list holds. */
     @Test
     fun everyKindOfRowAndEveryValueOfItsEnumsIsInTheGallery() {
         val rows = galleryRows()
         val seen = rows.map { it.javaClass }.toSet()
         assertTrue(kinds.size >= 15, "the kinds are found: $kinds")
-        for (k in kinds) assertTrue(k in seen, "the gallery holds a ${k.simpleName}")
+        for (k in kinds) {
+            if (k in notDrawnYet) {
+                assertTrue(k !in seen, "the gallery shows a ${k.simpleName}: take it out of the kinds not drawn yet")
+            } else {
+                assertTrue(k in seen, "the gallery holds a ${k.simpleName}")
+            }
+        }
 
         val fields = kinds.flatMap { k -> k.declaredFields.filter { it.type.isEnum } }
         val enums = fields.map { it.type }.toSet()
@@ -78,9 +90,9 @@ class IphoneRowsEveryKindTest {
             val name = s.entry?.javaClass?.simpleName ?: s.locked?.javaClass?.simpleName ?: "none"
             s.entry?.let { reached += it.javaClass }
             assertEquals(s.phase.name + ":" + name, l.screenKey, "$scene")
-            // The sign-in choice and the forgotten password are drawn as their own rows (IphoneSignInChoiceRowsTest,
-            // IphoneForgotRowsTest); every other screen is not yet.
-            if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot) {
+            // The first screen, the sign-in choice and the forgotten password are drawn as their own rows
+            // (IphoneFirstRunRowsTest, IphoneSignInChoiceRowsTest, IphoneForgotRowsTest); every other screen is not yet.
+            if (s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot) {
                 crashes.none()
                 continue
             }
