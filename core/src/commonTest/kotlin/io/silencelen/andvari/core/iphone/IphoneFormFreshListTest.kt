@@ -5,9 +5,12 @@ import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
+import io.silencelen.andvari.core.crypto.KeysGoneException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -302,4 +305,166 @@ class IphoneFormFreshListTest {
         assertTrue(!f.running("p"), "no run was started")
         b.crashes.none()
     }
+
+    @Test
+    fun aCancellationFromTheBuildAtATapLeavesTheLockIsSaidAsTheLockAndTheFormStaysUsable() {
+        val b = RowsBed()
+        val f = b.form
+        var throwing: Throwable? = null
+        var pressed = 0
+        val l = f.list("fresh:cancel", false, false, false) {
+            throwing?.let { throw it }
+            listOf(f.press("p", t("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, r -> pressed++; r.done() })
+        }
+        val kept = tapOf(l, "p")
+        throwing = CancellationException("cancelled")
+        assertIs<CancellationException>(runCatching { kept.press(emptyMap()) }.exceptionOrNull(), "thrown on")
+        assertEquals(0, pressed)
+        assertFalse(f.running("p"))
+        assertNull(b.m.wentWrong.value, "a cancellation is no fault")
+
+        val plain = RowsBed()
+        plain.api.fault = { KeysGoneException() }
+        plain.api.failing = 1
+        plain.screens.actions.back()
+        val expected = assertNotNull(ownSaid(plain.api, plain.m))
+        throwing = KeysGoneException()
+        kept.press(emptyMap())
+        assertEquals(expected, ownSaid(b.api, b.m), "said as the lock")
+        assertNull(b.m.wentWrong.value, "the lock is no fault")
+        assertEquals(0, pressed)
+
+        throwing = null
+        kept.press(emptyMap())
+        assertEquals(1, pressed, "the form is usable afterwards")
+        plain.crashes.none()
+        b.crashes.none()
+    }
+
+    // ---- picks, ways back and file requests at another place, twice, or in another group ----
+
+    @Test
+    fun aKeptPickBackOrFileThatTheFreshBuildDrawsElsewhereTwiceOrInAnotherGroupDoesNothing() {
+        val b = RowsBed()
+        val f = b.form
+        var shape = 0
+        var backs = 0
+        var files = 0
+        fun pick(g: String = "g") = f.pick("x", g, t("x"), null, true)
+        fun back() = f.back("back", t("back"), true) { backs++ }
+        fun file() = f.filePress("file", t("file"), IphonePressStyle.SECOND, true, emptyList()) { _ -> files++; IphoneFile(byteArrayOf(1), "f") }
+        val l = f.list("fresh:elsewhere", false, false, false) {
+            when (shape) {
+                0 -> listOf(pick(), back(), file())
+                1 -> listOf(IphoneRow.Ask("a", t("a"), listOf(pick(), back(), file()), yes(f), no(f), true))
+                2 -> listOf(pick(), pick(), back(), back(), file(), file())
+                3 -> listOf(IphoneRow.Notice("n", t("n"), IphoneTone.PLAIN, false, file(), null), pick("g2"))
+                else -> listOf(IphoneRow.Notice("n", t("n"), IphoneTone.PLAIN, false, null, file()), pick("g2"))
+            }
+        }
+        val pk = tapOf(l, "x")
+        val bk = tapOf(l, "back")
+        val fl = tapOf(l, "file")
+        for (n in 1..4) {
+            shape = n
+            pk.press(emptyMap())
+            bk.press(emptyMap())
+            assertNull(fl.file(emptyMap()), "shape $n: no file")
+            assertNull(f.chosen("g"), "shape $n: nothing chosen in g")
+            assertNull(f.chosen("g2"), "shape $n: nothing chosen in g2")
+            assertEquals(0, backs, "shape $n: no back")
+            assertEquals(0, files, "shape $n: no file made")
+        }
+        shape = 0
+        pk.press(emptyMap())
+        assertEquals("x", f.chosen("g"), "at its place again: chosen")
+        b.crashes.none()
+    }
+
+    // ---- file, scan and way back act through the fresh row, one build for each ----
+
+    @Test
+    fun aFileScanOrBackActsThroughTheFreshRowWithOneBuildForEachAndNoBuildForATapNotOffered() {
+        val b = RowsBed()
+        val f = b.form
+        var builds = 0
+        var sends = listOf("a")
+        val got = ArrayList<String>()
+        val l = f.list("fresh:through", false, false, false) {
+            val n = ++builds
+            listOf(
+                f.filePress("file", t("file"), IphonePressStyle.SECOND, true, sends) { given -> got += "file$n:$given"; IphoneFile(byteArrayOf(n.toByte()), "f$n") },
+                f.scan("scan", t("scan"), true) { code -> got += "scan$n:$code" },
+                f.back("back", t("back"), true) { got += "back$n" },
+                f.press("off", t("off"), null, IphonePressStyle.MAIN, false, false, emptyList()) { _, r -> got += "off$n"; r.done() },
+                f.scan("offscan", t("offscan"), false) { _ -> got += "offscan$n" },
+            )
+        }
+        val file = tapOf(l, "file")
+        val scan = scanOf(l, "scan")
+        val back = tapOf(l, "back")
+        val off = tapOf(l, "off")
+        val offScan = scanOf(l, "offscan")
+        sends = listOf("b")
+        val made = assertNotNull(file.file(mapOf("a" to "1", "b" to "2")))
+        assertEquals("f2", made.name, "the fresh maker")
+        assertEquals(2, builds)
+        scan.read("c")
+        assertEquals(3, builds)
+        back.press(emptyMap())
+        assertEquals(4, builds)
+        assertEquals(listOf("file2:{b=2}", "scan3:c", "back4"), got)
+        off.press(emptyMap())
+        offScan.read("c")
+        assertEquals(4, builds, "no build for a tap the read refused")
+        val never = f.press("never", t("never"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, r -> got += "never"; r.done() }
+        never.tap.press(emptyMap())
+        assertEquals(4, builds, "no build for a tap never read")
+        assertEquals(3, got.size)
+        b.crashes.none()
+    }
+
+    // ---- a dropped form, a screen moved on ----
+
+    @Test
+    fun aTapOfADroppedFormRunsNoBuildOfTheOldList() {
+        val b = RowsBed()
+        val f = b.form
+        var builds = 0
+        var pressed = 0
+        val l = f.list("fresh:dropA", false, false, false) {
+            builds++
+            listOf(f.press("p", t("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, r -> pressed++; r.done() })
+        }
+        val kept = tapOf(l, "p")
+        f.list("fresh:dropB", false, false, false) { listOf(f.press("p", t("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, r -> pressed += 10; r.done() }) }
+        kept.press(emptyMap())
+        assertEquals(1, builds, "the old build is not run")
+        assertEquals(0, pressed)
+        b.crashes.none()
+    }
+
+    @Test
+    fun aKeptSignInChoiceTapAfterTheScreenMovedOnCallsNothing() {
+        for (id in listOf("signInChoice.link", "signInChoice.password", "signInChoice.forgot", "signInChoice.back")) {
+            val crashes = Crashes()
+            val api = EntryCalls(fake(FakeScene.FIRST_RUN))
+            val m = model(api, crashes)
+            val screens = IphoneScreens(m, crashes.scope, {})
+            screens.actions.openSignIn(assertIs<EntryScreen.FirstRun>(api.fake.snapshot.entry))
+            m.onSnapshot(api.fake.snapshot)
+            val kept = tapOf(screens.rows, id)
+            screens.actions.openForgot(assertIs(api.fake.snapshot.entry))
+            m.onSnapshot(api.fake.snapshot)
+            assertIs<EntryScreen.Forgot>(api.fake.snapshot.entry)
+            api.calls.clear()
+            kept.press(emptyMap())
+            assertEquals(emptyList(), api.calls, "$id: nothing called after the screen moved on")
+            crashes.none()
+        }
+    }
+
+    private fun yes(f: IphoneForm) = f.press("y", t("y"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, r -> r.done() }
+
+    private fun no(f: IphoneForm) = f.press("n", t("n"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, r -> r.done() }
 }

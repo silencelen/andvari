@@ -209,9 +209,6 @@ class IphoneTap internal constructor(
     /** Where the list that read this tap draws its row ([IphoneForm.list]); null before a list read and for two places. */
     internal var place: List<String>? = null
 
-    /** The number of the list read that set [place]. */
-    internal var placedIn = -1
-
     fun press(typed: Map<String, String>) = form.press(this, typed)
 
     /** The file of a press that [IphoneRow.Press.returnsFile]; null when there is none (nothing to save). */
@@ -233,9 +230,6 @@ class IphoneScanRead internal constructor(
 ) {
     /** As [IphoneTap.place]. */
     internal var place: List<String>? = null
-
-    /** As [IphoneTap.placedIn]. */
-    internal var placedIn = -1
 
     fun read(text: String) = form.read(this, text)
 }

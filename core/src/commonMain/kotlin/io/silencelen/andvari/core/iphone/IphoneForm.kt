@@ -16,9 +16,11 @@ import kotlinx.coroutines.CancellationException
  * is then built again by the build of that newest list, as the state stands at the moment of the tap: only when exactly
  * one row of that fresh list draws the same tap enabled at the same place does it act, and it acts as the fresh row does
  * (its action, its sends). A tap the fresh list no longer offers does nothing and tells the change once, so that the view
- * reads the list again; a build that throws at a tap is said as a tap's fault is said. Where two rows of one list claim
- * one offer, neither is offered: that is a fault of the screen's code, and the wrong action never runs for it. A tap
- * built outside a list read is never offered. Reading the same screen again with nothing changed therefore leaves every
+ * reads the list again; a build that throws at a tap is said as a tap's fault is said. A tap, a file request or a scan
+ * read that arrives while the form builds at a tap does nothing and tells nothing (a build that taps never builds
+ * again), and the list built at a tap moves no tap of the list read: each keeps the place it was read at. Where two
+ * rows of one list claim one offer, neither is offered: that is a fault of the screen's code, and the wrong action
+ * never runs for it. A tap built outside a list read is never offered. Reading the same screen again with nothing changed therefore leaves every
  * tap of the earlier list acting. A run in flight keeps its press of its key busy until it ends, whatever lists are read
  * in between. A screen's build therefore reads the state it draws when it runs, not when the list was first asked for.
  *
@@ -55,8 +57,11 @@ internal class IphoneForm(
      */
     private var build: (() -> List<IphoneRow>)? = null
 
-    /** How many lists this form has read: a tap's place is set by the read it was walked in ([IphoneTap.placedIn]). */
-    private var reads = 0
+    /**
+     * How deep the form is inside its own build at a tap ([fresh]); 0 outside it. A tap, a file request or a scan read
+     * that arrives while it is above 0 does nothing and tells nothing, so that a build that taps never builds again.
+     */
+    private var building = 0
 
     private val ticks = HashMap<String, Boolean>()
     private val picks = HashMap<String, String>()
@@ -106,6 +111,8 @@ internal class IphoneForm(
         this.build = build
         val rows = build()
         val walked = walked(rows)
+        // A read places the taps it hands out; a build at a tap ([fresh]) never moves them.
+        walked.placeTaps()
         echoIds = walked.echo
         tickIds = walked.tick
         offers = walked.taps
@@ -114,25 +121,41 @@ internal class IphoneForm(
         return IphoneRowList(screenKey, rows, centred, backRefused, keepAwake)
     }
 
-    /** What one built list offers: its enabled taps and scans by offer and place, its echoed inputs and enabled ticks. */
+    /**
+     * What one built list offers: its enabled taps and scans by offer and place, its echoed inputs and enabled ticks, and
+     * the place of each tap and scan of the list (null for one drawn at two places), kept here and written into the taps
+     * only by [placeTaps].
+     */
     private class Walked(
         val taps: Map<List<String>, IphoneTap>,
         val scans: Map<List<String>, IphoneScanRead>,
         val echo: Set<String>,
         val tick: Set<String>,
-    )
+        private val tapPlaces: Map<IphoneTap, List<String>?>,
+        private val scanPlaces: Map<IphoneScanRead, List<String>?>,
+    ) {
+        /** Give each tap and scan of this list its place: done for a list read, the list the taps were handed out in. */
+        fun placeTaps() {
+            for ((tap, place) in tapPlaces) tap.place = place
+            for ((scan, place) in scanPlaces) scan.place = place
+        }
+    }
 
     /**
-     * Walk [rows] as one list read: each tap and scan gets its place, and only an enabled one claimed by exactly one row
-     * at its place is offered.
+     * Walk [rows] as one list: only an enabled tap or scan claimed by exactly one row at its place is offered. The walk
+     * writes nothing into a tap or a scan: a list built at a tap reads places, it does not move them, whether its build
+     * returns the row objects of the read or new ones.
      */
     private fun walked(rows: List<IphoneRow>): Walked {
-        val read = ++reads
         val echo = HashSet<String>()
         val tick = HashSet<String>()
         val offered = HashMap<List<String>, IphoneTap>()
         val scanned = HashMap<List<String>, IphoneScanRead>()
         val claims = HashMap<List<String>, Int>()
+        // Keyed by the object itself (neither class has its own equality): one tap drawn at two places of one list has
+        // no place, so it acts at neither.
+        val tapPlaces = HashMap<IphoneTap, List<String>?>()
+        val scanPlaces = HashMap<IphoneScanRead, List<String>?>()
         placed(rows, TOP) { r, place ->
             if (r is IphoneRow.Input && r.echo) echo += r.id
             if (r is IphoneRow.Tick && r.enabled) tick += r.id
@@ -145,17 +168,14 @@ internal class IphoneForm(
             if (tap != null) {
                 val at = tap.offer + place
                 claims[at] = (claims[at] ?: 0) + 1
-                // One tap drawn at two places of one list has no place: it is offered at neither.
-                tap.place = if (tap.placedIn != read || tap.place == place) place else null
-                tap.placedIn = read
+                tapPlaces[tap] = if (tap !in tapPlaces || tapPlaces[tap] == place) place else null
                 if (tap.live) offered[at] = tap
             }
             if (r is IphoneRow.Scan) {
                 val scan = r.read
                 val at = scan.offer + place
                 claims[at] = (claims[at] ?: 0) + 1
-                scan.place = if (scan.placedIn != read || scan.place == place) place else null
-                scan.placedIn = read
+                scanPlaces[scan] = if (scan !in scanPlaces || scanPlaces[scan] == place) place else null
                 if (scan.enabled) scanned[at] = scan
             }
         }
@@ -166,20 +186,24 @@ internal class IphoneForm(
                 scanned -= at
             }
         }
-        return Walked(offered, scanned, echo, tick)
+        return Walked(offered, scanned, echo, tick, tapPlaces, scanPlaces)
     }
 
     /**
      * The list the newest build makes now, walked; null when there is no build or it threw. A throw is said as a tap's
-     * own fault is said ([tell]), and nothing acts for it.
+     * own fault is said ([tell]), and nothing acts for it. While it builds, every tap, file request and scan read of the
+     * form does nothing ([building]); the guard is let go when the build ends, also when it throws.
      */
     private fun fresh(): Walked? {
         val make = build ?: return null
+        building++
         val rows = try {
             make()
         } catch (t: Throwable) {
             tell(t)
             return null
+        } finally {
+            building--
         }
         return walked(rows)
     }
@@ -351,6 +375,7 @@ internal class IphoneForm(
      * fresh list no longer offers it, nothing acts and the change is told once, so that the view reads the list again.
      */
     private fun offered(tap: IphoneTap): IphoneTap? {
+        if (building > 0) return null
         val at = tap.offer + (tap.place ?: return null)
         if (!holds(tap.key, tap.generation) || offers[at] == null) return null
         val now = fresh() ?: return null
@@ -388,6 +413,7 @@ internal class IphoneForm(
 
     /** A scan read hands its code to the reader of the same scan of the list built at the read, as [offered] says. */
     fun read(scan: IphoneScanRead, text: String) {
+        if (building > 0) return
         val at = scan.offer + (scan.place ?: return)
         if (!holds(scan.key, scan.generation) || scans[at] == null) return
         val fresh = fresh() ?: return
