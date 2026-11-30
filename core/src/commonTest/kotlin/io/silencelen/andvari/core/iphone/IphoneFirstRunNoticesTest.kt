@@ -274,7 +274,10 @@ class IphoneFirstRunNoticesTest {
         b.crashes.none()
     }
 
-    /** Attack: a row for the held operator account, the wiped kit's way out, or the offer to forget an unknown deletion. */
+    /**
+     * Attack: a row for the wiped kit's way out or the offer to forget an unknown deletion, or the held operator account
+     * drawn as anything but its own notice with its one action.
+     */
     @Test
     fun nothingIsDrawnForWhatThisScreenDoesNotDrawYet() {
         val b = notConfirmedBed()
@@ -287,12 +290,13 @@ class IphoneFirstRunNoticesTest {
         assertNotNull(s.kitWiped?.wayOut, "the bed: a wiped kit's way out")
         assertNotNull(first.deletionOutcomeUnknown, "the bed: an unknown deletion")
         val l = b.screens.rows
-        assertEquals(listOf(unknown), notices(l).map { it.id }, "the unknown deletion's notice only")
+        val heldRow = "firstRun.heldOperator"
+        assertEquals(listOf(heldRow, unknown), notices(l).map { it.id }, "the held account's notice and the unknown deletion's only")
         val n = b.row<IphoneRow.Notice>(l, unknown)
         assertNull(n.action, "no offer beside it")
         assertEquals("$unknown.dismiss", assertNotNull(n.dismiss).id, "its close")
-        val other = ids(b, l).filter { it !in choices }
-        assertEquals(listOf(unknown, "$unknown.dismiss"), other, "nothing else is new")
+        val other = ids(b, l).filter { it !in choices }.map { if (it.startsWith("$heldRow.remove.")) "$heldRow.remove" else it }
+        assertEquals(listOf(heldRow, "$heldRow.remove", unknown, "$unknown.dismiss"), other, "nothing else is new (the action's id read by its prefix)")
         b.crashes.none()
     }
 }

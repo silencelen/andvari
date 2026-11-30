@@ -12,6 +12,17 @@ internal object IphoneScreenRows {
     /** The phase and the kind of screen, not the screen object: two objects of one class are one screen. */
     fun keyOf(place: Place): String = place.phase.name + ":" + nameOf(place)
 
+    /**
+     * The key of [place] on [snapshot] for [form]: an entry screen of a journey adds the mark [IphoneForm.journeyMark]
+     * gives that journey, so that two journeys are never one key, whatever their class, while one journey keeps its key
+     * whatever object its screen is published as; a screen of no journey keeps the key of its phase and class. Nothing
+     * of it is made from text a server or a link sent.
+     */
+    fun keyOf(form: IphoneForm, place: Place, snapshot: AppSnapshot): String {
+        val mark = form.journeyMark(snapshot.entry?.journey) ?: return keyOf(place)
+        return keyOf(place) + "#" + mark
+    }
+
     private fun nameOf(place: Place): String = place.screen?.simpleName ?: "none"
 
     /**
@@ -21,21 +32,29 @@ internal object IphoneScreenRows {
      */
     fun of(form: IphoneForm, model: IphoneTrustModel, place: Place, snapshot: AppSnapshot, actions: IphoneActions, now: () -> AppSnapshot): IphoneRowList {
         val entry = snapshot.entry
+        val key = keyOf(form, place, snapshot)
         val frame: (List<IphoneRow>) -> List<IphoneRow> = { own -> IphoneFrameRows.inFront(form, model, now, own) }
         return when {
             place.screen == EntryScreen.FirstRun::class && entry is EntryScreen.FirstRun ->
-                IphoneEntryRows.firstRun(form, keyOf(place), now, actions, frame)
+                IphoneEntryRows.firstRun(form, key, now, actions, frame)
             place.screen == EntryScreen.SignInChoice::class && entry is EntryScreen.SignInChoice ->
-                IphoneEntryRows.signInChoice(form, keyOf(place), now, actions, frame)
+                IphoneEntryRows.signInChoice(form, key, now, actions, frame)
             place.screen == EntryScreen.Forgot::class && entry is EntryScreen.Forgot ->
-                IphoneEntryRows.forgot(form, keyOf(place), now, actions, frame)
-            else -> notDrawn(form, place, frame)
+                IphoneEntryRows.forgot(form, key, now, actions, frame)
+            place.screen == EntryScreen.SignInServer::class && entry is EntryScreen.SignInServer ->
+                IphoneEntryRows.signInServer(form, key, now, actions, frame)
+            place.screen == EntryScreen.SignIn::class && entry is EntryScreen.SignIn ->
+                IphoneEntryRows.signIn(form, key, now, actions, frame)
+            else -> notDrawn(form, place, frame, key)
         }
     }
 
-    /** The list of a screen whose rows are not built yet; [frame] puts the rows above every screen in front. */
-    fun notDrawn(form: IphoneForm, place: Place, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
-        form.list(keyOf(place), false, false, false) {
+    /**
+     * The list of a screen whose rows are not built yet, under [key]; [frame] puts the rows above every screen in front.
+     * Its line's id holds the screen's class, never the mark of a journey.
+     */
+    fun notDrawn(form: IphoneForm, place: Place, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }, key: String = keyOf(place)): IphoneRowList =
+        form.list(key, false, false, false) {
             frame(listOf(IphoneRow.Line("notDrawn." + nameOf(place), IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)))
         }
 }

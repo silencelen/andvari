@@ -38,6 +38,10 @@ private class EntryCalls(val fake: FakeAppApi) : AppApi by fake {
 class IphoneFormFreshListTest {
     private fun t(s: String) = IphoneText.Plain(s)
 
+    /** A plain input for each of [ids]: a press gets only the texts of inputs its list draws. */
+    private fun plainInputs(f: IphoneForm, vararg ids: String): List<IphoneRow> =
+        ids.map { f.input(it, t(it), IphoneInputKind.PLAIN, false, false, false, false, null) }
+
     private fun all(l: IphoneRowList) = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(l.rows) { out += it } }
 
     private fun tapOf(l: IphoneRowList, id: String): IphoneTap = when (val r = all(l).single { it.id == id }) {
@@ -217,7 +221,8 @@ class IphoneFormFreshListTest {
         val got = ArrayList<Pair<Int, Map<String, String>>>()
         val l = f.list("fresh:same", false, false, false) {
             val n = ++builds
-            listOf(f.press("p", t("p"), null, IphonePressStyle.MAIN, true, false, sends) { given, r -> got += n to given; r.done() })
+            plainInputs(f, "a", "b") +
+                f.press("p", t("p"), null, IphonePressStyle.MAIN, true, false, sends) { given, r -> got += n to given; r.done() }
         }
         assertEquals(1, builds, "built once by the read")
         val kept = tapOf(l, "p")
@@ -392,7 +397,7 @@ class IphoneFormFreshListTest {
         val got = ArrayList<String>()
         val l = f.list("fresh:through", false, false, false) {
             val n = ++builds
-            listOf(
+            plainInputs(f, "a", "b") + listOf(
                 f.filePress("file", t("file"), IphonePressStyle.SECOND, true, sends) { given -> got += "file$n:$given"; IphoneFile(byteArrayOf(n.toByte()), "f$n") },
                 f.scan("scan", t("scan"), true) { code -> got += "scan$n:$code" },
                 f.back("back", t("back"), true) { got += "back$n" },

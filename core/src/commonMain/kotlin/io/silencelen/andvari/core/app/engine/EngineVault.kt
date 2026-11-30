@@ -524,20 +524,27 @@ internal class EngineVault private constructor(
     /** After a vault-log action (create, accept, leave, delete, restore): the engine re-reads its keys at a sync. */
     fun afterLogAction() = launch { syncQuietly() }
 
+    /** Runs at a close before the vault counts as closed: a throw here leaves the vault open (tests reach that state with it). */
+    internal var beforeClosing: (() -> Unit)? = null
+
     /**
      * The content is closed, running work stops, the item engine's cache is closed (its file stays) and every vault key
      * the log engine holds in memory is wiped. No flush runs here: it would seal under keys about to go; the deferred
      * vault records are written at the next unlock and at every sync.
      *
      * It always ends and always wipes: the running work is taken under [workLock] together with [closed] (no job is
-     * added after, none is lost), and acted on outside it. Every step runs whatever a step before it threw; the keys are
-     * wiped last, and the first throw is thrown on once every step ran.
+     * added after, none is lost), and acted on outside it. The copy of the running work is taken before [closed] is set,
+     * so a copy that fails leaves the vault open, never one that counts as closed with its keys still held. Every step
+     * runs whatever a step before it threw; the keys are wiped last, and the first throw is thrown on once every step ran.
      */
     fun close(keepUses: Boolean = false) {
         val taken = kotlinx.atomicfu.locks.synchronized(workLock) {
             if (closed) null else {
+                beforeClosing?.invoke()
+                val running = jobs.toList()
+                jobs.clear()
                 closed = true
-                jobs.toList().also { jobs.clear() }
+                running
             }
         } ?: return
         var first: Throwable? = null

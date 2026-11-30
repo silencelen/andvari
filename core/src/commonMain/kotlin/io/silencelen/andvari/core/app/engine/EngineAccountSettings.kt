@@ -366,39 +366,43 @@ internal class EngineAccountSettings(private val app: EngineAppApi) {
         // in the mark).
         val tied = m.tied || app.keptElsewhere(m.userId, m.origin, m.emailNorm)
         setDeletionOutcomeUnknown(m.origin, m.userId, false)
-        if (here) {
-            app.kitFlow.drop()
-            app.endVault(null)
-            app.keeper.forget(forgetIdentity = true, tied = tied)
-        } else {
-            // A stop came after the keeper's end of the session (or the account is kept at another server now): what that
-            // end removes at this server is removed again, where it is left.
-            app.keeper.forgetDeleted(m.origin, m.emailNorm, m.userId, tied)
+        // The deletion's steps complete whatever the vault's close threw; that throw is thrown on at their end.
+        var fault: Throwable? = null
+        app.afterClose({ fault }) {
+            if (here) {
+                app.kitFlow.drop()
+                fault = app.endVaultCaught(null)
+                app.keeper.forget(forgetIdentity = true, tied = tied)
+            } else {
+                // A stop came after the keeper's end of the session (or the account is kept at another server now): what
+                // that end removes at this server is removed again, where it is left.
+                app.keeper.forgetDeleted(m.origin, m.emailNorm, m.userId, tied)
+            }
+            // The copy goes as the deletion's own (the reason the content is told), then every other record of that
+            // server, the mark that a kit was shown there among them ([EngineKit.SHOWN_KEY] is a record of its server). The
+            // deletion the person confirmed is a stop's own end: a stopped copy goes too, also where a stop cut the deletion
+            // and a start finishes it from its mark ([CopyRoad.StopEnd.afterConfirmedDeletion] says why it asks nothing).
+            val road = CopyRoad.StopEnd.afterConfirmedDeletion(m)
+            if (said != null || app.phase != AppPhase.STARTING) {
+                fault = app.joinFaults(fault, app.sessionGoneCaught(CopyDeletion.ACCOUNT_DELETED, said, road))
+            } else {
+                app.dropHeldBy(m.origin, m.userId, road)
+                app.settleOwnEndsNow()
+            }
+            // Another account this device keeps at that server keeps the server known: as read when the deletion began, and
+            // as it is now (one taken there since a stop is not forgotten with the server).
+            val others = m.othersHeld || app.othersKnownAt(m.origin, m.userId, m.emailNorm) ||
+                app.keeper.session?.let { it.origin == m.origin && it.userId != m.userId } == true
+            if (others) app.dropDeletedAccountOnly(m.origin, m.emailNorm, m.userId, tied)
+            // The deletion forgets its server too; it is not the person's "Forget this server": a stopped copy there stays.
+            else app.instancePart.forgetOrigin(m.origin, listOf(m.userId), if (tied) listOf(m.userId) else emptyList(), CopyRoad.Other(CopyDeletion.FORGOT_SERVER))
+            // The mark of the take whose session ended (kept with its server): gone with the session, also where the server
+            // stays known and a stop came before this process let go of it.
+            app.keptMarkGone(m.origin, m.userId)
+            setDeletionMarks(deletionMarks().filterNot { it.origin == m.origin && it.userId == m.userId })
+            // Whatever the tie said: what is kept by the id of an account this device no longer knows anywhere goes.
+            app.sweepAccounts()
         }
-        // The copy goes as the deletion's own (the reason the content is told), then every other record of that server,
-        // the mark that a kit was shown there among them ([EngineKit.SHOWN_KEY] is a record of its server). The deletion the
-        // person confirmed is a stop's own end: a stopped copy goes too, also where a stop cut the deletion and a start
-        // finishes it from its mark ([CopyRoad.StopEnd.afterConfirmedDeletion] says why it asks nothing).
-        val road = CopyRoad.StopEnd.afterConfirmedDeletion(m)
-        if (said != null || app.phase != AppPhase.STARTING) {
-            app.sessionGone(CopyDeletion.ACCOUNT_DELETED, said, road)
-        } else {
-            app.dropHeldBy(m.origin, m.userId, road)
-            app.settleOwnEndsNow()
-        }
-        // Another account this device keeps at that server keeps the server known: as read when the deletion began, and as
-        // it is now (one taken there since a stop is not forgotten with the server).
-        val others = m.othersHeld || app.othersKnownAt(m.origin, m.userId, m.emailNorm) ||
-            app.keeper.session?.let { it.origin == m.origin && it.userId != m.userId } == true
-        if (others) app.dropDeletedAccountOnly(m.origin, m.emailNorm, m.userId, tied)
-        // The deletion forgets its server too; it is not the person's "Forget this server": a stopped copy there stays.
-        else app.instancePart.forgetOrigin(m.origin, listOf(m.userId), if (tied) listOf(m.userId) else emptyList(), CopyRoad.Other(CopyDeletion.FORGOT_SERVER))
-        // The mark of the take whose session ended (kept with its server): gone with the session, also where the server
-        // stays known and a stop came before this process let go of it.
-        app.keptMarkGone(m.origin, m.userId)
-        setDeletionMarks(deletionMarks().filterNot { it.origin == m.origin && it.userId == m.userId })
-        // Whatever the tie said: what is kept by the id of an account this device no longer knows anywhere goes.
-        app.sweepAccounts()
     }
 
     /**
@@ -499,12 +503,16 @@ internal class EngineAccountSettings(private val app: EngineAppApi) {
         ended()
         // Synchronous from the keeper's removal on: the vault closes, then its copy is deleted, before anything else runs. A
         // stopped copy goes too where this check asked about the backup file: it is that stop's own end.
-        app.sessionGone(CopyDeletion.FORGOT_SERVER, null, CopyRoad.StopEnd.afterForgetQuestion(check))
-        // Then, with the copy closed, its signed changes to shared vaults that were not sent go too, as the confirmation
-        // said of every change not sent (kept, the next action on such a vault after a later sign-in would send them
-        // unasked); the engine's other records of the account (what it verified of its vaults) stay, as at a sign-out.
-        app.dropSignedUnsentLogChanges(check.userId)
-        app.scope.launch { end() }
+        // The forgetting completes whatever the vault's close threw, then throws it on.
+        val fault = app.sessionGoneCaught(CopyDeletion.FORGOT_SERVER, null, CopyRoad.StopEnd.afterForgetQuestion(check))
+        app.afterClose({ fault }) {
+            // Then, with the copy closed, its signed changes to shared vaults that were not sent go too, as the
+            // confirmation said of every change not sent (kept, the next action on such a vault after a later sign-in would
+            // send them unasked); the engine's other records of the account (what it verified of its vaults) stay, as at a
+            // sign-out.
+            app.dropSignedUnsentLogChanges(check.userId)
+            app.scope.launch { end() }
+        }
         return PlainResult.DONE
     }
 

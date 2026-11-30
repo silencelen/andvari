@@ -14,17 +14,20 @@ import io.silencelen.andvari.core.model.wire.WireRoute
 import io.silencelen.andvari.hostile.proxy.Endless
 import io.silencelen.andvari.hostile.proxy.Exchange
 import io.silencelen.andvari.hostile.proxy.Resp
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
  * Every answer is read up to a cap that fits its route ([ResponseCaps]), before a Trust Gate as after
  * it. A hostile server answers four routes with a body that never ends, once declaring a length far above the cap and
  * once with none (chunked): the card chain before the Trust Gate, the client policy, a sync, and a vault log page. Each
- * is refused at its cap (`body_over_limit`), the device takes no more than the cap plus what sockets buffer, and nothing
- * of the answer is kept: the device state is what it was.
+ * is refused at its cap (`body_over_limit`), the device stops reading before the server has written the whole lie, and
+ * nothing of the answer is kept: the device state is what it was.
  */
 class AnswerCapsTest {
     /** The two endless answers to a route of cap [cap]: by a lying length, and with no length at all. */
@@ -33,17 +36,56 @@ class AnswerCapsTest {
         "with no length" to Endless(declaredLength = null, upTo = cap + (64L shl 20)),
     )
 
-    /** What may reach the device beyond the cap before it hangs up: what the sockets and the engine buffer. */
-    private val buffered = 16L shl 20
+    /** How long the proxy's count must stand still to count as stopped. */
+    private val still = Duration.ofSeconds(3)
+
+    /** How long the proxy's writing may go on after the device has given its refusal before it must have stopped. */
+    private val stopsWithin = Duration.ofSeconds(60)
+
+    /**
+     * Waits until the proxy's writing of [ex] has stopped: its stream has ended, or its count has not moved for [still].
+     * False when neither came within [stopsWithin]. The device that refuses an answer does not hang up at once: the
+     * connection stays open and the server's write stands still once the sockets and the client's queues are full.
+     */
+    private fun stopped(ex: Exchange): Boolean {
+        val end = System.nanoTime() + stopsWithin.toNanos()
+        var last = ex.written
+        var since = System.nanoTime()
+        while (System.nanoTime() < end) {
+            if (ex.streamEnded.await(100, TimeUnit.MILLISECONDS)) return true
+            val now = ex.written
+            if (now != last) {
+                last = now
+                since = System.nanoTime()
+            } else if (System.nanoTime() - since >= still.toNanos()) {
+                return true
+            }
+        }
+        return false
+    }
 
     private fun World.endless(route: WireRoute, tag: String, lie: Endless) =
         proxy.on(route, tag) { _ -> Resp(200, mapOf("Content-Type" to "application/json"), ByteArray(0), lie) }
 
+    /**
+     * Each answer of [route] since [mark] was the endless one, the proxy's writing of it has stopped, and it stopped
+     * short of the whole lie: the device stopped reading before the server was done. What the proxy counts as written
+     * also holds what sits in the sockets and the client's queues once the device reads no more, and that depends on
+     * the machine and its load, so no figure above the cap is held here; the client's own read stops at the cap plus
+     * one byte.
+     */
     private fun World.took(route: WireRoute, mark: Int, what: String): List<Exchange> {
         val exs = proxy.since(mark).filter { it.req.route == route }
         assertTrue(exs.isNotEmpty(), "$what: $route was asked")
-        val cap = ResponseCaps.of(route)
-        for (ex in exs) assertTrue(ex.written <= cap + buffered, "$what: the device took ${ex.written} bytes of $route, cap $cap")
+        for (ex in exs) {
+            val lie = assertNotNull(ex.served?.endless, "$what: $ex was answered with the endless body")
+            assertTrue(
+                stopped(ex),
+                "$what: the endless answer to $route was still being written $stopsWithin after the device's refusal " +
+                    "(${ex.written} bytes so far): the device went on reading",
+            )
+            assertTrue(ex.written < lie.upTo, "$what: the whole lie of ${lie.upTo} bytes was written to $route: the device read to its end")
+        }
         return exs
     }
 

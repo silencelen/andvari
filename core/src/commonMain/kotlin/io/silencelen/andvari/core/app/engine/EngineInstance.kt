@@ -425,18 +425,19 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         val session = app.keeper.session
         val ownSession = session != null && session.origin == origin
         // The session ends on the device only (no logout: the server is told nothing), its quick-unlock key with it; the
-        // vault closes first, so its cache file is not open while it is deleted.
-        if (ownSession) {
-            app.endVault(null)
-            app.keeper.forget(forgetIdentity = false)
+        // vault closes first, so its cache file is not open while it is deleted. The forgetting completes whatever that
+        // close threw; that throw is thrown on at its end.
+        var fault = if (ownSession) app.endVaultCaught(null) else null
+        app.afterClose({ fault }) {
+            if (ownSession) app.keeper.forget(forgetIdentity = false)
+            val road = CopyRoad.StopEnd.forgettingTheServer(instance)
+            forgetOrigin(origin, listOfNotNull(session?.userId?.takeIf { ownSession }), road = road)
+            // The server is told nothing. The journey that led here is over either way. The session's own account was this
+            // server's: what its end takes is what the forgetting takes (the logins caught for that server's accounts only).
+            fault = app.joinFaults(fault, if (ownSession) app.sessionGoneCaught(road = road) else app.sessionGoneCaught())
+            // Then what is kept by the id of an account this device no longer knows anywhere goes ([AccountSweep]).
+            app.sweepAccounts()
         }
-        val road = CopyRoad.StopEnd.forgettingTheServer(instance)
-        forgetOrigin(origin, listOfNotNull(session?.userId?.takeIf { ownSession }), road = road)
-        // The server is told nothing. The journey that led here is over either way. The session's own account was this
-        // server's: what its end takes is what the forgetting takes (the logins caught for that server's accounts only).
-        if (ownSession) app.sessionGone(road = road) else app.sessionGone()
-        // Then what is kept by the id of an account this device no longer knows anywhere goes ([AccountSweep]).
-        app.sweepAccounts()
         return PlainResult.DONE
     }
 }

@@ -155,12 +155,14 @@ class IphoneRowsTest {
     fun aPressGetsExactlyTheTextsItNames() {
         val b = RowsBed()
         val got = ArrayList<Map<String, String>>()
-        val press = listed(b) {
-            b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, listOf("a", "c")) { typed, run ->
-                got += typed
-                run.done()
-            }
+        val list = b.form.list("rows:own", false, false, false) {
+            listOf("a", "b", "c").map { b.form.input(it, IphoneText.Plain(it), IphoneInputKind.PLAIN, false, false, false, false, null) } +
+                b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, listOf("a", "c")) { typed, run ->
+                    got += typed
+                    run.done()
+                }
         }
+        val press = b.row<IphoneRow.Press>(list, "p")
         press.tap.press(mapOf("a" to "1", "b" to "2", "c" to "3", "z" to "9"))
         assertEquals(listOf(mapOf("a" to "1", "c" to "3")), got.toList())
         press.tap.press(mapOf("a" to "1", "c" to "  "))
@@ -348,7 +350,7 @@ class IphoneRowsTest {
     /** Attack: a screen is drawn without its line that says it is not drawn yet, or its id does not name the screen. */
     @Test
     fun aScreenNotDrawnYetSaysSo() {
-        val b = RowsBed(FakeScene.SIGN_IN)
+        val b = RowsBed(FakeScene.LINK_REQUIRED)
         val l = b.screens.rows
         val line = assertIs<IphoneRow.Line>(l.rows.single())
         assertTrue(line.id.contains(b.api.snapshot.entry!!::class.simpleName!!), line.id)

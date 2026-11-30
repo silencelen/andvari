@@ -267,7 +267,7 @@ class IphoneFirstRunRowsTest {
             val s = each.api.snapshot
             val place = each.m.placeOf(s)
             val l = each.screens.rows
-            assertEquals(IphoneScreenRows.keyOf(place), l.screenKey, "$scene: its key")
+            assertEquals(IphoneScreenRows.keyOf(each.screens.form, place, s), l.screenKey, "$scene: its key")
             val shown = place.screen
             when {
                 shown == EntryScreen.FirstRun::class -> {
@@ -276,6 +276,14 @@ class IphoneFirstRunRowsTest {
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("firstRun.") }, "$scene: the first screen's rows: $got")
                 }
                 shown != null && shown in built -> assertEquals(built[shown], ids(each, l), "$scene: as before")
+                shown == EntryScreen.SignInServer::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("signInServer.") }, "$scene: the server choice's rows: $got")
+                }
+                shown == EntryScreen.SignIn::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("signIn.") }, "$scene: the sign-in's rows: $got")
+                }
                 else -> {
                     val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene: one line")
                     assertEquals("notDrawn." + (place.screen?.simpleName ?: "none"), line.id, "$scene: its id")

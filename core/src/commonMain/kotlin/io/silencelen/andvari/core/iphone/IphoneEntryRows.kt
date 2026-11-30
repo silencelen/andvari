@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.FirstRunNotice
+import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.JoinMode
 import io.silencelen.andvari.core.app.KeptWayOut
 import io.silencelen.andvari.core.app.LateRecoveryResult
@@ -18,7 +19,8 @@ internal object IphoneEntryRows {
     /**
      * The first screen: its notices above all else ([firstRunNotices]), then the three ways in as equal choices, none chosen in advance (the invite; an account on the public
      * instance, only in a build that has one; the person's own server), a gap, the sign-in as text below them, and the
-     * resume of a request for the operator's help where one waits. Each is enabled only while the engine is not [busy].
+     * resume of a request for the operator's help where one waits; last, while it is open, the confirmation to remove the
+     * operator's account held on this phone, over the screen. Each is enabled only while the engine is not [busy].
      * A phone never takes a server's setup link, so no choice for one is drawn. The rows stand in the middle of the
      * screen, as the phone's column does.
      */
@@ -44,7 +46,33 @@ internal object IphoneEntryRows {
                 actions.resumeOperatorHelp(screen) { run.done() }
             }
         }
+        heldOperatorAsk(form, screen, enabled, actions)?.let { rows += it }
         return rows
+    }
+
+    /**
+     * The confirmation to remove the operator's account held on this phone, over the screen while it is open: the shared
+     * code's line of what is lost, a danger answer that asks the model's removal (which removes only the account the
+     * question stands for, and closes the question where the held account changed), and a cancel that keeps it. The
+     * danger answer's id carries the mark of the held account's lines ([heldMark]), so a tap kept from a list that showed
+     * another account's lines finds no row of its id and does nothing. The danger answer is disabled while the engine is
+     * busy; the cancel never is.
+     */
+    private fun heldOperatorAsk(form: IphoneForm, screen: EntryScreen.FirstRun, enabled: Boolean, actions: IphoneActions): IphoneRow.Ask? {
+        val words = IphoneSentences.removeHeldAsked(actions.removeHeldAsked, screen.heldAsOperator) ?: return null
+        val h = screen.heldAsOperator ?: return null
+        val id = "firstRun.heldOperator.ask"
+        val body = words.lines.mapIndexed { i, line -> IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN) }
+        val confirm = words.confirm ?: IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_HELD_REMOVE_CONFIRM)
+        val yes = form.press("$id.remove.${heldMark(h)}", confirm, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
+            actions.removeHeldOperator { run.done() }
+        }
+        val no = form.press("$id.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
+            actions.keepHeldOperator()
+            run.done()
+        }
+        val question = words.title ?: IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_HELD_REMOVE)
+        return IphoneRow.Ask(id, question, body, yes, no, true)
     }
 
     /**
@@ -53,7 +81,9 @@ internal object IphoneEntryRows {
      * do not say "sign in again" while a way out that signs the kept account out stands; what a recovery the person left
      * came to (an error unless the reset went through); the account deleted here; and a deletion whose outcome nobody can
      * tell yet. One close takes them all away ([IphoneActions.dismissNotice]); it acts on the screen of the build at the
-     * tap, and is disabled while the engine is busy.
+     * tap, and is disabled while the engine is busy. The account a verified card names as its server's operator, held
+     * locked on this phone, stands between the session not confirmed and the late recovery for as long as it is held: it
+     * has no close, and its one action only opens the confirmation to remove it ([IphoneActions.askRemoveHeldOperator]).
      */
     private fun firstRunNotices(form: IphoneForm, s: AppSnapshot, screen: EntryScreen.FirstRun, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
@@ -68,6 +98,13 @@ internal object IphoneEntryRows {
         val notConfirmed = (if (signOutWayOutStands(s)) screen.sessionNotConfirmedBesideSignOut else null)
             ?: CopyKey.SESSION_NOT_CONFIRMED.takeIf { screen.sessionNotConfirmed }
         notConfirmed?.let { add("firstRun.sessionNotConfirmed", IphoneSentences.key(it), IphoneTone.PLAIN) }
+        screen.heldAsOperator?.let { h ->
+            val remove = form.press("firstRun.heldOperator.remove.${heldMark(h)}", IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_HELD_REMOVE), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.askRemoveHeldOperator()
+                run.done()
+            }
+            rows += IphoneRow.Notice("firstRun.heldOperator", IphoneSentences.line(h.line), IphoneTone.PLAIN, true, null, remove)
+        }
         screen.lateRecovery?.let {
             add("firstRun.lateRecovery", IphoneSentences.line(it.line), if (it.result == LateRecoveryResult.RESET) IphoneTone.PLAIN else IphoneTone.ERROR)
         }
@@ -76,7 +113,21 @@ internal object IphoneEntryRows {
         return rows
     }
 
-    private fun noticeLine(notice: FirstRunNotice): IphoneText = IphoneSentences.placeholder(
+    /**
+     * A short mark of the lines the list shows for the held account [h]: its notice's line and the question's line of
+     * what is lost, as they are shown. 64-bit FNV-1a over the text's characters (each line, then a line break), written in
+     * base 36: the same on every platform. The ids of the two presses that lead to a removal carry it, so that a tap
+     * stands only for the account whose lines its list showed.
+     */
+    private fun heldMark(h: HeldOperatorAccount): String {
+        var hash = 0xcbf29ce484222325uL
+        for (text in listOf(IphoneSentences.line(h.line).shown(), IphoneText.of(h.removeLine).shown())) {
+            for (c in text + "\n") hash = (hash xor c.code.toULong()) * 0x100000001b3uL
+        }
+        return hash.toString(36)
+    }
+
+    private fun noticeLine(notice: FirstRunNotice): IphoneText =IphoneSentences.placeholder(
         when (notice) {
             FirstRunNotice.RECOVERY_STOPPED -> IphonePlaceholder.RECOVERY_CHECK_STOPPED
             FirstRunNotice.SIGNED_OUT_BY_SERVER -> IphonePlaceholder.NOTICE_SIGNED_OUT_BY_SERVER
@@ -177,6 +228,126 @@ internal object IphoneEntryRows {
             move(form, "forgot.kit", CopyKey.SIGN_IN_SCAN_KIT, enabled) { actions.openKitEntry(screen) },
             move(form, "forgot.operator", CopyKey.LOST_PASSWORD_AND_KIT, enabled) { actions.openAskOperator(screen) },
         ) + leave(form, "forgot", enabled, actions)
+    }
+
+    /**
+     * "Email and master password": the choice of the server first. A title; the public instance as a second button and a
+     * gap, only where this build offers one; a small heading for the person's own server, its address field (a web
+     * address, monospaced) and the main button that sends the address trimmed; a gap and a quiet back. An address that is
+     * blank once trimmed asks the engine nothing. Each press is enabled only while the engine is not [busy]; a sign-in and
+     * a request for the operator's help draw the same rows.
+     */
+    fun signInServer(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(signInServerRows(form, now, actions)) }
+
+    private fun signInServerRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.SignInServer ?: return emptyList()
+        val enabled = !s.busy
+        val address = "signInServer.address"
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("signInServer.title", IphoneText.of(CopyKey.SIGN_IN_PASSWORD), false, false)
+        if (screen.offersPublicInstance) {
+            rows += form.press("signInServer.public", IphoneSentences.placeholder(IphonePlaceholder.PUBLIC_INSTANCE_CHOICE), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.choosePublicInstance(screen) { run.done() }
+            }
+            rows += IphoneRow.Gap("signInServer.publicGap")
+        }
+        rows += IphoneRow.Title("signInServer.own", IphoneText.of(CopyKey.FIRST_OWN_SERVER), true, false)
+        rows += form.input(address, IphoneSentences.placeholder(IphonePlaceholder.SERVER_ADDRESS_FIELD), IphoneInputKind.ADDRESS, true, false, false, false, null)
+        rows += form.press("signInServer.connect", IphoneSentences.placeholder(IphonePlaceholder.SUBMIT_ADDRESS), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(address)) { typed, run ->
+            val trimmed = typed[address].orEmpty().trim()
+            if (trimmed.isEmpty()) run.done() else actions.chooseOwnServer(screen, trimmed) { run.done() }
+        }
+        rows += leave(form, "signInServer", enabled, actions)
+        return rows
+    }
+
+    /**
+     * The password screen of a sign-in: the title (the plain one until an address is typed, then
+     * the prompt's own for the typed address, trimmed), the instance as the phone names it (its name where it has one,
+     * its origin monospaced, and the mark that only the server vouches for the name), the address (echoed, so that the
+     * title follows it; its return key moves to the password), the password (never echoed, with the eye; its return key
+     * presses the send), the main button and the way out. The send is enabled only while the engine is not [busy]; it
+     * hands the address trimmed and the password exactly as typed to [IphoneActions.submitSignIn] for the screen at the
+     * tap, and at the answer, whatever it is, the password is forgotten and the address kept.
+     *
+     * Once the server asks for the two-step code, the same screen draws the same title, instance and address, then no
+     * password: while the step's code is not spent, the code (monospaced, never echoed) and its own send, which hands the
+     * code trimmed to [IphoneActions.submitSignInCode] for the screen at the tap and forgets it at the answer (a code
+     * blank once trimmed asks nothing); once it is spent, the line that says so and a press that goes back to start the
+     * sign-in again, enabled while the engine is not [busy] and never drawn busy. The way out follows as on the password.
+     */
+    fun signIn(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(signInRows(form, now, actions)) }
+
+    private fun signInRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.SignIn ?: return emptyList()
+        val enabled = !s.busy
+        val email = "signIn.email"
+        val password = "signIn.password"
+        val send = "signIn.send"
+        val code = "signIn.code"
+        val codeSend = "signIn.codeSend"
+        val spentLine = IphoneSentences.signInCodeSpent(screen.codeNeeded && actions.signInCodeSpent)
+        val spent = spentLine != null
+        val typed = form.echoed(email)
+        val label = screen.prompt.instance
+        val rows = ArrayList<IphoneRow>()
+        val title = if (typed.isBlank()) IphoneText.of(CopyKey.SIGN_IN_PASSWORD) else IphoneText.of(screen.prompt.titleFor(typed.trim()))
+        rows += IphoneRow.Title("signIn.title", title, false, false)
+        if (label.name.isNotEmpty()) rows += IphoneRow.Line("signIn.instance", IphoneText.Plain(label.name), IphoneLineLook.PLAIN)
+        rows += IphoneRow.Line("signIn.origin", IphoneText.Plain(originBreaks(label.origin)), IphoneLineLook.MONO)
+        if (label.selfNamed) rows += IphoneRow.Line("signIn.selfNamed", IphoneText.of(CopyKey.AS_THE_SERVER_NAMES_ITSELF), IphoneLineLook.QUIET)
+        val emailNext = when {
+            !screen.codeNeeded -> password
+            spent -> null
+            else -> code
+        }
+        rows += form.input(email, IphoneSentences.placeholder(IphonePlaceholder.EMAIL_FIELD), IphoneInputKind.USERNAME, false, false, false, true, emailNext)
+        if (!screen.codeNeeded) {
+            rows += form.input(password, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, send)
+            rows += form.press(send, IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(email, password)) { texts, run ->
+                actions.submitSignIn(screen, texts[email].orEmpty().trim(), texts[password].orEmpty()) { run.answered(listOf(password)) }
+            }
+        } else if (spentLine != null) {
+            // The step's code was used by an answer that kept the code step on show: another code would only be refused as
+            // stale, so the way back to the password stands where the code was asked.
+            rows += IphoneRow.Line("signIn.codeSpent", spentLine, IphoneLineLook.PLAIN)
+            rows += form.press("signIn.startAgain", IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_START_AGAIN), null, IphonePressStyle.MAIN, enabled, false, emptyList()) { _, run ->
+                actions.back()
+                run.done()
+            }
+        } else {
+            rows += form.input(code, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_CODE_FIELD), IphoneInputKind.ONE_TIME_CODE, true, false, false, false, codeSend)
+            rows += form.press(codeSend, IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(code)) { texts, run ->
+                // The form hands on a secret of spaces only as typed: a code that is blank once trimmed asks nothing.
+                val trimmed = texts[code].orEmpty().trim()
+                if (trimmed.isEmpty()) run.done() else actions.submitSignInCode(screen, trimmed) { run.answered(listOf(code)) }
+            }
+        }
+        rows += leave(form, "signIn", enabled, actions)
+        return rows
+    }
+
+    /** A break opportunity, written as a number so the source shows it. */
+    private val BREAK_MARK: Char = Char(0x200B)
+
+    /**
+     * [origin] with a break opportunity before each `.` and `/` after its scheme, so that an origin too long for its line
+     * breaks between its own parts rather than inside a word; what is read aloud is the same.
+     */
+    private fun originBreaks(origin: String): String {
+        val scheme = origin.indexOf("://")
+        val start = if (scheme < 0) 0 else scheme + 3
+        val out = StringBuilder(origin.length + 8).append(origin, 0, start)
+        for (i in start until origin.length) {
+            val ch = origin[i]
+            if (ch == '.' || ch == '/') out.append(BREAK_MARK)
+            out.append(ch)
+        }
+        return out.toString()
     }
 
     /** The phone's way out of a signed-out screen that can be left: a gap, then the quiet back. */

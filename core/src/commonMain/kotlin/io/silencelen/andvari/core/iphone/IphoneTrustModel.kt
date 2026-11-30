@@ -1229,8 +1229,11 @@ class IphoneTrustModel(
      * with a drawing, so a confirmation answered over a check that changed since it was drawn is asked again.
      */
     private fun followAsks(s: AppSnapshot, refresh: Boolean = true) {
-        // The removal's confirmation lives on the first screen, while it holds the operator's account.
-        if (removeHeldAskFlow.value && (s.phase != AppPhase.ENTRY || (s.entry as? EntryScreen.FirstRun)?.let { it.heldAsOperator == null } == true)) closeAsks()
+        // The removal's confirmation lives on the first screen, while it holds the operator's account it was opened for:
+        // another account held there closes it at once, so it is never drawn with a line of what is lost that it does
+        // not stand for. The engine and the fake hand the same object while the account is unchanged, and the engine
+        // removes only that object, so the account is told apart by identity, as at the answer.
+        if (removeHeldAskFlow.value && (s.phase != AppPhase.ENTRY || (s.entry as? EntryScreen.FirstRun)?.let { it.heldAsOperator.let { h -> h == null || h !== removeHeldFor } } == true)) closeAsks()
         followNameAsk(s)
         followForgetUnknown(s)
         if (askKind == null) return
@@ -1344,7 +1347,9 @@ class IphoneTrustModel(
 
     /**
      * The confirmation's answer: this phone's copy of the held account is deleted, and nothing is sent. Only while the
-     * confirmation is open and stands; a held account that changed under it is asked about again, not removed.
+     * confirmation is open and stands; a held account that changed under it closes the confirmation and is not
+     * removed: the person asks again from the first screen, where the new account's line is shown. The change already
+     * closes it when the model is given the snapshot ([followAsks]); this check stands for an answer that comes first.
      */
     fun removeHeldOperator() {
         removeHeldOperatorAnswering {}
@@ -1352,7 +1357,8 @@ class IphoneTrustModel(
 
     /**
      * As [removeHeldOperator], with the engine's answer handed to [after], and the job that removes it: null when
-     * nothing was asked of the engine (no confirmation stands, it was asked again, or a removal is under way).
+     * nothing was asked of the engine (no confirmation stands, the held account changed or is gone, or a removal is
+     * under way).
      */
     internal fun removeHeldOperatorAnswering(after: (PlainResult) -> Unit): Job? {
         if (!removeHeldAskFlow.value) return null
@@ -1366,7 +1372,7 @@ class IphoneTrustModel(
             return null
         }
         if (held !== removeHeldFor) {
-            removeHeldFor = held
+            closeAsks()
             return null
         }
         closeAsks()

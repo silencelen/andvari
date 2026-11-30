@@ -442,7 +442,15 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val open = keeper.established ?: return
         val now = vault
         if (now != null && !now.closed && now.origin == open.origin && now.userId == open.userId) return
-        now?.close()
+        // The opening completes whatever the old vault's close threw, and throws it on at its end; an old vault that does
+        // not count as closed stays held, and nothing is composed over it.
+        val fault = closeCaught(now)
+        if (now != null && !now.closed && fault != null) throw fault
+        afterClose({ fault }) { openVaultAfterClose(open, carry, haltForUpdate, inMemory) }
+    }
+
+    /** [openVault] once the vault before it closed. */
+    private fun openVaultAfterClose(open: io.silencelen.andvari.core.client.onboard.EstablishedSession,carry: QueuedCarry?, haltForUpdate: Boolean, inMemory: Boolean) {
         // A kept policy that cannot be read is not a forbidding one: the copy stays closed, untouched, until the policy is
         // read from the server ([AppSnapshot.closedForPolicy]; the opening's read composes it then). What was kept of its
         // stop stays: no copy opens to say it.
@@ -509,11 +517,22 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * of that account go too (sign-out, a forgotten server, account deletion, an operator account refused on a phone).
      * A lock, and a session the server ended, pass no road: the copy stays. A stopped copy goes only by a stop's own end
      * ([CopyRoad]).
+     *
+     * The end completes whatever the vault's close throws: every step here runs after it, and the close's throw is
+     * thrown on once, at the end ([endVaultCaught] hands it to a caller that has steps of its own to run first).
      */
     internal fun endVault(deleteFor: io.silencelen.andvari.core.client.session.KeptSession?, road: CopyRoad? = null, keepUses: Boolean = false) {
+        endVaultCaught(deleteFor, road, keepUses)?.let { throw it }
+    }
+
+    /**
+     * [endVault], every step of it, answering what the vault's close threw (null: nothing) instead of throwing it: the
+     * caller runs its own steps after the end, then throws it on once. A throw of the copy's deletion after a close that
+     * threw is added to the close's throw; after a close that threw nothing it is thrown as before.
+     */
+    internal fun endVaultCaught(deleteFor: io.silencelen.andvari.core.client.session.KeptSession?, road: CopyRoad? = null, keepUses: Boolean = false): Throwable? {
         val closing = vault?.takeIf { !it.closed && it.keptAtRest }?.let { StopKnown(it.origin, it.userId, it.items.stoppedAtJump) }
-        vault?.close(keepUses)
-        vault = null
+        val fault = closeCaught(vault, keepUses)
         // Every end of a session closes the vault here: a vault opened for filling without its kit is no longer open.
         openedWithoutKit = false
         if (deleteFor != null && road != null) {
@@ -521,10 +540,63 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             closingAtRest = closing
             try {
                 dropHeld(deleteFor.origin, deleteFor.userId, road)
+            } catch (t: Throwable) {
+                if (fault == null) throw t
+                fault.addSuppressed(t)
             } finally {
                 closingAtRest = null
             }
         }
+        return fault
+    }
+
+    /**
+     * [v] closes, answering what its close threw (null: nothing) instead of throwing it. The engine lets go of the vault
+     * only once [v] counts as closed: a close that threw before then leaves it held, so a later end closes it and wipes
+     * its keys. Every place that closes a vault does it here.
+     */
+    private fun closeCaught(v: EngineVault?, keepUses: Boolean = false): Throwable? {
+        if (v == null) {
+            vault = null
+            return null
+        }
+        val fault = try {
+            v.close(keepUses)
+            null
+        } catch (t: Throwable) {
+            t
+        }
+        if (v.closed) vault = null
+        return fault
+    }
+
+    /**
+     * The steps after a vault's close: they run whatever the close threw ([fault] reads it; null: nothing), and that throw
+     * is thrown once at their end. A throw of the steps themselves is added to it as suppressed; after a close that threw
+     * nothing, the steps' own throw is thrown as before. A return out of [steps] still throws the close's throw.
+     */
+    internal inline fun afterClose(fault: () -> Throwable?, steps: () -> Unit) {
+        var later: Throwable? = null
+        try {
+            steps()
+        } catch (t: Throwable) {
+            later = t
+        } finally {
+            val f = fault()
+            if (f == null) {
+                later?.let { throw it }
+            } else {
+                later?.takeIf { it !== f }?.let { f.addSuppressed(it) }
+                throw f
+            }
+        }
+    }
+
+    /** [first] with [next] added to it as suppressed; [next] where [first] is null. */
+    internal fun joinFaults(first: Throwable?, next: Throwable?): Throwable? {
+        if (first == null) return next
+        if (next != null && next !== first) first.addSuppressed(next)
+        return first
     }
 
     // ---- what the content keeps across locks, and the cache files, per account ----
@@ -999,11 +1071,11 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     /** A record of saves kept to be finished is there for the account (on disk or in memory), found without opening it. */
     internal fun mayHoldKeptRecords(origin: String, userId: String): Boolean = stores.mayHoldKeptSaves(origin, userId)
 
-    /** The vault over a copy about to be wiped closes (as at a lock, nothing kept for later). */
-    internal fun closeVaultForWipe() {
-        vault?.close()
-        vault = null
-    }
+    /**
+     * The vault over a copy about to be wiped closes (as at a lock, nothing kept for later), answering what its close
+     * threw (null: nothing): the caller runs the wipe's own steps first, then throws it on.
+     */
+    internal fun closeVaultForWipe(): Throwable? = closeCaught(vault)
 
     /**
      * After the policy's wipe, while the account is open: composed again, in memory, from the server. [besideCopy]: the
@@ -1077,12 +1149,14 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // A key being set up for two-step sign-in belongs to the address it was made at.
         endAccountFlows()
         val old = lastKept
-        vault?.close()
-        vault = null
-        keeper.session?.let { s -> if (old != null && old.origin == from) carryData(from, s.origin, old.userId) }
-        keeper.session?.let { carryName(from, it.origin, it.userId) }
-        lastKept = keeper.session
-        if (phase == AppPhase.UNLOCKED) openVault()
+        // The move completes whatever the vault's close threw, then throws it on.
+        val fault = closeCaught(vault)
+        afterClose({ fault }) {
+            keeper.session?.let { s -> if (old != null && old.origin == from) carryData(from, s.origin, old.userId) }
+            keeper.session?.let { carryName(from, it.origin, it.userId) }
+            lastKept = keeper.session
+            if (phase == AppPhase.UNLOCKED) openVault()
+        }
     }
 
     /**
@@ -1094,15 +1168,18 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     internal fun moveHeld(from: String) {
         endAccountFlows()
         val old = lastKept
-        vault?.close()
-        vault = null
-        keeper.session?.let { s -> if (old != null && old.origin == from) carryData(from, s.origin, old.userId) }
-        keeper.session?.let { carryName(from, it.origin, it.userId) }
-        lastKept = keeper.session
-        if (phase == AppPhase.UNLOCKED) {
-            kitPart.drop()
-            keeper.lock()
-            phase = AppPhase.LOCKED
+        // The held move completes whatever the vault's close threw (the keeper's lock and the locked phase among it), then
+        // throws it on.
+        val fault = closeCaught(vault)
+        afterClose({ fault }) {
+            keeper.session?.let { s -> if (old != null && old.origin == from) carryData(from, s.origin, old.userId) }
+            keeper.session?.let { carryName(from, it.origin, it.userId) }
+            lastKept = keeper.session
+            if (phase == AppPhase.UNLOCKED) {
+                kitPart.drop()
+                keeper.lock()
+                phase = AppPhase.LOCKED
+            }
         }
     }
 
@@ -1393,8 +1470,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         kitPart.drop()
         entryPart.drop()
         endAccountFlows()
-        endVault(null)
-        if (this::keeper.isInitialized) keeper.lock()
+        // The keeper locks whatever the vault's close threw; that throw is thrown on after it.
+        val fault = endVaultCaught(null)
+        afterClose({ fault }) { if (this::keeper.isInitialized) keeper.lock() }
     }
 
     override fun retryAfterSeconds(): Int {
@@ -1712,20 +1790,24 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     private fun recompose(v: EngineVault, haltForUpdate: Boolean, inMemory: Boolean = false, carries: Boolean = true) {
         val carry = if (carries) v.queued() else null
         val closing = if (v.keptAtRest) StopKnown(v.origin, v.userId, v.items.stoppedAtJump) else null
-        v.close()
-        vault = null
-        closingAtRest = closing
-        try {
-            openVault(carry, haltForUpdate, inMemory)
-        } finally {
-            closingAtRest = null
+        // The new composition completes whatever the old vault's close threw, then throws it on; an old vault that does not
+        // count as closed stays held, and nothing is composed over it.
+        val fault = closeCaught(v)
+        if (!v.closed && fault != null) throw fault
+        afterClose({ fault }) {
+            closingAtRest = closing
+            try {
+                openVault(carry, haltForUpdate, inMemory)
+            } finally {
+                closingAtRest = null
+            }
+            // The old vault's scope took this opening's posture read with it: when still due, it is made on the new one.
+            if (phase == AppPhase.UNLOCKED && keeper.session?.endedByServer != true) recoveryPart.recomposed()
+            // So did the device names' read for "made on" lines.
+            if (phase == AppPhase.UNLOCKED && keeper.session?.endedByServer != true) devicesPart.recomposed()
+            // And this opening's read of the account's state, when it had not answered.
+            if (phase == AppPhase.UNLOCKED && keeper.session?.endedByServer != true) contactsPart.recomposed()
         }
-        // The old vault's scope took this opening's posture read with it: when still due, it is made on the new one.
-        if (phase == AppPhase.UNLOCKED && keeper.session?.endedByServer != true) recoveryPart.recomposed()
-        // So did the device names' read for "made on" lines.
-        if (phase == AppPhase.UNLOCKED && keeper.session?.endedByServer != true) devicesPart.recomposed()
-        // And this opening's read of the account's state, when it had not answered.
-        if (phase == AppPhase.UNLOCKED && keeper.session?.endedByServer != true) contactsPart.recomposed()
     }
 
     /**
@@ -2058,10 +2140,14 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         keepWaitingAtLock()
         // What the copy says of a stop at a jump of the server's counter outlives the lock, for the sign-out's question.
         rememberStopAtClose()
-        endVault(null, keepUses = true)
-        keeper.lock()
-        phase = AppPhase.LOCKED
-        publish()
+        // The lock completes whatever the vault's close threw: the keeper's keys go, the phase is locked and published,
+        // and only then is that throw thrown on.
+        val fault = endVaultCaught(null, keepUses = true)
+        afterClose({ fault }) {
+            keeper.lock()
+            phase = AppPhase.LOCKED
+            publish()
+        }
     }
 
     /** Changes that wait in a copy held in memory only, kept across a lock for the next opening of the same account. */
@@ -2484,20 +2570,24 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             return PlainResult.UNSENT_NOT_CONFIRMED
         }
         checkShown = null
-        working {
-            dropKitButCommitted()
-            endAccountFlows()
-            // The person's own act: the device's copy goes (design §4.4).
-            endVault(kept, road)
-            // Best effort: the session is forgotten on this device whatever the server answered.
-            keeper.signOut()
-            settleOwnEnds()
+        // The sign-out completes whatever the vault's close threw; that throw is thrown on at its end.
+        var fault: Throwable? = null
+        afterClose({ fault }) {
+            working {
+                dropKitButCommitted()
+                endAccountFlows()
+                // The person's own act: the device's copy goes (design §4.4).
+                fault = endVaultCaught(kept, road)
+                // Best effort: the session is forgotten on this device whatever the server answered.
+                keeper.signOut()
+                settleOwnEnds()
+            }
+            accountEmail = null
+            phase = AppPhase.ENTRY
+            entryPart.reset(null)
+            publish()
+            entryPart.refreshPublicSignup()
         }
-        accountEmail = null
-        phase = AppPhase.ENTRY
-        entryPart.reset(null)
-        publish()
-        entryPart.refreshPublicSignup()
         return PlainResult.DONE
     }
 
@@ -2608,15 +2698,17 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         engine.state.set(HELD_NO_COPY_KEY + kept.origin + "|" + kept.userId, if (keepsNoCopy(kept.origin, kept.userId, v)) "1" else null)
         endAccountFlows()
         // The vault closes as at a lock, its copy kept; uses recorded since the last flush are not kept (nothing more of
-        // this account is written for later sending).
-        endVault(null)
-        keeper.holdAsOperator()
-        quickShown = null
-        dropKitButCommitted()
-        accountEmail = null
-        phase = AppPhase.ENTRY
-        entryPart.reset(FirstRunNotice.OPERATOR_NEEDS_COMPUTER)
-        publish()
+        // this account is written for later sending). The hold completes whatever that close threw, then throws it on.
+        val fault = endVaultCaught(null)
+        afterClose({ fault }) {
+            keeper.holdAsOperator()
+            quickShown = null
+            dropKitButCommitted()
+            accountEmail = null
+            phase = AppPhase.ENTRY
+            entryPart.reset(FirstRunNotice.OPERATOR_NEEDS_COMPUTER)
+            publish()
+        }
     }
 
     /**
@@ -3236,23 +3328,28 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             // The copy stays: what it says of a stop outlives its vault, for the sign-out's question.
             rememberStopAtClose()
             keepWaitingAtLock()
-            endVault(null)
-            if (keepKit) {
-                // The kit of a committed change stays on show; after it, the first screen offers the account its server
-                // signed out ([AppSnapshot.keptSignedOut]).
-                publish()
-                return
+            // The end completes whatever the vault's close threw, then throws it on.
+            val fault = endVaultCaught(null)
+            afterClose({ fault }) {
+                if (keepKit) {
+                    // The kit of a committed change stays on show; after it, the first screen offers the account its
+                    // server signed out ([AppSnapshot.keptSignedOut]).
+                    publish()
+                } else {
+                    entryPart.drop()
+                    phase = AppPhase.LOCKED
+                    publish()
+                }
             }
-            entryPart.drop()
-            phase = AppPhase.LOCKED
-            publish()
             return
         }
-        endVault(lastKept.takeIf { keeper.session == null }, CopyDeletion.forSessionEnd(reason)?.let { CopyRoad.Other(it) })
-        accountEmail = null
-        phase = AppPhase.ENTRY
-        entryPart.reset(if (reason == SessionEndReason.REFRESH_REFUSED) FirstRunNotice.SIGNED_OUT_BY_SERVER else null)
-        publish()
+        val fault = endVaultCaught(lastKept.takeIf { keeper.session == null }, CopyDeletion.forSessionEnd(reason)?.let { CopyRoad.Other(it) })
+        afterClose({ fault }) {
+            accountEmail = null
+            phase = AppPhase.ENTRY
+            entryPart.reset(if (reason == SessionEndReason.REFRESH_REFUSED) FirstRunNotice.SIGNED_OUT_BY_SERVER else null)
+            publish()
+        }
     }
 
     /**
@@ -3285,14 +3382,29 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         why: CopyDeletion = CopyDeletion.FORGOT_SERVER, deleted: io.silencelen.andvari.core.app.AccountDeletedNotice? = null,
         road: CopyRoad = CopyRoad.Other(why),
     ) {
+        sessionGoneCaught(why, deleted, road)?.let { throw it }
+    }
+
+    /** [sessionGone], every step of it, answering what the vault's close threw (null: nothing) instead of throwing it. */
+    internal fun sessionGoneCaught(
+        why: CopyDeletion = CopyDeletion.FORGOT_SERVER, deleted: io.silencelen.andvari.core.app.AccountDeletedNotice? = null,
+        road: CopyRoad = CopyRoad.Other(why),
+    ): Throwable? {
         dropKitButCommitted()
         endAccountFlows()
-        endVault(lastKept.takeIf { keeper.session == null }, road)
-        settleOwnEnds()
-        accountEmail = null
-        phase = AppPhase.ENTRY
-        entryPart.reset(null, deleted)
-        publish()
+        // The end completes whatever the vault's close threw; the caller throws it on.
+        val fault = endVaultCaught(lastKept.takeIf { keeper.session == null }, road)
+        try {
+            settleOwnEnds()
+            accountEmail = null
+            phase = AppPhase.ENTRY
+            entryPart.reset(null, deleted)
+            publish()
+        } catch (t: Throwable) {
+            if (fault == null) throw t
+            joinFaults(fault, t)
+        }
+        return fault
     }
 
     // ---- the instance ----

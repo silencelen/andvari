@@ -146,6 +146,12 @@ class Exchange(val req: Req) {
     /** The body bytes the device let the proxy write so far (an [Endless] answer counts as it goes). */
     @Volatile var written: Long = 0
 
+    /**
+     * Opened when an [Endless] answer's stream has ended: its write failed (the device hung up) or it was written
+     * whole and closed. From then on [written] no longer changes. Never opened for any other answer.
+     */
+    val streamEnded = CountDownLatch(1)
+
     override fun toString(): String = "$req -> " + when {
         dropped -> "dropped"
         served == null -> "held"
@@ -374,21 +380,25 @@ class HostileProxy(
                 // A declared length of 0 would mean "chunked" to the JDK server; an endless answer declares one or none.
                 ex.sendResponseHeaders(resp.status, e.declaredLength?.coerceAtLeast(1) ?: 0)
                 val piece = ByteArray(64 * 1024) { e.fill }
-                ex.responseBody.use { out ->
-                    while (exchange.written < e.upTo) {
-                        val w = exchange.written
-                        if (w < e.prefix.size) {
-                            val n = minOf(piece.size.toLong(), e.prefix.size - w, e.upTo - w).toInt()
-                            out.write(e.prefix, w.toInt(), n)
+                try {
+                    ex.responseBody.use { out ->
+                        while (exchange.written < e.upTo) {
+                            val w = exchange.written
+                            if (w < e.prefix.size) {
+                                val n = minOf(piece.size.toLong(), e.prefix.size - w, e.upTo - w).toInt()
+                                out.write(e.prefix, w.toInt(), n)
+                                out.flush()
+                                exchange.written += n
+                                continue
+                            }
+                            val n = minOf(piece.size.toLong(), e.upTo - exchange.written).toInt()
+                            out.write(piece, 0, n)
                             out.flush()
                             exchange.written += n
-                            continue
                         }
-                        val n = minOf(piece.size.toLong(), e.upTo - exchange.written).toInt()
-                        out.write(piece, 0, n)
-                        out.flush()
-                        exchange.written += n
                     }
+                } finally {
+                    exchange.streamEnded.countDown()
                 }
                 return
             }

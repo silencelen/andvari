@@ -79,6 +79,31 @@ internal class IphoneForm(
     /** How deep the taps' own calls are nested now (a press's action, a file's maker, a scan's reader); 0 outside them. */
     private var acting = 0
 
+    /**
+     * The journey [journeyMark] was last asked for, and the mark it was given: one slot, so that the form holds no
+     * record of past journeys.
+     */
+    private var journey: Any? = null
+    private var mark = 0L
+
+    /**
+     * The mark of [of], the journey of an entry screen a key is made for ([IphoneScreenRows.keyOf]): the same while [of]
+     * is the very object asked for last, and a number never given before once another object is asked for, so that no
+     * two journeys share a mark. Journeys are compared by identity only. Null for no journey, which lets go of the one
+     * held: a journey asked for again after that gets a new mark.
+     */
+    fun journeyMark(of: Any?): Long? {
+        if (of == null) {
+            journey = null
+            return null
+        }
+        if (of !== journey) {
+            journey = of
+            mark++
+        }
+        return mark
+    }
+
     /** The ids the newest list draws as an echoed input and as an enabled tick: only these take [typed] and [tick]. */
     private var echoIds: Set<String> = emptySet()
     private var tickIds: Set<String> = emptySet()
@@ -144,6 +169,11 @@ internal class IphoneForm(
         val scans: Map<List<String>, IphoneScanRead>,
         val echo: Set<String>,
         val tick: Set<String>,
+        /**
+         * Each input id the list draws, with whether it is a secret: true only where every input of that id is of a
+         * secret kind, so that an id drawn once as a secret and once not is held to the rule of a plain input.
+         */
+        val inputs: Map<String, Boolean>,
         private val tapPlaces: Map<IphoneTap, List<String>?>,
         private val scanPlaces: Map<IphoneScanRead, List<String>?>,
     ) {
@@ -162,6 +192,7 @@ internal class IphoneForm(
     private fun walked(rows: List<IphoneRow>): Walked {
         val echo = HashSet<String>()
         val tick = HashSet<String>()
+        val inputs = HashMap<String, Boolean>()
         val offered = HashMap<List<String>, IphoneTap>()
         val scanned = HashMap<List<String>, IphoneScanRead>()
         val claims = HashMap<List<String>, Int>()
@@ -177,6 +208,7 @@ internal class IphoneForm(
         }
         placed(rows, TOP) { r, place ->
             if (r is IphoneRow.Input && r.echo) echo += r.id
+            if (r is IphoneRow.Input) inputs[r.id] = (inputs[r.id] ?: true) && r.kind.secret
             if (r is IphoneRow.Tick && r.enabled) tick += r.id
             val tap = when (r) {
                 is IphoneRow.Press -> r.tap
@@ -206,7 +238,7 @@ internal class IphoneForm(
                 scanned -= at
             }
         }
-        return Walked(offered, scanned, echo, tick, tapPlaces, scanPlaces)
+        return Walked(offered, scanned, echo, tick, inputs, tapPlaces, scanPlaces)
     }
 
     /**
@@ -439,27 +471,31 @@ internal class IphoneForm(
      * A build that dropped the form ([follow] of another key) leaves the form holding [tap] no more: nothing acts then,
      * and nothing of the fresh list is used.
      */
-    private fun offered(tap: IphoneTap): IphoneTap? {
+    private fun offered(tap: IphoneTap): IphoneTap? = offeredIn(tap)?.first
+
+    /** As [offered], with the fresh list the tap was found in, whose inputs [named] reads. */
+    private fun offeredIn(tap: IphoneTap): Pair<IphoneTap, Walked>? {
         if (building > 0) return null
         val at = tap.offer + (tap.place ?: return null)
         if (!holds(tap.key, tap.generation) || offers[at] == null) return null
         val now = fresh() ?: return null
         if (!holds(tap.key, tap.generation)) return null
-        return now.taps[at] ?: run {
+        val found = now.taps[at] ?: run {
             changed()
-            null
+            return null
         }
+        return found to now
     }
 
     /**
      * A press acts as the same press of the list built at the tap: its action gets the texts that row [IphoneTap.sends]
-     * and no other, and runs only while each of them holds text. One run in flight for each press of each key: a second
-     * press before the first ended does nothing.
+     * and no other, and runs only while each of them is an input of that list and holds a text it takes ([named]). One
+     * run in flight for each press of each key: a second press before the first ended does nothing.
      */
     fun press(tap: IphoneTap, typed: Map<String, String>) {
-        val now = offered(tap) ?: return
+        val (now, list) = offeredIn(tap) ?: return
         val action = now.action ?: return
-        val given = named(now.sends, typed) ?: return
+        val given = named(now.sends, list, typed) ?: return
         val running = now.key to now.id
         if (running in inFlight) return
         inFlight += running
@@ -469,9 +505,9 @@ internal class IphoneForm(
     }
 
     fun file(tap: IphoneTap, typed: Map<String, String>): IphoneFile? {
-        val now = offered(tap) ?: return null
+        val (now, list) = offeredIn(tap) ?: return null
         val make = now.makeFile ?: return null
-        val given = named(now.sends, typed) ?: return null
+        val given = named(now.sends, list, typed) ?: return null
         var made: IphoneFile? = null
         contained({}) { made = make(given) }
         return made
@@ -515,12 +551,18 @@ internal class IphoneForm(
         changed()
     }
 
-    /** The texts of [sends], each from [typed]; null when one of them is missing or blank. */
-    private fun named(sends: List<String>, typed: Map<String, String>): Map<String, String>? {
+    /**
+     * The texts of [sends], each from [typed] exactly as typed; null when one of them is no input of [list] (the list
+     * built at the tap, never what the tap says), is missing, or holds no text it takes. A secret input takes any text
+     * but the empty one, spaces only too, as a password made of spaces is sent as typed; every other input takes no
+     * blank text.
+     */
+    private fun named(sends: List<String>, list: Walked, typed: Map<String, String>): Map<String, String>? {
         val out = LinkedHashMap<String, String>()
         for (id in sends) {
-            val t = typed[id]
-            if (t == null || t.isBlank()) return null
+            val secret = list.inputs[id] ?: return null
+            val t = typed[id] ?: return null
+            if (if (secret) t.isEmpty() else t.isBlank()) return null
             out[id] = t
         }
         return out

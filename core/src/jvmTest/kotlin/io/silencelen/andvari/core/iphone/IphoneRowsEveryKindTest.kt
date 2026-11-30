@@ -89,16 +89,22 @@ class IphoneRowsEveryKindTest {
             val s = api.snapshot
             val name = s.entry?.javaClass?.simpleName ?: s.locked?.javaClass?.simpleName ?: "none"
             s.entry?.let { reached += it.javaClass }
-            assertEquals(s.phase.name + ":" + name, l.screenKey, "$scene")
-            // The first screen, the sign-in choice and the forgotten password are drawn as their own rows
-            // (IphoneFirstRunRowsTest, IphoneSignInChoiceRowsTest, IphoneForgotRowsTest); every other screen is not yet.
-            if (s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot) {
+            // The phase and the class; an entry screen of a journey adds the mark of its journey.
+            val journey = screens.form.journeyMark(s.entry?.journey)
+            val key = s.phase.name + ":" + name + (if (journey == null) "" else "#$journey")
+            assertEquals(key, l.screenKey, "$scene")
+            // The first screen, the sign-in choice, the forgotten password and the server choice are drawn as their own
+            // rows (IphoneFirstRunRowsTest, IphoneSignInChoiceRowsTest, IphoneForgotRowsTest, IphoneSignInServerRowsTest), and
+            // so is the sign-in, its password and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest); every
+            // other screen is not yet.
+            val signIn = s.entry is EntryScreen.SignIn
+            if (s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.SignInServer || signIn) {
                 crashes.none()
                 continue
             }
             val line =assertIs<IphoneRow.Line>(l.rows.single(), "$scene")
             assertEquals("notDrawn.$name", line.id, "$scene")
-            assertEquals(s.phase.name + ":" + name, l.screenKey, "$scene")
+            assertEquals(key, l.screenKey, "$scene")
             crashes.none()
         }
         assertTrue(reached.isNotEmpty())

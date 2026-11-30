@@ -311,6 +311,18 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     FIRST_SIGNUP_INVITATION_ONLY("the first screen's second button while sign-up needs an invitation", words = "Sign-up is invitation-only right now"),
     FIRST_SIGNUP_INVITATION_ONLY_LINE("the line under the first screen's second button while sign-up needs an invitation (the first button's label)", words = "If someone sent you an invitation link, use {0}."),
 
+    // ---- the sign-in's choice of a server ----
+    PUBLIC_INSTANCE_CHOICE("the public instance", words = "andvari"),
+    SERVER_ADDRESS_FIELD("server address", words = "Server address"),
+    SUBMIT_ADDRESS("connect", words = "Connect"),
+
+    // ---- the sign-in ----
+    EMAIL_FIELD("email address", words = "Email address"),
+    PASSWORD_FIELD("master password", words = "Master password"),
+    SIGN_IN_BUTTON("sign in"),
+    TWO_STEP_CODE_FIELD("two-step sign-in code", words = "Code from your authenticator app"),
+    SIGN_IN_START_AGAIN("start the sign-in again"),
+
     // ---- a shared vault's state ----
     VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),
 

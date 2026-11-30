@@ -125,7 +125,8 @@ class IphoneAsksTest {
 
     /**
      * Attack (P1): the answer is given on facts that changed under the ask: a save sent, another queued, the held
-     * account changed, the forgetting's count changed. Nothing is done, and the ask is put again with the new facts.
+     * account changed, the forgetting's count changed. Nothing is done, and the ask is put again with the new facts, or
+     * closes so that the person asks again.
      */
     @Test
     fun anAskWhoseFactsChangedIsAskedAgainNotAnsweredOnTheOldFacts() {
@@ -153,7 +154,7 @@ class IphoneAsksTest {
         assertEquals(listOf("2"), ask2.check?.line?.values)
         assertEquals(0, api2.count("signOut"))
 
-        // The held account changed under its confirmation: nothing removed, the ask now stands for the new one.
+        // The held account changed under its confirmation: nothing removed, the confirmation closes; asked again, it removes.
         val (api3, m3) = heldOnFirstScreen()
         m3.askRemoveHeldOperator()
         val before = assertNotNull(heldOn(api3))
@@ -164,7 +165,10 @@ class IphoneAsksTest {
         assertNotEquals<Any?>(before, heldOn(api3))
         m3.removeHeldOperator()
         assertEquals(0, api3.count("removeHeld"), "not removed on the old facts")
-        assertTrue(m3.removeHeldAsked.value, "asked again")
+        assertFalse(m3.removeHeldAsked.value, "the confirmation closed")
+        m3.removeHeldOperator()
+        assertEquals(0, api3.count("removeHeld"), "an answer after it removes nothing")
+        m3.askRemoveHeldOperator()
         m3.removeHeldOperator()
         assertEquals(1, api3.count("removeHeld"))
 

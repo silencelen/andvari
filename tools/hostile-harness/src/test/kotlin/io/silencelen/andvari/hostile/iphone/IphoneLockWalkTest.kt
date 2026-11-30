@@ -138,12 +138,13 @@ class IphoneLockWalkTest {
     }
 
     /**
-     * The engine's own lock fails: the copy at rest cannot be closed once (the bed's cache throws at its close, which
-     * the engine's lock reaches through the item engine's store), so the engine is left open. On each road a lock takes,
-     * the person's lock, the app going to the background, and the keys gone in a screen's step after an answer, nothing
-     * of the vault is handed: not by the model's flow, not by [IphoneTrustModel.contentNow], not after a touch nor after
-     * a drawing, and the content handed before lists nothing. The fault is said above the screen with the general line
-     * and no vault, and nothing escapes. A later lock that works locks, and the next unlock hands a content again.
+     * The engine's own lock throws: the copy at rest cannot be closed once (the bed's cache throws at its close, which
+     * the engine's lock reaches through the item engine's store). The engine locks all the same and throws the close's
+     * fault on. On each road a lock takes, the person's lock, the app going to the background, and the keys gone in a
+     * screen's step after an answer, nothing of the vault is handed: not by the model's flow, not by
+     * [IphoneTrustModel.contentNow], not after a touch nor after a drawing, and the content handed before lists nothing.
+     * The fault is said above the screen with the general line and no vault, and nothing escapes. A later lock leaves
+     * it locked, and the next unlock hands a content again.
      */
     @Test fun aLockOfTheEngineThatFailsLeavesNothingHanded() = world {
         operator()
@@ -168,7 +169,7 @@ class IphoneLockWalkTest {
                 assertTrue("Bank" in p.names(kept), "$name: the bed: the content lists the item")
                 p.copyAtRest.failNextClose = true
                 act(p)
-                assertEquals(AppPhase.UNLOCKED, p.snapshot().phase, "$name: the bed: the engine's lock did not lock")
+                assertEquals(AppPhase.LOCKED, p.snapshot().phase, "$name: the engine locked although its close threw")
                 assertTrue(!p.copyAtRest.failNextClose, "$name: the bed: the lock reached the copy's close")
                 suspend fun handed(after: String) {
                     if (p.contentFlow() != null) left += "$name: the model's flow hands the content$after"
@@ -180,7 +181,7 @@ class IphoneLockWalkTest {
                 handed(" after a touch")
                 p.draw()
                 handed(" after a drawing")
-                assertEquals(AppPhase.UNLOCKED, p.snapshot().phase, "$name: the engine still did not lock")
+                assertEquals(AppPhase.LOCKED, p.snapshot().phase, "$name: the engine stays locked")
                 assertEquals(ModelLine.WENT_WRONG, assertNotNull(p.m.wentWrong.value, "$name: the failed lock is said").line)
                 assertNull(p.m.wentWrong.value?.vaultId, "$name: as the general line, with no vault")
                 p.crashes.none()
@@ -188,7 +189,7 @@ class IphoneLockWalkTest {
                 // The person comes back to the app to lock it.
                 if (name == "the background") p.onMain { p.m.returnedToForeground() }
                 p.lock()
-                assertEquals(AppPhase.LOCKED, p.snapshot().phase, "$name: the person's lock locks once the engine's lock works")
+                assertEquals(AppPhase.LOCKED, p.snapshot().phase, "$name: the person's lock leaves it locked")
                 p.unlock()
                 val next = assertNotNull(p.contentFlow(), "$name: the new opening's content is handed again")
                 assertNotSame<VaultContent>(kept, next, "$name: and it is the new opening's")

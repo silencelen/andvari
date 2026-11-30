@@ -175,11 +175,12 @@ class IphoneForgotRowsTest {
         for (scene in FakeScene.entries) {
             val b = RowsBed(scene)
             val s = b.api.snapshot
-            if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun) continue
+            if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInServer) continue
+            if (s.entry is EntryScreen.SignIn) continue
             phases += s.phase
             val place = b.m.placeOf(s)
             val l = b.screens.rows
-            assertEquals(IphoneScreenRows.keyOf(place), l.screenKey, "$scene: its key")
+            assertEquals(IphoneScreenRows.keyOf(b.screens.form, place, s), l.screenKey, "$scene: its key")
             val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene: one line")
             assertEquals("notDrawn." + (place.screen?.simpleName ?: "none"), line.id, "$scene: its id")
             assertEquals(IphoneLineLook.QUIET, line.look, "$scene: quiet")

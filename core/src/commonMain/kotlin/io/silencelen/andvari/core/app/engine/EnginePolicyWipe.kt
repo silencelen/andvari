@@ -336,9 +336,11 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         app.vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && it.keptAtRest && it.wipeOwed } ?: return
         if (runCatching { app.engine.cacheFiles?.stopMarked(EngineVault.cacheName(app, origin, userId), userId) }.getOrNull() != false) return
         if (jumpFirst(origin, userId, app.policies.get(origin)?.lastJumpRev) != JumpFirst.NOT_ABOVE) return
-        app.closeVaultForWipe()
-        app.reopenAfterWipe()
-        app.publish()
+        val fault = app.closeVaultForWipe()
+        app.afterClose({ fault }) {
+            app.reopenAfterWipe()
+            app.publish()
+        }
     }
 
     /** The opening the run began in is still the one: the same vault open, unlocked; or a session its server ended. */
@@ -505,11 +507,11 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         if (app.policies.get(origin)?.offlineCacheAllowed == true) {
             marking { end(origin, userId) }
             val v = app.vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && it.wipeOwed }
-            if (v != null) {
-                app.closeVaultForWipe()
-                if (app.phase == AppPhase.UNLOCKED) app.reopenAfterWipe()
+            val fault = if (v != null) app.closeVaultForWipe() else null
+            app.afterClose({ fault }) {
+                if (v != null && app.phase == AppPhase.UNLOCKED) app.reopenAfterWipe()
+                app.publish()
             }
-            app.publish()
             return
         }
         // The whole limit struck with a request out: that request's changes may or may not have arrived.
@@ -596,17 +598,20 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
      */
     private fun wipe(origin: String, userId: String) {
         val v = app.vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && (it.keptAtRest || it.wipeOwed) }
-        if (v != null) app.closeVaultForWipe()
-        val gone = app.dropCopyLocked(origin, userId)
-        val count = marks.mark(origin, userId)?.count
-        if (gone && count != null) {
-            marks.gone(origin, userId, count)
-            marking { end(origin, userId) }
+        // The wipe completes whatever the vault's close threw (the forbidden copy goes in this run), then throws it on.
+        val fault = if (v != null) app.closeVaultForWipe() else null
+        app.afterClose({ fault }) {
+            val gone = app.dropCopyLocked(origin, userId)
+            val count = marks.mark(origin, userId)?.count
+            if (gone && count != null) {
+                marks.gone(origin, userId, count)
+                marking { end(origin, userId) }
+            }
+            // A deletion that refused (a stop that cannot be read at the deletion) leaves the copy at rest with its count:
+            // the opening is composed in memory beside it, as after a wipe, and does not read that copy's stop again.
+            if (v != null && app.phase == AppPhase.UNLOCKED) app.reopenAfterWipe(besideCopy = !gone)
+            app.publish()
         }
-        // A deletion that refused (a stop that cannot be read at the deletion) leaves the copy at rest with its count: the
-        // opening is composed in memory beside it, as after a wipe, and does not read that copy's stop again.
-        if (v != null && app.phase == AppPhase.UNLOCKED) app.reopenAfterWipe(besideCopy = !gone)
-        app.publish()
     }
 
     /**

@@ -136,9 +136,16 @@ class IphoneScreens internal constructor(
      * What the screen's rows keep beside typed text ([IphoneForm]): a change of it calls [onChange] as
      * [IphoneScreenPart.FORM], which names no flow of the model's, so that Swift asks for the rows again and the model's
      * snapshot is left as it was. A tap of it also holds its key against the model's screen now, so that a tap pressed
-     * after the screen moved, before Swift read the new list, does nothing.
+     * after the screen moved, before Swift read the new list, does nothing. The key tells the journey of an entry screen
+     * apart too ([IphoneScreenRows.keyOf]), so that a tap kept from one server's screen does nothing on another's.
      */
-    internal val form = IphoneForm(model, { IphoneScreenRows.keyOf(model.placeOf(model.snapshots.value)) }, { shown = it }) { call(IphoneScreenPart.FORM) }
+    internal val form = IphoneForm(model, { keyNow() }, { shown = it }) { call(IphoneScreenPart.FORM) }
+
+    /** The key of the screen on show now, for [form]. */
+    private fun keyNow(): String {
+        val s = model.snapshots.value
+        return IphoneScreenRows.keyOf(form, model.placeOf(s), s)
+    }
 
     /**
      * The gallery's own form: reading the gallery leaves [form] as it is, and reading [rows] leaves this one. A change
@@ -158,7 +165,7 @@ class IphoneScreens internal constructor(
     val rows: IphoneRowList get() {
         val s = model.snapshots.value
         val place = model.placeOf(s)
-        return drawn(form, { IphoneScreenRows.keyOf(place) }) { screenOf(form, model, place, s, actions) { model.snapshots.value } }
+        return drawn(form, { IphoneScreenRows.keyOf(form, place, s) }) { screenOf(form, model, place, s, actions) { model.snapshots.value } }
     }
 
     /** Each form with the key of the screen whose failed build was said, until a read of that form builds again. */
