@@ -36,6 +36,14 @@ final class RowGalleryUITests: XCTestCase {
         let pickBefore = pickLine.label
         require("presses.pick.two", "the second pick").tap()
         changes(pickLine, from: pickBefore, "the line that follows the picks")
+
+        // A press that gives a clip says so on the page's line; a second copy changes the line again.
+        let clipPress = require("presses.clip", "the press that gives a clip")
+        clipPress.tap()
+        let clipSaid = require("presses.said", "the line a copy says")
+        let clipBefore = clipSaid.label
+        clipPress.tap()
+        changes(clipSaid, from: clipBefore, "the line a copy says")
         next()
 
         // Page 4: inputs. The echoed input changes the title that follows it.

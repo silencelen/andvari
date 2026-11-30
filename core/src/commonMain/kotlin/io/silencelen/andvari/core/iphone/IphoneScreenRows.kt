@@ -45,6 +45,10 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.signInServer(form, key, now, actions, frame)
             place.screen == EntryScreen.SignIn::class && entry is EntryScreen.SignIn ->
                 IphoneEntryRows.signIn(form, key, now, actions, frame)
+            place.screen == EntryScreen.LinkRequired::class && entry is EntryScreen.LinkRequired ->
+                IphoneEntryRows.linkRequired(form, key, now, actions, frame)
+            place.screen == EntryScreen.TrustGate::class && entry is EntryScreen.TrustGate ->
+                IphoneEntryRows.trustGate(form, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)
         }
     }

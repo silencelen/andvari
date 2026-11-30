@@ -155,9 +155,10 @@ class IphoneSignInChoiceRowsTest {
             val s = b.api.snapshot
             // The forgotten password, the first screen and the server choice are drawn as their own rows too
             // (IphoneForgotRowsTest, IphoneFirstRunRowsTest, IphoneSignInServerRowsTest), and so is the sign-in, its password
-            // and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest).
+            // and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest), and the screen that asks for a link
+            // (IphoneLinkRequiredRowsTest), and the Trust Gate (IphoneTrustGateRowsTest).
             if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInServer) continue
-            if (s.entry is EntryScreen.SignIn) continue
+            if (s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate) continue
             phases += s.phase
             val place = b.m.placeOf(s)
             val l = b.screens.rows

@@ -38,12 +38,21 @@ class IphoneValuesHoldNoLineTest {
         assertEquals(setOf("WentWrong.vaultId", "NameAsk.typed"), text.toSet(), "the only text: an id and the person's own")
         for (c in valueTypes.filter { it.isEnum }) assertTrue(instanceFields(c).isEmpty(), "${c.simpleName} carries no field: no gloss, no words")
         // No field holds a list or a map of text either, nor any type outside the engine's, the model's and plain values.
+        // The one untyped field is the engine's journey a said line goes with (EntryScreen.journey, compared by identity):
+        // this test pins that it is the only one. The walk below meets no screen with a journey, so it never sees that
+        // field set; it checks the fields it does meet.
+        val untyped = ArrayList<String>()
         for (c in valueTypes) for (f in instanceFields(c)) {
             val t = f.type
+            if (t == Any::class.java) {
+                untyped += "${c.simpleName}.${f.name}"
+                continue
+            }
             val known = t.isPrimitive || t == String::class.java || t.isEnum || t == List::class.java || t == kotlin.reflect.KClass::class.java ||
                 t.name.startsWith("io.silencelen.andvari.core.app.") || t.name.startsWith("io.silencelen.andvari.core.iphone.")
             assertTrue(known, "${c.simpleName}.${f.name}: ${t.name}")
         }
+        assertEquals(listOf("Said.journey"), untyped, "the only untyped field: the journey a said line goes with")
         assertEquals(listOf("shares"), valueTypes.flatMap { c -> instanceFields(c).filter { it.type == List::class.java }.map { it.name } }, "the one list: the engine's share choices")
     }
 

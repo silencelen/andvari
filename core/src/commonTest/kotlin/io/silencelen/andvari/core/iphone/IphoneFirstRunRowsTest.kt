@@ -260,6 +260,7 @@ class IphoneFirstRunRowsTest {
         val built = mapOf<KClass<*>, List<String>>(
             EntryScreen.SignInChoice::class to listOf("signInChoice.title", "signInChoice.link", "signInChoice.password", "signInChoice.forgot", "signInChoice.gap", "signInChoice.back"),
             EntryScreen.Forgot::class to listOf("forgot.title", "forgot.kit", "forgot.operator", "forgot.gap", "forgot.back"),
+            EntryScreen.LinkRequired::class to listOf("linkRequired.title", "linkRequired.body", "linkRequired.gap", "linkRequired.link", "linkRequired.cancel"),
         )
         var firstRuns = 0
         for (scene in FakeScene.entries) {
@@ -283,6 +284,10 @@ class IphoneFirstRunRowsTest {
                 shown == EntryScreen.SignIn::class -> {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("signIn.") }, "$scene: the sign-in's rows: $got")
+                }
+                shown == EntryScreen.TrustGate::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("trustGate.") }, "$scene: the gate's rows: $got")
                 }
                 else -> {
                     val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene: one line")

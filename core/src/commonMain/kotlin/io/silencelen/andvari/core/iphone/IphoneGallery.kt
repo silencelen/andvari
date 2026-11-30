@@ -4,13 +4,17 @@ package io.silencelen.andvari.core.iphone
  * The gallery of rows: lists that hold every kind of row in every look, style, tone and kind, and every behaviour a
  * row has (an echo that changes a title, a press that sends two of three inputs, a reset after an answer and none after
  * a fault, a return-key chain, a tick and a pick that change a line, an ask with a body in place and over the screen, a
- * notice with its two presses, waiting in its three forms, a busy press, a press that returns a file). The Swift view
+ * notice with its two presses, waiting in its three forms, a busy press, a press that returns a file, a press that gives
+ * a clip and says each one on its page's line). The Swift view
  * is walked over it. None of its words is a sentence for a person: every one is a part of the one placeholder
  * [IphonePlaceholder.GALLERY], so nothing of it can be taken for final copy.
  */
 internal class IphoneGallery(private val form: IphoneForm) {
     /** The run of the slow press, answered by its own answer press. */
     private var slow: IphoneRun? = null
+
+    /** How many clips the clip press has made. */
+    private var clips = 0
 
     fun page(page: Int): IphoneRowList {
         val p = page.coerceIn(0, PAGES - 1)
@@ -96,6 +100,12 @@ internal class IphoneGallery(private val form: IphoneForm) {
             run.done()
         })
         add(form.filePress("presses.file", g("a press that returns a file"), IphonePressStyle.SECOND, true, emptyList()) { _ -> IphoneFile(FILE_BYTES.encodeToByteArray(), FILE_NAME) })
+        // Each clip is said with the count of clips made, so that a second copy changes the line again.
+        add(form.clipPress("presses.clip", g("a press that gives a clip"), null, IphonePressStyle.SECOND, true, { CLIP_MS }) {
+            clips++
+            form.say(g("a clip was made", clips.toString()))
+            CLIP_TEXT
+        })
         add(IphoneRow.Gap("presses.gap"))
         for (n in PICKS) add(form.pick("presses.pick.$n", "presses.pick", g("a choice", n), g("its second line", n), true))
         add(form.pick("presses.pick.disabled", "presses.pick", g("a choice that is not enabled"), null, false))
@@ -193,6 +203,8 @@ internal class IphoneGallery(private val form: IphoneForm) {
         private const val MOMENT_MS = 1_764_000_000_000L
         private const val FILE_NAME = "gallery.txt"
         private const val FILE_BYTES = "a file of the gallery"
+        internal const val CLIP_TEXT = "a clip of the gallery"
+        internal const val CLIP_MS = 20_000L
         private val PICKS = listOf("one", "two", "three")
         private val THREE = listOf("a", "b", "c")
     }

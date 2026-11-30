@@ -102,6 +102,10 @@ class Words internal constructor(
  * What the last intent answered, and where: said in place on the screen [place] names. [section] names the part of the
  * screen that shows it ([IphoneTrustModel.runIn]); null for the line under the screen's top. [retryAfterSeconds] is the
  * engine's wait at the moment of the answer, for a result whose own words name it.
+ *
+ * [journey] is the journey ([io.silencelen.andvari.core.app.EntryScreen.journey]) of the screen the work was asked on,
+ * compared by identity: the line is shown only while a screen of that same journey is on show, and is let go once
+ * another journey, or none, is shown. Null for a line said on a screen of no journey: then [place] alone decides.
  */
 class Said internal constructor(
     val place: Place,
@@ -109,6 +113,7 @@ class Said internal constructor(
     val words: Words,
     val section: SaidSection? = null,
     val retryAfterSeconds: Int = 0,
+    internal val journey: Any? = null,
 )
 
 /** A contained fault with no answer shown in place: which vault, if known (an id, never shown), and the line. */

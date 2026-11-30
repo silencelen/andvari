@@ -20,11 +20,16 @@ enum Clipboard {
     static var lifetime: TimeInterval = 30
 
     static func copy(_ value: String) {
+        copy(value, goneAfter: lifetime)
+    }
+
+    /// The one write of the pasteboard: this device only, gone after `goneAfter` seconds. Nothing clears it later.
+    static func copy(_ value: String, goneAfter: TimeInterval) {
         UIPasteboard.general.setItems(
             [[UTType.utf8PlainText.identifier: value]],
             options: [
                 .localOnly: true,
-                .expirationDate: Date().addingTimeInterval(lifetime),
+                .expirationDate: Date().addingTimeInterval(goneAfter),
             ]
         )
     }
@@ -32,7 +37,7 @@ enum Clipboard {
 
 // MARK: - Keyboards
 
-/// Whether a keyboard from another app may type into andvari (round-6 review M3). Off unless the person turns it on
+/// Whether a keyboard from another app may type into andvari. Off unless the person turns it on
 /// in Settings. Such a keyboard is another developer's code: it receives every keystroke typed with it, passwords and
 /// notes included, and need not honour a field's traits or stay off the network.
 enum ThirdPartyKeyboards {

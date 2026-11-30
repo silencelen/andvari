@@ -151,14 +151,19 @@ final class RowDesk: ObservableObject {
     }
 
     /// A press with the texts of exactly its `sends`. A press that returns a file asks the shared code for it and
-    /// keeps it for the system's sheet for saving a file.
+    /// keeps it for the system's sheet for saving a file. A press that gives a clip asks the shared code for it and
+    /// copies it with its own time; it keeps nothing.
     func press(_ row: IphoneRow.Press, shape: RowShape) {
         guard canPress(row, shape: shape) else { return }
         var given: [String: String] = [:]
         for id in row.sends {
             given[id] = text(id, shape: shape)
         }
-        if row.returnsFile {
+        if row.givesClip {
+            if let clip = RowNames.clip(row.tap) {
+                Clipboard.copy(clip.text, goneAfter: clip.goneAfter)
+            }
+        } else if row.returnsFile {
             if let file = RowNames.file(row.tap, typed: given) {
                 fileToSave = file
             }

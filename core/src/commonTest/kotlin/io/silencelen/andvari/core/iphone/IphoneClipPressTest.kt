@@ -250,7 +250,7 @@ class IphoneClipPressTest {
         val lists = b.pages() + listOf(FakeScene.FIRST_RUN, FakeScene.SIGN_IN, FakeScene.LOCKED, FakeScene.KIT_REVEAL).map { RowsBed(it).screens.rows }
         val presses = lists.flatMap { l -> all(l).filterIsInstance<IphoneRow.Press>() }
         assertTrue(presses.isNotEmpty(), "there are presses to look at")
-        for (p in presses) assertFalse(p.givesClip, "${p.id} gives no clip")
+        for (p in presses) assertEquals(p.id == "presses.clip", p.givesClip, "${p.id}: only the gallery's clip press gives a clip")
         val f = b.form
         val s = Source()
         val l = f.list("clip:flags", false, false, false) {

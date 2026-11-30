@@ -227,6 +227,20 @@ internal object IphoneApproved {
     /** Where the change was made ([VaultActionResult.SENT_PENDING]). */
     const val VAULT_CHANGE_WAITING =
         "andvari sent your change but got no answer from this server, so it can't tell yet whether it went through. It will keep sending the same change until the server confirms it. You don't need to do it again."
+
+    /** The Trust Gate's title in the `kind`-change wording, which the design gives none for. */
+    const val GATE_TITLE_KIND_CHANGE = "This server says it changed"
+
+    /** The Trust Gate's confirm in the `kind`-change wording. */
+    const val GATE_KIND_CHANGE_CONTINUE = "Continue"
+
+    /** The Trust Gate's caution for an internationalised address shown in its `xn--` form. */
+    const val PUNYCODE_CAUTION =
+        "This address uses international characters, shown above in their punycode (xn--) form. Check it is exactly the server you expect — lookalike letters are a known phishing trick."
+
+    /** The Trust Gate's caution for a plain http address on this device (127.0.0.1). */
+    const val HTTP_LOOPBACK_CAUTION =
+        "This is an unencrypted http:// address on this device. Traffic to it never leaves the phone, so it isn't exposed to the network."
 }
 
 /** A line with a count before its noun: [one], whose words carry the 1 and the noun for one, when [n] is 1; otherwise [many] with [slots] and then the count, which is its last value. */
@@ -322,6 +336,11 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     SIGN_IN_BUTTON("sign in"),
     TWO_STEP_CODE_FIELD("two-step sign-in code", words = "Code from your authenticator app"),
     SIGN_IN_START_AGAIN("start the sign-in again"),
+
+    // ---- the Trust Gate ----
+    TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
+    OPERATOR_KEY("operator key", words = "Operator key"),
+    HTTP_OTHER_DEVICE_CAUTION("caution: a plain http address that is not on this phone"),
 
     // ---- a shared vault's state ----
     VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),

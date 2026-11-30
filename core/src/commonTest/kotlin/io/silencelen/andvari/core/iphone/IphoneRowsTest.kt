@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppPhase
+import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.crypto.KeysGoneException
 import kotlinx.coroutines.CancellationException
@@ -350,7 +351,8 @@ class IphoneRowsTest {
     /** Attack: a screen is drawn without its line that says it is not drawn yet, or its id does not name the screen. */
     @Test
     fun aScreenNotDrawnYetSaysSo() {
-        val b = RowsBed(FakeScene.LINK_REQUIRED)
+        val b = RowsBed(FakeScene.LINK_DEVICE_ENTRY)
+        assertIs<EntryScreen.LinkDeviceEntry>(b.api.snapshot.entry, "the bed: a screen not drawn yet")
         val l = b.screens.rows
         val line = assertIs<IphoneRow.Line>(l.rows.single())
         assertTrue(line.id.contains(b.api.snapshot.entry!!::class.simpleName!!), line.id)

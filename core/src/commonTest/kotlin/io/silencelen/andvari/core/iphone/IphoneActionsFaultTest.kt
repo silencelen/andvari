@@ -116,6 +116,10 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         override fun openKitEntry(screen: EntryScreen.Forgot) = member("openKitEntry") { fake.entry.openKitEntry(screen) }
         override fun openAskOperator(screen: EntryScreen.Forgot) = member("openAskOperator") { fake.entry.openAskOperator(screen) }
         override fun linkInstead(screen: EntryScreen.LinkRequired) = member("linkInstead") { fake.entry.linkInstead(screen) }
+        override fun declineTrustGate(screen: EntryScreen.TrustGate) = member("declineTrustGate") { fake.entry.declineTrustGate(screen) }
+
+        override suspend fun confirmTrustGate(screen: EntryScreen.TrustGate): ServerResult =
+            member("confirmTrustGate") { fake.entry.confirmTrustGate(screen) }
 
         override suspend fun createAccountOnAndvari(screen: EntryScreen.FirstRun): ServerResult =
             member("createAccountOnAndvari") { fake.entry.createAccountOnAndvari(screen) }
@@ -252,6 +256,10 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.openKitEntry", FakeScene.FIRST_RUN, toForgot) { b -> val s = b.entry<EntryScreen.Forgot>(); { b.actions.openKitEntry(s) } },
     move("actions.openAskOperator", FakeScene.FIRST_RUN, toForgot) { b -> val s = b.entry<EntryScreen.Forgot>(); { b.actions.openAskOperator(s) } },
     move("actions.linkInstead", FakeScene.LINK_REQUIRED) { b -> val s = b.entry<EntryScreen.LinkRequired>(); { b.actions.linkInstead(s) } },
+    move("actions.declineTrustGate", FakeScene.GATE_TYPED_ADDRESS) { b -> val s = b.entry<EntryScreen.TrustGate>(); { b.actions.declineTrustGate(s) } },
+    asking("actions.confirmTrustGate", FakeScene.GATE_TYPED_ADDRESS) { b ->
+        val s = b.entry<EntryScreen.TrustGate>(); { cb -> b.actions.confirmTrustGate(s) { cb(it) } }
+    },
     move("actions.signInAgain", FakeScene.LOCKED) { b -> val s = assertNotNull(b.api.snapshot.locked); { b.actions.signInAgain(s) } },
     move("actions.dismissSavedSignInNotice", FakeScene.FIRST_RUN) { b -> { b.actions.dismissSavedSignInNotice() } },
     move("actions.askRemoveHeldOperator", FakeScene.VAULTS, heldAccount) { b -> { b.actions.askRemoveHeldOperator() } },

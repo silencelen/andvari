@@ -110,6 +110,15 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     fun linkInstead(screen: EntryScreen.LinkRequired) = model.act { entry.linkInstead(screen) }
 
+    // ---- the Trust Gate ----
+
+    /** Confirm the gate on show: the engine pins the server's card and goes on with what raised the gate. */
+    fun confirmTrustGate(screen: EntryScreen.TrustGate, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.confirmTrustGate(screen) }, after) }
+
+    /** Decline the gate: the journey ends, and nothing was sent to the server but the request for its card. */
+    fun declineTrustGate(screen: EntryScreen.TrustGate) = model.act { entry.declineTrustGate(screen) }
+
     // ---- the lock screen ----
 
     fun unlock(screen: LockedScreen, password: String, answer: (VaultUnlockResult?) -> Unit) =

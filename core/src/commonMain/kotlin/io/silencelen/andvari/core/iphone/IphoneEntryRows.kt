@@ -8,6 +8,8 @@ import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.JoinMode
 import io.silencelen.andvari.core.app.KeptWayOut
 import io.silencelen.andvari.core.app.LateRecoveryResult
+import io.silencelen.andvari.core.app.TrustGatePrompt
+import io.silencelen.andvari.core.client.pin.TrustGateWording
 
 /**
  * The rows of the entry screens, one function for each screen, drawn as the phone draws that screen: the same rows in
@@ -329,6 +331,122 @@ internal object IphoneEntryRows {
         }
         rows += leave(form, "signIn", enabled, actions)
         return rows
+    }
+
+    /**
+     * The account takes new devices only by a link: the screen's title, its body as one line, a gap, the main press
+     * that links this device instead ([IphoneActions.linkInstead] for the screen at the tap) and the second press that
+     * cancels ([IphoneActions.back]). Both are enabled only while the engine is not [busy], and neither is ever drawn
+     * busy: each moves to another screen. The screen takes no input.
+     */
+    fun linkRequired(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(linkRequiredRows(form, now, actions)) }
+
+    private fun linkRequiredRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.LinkRequired ?: return emptyList()
+        val enabled = !s.busy
+        return listOf(
+            IphoneRow.Title("linkRequired.title", IphoneText.of(screen.title), false, false),
+            IphoneRow.Line("linkRequired.body", IphoneSentences.line(screen.body), IphoneLineLook.PLAIN),
+            IphoneRow.Gap("linkRequired.gap"),
+            form.press("linkRequired.link", IphoneText.of(CopyKey.SIGN_IN_LINK_DEVICE), null, IphonePressStyle.MAIN, enabled, false, emptyList()) { _, run ->
+                actions.linkInstead(screen)
+                run.done()
+            },
+            form.press("linkRequired.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.back()
+                run.done()
+            },
+        )
+    }
+
+    /**
+     * The Trust Gate, in the phone's order: the title; the origin exactly, as its own monospaced line (never the server's
+     * name in its place); the punycode caution and the http caution where the prompt asks for them; the prompt's lines;
+     * outside the device-link wording, the operator key's label and its short form in groups of four; a gap; then cancel
+     * ([IphoneActions.declineTrustGate]) before confirm ([IphoneActions.confirmTrustGate]), each for the screen at the
+     * tap. Both are enabled only while the engine is not [busy]; the confirm is drawn busy while it is. The screen takes
+     * no input.
+     *
+     * The ids of the two presses carry the mark of what the list showed ([gateMark]), so that a tap kept from a list that
+     * showed another gate, of this journey or another, finds no row of its id and asks nothing.
+     */
+    fun trustGate(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(trustGateRows(form, now, actions)) }
+
+    private fun trustGateRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.TrustGate ?: return emptyList()
+        val p = screen.prompt
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("trustGate.title", trustGateTitle(p), false, false)
+        rows += IphoneRow.Line("trustGate.origin", IphoneText.Plain(originBreaks(p.origin)), IphoneLineLook.MONO)
+        if (p.punycodeCaution) rows += IphoneRow.Line("trustGate.punycode", IphoneText.Plain(IphoneApproved.PUNYCODE_CAUTION), IphoneLineLook.ERROR)
+        if (p.httpCaution) {
+            rows += if (httpOnThisPhone(p.origin)) {
+                IphoneRow.Line("trustGate.http", IphoneText.Plain(IphoneApproved.HTTP_LOOPBACK_CAUTION), IphoneLineLook.QUIET)
+            } else {
+                IphoneRow.Line("trustGate.http", IphoneSentences.placeholder(IphonePlaceholder.HTTP_OTHER_DEVICE_CAUTION), IphoneLineLook.ERROR)
+            }
+        }
+        p.lines.forEachIndexed { i, line -> rows += IphoneRow.Line("trustGate.line.$i", IphoneSentences.line(line), IphoneLineLook.PLAIN) }
+        if (p.wording != TrustGateWording.DEVICE_LINK) {
+            rows += IphoneRow.Line("trustGate.keyLabel", IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_KEY), IphoneLineLook.QUIET)
+            rows += IphoneRow.Line("trustGate.key", IphoneText.Plain(p.operatorKeyShort.chunked(4).joinToString(" ")), IphoneLineLook.MONO)
+        }
+        val mark = gateMark(p, rows)
+        rows += IphoneRow.Gap("trustGate.gap")
+        rows += form.press("trustGate.cancel.$mark", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.declineTrustGate(screen)
+            run.done()
+        }
+        rows += form.press("trustGate.confirm.$mark", trustGateConfirmLabel(p), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
+            actions.confirmTrustGate(screen) { run.done() }
+        }
+        return rows
+    }
+
+    /** The gate's title: the prompt's own, or the approved one where it gives none (the `kind` change). */
+    internal fun trustGateTitle(prompt: TrustGatePrompt): IphoneText =
+        prompt.title?.let { IphoneText.of(it) } ?: IphoneText.Plain(IphoneApproved.GATE_TITLE_KIND_CHANGE)
+
+    /** The confirm's label: the prompt's own, the approved one in the `kind`-change wording, or the placeholder. */
+    internal fun trustGateConfirmLabel(prompt: TrustGatePrompt): IphoneText =
+        prompt.confirmLabel?.let { IphoneText.of(it) }
+            ?: if (prompt.wording == TrustGateWording.KIND_CHANGE) IphoneText.Plain(IphoneApproved.GATE_KIND_CHANGE_CONTINUE) else IphoneSentences.placeholder(IphonePlaceholder.TRUST_GATE_CONNECT)
+
+    /**
+     * Whether [origin] is plain http to this phone itself: its host is exactly `127.0.0.1`. Any other host, `localhost`
+     * included, gets the caution for another device.
+     */
+    private fun httpOnThisPhone(origin: String): Boolean {
+        if (!origin.startsWith("http://")) return false
+        val host = origin.removePrefix("http://").substringBefore('/').substringBefore(':')
+        return host == "127.0.0.1"
+    }
+
+    /**
+     * A short mark of the gate [shown] stands for: the prompt's wording, its origin and the operator key's short form,
+     * then the id and the text of each row as shown (the title, the origin, the cautions, the lines and the key). 64-bit
+     * FNV-1a over the characters (each part, then a line break), written in base 36: the same on every platform.
+     */
+    private fun gateMark(prompt: TrustGatePrompt, shown: List<IphoneRow>): String {
+        val parts = arrayListOf(prompt.wording.name, prompt.origin, prompt.operatorKeyShort)
+        for (row in shown) {
+            parts += row.id
+            parts += when (row) {
+                is IphoneRow.Title -> row.text.shown()
+                is IphoneRow.Line -> row.text.shown()
+                else -> ""
+            }
+        }
+        var hash = 0xcbf29ce484222325uL
+        for (text in parts) {
+            for (c in text + "\n") hash = (hash xor c.code.toULong()) * 0x100000001b3uL
+        }
+        return hash.toString(36)
     }
 
     /** A break opportunity, written as a number so the source shows it. */

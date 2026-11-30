@@ -95,9 +95,10 @@ class IphoneRowsEveryKindTest {
             assertEquals(key, l.screenKey, "$scene")
             // The first screen, the sign-in choice, the forgotten password and the server choice are drawn as their own
             // rows (IphoneFirstRunRowsTest, IphoneSignInChoiceRowsTest, IphoneForgotRowsTest, IphoneSignInServerRowsTest), and
-            // so is the sign-in, its password and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest); every
+            // so is the sign-in, its password and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest), and the
+            // screen that asks for a link (IphoneLinkRequiredRowsTest), and the Trust Gate (IphoneTrustGateRowsTest); every
             // other screen is not yet.
-            val signIn = s.entry is EntryScreen.SignIn
+            val signIn = s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate
             if (s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.SignInServer || signIn) {
                 crashes.none()
                 continue

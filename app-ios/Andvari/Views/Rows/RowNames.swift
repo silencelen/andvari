@@ -87,6 +87,13 @@ enum RowNames {
         return RowFile(data: data, name: made.name)
     }
 
+    /// The clip a press that gives one makes at this call: its text and the seconds after which the copy must be gone;
+    /// nil when it made none. `goneAfterMs` is an Int64 of milliseconds.
+    static func clip(_ tap: IphoneTap) -> (text: String, goneAfter: TimeInterval)? {
+        guard let made = tap.clip() else { return nil }
+        return (text: made.text, goneAfter: TimeInterval(made.goneAfterMs) / 1000)
+    }
+
     /// A code the camera read, handed to the scan row's reader.
     static func read(_ row: IphoneRow.Scan, text: String) {
         row.read.read(text: text)

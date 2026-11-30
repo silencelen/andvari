@@ -151,8 +151,46 @@ class IphoneTrustModel(
     /** The place a snapshot shows: the phase and the kind of screen, not the screen object. */
     fun placeOf(s: AppSnapshot): Place = Place(s.phase, s.entry?.let { it::class } ?: s.locked?.let { it::class })
 
-    /** What was said on the screen [s] shows; null when it was said elsewhere or nothing was. */
-    fun saidOn(s: AppSnapshot): Said? = saidFlow.value?.takeIf { it.place == placeOf(s) }
+    /**
+     * What was said on the screen [s] shows; null when it was said elsewhere or nothing was. A line said for work asked
+     * in a journey is said only on a screen of that same journey ([Said.journey]).
+     */
+    fun saidOn(s: AppSnapshot): Said? = saidFlow.value?.takeIf { it.place == placeOf(s) && (it.journey == null || it.journey === journeyOf(s)) }
+
+    /** The journey of the screen [s] shows ([EntryScreen.journey], compared by identity); null on a screen of no server. */
+    private fun journeyOf(s: AppSnapshot): Any? = s.entry?.journey
+
+    /**
+     * Say [said] in place, unless it carries a journey that the screen on show now does not have: such a line could
+     * never be shown, so it is let go at once and does not keep that journey alive. A snapshot that cannot be read
+     * lets it go too.
+     */
+    private fun keepSaid(said: Said?) {
+        val j = said?.journey
+        saidFlow.value = if (j != null && snapshotOrNull()?.let { journeyOf(it) } !== j) null else said
+    }
+
+    /**
+     * Say a contained fault of work asked on [asked] ([wentWrongWords]). It is the model's own line about work that
+     * failed, not a server's answer: it is said in place on the screen on show now, with that screen's journey (none on
+     * a screen of no journey), whatever journey the work was asked in, and it is never dropped. A snapshot that cannot
+     * be read says it above the screen instead.
+     */
+    private fun sayFaultOnShow(asked: Place, section: SaidSection?) {
+        val now = safeSnapshot() ?: return
+        saidFlow.value = Said(placeOf(now), null, Words.own(wentWrongWords(asked)), section, journey = journeyOf(now))
+    }
+
+    /**
+     * Follow [s]: a line said for work asked in a journey is let go once neither the snapshot followed nor the one on
+     * show now has that journey (the person is on another journey, or on a screen of none).
+     */
+    private fun followSaid(s: AppSnapshot) {
+        val j = saidFlow.value?.journey ?: return
+        if (journeyOf(s) === j) return
+        if (snapshotOrNull()?.let { journeyOf(it) } === j) return
+        saidFlow.value = null
+    }
 
     fun clearSaid() {
         saidFlow.value = null
@@ -162,7 +200,7 @@ class IphoneTrustModel(
     fun say(line: ModelLine) {
         // A snapshot that cannot be read: nothing can be said in place, and the fault is said above.
         val s = snapshotOrNull() ?: return fault(null)
-        saidFlow.value = Said(placeOf(s), null, Words.own(line))
+        saidFlow.value = Said(placeOf(s), null, Words.own(line), journey = journeyOf(s))
     }
 
     /** Run one intent. Its answer is shown in place on the screen it was asked on. [after] sees the result. */
@@ -199,10 +237,14 @@ class IphoneTrustModel(
         // The model ended: nothing is sent.
         if (closed) return null
         val place: Place
+        val journey: Any?
         val openingAtAsk: Int?
         val accountAtAsk: String?
         try {
-            place = placeOf(api.snapshot)
+            val asked = api.snapshot
+            place = placeOf(asked)
+            // The journey it is asked in: its answer is said only while that journey is on show.
+            journey = journeyOf(asked)
             // The opening of the vault it is asked in, and whose it is; null when it is not asked in the open vault.
             openingAtAsk = followOpening(api.snapshot)
             accountAtAsk = openFor
@@ -232,9 +274,9 @@ class IphoneTrustModel(
                         (Overtaken.isLock(t) || Contained.isFault(t)) && saidInLaterOpening(openingAtAsk, accountAtAsk) != null -> Unit
                         Overtaken.isLock(t) -> lockOvertook(personEndsLanded != endsLandedAtAsk)
                         // Any other fault of the shared code is contained and said where the person now is, in place,
-                        // without a word of the exception; [after] is not called, so a screen still there keeps what was
-                        // typed, and the person can try again.
-                        Contained.isFault(t) -> saidFlow.value = Said(placeOf(safeSnapshot() ?: return@launch), null, Words.own(wentWrongWords(place)), section)
+                        // without a word of the exception, on whatever screen is on show; [after] is not called, so a
+                        // screen still there keeps what was typed, and the person can try again.
+                        Contained.isFault(t) -> sayFaultOnShow(place, section)
                         else -> throw t
                     }
                 }
@@ -258,7 +300,7 @@ class IphoneTrustModel(
                     kitTypedBack(refusalAtAsk, api.snapshot)
                 } else {
                     val said = if (words != null) words(r) else wordsFor(r)
-                    if (!landed(place, r, said)) note(place, r, said, section)
+                    if (!landed(place, journey, r, said)) note(place, r, said, section, journey)
                 }
                 after(r)
             }
@@ -268,8 +310,8 @@ class IphoneTrustModel(
     /**
      * Say an intent's answer ([block]), contained as the asking is: a fault of the shared code while it is said (how long
      * to wait, the snapshot, the lock, the screen's own step) is said once in place as the model's ([wentWrongWords] of
-     * [asked], in [section]), nothing escapes, and the model can act afterwards. The keys being gone there is the lock,
-     * said as the lock; a cancellation goes on as before.
+     * [asked], in [section], on the screen on show: [sayFaultOnShow]), nothing escapes, and the model can act
+     * afterwards. The keys being gone there is the lock, said as the lock; a cancellation goes on as before.
      */
     private inline fun answering(asked: Place, section: SaidSection?, endsLandedAtAsk: Int, block: () -> Unit) {
         try {
@@ -277,7 +319,7 @@ class IphoneTrustModel(
         } catch (t: Throwable) {
             when {
                 Overtaken.isLock(t) -> contained { lockOvertook(personEndsLanded != endsLandedAtAsk) }
-                Contained.isFault(t) -> saidFlow.value = Said(placeOf(safeSnapshot() ?: return), null, Words.own(wentWrongWords(asked)), section)
+                Contained.isFault(t) -> sayFaultOnShow(asked, section)
                 else -> throw t
             }
         }
@@ -286,8 +328,10 @@ class IphoneTrustModel(
     /**
      * [r] moved the person from [asked] to another screen: it is said where the person now is, unless that screen
      * already says it itself. True when it was said here (or needs nothing more), false when [note] says it in place.
+     * On a screen of a journey it is said only if that is still [journey], the one it was asked in; on a screen of no
+     * journey (the first screen, the lock screen, the open vault) it is said as before.
      */
-    private fun landed(asked: Place, r: IntentResult, words: Words?): Boolean {
+    private fun landed(asked: Place, journey: Any?, r: IntentResult, words: Words?): Boolean {
         if (!movesWithPerson(r)) return false
         val now = api.snapshot
         val here = placeOf(now)
@@ -308,7 +352,9 @@ class IphoneTrustModel(
             saidFlow.value = null
             return true
         }
-        saidFlow.value = words?.let { Said(here, r, it, retryAfterSeconds = api.retryAfterSeconds()) }
+        // Work asked on a screen of no journey that moved the person into one: the line goes with that journey.
+        val heldTo = journeyOf(now)?.let { journey ?: it }
+        keepSaid(words?.let { Said(here, r, it, retryAfterSeconds = api.retryAfterSeconds(), journey = heldTo) })
         return true
     }
 
@@ -361,7 +407,7 @@ class IphoneTrustModel(
         if (accountKey(now) != account) return false
         if (overtookSaidFor != asked) {
             overtookSaidFor = asked
-            saidFlow.value = Said(placeOf(now), null, Words.own(ModelLine.LOCK_OVERTOOK))
+            saidFlow.value = Said(placeOf(now), null, Words.own(ModelLine.LOCK_OVERTOOK), journey = journeyOf(now))
         }
         return true
     }
@@ -374,7 +420,8 @@ class IphoneTrustModel(
     private fun lockOvertook(personEndedSinceAsk: Boolean = false) {
         if (api.snapshot.phase == AppPhase.UNLOCKED) lockNow()
         val now = api.snapshot
-        saidFlow.value = Said(placeOf(now), null, Words.own(overtookWords(now, personEndedSinceAsk)))
+        // Said about the lock where the person now is, so it goes with the journey on show there (none at the lock screen).
+        saidFlow.value = Said(placeOf(now), null, Words.own(overtookWords(now, personEndedSinceAsk)), journey = journeyOf(now))
     }
 
     /**
@@ -531,8 +578,8 @@ class IphoneTrustModel(
         saidFlow.value = null
         // A snapshot that cannot be read is contained as an intent's fault is: the place cannot be read, so it is said
         // above the screen; the lock is said as the lock, and a cancellation leaves the call.
-        val place = try {
-            placeOf(api.snapshot)
+        val asked = try {
+            api.snapshot
         } catch (t: Throwable) {
             when {
                 Overtaken.isLock(t) -> contained { lockOvertook() }
@@ -541,6 +588,7 @@ class IphoneTrustModel(
             }
             return
         }
+        val place = placeOf(asked)
         personAsks()
         val endsLandedAtAsk = personEndsLanded
         try {
@@ -550,7 +598,8 @@ class IphoneTrustModel(
             answering(place, null, endsLandedAtAsk) {
                 when {
                     Overtaken.isLock(t) -> lockOvertook()
-                    Contained.isFault(t) -> saidFlow.value = Said(placeOf(safeSnapshot() ?: return), null, Words.own(wentWrongWords(place)))
+                    // Said on the screen on show, whatever journey it was asked in.
+                    Contained.isFault(t) -> sayFaultOnShow(place, null)
                     else -> throw t
                 }
             }
@@ -692,8 +741,12 @@ class IphoneTrustModel(
         return r.sentence?.let { Words.key(it) } ?: Words.ofResult()
     }
 
-    internal fun note(place: Place, r: IntentResult, words: Words? = resultWords(r), section: SaidSection? = null) {
-        saidFlow.value = words?.let { Said(place, r, it, section, api.retryAfterSeconds()) }
+    /**
+     * Say [r] in place on [place], for work asked in [journey] (null: asked on a screen of no journey); let go at once
+     * when that journey is no longer on show.
+     */
+    internal fun note(place: Place, r: IntentResult, words: Words? = resultWords(r), section: SaidSection? = null, journey: Any? = null) {
+        keepSaid(words?.let { Said(place, r, it, section, api.retryAfterSeconds(), journey) })
     }
 
     // ---- the lock clock ----
@@ -1038,7 +1091,7 @@ class IphoneTrustModel(
             // No kit is left: the engine's reason line for the result, in place of its sentence (which says to save the
             // kit now); the result stays with it, for its way out.
             val words = KeptStops.lineWithoutKit(refusal.result)?.let { Words.key(it) } ?: refusal.words ?: Words.ofResult()
-            saidFlow.value = Said(placeOf(s), refusal.result, words, retryAfterSeconds = api.retryAfterSeconds())
+            saidFlow.value = Said(placeOf(s), refusal.result, words, retryAfterSeconds = api.retryAfterSeconds(), journey = journeyOf(s))
         }
     }
 
@@ -1538,7 +1591,7 @@ class IphoneTrustModel(
                     // The link ended meanwhile (approved, or another end): closing it is all that is left.
                     r == PlainResult.STALE -> api.devices.dismissDeviceLink()
                     // Never swallowed: the link is still on show, and the screen says why it was not cancelled.
-                    else -> note(placeOf(api.snapshot), r, wordsFor(r), SaidSection.DEVICE_LINK)
+                    else -> api.snapshot.let { now -> note(placeOf(now), r, wordsFor(r), SaidSection.DEVICE_LINK, journeyOf(now)) }
                 }
             }
         } else {
@@ -1694,7 +1747,9 @@ class IphoneTrustModel(
             closeAsks()
             return
         }
-        val place = placeOf(api.snapshot)
+        val asked = api.snapshot
+        val place = placeOf(asked)
+        val journey = journeyOf(asked)
         val r = try {
             api.links.setOwnName(name)
         } catch (t: Throwable) {
@@ -1711,7 +1766,7 @@ class IphoneTrustModel(
             r == OwnNameResult.NOT_A_NAME -> nameAskFlow.value = NameAsk(ask.act, CopyKey.LINK_NAME_NOT_A_NAME, name)
             else -> {
                 closeAsks()
-                if (overtakenByLock(place, r)) lockOvertook() else note(place, r, wordsFor(r))
+                if (overtakenByLock(place, r)) lockOvertook() else note(place, r, wordsFor(r), journey = journey)
             }
         }
     }
@@ -1778,6 +1833,7 @@ class IphoneTrustModel(
         }
         kitContained { followKitOnShow(s) }
         followKitRefusal(s)
+        followSaid(s)
         kitHold.follow(if (kitCoverFlow.value) null else kitUnderClock(s))
         if ((s.entry as? EntryScreen.SignIn)?.codeNeeded != true) codeSpentFlow.value = false
         contained { followAsks(s) }
@@ -1795,6 +1851,7 @@ class IphoneTrustModel(
         if (linkRunning || s.busy || !canShowLink(s)) return
         linkRunning = true
         val place = placeOf(s)
+        val journey = journeyOf(s)
         // A lock overtaking the opening keeps the link for the next chance, as STALE does.
         // A fault in the opening keeps the link, as a lock does, and leaves later links openable.
         scope.launchOvertakable(onLock = { linkRunning = false }, onFault = { linkRunning = false; fault(null) }) {
@@ -1805,7 +1862,11 @@ class IphoneTrustModel(
                 // Only the link answered goes: one tapped while it was opening is kept for the next chance.
                 if (pendingLink == url) pendingLink = null
                 // The already-signed-in refusal is said by the account screen in the engine's words (inviteNotUsed).
-                if (r == InviteResult.NOT_USABLE_SIGNED_IN && api.snapshot.account?.inviteNotUsed != null) note(place, r, null) else note(place, r)
+                if (r == InviteResult.NOT_USABLE_SIGNED_IN && api.snapshot.account?.inviteNotUsed != null) {
+                    note(place, r, null)
+                } else {
+                    note(place, r, journey = journey)
+                }
             }
         }
     }
