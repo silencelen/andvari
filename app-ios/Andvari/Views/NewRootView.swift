@@ -1,4 +1,5 @@
 #if DEBUG
+import AndvariCore
 import Combine
 import SwiftUI
 import UIKit
@@ -14,10 +15,12 @@ enum NewEngineSwitch {
 }
 
 /// The new engine's root: what the iPhone's screen model in the shared code hands, drawn as it is. It shows the engine's
-/// phase and, while the phase is the entry's, the entry's screen through the router. Where the model could not be
-/// built, one plain line says why; that line is a diagnostic of the Debug build. The app's events (its scene's phases,
-/// a touch, a link it is opened with, its protected data becoming readable) go to the model as they come. A symbol
-/// control opens the gallery of rows in its place (and a start with `-AndvariRowGallery` opens on it).
+/// phase and, on every screen, the rows of the screen on show, drawn by `RowListView`. The rows are read from the shared
+/// code again on every pass of this view, so every change the model reports (its `revision` grows) draws them anew;
+/// no list is kept here. Where the model could not be built, one plain line says why; that line is a diagnostic of the
+/// Debug build. The app's events (its scene's phases, a touch, a link it is opened with, its protected data becoming
+/// readable) go to the model as they come. A symbol control opens the gallery of rows in its place (and a start with
+/// `-AndvariRowGallery` opens on it).
 struct NewRootView: View {
     @StateObject private var model = IphoneModel.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -68,24 +71,24 @@ struct NewRootView: View {
     }
 
     private var root: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 0) {
             if let reason = model.notBuilt {
                 Text(verbatim: reason)
                     .font(.footnote.monospaced())
                     .accessibilityIdentifier("new-root-not-built")
+                    .padding()
             } else {
                 if let phase = model.phaseName {
                     Text(verbatim: phase)
                         .font(.footnote.monospaced())
                         .accessibilityIdentifier("new-root-phase")
+                        .padding(.vertical, 8)
                 }
-                if let entry = model.entryScreen {
-                    EntryRouter(screen: entry, model: model)
-                } else if let title = model.firstRunTitle {
-                    Text(verbatim: title)
-                        .font(.title2)
-                        .multilineTextAlignment(.center)
-                        .accessibilityIdentifier("new-root-first-run-title")
+                if let screens = model.rowScreens {
+                    // Read on this pass, never kept: the list's own view forgets typed texts under a new screen key.
+                    RowListView(list: RowNames.rows(screens), screens: screens)
+                } else {
+                    Spacer()
                 }
                 Button {
                     showingRows = true
@@ -93,9 +96,9 @@ struct NewRootView: View {
                     Image(systemName: "rectangle.grid.1x2")
                 }
                 .accessibilityIdentifier("new-root-rows-gallery")
+                .padding(.vertical, 12)
             }
         }
-        .padding()
     }
 }
 #endif

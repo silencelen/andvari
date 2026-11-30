@@ -17,8 +17,9 @@ import kotlinx.coroutines.CancellationException
  * one row of that fresh list draws the same tap enabled at the same place does it act, and it acts as the fresh row does
  * (its action, its sends). A tap the fresh list no longer offers does nothing and tells the change once, so that the view
  * reads the list again; a build that throws at a tap is said as a tap's fault is said. A tap, a file request or a scan
- * read that arrives while the form builds at a tap does nothing and tells nothing (a build that taps never builds
- * again), and the list built at a tap moves no tap of the list read: each keeps the place it was read at. Where two
+ * read that arrives while the form builds (a list read or at a tap) does nothing and tells nothing (a build that taps
+ * never builds again), a build cannot read its own form's list, and a tap whose build dropped the form does nothing. The
+ * list built at a tap moves no tap of the list read: each keeps the place it was read at. Where two
  * rows of one list claim one offer, neither is offered: that is a fault of the screen's code, and the wrong action
  * never runs for it. A tap built outside a list read is never offered. Reading the same screen again with nothing changed therefore leaves every
  * tap of the earlier list acting. A run in flight keeps its press of its key busy until it ends, whatever lists are read
@@ -58,8 +59,9 @@ internal class IphoneForm(
     private var build: (() -> List<IphoneRow>)? = null
 
     /**
-     * How deep the form is inside its own build at a tap ([fresh]); 0 outside it. A tap, a file request or a scan read
-     * that arrives while it is above 0 does nothing and tells nothing, so that a build that taps never builds again.
+     * How deep the form is inside its own build, of a list read ([list]) or at a tap ([fresh]); 0 outside it. A tap, a
+     * file request or a scan read that arrives while it is above 0 does nothing and tells nothing, so that a build that
+     * taps never builds again, and a list read while it is above 0 is refused ([list]).
      */
     private var building = 0
 
@@ -104,12 +106,22 @@ internal class IphoneForm(
     /**
      * The list for [screenKey], built by [build] over this form after the form followed the key. What the list does not
      * draw as an echoed input loses its echoed text at once, as Swift forgets the typed text of an input it no longer has.
+     *
+     * A build cannot change the form it is built for: called while a build of this form runs (of a list read or at a
+     * tap), it builds nothing, changes nothing of the form and throws [IllegalStateException]. A tap, a file request or a
+     * scan read that arrives while [build] runs does nothing ([building]). The list of another form may be read.
      */
     fun list(screenKey: String, centred: Boolean, backRefused: Boolean, keepAwake: Boolean, build: () -> List<IphoneRow>): IphoneRowList {
+        check(building == 0) { "a build cannot read the list of its own form" }
         follow(screenKey)
         listed(this)
         this.build = build
-        val rows = build()
+        building++
+        val rows = try {
+            build()
+        } finally {
+            building--
+        }
         val walked = walked(rows)
         // A read places the taps it hands out; a build at a tap ([fresh]) never moves them.
         walked.placeTaps()
@@ -373,12 +385,15 @@ internal class IphoneForm(
      * read draws it enabled at the place of [tap]'s own row, and exactly one row of the list the newest build makes at
      * this moment does too. The build runs once for the tap, and only when the newest list read offers it. Where the
      * fresh list no longer offers it, nothing acts and the change is told once, so that the view reads the list again.
+     * A build that dropped the form ([follow] of another key) leaves the form holding [tap] no more: nothing acts then,
+     * and nothing of the fresh list is used.
      */
     private fun offered(tap: IphoneTap): IphoneTap? {
         if (building > 0) return null
         val at = tap.offer + (tap.place ?: return null)
         if (!holds(tap.key, tap.generation) || offers[at] == null) return null
         val now = fresh() ?: return null
+        if (!holds(tap.key, tap.generation)) return null
         return now.taps[at] ?: run {
             changed()
             null
@@ -417,6 +432,7 @@ internal class IphoneForm(
         val at = scan.offer + (scan.place ?: return)
         if (!holds(scan.key, scan.generation) || scans[at] == null) return
         val fresh = fresh() ?: return
+        if (!holds(scan.key, scan.generation)) return
         val now = fresh.scans[at] ?: return changed()
         contained({}) { now.reader(text) }
     }

@@ -16,21 +16,24 @@ internal object IphoneScreenRows {
 
     /**
      * The list for [place], the place of [snapshot]: its taps call [actions], with the screen object of the snapshot
-     * [now] gives when the list is built (at the read, and again at a tap).
+     * [now] gives when the list is built (at the read, and again at a tap). Every list, the not-drawn one too, has the
+     * rows above every screen ([IphoneFrameRows]) in front of its own, built inside the list's build.
      */
-    fun of(form: IphoneForm, place: Place, snapshot: AppSnapshot, actions: IphoneActions, now: () -> AppSnapshot): IphoneRowList {
+    fun of(form: IphoneForm, model: IphoneTrustModel, place: Place, snapshot: AppSnapshot, actions: IphoneActions, now: () -> AppSnapshot): IphoneRowList {
         val entry = snapshot.entry
+        val frame: (List<IphoneRow>) -> List<IphoneRow> = { own -> IphoneFrameRows.inFront(form, model, now, own) }
         return when {
             place.screen == EntryScreen.SignInChoice::class && entry is EntryScreen.SignInChoice ->
-                IphoneEntryRows.signInChoice(form, keyOf(place), now, actions)
+                IphoneEntryRows.signInChoice(form, keyOf(place), now, actions, frame)
             place.screen == EntryScreen.Forgot::class && entry is EntryScreen.Forgot ->
-                IphoneEntryRows.forgot(form, keyOf(place), now, actions)
-            else -> notDrawn(form, place)
+                IphoneEntryRows.forgot(form, keyOf(place), now, actions, frame)
+            else -> notDrawn(form, place, frame)
         }
     }
 
-    /** The list of a screen whose rows are not built yet. */
-    fun notDrawn(form: IphoneForm, place: Place): IphoneRowList = form.list(keyOf(place), false, false, false) {
-        listOf(IphoneRow.Line("notDrawn." + nameOf(place), IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET))
-    }
+    /** The list of a screen whose rows are not built yet; [frame] puts the rows above every screen in front. */
+    fun notDrawn(form: IphoneForm, place: Place, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(keyOf(place), false, false, false) {
+            frame(listOf(IphoneRow.Line("notDrawn." + nameOf(place), IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)))
+        }
 }

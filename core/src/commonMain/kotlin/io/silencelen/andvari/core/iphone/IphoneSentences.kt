@@ -337,6 +337,13 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     TROUBLE_UPDATE_REQUIRED("this build is too old for this server: update andvari", words = "This version of andvari is too old for this server. Update andvari."),
     TROUBLE_FAILED("that did not work: try again", words = "That didn't work. Try again."),
 
+    // ---- above every screen ----
+    /** The notice above the lock screen and the open vault while the server needs a newer build. */
+    UPDATE_REQUIRED(
+        "update required: this build is too old for this server; update andvari. Until then this device's copy is read-only: you can read and fill from it, but not change it",
+        words = "This server needs a newer version of andvari. Update andvari to keep using it. Until then, what's on this device stays readable: you can read it and fill from it, but not change it.",
+    ),
+
     // ---- the rows of a screen ([IphoneRow]) ----
     /** The one line of a screen whose rows are not built yet. */
     SCREEN_NOT_DRAWN("this screen is not drawn yet"),

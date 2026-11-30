@@ -147,7 +147,7 @@ class IphoneScreens internal constructor(
     private val galleryRows = IphoneGallery(galleryForm)
 
     /** The screen on show, as rows. Reading it asks the engine nothing. */
-    val rows: IphoneRowList get() = model.snapshots.value.let { s -> IphoneScreenRows.of(form, model.placeOf(s), s, actions) { model.snapshots.value } }
+    val rows: IphoneRowList get() = model.snapshots.value.let { s -> IphoneScreenRows.of(form, model, model.placeOf(s), s, actions) { model.snapshots.value } }
 
     /**
      * For the shared code's own tests: a [IphoneRow.Tick] of the newest list was ticked or cleared; another id changes

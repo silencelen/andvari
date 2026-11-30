@@ -31,6 +31,7 @@ import io.silencelen.andvari.core.client.sqliteVaultCache
 import io.silencelen.andvari.core.client.state.StoredAccountState
 import io.silencelen.andvari.core.crypto.KdfParams
 import io.silencelen.andvari.core.model.wire.SyncGrant
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -250,8 +251,18 @@ internal class EngineVault private constructor(
     /** [carry] (what a lock kept of a copy held in memory) joins this opening's cache, before anything runs in it. */
     fun takeCarry(carry: QueuedCarry) = carry.into(cache)
 
+    /**
+     * The running work of this opening and [closed] are read and changed under [workLock] only: by [launch] (from the
+     * caller's thread), by a job's end (on whatever thread it ends) and by [close]. Nothing else runs under it.
+     */
+    private val workLock = kotlinx.atomicfu.locks.SynchronizedObject()
     private val jobs = ArrayList<Job>()
+
+    /** How many jobs of this vault are kept as running. */
+    internal val runningWork: Int get() = kotlinx.atomicfu.locks.synchronized(workLock) { jobs.size }
     private var subscription: Subscription? = null
+
+    @kotlin.concurrent.Volatile
     var closed = false
         private set
 
@@ -289,7 +300,8 @@ internal class EngineVault private constructor(
     /** Run [body] in the API's scope for as long as this vault is open; a lock cancels it. */
     fun launch(body: suspend () -> Unit) {
         if (closed) return
-        val job = app.scope.launch {
+        // Started only once it is kept: a job the close did not take never runs.
+        val job = app.scope.launch(start = CoroutineStart.LAZY) {
             if (!closed) {
                 try {
                     body()
@@ -299,8 +311,18 @@ internal class EngineVault private constructor(
                 }
             }
         }
-        jobs += job
-        job.invokeOnCompletion { jobs -= job }
+        val kept = kotlinx.atomicfu.locks.synchronized(workLock) {
+            if (closed) false else {
+                jobs += job
+                true
+            }
+        }
+        if (!kept) {
+            job.cancel()
+            return
+        }
+        job.invokeOnCompletion { kotlinx.atomicfu.locks.synchronized(workLock) { jobs -= job } }
+        job.start()
     }
 
     /**
@@ -506,27 +528,41 @@ internal class EngineVault private constructor(
      * The content is closed, running work stops, the item engine's cache is closed (its file stays) and every vault key
      * the log engine holds in memory is wiped. No flush runs here: it would seal under keys about to go; the deferred
      * vault records are written at the next unlock and at every sync.
+     *
+     * It always ends and always wipes: the running work is taken under [workLock] together with [closed] (no job is
+     * added after, none is lost), and acted on outside it. Every step runs whatever a step before it threw; the keys are
+     * wiped last, and the first throw is thrown on once every step ran.
      */
     fun close(keepUses: Boolean = false) {
-        if (closed) return
-        closed = true
-        bell?.stop()
-        subscription?.close()
+        val taken = kotlinx.atomicfu.locks.synchronized(workLock) {
+            if (closed) null else {
+                closed = true
+                jobs.toList().also { jobs.clear() }
+            }
+        } ?: return
+        var first: Throwable? = null
+        fun step(body: () -> Unit) {
+            try {
+                body()
+            } catch (t: Throwable) {
+                if (first == null) first = t
+            }
+        }
+        step { bell?.stop() }
+        val s = subscription
         subscription = null
-        for (j in jobs.toList()) j.cancel()
-        jobs.clear()
+        step { s?.close() }
+        for (j in taken) step { j.cancel() }
         // A lock ([keepUses]) seals the uses not yet flushed now, while the keys are still here, and keeps them for the
         // next opening ([keepUsesAtLock]); nothing is sent for the lock. Any other end drops them with the opening.
-        if (keepUses) keepUsesAtLock()
-        usageRecorder.clear()
-        try {
-            // What the opening took to say and the app never reported shown is said by the next one.
-            content.giveBackUnseen()
-            content.close()
-            items.close()
-        } finally {
-            logs.wipeKeys()
-        }
+        if (keepUses) step { keepUsesAtLock() }
+        step { usageRecorder.clear() }
+        // What the opening took to say and the app never reported shown is said by the next one.
+        step { content.giveBackUnseen() }
+        step { content.close() }
+        step { items.close() }
+        step { logs.wipeKeys() }
+        first?.let { throw it }
     }
 
     internal companion object {

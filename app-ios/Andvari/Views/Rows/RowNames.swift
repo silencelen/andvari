@@ -102,6 +102,13 @@ enum RowNames {
         row.tap?.typed(text: text)
     }
 
+    // MARK: - The screen on show
+
+    /// The rows of the screen on show. Reading them asks the engine nothing, so the root reads them on every pass.
+    static func rows(_ screens: IphoneScreens) -> IphoneRowList {
+        screens.rows
+    }
+
     // MARK: - The gallery
 
     /// How many pages the gallery has. Kotlin's `Int` crosses as `Int32`.
