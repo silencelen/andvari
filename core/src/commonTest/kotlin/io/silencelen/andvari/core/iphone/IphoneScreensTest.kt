@@ -32,6 +32,8 @@ import kotlin.test.assertTrue
  * model's own subscription has followed it. Over the engine's fake as the iPhone runs it.
  */
 class IphoneScreensTest {
+    /** The parts that name a flow of the model's: every part but the form's. */
+    private val modelParts = IphoneScreenPart.entries.filter { it != IphoneScreenPart.FORM }
 
     /** Delivers what is launched only when the case says so, as the iPhone's main queue does, later. */
     private class Queue : CoroutineDispatcher() {
@@ -65,7 +67,7 @@ class IphoneScreensTest {
             IphoneScreenPart.REMOVE_HELD_ASKED to m.removeHeldAsked, IphoneScreenPart.FORGET_UNKNOWN_ASKED to m.forgetUnknownAsked,
             IphoneScreenPart.NAME_ASK to m.nameAsk,
         )
-        assertEquals(IphoneScreenPart.entries.toList(), screens.watched.map { it.first }, "every part, once, in order")
+        assertEquals(modelParts, screens.watched.map { it.first }, "every part, once, in order")
         expected.forEachIndexed { i, (part, flow) -> assertSame(flow, screens.watched[i].second, "$part is its own flow") }
     }
 
@@ -73,7 +75,7 @@ class IphoneScreensTest {
     @Test
     fun oneCallForEachChangeOfEachPartAndNoneWithoutOne() {
         val b = KitBed(FakeScene.KIT_REVEAL)
-        val flows = IphoneScreenPart.entries.map { it to MutableStateFlow<Any?>(0) }
+        val flows = modelParts.map { it to MutableStateFlow<Any?>(0) }
         val calls = ArrayList<IphoneScreenPart>()
         IphoneScreens(b.m, b.crashes.scope, { calls += it }, flows)
         assertEquals(emptyList(), calls, "nothing without a change")
@@ -84,7 +86,7 @@ class IphoneScreensTest {
             calls.clear()
         }
         flows.forEach { it.second.value = 0 }
-        assertEquals(IphoneScreenPart.entries.toList(), calls, "each change back, once")
+        assertEquals(modelParts, calls, "each change back, once")
         b.crashes.none()
     }
 

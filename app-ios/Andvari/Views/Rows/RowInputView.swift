@@ -123,7 +123,7 @@ struct RowInputView: View {
 
     private func binding(id: String) -> Binding<String> {
         let shape = ctx.shape
-        let screens = ctx.screens
+        let row = self.row
         let echo = row.echo && !RowNames.isSecret(row.kind)
         let hub = self.desk
         return Binding(
@@ -131,7 +131,7 @@ struct RowInputView: View {
             set: { new in
                 hub.setText(new, id: id, shape: shape)
                 if echo {
-                    RowNames.typed(screens, id: id, text: new)
+                    RowNames.typed(row, text: new)
                 }
             }
         )

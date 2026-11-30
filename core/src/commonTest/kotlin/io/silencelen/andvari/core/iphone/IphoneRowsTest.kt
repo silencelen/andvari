@@ -49,6 +49,13 @@ class IphoneRowsTest {
 
     private fun presses(b: RowsBed): IphoneRowList = b.screens.gallery(pressesPage)
 
+    /** The row [make] builds, drawn alone by a list read of [key] over the gallery's form: a tap is offered only so. */
+    private fun <T : IphoneRow> listed(b: RowsBed, key: String = "rows:own", make: () -> T): T {
+        var made: T? = null
+        b.form.list(key, false, false, false) { listOf(make().also { made = it }) }
+        return assertNotNull(made)
+    }
+
     // ---- ids ----
 
     /** Attack: a row without an id, or two rows of one list under one id (an ask's rows and a notice's presses count). */
@@ -73,9 +80,11 @@ class IphoneRowsTest {
     fun aFaultOfATapIsContainedAndSaidOnce() {
         val b = RowsBed()
         var runs = 0
-        val press = b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, _ ->
-            runs++
-            throw IllegalStateException("a fault")
+        val press = listed(b) {
+            b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, _ ->
+                runs++
+                throw IllegalStateException("a fault")
+            }
         }
         press.tap.press(emptyMap())
         val said = assertNotNull(b.m.wentWrong.value, "the fault is said")
@@ -91,10 +100,10 @@ class IphoneRowsTest {
     @Test
     fun aFaultOfAFileOrAReadIsContained() {
         val b = RowsBed()
-        val file = b.form.filePress("f", IphoneText.Plain("f"), IphonePressStyle.MAIN, true, emptyList()) { _ -> throw IllegalStateException("a fault") }
+        val file = listed(b) { b.form.filePress("f", IphoneText.Plain("f"), IphonePressStyle.MAIN, true, emptyList()) { _ -> throw IllegalStateException("a fault") } }
         assertNull(file.tap.file(emptyMap()), "no file")
         assertNotNull(b.m.wentWrong.value, "the fault is said")
-        b.form.scan("s", IphoneText.Plain("s"), true) { _ -> throw IllegalStateException("a fault") }.read.read("text")
+        listed(b) { b.form.scan("s", IphoneText.Plain("s"), true) { _ -> throw IllegalStateException("a fault") } }.read.read("text")
         b.crashes.none()
     }
 
@@ -108,7 +117,7 @@ class IphoneRowsTest {
         val expected = assertNotNull(ownSaid(plain.api, plain.m), "a plain call says the lock")
 
         val b = RowsBed()
-        val press = b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, _ -> throw KeysGoneException() }
+        val press = listed(b) { b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, _ -> throw KeysGoneException() } }
         press.tap.press(emptyMap())
         assertEquals(expected, ownSaid(b.api, b.m), "the tap says the lock as the plain call does")
         assertNull(b.m.wentWrong.value, "the lock is not a fault")
@@ -127,9 +136,11 @@ class IphoneRowsTest {
 
         val b = RowsBed()
         var runs = 0
-        val press = b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, _ ->
-            runs++
-            throw CancellationException("cancelled")
+        val press = listed(b) {
+            b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, _ ->
+                runs++
+                throw CancellationException("cancelled")
+            }
         }
         assertIs<CancellationException>(runCatching { press.tap.press(emptyMap()) }.exceptionOrNull(), "a tap")
         assertNull(b.m.wentWrong.value, "nothing is said")
@@ -144,9 +155,11 @@ class IphoneRowsTest {
     fun aPressGetsExactlyTheTextsItNames() {
         val b = RowsBed()
         val got = ArrayList<Map<String, String>>()
-        val press = b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, listOf("a", "c")) { typed, run ->
-            got += typed
-            run.done()
+        val press = listed(b) {
+            b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, listOf("a", "c")) { typed, run ->
+                got += typed
+                run.done()
+            }
         }
         press.tap.press(mapOf("a" to "1", "b" to "2", "c" to "3", "z" to "9"))
         assertEquals(listOf(mapOf("a" to "1", "c" to "3")), got.toList())
@@ -186,7 +199,7 @@ class IphoneRowsTest {
     fun aPressRunsOnceUntilItIsAnswered() {
         val b = RowsBed()
         val runs = ArrayList<IphoneRun>()
-        val press = b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, run -> runs += run }
+        val press = listed(b) { b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, run -> runs += run } }
         press.tap.press(emptyMap())
         press.tap.press(emptyMap())
         assertEquals(1, runs.size, "one run in flight")
@@ -290,7 +303,7 @@ class IphoneRowsTest {
         assertTrue(b.form.keptTexts.isEmpty(), "the echo is dropped")
 
         val runs = ArrayList<IphoneRun>()
-        b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, run -> runs += run }.tap.press(emptyMap())
+        listed(b, l.screenKey) { b.form.press("p", IphoneText.Plain("p"), null, IphonePressStyle.MAIN, true, false, emptyList()) { _, run -> runs += run } }.tap.press(emptyMap())
         b.screens.gallery(asksPage)
         b.calls = 0
         runs.single().answered(listOf("inputs.reset"))

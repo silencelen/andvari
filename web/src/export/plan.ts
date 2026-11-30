@@ -107,7 +107,11 @@ export function readLastExportAt(userId: string): number | null {
 
 export function writeLastExportAt(userId: string, at: number): void {
   if (typeof localStorage === "undefined") return;
-  localStorage.setItem(lastExportKey(userId), String(at));
+  try {
+    localStorage.setItem(lastExportKey(userId), String(at));
+  } catch {
+    // A storage that refuses the write: the file was handed out all the same; only the date for the reminder is not kept.
+  }
 }
 
 const NUDGE_AFTER_MS = 90 * 24 * 60 * 60 * 1000;

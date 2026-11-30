@@ -55,8 +55,8 @@ enum RowNames {
     /// Kotlin's `ONE_TIME_CODE`; other likely spelling: `.one_time_code`.
     static var kindOneTimeCode: IphoneInputKind { IphoneInputKind.oneTimeCode }
     static var kindPassword: IphoneInputKind { IphoneInputKind.password }
-    /// Kotlin's `NEW_PASSWORD`; other likely spelling: `.new_password`.
-    static var kindNewPassword: IphoneInputKind { IphoneInputKind.newPassword }
+    /// Kotlin's `NEW_PASSWORD`: the generated header names it `theNewPassword`, because a name that begins with `new` is renamed for Objective-C.
+    static var kindNewPassword: IphoneInputKind { IphoneInputKind.theNewPassword }
     /// Kotlin's `NO_LEARN`; other likely spelling: `.no_learn`.
     static var kindNoLearn: IphoneInputKind { IphoneInputKind.noLearn }
 
@@ -92,14 +92,14 @@ enum RowNames {
         row.read.read(text: text)
     }
 
-    /// A tick of the newest list was ticked or cleared.
-    static func tick(_ screens: IphoneScreens, id: String, on: Bool) {
-        screens.tick(id: id, on: on)
+    /// A tick was ticked or cleared: its row's own tap carries the new state.
+    static func tick(_ row: IphoneRow.Tick, on: Bool) {
+        row.tap.tick(on: on)
     }
 
-    /// A change of an echoed input's text.
-    static func typed(_ screens: IphoneScreens, id: String, text: String) {
-        screens.typed(id: id, text: text)
+    /// A change of an echoed input's text: its row's own tap carries it. An input that is not echoed has no tap.
+    static func typed(_ row: IphoneRow.Input, text: String) {
+        row.tap?.typed(text: text)
     }
 
     // MARK: - The gallery

@@ -7,9 +7,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-/** What changed of what an iPhone screen draws ([IphoneScreens]): each names one flow of the model's. */
+/** What changed of what an iPhone screen draws ([IphoneScreens]): each but [FORM] names one flow of the model's. */
 enum class IphoneScreenPart {
-    /** The engine's snapshot ([IphoneTrustModel.snapshots]). */
+    /** The engine's snapshot ([IphoneTrustModel.snapshots]); called only when the snapshot changed. */
     SNAPSHOT,
     SAID,
     WENT_WRONG,
@@ -24,9 +24,16 @@ enum class IphoneScreenPart {
     REMOVE_HELD_ASKED,
     FORGET_UNKNOWN_ASKED,
     NAME_ASK,
+
+    /**
+     * The form of the list on show changed (a tick, a pick, an echoed text, a reset number, a press that became busy or
+     * free, a line the form says): the list is read again, and the model's snapshot is as it was. It names no flow of
+     * the model's.
+     */
+    FORM,
 }
 
-/** The model's flows a Swift screen draws, each with the part it is. */
+/** The model's flows a Swift screen draws, each with the part it is: every part but [IphoneScreenPart.FORM]. */
 internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, StateFlow<*>>> = listOf(
     IphoneScreenPart.SNAPSHOT to model.snapshots,
     IphoneScreenPart.SAID to model.said,
@@ -46,7 +53,8 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
 
 /**
  * What Swift reads of the iPhone's screen model: one watcher over [model] that calls [onChange] once for each change of
- * anything a Swift screen draws ([IphoneScreenPart]), and never without a change. It runs on the scope the model was
+ * anything a Swift screen draws ([IphoneScreenPart]), and never without a change: a change of one of the model's flows
+ * as that flow's part, a change of a form of the rows as [IphoneScreenPart.FORM]. It runs on the scope the model was
  * built on, so that a snapshot is handed only after the model's own subscription has followed it; it ends with [close],
  * which ends the model too, and nothing is called after it. A throw in [onChange] is contained as the model contains a
  * fault: said once above the screen ([IphoneTrustModel.fault]), never thrown into the scope.
@@ -120,14 +128,18 @@ class IphoneScreens internal constructor(
     // ---- the screen as rows ([IphoneRowList]) ----
 
     /**
-     * What the screen's rows keep beside typed text ([IphoneForm]): a change of it calls [onChange] as a change of the
-     * snapshot does, so that Swift asks for the rows again. A tap of it also holds its key against the model's screen
-     * now, so that a tap pressed after the screen moved, before Swift read the new list, does nothing.
+     * What the screen's rows keep beside typed text ([IphoneForm]): a change of it calls [onChange] as
+     * [IphoneScreenPart.FORM], which names no flow of the model's, so that Swift asks for the rows again and the model's
+     * snapshot is left as it was. A tap of it also holds its key against the model's screen now, so that a tap pressed
+     * after the screen moved, before Swift read the new list, does nothing.
      */
-    internal val form = IphoneForm(model, { IphoneScreenRows.keyOf(model.placeOf(model.snapshots.value)) }, { shown = it }) { call(IphoneScreenPart.SNAPSHOT) }
+    internal val form = IphoneForm(model, { IphoneScreenRows.keyOf(model.placeOf(model.snapshots.value)) }, { shown = it }) { call(IphoneScreenPart.FORM) }
 
-    /** The gallery's own form: reading the gallery leaves [form] as it is, and reading [rows] leaves this one. */
-    internal val galleryForm = IphoneForm(model, null, { shown = it }) { call(IphoneScreenPart.SNAPSHOT) }
+    /**
+     * The gallery's own form: reading the gallery leaves [form] as it is, and reading [rows] leaves this one. A change
+     * of it is told as [IphoneScreenPart.FORM] too.
+     */
+    internal val galleryForm = IphoneForm(model, null, { shown = it }) { call(IphoneScreenPart.FORM) }
 
     /** The form whose list was read last: the one [tick] and [typed] reach. */
     private var shown: IphoneForm = form
@@ -137,14 +149,17 @@ class IphoneScreens internal constructor(
     /** The screen on show, as rows. Reading it asks the engine nothing. */
     val rows: IphoneRowList get() = IphoneScreenRows.of(form, model.placeOf(model.snapshots.value))
 
-    /** A [IphoneRow.Tick] of the newest list was ticked or cleared; another id changes nothing. */
-    fun tick(id: String, on: Boolean) = shown.tick(id, on)
+    /**
+     * For the shared code's own tests: a [IphoneRow.Tick] of the newest list was ticked or cleared; another id changes
+     * nothing. Swift ticks through the row's [IphoneRow.Tick.tap].
+     */
+    internal fun tick(id: String, on: Boolean) = shown.tick(id, on)
 
     /**
-     * The text of an echoed [IphoneRow.Input] of the newest list changed. Any other id (a secret kind above all) changes
-     * nothing and is kept nowhere.
+     * For the shared code's own tests: the text of an echoed [IphoneRow.Input] of the newest list changed. Any other id
+     * (a secret kind above all) changes nothing and is kept nowhere. Swift hands the text to the row's [IphoneRow.Input.tap].
      */
-    fun typed(id: String, text: String) = shown.typed(id, text)
+    internal fun typed(id: String, text: String) = shown.typed(id, text)
 
     /** How many pages the gallery of rows has. */
     val galleryPages: Int get() = IphoneGallery.PAGES

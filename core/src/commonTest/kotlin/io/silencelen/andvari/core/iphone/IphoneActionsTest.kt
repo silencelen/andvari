@@ -360,8 +360,9 @@ class IphoneActionsTest {
     private fun gettersAreTheFlows(b: Bed, label: String): Map<IphoneScreenPart, Any?> {
         val parts = partsOf(b.actions)
         val watched = watchedOf(b.m)
-        assertEquals(IphoneScreenPart.entries.toSet(), watched.map { it.first }.toSet(), "every part is watched")
-        assertEquals(IphoneScreenPart.entries.toSet(), parts.keys, "every part has a getter")
+        val modelParts = IphoneScreenPart.entries.filter { it != IphoneScreenPart.FORM }.toSet()
+        assertEquals(modelParts, watched.map { it.first }.toSet(), "every part of the model's is watched")
+        assertEquals(modelParts, parts.keys, "every part of the model's has a getter")
         for ((part, flow) in watched) {
             val v = flow.value
             if (v is Boolean) assertEquals(v, parts[part], "$label: $part") else assertSame(v, parts[part], "$label: $part")

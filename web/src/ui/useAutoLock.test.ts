@@ -242,4 +242,36 @@ describe("persisted auto-lock fallback storage", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  function refusingStorage(backing: Map<string, string>) {
+    return {
+      getItem: (k: string) => backing.get(k) ?? null,
+      setItem: () => {
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      },
+    };
+  }
+
+  it("a storage that refuses the write does not make the write throw", () => {
+    vi.stubGlobal("localStorage", refusingStorage(new Map()));
+    try {
+      expect(() => writePersistedAutoLockSeconds("u1", 300)).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a refused write leaves no half value: the earlier value, or none, is read back", () => {
+    const backing = new Map<string, string>();
+    vi.stubGlobal("localStorage", refusingStorage(backing));
+    try {
+      writePersistedAutoLockSeconds("u1", 300);
+      expect(readPersistedAutoLockSeconds("u1")).toBeNull();
+      backing.set("andvari.autoLockSeconds.u1", "120");
+      writePersistedAutoLockSeconds("u1", 300);
+      expect(readPersistedAutoLockSeconds("u1")).toBe(120);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

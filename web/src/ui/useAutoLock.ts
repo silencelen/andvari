@@ -144,7 +144,11 @@ export function readPersistedAutoLockSeconds(userId: string): number | null {
 
 export function writePersistedAutoLockSeconds(userId: string, seconds: number): void {
   if (typeof localStorage === "undefined") return;
-  localStorage.setItem(AUTOLOCK_KEY_PREFIX + userId, String(seconds));
+  try {
+    localStorage.setItem(AUTOLOCK_KEY_PREFIX + userId, String(seconds));
+  } catch {
+    // A storage that refuses the write (full, or switched off): the value is fetched again at the next unlock.
+  }
 }
 
 /**

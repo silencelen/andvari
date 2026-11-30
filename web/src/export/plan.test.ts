@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AttachmentRef, ItemDoc } from "../api/types";
 import type { VaultInfo, VaultItem } from "../vault/store";
 import {
@@ -7,6 +7,8 @@ import {
   exportFilename,
   orderForExport,
   planAttachments,
+  readLastExportAt,
+  writeLastExportAt,
 } from "./plan";
 
 /** Pure-logic tests only — there is no jsdom setup for panel tests in this repo. */
@@ -73,5 +75,38 @@ describe("backupNudge", () => {
     expect(backupNudge(null, 1000 * DAY)).toMatch(/never made a backup/);
     expect(backupNudge(0, 91 * DAY)).toMatch(/91 days old/);
     expect(backupNudge(0, 30 * DAY)).toBeNull();
+  });
+});
+
+describe("the date of the last export, kept in the browser's storage", () => {
+  it("is written and read back per user on a storage that takes the write", () => {
+    const backing = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => backing.get(k) ?? null,
+      setItem: (k: string, v: string) => void backing.set(k, v),
+    });
+    try {
+      expect(readLastExportAt("u1")).toBeNull();
+      writeLastExportAt("u1", 1234);
+      expect(readLastExportAt("u1")).toBe(1234);
+      expect(readLastExportAt("u2")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a storage that refuses the write does not make the write throw", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      },
+    });
+    try {
+      expect(() => writeLastExportAt("u1", 1)).not.toThrow();
+      expect(readLastExportAt("u1")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

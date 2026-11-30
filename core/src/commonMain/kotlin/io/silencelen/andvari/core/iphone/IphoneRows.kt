@@ -125,9 +125,9 @@ sealed class IphoneRow(val id: String) {
     /**
      * One line of typed text, which lives in Swift only, under the row's [id]. [eye]: the text is hidden and a show or
      * hide control stands in the field. [strength]: Swift draws the shared code's strength lines of the typed text
-     * under it. [echo] (never on a secret kind): Swift hands every change of the text to [IphoneScreens.typed].
-     * [reset]: when it differs from the last list's number for this id, Swift forgets the typed text. [returnKey]: the
-     * id of the [Input] the return key moves to, or of the [Press] it stands for; null for none.
+     * under it. [echo] (never on a secret kind): Swift hands every change of the text to [tap]. [reset]: when it
+     * differs from the last list's number for this id, Swift forgets the typed text. [returnKey]: the id of the [Input]
+     * the return key moves to, or of the [Press] it stands for; null for none.
      */
     class Input internal constructor(
         id: String,
@@ -139,13 +139,17 @@ sealed class IphoneRow(val id: String) {
         echo: Boolean,
         val reset: Int,
         val returnKey: String?,
+        tap: IphoneTextTap? = null,
     ) : IphoneRow(id) {
         /** The row itself refuses an echo of a secret kind, whatever it was built with. */
         val echo: Boolean = echo && !kind.secret
+
+        /** Where an echoed input hands its text; null where the row is not echoed. */
+        val tap: IphoneTextTap? = if (this.echo) tap else null
     }
 
-    /** A box with words; Swift calls [IphoneScreens.tick] and the state lives in the shared code's form. */
-    class Tick internal constructor(id: String, val label: IphoneText, val on: Boolean, val enabled: Boolean) : IphoneRow(id)
+    /** A box with words; Swift hands a tick or a clear to [tap] and the state lives in the shared code's form. */
+    class Tick internal constructor(id: String, val label: IphoneText, val on: Boolean, val enabled: Boolean, val tap: IphoneTickTap) : IphoneRow(id)
 
     /** One of several choices, of which one is [chosen], with a second line of words. */
     class Pick internal constructor(
@@ -185,19 +189,29 @@ class IphoneFile internal constructor(val bytes: ByteArray, val name: String)
 /**
  * What a [IphoneRow.Press], a [IphoneRow.Back] or a [IphoneRow.Pick] does. Swift calls it from the main thread with the
  * texts of the [IphoneRow.Press.sends] rows. It returns nothing and never throws into Swift: what happened shows in the
- * next list. A press already running is not started a second time. A tap of a list that is no longer the newest of its
- * screen, or whose screen has moved on, does nothing.
+ * next list. A press already running is not started a second time. A tap may be kept across lists of its screen: it acts
+ * while exactly one row of the newest list of its screen draws the same tap enabled at the same place, and then as that
+ * newest tap does. A tap whose screen has moved on, or was left and read again since, does nothing; so does a tap that
+ * was never read in a list.
  */
 class IphoneTap internal constructor(
     private val form: IphoneForm,
     internal val key: String?,
-    internal val listGeneration: Int,
+    internal val generation: Int,
+    /** What the tap is (its kind, its id, a pick's group too): the same tap in a later list of the screen is the same offer. */
+    internal val offer: List<String>,
     internal val id: String,
     internal val sends: List<String>,
     internal val live: Boolean,
     internal val action: ((Map<String, String>, IphoneRun) -> Unit)?,
     internal val makeFile: ((Map<String, String>) -> IphoneFile?)?,
 ) {
+    /** Where the list that read this tap draws its row ([IphoneForm.list]); null before a list read and for two places. */
+    internal var place: List<String>? = null
+
+    /** The number of the list read that set [place]. */
+    internal var placedIn = -1
+
     fun press(typed: Map<String, String>) = form.press(this, typed)
 
     /** The file of a press that [IphoneRow.Press.returnsFile]; null when there is none (nothing to save). */
@@ -205,15 +219,39 @@ class IphoneTap internal constructor(
 }
 
 /**
- * Where a [IphoneRow.Scan] hands a code it read. It never throws into Swift. A scan that is not enabled, or of a list that
- * is no longer on show, hands the code to nobody.
+ * Where a [IphoneRow.Scan] hands a code it read. It never throws into Swift. A scan that is not drawn enabled by exactly
+ * one row of the newest list of its screen at the same place, whose screen has moved on or was left and read again
+ * since, or that was never read in a list, hands the code to nobody.
  */
 class IphoneScanRead internal constructor(
     private val form: IphoneForm,
     internal val key: String?,
-    internal val listGeneration: Int,
+    internal val generation: Int,
+    internal val offer: List<String>,
     internal val enabled: Boolean,
     internal val reader: (String) -> Unit,
 ) {
+    /** As [IphoneTap.place]. */
+    internal var place: List<String>? = null
+
+    /** As [IphoneTap.placedIn]. */
+    internal var placedIn = -1
+
     fun read(text: String) = form.read(this, text)
+}
+
+/**
+ * Where a [IphoneRow.Tick] is ticked or cleared. It acts as an [IphoneTap] acts: while its screen has not moved on or been
+ * left and read again since, and while the newest list of its screen draws the same tick enabled.
+ */
+class IphoneTickTap internal constructor(private val form: IphoneForm, internal val key: String?, internal val generation: Int, internal val id: String) {
+    fun tick(on: Boolean) = form.tick(this, on)
+}
+
+/**
+ * Where an echoed [IphoneRow.Input] hands every change of its text. It acts as an [IphoneTap] acts: while its screen has
+ * not moved on or been left and read again since, and while the newest list of its screen draws the same input echoed.
+ */
+class IphoneTextTap internal constructor(private val form: IphoneForm, internal val key: String?, internal val generation: Int, internal val id: String) {
+    fun typed(text: String) = form.typed(this, text)
 }

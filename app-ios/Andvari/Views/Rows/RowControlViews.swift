@@ -165,7 +165,7 @@ struct RowTickView: View {
 
     var body: some View {
         Button {
-            RowNames.tick(ctx.screens, id: RowNames.id(row), on: !row.on)
+            RowNames.tick(row, on: !row.on)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: row.on ? "checkmark.square.fill" : "square")
