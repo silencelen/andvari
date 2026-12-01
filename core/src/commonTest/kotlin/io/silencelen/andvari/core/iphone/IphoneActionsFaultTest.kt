@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.InstanceApi
+import io.silencelen.andvari.core.app.LinksApi
 import io.silencelen.andvari.core.app.ForgetServerCheck
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
@@ -31,6 +32,7 @@ import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignOutCheck
 import io.silencelen.andvari.core.app.SignUpStartResult
 import io.silencelen.andvari.core.app.VaultUnlockResult
+import io.silencelen.andvari.core.app.content.FakeVaultContent
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
@@ -118,6 +120,10 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
     override suspend fun openAppLink(url: String): InviteResult = member("openAppLink") { fake.openAppLink(url) }
     override suspend fun unlock(screen: LockedScreen, password: String): VaultUnlockResult = member("unlock") { fake.unlock(screen, password) }
     override suspend fun quickUnlock(screen: LockedScreen): QuickUnlockResult = member("quickUnlock") { fake.quickUnlock(screen) }
+
+    override val links: LinksApi = object : LinksApi by fake.links {
+        override fun dismissOpened() = member("dismissOpened") { fake.links.dismissOpened() }
+    }
 
     override val instance: InstanceApi = object : InstanceApi by fake.instance {
         override suspend fun followMove(card: InstanceCardState.Moved): MoveResult = member("followMove") { fake.instance.followMove(card) }
@@ -355,7 +361,28 @@ private val unknownDeletion: (FaultBed) -> Unit = { b -> b.api.fake.script.delet
 /** The question to forget that account open. */
 private val forgetUnknownOpen: (FaultBed) -> Unit = { b -> b.actions.askToForgetUnknownDeletion() }
 
-private val signOutMade: (FaultBed) -> Unit = { b -> b.ask = b.actions.askSignOut() }
+/** A link of the open account's own server opened while signed in: the engine says it was not used. */
+private val linkNotUsed: (FaultBed) -> Unit = { b ->
+    val link = b.api.fake.script.enrolLink(b.api.fake.script.publicInstance, null)
+    b.crashes.scope.launch { b.api.fake.links.openInvite(link, PayloadSource.PASTED) }
+    b.seen()
+    assertNotNull(b.api.snapshot.account?.inviteNotUsed, "the bed: the link was not used")
+}
+
+/** One item in the open vault. */
+private val itemSeeded: (FaultBed) -> Unit = { b ->
+    assertNotNull(b.api.fake.fakeContent).seedNote(FakeVaultContent.PERSONAL_VAULT_ID, "Plans", "x")
+    b.seen()
+}
+
+/** One item in the open vault, its page on show. */
+private val itemOpen: (FaultBed) -> Unit = { b ->
+    itemSeeded(b)
+    b.actions.openItem(assertNotNull(b.m.contentState.value).items.single().itemId)
+    assertNotNull(b.m.itemOnShow.value, "the bed: the page is on show")
+}
+
+private val signOutMade: (FaultBed) -> Unit ={ b -> b.ask = b.actions.askSignOut() }
 private val signOutOpen: (FaultBed) -> Unit = { b -> assertNotNull(b.ask).open() }
 private val nothingOpen: (FaultBed) -> Unit = {}
 private val openedByTheLayer: (FaultBed) -> Unit = { b -> b.actions.openSignOutAsk() }
@@ -369,7 +396,11 @@ private fun signOut(name: String, open: Boolean = true, f: (SignOutAsk) -> Unit)
  */
 internal val faultRows: List<FaultRow> = listOf(
     plain("actions.lock", FakeScene.VAULTS) { it.actions.lock() },
+    move("actions.dismissLinkNotUsed", FakeScene.VAULTS, linkNotUsed) { b -> val l = assertNotNull(b.api.snapshot.account?.inviteNotUsed); { b.actions.dismissLinkNotUsed(l) } },
+    move("actions.openItem", FakeScene.VAULTS, itemSeeded) { b -> val id = assertNotNull(b.m.contentState.value).items.single().itemId; { b.actions.openItem(id) } },
+    move("actions.closeItem", FakeScene.VAULTS, itemOpen) { b -> { b.actions.closeItem() } },
     getter("actions.contentState") { it.contentState },
+    getter("actions.itemOnShow") { it.itemOnShow },
     move("actions.back", FakeScene.SIGN_IN_SERVER) { b -> { b.actions.back() } },
     move("actions.startOver", FakeScene.SIGN_IN_SERVER) { b -> { b.actions.startOver() } },
     move("actions.openInviteEntry", FakeScene.FIRST_RUN) { b -> val s = b.entry<EntryScreen.FirstRun>(); { b.actions.openInviteEntry(s) } },

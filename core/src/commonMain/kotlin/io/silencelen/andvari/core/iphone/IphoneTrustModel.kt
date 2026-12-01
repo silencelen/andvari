@@ -22,6 +22,7 @@ import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.ItemDetail
 import io.silencelen.andvari.core.app.KeptStops
 import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.KitScreen
@@ -112,6 +113,8 @@ class IphoneTrustModel(
         handedEarly.removeAll(gone)
         for (g in gone) g.retire()
         if (old?.inner === now) return
+        // The item on show was of the content that goes.
+        itemFlow.value = null
         // What a lock cut short is the next unlock's content's to say: the model keeps nothing of the closed content.
         // The opening goes on only where the vault was composed again with no lock between (the content never went to
         // null) for the same account: the policy's wipe of the copy, after which the account goes on from the server.
@@ -145,6 +148,46 @@ class IphoneTrustModel(
         contentStateFlow.value = null
         if (shown == null) return
         contentStateFeed = shown.observe { st -> if (!shown.retired && contentFlow.value === shown) contentStateFlow.value = st }
+    }
+
+    /**
+     * The item whose own page is on show: its [itemId], and the opening of the vault it was opened in
+     * ([GuardedContent.opening]). It holds no detail of the item: a page reads the content's detail at every build.
+     */
+    class ItemOnShow internal constructor(val itemId: String, internal val opening: Any)
+
+    private val itemFlow = MutableStateFlow<ItemOnShow?>(null)
+
+    /**
+     * The item whose own page is on show; null for none. It is let go of whenever the content this model hands changes
+     * or goes (a lock, a sign-out, a session the server ended, a new opening), at [close], at the person's back, and
+     * where the content no longer has the item.
+     */
+    val itemOnShow: StateFlow<ItemOnShow?> get() = itemFlow
+
+    /** Show the page of [itemId]: only while a content is open and its detail of that item is there. */
+    internal fun openItem(itemId: String) {
+        if (closed) return
+        val shown = contentFlow.value as? GuardedContent ?: return
+        if (shown.itemDetail(itemId) == null) return
+        itemFlow.value = ItemOnShow(itemId, shown.opening)
+    }
+
+    /** Leave the item's page. */
+    internal fun closeItem() {
+        itemFlow.value = null
+    }
+
+    /**
+     * The detail of the item on show, read now from the content this model hands; null where no item is on show. Where
+     * that content is of another opening or no longer has the item, the item is let go of and null is answered.
+     */
+    internal fun itemOnShowDetail(): ItemDetail? {
+        val held = itemFlow.value ?: return null
+        val shown = contentFlow.value as? GuardedContent
+        val detail = if (shown != null && shown.opening === held.opening) shown.itemDetail(held.itemId) else null
+        if (detail == null && itemFlow.value === held) itemFlow.value = null
+        return detail
     }
 
     private fun refreshUnreadable(s: AppSnapshot) {
@@ -1229,6 +1272,7 @@ class IphoneTrustModel(
         kitIdleWarningFlow.value = null
         keepScreenOnFlow.value = false
         val shown = contentFlow.value as? GuardedContent
+        itemFlow.value = null
         contentFlow.value = null
         followContentState(null)
         shown?.retire()

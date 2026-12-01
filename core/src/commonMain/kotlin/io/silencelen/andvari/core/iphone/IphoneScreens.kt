@@ -18,6 +18,9 @@ enum class IphoneScreenPart {
 
     /** The state of the open vault's content ([IphoneTrustModel.contentState]): its items, its query, its sync. */
     CONTENT_STATE,
+
+    /** The item whose own page is on show ([IphoneTrustModel.itemOnShow]). */
+    ITEM,
     SAVED_SIGN_IN_UNREADABLE,
     KIT_COVERED,
     KIT_COVERED_BY_FAULT,
@@ -47,6 +50,7 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
     IphoneScreenPart.WENT_WRONG to model.wentWrong,
     IphoneScreenPart.CONTENT to model.content,
     IphoneScreenPart.CONTENT_STATE to model.contentState,
+    IphoneScreenPart.ITEM to model.itemOnShow,
     IphoneScreenPart.SAVED_SIGN_IN_UNREADABLE to model.savedSignInUnreadable,
     IphoneScreenPart.KIT_COVERED to model.kitCovered,
     IphoneScreenPart.KIT_COVERED_BY_FAULT to model.kitCoveredByFault,

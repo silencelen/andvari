@@ -103,7 +103,7 @@ class IphoneVaultRowsTest {
         for ((e, item) in many.entries.zip(items)) {
             assertEquals(item.name, e.title.shown())
             assertEquals(expectedDetail(item), e.detail?.shown(), item.type)
-            assertFalse(e.enabled, "not enabled")
+            assertTrue(e.enabled, "enabled")
         }
         assertEquals(setOf("login", "card", "note"), items.map { it.type }.toSet())
         val lock = b.row<IphoneRow.Press>(IphoneVaultRows.LOCK, l)

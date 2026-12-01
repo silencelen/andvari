@@ -427,6 +427,18 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun lock() = model.lock()
 
     /**
+     * Put away the link this account could not use ([io.silencelen.andvari.core.app.AccountSnapshot.inviteNotUsed]), as
+     * a plain intent: only while [line] is still the account's, so a press kept from an earlier list asks nothing.
+     */
+    fun dismissLinkNotUsed(line: CopyLine) = model.act { if (snapshot.account?.inviteNotUsed === line) links.dismissOpened() }
+
+    /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
+    fun openItem(itemId: String) = model.openItem(itemId)
+
+    /** Leave the item's own page for the list ([IphoneTrustModel.closeItem]). */
+    fun closeItem() = model.closeItem()
+
+    /**
      * The sign-out's confirmation, as the model makes it ([IphoneTrustModel.signOutAsk]): closed until the screen calls
      * its [SignOutAsk.open]. Its steps ([SignOutAsk.confirm], [SignOutAsk.back], [SignOutAsk.sendFirst],
      * [SignOutAsk.tryAgain], [SignOutAsk.close]) are plain already and are called on it.
@@ -513,6 +525,7 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     val wentWrong: WentWrong? get() = model.wentWrong.value
     val content: VaultContent? get() = model.content.value
     val contentState: ContentState? get() = model.contentState.value
+    val itemOnShow: IphoneTrustModel.ItemOnShow? get() = model.itemOnShow.value
     val savedSignInUnreadable: Boolean get() = model.savedSignInUnreadable.value
     val kitCovered: Boolean get() = model.kitCovered.value
     val kitCoveredByFault: Boolean get() = model.kitCoveredByFault.value

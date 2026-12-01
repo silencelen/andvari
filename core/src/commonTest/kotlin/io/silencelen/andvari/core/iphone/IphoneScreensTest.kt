@@ -60,7 +60,7 @@ class IphoneScreensTest {
         val m = b.m
         val expected = listOf(
             IphoneScreenPart.SNAPSHOT to m.snapshots, IphoneScreenPart.SAID to m.said, IphoneScreenPart.WENT_WRONG to m.wentWrong,
-            IphoneScreenPart.CONTENT to m.content, IphoneScreenPart.CONTENT_STATE to m.contentState,
+            IphoneScreenPart.CONTENT to m.content, IphoneScreenPart.CONTENT_STATE to m.contentState, IphoneScreenPart.ITEM to m.itemOnShow,
             IphoneScreenPart.SAVED_SIGN_IN_UNREADABLE to m.savedSignInUnreadable,
             IphoneScreenPart.KIT_COVERED to m.kitCovered, IphoneScreenPart.KIT_COVERED_BY_FAULT to m.kitCoveredByFault,
             IphoneScreenPart.KIT_IDLE_WARNING to m.kitIdleWarning, IphoneScreenPart.KEEP_SCREEN_ON to m.keepScreenOn,
