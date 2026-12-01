@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LockedScreen
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
@@ -136,6 +137,18 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         override suspend fun chooseOwnServer(screen: EntryScreen.SignInServer, address: String): ServerResult =
             member("chooseOwnServer") { fake.entry.chooseOwnServer(screen, address) }
 
+        override suspend fun submitServerAddress(screen: EntryScreen.OwnServer, input: String): ServerResult =
+            member("submitServerAddress") { fake.entry.submitServerAddress(screen, input) }
+
+        override suspend fun createAccountHere(screen: EntryScreen.Server): ServerResult =
+            member("createAccountHere") { fake.entry.createAccountHere(screen) }
+
+        override suspend fun signInHere(screen: EntryScreen.Server): ServerResult =
+            member("signInHere") { fake.entry.signInHere(screen) }
+
+        override suspend fun recoverAtNamedAddress(screen: EntryScreen.AddressMismatch): KitScanResult =
+            member("recoverAtNamedAddress") { fake.entry.recoverAtNamedAddress(screen) }
+
         override suspend fun submitSignIn(screen: EntryScreen.SignIn, email: String, password: String): SignInAnswer =
             member("submitSignIn") { fake.entry.submitSignIn(screen, email, password) }
 
@@ -260,6 +273,9 @@ internal val faultRows: List<FaultRow> = listOf(
     asking("actions.confirmTrustGate", FakeScene.GATE_TYPED_ADDRESS) { b ->
         val s = b.entry<EntryScreen.TrustGate>(); { cb -> b.actions.confirmTrustGate(s) { cb(it) } }
     },
+    asking("actions.recoverAtNamedAddress", FakeScene.ADDRESS_MISMATCH_KIT) { b ->
+        val s = b.entry<EntryScreen.AddressMismatch>(); { cb -> b.actions.recoverAtNamedAddress(s) { cb(it) } }
+    },
     move("actions.signInAgain", FakeScene.LOCKED) { b -> val s = assertNotNull(b.api.snapshot.locked); { b.actions.signInAgain(s) } },
     move("actions.dismissSavedSignInNotice", FakeScene.FIRST_RUN) { b -> { b.actions.dismissSavedSignInNotice() } },
     move("actions.askRemoveHeldOperator", FakeScene.VAULTS, heldAccount) { b -> { b.actions.askRemoveHeldOperator() } },
@@ -277,6 +293,15 @@ internal val faultRows: List<FaultRow> = listOf(
     },
     asking("actions.chooseOwnServer", FakeScene.SIGN_IN_SERVER) { b ->
         val s = b.entry<EntryScreen.SignInServer>(); { cb -> b.actions.chooseOwnServer(s, "https://vault.example.com") { cb(it) } }
+    },
+    asking("actions.submitServerAddress", FakeScene.OWN_SERVER) { b ->
+        val s = b.entry<EntryScreen.OwnServer>(); { cb -> b.actions.submitServerAddress(s, "https://vault.example.com") { cb(it) } }
+    },
+    asking("actions.createAccountHere", FakeScene.SERVER) { b ->
+        val s = b.entry<EntryScreen.Server>(); { cb -> b.actions.createAccountHere(s) { cb(it) } }
+    },
+    asking("actions.signInHere", FakeScene.SERVER) { b ->
+        val s = b.entry<EntryScreen.Server>(); { cb -> b.actions.signInHere(s) { cb(it) } }
     },
     asking("actions.submitSignIn", FakeScene.SIGN_IN) { b ->
         val s = b.entry<EntryScreen.SignIn>(); { cb -> b.actions.submitSignIn(s, "ada@example.com", FakeScenes.PASSWORD) { cb(it) } }

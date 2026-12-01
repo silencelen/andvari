@@ -78,6 +78,9 @@ class IphoneActionsTest {
             override suspend fun chooseOwnServer(screen: EntryScreen.SignInServer, address: String): ServerResult =
                 asking("chooseOwnServer") { fake.entry.chooseOwnServer(screen, address) }
 
+            override suspend fun submitServerAddress(screen: EntryScreen.OwnServer, input: String): ServerResult =
+                asking("submitServerAddress") { fake.entry.submitServerAddress(screen, input) }
+
             override suspend fun submitSignIn(screen: EntryScreen.SignIn, email: String, password: String): SignInAnswer =
                 asking("submitSignIn") { fake.entry.submitSignIn(screen, email, password) }
 
@@ -147,6 +150,10 @@ class IphoneActionsTest {
         Ask("chooseOwnServer", FakeScene.SIGN_IN_SERVER, ServerResult.entries) { b ->
             val s = b.entry<EntryScreen.SignInServer>()
             call { a -> b.actions.chooseOwnServer(s, "https://vault.example.com", a) }
+        },
+        Ask("submitServerAddress", FakeScene.OWN_SERVER, ServerResult.entries) { b ->
+            val s = b.entry<EntryScreen.OwnServer>()
+            call { a -> b.actions.submitServerAddress(s, "https://vault.example.com", a) }
         },
         Ask("submitSignIn", FakeScene.SIGN_IN, SignInAnswer.entries) { b ->
             val s = b.entry<EntryScreen.SignIn>()

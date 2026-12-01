@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.IntentResult
+import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LockedScreen
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
@@ -94,6 +95,21 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun chooseOwnServer(screen: EntryScreen.SignInServer, address: String, answer: (ServerResult?) -> Unit) =
         answerOnce(answer) { after -> model.run({ entry.chooseOwnServer(screen, address) }, after) }
 
+    // ---- "Use your own server" ----
+
+    fun submitServerAddress(screen: EntryScreen.OwnServer, address: String, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.submitServerAddress(screen, address) }, after) }
+
+    // ---- the server the app is connected to ----
+
+    /** Begin sign-up on the server of [screen] ([io.silencelen.andvari.core.app.EntryApi.createAccountHere]). */
+    fun createAccountHere(screen: EntryScreen.Server, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.createAccountHere(screen) }, after) }
+
+    /** Sign in on the server of [screen] ([io.silencelen.andvari.core.app.EntryApi.signInHere]). */
+    fun signInHere(screen: EntryScreen.Server, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.signInHere(screen) }, after) }
+
     // ---- the sign-in ----
 
     fun submitSignIn(screen: EntryScreen.SignIn, email: String, password: String, answer: (SignInAnswer?) -> Unit) =
@@ -118,6 +134,15 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /** Decline the gate: the journey ends, and nothing was sent to the server but the request for its card. */
     fun declineTrustGate(screen: EntryScreen.TrustGate) = model.act { entry.declineTrustGate(screen) }
+
+    // ---- the address that served a card made for another address ----
+
+    /**
+     * Start the kit's recovery again at the address the card names
+     * ([io.silencelen.andvari.core.app.EntryApi.recoverAtNamedAddress]); every check runs again there.
+     */
+    fun recoverAtNamedAddress(screen: EntryScreen.AddressMismatch, answer: (KitScanResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.recoverAtNamedAddress(screen) }, after) }
 
     // ---- the lock screen ----
 

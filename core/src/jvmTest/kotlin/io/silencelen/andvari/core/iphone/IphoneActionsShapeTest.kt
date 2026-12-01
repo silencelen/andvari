@@ -60,6 +60,7 @@ class IphoneActionsShapeTest {
         val screens = setOf(
             EntryScreen.FirstRun::class.java, EntryScreen.SignInChoice::class.java, EntryScreen.SignInServer::class.java,
             EntryScreen.SignIn::class.java, EntryScreen.LinkRequired::class.java, EntryScreen.TrustGate::class.java,
+            EntryScreen.Server::class.java,
         )
         val entry = EntryApi::class.java.declaredMethods.filter { it.parameterTypes.firstOrNull() in screens }.map { it.name }
         val locked = AppApi::class.java.declaredMethods.filter { it.parameterTypes.firstOrNull() == LockedScreen::class.java }.map { it.name }

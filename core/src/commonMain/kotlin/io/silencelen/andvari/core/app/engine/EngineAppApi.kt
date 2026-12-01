@@ -201,6 +201,11 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     internal val crypto: CryptoProvider get() = engine.crypto
     internal val takesSetupLinks: Boolean get() = this is io.silencelen.andvari.core.app.DesktopAppApi
 
+    init {
+        // The end a close may ask for is made ready now, while memory is there to load it ([closeCaught]).
+        readyProcessEnd()
+    }
+
     // ---- the engine, made in start() ----
 
     internal lateinit var keeper: SessionKeeper
@@ -554,6 +559,11 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * [v] closes, answering what its close threw (null: nothing) instead of throwing it. The engine lets go of the vault
      * only once [v] counts as closed: a close that threw before then leaves it held, so a later end closes it and wipes
      * its keys. Every place that closes a vault does it here.
+     *
+     * A throw that is not an [Exception] (out of memory, a stack overflow, any other error) ends the app at once
+     * ([endProcess]), before anything else runs: such an error says the next line may fail too, so the vault could stay
+     * open in memory, its keys held, while the app shows itself locked. The process takes the keys with it. Every
+     * [Exception], a cancellation among them, is answered as before.
      */
     private fun closeCaught(v: EngineVault?, keepUses: Boolean = false): Throwable? {
         if (v == null) {
@@ -564,6 +574,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             v.close(keepUses)
             null
         } catch (t: Throwable) {
+            if (t !is Exception) endProcess()
             t
         }
         if (v.closed) vault = null

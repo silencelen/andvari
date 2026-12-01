@@ -156,9 +156,12 @@ class IphoneSignInChoiceRowsTest {
             // The forgotten password, the first screen and the server choice are drawn as their own rows too
             // (IphoneForgotRowsTest, IphoneFirstRunRowsTest, IphoneSignInServerRowsTest), and so is the sign-in, its password
             // and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest), and the screen that asks for a link
-            // (IphoneLinkRequiredRowsTest), and the Trust Gate (IphoneTrustGateRowsTest).
+            // (IphoneLinkRequiredRowsTest), and the Trust Gate (IphoneTrustGateRowsTest), and "Use your own server"
+            // (IphoneOwnServerRowsTest), and the server the app is connected to (IphoneServerScreenRowsTest), and the
+            // address that served a card made for another address (IphoneAddressMismatchRowsTest).
             if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInServer) continue
             if (s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate) continue
+            if (s.entry is EntryScreen.OwnServer || s.entry is EntryScreen.Server || s.entry is EntryScreen.AddressMismatch) continue
             phases += s.phase
             val place = b.m.placeOf(s)
             val l = b.screens.rows

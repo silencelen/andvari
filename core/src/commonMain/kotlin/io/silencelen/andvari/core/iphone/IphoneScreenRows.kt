@@ -43,12 +43,18 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.forgot(form, key, now, actions, frame)
             place.screen == EntryScreen.SignInServer::class && entry is EntryScreen.SignInServer ->
                 IphoneEntryRows.signInServer(form, key, now, actions, frame)
+            place.screen == EntryScreen.OwnServer::class && entry is EntryScreen.OwnServer ->
+                IphoneEntryRows.ownServer(form, key, now, actions, frame)
             place.screen == EntryScreen.SignIn::class && entry is EntryScreen.SignIn ->
                 IphoneEntryRows.signIn(form, key, now, actions, frame)
             place.screen == EntryScreen.LinkRequired::class && entry is EntryScreen.LinkRequired ->
                 IphoneEntryRows.linkRequired(form, key, now, actions, frame)
+            place.screen == EntryScreen.Server::class && entry is EntryScreen.Server ->
+                IphoneEntryRows.server(form, key, now, actions, frame)
             place.screen == EntryScreen.TrustGate::class && entry is EntryScreen.TrustGate ->
                 IphoneEntryRows.trustGate(form, key, now, actions, frame)
+            place.screen == EntryScreen.AddressMismatch::class && entry is EntryScreen.AddressMismatch ->
+                IphoneEntryRows.addressMismatch(form, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)
         }
     }

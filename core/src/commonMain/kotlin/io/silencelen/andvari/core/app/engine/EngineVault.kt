@@ -535,7 +535,8 @@ internal class EngineVault private constructor(
      * It always ends and always wipes: the running work is taken under [workLock] together with [closed] (no job is
      * added after, none is lost), and acted on outside it. The copy of the running work is taken before [closed] is set,
      * so a copy that fails leaves the vault open, never one that counts as closed with its keys still held. Every step
-     * runs whatever a step before it threw; the keys are wiped last, and the first throw is thrown on once every step ran.
+     * runs whatever a step before it threw; the keys are wiped last, and the first throw is thrown on once every step ran,
+     * except that the first throw that is not an [Exception] takes the place of an [Exception] thrown before it.
      */
     fun close(keepUses: Boolean = false) {
         val taken = kotlinx.atomicfu.locks.synchronized(workLock) {
@@ -552,7 +553,8 @@ internal class EngineVault private constructor(
             try {
                 body()
             } catch (t: Throwable) {
-                if (first == null) first = t
+                val kept = first
+                if (kept == null || (kept is Exception && t !is Exception)) first = t
             }
         }
         step { bell?.stop() }

@@ -281,6 +281,10 @@ class IphoneFirstRunRowsTest {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("signInServer.") }, "$scene: the server choice's rows: $got")
                 }
+                shown == EntryScreen.OwnServer::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("ownServer.") }, "$scene: the own server's rows: $got")
+                }
                 shown == EntryScreen.SignIn::class -> {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("signIn.") }, "$scene: the sign-in's rows: $got")
@@ -288,6 +292,14 @@ class IphoneFirstRunRowsTest {
                 shown == EntryScreen.TrustGate::class -> {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("trustGate.") }, "$scene: the gate's rows: $got")
+                }
+                shown == EntryScreen.Server::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("server.") }, "$scene: the server's rows: $got")
+                }
+                shown == EntryScreen.AddressMismatch::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("addressMismatch.") }, "$scene: the mismatch's rows: $got")
                 }
                 else -> {
                     val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene: one line")

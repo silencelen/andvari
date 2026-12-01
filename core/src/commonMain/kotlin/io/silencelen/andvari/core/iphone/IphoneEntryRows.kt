@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AddressMismatchFor
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EntryScreen
@@ -266,6 +267,30 @@ internal object IphoneEntryRows {
     }
 
     /**
+     * "Use your own server": the title, the address field (a web address, monospaced, never echoed) and the main button
+     * that sends the address trimmed for the screen at the tap; a gap and a quiet back. An address that is blank once
+     * trimmed asks the engine nothing. The press is enabled only while the engine is not [busy], and drawn busy while it
+     * is. A new address opens the Trust Gate; what the engine says of any other answer stands where the frame puts it.
+     */
+    fun ownServer(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(ownServerRows(form, now, actions)) }
+
+    private fun ownServerRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.OwnServer ?: return emptyList()
+        val enabled = !s.busy
+        val address = "ownServer.address"
+        return listOf(
+            IphoneRow.Title("ownServer.title", IphoneText.of(CopyKey.FIRST_OWN_SERVER), false, false),
+            form.input(address, IphoneSentences.placeholder(IphonePlaceholder.SERVER_ADDRESS_FIELD), IphoneInputKind.ADDRESS, true, false, false, false, null),
+            form.press("ownServer.connect", IphoneSentences.placeholder(IphonePlaceholder.SUBMIT_ADDRESS), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(address)) { typed, run ->
+                val trimmed = typed[address].orEmpty().trim()
+                if (trimmed.isEmpty()) run.done() else actions.submitServerAddress(screen, trimmed) { run.done() }
+            },
+        ) + leave(form, "ownServer", enabled, actions)
+    }
+
+    /**
      * The password screen of a sign-in: the title (the plain one until an address is typed, then
      * the prompt's own for the typed address, trimmed), the instance as the phone names it (its name where it has one,
      * its origin monospaced, and the mark that only the server vouches for the name), the address (echoed, so that the
@@ -362,6 +387,43 @@ internal object IphoneEntryRows {
     }
 
     /**
+     * Connected to a typed server, signed out, in the phone's order: the instance as the sign-in names it (its name where
+     * it has one, its origin monospaced, and the mark that only the server vouches for the name); a gap; then either the
+     * main press that begins sign-up there ([IphoneActions.createAccountHere]) or, where the server takes no new account,
+     * the line that says so and, where there is one, the line that says why; then the second press that signs in
+     * ([IphoneActions.signInHere]); the way out. Each press asks for the screen at the tap and is enabled only while the
+     * engine is not [busy]; the create press is drawn busy while it is. The screen takes no input.
+     */
+    fun server(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(serverRows(form, now, actions)) }
+
+    private fun serverRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.Server ?: return emptyList()
+        val enabled = !s.busy
+        val label = screen.instance
+        val rows = ArrayList<IphoneRow>()
+        if (label.name.isNotEmpty()) rows += IphoneRow.Line("server.instance", IphoneText.Plain(label.name), IphoneLineLook.PLAIN)
+        rows += IphoneRow.Line("server.origin", IphoneText.Plain(originBreaks(label.origin)), IphoneLineLook.MONO)
+        if (label.selfNamed) rows += IphoneRow.Line("server.selfNamed", IphoneText.of(CopyKey.AS_THE_SERVER_NAMES_ITSELF), IphoneLineLook.QUIET)
+        rows += IphoneRow.Gap("server.instanceGap")
+        val notTaking = screen.notTaking
+        if (notTaking == null) {
+            rows += form.press("server.create", IphoneText.of(screen.createAccountLabel), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
+                actions.createAccountHere(screen) { run.done() }
+            }
+        } else {
+            rows += IphoneRow.Line("server.notTaking", IphoneText.of(notTaking), IphoneLineLook.PLAIN)
+            screen.notTakingWhy?.let { rows += IphoneRow.Line("server.notTakingWhy", IphoneText.of(it), IphoneLineLook.PLAIN) }
+        }
+        rows += form.press("server.signIn", IphoneText.of(screen.signInLabel), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.signInHere(screen) { run.done() }
+        }
+        rows += leave(form, "server", enabled, actions)
+        return rows
+    }
+
+    /**
      * The Trust Gate, in the phone's order: the title; the origin exactly, as its own monospaced line (never the server's
      * name in its place); the punycode caution and the http caution where the prompt asks for them; the prompt's lines;
      * outside the device-link wording, the operator key's label and its short form in groups of four; a gap; then cancel
@@ -418,13 +480,16 @@ internal object IphoneEntryRows {
             ?: if (prompt.wording == TrustGateWording.KIND_CHANGE) IphoneText.Plain(IphoneApproved.GATE_KIND_CHANGE_CONTINUE) else IphoneSentences.placeholder(IphonePlaceholder.TRUST_GATE_CONNECT)
 
     /**
-     * Whether [origin] is plain http to this phone itself: its host is exactly `127.0.0.1`. Any other host, `localhost`
-     * included, gets the caution for another device.
+     * Whether [origin] is plain http to this phone itself: after `http://` stands exactly `127.0.0.1`, alone or followed
+     * by `:` and a port of digits, and nothing else. Anything else (a path, user information, `localhost`, another
+     * host) gets the caution for another device.
      */
     private fun httpOnThisPhone(origin: String): Boolean {
         if (!origin.startsWith("http://")) return false
-        val host = origin.removePrefix("http://").substringBefore('/').substringBefore(':')
-        return host == "127.0.0.1"
+        val rest = origin.removePrefix("http://")
+        if (rest == "127.0.0.1") return true
+        val port = rest.removePrefix("127.0.0.1:")
+        return port != rest && port.isNotEmpty() && port.all { it in '0'..'9' }
     }
 
     /**
@@ -444,6 +509,79 @@ internal object IphoneEntryRows {
         }
         var hash = 0xcbf29ce484222325uL
         for (text in parts) {
+            for (c in text + "\n") hash = (hash xor c.code.toULong()) * 0x100000001b3uL
+        }
+        return hash.toString(36)
+    }
+
+    /**
+     * The address dialed served a genuine identity card made for another address, in the phone's order: the approved
+     * title unless the screen gives its own sentence; the dialed address under its label (the one typed, or the one the
+     * invite, the device link or the kit names) and the address the card names under its label, each whole and
+     * monospaced; a gap; the screen's sentence where it gives one, else the approved line with both addresses; what to
+     * do next where the opening says more (an invite, a device link); where the screen can recover there, the main press
+     * that starts the kit's recovery again at the address the card names ([IphoneActions.recoverAtNamedAddress] for the
+     * screen at the tap); the way out. The press is enabled only while the engine is not [busy], and drawn busy while it
+     * is. The screen takes no input.
+     *
+     * The recover press's id carries the mark of what the list showed ([mismatchMark]), so that a tap kept from a list
+     * that showed other addresses or another opening finds no row of its id and asks nothing.
+     */
+    fun addressMismatch(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(addressMismatchRows(form, now, actions)) }
+
+    private fun addressMismatchRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.AddressMismatch ?: return emptyList()
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        if (screen.sentence == null) rows += IphoneRow.Title("addressMismatch.title", IphoneText.Plain(IphoneApproved.CARD_OTHER_ADDRESS_TITLE), false, false)
+        rows += IphoneRow.Line("addressMismatch.dialedLabel", IphoneSentences.placeholder(dialedAddressLabel(screen.opening)), IphoneLineLook.QUIET)
+        rows += IphoneRow.Line("addressMismatch.dialed", IphoneText.Plain(originBreaks(screen.dialed)), IphoneLineLook.MONO)
+        rows += IphoneRow.Line("addressMismatch.cardLabel", IphoneSentences.placeholder(IphonePlaceholder.ADDRESS_CARD_NAMES), IphoneLineLook.QUIET)
+        rows += IphoneRow.Line("addressMismatch.card", IphoneText.Plain(originBreaks(screen.cardNames)), IphoneLineLook.MONO)
+        rows += IphoneRow.Gap("addressMismatch.addressGap")
+        rows += IphoneRow.Line("addressMismatch.line", addressMismatchLine(screen), IphoneLineLook.PLAIN)
+        addressMismatchNext(screen)?.let { rows += IphoneRow.Line("addressMismatch.next", IphoneSentences.placeholder(it), IphoneLineLook.PLAIN) }
+        if (screen.canRecoverThere) {
+            rows += form.press("addressMismatch.recover.${mismatchMark(screen)}", IphoneSentences.placeholder(IphonePlaceholder.RECOVER_THERE), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
+                actions.recoverAtNamedAddress(screen) { run.done() }
+            }
+        }
+        rows += leave(form, "addressMismatch", enabled, actions)
+        return rows
+    }
+
+    /** What the dialed address was: the one typed, or the one the invite, the device link or the kit names. */
+    private fun dialedAddressLabel(opening: AddressMismatchFor): IphonePlaceholder = when (opening) {
+        AddressMismatchFor.TYPED_ADDRESS, AddressMismatchFor.TYPED_KIT -> IphonePlaceholder.ADDRESS_YOU_TYPED
+        AddressMismatchFor.INVITE -> IphonePlaceholder.ADDRESS_THE_LINK_NAMES
+        AddressMismatchFor.DEVICE_LINK -> IphonePlaceholder.ADDRESS_DEVICE_LINK_NAMES
+        AddressMismatchFor.KIT -> IphonePlaceholder.ADDRESS_THE_KIT_NAMES
+    }
+
+    /** The screen's line: its own sentence where it gives one, else the approved one with the dialed address, then the card's. */
+    private fun addressMismatchLine(screen: EntryScreen.AddressMismatch): IphoneText =
+        screen.sentence?.let { IphoneText.of(it) } ?: IphoneText.approved(IphoneApproved.CARD_OTHER_ADDRESS_BODY, screen.dialed, screen.cardNames)
+
+    /**
+     * What to do next, by what was opened: none where the screen's own sentence covers it, or nothing more is said (a
+     * typed address; a kit, which offers the recover press). An invite and a device link are never redirected.
+     */
+    private fun addressMismatchNext(screen: EntryScreen.AddressMismatch): IphonePlaceholder? = when {
+        screen.sentence != null -> null
+        screen.opening == AddressMismatchFor.INVITE -> IphonePlaceholder.ADDRESS_MISMATCH_INVITE
+        screen.opening == AddressMismatchFor.DEVICE_LINK -> IphonePlaceholder.ADDRESS_MISMATCH_DEVICE_LINK
+        else -> null
+    }
+
+    /**
+     * A short mark of what the screen [screen] showed: the dialed address, the address the card names and the opening.
+     * 64-bit FNV-1a over the characters (each part, then a line break), written in base 36: the same on every platform.
+     */
+    private fun mismatchMark(screen: EntryScreen.AddressMismatch): String {
+        var hash = 0xcbf29ce484222325uL
+        for (text in listOf(screen.dialed, screen.cardNames, screen.opening.name)) {
             for (c in text + "\n") hash = (hash xor c.code.toULong()) * 0x100000001b3uL
         }
         return hash.toString(36)

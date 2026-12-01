@@ -232,8 +232,11 @@ class IphoneLinkRequiredRowsTest {
         val prefixes = mapOf<KClass<*>, String>(
             EntryScreen.FirstRun::class to "firstRun.",
             EntryScreen.SignInServer::class to "signInServer.",
+            EntryScreen.OwnServer::class to "ownServer.",
             EntryScreen.SignIn::class to "signIn.",
             EntryScreen.TrustGate::class to "trustGate.",
+            EntryScreen.Server::class to "server.",
+            EntryScreen.AddressMismatch::class to "addressMismatch.",
         )
         var linkRequired = 0
         for (scene in FakeScene.entries) {

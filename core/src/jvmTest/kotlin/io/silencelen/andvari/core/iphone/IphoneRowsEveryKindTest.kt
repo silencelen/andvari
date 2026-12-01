@@ -96,10 +96,13 @@ class IphoneRowsEveryKindTest {
             // The first screen, the sign-in choice, the forgotten password and the server choice are drawn as their own
             // rows (IphoneFirstRunRowsTest, IphoneSignInChoiceRowsTest, IphoneForgotRowsTest, IphoneSignInServerRowsTest), and
             // so is the sign-in, its password and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest), and the
-            // screen that asks for a link (IphoneLinkRequiredRowsTest), and the Trust Gate (IphoneTrustGateRowsTest); every
-            // other screen is not yet.
+            // screen that asks for a link (IphoneLinkRequiredRowsTest), the Trust Gate (IphoneTrustGateRowsTest) and "Use your
+            // own server" (IphoneOwnServerRowsTest), and the server the app is connected to (IphoneServerScreenRowsTest), and
+            // the address that served a card made for another address (IphoneAddressMismatchRowsTest); every other screen is
+            // not yet.
             val signIn = s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate
-            if (s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.SignInServer || signIn) {
+            val own = s.entry is EntryScreen.OwnServer || s.entry is EntryScreen.Server || s.entry is EntryScreen.AddressMismatch
+            if (s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.SignInServer || signIn || own) {
                 crashes.none()
                 continue
             }

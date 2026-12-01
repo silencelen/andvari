@@ -177,6 +177,7 @@ class IphoneForgotRowsTest {
             val s = b.api.snapshot
             if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInServer) continue
             if (s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate) continue
+            if (s.entry is EntryScreen.OwnServer || s.entry is EntryScreen.Server || s.entry is EntryScreen.AddressMismatch) continue
             phases += s.phase
             val place = b.m.placeOf(s)
             val l = b.screens.rows

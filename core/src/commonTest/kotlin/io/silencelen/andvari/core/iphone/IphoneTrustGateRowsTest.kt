@@ -290,6 +290,24 @@ class IphoneTrustGateRowsTest {
             assertEquals(IphoneLineLook.ERROR, o.look, "$origin: an error")
         }
 
+        for (origin in listOf("http://127.0.0.1:80@evil.example", "http://127.0.0.1:8080@evil.example", "http://127.0.0.1/x", "http://127.0.0.1:", "http://127.0.0.1:80a")) {
+            val other = base.with(origin = origin, http = true)
+            b.publish(other)
+            checkList(b, other, origin)
+            val o = b.row<IphoneRow.Line>(GateBed.HTTP)
+            assertEquals(IphonePlaceholder.HTTP_OTHER_DEVICE_CAUTION, assertIs<IphoneText.Ph>(o.text, origin).placeholder, "$origin: the other device's caution")
+            assertEquals(IphoneLineLook.ERROR, o.look, "$origin: an error")
+        }
+
+        for (origin in listOf("http://127.0.0.1", "http://127.0.0.1:8080")) {
+            val same = base.with(origin = origin, http = true)
+            b.publish(same)
+            checkList(b, same, origin)
+            val o = b.row<IphoneRow.Line>(GateBed.HTTP)
+            sameText(IphoneText.Plain(IphoneApproved.HTTP_LOOPBACK_CAUTION), o.text, "$origin: the loopback caution")
+            assertEquals(IphoneLineLook.QUIET, o.look, "$origin: quiet")
+        }
+
         val both = base.with(origin = "http://xn--vlt-xla.lan", punycode = true, http = true)
         b.publish(both)
         checkList(b, both, "both cautions")
@@ -384,6 +402,8 @@ class IphoneTrustGateRowsTest {
             "another operator key" to base.with(key = base.operatorKeyShort.reversed().let { if (it == base.operatorKeyShort) "0".repeat(it.length) else it }),
             "another caution" to base.with(punycode = !base.punycodeCaution),
             "another line" to base.with(name = base.name + " Two"),
+            "another wording" to base.with(wording = TrustGateWording.LINK_OFFER_SIGN_IN),
+            "another http caution" to base.with(http = !base.httpCaution),
         )
         for ((what, variant) in variants) {
             val b = GateBed()
@@ -425,8 +445,11 @@ class IphoneTrustGateRowsTest {
         val prefixes = mapOf<KClass<*>, String>(
             EntryScreen.FirstRun::class to "firstRun.",
             EntryScreen.SignInServer::class to "signInServer.",
+            EntryScreen.OwnServer::class to "ownServer.",
             EntryScreen.SignIn::class to "signIn.",
             EntryScreen.TrustGate::class to "trustGate.",
+            EntryScreen.Server::class to "server.",
+            EntryScreen.AddressMismatch::class to "addressMismatch.",
         )
         var gates = 0
         for (scene in FakeScene.entries) {

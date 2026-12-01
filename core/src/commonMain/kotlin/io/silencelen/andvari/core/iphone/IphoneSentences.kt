@@ -241,6 +241,13 @@ internal object IphoneApproved {
     /** The Trust Gate's caution for a plain http address on this device (127.0.0.1). */
     const val HTTP_LOOPBACK_CAUTION =
         "This is an unencrypted http:// address on this device. Traffic to it never leaves the phone, so it isn't exposed to the network."
+
+    /** The title of the screen where the address dialed served a card made for another address. */
+    const val CARD_OTHER_ADDRESS_TITLE = "This address doesn't match the server's identity card"
+
+    /** {0} the address that was typed or scanned, whole; {1} the address the card names. */
+    const val CARD_OTHER_ADDRESS_BODY =
+        "The server at {0} showed an identity card made for a different address, {1}. andvari didn't connect, and nothing of yours was sent. The address may be wrong, the server may have moved, or someone may be imitating it. Check the address with the person who runs the server."
 }
 
 /** A line with a count before its noun: [one], whose words carry the 1 and the noun for one, when [n] is 1; otherwise [many] with [slots] and then the count, which is its last value. */
@@ -341,6 +348,16 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
     OPERATOR_KEY("operator key", words = "Operator key"),
     HTTP_OTHER_DEVICE_CAUTION("caution: a plain http address that is not on this phone"),
+
+    // ---- the address dialed served a card made for another address ----
+    ADDRESS_MISMATCH_INVITE("the link cannot be used: ask the person who sent it for a new one", words = "You can't use this invite. Ask the person who sent it for a new one."),
+    ADDRESS_MISMATCH_DEVICE_LINK("start again from your other device", words = "Nothing was linked. Start again on your other device."),
+    RECOVER_THERE("recover at the address the card names", words = "Recover at the address on its identity card"),
+    ADDRESS_YOU_TYPED("the address you typed", words = "The address you typed"),
+    ADDRESS_THE_LINK_NAMES("the address the link names", words = "The address in the link"),
+    ADDRESS_DEVICE_LINK_NAMES("the address your other device's link names", words = "The address in your other device's link"),
+    ADDRESS_THE_KIT_NAMES("the address your recovery kit names", words = "The address on your recovery kit"),
+    ADDRESS_CARD_NAMES("the address the server's identity card gave", words = "The address on the server's identity card"),
 
     // ---- a shared vault's state ----
     VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),
