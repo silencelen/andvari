@@ -93,6 +93,7 @@ private class LinkEndedBed(scene: FakeScene = FakeScene.LINK_DEVICE_CANCELLED) {
         const val LINK_AGAIN = "linkEnded.linkAgain"
         const val PASSWORD_SIGN_IN = "linkEnded.passwordSignIn"
         const val START_OVER = "linkEnded.startOver"
+        const val REMOVE_HELD = "linkEnded.wayOut.removeHeld"
         val PRESSES = listOf(LINK_AGAIN, PASSWORD_SIGN_IN, START_OVER)
     }
 }
@@ -103,8 +104,11 @@ private class LinkEndedBed(scene: FakeScene = FakeScene.LINK_DEVICE_CANCELLED) {
  * drawn and the system's own not refused; nothing pressable while the engine is busy.
  */
 class IphoneLinkEndedRowsTest {
+    /** The ids in the journey with no account kept: the held operator account's way out is the only one drawn there. */
     private fun idsFor(end: LinkDeviceEnd): List<String> =
-        listOf(LinkEndedBed.LINE, LinkEndedBed.GAP, LinkEndedBed.LINK_AGAIN) +
+        listOf(LinkEndedBed.LINE) +
+            (if (end == LinkDeviceEnd.OPERATOR_ACCOUNT_HELD) listOf(LinkEndedBed.REMOVE_HELD) else emptyList()) +
+            listOf(LinkEndedBed.GAP, LinkEndedBed.LINK_AGAIN) +
             (if (end == LinkDeviceEnd.IDENTITY_FAULT_CANNOT_TELL) listOf(LinkEndedBed.PASSWORD_SIGN_IN) else emptyList()) +
             LinkEndedBed.START_OVER
 

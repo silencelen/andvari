@@ -1,0 +1,117 @@
+package io.silencelen.andvari.core.iphone
+
+import io.silencelen.andvari.core.app.AppPhase
+import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.KeptWayOut
+
+/**
+ * Questions of the person's drawn as rows: one [IphoneRow.Ask] each, built from the state the model shows when the list
+ * is built ([IphoneForm] builds the list again at a tap), so that a tap acts only on the question as it stands then.
+ */
+internal object IphoneAskRows {
+    /**
+     * The plain sign-out's confirmation ([IphoneActions.signOutAskShown]) as one question drawn in place; null while it
+     * is closed and while the one open is the switch to another server's invitation, which is not drawn here.
+     *
+     * The question is the words' title ([IphoneSentences.signOutAsk]), else [label]. Its body, in order: on the first
+     * step over a copy that can be opened, the caller's [warning] of what is lost, where there is one; the words' lines;
+     * on the first step, where the check offers it and no send is under way, the press that sends the waiting changes
+     * first; where the words have one, the press that tries the opening again. The yes signs out or moves to the second
+     * step ([IphoneActions.confirmSignOutAsk]); it is enabled only while [enabled] and no send or try is under way. Its
+     * id names the step it stands on, so that a tap kept from one step finds no row of its id on the next. A new tap on
+     * the second step's yes asks nothing until that step has been on show for its hold
+     * ([IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS]); the yes stays enabled meanwhile. The no closes the question and is
+     * always enabled. Every id starts with [id].
+     */
+    fun signOutAsk(form: IphoneForm, id: String, label: IphoneText, warning: IphoneText?, enabled: Boolean, actions: IphoneActions): IphoneRow.Ask? {
+        val state = actions.signOutAskShown
+        if (state.switching) return null
+        val words = IphoneSentences.signOutAsk(state) ?: return null
+        // A plain sign-out's words always carry the confirming label; without one there is nothing to confirm.
+        val confirm = words.confirm ?: return null
+        val unopenable = state.check?.unopenableCopy == true
+        val first = state.step == SignOutStep.FIRST
+        val body = ArrayList<IphoneRow>()
+        if (first && !unopenable && warning != null) body += IphoneRow.Line("$id.warning", warning, IphoneLineLook.ERROR)
+        words.lines.forEachIndexed { i, line -> body += IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN) }
+        val sendFirst = state.check?.sendFirstLabel
+        if (first && sendFirst != null && !state.sending) {
+            body += form.press("$id.sendFirst", IphoneText.of(sendFirst), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.sendFirstBeforeSignOut()
+                run.done()
+            }
+        }
+        words.tryAgain?.let { tryAgain ->
+            body += form.press("$id.tryAgain", tryAgain, null, IphonePressStyle.SECOND, enabled && !state.trying, false, emptyList()) { _, run ->
+                actions.tryOpeningBeforeSignOut()
+                run.done()
+            }
+        }
+        val step = when {
+            unopenable -> "delete"
+            first -> "first"
+            else -> "second"
+        }
+        val yes = form.press("$id.yes.$step", confirm, null, IphonePressStyle.DANGER, enabled && !state.sending && !state.trying, false, emptyList()) { _, run ->
+            actions.confirmSignOutAsk()
+            run.done()
+        }
+        val no = form.press("$id.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
+            actions.closeSignOutAsk()
+            run.done()
+        }
+        return IphoneRow.Ask(id, words.title ?: label, body, yes, no, false)
+    }
+
+    /**
+     * The one way out ([KeptWayOut]) of a stop that something kept on this phone stands behind, as the rows drawn under
+     * the stop's line, every id under [id]: nothing for none, and nothing while the kit is on show (it is typed back
+     * first). The kept account's sign-out and the removal of this phone's copy stand only while [s] keeps an account
+     * ([AppSnapshot.keptSignedOut]): while the plain sign-out's confirmation is closed, one press that opens it
+     * ([IphoneActions.openSignOutAsk]); while it is open, the question in the press's place ([signOutAsk], with what the
+     * act deletes as its warning); while a switch's confirmation is open, nothing. The removal of the operator's account
+     * held here stands in the journey away from the first screen, whose notice offers it: one press that asks for it
+     * ([IphoneActions.askRemoveHeldOperator]), whose confirmation opens on the first screen. Every press, and the
+     * question's yes, is enabled only while [s] is not busy.
+     */
+    fun wayOut(way: KeptWayOut?, s: AppSnapshot, id: String, form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
+        if (way == null || s.entry is EntryScreen.Kit) return emptyList()
+        val enabled = !s.busy
+        return when (way) {
+            KeptWayOut.SIGN_OUT_KEPT_ACCOUNT -> s.keptSignedOut?.let { kept ->
+                keptAccountAct(form, "$id.signOut", "$id.ask", IphoneSentences.placeholder(IphonePlaceholder.KEPT_ACCOUNT_SIGN_OUT), IphoneSentences.keptSignOutWarning(kept), enabled, actions)
+            }.orEmpty()
+            KeptWayOut.REMOVE_THIS_COPY -> s.keptSignedOut?.let { kept ->
+                keptAccountAct(form, "$id.removeCopy", "$id.ask", IphoneSentences.placeholder(IphonePlaceholder.COPY_REMOVE), IphoneSentences.copyRemovalWarning(kept), enabled, actions)
+            }.orEmpty()
+            KeptWayOut.REMOVE_HELD_OPERATOR_ACCOUNT -> if (s.phase == AppPhase.ENTRY && s.entry !is EntryScreen.FirstRun) {
+                listOf(
+                    form.press("$id.removeHeld", IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_HELD_REMOVE), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                        actions.askRemoveHeldOperator()
+                        run.done()
+                    },
+                )
+            } else emptyList()
+        }
+    }
+
+    /**
+     * An act on the kept account behind the plain sign-out's confirmation: the press [pressId] that opens it while it is
+     * closed, the question [askId] while it is open, nothing while a switch's is open.
+     */
+    private fun keptAccountAct(
+        form: IphoneForm, pressId: String, askId: String, label: IphoneText, warning: IphoneText, enabled: Boolean, actions: IphoneActions,
+    ): List<IphoneRow> {
+        val shown = actions.signOutAskShown
+        if (shown.switching) return emptyList()
+        if (shown.step != SignOutStep.CLOSED) return listOfNotNull(signOutAsk(form, askId, label, warning, enabled, actions))
+        return listOf(
+            form.press(pressId, label, null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.openSignOutAsk()
+                run.done()
+            },
+        )
+    }
+}

@@ -9,6 +9,7 @@ import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
@@ -16,6 +17,7 @@ import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
+import io.silencelen.andvari.core.app.ReplacePasswordResult
 import io.silencelen.andvari.core.app.SendFirstResult
 import io.silencelen.andvari.core.app.ServerKind
 import io.silencelen.andvari.core.app.ServerResult
@@ -183,6 +185,12 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         override suspend fun recoverAtNamedAddress(screen: EntryScreen.AddressMismatch): KitScanResult =
             member("recoverAtNamedAddress") { fake.entry.recoverAtNamedAddress(screen) }
 
+        override suspend fun confirmKitRecovery(screen: EntryScreen.KitRecover): KitRecoverResult =
+            member("confirmKitRecovery") { fake.entry.confirmKitRecovery(screen) }
+
+        override suspend fun chooseReplacementPassword(screen: EntryScreen.ReplacePassword, password: String): ReplacePasswordResult =
+            member("chooseReplacementPassword") { fake.entry.chooseReplacementPassword(screen, password) }
+
         override suspend fun submitKit(screen: EntryScreen.KitEntry, payload: String, source: PayloadSource): KitScanResult =
             member("submitKit") { fake.entry.submitKit(screen, payload, source) }
 
@@ -300,6 +308,7 @@ private val askToRemove: (FaultBed) -> Unit = { b ->
 private val signOutMade: (FaultBed) -> Unit = { b -> b.ask = b.actions.askSignOut() }
 private val signOutOpen: (FaultBed) -> Unit = { b -> assertNotNull(b.ask).open() }
 private val nothingOpen: (FaultBed) -> Unit = {}
+private val openedByTheLayer: (FaultBed) -> Unit = { b -> b.actions.openSignOutAsk() }
 
 private fun signOut(name: String, open: Boolean = true, f: (SignOutAsk) -> Unit) =
     plain("signOut.$name", FakeScene.VAULTS, setUp = signOutMade, arm = if (open) signOutOpen else nothingOpen) { b -> f(assertNotNull(b.ask)) }
@@ -340,6 +349,12 @@ internal val faultRows: List<FaultRow> = listOf(
     asking("actions.recoverAtNamedAddress", FakeScene.ADDRESS_MISMATCH_KIT) { b ->
         val s = b.entry<EntryScreen.AddressMismatch>(); { cb -> b.actions.recoverAtNamedAddress(s) { cb(it) } }
     },
+    asking("actions.confirmKitRecovery", FakeScene.KIT_RECOVER) { b ->
+        val s = b.entry<EntryScreen.KitRecover>(); { cb -> b.actions.confirmKitRecovery(s) { cb(it) } }
+    },
+    asking("actions.chooseReplacementPassword", FakeScene.REPLACE_PASSWORD) { b ->
+        val s = b.entry<EntryScreen.ReplacePassword>(); { cb -> b.actions.chooseReplacementPassword(s, "a new one") { cb(it) } }
+    },
     asking("actions.submitKit", FakeScene.KIT_ENTRY) { b ->
         val s = b.entry<EntryScreen.KitEntry>(); { cb -> b.actions.submitKit(s, "andvari-kit:x", PayloadSource.PASTED) { cb(it) } }
     },
@@ -363,6 +378,11 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.askRemoveHeldOperator", FakeScene.VAULTS, heldAccount) { b -> { b.actions.askRemoveHeldOperator() } },
     FaultRow("actions.keepHeldOperator", FakeScene.VAULTS, setUp = heldAccount, arm = askToRemove) { b -> { _ -> b.actions.keepHeldOperator() } },
     move("actions.askSignOut", FakeScene.VAULTS) { b -> { b.actions.askSignOut() } },
+    move("actions.openSignOutAsk", FakeScene.VAULTS) { b -> { b.actions.openSignOutAsk() } },
+    plain("actions.confirmSignOutAsk", FakeScene.VAULTS, arm = openedByTheLayer) { it.actions.confirmSignOutAsk() },
+    plain("actions.closeSignOutAsk", FakeScene.VAULTS, arm = openedByTheLayer) { it.actions.closeSignOutAsk() },
+    plain("actions.sendFirstBeforeSignOut", FakeScene.VAULTS, arm = openedByTheLayer) { it.actions.sendFirstBeforeSignOut() },
+    plain("actions.tryOpeningBeforeSignOut", FakeScene.VAULTS, arm = openedByTheLayer) { it.actions.tryOpeningBeforeSignOut() },
     asking("actions.createAccountOnAndvari", FakeScene.FIRST_RUN) { b ->
         val s = b.entry<EntryScreen.FirstRun>(); { cb -> b.actions.createAccountOnAndvari(s) { cb(it) } }
     },
@@ -431,6 +451,7 @@ internal val faultRows: List<FaultRow> = listOf(
     getter("actions.kitRefusal") { it.kitRefusal },
     getter("actions.signInCodeSpent") { it.signInCodeSpent },
     getter("actions.removeHeldAsked") { it.removeHeldAsked },
+    getter("actions.signOutAskShown") { it.signOutAskShown },
     getter("actions.forgetUnknownAsked") { it.forgetUnknownAsked },
     getter("actions.nameAsk") { it.nameAsk },
     plain("model.start", FakeScene.VAULTS) { it.m.start() },

@@ -73,6 +73,10 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.inviteEntry(form, key, now, actions, frame)
             place.screen == EntryScreen.KitEntry::class && entry is EntryScreen.KitEntry ->
                 IphoneEntryRows.kitEntry(form, key, now, actions, frame)
+            place.screen == EntryScreen.KitRecover::class && entry is EntryScreen.KitRecover ->
+                IphoneEntryRows.kitRecover(form, key, now, actions, frame)
+            place.screen == EntryScreen.ReplacePassword::class && entry is EntryScreen.ReplacePassword ->
+                IphoneEntryRows.replacePassword(form, key, now, actions, frame)
             place.screen == EntryScreen.SignUpEmail::class && entry is EntryScreen.SignUpEmail ->
                 IphoneEntryRows.signUpEmail(form, key, now, actions, frame)
             place.screen == EntryScreen.SignUpCode::class && entry is EntryScreen.SignUpCode ->

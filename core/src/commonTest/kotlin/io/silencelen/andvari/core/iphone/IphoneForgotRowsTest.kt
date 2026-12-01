@@ -182,7 +182,7 @@ class IphoneForgotRowsTest {
             if (s.entry is EntryScreen.LinkDeviceCode || s.entry is EntryScreen.InviteEntry || s.entry is EntryScreen.LinkDevicePassword) continue
             if (s.entry is EntryScreen.JoinInvite || s.entry is EntryScreen.SignUpEmail || s.entry is EntryScreen.SignUpCode) continue
             if (s.entry is EntryScreen.KitEntry || s.entry is EntryScreen.LinkDeviceEnded || s.entry is EntryScreen.RecoveryWarning) continue
-            if (s.entry is EntryScreen.CreateAccount) continue
+            if (s.entry is EntryScreen.CreateAccount || s.entry is EntryScreen.KitRecover || s.entry is EntryScreen.ReplacePassword) continue
             phases += s.phase
             val place = b.m.placeOf(s)
             val l = b.screens.rows

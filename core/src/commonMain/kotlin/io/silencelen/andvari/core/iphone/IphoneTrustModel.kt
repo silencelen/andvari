@@ -1204,9 +1204,13 @@ class IphoneTrustModel(
     // close it: one at a time, at a lock, when the app goes away, at the model's end, and once what it is about is gone.
     // An answer to a closed ask does nothing. Each answer reads its facts again, and an end runs once.
 
-    /** What an ask is about, read at the ask: the phase, whose session, the vault's opening, and the server's end of it. */
-    private class AskSubject(val phase: AppPhase, val who: String?, val opening: Any?, val endedByServer: Boolean) {
-        fun same(o: AskSubject): Boolean = phase == o.phase && who == o.who && opening == o.opening && endedByServer == o.endedByServer
+    /**
+     * What an ask is about, read at the ask: the phase, whose session, the vault's opening, and the server's end of it;
+     * for a sign-out asked in the entry phase, also the entry screen it was asked over ([entry], told apart by identity).
+     */
+    private class AskSubject(val phase: AppPhase, val who: String?, val opening: Any?, val endedByServer: Boolean, val entry: Any?) {
+        fun same(o: AskSubject): Boolean =
+            phase == o.phase && who == o.who && opening == o.opening && endedByServer == o.endedByServer && entry === o.entry
     }
 
     /**
@@ -1215,8 +1219,15 @@ class IphoneTrustModel(
      * drawings are told by the number the model's own subscription keeps, not by a phase a drawing may never show. It
      * is read from the engine's state now, never from a drawn snapshot, which can be older. A state that cannot be read
      * is a new opening (the ask closes).
+     *
+     * A sign-out's confirmation asked in the entry phase is drawn in the place of a press of the entry screen on show,
+     * so it is about that screen too: [kind] [AskKind.SIGN_OUT] there holds the snapshot's entry screen, and once
+     * another one is on show (another kind of screen, or the same kind reached anew) the confirmation closes, and a
+     * later ended link never shows its second step with its hold long over. The engine hands the same object while a
+     * screen is unchanged, so a new drawing of the same screen keeps it open. Every other kind, and every other phase,
+     * leaves the screen out.
      */
-    private fun subjectOf(s: AppSnapshot): AskSubject {
+    private fun subjectOf(s: AppSnapshot, kind: AskKind? = null): AskSubject {
         val who = when (s.phase) {
             AppPhase.UNLOCKED -> s.account?.let { it.email + "|" + it.accountId }
             AppPhase.LOCKED -> s.locked?.prompt?.let { it.email + "|" + it.instance.origin }
@@ -1233,7 +1244,8 @@ class IphoneTrustModel(
                 Any()
             }
         }
-        return AskSubject(s.phase, who, opening, s.locked?.signedOutByServer == true || s.account?.signedOutByServer == true)
+        val entry: Any? = if (kind == AskKind.SIGN_OUT && s.phase == AppPhase.ENTRY) s.entry else null
+        return AskSubject(s.phase, who, opening, s.locked?.signedOutByServer == true || s.account?.signedOutByServer == true, entry)
     }
 
     private enum class AskKind { SIGN_OUT, FORGET_UNKNOWN, NAME, REMOVE_HELD }
@@ -1250,14 +1262,14 @@ class IphoneTrustModel(
         closeAsks()
         contained { s.earlierAccount?.takeIf { it.confirming }?.let { api.entry.keepEarlierAccount(it) } }
         askKind = kind
-        askSubject = subjectOf(s)
+        askSubject = subjectOf(s, kind)
     }
 
     /** The open ask still stands over the snapshot on show now. */
     private fun askHolds(kind: AskKind): Boolean {
         if (askKind != kind) return false
         val s = snapshotOrNull() ?: return false
-        return askSubject?.same(subjectOf(s)) == true
+        return askSubject?.same(subjectOf(s, kind)) == true
     }
 
     /** Close every ask, and drop what each held: the typed name and the act that waited for it, the checks. */
@@ -1267,6 +1279,7 @@ class IphoneTrustModel(
             signOutAskOpen = null
             it.shut()
         }
+        showSignOutAsk(SignOutAsk.SIGN_OUT_ASK_CLOSED)
         forgetUnknownAskedFlow.value = null
         nameAskFlow.value = null
         nameAskAfter = null
@@ -1290,7 +1303,7 @@ class IphoneTrustModel(
         followNameAsk(s)
         followForgetUnknown(s)
         if (askKind == null) return
-        if (askSubject?.same(subjectOf(s)) != true) {
+        if (askSubject?.same(subjectOf(s, askKind)) != true) {
             closeAsks()
             return
         }
@@ -1302,6 +1315,66 @@ class IphoneTrustModel(
     // ---- the sign-out's confirmation and the switch ----
 
     private var signOutAskOpen: SignOutAsk? = null
+
+    private val signOutAskShownFlow = MutableStateFlow(SignOutAsk.SIGN_OUT_ASK_CLOSED)
+
+    /**
+     * The sign-out's confirmation the model holds open, as it stands ([SignOutAsk.state]): its opening, each step, a send
+     * or a try under way and its answer. Closed while none is open, whichever way the open one closed. An ask that is not
+     * the one held open never changes it.
+     */
+    val signOutAskShown: StateFlow<SignOutAskState> get() = signOutAskShownFlow
+
+    /** The sign-out's confirmation held open now, if any. */
+    internal val signOutAskOpenNow: SignOutAsk? get() = signOutAskOpen
+
+    /**
+     * [ask] set its state to [state]: shown when [ask] is the one held open. A state no different from the one shown (a
+     * check read again and found the same) changes nothing, so a drawing that reads the check again is not a change.
+     */
+    internal fun signOutAskSet(ask: SignOutAsk, state: SignOutAskState) {
+        if (signOutAskOpen !== ask) return
+        val now = if (state.step == SignOutStep.CLOSED) SignOutAsk.SIGN_OUT_ASK_CLOSED else state
+        val shown = signOutAskShownFlow.value
+        val same = shown.step == now.step && shown.check === now.check && shown.sendAnswer == now.sendAnswer &&
+            shown.sending == now.sending && shown.switching == now.switching && shown.trying == now.trying
+        if (!same) showSignOutAsk(now)
+    }
+
+    /**
+     * The model's clock as it read when the shown state's step became the second ([SignOutStep.SECOND]); null while
+     * another step is shown. Read on the model's own clock, apart from the lock clock.
+     */
+    private var signOutSecondShownAtMs: Long? = null
+
+    /** The hold's one reading of the time: the clock the model was made with, read apart from the lock clock. */
+    private fun signOutHoldNow(): Long = monotonicMs()
+
+    /** Show [state]: the clock is noted when the second step comes on show, and forgotten when it leaves. */
+    private fun showSignOutAsk(state: SignOutAskState) {
+        if (state.step != SignOutStep.SECOND) {
+            signOutSecondShownAtMs = null
+        } else if (signOutAskShownFlow.value.step != SignOutStep.SECOND) {
+            signOutSecondShownAtMs = signOutHoldNow()
+        }
+        signOutAskShownFlow.value = state
+    }
+
+    /**
+     * The second step's hold is over ([SIGN_OUT_SECOND_YES_HOLD_MS]): the shown step is the second, and the clock reads at
+     * least the hold more than when it came on show. A clock that reads less than that is not over, and the hold counts
+     * again from the lower reading.
+     */
+    internal fun signOutSecondYesHoldOver(): Boolean {
+        if (signOutAskShownFlow.value.step != SignOutStep.SECOND) return false
+        val since = signOutSecondShownAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            signOutSecondShownAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
 
     /**
      * The confirmation of "Sign out" ([SignOutAsk]): in Settings, on the lock screen, and for the account this phone
@@ -1342,6 +1415,7 @@ class IphoneTrustModel(
     internal fun signOutAskClosed(ask: SignOutAsk) {
         if (signOutAskOpen !== ask) return
         signOutAskOpen = null
+        showSignOutAsk(SignOutAsk.SIGN_OUT_ASK_CLOSED)
         askKind = null
         askSubject = null
     }
@@ -1924,6 +1998,12 @@ class IphoneTrustModel(
 
         /** The idle limit on a verified recovery left on its new-password screen: 300 seconds. */
         const val RECOVERY_IDLE_MS: Long = 300L * 1000
+
+        /**
+         * How long the sign-out's second step stays held after it comes on show: longer than any double tap, shorter
+         * than reading the question, so the second touch of a double tap never confirms the step that loses changes.
+         */
+        internal const val SIGN_OUT_SECOND_YES_HOLD_MS: Long = 1000
     }
 
     // Last in the class, so that everything it reaches is initialised: the subscription runs at once on an immediate

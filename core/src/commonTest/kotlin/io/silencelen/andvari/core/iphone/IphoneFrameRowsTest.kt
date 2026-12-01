@@ -97,8 +97,8 @@ class IphoneFrameRowsTest {
     /** Attack: a screen not drawn yet shows its one line without the lines above every screen. */
     @Test
     fun theNotDrawnListCarriesTheFrameToo() {
-        val b = RowsBed(FakeScene.KIT_RECOVER)
-        assertIs<EntryScreen.KitRecover>(b.api.snapshot.entry, "the bed: a screen not drawn yet")
+        val b = RowsBed(FakeScene.OPERATOR_HELP_CHECK_ACCOUNT)
+        assertIs<EntryScreen.CheckAccount>(b.api.snapshot.entry, "the bed: a screen not drawn yet")
         val place = b.m.placeOf(b.api.snapshot)
         b.m.fault(null)
         val l = b.screens.rows

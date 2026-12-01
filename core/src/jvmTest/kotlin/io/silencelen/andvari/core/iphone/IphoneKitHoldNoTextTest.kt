@@ -150,6 +150,7 @@ class IphoneKitHoldNoTextTest {
         val engine = File("src/commonMain/kotlin/io/silencelen/andvari/core").walkTopDown().filter { it.isFile && it.extension == "kt" }
             .count { f -> clocks.any { it in f.readText() } }
         assertTrue(engine > 0, "the bed: the scan finds a clock where one is read")
-        assertEquals(1, File(dir, "IphoneTrustModel.kt").readText().split("monotonicMs()").size - 1, "the one place the model reads its clock")
+        // Two places read it: the lock clock, and the sign-out's second-step hold, which keeps its own reading apart.
+        assertEquals(2, File(dir, "IphoneTrustModel.kt").readText().split("monotonicMs()").size - 1, "the two places the model reads its clock")
     }
 }

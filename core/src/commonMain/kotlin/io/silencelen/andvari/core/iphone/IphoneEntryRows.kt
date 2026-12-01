@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.app.FirstRunNotice
 import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.InstanceLabel
 import io.silencelen.andvari.core.app.JoinMode
+import io.silencelen.andvari.core.app.KeptStops
 import io.silencelen.andvari.core.app.KeptWayOut
 import io.silencelen.andvari.core.app.LateRecoveryResult
 import io.silencelen.andvari.core.app.LinkDeviceEnd
@@ -567,8 +568,9 @@ internal object IphoneEntryRows {
     }
 
     /**
-     * A device link that ended without linking this device, in the phone's order: the end's line ([linkEndedLine]); a
-     * gap; the main press that starts another link ([IphoneActions.dismissLinkDevice]); only for an end whose line points
+     * A device link that ended without linking this device, in the phone's order: the end's line ([linkEndedLine]); the
+     * way out of an end for which something kept on this phone stands in the way ([KeptStops.linkWayOut],
+     * [IphoneAskRows.wayOut]); a gap; the main press that starts another link ([IphoneActions.dismissLinkDevice]); only for an end whose line points
      * to the sign-in with the master password, the second press that opens it
      * ([IphoneActions.openPasswordSignInAfterLink]); the quiet press that starts over ([IphoneActions.startOver]). Each
      * press asks for the screen at the tap, is enabled only while the engine is not [busy] and is never drawn busy. The
@@ -584,6 +586,7 @@ internal object IphoneEntryRows {
         val enabled = !s.busy
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Line("linkEnded.line", linkEndedLine(screen), IphoneLineLook.PLAIN)
+        rows += IphoneAskRows.wayOut(KeptStops.linkWayOut(screen.outcome), s, "linkEnded.wayOut", form, actions)
         rows += IphoneRow.Gap("linkEnded.gap")
         rows += form.press("linkEnded.linkAgain", IphoneText.of(CopyKey.SIGN_IN_LINK_DEVICE), null, IphonePressStyle.MAIN, enabled, false, emptyList()) { _, run ->
             actions.dismissLinkDevice(screen)
@@ -721,6 +724,79 @@ internal object IphoneEntryRows {
             actions.signInFromInvite(screen) { run.done() }
         }
         rows += leave(form, "joinInvite", enabled, actions)
+        return rows
+    }
+
+    /**
+     * The screen before a recovery kit recovers its account, in the phone's order: the screen's title (whose account, on
+     * which server); quiet under it, that this sets a new master password for that account; the server as the sign-in
+     * names it; a gap; the main press that recovers the account ([IphoneActions.confirmKitRecovery]) for the screen at
+     * the tap, enabled only while the engine is not [busy] and drawn busy while it is; the way back. Nothing is sent
+     * before that press. The screen takes no input.
+     */
+    fun kitRecover(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(kitRecoverRows(form, now, actions)) }
+
+    private fun kitRecoverRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.KitRecover ?: return emptyList()
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("kitRecover.title", IphoneSentences.line(screen.title), false, false)
+        rows += IphoneRow.Line("kitRecover.setsPassword", IphoneSentences.line(screen.setsPasswordLine), IphoneLineLook.QUIET)
+        rows += instanceRows("kitRecover", screen.instance)
+        rows += IphoneRow.Gap("kitRecover.instanceGap")
+        rows += form.press("kitRecover.continue", IphoneSentences.placeholder(IphonePlaceholder.CONTINUE), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
+            actions.confirmKitRecovery(screen) { run.done() }
+        }
+        rows += leave(form, "kitRecover", enabled, actions)
+        return rows
+    }
+
+    /**
+     * The new master password after a recovery was proved (by a kit or by the operator's help), in the phone's order:
+     * the account's address as the title; the server as the sign-in names it; the new master password (never echoed,
+     * with the eye and the strength lines) and the same again (never echoed, with the eye); a gap; the main press,
+     * enabled only while the engine is not [busy] and drawn busy while it is; the quiet press that starts over
+     * ([IphoneActions.startOver]), enabled only while the engine is not busy. There is no way back.
+     *
+     * At the tap the main press asks nothing for an empty first password; where the two are not exactly the same, it
+     * asks nothing, the model says so ([IphoneActions.passwordsDiffer]) and both fields keep what was typed; else it
+     * asks [IphoneActions.chooseReplacementPassword] once, for the screen at the tap, with the password exactly as
+     * typed, and lets both fields go at every answer. The master password is the one secret everything rests on, so it
+     * is never echoed and never kept once it was answered.
+     */
+    fun replacePassword(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(replacePasswordRows(form, now, actions)) }
+
+    private fun replacePasswordRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.ReplacePassword ?: return emptyList()
+        val enabled = !s.busy
+        val newPasswordField = "replacePassword.new"
+        val againField = "replacePassword.again"
+        val go = "replacePassword.continue"
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("replacePassword.title", IphoneText.Plain(screen.email), false, false)
+        rows += instanceRows("replacePassword", screen.instance)
+        rows += form.input(newPasswordField, IphoneSentences.placeholder(IphonePlaceholder.NEW_PASSWORD_FIELD), IphoneInputKind.NEW_PASSWORD, false, true, true, false, againField)
+        rows += form.input(againField, IphoneSentences.placeholder(IphonePlaceholder.NEW_PASSWORD_AGAIN_FIELD), IphoneInputKind.NEW_PASSWORD, false, true, false, false, go)
+        rows += IphoneRow.Gap("replacePassword.gap")
+        rows += form.press(go, IphoneSentences.placeholder(IphonePlaceholder.CONTINUE), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(newPasswordField, againField)) { texts, run ->
+            val first = texts[newPasswordField].orEmpty()
+            when {
+                first.isEmpty() -> run.done()
+                first != texts[againField].orEmpty() -> {
+                    actions.passwordsDiffer()
+                    run.done()
+                }
+                else -> actions.chooseReplacementPassword(screen, first) { run.answered(listOf(newPasswordField, againField)) }
+            }
+        }
+        rows += form.press("replacePassword.startOver", IphoneSentences.placeholder(IphonePlaceholder.START_OVER), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.startOver()
+            run.done()
+        }
         return rows
     }
 

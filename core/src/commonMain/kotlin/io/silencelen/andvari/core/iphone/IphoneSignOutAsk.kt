@@ -57,7 +57,10 @@ class SignOutAsk internal constructor(
     val state: StateFlow<SignOutAskState> get() = flow
 
     private fun publish() {
-        flow.value = SignOutAskState(step, check, sendAnswer, sending, switching, trying)
+        val now = SignOutAskState(step, check, sendAnswer, sending, switching, trying)
+        flow.value = now
+        // The model shows it while this is the ask it holds open ([IphoneTrustModel.signOutAskShown]).
+        model.signOutAskSet(this, now)
     }
 
     /** The second confirmation is needed for the check on show. */
@@ -235,6 +238,9 @@ class SignOutAsk internal constructor(
     }
 
     internal companion object {
+        /** No confirmation open: what [IphoneTrustModel.signOutAskShown] holds while the model holds none. */
+        val SIGN_OUT_ASK_CLOSED = SignOutAskState(SignOutStep.CLOSED, null, null, false, false)
+
         fun notConfirmed(r: IntentResult): Boolean = r == PlainResult.UNSENT_NOT_CONFIRMED || r == ServerResult.UNSENT_NOT_CONFIRMED
     }
 }

@@ -34,6 +34,8 @@ internal val drawnEntryPrefixes: Map<KClass<*>, String> = mapOf(
     EntryScreen.LinkDeviceCode::class to "linkCode.",
     EntryScreen.InviteEntry::class to "inviteEntry.",
     EntryScreen.KitEntry::class to "kitEntry.",
+    EntryScreen.KitRecover::class to "kitRecover.",
+    EntryScreen.ReplacePassword::class to "replacePassword.",
     EntryScreen.LinkDeviceEnded::class to "linkEnded.",
     EntryScreen.LinkDevicePassword::class to "linkPassword.",
     EntryScreen.RecoveryWarning::class to "recoveryWarning.",

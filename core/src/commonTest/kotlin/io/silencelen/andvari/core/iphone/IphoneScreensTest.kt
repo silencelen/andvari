@@ -64,7 +64,8 @@ class IphoneScreensTest {
             IphoneScreenPart.KIT_COVERED to m.kitCovered, IphoneScreenPart.KIT_COVERED_BY_FAULT to m.kitCoveredByFault,
             IphoneScreenPart.KIT_IDLE_WARNING to m.kitIdleWarning, IphoneScreenPart.KEEP_SCREEN_ON to m.keepScreenOn,
             IphoneScreenPart.KIT_REFUSAL to m.kitRefusal, IphoneScreenPart.SIGN_IN_CODE_SPENT to m.signInCodeSpent,
-            IphoneScreenPart.REMOVE_HELD_ASKED to m.removeHeldAsked, IphoneScreenPart.FORGET_UNKNOWN_ASKED to m.forgetUnknownAsked,
+            IphoneScreenPart.REMOVE_HELD_ASKED to m.removeHeldAsked, IphoneScreenPart.SIGN_OUT_ASK to m.signOutAskShown,
+            IphoneScreenPart.FORGET_UNKNOWN_ASKED to m.forgetUnknownAsked,
             IphoneScreenPart.NAME_ASK to m.nameAsk,
         )
         assertEquals(modelParts, screens.watched.map { it.first }, "every part, once, in order")

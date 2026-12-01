@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
@@ -15,6 +16,7 @@ import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
+import io.silencelen.andvari.core.app.ReplacePasswordResult
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignUpStartResult
@@ -252,6 +254,23 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun submitTypedKit(screen: EntryScreen.KitEntry, email: String, serverAddress: String, groups: String, answer: (KitScanResult?) -> Unit) =
         answerOnce(answer) { after -> model.run({ entry.submitTypedKit(screen, email, serverAddress, groups) }, after) }
 
+    /**
+     * Recover the account [screen] names on its server ([io.silencelen.andvari.core.app.EntryApi.confirmKitRecovery]):
+     * nothing is sent before this; on anything but [KitRecoverResult.DONE] the kit's secret is gone from this device.
+     */
+    fun confirmKitRecovery(screen: EntryScreen.KitRecover, answer: (KitRecoverResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.confirmKitRecovery(screen) }, after) }
+
+    // ---- the new master password after a recovery ----
+
+    /**
+     * The new master password for the account [screen] recovered
+     * ([io.silencelen.andvari.core.app.EntryApi.chooseReplacementPassword]). The password goes into the call as handed
+     * in, and nothing here keeps it.
+     */
+    fun chooseReplacementPassword(screen: EntryScreen.ReplacePassword, password: String, answer: (ReplacePasswordResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.chooseReplacementPassword(screen, password) }, after) }
+
     // ---- the master password of the account being linked ----
 
     /**
@@ -304,6 +323,41 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun askSignOut(): SignOutAsk = model.signOutAsk()
 
+    /**
+     * A new sign-out's confirmation, opened as the one ask ([SignOutAsk.open]); its state is [signOutAskShown]. Never the
+     * switch to another server's invitation: while that one is open, it stays as it is and nothing else opens.
+     */
+    fun openSignOutAsk() {
+        if (model.signOutAskOpenNow?.switching == true) return
+        model.signOutAsk().open()
+    }
+
+    /**
+     * The sign-out button of the confirmation held open ([SignOutAsk.confirm]); nothing while none is open. On the second
+     * step it does nothing until that step has been on show for [IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS]
+     * ([IphoneTrustModel.signOutSecondYesHoldOver]), so the second touch of a double tap does not confirm the loss.
+     */
+    fun confirmSignOutAsk() {
+        val ask = model.signOutAskOpenNow ?: return
+        if (model.signOutAskShown.value.step == SignOutStep.SECOND && !model.signOutSecondYesHoldOver()) return
+        ask.confirm()
+    }
+
+    /** The person backs out of the confirmation held open ([SignOutAsk.close]); nothing while none is open. */
+    fun closeSignOutAsk() {
+        model.signOutAskOpenNow?.close()
+    }
+
+    /** "Try sending them first" in the confirmation held open ([SignOutAsk.sendFirst]); nothing while none is open. */
+    fun sendFirstBeforeSignOut() {
+        model.signOutAskOpenNow?.sendFirst()
+    }
+
+    /** The opening tried again from the confirmation held open ([SignOutAsk.tryAgain]); nothing while none is open. */
+    fun tryOpeningBeforeSignOut() {
+        model.signOutAskOpenNow?.tryAgain()
+    }
+
     // ---- what a screen draws: each the model's value as it stands ----
 
     val snapshot: AppSnapshot get() = model.snapshots.value
@@ -318,6 +372,7 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     val kitRefusal: KitRefusal? get() = model.kitRefusal.value
     val signInCodeSpent: Boolean get() = model.signInCodeSpent.value
     val removeHeldAsked: Boolean get() = model.removeHeldAsked.value
+    val signOutAskShown: SignOutAskState get() = model.signOutAskShown.value
     val forgetUnknownAsked: ForgetUnknownAsk? get() = model.forgetUnknownAsked.value
     val nameAsk: NameAsk? get() = model.nameAsk.value
 

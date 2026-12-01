@@ -23,6 +23,9 @@ enum class IphoneScreenPart {
     KIT_REFUSAL,
     SIGN_IN_CODE_SPENT,
     REMOVE_HELD_ASKED,
+
+    /** The sign-out's confirmation the model holds open ([IphoneTrustModel.signOutAskShown]). */
+    SIGN_OUT_ASK,
     FORGET_UNKNOWN_ASKED,
     NAME_ASK,
 
@@ -48,6 +51,7 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
     IphoneScreenPart.KIT_REFUSAL to model.kitRefusal,
     IphoneScreenPart.SIGN_IN_CODE_SPENT to model.signInCodeSpent,
     IphoneScreenPart.REMOVE_HELD_ASKED to model.removeHeldAsked,
+    IphoneScreenPart.SIGN_OUT_ASK to model.signOutAskShown,
     IphoneScreenPart.FORGET_UNKNOWN_ASKED to model.forgetUnknownAsked,
     IphoneScreenPart.NAME_ASK to model.nameAsk,
 )

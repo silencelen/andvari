@@ -341,6 +341,14 @@ class IphoneFirstRunRowsTest {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("kitEntry.") }, "$scene: the kit entry's rows: $got")
                 }
+                shown == EntryScreen.KitRecover::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("kitRecover.") }, "$scene: the kit recovery's rows: $got")
+                }
+                shown == EntryScreen.ReplacePassword::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("replacePassword.") }, "$scene: the new master password's rows: $got")
+                }
                 shown == EntryScreen.LinkDeviceEnded::class -> {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("linkEnded.") }, "$scene: the ended link's rows: $got")

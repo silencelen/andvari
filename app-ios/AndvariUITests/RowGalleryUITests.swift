@@ -135,8 +135,17 @@ final class RowGalleryUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    /// To the next page. The page's own label must change: a tap right after the app came up has been seen to do
+    /// nothing, so where the label stays for twenty seconds the control is tapped once more, and the test fails where
+    /// the label stays after that too.
     private func next() {
-        require("rows-gallery-next", "control to the next page").tap()
+        let page = require("rows-gallery-page", "the page's label")
+        let before = page.label
+        let control = require("rows-gallery-next", "control to the next page")
+        control.tap()
+        if holds(NSPredicate(format: "label != %@", before), page, within: 20) { return }
+        control.tap()
+        XCTAssertTrue(holds(NSPredicate(format: "label != %@", before), page), "the page stayed after two taps on next; \(describeScreen())")
     }
 
     private func changes(_ element: XCUIElement, from before: String, _ what: String) {
@@ -147,10 +156,10 @@ final class RowGalleryUITests: XCTestCase {
         XCTAssertTrue(holds(NSPredicate(format: "isEnabled == true"), element), "\(what) stayed disabled; \(describeScreen())")
     }
 
-    /// Whether the predicate comes to hold for the element within the wait.
-    private func holds(_ predicate: NSPredicate, _ element: XCUIElement) -> Bool {
+    /// Whether the predicate comes to hold for the element within the wait, or within the seconds given.
+    private func holds(_ predicate: NSPredicate, _ element: XCUIElement, within seconds: TimeInterval? = nil) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        return XCTWaiter().wait(for: [expectation], timeout: wait) == .completed
+        return XCTWaiter().wait(for: [expectation], timeout: seconds ?? wait) == .completed
     }
 
     /// Everything the app shows as text, printed in full, and the gallery's page in a short form for the failure's

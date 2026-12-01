@@ -359,6 +359,7 @@ class IphoneActionsTest {
         IphoneScreenPart.KIT_REFUSAL to a.kitRefusal,
         IphoneScreenPart.SIGN_IN_CODE_SPENT to a.signInCodeSpent,
         IphoneScreenPart.REMOVE_HELD_ASKED to a.removeHeldAsked,
+        IphoneScreenPart.SIGN_OUT_ASK to a.signOutAskShown,
         IphoneScreenPart.FORGET_UNKNOWN_ASKED to a.forgetUnknownAsked,
         IphoneScreenPart.NAME_ASK to a.nameAsk,
     )

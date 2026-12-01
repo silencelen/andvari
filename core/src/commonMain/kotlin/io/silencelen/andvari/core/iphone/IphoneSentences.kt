@@ -281,11 +281,17 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     KEPT_ACCOUNT_PASSWORD_IN_FORCE("your new master password is in force, but this phone keeps another account that its server signed out: sign out of it, then sign in with the new password (account, server, address)"),
     KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED("this phone keeps another account whose session it could not confirm with its server in time (nothing was sent again, so no other session ended): sign out of it first (account, server, address)"),
     KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED("your new master password is in force, but this phone keeps another account whose session it could not confirm with its server in time: sign out of it, then sign in with the new password (account, server, address)"),
+    KEPT_ACCOUNT_SIGN_OUT("sign out of that account", words = "Sign out of that account"),
     /** {0} the kept account, {1} its server's name, {2} the server's address. */
     KEPT_ACCOUNT_SIGN_OUT_WARNING(
         "signing out deletes this phone's copy of (account) on (server, address), with any changes not yet sent; it cannot be undone",
         words = "Signing out deletes this phone's copy of {0} on {1} ({2}), with any changes not sent yet. This can't be undone.",
     ),
+
+    // ---- the ways out of the keeper's own stops ----
+    COPY_REMOVE("remove this phone's copy of the account (it says first how many changes were not sent, or that it cannot tell)"),
+    /** {0} the kept account, {1} its server's name, {2} the server's address. */
+    COPY_REMOVE_WARNING("removing deletes this phone's copy of (account) on (server, address), with any changes not yet sent; it cannot be undone; then sign in, or recover the account, again"),
 
     // ---- the model's notices ----
     SAVED_SIGN_IN_UNREADABLE("this device's saved sign-in can't be read right now; it is kept, and andvari reads it again at its next start (signing in again replaces it)", words = "andvari couldn't read the sign-in saved on this device. Sign in again to use your account here."),
@@ -808,6 +814,9 @@ object IphoneSentences {
 
     /** The warning before the kept account [kept] is signed out: what is deleted from this phone, and that it cannot be undone. */
     fun keptSignOutWarning(kept: MasterPasswordPrompt): IphoneText = IphoneText.phNamed(IphonePlaceholder.KEPT_ACCOUNT_SIGN_OUT_WARNING, *keptSlots(kept))
+
+    /** The warning before this phone's own copy of the kept account [kept] is removed: what is deleted, and that it cannot be undone. */
+    fun copyRemovalWarning(kept: MasterPasswordPrompt): IphoneText = IphoneText.phNamed(IphonePlaceholder.COPY_REMOVE_WARNING, *keptSlots(kept))
 
     /**
      * A sign-out's confirmation where it stands ([SignOutAsk.state]); null while it is closed. The first step: the
