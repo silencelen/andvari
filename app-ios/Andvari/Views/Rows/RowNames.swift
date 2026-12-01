@@ -109,6 +109,12 @@ enum RowNames {
         row.tap?.typed(text: text)
     }
 
+    /// The text an input starts with, made by the shared code at this call; nil where the input has no start or its
+    /// screen has moved on. An input without a start has no tap for it.
+    static func start(_ row: IphoneRow.Input) -> String? {
+        row.start?.start()
+    }
+
     // MARK: - The screen on show
 
     /// The rows of the screen on show. Reading them asks the engine nothing, so the root reads them on every pass.

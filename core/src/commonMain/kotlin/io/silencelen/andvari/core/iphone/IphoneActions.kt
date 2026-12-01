@@ -457,6 +457,29 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         answerOnce(answer) { after -> model.deleteItemAnswering(itemId, opening, after) }
 
     /**
+     * Edit on the page of the item [itemId] ([IphoneTrustModel.openItemEditor]): an editor of a new number stands in
+     * place of the page's rows, every other question closes, and nothing of the item changes.
+     */
+    fun openItemEditor(itemId: String) = model.openItemEditor(itemId)
+
+    /** The editor's way back: its question for leaving opens and nothing closes ([IphoneTrustModel.askLeaveItemEditor]). */
+    fun askLeaveItemEditor(itemId: String, editor: Long) = model.askLeaveItemEditor(itemId, editor)
+
+    /** Keep editing, the question's no: it closes and the editor stays ([IphoneTrustModel.keepItemEditor]). */
+    fun keepItemEditor(itemId: String, editor: Long) = model.keepItemEditor(itemId, editor)
+
+    /** The question's yes: the editor closes and the item's page is drawn again ([IphoneTrustModel.leaveItemEditor]). */
+    fun leaveItemEditor(itemId: String, editor: Long) = model.leaveItemEditor(itemId, editor)
+
+    /**
+     * The editor's save on the page of the item [itemId] built in [opening] ([IphoneTrustModel.saveItemAnswering]): only
+     * by the editor of the number [editor] standing there, with [name] as typed; the name changes and every other value
+     * stays the item's own. [answer] gets the engine's answer, or null where nothing was launched.
+     */
+    fun saveItem(itemId: String, opening: Any, editor: Long, name: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.saveItemAnswering(itemId, opening, editor, name, after) }
+
+    /**
      * Show the secret [field] of the item [itemId] on its page ([IphoneTrustModel.showSecret]): only while that item is on
      * show in the vault's current opening; the engine is asked once.
      */

@@ -3,7 +3,7 @@ package io.silencelen.andvari.core.iphone
 /**
  * The gallery of rows: lists that hold every kind of row in every look, style, tone and kind, and every behaviour a
  * row has (an echo that changes a title, a press that sends two of three inputs, a reset after an answer and none after
- * a fault, a return-key chain, a tick and a pick that change a line, an ask with a body in place and over the screen, a
+ * a fault, a return-key chain, an input that starts with a text, a tick and a pick that change a line, an ask with a body in place and over the screen, a
  * notice with its two presses, waiting in its three forms, a busy press, a press that returns a file, a press that gives
  * a clip and says each one on its page's line). The Swift view
  * is walked over it. None of its words is a sentence for a person: every one is a part of the one placeholder
@@ -142,6 +142,14 @@ internal class IphoneGallery(private val form: IphoneForm) {
         add(form.input("inputs.chain.first", g("the return key moves on"), IphoneInputKind.USERNAME, false, false, false, false, "inputs.chain.second"))
         add(form.input("inputs.chain.second", g("the return key presses"), IphoneInputKind.PASSWORD, false, true, false, false, "inputs.chain.go"))
         add(form.press("inputs.chain.go", g("the press the return key stands for"), null, IphonePressStyle.MAIN, true, false, listOf("inputs.chain.first", "inputs.chain.second"), saying("the chain was sent")))
+        add(IphoneRow.Gap("inputs.gap.start"))
+        add(form.input("inputs.start", g("an input that starts with a text"), IphoneInputKind.PLAIN, false, false, false, false, null) { START_TEXT })
+        add(IphoneRow.Gap("inputs.gap.empty"))
+        add(form.input("inputs.empty.a", g("an input that may be left empty"), IphoneInputKind.PLAIN, false, false, false, false, null))
+        add(form.press("inputs.empty.send", g("send the started input and the one that may be empty"), null, IphonePressStyle.MAIN, true, false, listOf("inputs.start"), listOf("inputs.empty.a")) { typed, run ->
+            form.say(g("the press got", typed.keys.sorted().joinToString(" ")))
+            run.done()
+        })
         add(IphoneRow.Gap("inputs.gap.tick"))
         add(form.tickRow("inputs.tick", g("a tick"), true))
         add(IphoneRow.Line("inputs.tick.line", g("the tick is", if (form.ticked("inputs.tick")) "on" else "off"), IphoneLineLook.PLAIN))
@@ -205,6 +213,9 @@ internal class IphoneGallery(private val form: IphoneForm) {
         private const val FILE_BYTES = "a file of the gallery"
         internal const val CLIP_TEXT = "a clip of the gallery"
         internal const val CLIP_MS = 20_000L
+
+        /** The text the gallery's started input starts with. */
+        internal const val START_TEXT = "gallery start"
         private val PICKS = listOf("one", "two", "three")
         private val THREE = listOf("a", "b", "c")
     }

@@ -386,6 +386,21 @@ private val itemOpen: (FaultBed) -> Unit = { b ->
 /** The delete question open on the page on show, where a page is on show. */
 private val deleteAsked: (FaultBed) -> Unit = { b -> b.m.itemOnShow.value?.let { b.actions.askDeleteItem(it.itemId) } }
 
+/** The editor open on the page on show, where a page is on show and no editor stands there. */
+private val editorOpen: (FaultBed) -> Unit = { b -> b.m.itemOnShow.value?.let { if (it.editor == null) b.actions.openItemEditor(it.itemId) } }
+
+/** The editor open on the page on show, with its question for leaving. */
+private val leaveAsked: (FaultBed) -> Unit = { b ->
+    editorOpen(b)
+    b.m.itemOnShow.value?.let { p -> p.editor?.let { e -> b.actions.askLeaveItemEditor(p.itemId, e.number) } }
+}
+
+/** The item on show and the number of its editor; an empty id and no number where none stands, so the call is made all the same. */
+private fun editorOf(b: FaultBed): Pair<String, Long> {
+    val page = b.m.itemOnShow.value
+    return page?.itemId.orEmpty() to (page?.editor?.number ?: -1L)
+}
+
 private val signOutMade: (FaultBed) -> Unit ={ b -> b.ask = b.actions.askSignOut() }
 private val signOutOpen: (FaultBed) -> Unit = { b -> assertNotNull(b.ask).open() }
 private val nothingOpen: (FaultBed) -> Unit = {}
@@ -414,6 +429,16 @@ internal val faultRows: List<FaultRow> = listOf(
         val id = page?.itemId.orEmpty()
         val opening: Any = page?.opening ?: Any()
         ({ _ -> b.actions.deleteItem(id, opening) {} })
+    },
+    move("actions.openItemEditor", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.openItemEditor(id) } },
+    FaultRow("actions.askLeaveItemEditor", FakeScene.VAULTS, setUp = itemOpen, arm = editorOpen) { b -> val (id, n) = editorOf(b); { _ -> b.actions.askLeaveItemEditor(id, n) } },
+    FaultRow("actions.keepItemEditor", FakeScene.VAULTS, setUp = itemOpen, arm = leaveAsked) { b -> val (id, n) = editorOf(b); { _ -> b.actions.keepItemEditor(id, n) } },
+    FaultRow("actions.leaveItemEditor", FakeScene.VAULTS, setUp = itemOpen, arm = leaveAsked) { b -> val (id, n) = editorOf(b); { _ -> b.actions.leaveItemEditor(id, n) } },
+    // A call of the content, as a delete is: made all the same where the page or its editor went.
+    FaultRow("actions.saveItem", FakeScene.VAULTS, setUp = itemOpen, arm = editorOpen) { b ->
+        val (id, n) = editorOf(b)
+        val opening: Any = b.m.itemOnShow.value?.opening ?: Any()
+        ({ _ -> b.actions.saveItem(id, opening, n, "Renamed") {} })
     },
     getter("actions.contentState") { it.contentState },
     getter("actions.itemOnShow") { it.itemOnShow },

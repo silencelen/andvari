@@ -104,7 +104,10 @@ sealed class IphoneRow(val id: String) {
     /**
      * A button or a text link. [under]: a line of words under the label. [busy]: a spinner stands in place of the label
      * and a press does nothing. [sends]: the ids of the [Input] rows whose typed text this press hands to [tap]; it is
-     * enabled only while each of them holds text, and its tap gets no other text. [returnsFile]: Swift calls
+     * enabled only while each of them holds text, and its tap gets no other text but that of [mayBeEmpty]. [mayBeEmpty]:
+     * the ids of the [Input] rows that may be left empty; the tap gets each of them exactly as typed, the empty text
+     * where nothing was typed, and they never keep the press from being pressed (an id that is no input of the list
+     * built at the tap still stops the run). [returnsFile]: Swift calls
      * [IphoneTap.file] in place of [IphoneTap.press] and offers the file it gets to be saved. [givesClip]: Swift calls
      * [IphoneTap.clip] in place of [IphoneTap.press], puts the text it gets on the clipboard and takes it off again once
      * the clip's time is up.
@@ -117,6 +120,7 @@ sealed class IphoneRow(val id: String) {
         val enabled: Boolean,
         val busy: Boolean,
         val sends: List<String>,
+        val mayBeEmpty: List<String>,
         val returnsFile: Boolean,
         val givesClip: Boolean,
         val tap: IphoneTap,
@@ -131,6 +135,11 @@ sealed class IphoneRow(val id: String) {
      * under it. [echo] (never on a secret kind): Swift hands every change of the text to [tap]. [reset]: when it
      * differs from the last list's number for this id, Swift forgets the typed text. [returnKey]: the id of the [Input]
      * the return key moves to, or of the [Press] it stands for; null for none.
+     *
+     * [start]: null for an input without a start text. An input starts with a text only by asking the shared code for
+     * it, once, when it first stands under its screen's key and its reset number. The row itself never holds the text:
+     * it holds this tap, and the tap answers only while the form still holds it and the input stands in the newest list
+     * read. What it answers is from then on the person's typed text in Swift, forgotten as typed text is.
      */
     class Input internal constructor(
         id: String,
@@ -143,6 +152,7 @@ sealed class IphoneRow(val id: String) {
         val reset: Int,
         val returnKey: String?,
         tap: IphoneTextTap? = null,
+        val start: IphoneStartTap? = null,
     ) : IphoneRow(id) {
         /** The row itself refuses an echo of a secret kind, whatever it was built with. */
         val echo: Boolean = echo && !kind.secret
@@ -219,7 +229,7 @@ class IphoneClip internal constructor(val text: String, val goneAfterMs: Long)
 
 /**
  * What a [IphoneRow.Press], a [IphoneRow.Back], a [IphoneRow.Pick] or an [IphoneEntry] does. Swift calls it from the main thread with the
- * texts of the [IphoneRow.Press.sends] rows. It returns nothing and never throws into Swift: what happened shows in the
+ * texts of the [IphoneRow.Press.sends] and [IphoneRow.Press.mayBeEmpty] rows. It returns nothing and never throws into Swift: what happened shows in the
  * next list. A press already running is not started a second time. A tap may be kept across lists of its screen: it acts
  * while exactly one row of the newest list of its screen draws the same tap enabled at the same place, and exactly one
  * row of that list built again at the tap does too, and then as the tap of that fresh list does. A tap whose screen has
@@ -234,6 +244,7 @@ class IphoneTap internal constructor(
     internal val offer: List<String>,
     internal val id: String,
     internal val sends: List<String>,
+    internal val mayBeEmpty: List<String>,
     internal val live: Boolean,
     internal val action: ((Map<String, String>, IphoneRun) -> Unit)?,
     internal val makeFile: ((Map<String, String>) -> IphoneFile?)?,
@@ -284,4 +295,13 @@ class IphoneTickTap internal constructor(private val form: IphoneForm, internal 
  */
 class IphoneTextTap internal constructor(private val form: IphoneForm, internal val key: String?, internal val generation: Int, internal val id: String) {
     fun typed(text: String) = form.typed(this, text)
+}
+
+/**
+ * Where an [IphoneRow.Input] asks for the text it starts with. It answers while its screen has not moved on or been left
+ * and read again since, and while the newest list of its screen draws exactly one input of its id, with a start; the
+ * text is made at the call and kept by neither the tap nor the form. Otherwise it answers null and asks nothing.
+ */
+class IphoneStartTap internal constructor(private val form: IphoneForm, internal val key: String?, internal val generation: Int, internal val id: String) {
+    fun start(): String? = form.start(this)
 }

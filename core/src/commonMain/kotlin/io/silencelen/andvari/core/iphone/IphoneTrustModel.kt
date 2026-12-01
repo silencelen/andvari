@@ -6,6 +6,9 @@ import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AttachmentContent
 import io.silencelen.andvari.core.app.AccountPrompt
+import io.silencelen.andvari.core.app.CardInput
+import io.silencelen.andvari.core.app.LoginInput
+import io.silencelen.andvari.core.app.NoteInput
 import io.silencelen.andvari.core.app.ConnectResult
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EarlierAccountKnown
@@ -158,7 +161,8 @@ class IphoneTrustModel(
      * of them with it; a show or a hide makes a new one. Its text, when printed, holds none of them. The page's sign that a
      * copy was made is held here too, as the mark of the press and a time ([copied], [copiedUntil]), never the copied text.
      * So is the delete of the page: its question standing ([deleteAsked]), a delete running ([deleting]) and the engine's
-     * message of a delete that was not done ([deleteSaid]).
+     * message of a delete that was not done ([deleteSaid]). So is the editor that stands on the page ([editor]), which goes
+     * with the item.
      */
     class ItemOnShow internal constructor(
         val itemId: String,
@@ -177,14 +181,41 @@ class IphoneTrustModel(
         internal val deleting: Boolean = false,
         /** The engine's message of a delete that was not done, said on the page; null for none. Never a secret. */
         internal val deleteSaid: String? = null,
+        /** The editor standing on the page in place of its own rows ([openItemEditor]); null for none. */
+        val editor: ItemEditor? = null,
     ) {
-        /** This page made anew with [shown] and the sign of a copy, its delete carried over. */
+        /** This page made anew with [shown] and the sign of a copy, its delete and its editor carried over. */
         internal fun remade(shown: Map<SecretField, String>, copied: String?, copiedUntil: Long): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor)
 
         /** This page made anew with its delete as given, everything else carried over. */
         internal fun withDelete(asked: Boolean, running: Boolean, said: String?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, asked, running, said)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, asked, running, said, editor)
+
+        /** This page made anew with [editor] standing on it (null for none), everything else carried over. */
+        internal fun withEditor(editor: ItemEditor?): ItemOnShow =
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor)
+    }
+
+    /**
+     * The editor standing on an item's page: its [number], never used twice in this model's life, which stands in the id
+     * of each of its rows, so that nothing kept from one editor acts in another; and whether its question for leaving
+     * stands ([leaveAsked]); a save of it running ([saving]) and the engine's message of a save that was not done
+     * ([said]). It holds nothing of the item.
+     */
+    class ItemEditor internal constructor(
+        val number: Long,
+        val leaveAsked: Boolean,
+        /** Its save, launched by its press ([saveItemAnswering]), has not answered yet. */
+        internal val saving: Boolean = false,
+        /** The engine's message of a save that was not done, said in the editor; null for none. Never a secret. */
+        internal val said: String? = null,
+    ) {
+        /** This editor with its question for leaving as given, its save carried over. */
+        internal fun asking(asked: Boolean): ItemEditor = ItemEditor(number, asked, saving, said)
+
+        /** This editor with its save as given, its question carried over. */
+        internal fun withSave(running: Boolean, message: String?): ItemEditor = ItemEditor(number, leaveAsked, running, message)
     }
 
     private val itemFlow = MutableStateFlow<ItemOnShow?>(null)
@@ -229,12 +260,15 @@ class IphoneTrustModel(
         return if (held.itemId == itemId && shown.opening === held.opening && !shown.retired) held to shown else null
     }
 
+    /** As [onShowIn], while no editor stands on the page: the page's own calls act only then. */
+    private fun pageIn(itemId: String): Pair<ItemOnShow, GuardedContent>? = onShowIn(itemId)?.takeIf { it.first.editor == null }
+
     /**
      * Show the secret [field] of [itemId] on its page: only while that item is on show in the opening of the content
      * handed now. The engine is asked once ([VaultContent.revealSecret]); nothing is held where it answers nothing.
      */
     internal fun showSecret(itemId: String, field: SecretField) {
-        val (held, shown) = onShowIn(itemId) ?: return
+        val (held, shown) = pageIn(itemId) ?: return
         val text = shown.revealSecret(itemId, field)
         if (text.isNullOrEmpty() || itemFlow.value !== held) return
         itemFlow.value = held.remade(held.shown + (field to text), held.copied, held.copiedUntil)
@@ -253,7 +287,7 @@ class IphoneTrustModel(
      * a text is given, the page holds the sign of the copy at [mark] ([signCopy]).
      */
     internal fun secretToCopy(itemId: String, opening: Any, field: SecretField, mark: String): String? {
-        val (held, shown) = onShowIn(itemId) ?: return null
+        val (held, shown) = pageIn(itemId) ?: return null
         if (held.opening !== opening) return null
         return signCopy(held, mark, shown.revealSecret(itemId, field))
     }
@@ -264,7 +298,7 @@ class IphoneTrustModel(
      * id, the opening and what it reads; where a text is given, the page holds the sign of the copy at [mark] ([signCopy]).
      */
     internal fun plainToCopy(itemId: String, opening: Any, read: (VaultContent) -> String?, mark: String): String? {
-        val (held, shown) = onShowIn(itemId) ?: return null
+        val (held, shown) = pageIn(itemId) ?: return null
         if (held.opening !== opening) return null
         return signCopy(held, mark, read(shown))
     }
@@ -275,7 +309,7 @@ class IphoneTrustModel(
      * a code is given, the page holds the sign of the copy at [mark] ([signCopy]).
      */
     internal fun codeToCopy(itemId: String, opening: Any, mark: String): String? {
-        val (held, shown) = onShowIn(itemId) ?: return null
+        val (held, shown) = pageIn(itemId) ?: return null
         if (held.opening !== opening) return null
         return signCopy(held, mark, shown.oneTimeCode(itemId)?.code)
     }
@@ -309,7 +343,7 @@ class IphoneTrustModel(
      */
     private fun beatCode(now: Long) {
         val itemId = itemFlow.value?.itemId ?: return
-        val (_, shown) = onShowIn(itemId) ?: return
+        val (_, shown) = pageIn(itemId) ?: return
         if (shown.itemDetail(itemId)?.hasTotp != true) return
         if (shown.oneTimeCode(itemId) == null) return
         codeBeatFlow.value = now / 1000
@@ -353,7 +387,7 @@ class IphoneTrustModel(
      * be deleted there, and no delete of it runs. Nothing is deleted.
      */
     internal fun askDeleteItem(itemId: String) {
-        val (held, shown) = onShowIn(itemId) ?: return
+        val (held, shown) = pageIn(itemId) ?: return
         if (held.deleteAsked || held.deleting || deleteUnderWay) return
         if (!deletable(shown, itemId)) return
         closeAsks()
@@ -375,6 +409,213 @@ class IphoneTrustModel(
         if (held.deleteAsked) itemFlow.value = held.withDelete(asked = false, running = held.deleting, said = held.deleteSaid)
     }
 
+    // ---- the editor of the item on show ----
+
+    /** How many editors this model opened: the number of the newest, so that no number is used twice. */
+    private var editorsOpened = 0L
+
+    /**
+     * The item [itemId] may be edited from its page now, as Android offers it ([IphoneItemRows.canEdit]), read from
+     * [shown]. A fault while reading is contained and said above; nothing may be edited then.
+     */
+    private fun editable(shown: GuardedContent, itemId: String): Boolean {
+        val detail = shown.itemDetail(itemId) ?: return false
+        return try {
+            IphoneItemRows.canEdit(detail, shown.state)
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            false
+        }
+    }
+
+    /**
+     * Edit on the page of [itemId]: an editor of a new number stands on that page, once every other question has
+     * closed. Only while that item is on show in the content handed now, may be edited there, no editor stands and no
+     * delete of it runs. Nothing of the item changes; the page lets go of the secrets it shows, so that they are hidden
+     * again when the editor is left.
+     */
+    internal fun openItemEditor(itemId: String) {
+        val (held, shown) = onShowIn(itemId) ?: return
+        if (held.editor != null || held.deleting) return
+        if (!editable(shown, itemId)) return
+        closeAsks()
+        val now = itemFlow.value ?: return
+        if (now.itemId != itemId || now.opening !== held.opening || now.editor != null || now.deleting) return
+        editorsOpened++
+        itemFlow.value = now.remade(emptyMap(), now.copied, now.copiedUntil).withEditor(ItemEditor(editorsOpened, leaveAsked = false))
+    }
+
+    /** The item on show while it is [itemId] in the content handed now and its editor of [number] stands; null otherwise. */
+    private fun editorIn(itemId: String, number: Long): ItemOnShow? {
+        val (held, _) = onShowIn(itemId) ?: return null
+        return held.takeIf { it.editor?.number == number }
+    }
+
+    /**
+     * Leave the editor [number] on the page of [itemId]: its question opens at the editor's end, once every other
+     * question has closed, and nothing closes.
+     */
+    internal fun askLeaveItemEditor(itemId: String, number: Long) {
+        val held = editorIn(itemId, number) ?: return
+        if (held.editor?.leaveAsked == true) return
+        closeAsks()
+        val now = editorIn(itemId, number) ?: return
+        val editor = now.editor ?: return
+        itemFlow.value = now.withEditor(editor.asking(true))
+    }
+
+    /** Keep editing, the question's no: the question of the editor [number] on the page of [itemId] closes. */
+    internal fun keepItemEditor(itemId: String, number: Long) {
+        val held = editorIn(itemId, number) ?: return
+        val editor = held.editor ?: return
+        if (!editor.leaveAsked) return
+        itemFlow.value = held.withEditor(editor.asking(false))
+    }
+
+    /** The question's yes: the editor [number] on the page of [itemId] closes, while its question stands. */
+    internal fun leaveItemEditor(itemId: String, number: Long) {
+        val held = editorIn(itemId, number) ?: return
+        if (held.editor?.leaveAsked != true) return
+        itemFlow.value = held.withEditor(null)
+    }
+
+    /** The question for leaving the editor on show is taken away ([closeAsks]); the editor stays. */
+    private fun closeLeaveAsk() {
+        val held = itemFlow.value ?: return
+        val editor = held.editor ?: return
+        if (editor.leaveAsked) itemFlow.value = held.withEditor(editor.asking(false))
+    }
+
+    /** A save of an item's editor is under way: one at a time for the whole model, whichever editor asked. */
+    private var saveUnderWay = false
+
+    /**
+     * The press of the editor [number] on the page of [itemId] built in [opening], with [name] as typed: the engine saves
+     * that item once ([VaultContent.saveLogin], [VaultContent.saveCard], [VaultContent.saveNote]) through the guarded
+     * content handed now, with [name] and, for every other value, the item's own as its detail and its secrets give them
+     * at this moment, into its own vault. Only where that item is on show in that opening with that editor standing, it
+     * may be edited there, the name is not blank and no save runs; otherwise nothing is launched and null is answered.
+     * Where a secret the detail says the item has cannot be read, nothing is saved and the model's line is said
+     * ([containedLine]). The engine's answer is handed to [after], and taken by the editor only while that same editor
+     * still stands with its save running ([saveAnswered]).
+     */
+    internal fun saveItemAnswering(itemId: String, opening: Any, number: Long, name: String, after: (ActionResult) -> Unit): Job? {
+        if (saveUnderWay || name.isBlank()) return null
+        val (held, shown) = onShowIn(itemId) ?: return null
+        val editor = held.editor ?: return null
+        if (held.opening !== opening || editor.number != number || editor.saving) return null
+        if (!editable(shown, itemId)) return null
+        val detail = shown.itemDetail(itemId) ?: return null
+        val save = saveOf(shown, detail, name)
+        if (itemFlow.value !== held) return null
+        if (save == null) {
+            containedLine(Contained.FAILED)?.let { say(it) }
+            return null
+        }
+        saveUnderWay = true
+        itemFlow.value = held.withEditor(editor.withSave(running = true, message = null))
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = save()
+                    saveAnswered(itemId, opening, number, r)
+                    after(r)
+                } finally {
+                    saveEnded(itemId, opening, number)
+                }
+            }
+        } catch (t: Throwable) {
+            saveEnded(itemId, opening, number)
+            throw t
+        }
+    }
+
+    /**
+     * The engine's save of the item of [d] with [name], every other value the item's own read from [shown] now, by its
+     * kind as Android builds it; null where a secret the detail says the item has cannot be read (nothing may be saved
+     * then). Each secret is read only where the item has one, and is the empty text otherwise.
+     */
+    private fun saveOf(shown: GuardedContent, d: ItemDetail, name: String): (suspend () -> ActionResult)? {
+        var unread = false
+        fun secret(field: SecretField, has: Boolean): String {
+            if (!has) return ""
+            val text = shown.revealSecret(d.itemId, field)
+            if (text == null) unread = true
+            return text ?: ""
+        }
+        val itemId = d.itemId
+        val into = d.vaultId
+        val save: suspend () -> ActionResult = when (d.type) {
+            "login" -> {
+                val input = LoginInput(name, d.username ?: "", secret(SecretField.PASSWORD, d.hasPassword), d.uris, secret(SecretField.NOTES, d.hasNotes), secret(SecretField.TOTP_SECRET, d.hasTotp), d.favorite)
+                ({ shown.saveLogin(itemId, input, into) })
+            }
+            "card" -> {
+                // A card whose detail gives no card fields cannot be read: nothing may be saved.
+                val c = d.card ?: return null
+                val input = CardInput(name, c.cardholder ?: "", secret(SecretField.CARD_NUMBER, c.hasNumber), c.expMonth ?: "", c.expYear ?: "", secret(SecretField.CARD_CODE, c.hasCode), c.postalCode ?: "", secret(SecretField.NOTES, d.hasNotes), d.favorite)
+                ({ shown.saveCard(itemId, input, into) })
+            }
+            "note" -> {
+                val input = NoteInput(name, secret(SecretField.NOTES, d.hasNotes), d.favorite)
+                ({ shown.saveNote(itemId, input, into) })
+            }
+            else -> return null
+        }
+        return if (unread) null else save
+    }
+
+    /**
+     * The engine's answer [r] to the save of the editor [number] on the page of [itemId] asked in [opening], taken only
+     * while that editor stands there with its save running: done, the editor closes and the item's page is drawn; the
+     * model's own contained failure, its line is said ([containedLine]); a message of the engine's, it is held for the
+     * editor; no message, nothing is said. In the last three the editor stands.
+     */
+    private fun saveAnswered(itemId: String, opening: Any, number: Long, r: ActionResult) {
+        if (closed) return
+        val held = itemFlow.value ?: return
+        val editor = held.editor ?: return
+        if (held.itemId != itemId || held.opening !== opening || editor.number != number || !editor.saving) return
+        val line = containedLine(r)
+        when {
+            r is ActionResult.Ok -> itemFlow.value = held.withEditor(null)
+            line != null -> {
+                itemFlow.value = held.withEditor(editor.withSave(running = false, message = null))
+                say(line)
+            }
+            else -> {
+                val message = when (r) {
+                    is ActionResult.Failed -> r.message
+                    is ActionResult.NotDone -> r.message
+                    else -> null
+                }
+                itemFlow.value = held.withEditor(editor.withSave(running = false, message = message?.takeIf { it.isNotEmpty() }))
+            }
+        }
+    }
+
+    /** The save of the editor [number] on the page of [itemId] asked in [opening] ended, answered or not: its mark is taken off. */
+    private fun saveEnded(itemId: String, opening: Any, number: Long) {
+        saveUnderWay = false
+        val held = itemFlow.value ?: return
+        val editor = held.editor ?: return
+        if (held.itemId == itemId && held.opening === opening && editor.number == number && editor.saving) {
+            itemFlow.value = held.withEditor(editor.withSave(running = false, message = editor.said))
+        }
+    }
+
+    /**
+     * The name of the item [itemId] as the content handed now has it, for the name input of the editor [number] built in
+     * [opening]: read at the ask only, and only while that editor stands on that item's page of that opening.
+     */
+    internal fun editorName(itemId: String, opening: Any, number: Long): String? {
+        val held = editorIn(itemId, number) ?: return null
+        if (held.opening !== opening) return null
+        val shown = contentFlow.value as? GuardedContent ?: return null
+        return shown.itemDetail(itemId)?.name
+    }
+
     /**
      * The question's yes on the page of [itemId] built in [opening]: the engine deletes that item, once
      * ([VaultContent.deleteItem]), through the guarded content handed now. Only where that item is on show in that
@@ -384,7 +625,7 @@ class IphoneTrustModel(
      */
     internal fun deleteItemAnswering(itemId: String, opening: Any, after: (ActionResult) -> Unit): Job? {
         if (deleteUnderWay) return null
-        val (held, shown) = onShowIn(itemId) ?: return null
+        val (held, shown) = pageIn(itemId) ?: return null
         if (held.opening !== opening || !held.deleteAsked || held.deleting) return null
         if (!deletable(shown, itemId)) return null
         val now = itemFlow.value ?: return null
@@ -1644,6 +1885,7 @@ class IphoneTrustModel(
         forgetOtherAskFlow.value = null
         forgetOtherShownAtMs = null
         closeDeleteAsk()
+        closeLeaveAsk()
         askKind = null
         askSubject = null
     }

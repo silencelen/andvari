@@ -242,7 +242,7 @@ class IphoneItemHiddenFieldsTest {
     fun theSecretsRowsStandOnlyWhereTheItemHasThemAtAndroidsPlaces() {
         val b = Bed()
         val back = listOf(IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND)
-        fun tail(id: String) = listOf(IphoneItemRows.MORE, IphoneItemRows.DELETE + "." + id, IphoneVaultRows.LOCK)
+        fun tail(id: String) = listOf(IphoneItemRows.MORE, IphoneItemEditRows.ROOT + "." + id, IphoneItemRows.DELETE + "." + id, IphoneVaultRows.LOCK)
         fun page(id: String): List<String> {
             val l = b.open(id)
             val ids = b.ids(l).filter { it.startsWith("vault.") }

@@ -161,13 +161,15 @@ class IphoneItemDeleteTest {
 
     private fun label(p: IphoneRow.Press): IphonePlaceholder = assertIs<IphoneText.Ph>(p.label).placeholder
 
-    /** The Delete press stands on [item]'s page as the page's last own row, after the quiet line, with no question. */
+    /** The Delete press stands on [item]'s page as the page's last own row, after the quiet line and the Edit press where one stands, with no question. */
     private fun assertOffered(b: Bed, item: String, what: String) {
         val ids = b.ids()
         val press = "$DELETE$item"
         val at = ids.indexOf(press)
         assertTrue(at > 0, "$what: the Delete press")
-        assertEquals(IphoneItemRows.MORE, ids[at - 1], "$what: directly after the quiet line")
+        val edit = "vault.item.edit.$item"
+        val before = if (ids[at - 1] == edit) at - 2 else at - 1
+        assertEquals(IphoneItemRows.MORE, ids[before], "$what: after the quiet line, directly or past the Edit press")
         assertEquals(IphoneVaultRows.LOCK, ids.getOrNull(at + 1), "$what: the page's last own row")
         val p = b.deletePress(item)
         assertEquals(IphonePressStyle.DANGER, p.style, "$what: the danger style")

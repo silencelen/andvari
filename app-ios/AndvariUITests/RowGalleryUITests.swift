@@ -3,12 +3,16 @@ import XCTest
 /// The gallery of rows of the shared code, drawn by the one view that draws any list of rows, in a Debug build started
 /// with `-AndvariNewEngine -AndvariRowGallery`. It walks every page and finds each row by its id (the ids of the shared
 /// code's gallery): an echoed input changes the title that follows it, a pick and a tick change the lines that follow
-/// them, a press that sends two of three inputs is enabled only once both hold text, and answers when pressed, and an
-/// entry of a long list, scrolled to where the lazy list has not built it yet, changes the line that names it. It
-/// reads no words: a line is held only against what it said before. When it fails, it prints what the app shows.
+/// them, a press that sends two of three inputs is enabled only once both hold text, and answers when pressed, an input
+/// that starts with a text holds the gallery's start text, a press that also takes an input that may be empty answers
+/// while that input holds nothing, and an entry of a long list, scrolled to where the lazy list
+/// has not built it yet, changes the line that names it. It reads no words but that start text: a line is held only
+/// against what it said before. When it fails, it prints what the app shows.
 final class RowGalleryUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.silencelen.andvari")
     private let wait: TimeInterval = 60
+    /// The text the gallery's started input starts with: the shared code's `IphoneGallery.START_TEXT`.
+    private let galleryStartText = "gallery start"
 
     override func setUp() {
         super.setUp()
@@ -67,6 +71,18 @@ final class RowGalleryUITests: XCTestCase {
         enabled(send, "the press that sends two of three inputs")
         send.tap()
         require("inputs.said", "the line its answer says")
+
+        // An input that starts with a text holds the gallery's start text.
+        let started = require("inputs.start", "the input that starts with a text")
+        XCTAssertTrue(holds(NSPredicate(format: "value == %@", galleryStartText), started), "the input that starts with a text holds another value; \(describeScreen())")
+
+        // A press that also takes an input that may be empty is enabled while that input holds nothing, and answers.
+        let emptySend = require("inputs.empty.send", "the press that takes an input that may be empty")
+        enabled(emptySend, "the press that takes an input that may be empty")
+        let emptySaid = require("inputs.said", "the line its answer says")
+        let emptyBefore = emptySaid.label
+        emptySend.tap()
+        changes(emptySaid, from: emptyBefore, "the line its answer says")
 
         // A tick changes the line that follows it.
         let tickLine = require("inputs.tick.line", "the line that follows the tick")

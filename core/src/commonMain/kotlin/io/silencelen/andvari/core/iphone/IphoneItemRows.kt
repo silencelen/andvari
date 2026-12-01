@@ -15,7 +15,9 @@ import io.silencelen.andvari.core.app.content.VaultSyncState
  * the person's press shows one; a secret is read from the engine only at a press, never at a build. The one-time code
  * stands after the password where the detail says the item has one: the engine's code of the moment of each build, with
  * its seconds and its copy press, or its label alone where the engine gives none. Where Android offers Delete
- * ([canDelete]), its press is the page's last row, asking first in place.
+ * ([canDelete]), its press is the page's last row, asking first in place, and where Android offers Edit ([canEdit]), its
+ * press stands directly before Delete's. While an editor stands on the page, its rows stand in place of all the page's own
+ * ([IphoneItemEditRows]).
  */
 internal object IphoneItemRows {
     const val BACK = "vault.item.back"
@@ -72,12 +74,15 @@ internal object IphoneItemRows {
     private const val PARTS = " · "
 
     fun rows(form: IphoneForm, content: VaultContent, d: ItemDetail, busy: Boolean, actions: IphoneActions): List<IphoneRow> {
+        // The page of this item as the model holds it: its secrets shown at the person's press, and its model.
+        val page = actions.itemOnShow?.takeIf { it.itemId == d.itemId }
+        // An editor standing on the page stands in place of all its rows.
+        val editor = page?.editor
+        if (page != null && editor != null) return IphoneItemEditRows.rows(form, page, editor, d, canDelete(d, content.state), busy, actions)
         val rows = ArrayList<IphoneRow>()
         rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), !busy) { actions.closeItem() }
         rows += IphoneRow.Title(NAME, IphoneText.Plain(d.name), false, false)
         rows += IphoneRow.Line(KIND, IphoneText.Plain(kindLine(content, d)), IphoneLineLook.QUIET)
-        // The page of this item as the model holds it: its secrets shown at the person's press, and its model.
-        val page = actions.itemOnShow?.takeIf { it.itemId == d.itemId }
         fun addSecret(id: String, label: IphonePlaceholder, f: SecretField) {
             if (page != null) rows += secretRows(form, page, id, label, f, busy, actions)
         }
@@ -119,13 +124,36 @@ internal object IphoneItemRows {
         if (d.hasNotes) addSecret(NOTES, IphonePlaceholder.ITEM_NOTES, SecretField.NOTES)
         // The history and changing are drawn later: one quiet line.
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
-        if (page != null && canDelete(d, content.state)) rows += deleteRows(form, page, d, busy, actions)
+        if (page != null && canDelete(d, content.state)) {
+            if (d.type in EDIT_KINDS) rows += editPress(form, page, busy, actions)
+            rows += deleteRows(form, page, d, busy, actions)
+        }
         return rows
     }
 
     /** Delete is offered only on an item this account may change, while something can be saved at all, as on Android. */
     fun canDelete(d: ItemDetail, state: ContentState): Boolean =
         d.editable && !state.serverStopped && state.sync != VaultSyncState.STOPPED
+
+    /** The kinds the editor changes, as the detail names them ([ItemDetail.type]), as on Android. */
+    private val EDIT_KINDS = listOf("login", "card", "note")
+
+    /** Edit is offered where Delete is ([canDelete]), on an item of a kind the editor changes, as on Android. */
+    fun canEdit(d: ItemDetail, state: ContentState): Boolean = canDelete(d, state) && d.type in EDIT_KINDS
+
+    /**
+     * The Edit press, as Android's page offers it directly before Delete: its tap opens the editor on [page]
+     * ([IphoneActions.openItemEditor]) and changes nothing in the item. It carries the item's id, so a press kept from one
+     * item's page is never offered on another's.
+     */
+    private fun editPress(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, busy: Boolean, actions: IphoneActions): IphoneRow.Press {
+        val itemId = page.itemId
+        val label = IphoneSentences.placeholder(IphonePlaceholder.ITEM_EDIT_BUTTON)
+        return form.press("${IphoneItemEditRows.ROOT}.$itemId", label, null, IphonePressStyle.MAIN,!busy && !page.deleting, false, emptyList()) { _, run ->
+            actions.openItemEditor(itemId)
+            run.done()
+        }
+    }
 
     /**
      * The delete's rows, as Android's page offers it: the Delete press in the danger style, which opens the question and

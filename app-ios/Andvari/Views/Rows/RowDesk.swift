@@ -16,13 +16,22 @@ struct RowTyped {
     let reset: Int32
 }
 
+/// An input whose start text was asked for: under this key, this id and this reset number it is never asked again.
+struct RowAsked: Hashable {
+    let key: String
+    let id: String
+    let reset: Int32
+}
+
 /// What the row views need to know of the whole list: every input with its reset number, every press by its id
-/// (the rows inside a notice and an ask included), the way back drawn in the bar, and the question drawn over the
-/// screen.
+/// (the rows inside a notice and an ask included), the inputs that start with a text, the way back drawn in the bar, and
+/// the question drawn over the screen.
 struct RowShape {
     let key: String
     let resets: [String: Int32]
     let presses: [String: IphoneRow.Press]
+    /// The inputs that start with a text, by id.
+    let starts: [String: IphoneRow.Input]
     let back: IphoneRow.Back?
     let over: IphoneRow.Ask?
     /// The key and every input with its reset number: it changes exactly when a typed text may have to be forgotten.
@@ -31,11 +40,15 @@ struct RowShape {
     init(_ list: IphoneRowList) {
         var resets: [String: Int32] = [:]
         var presses: [String: IphoneRow.Press] = [:]
+        var starts: [String: IphoneRow.Input] = [:]
         func walk(_ rows: [IphoneRow]) {
             for row in rows {
                 switch row {
                 case let input as IphoneRow.Input:
                     resets[RowNames.id(input)] = input.reset
+                    if input.start != nil {
+                        starts[RowNames.id(input)] = input
+                    }
                 case let press as IphoneRow.Press:
                     presses[RowNames.id(press)] = press
                 case let notice as IphoneRow.Notice:
@@ -68,6 +81,7 @@ struct RowShape {
         key = list.screenKey
         self.resets = resets
         self.presses = presses
+        self.starts = starts
         self.back = back
         self.over = over
         signature = list.screenKey + "|" + resets.keys.sorted().map { "\($0)=\(resets[$0] ?? 0)" }.joined(separator: "|")
@@ -99,6 +113,8 @@ struct RowContext {
 @MainActor
 final class RowDesk: ObservableObject {
     @Published private var typed: [String: RowTyped] = [:]
+    /// The starts already asked for; a start's answer lives in `typed` only.
+    private var asked: Set<RowAsked> = []
     @Published private(set) var revealed: Set<String> = []
     private var revealedKey = ""
     @Published var fileToSave: RowFile?
@@ -117,10 +133,26 @@ final class RowDesk: ObservableObject {
     }
 
     /// Forgets every text that no longer counts (another key, another reset number, an input the list no longer has),
-    /// and every shown field the list no longer has; under a new key every field is hidden again.
+    /// and every shown field the list no longer has; under a new key every field is hidden again. Then each input that
+    /// starts with a text is asked for it once under its key and reset number; an answer becomes its typed text where
+    /// none counts yet, and is forgotten as typed text is. A start text is not echoed.
     func keep(_ shape: RowShape) {
         typed = typed.filter { pair in
             pair.value.key == shape.key && shape.resets[pair.key] == pair.value.reset
+        }
+        asked = asked.filter { mark in
+            mark.key == shape.key && shape.resets[mark.id] == mark.reset
+        }
+        for (id, input) in shape.starts {
+            guard let reset = shape.resets[id] else { continue }
+            let mark = RowAsked(key: shape.key, id: id, reset: reset)
+            guard !asked.contains(mark) else { continue }
+            asked.insert(mark)
+            guard let started = RowNames.start(input) else { continue }
+            if let entry = typed[id], entry.key == shape.key, entry.reset == reset {
+                continue
+            }
+            typed[id] = RowTyped(text: started, key: shape.key, reset: reset)
         }
         if revealedKey != shape.key {
             revealed = []
@@ -141,7 +173,8 @@ final class RowDesk: ObservableObject {
         }
     }
 
-    /// Whether a press can be pressed now: the row enables it, it is not busy, and every input it sends holds text.
+    /// Whether a press can be pressed now: the row enables it, it is not busy, and every input it sends holds text;
+    /// an input in its `mayBeEmpty` never holds it back.
     func canPress(_ row: IphoneRow.Press, shape: RowShape) -> Bool {
         guard row.enabled, !row.busy else { return false }
         for id in row.sends where text(id, shape: shape).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -150,13 +183,16 @@ final class RowDesk: ObservableObject {
         return true
     }
 
-    /// A press with the texts of exactly its `sends`. A press that returns a file asks the shared code for it and
+    /// A press with the texts of exactly its `sends` and its `mayBeEmpty`, the latter empty where nothing was typed. A press that returns a file asks the shared code for it and
     /// keeps it for the system's sheet for saving a file. A press that gives a clip asks the shared code for it and
     /// copies it with its own time; it keeps nothing.
     func press(_ row: IphoneRow.Press, shape: RowShape) {
         guard canPress(row, shape: shape) else { return }
         var given: [String: String] = [:]
         for id in row.sends {
+            given[id] = text(id, shape: shape)
+        }
+        for id in row.mayBeEmpty {
             given[id] = text(id, shape: shape)
         }
         if row.givesClip {

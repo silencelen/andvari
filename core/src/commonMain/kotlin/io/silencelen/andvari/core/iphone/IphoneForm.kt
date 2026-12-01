@@ -29,7 +29,8 @@ import kotlinx.coroutines.CancellationException
  * Every change calls [changed] once, so that Swift asks for the rows again; every list read calls [listed]. Taps run
  * inside the containment of a plain call of [IphoneActions]: a fault is said once above the screen, the lock is said as
  * the lock, a cancellation leaves the call. It keeps no typed text but that of an echoed input of the newest list; a
- * secret kind is never echoed ([IphoneRow.Input.echo]).
+ * secret kind is never echoed ([IphoneRow.Input.echo]). Of an input's start text it keeps the reader only, never an
+ * answer ([start]).
  */
 internal class IphoneForm(
     private val model: IphoneTrustModel,
@@ -52,6 +53,14 @@ internal class IphoneForm(
      */
     private var offers: Map<List<String>, IphoneTap> = HashMap()
     private var scans: Map<List<String>, IphoneScanRead> = HashMap()
+
+    /**
+     * The reader of the start text of each input the newest list read draws exactly once, with a start ([start]), by
+     * the input's id. [startsMade] holds the readers the build under way has made ([input]); a list read keeps only
+     * those of the inputs its walk finds so, and a build at a tap keeps none.
+     */
+    private var starts: Map<String, () -> String?> = HashMap()
+    private var startsMade = HashMap<String, () -> String?>()
 
     /**
      * The build of the newest list of this form ([list]): a tap that the newest list offers is checked against the list
@@ -126,6 +135,7 @@ internal class IphoneForm(
         tickIds = emptySet()
         offers = HashMap()
         scans = HashMap()
+        starts = HashMap()
         build = null
     }
 
@@ -142,12 +152,15 @@ internal class IphoneForm(
         follow(screenKey)
         listed(this)
         this.build = build
+        startsMade = HashMap()
         building++
         val rows = try {
             build()
         } finally {
             building--
         }
+        val made = startsMade
+        startsMade = HashMap()
         val walked = walked(rows)
         // A read places the taps it hands out; a build at a tap ([fresh]) never moves them.
         walked.placeTaps()
@@ -155,6 +168,7 @@ internal class IphoneForm(
         tickIds = walked.tick
         offers = walked.taps
         scans = walked.scans
+        starts = made.filterKeys { it in walked.starts }
         echoes.keys.retainAll(walked.echo)
         return IphoneRowList(screenKey, rows, centred, backRefused, keepAwake)
     }
@@ -174,6 +188,8 @@ internal class IphoneForm(
          * secret kind, so that an id drawn once as a secret and once not is held to the rule of a plain input.
          */
         val inputs: Map<String, Boolean>,
+        /** The ids drawn by exactly one input, and that input with a start of its own id. */
+        val starts: Set<String>,
         private val tapPlaces: Map<IphoneTap, List<String>?>,
         private val scanPlaces: Map<IphoneScanRead, List<String>?>,
     ) {
@@ -193,6 +209,8 @@ internal class IphoneForm(
         val echo = HashSet<String>()
         val tick = HashSet<String>()
         val inputs = HashMap<String, Boolean>()
+        val inputCount = HashMap<String, Int>()
+        val started = HashSet<String>()
         val offered = HashMap<List<String>, IphoneTap>()
         val scanned = HashMap<List<String>, IphoneScanRead>()
         val claims = HashMap<List<String>, Int>()
@@ -208,7 +226,11 @@ internal class IphoneForm(
         }
         placed(rows, TOP) { r, place ->
             if (r is IphoneRow.Input && r.echo) echo += r.id
-            if (r is IphoneRow.Input) inputs[r.id] = (inputs[r.id] ?: true) && r.kind.secret
+            if (r is IphoneRow.Input) {
+                inputs[r.id] = (inputs[r.id] ?: true) && r.kind.secret
+                inputCount[r.id] = (inputCount[r.id] ?: 0) + 1
+                if (r.start?.id == r.id) started += r.id
+            }
             if (r is IphoneRow.Tick && r.enabled) tick += r.id
             val tap = when (r) {
                 is IphoneRow.Press -> r.tap
@@ -238,7 +260,9 @@ internal class IphoneForm(
                 scanned -= at
             }
         }
-        return Walked(offered, scanned, echo, tick, inputs, tapPlaces, scanPlaces)
+        // An id drawn by two inputs has no start: neither asks the other's reader.
+        val startIds = started.filterTo(HashSet()) { inputCount[it] == 1 }
+        return Walked(offered, scanned, echo, tick, inputs, startIds, tapPlaces, scanPlaces)
     }
 
     /**
@@ -256,6 +280,7 @@ internal class IphoneForm(
             return null
         } finally {
             building--
+            startsMade = HashMap()
         }
         return walked(rows)
     }
@@ -379,14 +404,30 @@ internal class IphoneForm(
         busy: Boolean,
         sends: List<String>,
         action: (Map<String, String>, IphoneRun) -> Unit,
+    ): IphoneRow.Press = press(id, label, under, style, enabled, busy, sends, emptyList(), action)
+
+    /**
+     * A press that also hands its action the inputs of [mayBeEmpty], each exactly as typed or the empty text where
+     * nothing was typed ([IphoneRow.Press.mayBeEmpty]).
+     */
+    fun press(
+        id: String,
+        label: IphoneText,
+        under: IphoneText?,
+        style: IphonePressStyle,
+        enabled: Boolean,
+        busy: Boolean,
+        sends: List<String>,
+        mayBeEmpty: List<String>,
+        action: (Map<String, String>, IphoneRun) -> Unit,
     ): IphoneRow.Press {
         val shownBusy = busy || running(id)
-        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, sends, false, false, tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null))
+        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, sends, mayBeEmpty, false, false, tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null, mayBeEmpty = mayBeEmpty))
     }
 
     /** A press whose tap makes a file to save ([IphoneTap.file]); its [IphoneTap.press] does nothing. */
     fun filePress(id: String, label: IphoneText, style: IphonePressStyle, enabled: Boolean, sends: List<String>, file: (Map<String, String>) -> IphoneFile?): IphoneRow.Press =
-        IphoneRow.Press(id, label, null, style, enabled, false, sends, true, false, tapOf(listOf("file", id), id, sends, enabled, null, file))
+        IphoneRow.Press(id, label, null, style, enabled, false, sends, emptyList(), true, false, tapOf(listOf("file", id), id, sends, enabled, null, file))
 
     /**
      * A press whose tap gives a text for the clipboard ([IphoneTap.clip]); its [IphoneTap.press] and [IphoneTap.file] do
@@ -406,7 +447,7 @@ internal class IphoneForm(
             val made = text()
             if (made.isNullOrEmpty()) null else IphoneClip(made, clipTime(goneAfterMs()))
         }
-        return IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), false, true, tapOf(listOf("clip", id), id, emptyList(), enabled, null, null, clip))
+        return IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), emptyList(), false, true, tapOf(listOf("clip", id), id, emptyList(), enabled, null, null, clip))
     }
 
     fun back(id: String, label: IphoneText, enabled: Boolean, action: () -> Unit): IphoneRow.Back =
@@ -440,9 +481,26 @@ internal class IphoneForm(
 
     fun tickRow(id: String, label: IphoneText, enabled: Boolean): IphoneRow.Tick = IphoneRow.Tick(id, label, ticked(id), enabled, IphoneTickTap(this, key, generation, id))
 
-    /** An input with this form's reset number for [id]; a secret [kind] is never echoed ([IphoneRow.Input.echo]). */
-    fun input(id: String, label: IphoneText, kind: IphoneInputKind, mono: Boolean, eye: Boolean, strength: Boolean, echo: Boolean, returnKey: String?): IphoneRow.Input =
-        IphoneRow.Input(id, label, kind, mono, eye, strength, echo, resetOf(id), returnKey, IphoneTextTap(this, key, generation, id))
+    /**
+     * An input with this form's reset number for [id]; a secret [kind] is never echoed ([IphoneRow.Input.echo]). With a
+     * [start], the row gets an [IphoneStartTap] and the form keeps [start] for [id] of the list being built: it is called
+     * only at an ask of that tap ([start]), never here.
+     */
+    fun input(
+        id: String,
+        label: IphoneText,
+        kind: IphoneInputKind,
+        mono: Boolean,
+        eye: Boolean,
+        strength: Boolean,
+        echo: Boolean,
+        returnKey: String?,
+        start: (() -> String?)? = null,
+    ): IphoneRow.Input {
+        if (start != null) startsMade[id] = start
+        val startTap = if (start != null) IphoneStartTap(this, key, generation, id) else null
+        return IphoneRow.Input(id, label, kind, mono, eye, strength, echo, resetOf(id), returnKey, IphoneTextTap(this, key, generation, id), startTap)
+    }
 
     fun scan(id: String, label: IphoneText, enabled: Boolean, reader: (String) -> Unit): IphoneRow.Scan =
         IphoneRow.Scan(id, label, enabled, IphoneScanRead(this, key, generation, listOf("scan", id), enabled, reader))
@@ -459,7 +517,8 @@ internal class IphoneForm(
         action: ((Map<String, String>, IphoneRun) -> Unit)?,
         file: ((Map<String, String>) -> IphoneFile?)?,
         clip: (() -> IphoneClip?)? = null,
-    ) = IphoneTap(this, key, generation, offer, id, sends, live, action, file, clip)
+        mayBeEmpty: List<String> = emptyList(),
+    ) = IphoneTap(this, key, generation, offer, id, sends, mayBeEmpty, live, action, file, clip)
 
     // ---- the taps ----
 
@@ -496,13 +555,14 @@ internal class IphoneForm(
 
     /**
      * A press acts as the same press of the list built at the tap: its action gets the texts that row [IphoneTap.sends]
-     * and no other, and runs only while each of them is an input of that list and holds a text it takes ([named]). One
-     * run in flight for each press of each key: a second press before the first ended does nothing.
+     * and [IphoneTap.mayBeEmpty] and no other, and runs only while each of them is an input of that list and each of
+     * its sends holds a text it takes ([named]). One run in flight for each press of each key: a second press before
+     * the first ended does nothing.
      */
     fun press(tap: IphoneTap, typed: Map<String, String>) {
         val (now, list) = offeredIn(tap) ?: return
         val action = now.action ?: return
-        val given = named(now.sends, list, typed) ?: return
+        val given = named(now.sends, now.mayBeEmpty, list, typed) ?: return
         val running = now.key to now.id
         if (running in inFlight) return
         inFlight += running
@@ -514,7 +574,7 @@ internal class IphoneForm(
     fun file(tap: IphoneTap, typed: Map<String, String>): IphoneFile? {
         val (now, list) = offeredIn(tap) ?: return null
         val make = now.makeFile ?: return null
-        val given = named(now.sends, list, typed) ?: return null
+        val given = named(now.sends, now.mayBeEmpty, list, typed) ?: return null
         var made: IphoneFile? = null
         contained({}) { made = make(given) }
         return made
@@ -527,6 +587,24 @@ internal class IphoneForm(
         var made: IphoneClip? = null
         contained({}) { made = make() }
         return made
+    }
+
+    /**
+     * The text the input of [tap] starts with: the reader of [tap]'s id in the newest list read is called now and its
+     * answer returned, only while the form holds [tap] ([holds]) and that list draws exactly one input of that id, with a
+     * start; otherwise null, and no reader is called. Asked while the form builds, it answers null. A reader that throws
+     * is said as a press's fault is said ([tell]) and answers null. The form keeps nothing of the answer.
+     */
+    fun start(tap: IphoneStartTap): String? {
+        if (building > 0) return null
+        if (!holds(tap.key, tap.generation)) return null
+        val reader = starts[tap.id] ?: return null
+        return try {
+            reader()
+        } catch (t: Throwable) {
+            tell(t)
+            null
+        }
     }
 
     /** A scan read hands its code to the reader of the same scan of the list built at the read, as [offered] says. */
@@ -562,15 +640,22 @@ internal class IphoneForm(
      * The texts of [sends], each from [typed] exactly as typed; null when one of them is no input of [list] (the list
      * built at the tap, never what the tap says), is missing, or holds no text it takes. A secret input takes any text
      * but the empty one, spaces only too, as a password made of spaces is sent as typed; every other input takes no
-     * blank text.
+     * blank text. After them the texts of [mayBeEmpty], each from [typed] exactly as typed or the empty text where
+     * [typed] has none; null when one of them is no input of [list]. An id that stands in [sends] as well is held to
+     * the rule of [sends] alone.
      */
-    private fun named(sends: List<String>, list: Walked, typed: Map<String, String>): Map<String, String>? {
+    private fun named(sends: List<String>, mayBeEmpty: List<String>, list: Walked, typed: Map<String, String>): Map<String, String>? {
         val out = LinkedHashMap<String, String>()
         for (id in sends) {
             val secret = list.inputs[id] ?: return null
             val t = typed[id] ?: return null
             if (if (secret) t.isEmpty() else t.isBlank()) return null
             out[id] = t
+        }
+        for (id in mayBeEmpty) {
+            if (id in out) continue
+            if (id !in list.inputs) return null
+            out[id] = typed[id] ?: ""
         }
         return out
     }
