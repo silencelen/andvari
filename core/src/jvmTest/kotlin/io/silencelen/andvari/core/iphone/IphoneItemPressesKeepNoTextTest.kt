@@ -2,6 +2,8 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.content.FakeVaultContent
 import io.silencelen.andvari.core.app.fake.FakeScene
+import io.silencelen.andvari.core.client.ItemDoc
+import io.silencelen.andvari.core.client.LoginData
 import java.util.IdentityHashMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,6 +96,29 @@ class IphoneItemPressesKeepNoTextTest {
         assertEquals(null, keeps(held, b.word), "the item on show keeps no copied text")
         assertEquals(null, keeps(copy.makeClip, b.word), "after the copy the press keeps no text")
         for ((part, flow) in watchedOf(b.m)) assertFalse(flow.value.toString().contains(b.word), "$part holds no copied text")
+    }
+
+    @Test
+    fun afterACopyOfAPlainFieldAndOfTheCodeTheItemOnShowKeepsNoCopiedText() {
+        val b = Bed()
+        val coded = assertNotNull(b.api.fakeContent).seed(
+            FakeVaultContent.PERSONAL_VAULT_ID,
+            ItemDoc(type = "login", name = "Mail", login = LoginData("rowan-c", "held-text-8", listOf("https://mail.example"), "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP")),
+        )
+        b.m.onSnapshot(b.api.snapshot)
+        val many = assertIs<IphoneRow.Many>(b.rows().single { it.id == IphoneVaultRows.ITEMS })
+        many.entries.single { it.id == coded }.tap.press(emptyMap())
+        assertEquals(coded, b.m.itemOnShow.value?.itemId, "the bed: the page with a code")
+        val copied = ArrayList<String>()
+        for (mark in listOf("vault.item.username.copy", "vault.item.code.copy")) {
+            val clip = assertNotNull(b.press("$mark.$coded").tap.clip(), "$mark: the bed: a clip")
+            assertTrue(clip.text.isNotEmpty(), "$mark: the bed: a copied text")
+            copied += clip.text
+            val held = assertNotNull(b.m.itemOnShow.value, "$mark: the item on show")
+            assertEquals(mark, held.copied, "$mark: the press's mark")
+            for (text in copied) assertEquals(null, keeps(held, text), "$mark: the item on show keeps no copied text")
+        }
+        b.crashes.none()
     }
 
     /** The walker's own bed: it finds a text that a closure does hold. */

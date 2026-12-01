@@ -383,6 +383,9 @@ private val itemOpen: (FaultBed) -> Unit = { b ->
     assertNotNull(b.m.itemOnShow.value, "the bed: the page is on show")
 }
 
+/** The delete question open on the page on show, where a page is on show. */
+private val deleteAsked: (FaultBed) -> Unit = { b -> b.m.itemOnShow.value?.let { b.actions.askDeleteItem(it.itemId) } }
+
 private val signOutMade: (FaultBed) -> Unit ={ b -> b.ask = b.actions.askSignOut() }
 private val signOutOpen: (FaultBed) -> Unit = { b -> assertNotNull(b.ask).open() }
 private val nothingOpen: (FaultBed) -> Unit = {}
@@ -402,6 +405,16 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.closeItem", FakeScene.VAULTS, itemOpen) { b -> { b.actions.closeItem() } },
     move("actions.showSecret", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.showSecret(id, SecretField.NOTES) } },
     move("actions.hideSecret", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.hideSecret(id, SecretField.NOTES) } },
+    move("actions.askDeleteItem", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.askDeleteItem(id) } },
+    FaultRow("actions.keepItem", FakeScene.VAULTS, setUp = itemOpen, arm = deleteAsked) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { _ -> b.actions.keepItem(id) } },
+    // A call of the content, as a show is: its answer is the content's, which no fault of the engine's members reaches.
+    FaultRow("actions.deleteItem", FakeScene.VAULTS, setUp = itemOpen, arm = deleteAsked) { b ->
+        // A call made after the item was deleted finds no page: it is made all the same, for no item.
+        val page = b.m.itemOnShow.value
+        val id = page?.itemId.orEmpty()
+        val opening: Any = page?.opening ?: Any()
+        ({ _ -> b.actions.deleteItem(id, opening) {} })
+    },
     getter("actions.contentState") { it.contentState },
     getter("actions.itemOnShow") { it.itemOnShow },
     move("actions.back", FakeScene.SIGN_IN_SERVER) { b -> { b.actions.back() } },

@@ -242,7 +242,7 @@ class IphoneItemHiddenFieldsTest {
     fun theSecretsRowsStandOnlyWhereTheItemHasThemAtAndroidsPlaces() {
         val b = Bed()
         val back = listOf(IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND)
-        val tail = listOf(IphoneItemRows.MORE, IphoneVaultRows.LOCK)
+        fun tail(id: String) = listOf(IphoneItemRows.MORE, IphoneItemRows.DELETE + "." + id, IphoneVaultRows.LOCK)
         fun page(id: String): List<String> {
             val l = b.open(id)
             val ids = b.ids(l).filter { it.startsWith("vault.") }
@@ -252,16 +252,16 @@ class IphoneItemHiddenFieldsTest {
         }
         assertEquals(
             back + listOf(IphoneItemRows.USERNAME, IphoneItemRows.USERNAME + ".value", "${IphoneItemRows.USERNAME}.copy.${b.login}") + secretIds(IphoneItemRows.PASSWORD_ROW, b.login) +
-                listOf(IphoneItemRows.ADDRESS + ".0", IphoneItemRows.ADDRESS + ".0.value") + tail,
+                listOf(IphoneItemRows.ADDRESS + ".0", IphoneItemRows.ADDRESS + ".0.value") + tail(b.login),
             page(b.login),
         )
         assertEquals(
             back + listOf(IphoneItemRows.CARDHOLDER, IphoneItemRows.CARDHOLDER + ".value", "${IphoneItemRows.CARDHOLDER}.copy.${b.card}") + secretIds(IphoneItemRows.CARD_NUMBER, b.card) +
                 listOf(IphoneItemRows.EXPIRY, IphoneItemRows.EXPIRY + ".value", "${IphoneItemRows.EXPIRY}.copy.${b.card}") + secretIds(IphoneItemRows.CARD_CODE, b.card) +
-                listOf(IphoneItemRows.POSTAL, IphoneItemRows.POSTAL + ".value", "${IphoneItemRows.POSTAL}.copy.${b.card}") + secretIds(IphoneItemRows.NOTES, b.card) + tail,
+                listOf(IphoneItemRows.POSTAL, IphoneItemRows.POSTAL + ".value", "${IphoneItemRows.POSTAL}.copy.${b.card}") + secretIds(IphoneItemRows.NOTES, b.card) + tail(b.card),
             page(b.card),
         )
-        assertEquals(back + secretIds(IphoneItemRows.NOTES, b.note) + tail, page(b.note))
+        assertEquals(back + secretIds(IphoneItemRows.NOTES, b.note) + tail(b.note), page(b.note))
         val secrets = listOf(IphoneItemRows.PASSWORD_ROW, IphoneItemRows.CARD_NUMBER, IphoneItemRows.CARD_CODE, IphoneItemRows.NOTES)
         for (bare in listOf(b.bareLogin, b.bareCard)) {
             assertTrue(page(bare).none { id -> secrets.any { id == it || id.startsWith("$it.") } }, "a bare item has no secret's row")

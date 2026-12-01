@@ -288,7 +288,8 @@ internal fun counted(n: Long, many: IphonePlaceholder, one: IphonePlaceholder, v
  * The lines of the iPhone's screens the design does not give. Each is shown as `⟦gloss⟧` until it has [words]; the
  * gloss says what the line is for and is not proposed wording. An entry of the same name as one of the Android app's
  * has that entry's gloss, and its words where that entry has words; some have approved words here that the Android
- * app's entry does not have yet.
+ * app's entry does not have yet. An entry carries its own gloss and words where the Android app's sentence is not true
+ * of an iPhone.
  */
 enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- generic ----
@@ -430,6 +431,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     ITEM_COPIED("copied", words = "Copied"),
     ITEM_COPIED_NOTE("copied: it leaves the clipboard in (n) seconds and is not shared with other devices", words = "Copied. It leaves the clipboard in {0} seconds and is not shared with your other devices."),
     ITEM_COPIED_NOTE_ONE("copied: it leaves the clipboard in one second and is not shared with other devices", words = "Copied. It leaves the clipboard in 1 second and is not shared with your other devices."),
+    ITEM_DELETE("delete", words = "Delete"),
+    ITEM_DELETE_CONFIRM("move this item to the trash?", words = "Move this item to the trash?"),
+    ITEM_KEEP("keep", words = "Keep"),
     SIGN_IN_BUTTON("sign in"),
     TWO_STEP_CODE_FIELD("two-step sign-in code", words = "Code from your authenticator app"),
     SIGN_IN_START_AGAIN("start the sign-in again"),

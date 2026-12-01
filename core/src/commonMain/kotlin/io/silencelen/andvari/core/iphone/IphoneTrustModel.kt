@@ -157,6 +157,8 @@ class IphoneTrustModel(
      * secrets the person asked to see on that page are held here only ([shown]), so whatever lets go of the item lets go
      * of them with it; a show or a hide makes a new one. Its text, when printed, holds none of them. The page's sign that a
      * copy was made is held here too, as the mark of the press and a time ([copied], [copiedUntil]), never the copied text.
+     * So is the delete of the page: its question standing ([deleteAsked]), a delete running ([deleting]) and the engine's
+     * message of a delete that was not done ([deleteSaid]).
      */
     class ItemOnShow internal constructor(
         val itemId: String,
@@ -169,7 +171,21 @@ class IphoneTrustModel(
         internal val copied: String? = null,
         /** The model's clock time until which [copied] stands; the first tick at or after it takes the sign away. */
         internal val copiedUntil: Long = 0L,
-    )
+        /** The question whether to delete the item stands on the page ([askDeleteItem]). */
+        internal val deleteAsked: Boolean = false,
+        /** The item's delete, launched from this page's question, has not answered yet ([deleteItemAnswering]). */
+        internal val deleting: Boolean = false,
+        /** The engine's message of a delete that was not done, said on the page; null for none. Never a secret. */
+        internal val deleteSaid: String? = null,
+    ) {
+        /** This page made anew with [shown] and the sign of a copy, its delete carried over. */
+        internal fun remade(shown: Map<SecretField, String>, copied: String?, copiedUntil: Long): ItemOnShow =
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid)
+
+        /** This page made anew with its delete as given, everything else carried over. */
+        internal fun withDelete(asked: Boolean, running: Boolean, said: String?): ItemOnShow =
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, asked, running, said)
+    }
 
     private val itemFlow = MutableStateFlow<ItemOnShow?>(null)
 
@@ -221,14 +237,14 @@ class IphoneTrustModel(
         val (held, shown) = onShowIn(itemId) ?: return
         val text = shown.revealSecret(itemId, field)
         if (text.isNullOrEmpty() || itemFlow.value !== held) return
-        itemFlow.value = ItemOnShow(itemId, held.opening, held.shown + (field to text), this, held.copied, held.copiedUntil)
+        itemFlow.value = held.remade(held.shown + (field to text), held.copied, held.copiedUntil)
     }
 
     /** Hide the secret [field] of [itemId] again: the item on show is made anew without it. */
     internal fun hideSecret(itemId: String, field: SecretField) {
         val held = itemFlow.value ?: return
         if (held.itemId != itemId || field !in held.shown) return
-        itemFlow.value = ItemOnShow(itemId, held.opening, held.shown - field, this, held.copied, held.copiedUntil)
+        itemFlow.value = held.remade(held.shown - field, held.copied, held.copiedUntil)
     }
 
     /**
@@ -271,7 +287,7 @@ class IphoneTrustModel(
      */
     private fun signCopy(held: ItemOnShow, mark: String, text: String?): String? {
         if (text.isNullOrEmpty() || itemFlow.value !== held) return text
-        itemFlow.value = ItemOnShow(held.itemId, held.opening, held.shown, this, mark, clockNow() + COPIED_LINE_MS)
+        itemFlow.value = held.remade(held.shown, mark, clockNow() + COPIED_LINE_MS)
         return text
     }
 
@@ -283,7 +299,7 @@ class IphoneTrustModel(
         val held = itemFlow.value ?: return
         if (held.copied == null) return
         if (now < held.copiedUntil && held.copiedUntil - now <= COPIED_LINE_MS) return
-        itemFlow.value = ItemOnShow(held.itemId, held.opening, held.shown, this)
+        itemFlow.value = held.remade(held.shown, null, 0L)
     }
 
     /**
@@ -309,6 +325,123 @@ class IphoneTrustModel(
         val detail = if (shown != null && shown.opening === held.opening) shown.itemDetail(held.itemId) else null
         if (detail == null && itemFlow.value === held) itemFlow.value = null
         return detail
+    }
+
+    // ---- deleting the item on show, after a question on its own page ----
+
+    /** A delete of an item is under way: one at a time for the whole model, whichever page asked. */
+    private var deleteUnderWay = false
+
+    /**
+     * The item [itemId] may be deleted from its page now, as Android offers it ([IphoneItemRows.canDelete]), read from
+     * [shown]: its detail and its state. A fault while reading is contained and said above; nothing may be deleted then.
+     */
+    private fun deletable(shown: GuardedContent, itemId: String): Boolean {
+        val detail = shown.itemDetail(itemId) ?: return false
+        return try {
+            IphoneItemRows.canDelete(detail, shown.state)
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            false
+        }
+    }
+
+    /**
+     * Delete on the page of [itemId]: the question opens on that page, once every other question has closed, and the
+     * message of an earlier delete that was not done goes. Only while that item is on show in the content handed now, may
+     * be deleted there, and no delete of it runs. Nothing is deleted.
+     */
+    internal fun askDeleteItem(itemId: String) {
+        val (held, shown) = onShowIn(itemId) ?: return
+        if (held.deleteAsked || held.deleting || deleteUnderWay) return
+        if (!deletable(shown, itemId)) return
+        closeAsks()
+        val now = itemFlow.value ?: return
+        if (now.itemId != itemId || now.opening !== held.opening) return
+        itemFlow.value = now.withDelete(asked = true, running = false, said = null)
+    }
+
+    /** Keep: the question on the page of [itemId] closes, and the item stays. Not while its delete runs. */
+    internal fun keepItem(itemId: String) {
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || !held.deleteAsked || held.deleting) return
+        itemFlow.value = held.withDelete(asked = false, running = false, said = held.deleteSaid)
+    }
+
+    /** The question of the page on show is taken away ([closeAsks]); a running delete's mark and a message stay. */
+    private fun closeDeleteAsk() {
+        val held = itemFlow.value ?: return
+        if (held.deleteAsked) itemFlow.value = held.withDelete(asked = false, running = held.deleting, said = held.deleteSaid)
+    }
+
+    /**
+     * The question's yes on the page of [itemId] built in [opening]: the engine deletes that item, once
+     * ([VaultContent.deleteItem]), through the guarded content handed now. Only where that item is on show in that
+     * opening, its question stands, it may be deleted there and no delete runs; otherwise nothing is launched and null is
+     * answered. The engine's answer is handed to [after], and taken by the page only while that same item of that opening
+     * is still on show with its delete running ([deleteAnswered]).
+     */
+    internal fun deleteItemAnswering(itemId: String, opening: Any, after: (ActionResult) -> Unit): Job? {
+        if (deleteUnderWay) return null
+        val (held, shown) = onShowIn(itemId) ?: return null
+        if (held.opening !== opening || !held.deleteAsked || held.deleting) return null
+        if (!deletable(shown, itemId)) return null
+        val now = itemFlow.value ?: return null
+        if (now !== held) return null
+        deleteUnderWay = true
+        itemFlow.value = held.withDelete(asked = true, running = true, said = null)
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = shown.deleteItem(itemId)
+                    deleteAnswered(itemId, opening, r)
+                    after(r)
+                } finally {
+                    deleteEnded(itemId, opening)
+                }
+            }
+        } catch (t: Throwable) {
+            deleteEnded(itemId, opening)
+            throw t
+        }
+    }
+
+    /**
+     * The engine's answer [r] to the delete of [itemId] asked in [opening], taken only while that item of that opening is
+     * on show with its delete running: done, the page is let go of and the items are drawn; the model's own contained
+     * failure, its line is said ([containedLine]) and the question closes; a message of the engine's, it is held for the
+     * page and the question closes; no message, the question closes and nothing is said.
+     */
+    private fun deleteAnswered(itemId: String, opening: Any, r: ActionResult) {
+        if (closed) return
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || held.opening !== opening || !held.deleting) return
+        val line = containedLine(r)
+        when {
+            r is ActionResult.Ok -> itemFlow.value = null
+            line != null -> {
+                itemFlow.value = held.withDelete(asked = false, running = false, said = null)
+                say(line)
+            }
+            else -> {
+                val message = when (r) {
+                    is ActionResult.Failed -> r.message
+                    is ActionResult.NotDone -> r.message
+                    else -> null
+                }
+                itemFlow.value = held.withDelete(asked = false, running = false, said = message?.takeIf { it.isNotEmpty() })
+            }
+        }
+    }
+
+    /** The delete of [itemId] asked in [opening] ended, answered or not: its marks are taken off. */
+    private fun deleteEnded(itemId: String, opening: Any) {
+        deleteUnderWay = false
+        val held = itemFlow.value ?: return
+        if (held.itemId == itemId && held.opening === opening && held.deleting) {
+            itemFlow.value = held.withDelete(asked = held.deleteAsked, running = false, said = held.deleteSaid)
+        }
     }
 
     private fun refreshUnreadable(s: AppSnapshot) {
@@ -919,11 +1052,14 @@ class IphoneTrustModel(
     /**
      * The app came back to the foreground, contained. A lock that fell due while the app was away is made FIRST, and only
      * then is the shared code told that the app is back: told first, it would take a kit that was never drawn as seen.
+     * After that an item's page is brought to now as a tick would ([followItemOnShow]), contained as a tick is, so that
+     * the screen shows no code that ran out nor a copy's sign whose time is over until the next tick.
      */
     fun returnedToForeground() {
         kitContained { lockIfDue(api.snapshot) }
         away = false
         contained { api.returnedToForeground() }
+        kitContained { followItemOnShow(api.snapshot) }
         kitContained { refreshKeepScreenOn() }
     }
 
@@ -1078,6 +1214,18 @@ class IphoneTrustModel(
         return s.phase == AppPhase.UNLOCKED && (lockFailedOver != null || idleLockDueInMs(s) == 0L)
     }
 
+    /**
+     * The item's page brought to the clock's now: the one-time code's beat ([beatCode]) and the end of a copy's sign
+     * ([endCopySign]). Not while a lock is due now over [s]: nothing of an item is read for a vault that locks. Run at
+     * each tick and at the return to the foreground, so the page is current at once, with no tick between.
+     */
+    private fun followItemOnShow(s: AppSnapshot) {
+        if (idleLockDueInMs(s) == 0L) return
+        val now = clockNow()
+        beatCode(now)
+        endCopySign(now)
+    }
+
     /** A lock that is due is made now, before anything else is done or handed; true when it was. */
     private fun lockIfDue(s: AppSnapshot): Boolean {
         if (!locksNow(s) || idleLockDueInMs(s) != 0L) return false
@@ -1089,13 +1237,8 @@ class IphoneTrustModel(
     private fun tickNow() {
         val s = api.snapshot
         followKitOnShow(s)
-        // The one-time code's beat and the end of a copy's sign, before the kit's count below can return early; not while a
-        // lock is due now.
-        if (idleLockDueInMs(s) != 0L) {
-            val now = clockNow()
-            beatCode(now)
-            endCopySign(now)
-        }
+        // Before the kit's count below can return early.
+        followItemOnShow(s)
         // Every kit carries the engine's limit and its warning: counted on this one timer from the later of the kit coming
         // on show and the last touch or key. At the limit the model locks; the lock wipes the kit. The app's own window
         // stays only for a kit that carries no limit.
@@ -1500,6 +1643,7 @@ class IphoneTrustModel(
         forgetServerShownAtMs = null
         forgetOtherAskFlow.value = null
         forgetOtherShownAtMs = null
+        closeDeleteAsk()
         askKind = null
         askSubject = null
     }

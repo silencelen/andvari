@@ -2,7 +2,9 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.ItemDetail
 import io.silencelen.andvari.core.app.SecretField
+import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
+import io.silencelen.andvari.core.app.content.VaultSyncState
 
 /**
  * The rows of an item's own page, drawn by the open vault's list in place of its search and its items
@@ -12,7 +14,8 @@ import io.silencelen.andvari.core.app.content.VaultContent
  * card's number and code and the notes stand at Android's places where the detail says the item has them, masked until
  * the person's press shows one; a secret is read from the engine only at a press, never at a build. The one-time code
  * stands after the password where the detail says the item has one: the engine's code of the moment of each build, with
- * its seconds and its copy press, or its label alone where the engine gives none.
+ * its seconds and its copy press, or its label alone where the engine gives none. Where Android offers Delete
+ * ([canDelete]), its press is the page's last row, asking first in place.
  */
 internal object IphoneItemRows {
     const val BACK = "vault.item.back"
@@ -29,6 +32,19 @@ internal object IphoneItemRows {
     const val NOTES = "vault.item.notes"
     const val CODE = "vault.item.code"
     const val MORE = "vault.item.more.notDrawn"
+
+    /** The Delete press's id, before a dot and the item's id; the root of the question's and the message's ids. */
+    const val DELETE = "vault.item.delete"
+
+    /** The question whether to delete, standing at the Delete press's place. */
+    const val DELETE_ASK = "$DELETE.ask"
+
+    /** What the question's line adds to the question's id. */
+    private const val ASK_LINE = ".line"
+
+    /** What the question's yes and no add to [DELETE], before the item's id. */
+    private const val YES = ".yes."
+    private const val KEEP = ".keep."
 
     /** What a hidden secret shows in its place, as Android's page shows it. */
     const val MASK = "••••••••••"
@@ -101,9 +117,46 @@ internal object IphoneItemRows {
             }
         }
         if (d.hasNotes) addSecret(NOTES, IphonePlaceholder.ITEM_NOTES, SecretField.NOTES)
-        // The history, changing and deleting are drawn later: one quiet line.
+        // The history and changing are drawn later: one quiet line.
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        if (page != null && canDelete(d, content.state)) rows += deleteRows(form, page, d, busy, actions)
         return rows
+    }
+
+    /** Delete is offered only on an item this account may change, while something can be saved at all, as on Android. */
+    fun canDelete(d: ItemDetail, state: ContentState): Boolean =
+        d.editable && !state.serverStopped && state.sync != VaultSyncState.STOPPED
+
+    /**
+     * The delete's rows, as Android's page offers it: the Delete press in the danger style, which opens the question and
+     * deletes nothing ([IphoneActions.askDeleteItem]); while [page] holds the question, the question in the press's place,
+     * the item's name over the line that asks, its yes in the danger style ([IphoneActions.deleteItem], for the item and
+     * the opening of [page] only) and its no, Keep ([IphoneActions.keepItem]), both not enabled while the delete runs; and
+     * where [page] holds the engine's message of a delete that was not done, that message directly after the press. The
+     * presses carry the item's id, so a press kept from one item's page is never offered on another's.
+     */
+    private fun deleteRows(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, d: ItemDetail, busy: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val itemId = page.itemId
+        val opening = page.opening
+        val label = IphoneSentences.placeholder(IphonePlaceholder.ITEM_DELETE)
+        if (page.deleteAsked) {
+            val answering = !busy && !page.deleting
+            val yes = form.press("$DELETE$YES$itemId", label, null, IphonePressStyle.DANGER, answering, false, emptyList()) { _, run ->
+                actions.deleteItem(itemId, opening) { run.done() }
+            }
+            val no = form.press("$DELETE$KEEP$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_KEEP), null, IphonePressStyle.SECOND, answering, false, emptyList()) { _, run ->
+                actions.keepItem(itemId)
+                run.done()
+            }
+            val body = listOf(IphoneRow.Line(DELETE_ASK + ASK_LINE, IphoneSentences.placeholder(IphonePlaceholder.ITEM_DELETE_CONFIRM), IphoneLineLook.PLAIN))
+            return listOf(IphoneRow.Ask(DELETE_ASK, IphoneText.Plain(d.name), body, yes, no, false))
+        }
+        val press = form.press("$DELETE.$itemId", label, null, IphonePressStyle.DANGER, !busy && !page.deleting, false, emptyList()) { _, run ->
+            actions.askDeleteItem(itemId)
+            run.done()
+        }
+        val said = page.deleteSaid ?: return listOf(press)
+        return listOf(press, IphoneRow.Line(DELETE + SAID, IphoneText.Plain(said), IphoneLineLook.ERROR))
     }
 
     /**

@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AskOperatorResult
 import io.silencelen.andvari.core.app.CodeResult
@@ -10,7 +11,6 @@ import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.ForgetUnknownDeletion
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
-import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
@@ -440,6 +440,23 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun closeItem() = model.closeItem()
 
     /**
+     * Delete on the page of the item [itemId]: the question opens in place ([IphoneTrustModel.askDeleteItem]), every
+     * other question closes, and nothing is deleted.
+     */
+    fun askDeleteItem(itemId: String) = model.askDeleteItem(itemId)
+
+    /** Keep, the question's no: it closes and the item stays ([IphoneTrustModel.keepItem]). */
+    fun keepItem(itemId: String) = model.keepItem(itemId)
+
+    /**
+     * The question's yes, for the item [itemId] of the page built in [opening] ([IphoneTrustModel.deleteItemAnswering]):
+     * the engine deletes it only where that item is on show in that opening, its question stands and no delete runs;
+     * null when nothing was asked of the engine.
+     */
+    fun deleteItem(itemId: String, opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.deleteItemAnswering(itemId, opening, after) }
+
+    /**
      * Show the secret [field] of the item [itemId] on its page ([IphoneTrustModel.showSecret]): only while that item is on
      * show in the vault's current opening; the engine is asked once.
      */
@@ -559,7 +576,7 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      * without one, or at once when nothing was launched. The job ends on the model's scope, after the answer if there
      * was one, so a null never follows an answer.
      */
-    private fun <R : IntentResult> answerOnce(answer: (R?) -> Unit, ask: ((R) -> Unit) -> Job?) {
+    private fun <R : Any> answerOnce(answer: (R?) -> Unit, ask: ((R) -> Unit) -> Job?) {
         val once = Once(model, answer)
         val job = try {
             ask { once.give(it) }
