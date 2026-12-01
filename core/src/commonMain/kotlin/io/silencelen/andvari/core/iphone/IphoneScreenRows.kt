@@ -63,7 +63,7 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.joinInvite(form, key, now, actions, frame)
             place.screen == EntryScreen.NotTakingAccounts::class && entry is EntryScreen.NotTakingAccounts ->
                 IphoneEntryRows.notTakingAccounts(form, key, now, actions, frame)
-            place.screen == EntryScreen.ServerChanged::class && entry is EntryScreen.ServerChanged && IphoneServerRows.serverChangedDrawn(entry) ->
+            place.screen == EntryScreen.ServerChanged::class && entry is EntryScreen.ServerChanged ->
                 IphoneServerRows.serverChanged(form, key, now, actions, frame)
             place.screen == EntryScreen.LinkDeviceEntry::class && entry is EntryScreen.LinkDeviceEntry ->
                 IphoneEntryRows.linkEntry(form, key, now, actions, frame)
@@ -95,7 +95,7 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.createAccount(form, key, now, actions, frame)
             place.screen == EntryScreen.RecoveryWarning::class && entry is EntryScreen.RecoveryWarning ->
                 IphoneEntryRows.recoveryWarning(form, key, now, actions, frame)
-            place.screen == EntryScreen.OperatorHelp::class && entry is EntryScreen.OperatorHelp && IphoneEntryRows.operatorHelpDrawn(entry) ->
+            place.screen == EntryScreen.OperatorHelp::class && entry is EntryScreen.OperatorHelp ->
                 IphoneEntryRows.operatorHelp(form, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)
         }

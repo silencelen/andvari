@@ -5,6 +5,8 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EarlierAccountKnown
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.InstanceCardState
+import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.KeptWayOut
 
 /**
@@ -136,6 +138,79 @@ internal object IphoneAskRows {
             run.done()
         }
         return rows
+    }
+
+    /**
+     * "Forget this server" for [instance], as rows, every id under [id]. While its question is closed (or open for another
+     * instance): one press of the second style that opens it ([IphoneActions.askToForgetServer]), which forgets nothing.
+     * While it is open: the title; the server's name where it has one, else its address; the address, monospaced; the
+     * check's lines in the engine's order ([io.silencelen.andvari.core.app.ForgetServerCheck.restoredLine], then
+     * [io.silencelen.andvari.core.app.ForgetServerCheck.countLine]) in the error look; the yes, for the very state drawn
+     * ([IphoneActions.forgetServer]); and cancel ([IphoneActions.cancelForgetServer]). Where the check offers a backup
+     * file, which this phone cannot make yet, there is no yes at all: the not-drawn line stands in its place and only
+     * cancel can be pressed. Every press is enabled only while [s] is not busy.
+     */
+    fun forgetServer(instance: InstanceSnapshot, s: AppSnapshot, id: String, form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
+        val enabled = !s.busy
+        val label = IphoneText.of(CopyKey.FORGET_THIS_SERVER)
+        val asked = actions.forgetServerAsked?.takeIf { it.instance === instance }
+            ?: return listOf(
+                form.press("$id.forget", label, null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                    actions.askToForgetServer(instance)
+                    run.done()
+                },
+            )
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("$id.title", label, true, false)
+        rows += IphoneRow.Line("$id.name", IphoneText.Plain(instance.label.name.ifEmpty { instance.label.origin }), IphoneLineLook.PLAIN)
+        rows += IphoneEntryRows.instanceRows(id, instance.label).filter { it.id == "$id.origin" }
+        val check = asked.check
+        listOfNotNull(check?.restoredLine, check?.countLine).forEachIndexed { i, line ->
+            rows += IphoneRow.Line("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.ERROR)
+        }
+        if (check != null && check.backupOffered) {
+            rows += IphoneRow.Line("$id.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        } else {
+            rows += form.press("$id.yes", label, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
+                actions.forgetServer(asked) { run.done() }
+            }
+        }
+        rows += form.press("$id.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.cancelForgetServer()
+            run.done()
+        }
+        return rows
+    }
+
+    /**
+     * "Forget the server at the new address" for the move [card], as rows, every id under [id]: the server it forgets is
+     * the one this device pins at [InstanceCardState.Moved.toOrigin], not the one whose card is on show. While its
+     * question is closed (or open for another card): one press of the second style that opens it
+     * ([IphoneActions.askToForgetOtherServer]), which forgets nothing. While it is open: the title; the new address,
+     * monospaced; the yes, for the very state drawn ([IphoneActions.forgetOtherServer]); and cancel
+     * ([IphoneActions.cancelForgetOtherServer]). Every press is enabled only while [s] is not busy.
+     */
+    fun forgetOtherServer(card: InstanceCardState.Moved, s: AppSnapshot, id: String, form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
+        val enabled = !s.busy
+        val what = IphoneSentences.placeholder(IphonePlaceholder.FORGET_OTHER_SERVER)
+        val asked = actions.forgetOtherServerAsked?.takeIf { it.card === card }
+            ?: return listOf(
+                form.press("$id.forget", what, null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                    actions.askToForgetOtherServer(card)
+                    run.done()
+                },
+            )
+        return listOf(
+            IphoneRow.Title("$id.title", what, true, false),
+            IphoneRow.Line("$id.origin", IphoneText.Plain(card.toOrigin), IphoneLineLook.MONO),
+            form.press("$id.yes", what, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
+                actions.forgetOtherServer(asked) { run.done() }
+            },
+            form.press("$id.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.cancelForgetOtherServer()
+                run.done()
+            },
+        )
     }
 
     /**

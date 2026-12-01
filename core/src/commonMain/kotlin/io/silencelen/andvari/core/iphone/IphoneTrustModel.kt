@@ -16,7 +16,10 @@ import io.silencelen.andvari.core.app.DeviceLinkHost
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.ForgetEarlierResult
 import io.silencelen.andvari.core.app.ForgetUnknownDeletion
+import io.silencelen.andvari.core.app.ForgetServerCheck
 import io.silencelen.andvari.core.app.HeldOperatorAccount
+import io.silencelen.andvari.core.app.InstanceCardState
+import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KeptStops
@@ -1250,11 +1253,11 @@ class IphoneTrustModel(
                 Any()
             }
         }
-        val entry: Any? = if (kind == AskKind.SIGN_OUT && s.phase == AppPhase.ENTRY) s.entry else null
+        val entry: Any? = if ((kind == AskKind.SIGN_OUT || kind == AskKind.FORGET_SERVER || kind == AskKind.FORGET_OTHER_SERVER) && s.phase == AppPhase.ENTRY) s.entry else null
         return AskSubject(s.phase, who, opening, s.locked?.signedOutByServer == true || s.account?.signedOutByServer == true, entry)
     }
 
-    private enum class AskKind { SIGN_OUT, FORGET_UNKNOWN, NAME, REMOVE_HELD }
+    private enum class AskKind { SIGN_OUT, FORGET_UNKNOWN, NAME, REMOVE_HELD, FORGET_SERVER, FORGET_OTHER_SERVER }
 
     /** The one ask open, if any, and what it is about. */
     private var askKind: AskKind? = null
@@ -1291,6 +1294,10 @@ class IphoneTrustModel(
         nameAskAfter = null
         removeHeldAskFlow.value = false
         removeHeldFor = null
+        forgetServerAskFlow.value = null
+        forgetServerShownAtMs = null
+        forgetOtherAskFlow.value = null
+        forgetOtherShownAtMs = null
         askKind = null
         askSubject = null
     }
@@ -1316,6 +1323,8 @@ class IphoneTrustModel(
         signOutAskOpen?.let { ask ->
             if (ask.opened != null && s.account?.opened !== ask.opened) closeAsks() else if (refresh) ask.refresh()
         }
+        followForgetServer(s, refresh)
+        followForgetOther(s)
     }
 
     // ---- the sign-out's confirmation and the switch ----
@@ -1513,6 +1522,231 @@ class IphoneTrustModel(
         }
         closeAsks()
         return runEndJob(false, null, { entry.removeHeldOperatorAccount(held) }, null, after)
+    }
+
+    // ---- "Forget this server" for the server of the server-changed screen on show ----
+    // The question is opened by the person's press and sends nothing; its yes takes the engine's road once the state on
+    // show (the question as opened, with the check it shows) has been on show for the sign-out's second-step hold.
+
+    /**
+     * The question "Forget this server" open for [instance], with the engine's check read for it ([check]; null where the
+     * engine gave none). The model makes a new object at every opening and for every check it reads that is not the one
+     * shown, so that the object on show is the very state the person reads, and the hold counts from its first sight.
+     */
+    class ForgetServerAsk internal constructor(val instance: InstanceSnapshot, val check: ForgetServerCheck?)
+
+    private val forgetServerAskFlow = MutableStateFlow<ForgetServerAsk?>(null)
+
+    /** The question "Forget this server" on show, as it stands; null while it is closed. */
+    val forgetServerAsked: StateFlow<ForgetServerAsk?> get() = forgetServerAskFlow
+
+    /** The model's clock as it read when it first showed [forgetServerAsked]'s object (lowered where the clock went back since). */
+    private var forgetServerShownAtMs: Long? = null
+
+    /** [instance] is the one of the server-changed screen [s] shows in the entry phase, told apart by identity. */
+    private fun forgetServerOnShow(s: AppSnapshot, instance: InstanceSnapshot): Boolean =
+        s.phase == AppPhase.ENTRY && (s.entry as? EntryScreen.ServerChanged)?.instance === instance
+
+    /** Show [ask] as the question's state: its first sight is noted with the clock now. */
+    private fun showForgetServer(ask: ForgetServerAsk) {
+        forgetServerAskFlow.value = ask
+        forgetServerShownAtMs = signOutHoldNow()
+    }
+
+    /** The engine's check for [instance], read now; a fault is said above the screen, and closes the question. */
+    private class ForgetServerRead(val check: ForgetServerCheck?)
+
+    private fun readForgetServerCheck(instance: InstanceSnapshot): ForgetServerRead? = try {
+        ForgetServerRead(api.instance.forgetServerCheck(instance))
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        if (askKind == AskKind.FORGET_SERVER) closeAsks()
+        fault(null)
+        null
+    }
+
+    /**
+     * "Forget this server" pressed for [instance], the one of the server-changed screen on show: the question opens (every
+     * other ask closes) with the engine's check read for it. Nothing is forgotten, and nothing is sent. Opened again, it
+     * is a new state and its hold counts anew.
+     */
+    fun askToForgetServer(instance: InstanceSnapshot) {
+        val s = snapshotOrNull() ?: return
+        if (!forgetServerOnShow(s, instance)) return
+        val read = readForgetServerCheck(instance) ?: return
+        contained {
+            openAsk(AskKind.FORGET_SERVER, s)
+            showForgetServer(ForgetServerAsk(instance, read.check))
+        }
+    }
+
+    /** The person backs out of the question: nothing is forgotten. */
+    fun cancelForgetServer() {
+        if (askKind == AskKind.FORGET_SERVER) closeAsks()
+    }
+
+    /**
+     * The question follows [s]: it closes once its instance is no longer the one on show; while it stands, a drawing
+     * ([refresh]) reads the check again, and a check object other than the one shown is shown as a new state.
+     */
+    private fun followForgetServer(s: AppSnapshot, refresh: Boolean) {
+        val asked = forgetServerAskFlow.value ?: return
+        if (askKind != AskKind.FORGET_SERVER || !forgetServerOnShow(s, asked.instance)) {
+            closeAsks()
+            return
+        }
+        if (!refresh) return
+        val read = readForgetServerCheck(asked.instance) ?: return
+        if (read.check !== asked.check) showForgetServer(ForgetServerAsk(asked.instance, read.check))
+    }
+
+    /**
+     * The state on show has been on show for at least [SIGN_OUT_SECOND_YES_HOLD_MS], counted from the model's first sight
+     * of it. A clock that reads less than the note is not over, and the hold counts again from the lower reading.
+     */
+    private fun forgetServerHoldOver(): Boolean {
+        val since = forgetServerShownAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            forgetServerShownAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /**
+     * The question's yes, for [ask], the state the person's row was drawn from: only while that is the state on show, its
+     * instance is still the one on show, the check read now is the one it shows (another is shown as a new state and asks
+     * nothing), the hold is over, and no backup file could still be made ([ForgetServerCheck.backupOffered], which this
+     * phone cannot offer yet). Then the engine's road: the check confirmed where it needs confirmation, the plain
+     * forgetting otherwise, the person's end marked. An answer that the check no longer holds (STALE, or not confirmed)
+     * forgets nothing: the question stays open with the check that holds now, as a new state. The engine's answer is
+     * handed to [after]; the job is null when nothing was asked of the engine.
+     */
+    internal fun forgetServerAnswering(ask: ForgetServerAsk, after: (PlainResult) -> Unit): Job? {
+        if (forgetServerAskFlow.value !== ask) return null
+        if (!askHolds(AskKind.FORGET_SERVER)) {
+            closeAsks()
+            return null
+        }
+        val s = snapshotOrNull() ?: return null
+        if (!forgetServerOnShow(s, ask.instance)) {
+            closeAsks()
+            return null
+        }
+        val read = readForgetServerCheck(ask.instance) ?: return null
+        if (read.check !== ask.check) {
+            showForgetServer(ForgetServerAsk(ask.instance, read.check))
+            return null
+        }
+        if (!forgetServerHoldOver()) return null
+        val check = read.check
+        if (check != null && check.backupOffered) return null
+        val confirmed = check?.takeIf { it.needsConfirmation }
+        val instance = ask.instance
+        return runEndJob(true, null, {
+            if (confirmed != null) this.instance.forgetServerConfirmed(confirmed) else this.instance.forgetServer(instance)
+        }, { r -> if (SignOutAsk.notConfirmed(r)) null else wordsFor(r) }) { r ->
+            personEndAnswered(r.done)
+            if (r.done) {
+                if (forgetServerAskFlow.value?.instance === instance) closeAsks()
+            } else if (r == PlainResult.STALE || SignOutAsk.notConfirmed(r)) {
+                forgetServerAgain(instance)
+            }
+            after(r)
+        }
+    }
+
+    /** After a refusal: the question for [instance], where it is still open, shows the check that holds now as a new state. */
+    private fun forgetServerAgain(instance: InstanceSnapshot) {
+        if (askKind != AskKind.FORGET_SERVER || forgetServerAskFlow.value?.instance !== instance) return
+        val s = snapshotOrNull()
+        if (s == null || !askHolds(AskKind.FORGET_SERVER) || !forgetServerOnShow(s, instance)) {
+            closeAsks()
+            return
+        }
+        val read = readForgetServerCheck(instance) ?: return
+        showForgetServer(ForgetServerAsk(instance, read.check))
+    }
+
+    // ---- "Forget the server at the new address", for a move to an address this device already pins ----
+    // This question forgets the OTHER server, the one pinned at the move's new address, never the one whose card is on
+    // show; its yes is held as the question above is, from the moment this question came on show.
+
+    /** The question "Forget the server at the new address" open for the move [card], made new at every opening. */
+    class ForgetOtherServerAsk internal constructor(val card: InstanceCardState.Moved)
+
+    private val forgetOtherAskFlow = MutableStateFlow<ForgetOtherServerAsk?>(null)
+
+    /** The question "Forget the server at the new address" on show; null while it is closed. */
+    val forgetOtherServerAsked: StateFlow<ForgetOtherServerAsk?> get() = forgetOtherAskFlow
+
+    /** The model's clock as it read when [forgetOtherServerAsked]'s object came on show (lowered where the clock went back since). */
+    private var forgetOtherShownAtMs: Long? = null
+
+    /** [card] is the card of the server-changed screen [s] shows in the entry phase, told apart by identity, and a move to an address this device pins. */
+    private fun forgetOtherOnShow(s: AppSnapshot, card: InstanceCardState.Moved): Boolean =
+        s.phase == AppPhase.ENTRY && card.alreadyPinnedThere && (s.entry as? EntryScreen.ServerChanged)?.instance?.card === card
+
+    /**
+     * "Forget the server at the new address" pressed for [card], the card of the server-changed screen on show: the
+     * question opens (every other ask closes, "Forget this server" among them). Nothing is forgotten, and nothing is
+     * asked of the engine. Opened again, it is a new state and its hold counts anew.
+     */
+    fun askToForgetOtherServer(card: InstanceCardState.Moved) {
+        val s = snapshotOrNull() ?: return
+        if (!forgetOtherOnShow(s, card)) return
+        contained {
+            openAsk(AskKind.FORGET_OTHER_SERVER, s)
+            forgetOtherAskFlow.value = ForgetOtherServerAsk(card)
+            forgetOtherShownAtMs = signOutHoldNow()
+        }
+    }
+
+    /** The person backs out of that question: nothing is forgotten. */
+    fun cancelForgetOtherServer() {
+        if (askKind == AskKind.FORGET_OTHER_SERVER) closeAsks()
+    }
+
+    /** The question follows [s]: it closes once its card is no longer the one on show. */
+    private fun followForgetOther(s: AppSnapshot) {
+        val asked = forgetOtherAskFlow.value ?: return
+        if (askKind != AskKind.FORGET_OTHER_SERVER || !forgetOtherOnShow(s, asked.card)) closeAsks()
+    }
+
+    /** As [forgetServerHoldOver], for the state of this question. */
+    private fun forgetOtherHoldOver(): Boolean {
+        val since = forgetOtherShownAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            forgetOtherShownAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /**
+     * The question's yes, for [ask], the state the person's row was drawn from: only while that is the state on show, its
+     * card is still the one on show and the hold is over. Then, as the phone does, the question closes at the yes and the
+     * engine forgets the server at the move's new address ([io.silencelen.andvari.core.app.InstanceApi.forgetServerAtNewAddress])
+     * for that card, once; its answer is said as any other answer is. The engine's answer is handed to [after]; the job is
+     * null when nothing was asked of the engine.
+     */
+    internal fun forgetOtherServerAnswering(ask: ForgetOtherServerAsk, after: (PlainResult) -> Unit): Job? {
+        if (forgetOtherAskFlow.value !== ask) return null
+        if (!askHolds(AskKind.FORGET_OTHER_SERVER)) {
+            closeAsks()
+            return null
+        }
+        val s = snapshotOrNull() ?: return null
+        if (!forgetOtherOnShow(s, ask.card)) {
+            closeAsks()
+            return null
+        }
+        if (!forgetOtherHoldOver()) return null
+        val card = ask.card
+        closeAsks()
+        return launchIntent({ instance.forgetServerAtNewAddress(card) }, null, after)
     }
 
     /**

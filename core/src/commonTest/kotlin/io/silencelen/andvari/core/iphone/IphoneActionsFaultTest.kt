@@ -10,7 +10,9 @@ import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.InstanceApi
+import io.silencelen.andvari.core.app.ForgetServerCheck
 import io.silencelen.andvari.core.app.InstanceCardState
+import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
@@ -121,6 +123,10 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         override suspend fun followMove(card: InstanceCardState.Moved): MoveResult = member("followMove") { fake.instance.followMove(card) }
         override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult = member("acceptKindChange") { fake.instance.acceptKindChange(card) }
         override fun kindChangeNotNow(card: InstanceCardState.KindChanged) = member("kindChangeNotNow") { fake.instance.kindChangeNotNow(card) }
+        override suspend fun forgetServer(instance: InstanceSnapshot): PlainResult = member("forgetServer") { fake.instance.forgetServer(instance) }
+        override suspend fun forgetServerConfirmed(check: ForgetServerCheck): PlainResult = member("forgetServerConfirmed") { fake.instance.forgetServerConfirmed(check) }
+        override suspend fun forgetServerAtNewAddress(card: InstanceCardState.Moved): PlainResult = member("forgetServerAtNewAddress") { fake.instance.forgetServerAtNewAddress(card) }
+        override fun forgetServerCheck(instance: InstanceSnapshot): ForgetServerCheck? = member("forgetServerCheck") { fake.instance.forgetServerCheck(instance) }
     }
 
     override val entry: EntryApi = object : EntryApi by fake.entry {
@@ -340,6 +346,9 @@ private val earlierOffered: (FaultBed) -> Unit = { b ->
 
 private val earlierAsked: (FaultBed) -> Unit = { b -> b.actions.askToForgetEarlierAccount() }
 
+/** The question "Forget this server" open on the stopped server's screen. */
+private val forgetServerOpen: (FaultBed) -> Unit = { b -> b.actions.askToForgetServer(b.entry<EntryScreen.ServerChanged>().instance) }
+
 private val signOutMade: (FaultBed) -> Unit = { b -> b.ask = b.actions.askSignOut() }
 private val signOutOpen: (FaultBed) -> Unit = { b -> assertNotNull(b.ask).open() }
 private val nothingOpen: (FaultBed) -> Unit = {}
@@ -465,6 +474,22 @@ internal val faultRows: List<FaultRow> = listOf(
     asking("actions.followMove", FakeScene.SERVER_CHANGED) { b ->
         val card = assertIs<InstanceCardState.Moved>(b.entry<EntryScreen.ServerChanged>().instance.card); { cb -> b.actions.followMove(card) { cb(it) } }
     },
+    move("actions.askToForgetServer", FakeScene.SERVER_STOPPED) { b ->
+        val instance = b.entry<EntryScreen.ServerChanged>().instance; { b.actions.askToForgetServer(instance) }
+    },
+    plain("actions.cancelForgetServer", FakeScene.SERVER_STOPPED, arm = forgetServerOpen) { it.actions.cancelForgetServer() },
+    asking("actions.forgetServer", FakeScene.SERVER_STOPPED, arm = forgetServerOpen) { b ->
+        val asked = assertNotNull(b.actions.forgetServerAsked, "the bed: the question is open"); { cb -> b.actions.forgetServer(asked) { cb(it) } }
+    },
+    getter("actions.forgetServerAsked") { it.forgetServerAsked },
+    move("actions.askToForgetOtherServer", FakeScene.SERVER_CHANGED) { b ->
+        val card = assertIs<InstanceCardState.Moved>(b.entry<EntryScreen.ServerChanged>().instance.card); { b.actions.askToForgetOtherServer(card) }
+    },
+    plain("actions.cancelForgetOtherServer", FakeScene.SERVER_CHANGED) { it.actions.cancelForgetOtherServer() },
+    asking("actions.forgetOtherServer", FakeScene.SERVER_CHANGED) { b ->
+        val ask = IphoneTrustModel.ForgetOtherServerAsk(assertIs<InstanceCardState.Moved>(b.entry<EntryScreen.ServerChanged>().instance.card)); { cb -> b.actions.forgetOtherServer(ask) { cb(it) } }
+    },
+    getter("actions.forgetOtherServerAsked") { it.forgetOtherServerAsked },
     asking("actions.acceptKindChange", FakeScene.CARD_KIND_CHANGED) { b ->
         val card = assertIs<InstanceCardState.KindChanged>(b.api.fake.snapshot.instance?.card); { cb -> b.actions.acceptKindChange(card) { cb(it) } }
     },

@@ -7,26 +7,24 @@ import io.silencelen.andvari.core.app.InstanceCardState
 
 /**
  * The rows of the screen of a server whose card changed ([EntryScreen.ServerChanged]), drawn as the phone draws it: the
- * server's name, a gap, the card's own rows, the way back. The cards that ask for no second step and the change of kind
- * are drawn here ([serverChangedDrawn]); every other card keeps the not-drawn line.
+ * server's name, a gap, the card's own rows, the way back. Every card of this screen is drawn here.
  */
 internal object IphoneServerRows {
     /**
-     * Whether these rows draw [screen]: a card that is in order, withheld, not verified, one that asks for an update of
-     * the app, a move this device does not pin at the new address yet, or a change of kind. A stop, a damaged record and
-     * a move to an address this device already pins each ask a question with a second step, and are not drawn here.
+     * Whether these rows draw [screen]: always, since every card of the screen is drawn. It stays as a function because
+     * the tests of other screens ask it which scenes this screen draws.
      */
-    fun serverChangedDrawn(screen: EntryScreen.ServerChanged): Boolean = when (val card = screen.instance.card) {
-        is InstanceCardState.Ok, is InstanceCardState.Withheld, is InstanceCardState.NotVerified, is InstanceCardState.UpdateAndvari -> true
-        is InstanceCardState.Moved -> !card.alreadyPinnedThere
-        is InstanceCardState.KindChanged -> true
-        is InstanceCardState.Stopped, is InstanceCardState.Damaged -> false
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun serverChangedDrawn(screen: EntryScreen.ServerChanged): Boolean = true
 
     /**
      * The screen in the phone's order: the server as the sign-in names it; a gap; the card's line where it has one, and for
      * a move the main press that follows it ([IphoneActions.followMove]), enabled only while the engine is not busy and
-     * drawn busy while it is; for a change of kind its gate ([kindChangeRows]); the way out. The follow and the gate's
+     * drawn busy while it is; for a change of kind its gate ([kindChangeRows]); for a stop its line in the error look and
+     * "Forget this server" ([IphoneAskRows.forgetServer]); for a damaged record its title and body with the server's
+     * address, then "Forget this server"; for a move to an address this device already pins, in place of the follow, the
+     * card's line, its title and body with the new address, "Forget the server at the new address"
+     * ([IphoneAskRows.forgetOtherServer]) and "Forget this server"; the way out. The follow and the gate's
      * presses act only on the card the newest list read showed: a tap made after the screen shows another card asks
      * nothing, and the list is read again.
      */
@@ -38,7 +36,6 @@ internal object IphoneServerRows {
     private fun serverChangedRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions, read: InstanceCardState?): List<IphoneRow> {
         val s = now()
         val screen = s.entry as? EntryScreen.ServerChanged ?: return emptyList()
-        if (!serverChangedDrawn(screen)) return emptyList()
         val enabled = !s.busy
         val rows = ArrayList<IphoneRow>()
         rows += IphoneEntryRows.instanceRows("serverChanged", screen.instance.label)
@@ -47,7 +44,13 @@ internal object IphoneServerRows {
             is InstanceCardState.Withheld -> rows += line(IphoneText.of(CopyKey.CARD_WITHHELD))
             is InstanceCardState.NotVerified -> rows += line(IphoneText.Plain(IphoneApproved.CARD_NOT_VERIFIED))
             is InstanceCardState.UpdateAndvari -> rows += line(IphoneText.of(card.sentence))
-            is InstanceCardState.Moved -> {
+            is InstanceCardState.Moved -> if (card.alreadyPinnedThere) {
+                rows += line(IphoneSentences.line(card.line))
+                rows += IphoneRow.Title("serverChanged.card.title", IphoneText.Plain(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_TITLE), false, false)
+                rows += IphoneRow.Line("serverChanged.card.body", IphoneText.approved(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_BODY, card.toOrigin), IphoneLineLook.PLAIN)
+                rows += IphoneAskRows.forgetOtherServer(card, s, "serverChanged.forgetOther", form, actions)
+                rows += IphoneAskRows.forgetServer(screen.instance, s, "serverChanged.forget", form, actions)
+            } else {
                 rows += line(IphoneSentences.line(card.line))
                 val same = card === read
                 rows += form.press("serverChanged.follow", IphoneSentences.placeholder(IphonePlaceholder.FOLLOW_MOVE), null, IphonePressStyle.MAIN, enabled && same, s.busy, emptyList()) { _, run ->
@@ -55,6 +58,15 @@ internal object IphoneServerRows {
                 }
             }
             is InstanceCardState.KindChanged -> rows += kindChangeRows(form, actions, card, card === read, s.busy)
+            is InstanceCardState.Stopped -> {
+                rows += IphoneRow.Line("serverChanged.card.line", IphoneText.of(CopyKey.CARD_FORK), IphoneLineLook.ERROR)
+                rows += IphoneAskRows.forgetServer(screen.instance, s, "serverChanged.forget", form, actions)
+            }
+            is InstanceCardState.Damaged -> {
+                rows += IphoneRow.Title("serverChanged.card.title", IphoneText.Plain(IphoneApproved.CARD_RECORD_DAMAGED_TITLE), false, false)
+                rows += IphoneRow.Line("serverChanged.card.body", IphoneText.approved(IphoneApproved.CARD_RECORD_DAMAGED_BODY, screen.instance.label.origin), IphoneLineLook.PLAIN)
+                rows += IphoneAskRows.forgetServer(screen.instance, s, "serverChanged.forget", form, actions)
+            }
             else -> Unit
         }
         rows += IphoneRow.Gap("serverChanged.gap")

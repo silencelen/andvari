@@ -259,13 +259,19 @@ class IphoneServerChangedRowsTest {
     }
 
     /**
-     * Attack: a stop, a damaged record or a move pinned at the new address drawn here, a change of kind left to the
-     * not-drawn line, or the branch and the rows deciding differently.
+     * Attack: a damaged record, a move pinned at the new address, a change of kind or a stop left to the not-drawn line
+     * or to an empty list, a follow on a card that has none, or the branch and the rows deciding differently.
      */
     @Test
-    fun cardsWithASecondStepKeepTheNotDrawnLineButAChangeOfKind() {
+    fun everyCardWithASecondStepIsDrawnHere() {
+        val stopped = ServerChangedBed()
+        val stoppedScreen = stopped.withCard(InstanceCardState.Stopped())
+        assertTrue(IphoneServerRows.serverChangedDrawn(stoppedScreen), "stopped: drawn here")
+        val stoppedSnap = stopped.now()
+        val stoppedOwn = stopped.ids(IphoneScreenRows.of(stopped.form, stopped.m, stopped.m.placeOf(stoppedSnap), stoppedSnap, stopped.screens.actions, stopped.now))
+        assertTrue(stoppedOwn.isNotEmpty() && stoppedOwn.all { it.startsWith(ServerChangedBed.PREFIX) }, "stopped: its rows: $stoppedOwn")
+        stopped.crashes.none()
         val cards: List<Pair<String, (ServerChangedBed) -> InstanceCardState>> = listOf(
-            "stopped" to { _ -> InstanceCardState.Stopped() },
             "damaged" to { _ -> InstanceCardState.Damaged() },
             "moved, pinned there" to { b -> b.moved(pinned = true) },
         )
@@ -281,22 +287,21 @@ class IphoneServerChangedRowsTest {
         for ((what, make) in cards) {
             val b = ServerChangedBed()
             val screen = b.withCard(make(b))
-            assertFalse(IphoneServerRows.serverChangedDrawn(screen), "$what: not drawn here")
+            assertTrue(IphoneServerRows.serverChangedDrawn(screen), "$what: drawn here")
             val snap = b.now()
             val place = b.m.placeOf(snap)
             val l = IphoneScreenRows.of(b.form, b.m, place, snap, b.screens.actions, b.now)
             val ids = b.ids(l)
-            assertEquals(listOf("notDrawn.ServerChanged"), ids, "$what: the not-drawn line")
-            assertTrue(ids.none { it.startsWith(ServerChangedBed.PREFIX) }, "$what: no row of this screen")
-            assertTrue(b.ids(b.list()).none { it == ServerChangedBed.FOLLOW }, "$what: no follow in the rows either")
+            assertTrue(ids.isNotEmpty() && ids.all { it.startsWith(ServerChangedBed.PREFIX) }, "$what: its rows: $ids")
+            assertEquals(b.ids(b.list()), ids, "$what: the branch and the rows agree")
+            assertTrue(ids.none { it == ServerChangedBed.FOLLOW }, "$what: no follow")
             b.crashes.none()
         }
         for (scene in listOf(FakeScene.SERVER_CHANGED, FakeScene.SERVER_WITHHELD, FakeScene.SERVER_STOPPED)) {
             val b = ServerChangedBed(scene)
-            val drawn = IphoneServerRows.serverChangedDrawn(b.shown())
+            assertTrue(IphoneServerRows.serverChangedDrawn(b.shown()), "$scene: drawn here")
             val own = b.ids(b.screens.rows)
-            if (drawn) assertTrue(own.isNotEmpty() && own.all { it.startsWith(ServerChangedBed.PREFIX) }, "$scene: its rows: $own")
-            else assertEquals(listOf("notDrawn.ServerChanged"), own, "$scene: the not-drawn line")
+            assertTrue(own.isNotEmpty() && own.all { it.startsWith(ServerChangedBed.PREFIX) }, "$scene: its rows: $own")
             b.crashes.none()
         }
     }
@@ -587,8 +592,6 @@ class IphoneServerChangedRowsTest {
             val own = b.all(l).map { it.id }.filter { !it.startsWith("frame.") }
             val entry = s.entry
             when {
-                entry is EntryScreen.ServerChanged && !IphoneServerRows.serverChangedDrawn(entry) ->
-                    assertEquals(listOf("notDrawn.ServerChanged"), own, "$scene: the not-drawn line")
                 entry is EntryScreen.ServerChanged -> {
                     shownHere++
                     assertTrue(own.isNotEmpty() && own.all { it.startsWith("serverChanged.") }, "$scene: its own rows: $own")

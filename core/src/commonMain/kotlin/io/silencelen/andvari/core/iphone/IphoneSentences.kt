@@ -241,6 +241,20 @@ internal object IphoneApproved {
     const val CARD_NOT_VERIFIED =
         "This server showed an update to its identity card that andvari can't verify. andvari ignored it and kept the card it had already checked. If this message stays, ask the operator what happened."
 
+    /** The title of a server whose record on this device does not decode ([io.silencelen.andvari.core.app.InstanceCardState.Damaged]). */
+    const val CARD_RECORD_DAMAGED_TITLE = "andvari can't read its record of this server"
+
+    /** {0} the server's address. Two paragraphs. */
+    const val CARD_RECORD_DAMAGED_BODY =
+        "The record this device keeps of the identity of {0} is damaged, or comes from a newer version of andvari. Without it andvari can't tell whether this is still the same server, so it has stopped using it on this device.\nIf you went back to an older version of andvari, update it. Otherwise choose Forget this server and connect again. That removes this server's data from this device, including changes that hadn't synced. Your account on the server is not affected."
+
+    /** The title of a move to an address this device already pins, which is not followed. */
+    const val CARD_MOVE_NOT_FOLLOWED_TITLE = "andvari didn't follow this move"
+
+    /** {0} the address the server says it moved to. */
+    const val CARD_MOVE_NOT_FOLLOWED_BODY =
+        "This device already knows {0} as a server, and a move never replaces a server this device already knows. Nothing changed. If you set it up on this device yourself, as this server's new address, sign out and sign in there. If you didn't, ask this server's operator what happened."
+
     /** The title of the check of the account a recovery delivered, above its account ID. */
     const val RECOVERY_CHECK_ACCOUNT_TITLE = "Is this your account?"
 
@@ -341,6 +355,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     FORGET_UNKNOWN_DELETION_CONFIRM("the button of the second step: forget this account on this phone now (the server is kept)", words = "Forget it on this phone"),
     OPERATOR_HELD_REMOVE_CONFIRM("remove it from this phone", words = "Remove it from this phone"),
     OPERATOR_HELD_REMOVE("remove this account from this phone", words = "Remove this account from this phone"),
+    SIGN_IN_KEYS_WAY_OUT("what you can do: contact whoever runs this server; if you are sure, sign out of this phone's copy of the account (changes not sent go with it) and sign in again"),
 
     // ---- the first two entry screens: their back and close buttons, their notices and the sign-up lines ----
     BACK("back", words = "Back"),
@@ -406,6 +421,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
     OPERATOR_KEY("operator key", words = "Operator key"),
     FOLLOW_MOVE("follow the move", words = "Use the new address"),
+    FORGET_OTHER_SERVER("forget the server at the new address", words = "Forget the server at the new address"),
     KIND_CHANGE_PUT_OFF("put off: andvari asks about this server's change again the next time you unlock; until then the server's old kind stays in force", words = "andvari asks about this server's change again the next time you unlock. Until then, the server's old kind stays in force."),
     KIND_CHANGE_ANSWER_NOW("answer it now", words = "Answer it now"),
     HTTP_OTHER_DEVICE_CAUTION("caution: a plain http address that is not on this phone"),

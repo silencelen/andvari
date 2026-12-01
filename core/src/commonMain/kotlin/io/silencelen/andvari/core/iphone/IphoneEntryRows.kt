@@ -909,21 +909,13 @@ internal object IphoneEntryRows {
     }
 
     /**
-     * Whether the request's screen is drawn as rows ([operatorHelp]): on the warning of a key change the old key did not
-     * sign, on the line of a request the server no longer knows, and on its plain way; never while the operator's answer
-     * stops on this phone ([operatorHelpStops]) and neither of the first two holds.
-     */
-    internal fun operatorHelpDrawn(screen: EntryScreen.OperatorHelp): Boolean =
-        screen.keyChange?.warningTitle != null || screen.requestUnknown != null || !operatorHelpStops(screen)
-
-    /**
      * The request for the operator's help, in the phone's order. Above every road: the server as the sign-in names it;
      * the address, quiet; the request's code as the screen's groups, and the engine's line to read it out, quiet; a gap.
      * Then the first road that holds, in this order:
      *
      * A change of the server's recovery key that the old key did not sign ([keyChangedRows]): the warning, with stop as
      * the main press. A request the server no longer knows ([unknownRows]): its line, wait and start again. A stop of the
-     * operator's answer on this phone: no rows at all (the screen keeps its not-drawn line).
+     * operator's answer on this phone ([stopRows]): why, in the error look, with its way out, look again and the drop.
      *
      * Else the plain way: the request's own line (the screen's ended line where it has one, else its stage's); the one
      * line of a key change the old key signed; the replaced answer's line in the error look; while the request is held
@@ -946,10 +938,11 @@ internal object IphoneEntryRows {
         val change = screen.keyChange
         val warning = change?.warningTitle
         val unknown = screen.requestUnknown
+        val stop = operatorHelpStopLine(screen)
         val road: List<IphoneRow> = when {
             change != null && warning != null -> keyChangedRows(form, s, screen, change, warning, actions)
             unknown != null -> unknownRows(form, s, screen, unknown, actions)
-            operatorHelpStops(screen) -> return emptyList()
+            stop != null -> stopRows(form, s, screen, stop, actions)
             else -> plainRows(form, s, screen, actions)
         }
         val rows = ArrayList<IphoneRow>()
@@ -1015,6 +1008,41 @@ internal object IphoneEntryRows {
             actions.refreshOperatorHelp(screen) { run.done() }
         }
         rows += form.press("operatorHelp.unknown.startAgain", IphoneSentences.key(CopyKey.ASSIST_REQUEST_UNKNOWN_START_AGAIN), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.abandonOperatorHelp(screen)
+            run.done()
+        }
+        return rows
+    }
+
+    /**
+     * Why the operator's answer cannot be used on this phone now, the first that is set in the phone's other app's order
+     * (the held operator account, this phone's damaged copy, another account kept, keys this phone does not know, an
+     * answer naming another account than the kept one, the identity fault); null while the request goes on.
+     */
+    private fun operatorHelpStopLine(screen: EntryScreen.OperatorHelp): CopyKey? =
+        screen.operatorAccountHeld ?: screen.keptCopyDamaged ?: screen.anotherAccountKept ?: screen.keysNotKnownHere
+            ?: screen.notTheKeptAccount ?: screen.identityFault
+
+    /**
+     * A stop of the operator's answer on this phone: the request is kept, and look again picks the answer up once the
+     * way is clear. The stop's line in the error look; for keys this phone does not know, the line that says what can be
+     * done; the screen's way out as the one way-out function draws it ([IphoneAskRows.wayOut], with its own confirmation
+     * and hold); look again, in the second style, which asks where the request stands
+     * ([IphoneActions.refreshOperatorHelp]); the drop, quiet ([IphoneActions.abandonOperatorHelp]). Each press is enabled
+     * only while the engine is not busy.
+     */
+    private fun stopRows(form: IphoneForm, s: AppSnapshot, screen: EntryScreen.OperatorHelp, stop: CopyKey, actions: IphoneActions): List<IphoneRow> {
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("operatorHelp.stop.line", IphoneSentences.key(stop), IphoneLineLook.ERROR)
+        if (stop == CopyKey.SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE) {
+            rows += IphoneRow.Line("operatorHelp.stop.keysWayOut", IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_KEYS_WAY_OUT), IphoneLineLook.PLAIN)
+        }
+        rows += IphoneAskRows.wayOut(screen.wayOut, s, "operatorHelp.stop.wayOut", form, actions)
+        rows += form.press("operatorHelp.stop.tryAgain", IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.refreshOperatorHelp(screen) { run.done() }
+        }
+        rows += form.press("operatorHelp.stop.startOver", IphoneSentences.placeholder(IphonePlaceholder.START_OVER), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
             actions.abandonOperatorHelp(screen)
             run.done()
         }

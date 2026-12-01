@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.MasterPasswordPrompt
 import io.silencelen.andvari.core.app.OperatorHelpStage
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.fake.FakeScene
@@ -78,6 +79,22 @@ private class OperatorHelpRecorder(val inner: FaultyEngine) : AppApi by inner {
     fun asked(): Int = verified.size + refreshed.size + abandoned.size
 }
 
+/** An account its server signed out and this phone keeps, as the fake keeps it. */
+private fun keptAccount(): MasterPasswordPrompt {
+    val f = fake(FakeScene.VAULTS)
+    f.script.sessionEndedByServer()
+    f.signInAgain(assertNotNull(f.snapshot.locked, "the bed: locked"))
+    return assertNotNull(f.snapshot.keptSignedOut, "the bed: an account kept")
+}
+
+/** What a row shows and how it acts, for comparing rows made by the same function. */
+private fun drawnAs(r: IphoneRow): String = r.id + " " + (r::class.simpleName ?: "") + " " + when (r) {
+    is IphoneRow.Press -> listOf(r.label.shown(), r.under?.shown(), r.style, r.enabled, r.busy, r.sends).toString()
+    is IphoneRow.Line -> listOf(r.text.shown(), r.look).toString()
+    is IphoneRow.Title -> r.text.shown()
+    else -> ""
+}
+
 /** The iPhone's model and screens over a request for the operator's help. */
 private class OperatorHelpBed(scene: FakeScene = FakeScene.OPERATOR_HELP_CODE_NEEDED, own: Boolean = false) {
     val crashes = Crashes()
@@ -120,6 +137,7 @@ private class OperatorHelpBed(scene: FakeScene = FakeScene.OPERATOR_HELP_CODE_NE
         keptCopyDamaged: CopyKey? = null,
         notTheKeptAccount: CopyKey? = null,
         busy: Boolean = false,
+        kept: MasterPasswordPrompt? = null,
     ): AppSnapshot {
         val s = api.snapshot
         val on = shown()
@@ -129,7 +147,36 @@ private class OperatorHelpBed(scene: FakeScene = FakeScene.OPERATOR_HELP_CODE_NE
             keysNotKnownHere = keysNotKnownHere, anotherAccountKept = anotherAccountKept, identityFault = identityFault,
             operatorAccountHeld = operatorAccountHeld, keptCopyDamaged = keptCopyDamaged, notTheKeptAccount = notTheKeptAccount,
         )
-        return AppSnapshot(AppPhase.ENTRY, screen, null, null, s.instance, s.oldData, busy)
+        return AppSnapshot(AppPhase.ENTRY, screen, null, null, s.instance, s.oldData, busy, keptSignedOut = kept)
+    }
+
+    /** A screen made from the shown one with the stops of [keys] set, each in its own part, and the other parts given. */
+    fun stopped(
+        keys: Collection<CopyKey>,
+        kept: MasterPasswordPrompt? = null,
+        busy: Boolean = false,
+        keyChange: AssistKeyChange? = null,
+        requestUnknown: CopyKey? = null,
+    ): AppSnapshot = made(
+        operatorAccountHeld = CopyKey.OPERATOR_ACCOUNT_HELD_HERE.takeIf { it in keys },
+        keptCopyDamaged = CopyKey.KEPT_COPY_DAMAGED.takeIf { it in keys },
+        anotherAccountKept = CopyKey.ASSIST_ANOTHER_ACCOUNT_KEPT.takeIf { it in keys },
+        keysNotKnownHere = CopyKey.SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE.takeIf { it in keys },
+        notTheKeptAccount = CopyKey.ASSIST_NOT_THE_KEPT_ACCOUNT.takeIf { it in keys },
+        identityFault = CopyKey.IDENTITY_FAULT_ADDRESS_KNOWN.takeIf { it in keys },
+        keyChange = keyChange,
+        requestUnknown = requestUnknown,
+        busy = busy,
+        kept = kept,
+    )
+
+    /** The rows the one way-out function draws for [snap]'s screen under the stop's id, built on a form of their own. */
+    fun wayOutRows(snap: AppSnapshot): List<IphoneRow> {
+        val screen = assertIs<EntryScreen.OperatorHelp>(snap.entry, "the bed: the request")
+        val form = IphoneForm(m, null, {}, {})
+        val actions = IphoneActions(m)
+        val l = form.list("case", false, false, false) { IphoneAskRows.wayOut(screen.wayOut, snap, WAY_OUT, form, actions) }
+        return all(l)
     }
 
     /** A change of the server's recovery key that the old key did not sign. */
@@ -216,7 +263,19 @@ private class OperatorHelpBed(scene: FakeScene = FakeScene.OPERATOR_HELP_CODE_NE
         const val UN_LINE = "operatorHelp.unknown.line"
         const val UN_WAIT = "operatorHelp.unknown.wait"
         const val UN_START_AGAIN = "operatorHelp.unknown.startAgain"
+        const val STOP = "operatorHelp.stop."
+        const val ST_LINE = "operatorHelp.stop.line"
+        const val ST_KEYS_WAY_OUT = "operatorHelp.stop.keysWayOut"
+        const val WAY_OUT = "operatorHelp.stop.wayOut"
+        const val ST_TRY_AGAIN = "operatorHelp.stop.tryAgain"
+        const val ST_START_OVER = "operatorHelp.stop.startOver"
         const val TYPED = "  864209 "
+
+        /** The keys of the stops, in the order the phone's other app takes the first one that is set. */
+        val STOPS = listOf(
+            CopyKey.OPERATOR_ACCOUNT_HELD_HERE, CopyKey.KEPT_COPY_DAMAGED, CopyKey.ASSIST_ANOTHER_ACCOUNT_KEPT,
+            CopyKey.SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE, CopyKey.ASSIST_NOT_THE_KEPT_ACCOUNT, CopyKey.IDENTITY_FAULT_ADDRESS_KNOWN,
+        )
 
         /** The rows of the plain road below the head rows, whatever its stage. */
         val PLAIN_ROAD = setOf(STAGE, KEY_CHANGE, ANSWER_REPLACED, HOLD_ENDS, CHECK_SPAM, CODE, VERIFY, TRY_AGAIN, START_OVER)
@@ -232,7 +291,8 @@ private class OperatorHelpBed(scene: FakeScene = FakeScene.OPERATOR_HELP_CODE_NE
  * how to read it out, the stage's line and what goes with it, the code's field and its press at the stage that needs it,
  * the look again while the request waits, and the drop; the code sent trimmed once and let go at every answer; the
  * warning of a key change the old key did not sign and the line of a request the server no longer knows, each with its
- * own presses; nothing drawn here for a request that stops another way.
+ * own presses; and the stop of a request whose answer cannot be used on this phone now: its line, the way out the one
+ * way-out function draws, the look again and the drop.
  */
 class IphoneOperatorHelpRowsTest {
     private fun expectedIds(screen: EntryScreen.OperatorHelp): List<String> {
@@ -475,36 +535,183 @@ class IphoneOperatorHelpRowsTest {
         }
     }
 
-    /** Attack: a screen that stops another way drawn as the plain way, or a plain one not drawn. */
-    @Test
-    fun theOtherWaysKeepTheNotDrawnLine() {
-        val b = OperatorHelpBed(FakeScene.OPERATOR_HELP_HOLDING)
-        val notDrawn = listOf("notDrawn." + EntryScreen.OperatorHelp::class.simpleName)
-        val others = mapOf(
-            "keys not known here" to b.made(keysNotKnownHere = CopyKey.SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE),
-            "another account kept" to b.made(anotherAccountKept = CopyKey.ASSIST_ANOTHER_ACCOUNT_KEPT),
-            "the identity fault" to b.made(identityFault = CopyKey.IDENTITY_FAULT_ADDRESS_KNOWN),
-            "the operator account held" to b.made(operatorAccountHeld = CopyKey.OPERATOR_ACCOUNT_HELD_HERE),
-            "a damaged copy" to b.made(keptCopyDamaged = CopyKey.KEPT_COPY_DAMAGED),
-            "not the kept account" to b.made(notTheKeptAccount = CopyKey.ASSIST_NOT_THE_KEPT_ACCOUNT),
-        )
-        for ((what, snap) in others) {
-            val l = b.drawn(snap)
-            assertEquals(notDrawn, b.ids(l), "$what: the not-drawn line")
-            assertTrue(b.all(l).none { it.id.startsWith(OperatorHelpBed.PREFIX) }, "$what: none of the plain way's rows")
-        }
-        val plain = b.drawn(b.made())
-        assertEquals(expectedIds(assertIs<EntryScreen.OperatorHelp>(b.made().entry)), b.ids(plain), "the plain way drawn")
-        b.crashes.none()
+    /** The ids of the stop's road over [snap]: the head rows, the line, the keys' way out for its own stop, the way out, the look again, the drop. */
+    private fun stopIds(b: OperatorHelpBed, snap: AppSnapshot, line: CopyKey): List<String> {
+        val screen = assertIs<EntryScreen.OperatorHelp>(snap.entry, "the bed: the request")
+        return b.headIds(screen) + OperatorHelpBed.ST_LINE +
+            (if (line == CopyKey.SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE) listOf(OperatorHelpBed.ST_KEYS_WAY_OUT) else emptyList()) +
+            b.wayOutRows(snap).map { it.id } + OperatorHelpBed.ST_TRY_AGAIN + OperatorHelpBed.ST_START_OVER
     }
 
-    /** Attack: a press kept from the plain list acting after the same journey's screen turned to another road; the rows' own guard drawing the plain way for such a screen. */
+    /** Attack: a stop drawn as the not-drawn line or as another road; its line missing, of another stop or not in the error look; the keys' way out on the wrong stop; the way out not the one function's rows; a press of the wrong style or label; an id twice. */
+    @Test
+    fun eachStopAloneDrawsItsRoad() {
+        val kept = keptAccount()
+        var offers = 0
+        for (key in OperatorHelpBed.STOPS) {
+            for (scene in listOf(FakeScene.OPERATOR_HELP_HOLDING, FakeScene.OPERATOR_HELP_CODE_NEEDED)) {
+                val b = OperatorHelpBed(scene)
+                val snap = b.stopped(listOf(key), kept)
+                val screen = assertIs<EntryScreen.OperatorHelp>(snap.entry)
+                val l = b.drawn(snap)
+                val all = b.all(l).map { it.id }
+                assertEquals(all.size, all.toSet().size, "$key $scene: no two rows share an id: $all")
+                assertEquals(stopIds(b, snap, key), b.ids(l), "$key $scene: the head rows, then the stop's road")
+                assertTrue(b.ids(l).none { it.startsWith("notDrawn.") }, "$key $scene: no not-drawn line")
+                assertTrue(
+                    b.ids(l).none { it in OperatorHelpBed.PLAIN_ROAD || it.startsWith(OperatorHelpBed.KEY_CHANGED) || it.startsWith(OperatorHelpBed.UNKNOWN) },
+                    "$key $scene: nothing of the other roads",
+                )
+                assertTrue(b.all(l).none { it is IphoneRow.Back }, "$key $scene: no way back")
+                val line = b.row<IphoneRow.Line>(OperatorHelpBed.ST_LINE, l)
+                assertEquals(IphoneText.of(key).shown(), line.text.shown(), "$key $scene: the stop's own line")
+                assertEquals(IphoneLineLook.ERROR, line.look, "$key $scene: in the error look")
+                if (key == CopyKey.SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE) {
+                    val keys = b.row<IphoneRow.Line>(OperatorHelpBed.ST_KEYS_WAY_OUT, l)
+                    assertEquals(IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_KEYS_WAY_OUT).shown(), keys.text.shown(), "$key $scene: by its placeholder")
+                    assertEquals(IphoneLineLook.PLAIN, keys.look, "$key $scene: a plain line")
+                } else {
+                    assertFalse(b.has(OperatorHelpBed.ST_KEYS_WAY_OUT, l), "$key $scene: no keys' way out")
+                }
+                val way = b.wayOutRows(snap)
+                if (screen.wayOut != null) {
+                    assertTrue(way.isNotEmpty(), "$key $scene: the bed: the way out offers a press")
+                    offers++
+                }
+                assertEquals(way.map(::drawnAs), b.all(l).filter { it.id.startsWith(OperatorHelpBed.WAY_OUT) }.map(::drawnAs), "$key $scene: the way out as the one function draws it")
+                val tryAgain = b.row<IphoneRow.Press>(OperatorHelpBed.ST_TRY_AGAIN, l)
+                assertEquals(IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN).shown(), tryAgain.label.shown(), "$key $scene: the look again's label")
+                assertEquals(IphonePressStyle.SECOND, tryAgain.style, "$key $scene: the look again in the second style")
+                assertTrue(tryAgain.enabled && !tryAgain.busy, "$key $scene: the look again enabled, not busy")
+                assertEquals(emptyList<String>(), tryAgain.sends, "$key $scene: it sends nothing typed")
+                val drop = b.row<IphoneRow.Press>(OperatorHelpBed.ST_START_OVER, l)
+                assertEquals(IphoneSentences.placeholder(IphonePlaceholder.START_OVER).shown(), drop.label.shown(), "$key $scene: the drop's label")
+                assertEquals(IphonePressStyle.QUIET, drop.style, "$key $scene: the drop quiet")
+                assertTrue(drop.enabled && !drop.busy, "$key $scene: the drop enabled, not busy")
+                assertEquals(emptyList<String>(), drop.sends, "$key $scene: it sends nothing typed")
+                b.crashes.none()
+            }
+        }
+        assertEquals(8, offers, "the bed: four stops offer a way out, at two stages")
+    }
+
+    /** Attack: the line of two stops set at once taken from another than the first set in the phone's other app's order. */
+    @Test
+    fun twoStopsSayTheFirstInOrder() {
+        val kept = keptAccount()
+        var pairs = 0
+        for (i in OperatorHelpBed.STOPS.indices) {
+            for (j in i + 1 until OperatorHelpBed.STOPS.size) {
+                val first = OperatorHelpBed.STOPS[i]
+                val b = OperatorHelpBed(FakeScene.OPERATOR_HELP_HOLDING)
+                val snap = b.stopped(listOf(first, OperatorHelpBed.STOPS[j]), kept)
+                val l = b.drawn(snap)
+                assertEquals(IphoneText.of(first).shown(), b.row<IphoneRow.Line>(OperatorHelpBed.ST_LINE, l).text.shown(), "$first with ${OperatorHelpBed.STOPS[j]}: the first one's line")
+                assertEquals(stopIds(b, snap, first), b.ids(l), "$first with ${OperatorHelpBed.STOPS[j]}: the stop's road")
+                pairs++
+                b.crashes.none()
+            }
+        }
+        assertEquals(15, pairs, "the bed: every pair")
+    }
+
+    /** Attack: the look again asking twice per tap, for another screen, or anything else; the drop asking twice on a double tap or anything else; either reaching a sign-out or a removal. */
+    @Test
+    fun theStopsLookAgainAndDropAskOnlyTheirOwn() {
+        val kept = keptAccount()
+        for (key in OperatorHelpBed.STOPS) {
+            val b = OperatorHelpBed(FakeScene.OPERATOR_HELP_HOLDING, own = true)
+            val snap = b.stopped(listOf(key), kept)
+            b.turn(snap)
+            val screen = b.shown()
+            val askBefore = b.screens.actions.signOutAskShown
+            val tryAgain = b.row<IphoneRow.Press>(OperatorHelpBed.ST_TRY_AGAIN)
+            b.api.hold = CompletableDeferred()
+            tryAgain.tap.press(emptyMap())
+            tryAgain.tap.press(emptyMap())
+            assertNotNull(b.api.hold).complete(Unit)
+            b.api.hold = null
+            b.seen()
+            assertSame(screen, b.api.refreshed.single(), "$key: one look for one run, for the screen at the tap")
+            b.row<IphoneRow.Press>(OperatorHelpBed.ST_TRY_AGAIN).tap.press(emptyMap())
+            b.seen()
+            assertEquals(2, b.api.refreshed.size, "$key: a second tap, a second look")
+            assertTrue(b.api.refreshed.all { it === screen }, "$key: each for the screen at the tap")
+            assertTrue(b.api.verified.isEmpty() && b.api.abandoned.isEmpty(), "$key: the look again asks nothing else")
+            assertEquals(askBefore, b.screens.actions.signOutAskShown, "$key: the look again opens no sign-out")
+            assertSame(screen, b.shown(), "$key: the screen stays")
+            val drop = b.row<IphoneRow.Press>(OperatorHelpBed.ST_START_OVER)
+            drop.tap.press(emptyMap())
+            drop.tap.press(emptyMap())
+            b.seen()
+            assertSame(screen, b.api.abandoned.single(), "$key: one drop on a double tap, for the screen at the tap")
+            assertEquals(2, b.api.refreshed.size, "$key: the drop looks at nothing")
+            assertTrue(b.api.verified.isEmpty(), "$key: no code sent")
+            assertEquals(askBefore, b.screens.actions.signOutAskShown, "$key: the drop opens no sign-out")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: a press kept from the stop's road acting after the same journey's screen turned to another road. */
+    @Test
+    fun aKeptPressOfTheStopAsksNothingOnAnotherRoad() {
+        val kept = keptAccount()
+        val roads = listOf<(OperatorHelpBed) -> AppSnapshot>(
+            { b -> b.made(keyChange = b.unsigned(), kept = kept) },
+            { b -> b.made(requestUnknown = CopyKey.ASSIST_REQUEST_UNKNOWN, kept = kept) },
+            { b -> b.made(kept = kept) },
+        )
+        for (key in OperatorHelpBed.STOPS) {
+            for ((i, road) in roads.withIndex()) {
+                val b = OperatorHelpBed(FakeScene.OPERATOR_HELP_HOLDING, own = true)
+                val l = b.turn(b.stopped(listOf(key), kept))
+                val kept1 = b.all(l).filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(OperatorHelpBed.PREFIX) }
+                assertTrue(kept1.size >= 2, "$key road $i: the bed: kept presses")
+                val askBefore = b.screens.actions.signOutAskShown
+                val other = b.turn(road(b))
+                assertTrue(b.ids(other).none { it.startsWith(OperatorHelpBed.STOP) }, "$key road $i: the bed: another road on show")
+                for (p in kept1) p.tap.press(mapOf(OperatorHelpBed.CODE to OperatorHelpBed.TYPED))
+                b.seen()
+                assertEquals(0, b.api.asked(), "$key road $i: a kept press of the stop asks nothing")
+                assertEquals(askBefore, b.screens.actions.signOutAskShown, "$key road $i: no sign-out opened")
+                b.crashes.none()
+            }
+        }
+    }
+
+    /** Attack: a press of the stop's road, the way out's included, enabled or acting while busy. */
+    @Test
+    fun nothingOfTheStopWhileBusy() {
+        val kept = keptAccount()
+        for (key in OperatorHelpBed.STOPS) {
+            val b = OperatorHelpBed(FakeScene.OPERATOR_HELP_HOLDING, own = true)
+            val free = b.turn(b.stopped(listOf(key), kept))
+            val before = b.all(free).filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(OperatorHelpBed.PREFIX) }
+            val busySnap = b.stopped(listOf(key), kept, busy = true)
+            val busy = b.turn(busySnap)
+            assertEquals(stopIds(b, busySnap, key), b.ids(busy), "$key: the stop's road while busy")
+            val presses = b.all(busy).filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(OperatorHelpBed.PREFIX) }
+            assertTrue(presses.size >= 2, "$key: the bed: presses")
+            assertTrue(presses.none { it.enabled }, "$key: no press enabled while busy: ${presses.filter { it.enabled }.map { it.id }}")
+            assertEquals(b.wayOutRows(busySnap).map(::drawnAs), b.all(busy).filter { it.id.startsWith(OperatorHelpBed.WAY_OUT) }.map(::drawnAs), "$key: the way out as the one function draws it while busy")
+            val askBefore = b.screens.actions.signOutAskShown
+            for (p in before + presses) p.tap.press(emptyMap())
+            assertEquals(0, b.api.asked(), "$key: nothing asked while busy")
+            assertEquals(askBefore, b.screens.actions.signOutAskShown, "$key: no sign-out opened while busy")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: a press kept from the plain list acting after the same journey's screen turned to another road; the rows drawing the plain way for such a screen. */
     @Test
     fun aKeptPressAfterTheScreenTurnsToAnotherRoadAsksNothing() {
+        val account = keptAccount()
         val roads = listOf<(OperatorHelpBed) -> AppSnapshot>(
             { b -> b.made(keyChange = b.unsigned()) },
             { b -> b.made(requestUnknown = CopyKey.ASSIST_REQUEST_UNKNOWN) },
-            { b -> b.made(anotherAccountKept = CopyKey.ASSIST_ANOTHER_ACCOUNT_KEPT) },
+            { b -> b.made(anotherAccountKept = CopyKey.ASSIST_ANOTHER_ACCOUNT_KEPT, kept = account) },
+            { b -> b.made(keptCopyDamaged = CopyKey.KEPT_COPY_DAMAGED, kept = account) },
+            { b -> b.made(operatorAccountHeld = CopyKey.OPERATOR_ACCOUNT_HELD_HERE) },
         )
         for ((i, road) in roads.withIndex()) {
             for (scene in listOf(FakeScene.OPERATOR_HELP_HOLDING, FakeScene.OPERATOR_HELP_CODE_NEEDED)) {
@@ -518,14 +725,12 @@ class IphoneOperatorHelpRowsTest {
                 b.m.onSnapshot(stop)
                 assertEquals(keyBefore, IphoneScreenRows.keyOf(b.screens.form, b.m.placeOf(stop), stop), "road $i $scene: the same key")
                 assertTrue(b.m.snapshots.value === stop, "road $i $scene: the model holds the turned snapshot")
+                val askBefore = b.screens.actions.signOutAskShown
                 for (p in kept) p.tap.press(mapOf(OperatorHelpBed.CODE to OperatorHelpBed.TYPED))
                 assertEquals(0, b.api.asked(), "road $i $scene: a kept press of the plain way asks nothing")
-                val direct = IphoneEntryRows.operatorHelp(b.screens.form, "bed", { stop }, b.screens.actions)
-                if (i == 2) {
-                    assertTrue(b.all(direct).none { it.id.startsWith(OperatorHelpBed.PREFIX) }, "road $i $scene: the rows' own guard")
-                } else {
-                    assertTrue(b.all(direct).none { it.id in OperatorHelpBed.PLAIN_ROAD }, "road $i $scene: nothing of the plain road")
-                }
+                assertEquals(askBefore, b.screens.actions.signOutAskShown, "road $i $scene: no sign-out opened")
+                assertTrue(b.ids().none { it in OperatorHelpBed.PLAIN_ROAD }, "road $i $scene: nothing of the plain road on show")
+                if (i >= 2) assertTrue(OperatorHelpBed.ST_LINE in b.ids(), "road $i $scene: the stop's road on show")
                 b.crashes.none()
             }
         }
@@ -734,12 +939,18 @@ class IphoneOperatorHelpRowsTest {
         assertEquals(b.headIds(screen) + warning, b.ids(all), "the warning above every other road")
         val two = b.drawn(b.made(requestUnknown = CopyKey.ASSIST_REQUEST_UNKNOWN, keptCopyDamaged = CopyKey.KEPT_COPY_DAMAGED))
         assertEquals(b.headIds(screen) + unknown, b.ids(two), "the unknown request above a stop")
-        val stopSnap = b.made(anotherAccountKept = CopyKey.ASSIST_ANOTHER_ACCOUNT_KEPT)
-        val stop = b.drawn(stopSnap)
-        assertEquals(listOf("notDrawn." + EntryScreen.OperatorHelp::class.simpleName), b.ids(stop), "a stop alone: the not-drawn line")
-        assertTrue(b.all(stop).none { it.id.startsWith(OperatorHelpBed.PREFIX) }, "a stop alone: no row of this screen")
-        val direct = IphoneEntryRows.operatorHelp(b.screens.form, "bed", { stopSnap }, b.screens.actions)
-        assertTrue(b.all(direct).none { it.id.startsWith(OperatorHelpBed.PREFIX) }, "a stop alone: the rows' own guard")
+        for (key in OperatorHelpBed.STOPS) {
+            val withWarning = b.drawn(b.stopped(listOf(key), keyChange = b.unsigned()))
+            assertEquals(b.headIds(screen) + warning, b.ids(withWarning), "$key with the warning: the warning only")
+            val withUnknown = b.drawn(b.stopped(listOf(key), requestUnknown = CopyKey.ASSIST_REQUEST_UNKNOWN))
+            assertEquals(b.headIds(screen) + unknown, b.ids(withUnknown), "$key with an unknown request: its road only")
+            val stopSnap = b.stopped(listOf(key))
+            val stop = b.drawn(stopSnap)
+            assertEquals(stopIds(b, stopSnap, key), b.ids(stop), "$key alone: the stop's road")
+            assertTrue(b.ids(stop).none { it.startsWith("notDrawn.") }, "$key alone: no not-drawn line")
+            val direct = IphoneEntryRows.operatorHelp(b.screens.form, "bed", { stopSnap }, b.screens.actions)
+            assertEquals(stopIds(b, stopSnap, key), b.ids(direct), "$key alone: the rows themselves")
+        }
         val signedSnap = b.made(keyChange = AssistKeyChange(screen.instance, true, 1_700_000_000_000L))
         val signed = b.drawn(signedSnap)
         assertEquals(expectedIds(assertIs<EntryScreen.OperatorHelp>(signedSnap.entry)), b.ids(signed), "a signed change: the plain road")

@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.InstanceCardState
+import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitRecoverResult
@@ -161,6 +162,40 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      * the gate closes until the next unlock and the old kind stays in force.
      */
     fun kindChangeNotNow(card: InstanceCardState.KindChanged) = model.act { instance.kindChangeNotNow(card) }
+
+    /**
+     * "Forget this server" pressed for [instance], the one of the screen on show: the question opens
+     * ([IphoneTrustModel.askToForgetServer]). Nothing is forgotten and nothing is sent.
+     */
+    fun askToForgetServer(instance: InstanceSnapshot) = model.askToForgetServer(instance)
+
+    /** The person backs out of that question: nothing is forgotten. */
+    fun cancelForgetServer() = model.cancelForgetServer()
+
+    /**
+     * The question's yes for [ask], the state the row was drawn from ([IphoneTrustModel.forgetServerAnswering]): nothing
+     * until that state has been on show for [IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS], and never where a backup file
+     * could still be made; then the forgetting, once. Null when nothing was asked of the engine.
+     */
+    fun forgetServer(ask: IphoneTrustModel.ForgetServerAsk, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.forgetServerAnswering(ask, after) }
+
+    /**
+     * "Forget the server at the new address" pressed for the move [card], the card on show: the question opens
+     * ([IphoneTrustModel.askToForgetOtherServer]). Nothing is forgotten and nothing is sent.
+     */
+    fun askToForgetOtherServer(card: InstanceCardState.Moved) = model.askToForgetOtherServer(card)
+
+    /** The person backs out of that question: nothing is forgotten. */
+    fun cancelForgetOtherServer() = model.cancelForgetOtherServer()
+
+    /**
+     * That question's yes for [ask], the state the row was drawn from ([IphoneTrustModel.forgetOtherServerAnswering]):
+     * nothing until it has been on show for [IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS]; then the server at the move's
+     * new address is forgotten, once, never the server whose card is on show. Null when nothing was asked of the engine.
+     */
+    fun forgetOtherServer(ask: IphoneTrustModel.ForgetOtherServerAsk, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.forgetOtherServerAnswering(ask, after) }
 
     // ---- the server an invitation led to, where the person has no account yet ----
 
@@ -464,6 +499,8 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     val removeHeldAsked: Boolean get() = model.removeHeldAsked.value
     val signOutAskShown: SignOutAskState get() = model.signOutAskShown.value
     val forgetUnknownAsked: ForgetUnknownAsk? get() = model.forgetUnknownAsked.value
+    val forgetServerAsked: IphoneTrustModel.ForgetServerAsk? get() = model.forgetServerAsked.value
+    val forgetOtherServerAsked: IphoneTrustModel.ForgetOtherServerAsk? get() = model.forgetOtherServerAsked.value
     val nameAsk: NameAsk? get() = model.nameAsk.value
 
     // ---- one answer for every call ----
