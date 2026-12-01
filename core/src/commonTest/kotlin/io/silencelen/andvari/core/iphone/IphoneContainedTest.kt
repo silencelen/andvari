@@ -525,6 +525,9 @@ class IphoneContainedTest {
             list = inner.state
             flow.value = inner.state
             newItemVaults = inner.vaultsForNewItems()
+            // As the engine's content does when its state changes: every listener it has is handed the new state.
+            val now = inner.state
+            for (l in listeners.toList()) l(now)
         }
 
         /** Hand the kept list once more to every listener it ever had, as a publish would. */

@@ -36,7 +36,9 @@ import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.PolicyWipeNotice
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignOutCheck
+import io.silencelen.andvari.core.app.Subscription
 import io.silencelen.andvari.core.app.Trouble
+import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -117,9 +119,32 @@ class IphoneTrustModel(
         val opening = if (old != null && now != null && account != null && account == openingAccount) old.opening else Any()
         openingAccount = if (now != null) account else null
         contentFlow.value = now?.let { GuardedContent(it, opening, ::fault) }
+        // The state's follower lets go of the old content first: retiring it can throw, and no item may stay in the flow then.
+        followContentState(contentFlow.value as? GuardedContent)
         old?.retire()
         // A fault said about the last unlock's content is not about this one.
         if (now != null) wentWrongFlow.value = null
+    }
+
+    private val contentStateFlow = MutableStateFlow<ContentState?>(null)
+
+    /** The one subscription that feeds [contentState], to the content [content] hands now; null with none. */
+    private var contentStateFeed: Subscription? = null
+
+    /**
+     * The state of the content [content] hands now (its items as the query filters them, the query, the sync): it moves
+     * whenever that content's state changes, while [content] keeps the same object. Null while no vault is open; a
+     * content no longer handed is let go of at once, so nothing of its state stays here.
+     */
+    val contentState: StateFlow<ContentState?> get() = contentStateFlow
+
+    /** Follow the state of [shown], the content handed now, and let go of the one followed before. */
+    private fun followContentState(shown: GuardedContent?) {
+        contentStateFeed?.close()
+        contentStateFeed = null
+        contentStateFlow.value = null
+        if (shown == null) return
+        contentStateFeed = shown.observe { st -> if (!shown.retired && contentFlow.value === shown) contentStateFlow.value = st }
     }
 
     private fun refreshUnreadable(s: AppSnapshot) {
@@ -391,6 +416,9 @@ class IphoneTrustModel(
         openFor = key
         return if (key != null) opening else null
     }
+
+    /** The opening of the vault on show now, as the engine's state stands ([followOpening]); null when no vault is open. */
+    internal fun openingNow(): Int? = followOpening(api.snapshot)
 
     /** The earlier opening whose overtaking was said in a later one: said once for it. */
     private var overtookSaidFor: Int? = null
@@ -1202,6 +1230,7 @@ class IphoneTrustModel(
         keepScreenOnFlow.value = false
         val shown = contentFlow.value as? GuardedContent
         contentFlow.value = null
+        followContentState(null)
         shown?.retire()
         for (g in handedEarly) g.retire()
         handedEarly.clear()
@@ -1290,6 +1319,7 @@ class IphoneTrustModel(
         }
         showSignOutAsk(SignOutAsk.SIGN_OUT_ASK_CLOSED)
         forgetUnknownAskedFlow.value = null
+        forgetUnknownShownAtMs = null
         nameAskFlow.value = null
         nameAskAfter = null
         removeHeldAskFlow.value = false
@@ -1921,6 +1951,24 @@ class IphoneTrustModel(
     /** The second step on show, for the very check the engine handed out; null: the offer only. */
     val forgetUnknownAsked: StateFlow<ForgetUnknownAsk?> get() = forgetUnknownAskedFlow
 
+    /** The model's clock as it read when it first showed [forgetUnknownAsked]'s object (lowered where the clock went back since). */
+    private var forgetUnknownShownAtMs: Long? = null
+
+    /**
+     * The second step on show has been on show for at least [SIGN_OUT_SECOND_YES_HOLD_MS], counted from the model's first
+     * sight of it, anew at every opening. A clock that reads less than the note is not over, and the hold counts again
+     * from the lower reading.
+     */
+    private fun forgetUnknownHoldOver(): Boolean {
+        val since = forgetUnknownShownAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            forgetUnknownShownAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
     /** The engine's offer to forget the account after a deletion of unknown outcome, read now; null where none. */
     fun forgetUnknownCheck(): ForgetUnknownDeletion? = try {
         api.forgetAfterUnknownDeletionCheck()
@@ -1941,6 +1989,7 @@ class IphoneTrustModel(
         contained {
             openAsk(AskKind.FORGET_UNKNOWN, s)
             forgetUnknownAskedFlow.value = ForgetUnknownAsk(check)
+            forgetUnknownShownAtMs = signOutHoldNow()
         }
     }
 
@@ -1948,6 +1997,7 @@ class IphoneTrustModel(
     fun keepUnknownDeletion() {
         if (askKind == AskKind.FORGET_UNKNOWN) closeAsks()
         forgetUnknownAskedFlow.value = null
+        forgetUnknownShownAtMs = null
     }
 
     /**
@@ -1958,18 +2008,36 @@ class IphoneTrustModel(
      */
     fun forgetUnknownDeletion(section: SaidSection? = null) {
         val asked = forgetUnknownAskedFlow.value?.check ?: return
+        forgetUnknownJob(asked, section, { true }) {}
+    }
+
+    /**
+     * The second step's yes for [ask], the state the person's row was drawn from: only while that is the state on show,
+     * as [forgetUnknownDeletion] asks it, and only once that state has been on show for [SIGN_OUT_SECOND_YES_HOLD_MS]
+     * ([forgetUnknownHoldOver]), so the second touch of a double tap forgets nothing. The answer is said where the model
+     * says it today; the engine's answer is handed to [after]; the job is null when nothing was asked of the engine.
+     */
+    internal fun forgetUnknownAnswering(ask: ForgetUnknownAsk, after: (PlainResult) -> Unit): Job? {
+        if (forgetUnknownAskedFlow.value !== ask) return null
+        return forgetUnknownJob(ask.check, null, ::forgetUnknownHoldOver, after)
+    }
+
+    /** The forgetting for [asked], the check the second step on show was opened for, once [holdOver] says so. */
+    private fun forgetUnknownJob(asked: ForgetUnknownDeletion, section: SaidSection?, holdOver: () -> Boolean, then: (PlainResult) -> Unit): Job? {
         if (!askHolds(AskKind.FORGET_UNKNOWN) || forgetUnknownCheck() !== asked) {
             closeAsks()
-            return
+            return null
         }
+        if (!holdOver()) return null
         val settled = { r: PlainResult -> r.done || r == PlainResult.STALE }
         val words = { r: PlainResult -> if (settled(r)) null else r.sentence?.let { Words.key(it) } ?: Words.ofResult() }
         val after = { r: PlainResult ->
             if (r.done) unknownDeletionForgotten()
             if (settled(r) && forgetUnknownAskedFlow.value?.check === asked) closeAsks()
+            then(r)
         }
         // Said where the step is drawn: the deletion section's own place on the deletion screen, the screen's otherwise.
-        runEnd(false, section, { forgetAfterUnknownDeletion(asked) }, words, after)
+        return runEndJob(false, section, { forgetAfterUnknownDeletion(asked) }, words, after)
     }
 
     /**

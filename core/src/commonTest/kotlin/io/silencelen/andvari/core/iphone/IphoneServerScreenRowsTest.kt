@@ -327,7 +327,7 @@ class IphoneServerScreenRowsTest {
             val place = b.m.placeOf(s)
             val l = b.screens.rows
             assertTrue(l.rows.isNotEmpty(), "$scene: a list")
-            assertEquals(IphoneScreenRows.keyOf(b.screens.form, place, s), l.screenKey, "$scene: its key")
+            assertEquals(keyWithVault(b.screens.form, place, s, l), l.screenKey, "$scene: its key")
             val shown = place.screen
             val own = b.all(l).map { it.id }.filter { !it.startsWith("frame.") }
             when {
@@ -337,6 +337,7 @@ class IphoneServerScreenRowsTest {
                     val prefix = prefixes.getValue(shown)
                     assertTrue(own.isNotEmpty() && own.all { it.startsWith(prefix) }, "$scene: its own rows: $own")
                 }
+                drawsOpenVault(place, s) -> assertTrue(own.isNotEmpty() && own.all { it.startsWith(drawnVaultPrefix) }, "$scene: the open vault's rows: $own")
                 else -> assertEquals(listOf("notDrawn." + (shown?.simpleName ?: "none")), own, "$scene: the not-drawn line")
             }
             b.crashes.none()

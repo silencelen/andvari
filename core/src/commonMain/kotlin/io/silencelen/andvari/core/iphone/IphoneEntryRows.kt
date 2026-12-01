@@ -93,7 +93,7 @@ internal object IphoneEntryRows {
      * screen says once after a journey that ended by itself; the session this device could not confirm, in the words that
      * do not say "sign in again" while a way out that signs the kept account out stands; what a recovery the person left
      * came to (an error unless the reset went through); the account deleted here; and a deletion whose outcome nobody can
-     * tell yet. One close takes them all away ([IphoneActions.dismissNotice]); it acts on the screen of the build at the
+     * tell yet, with the engine's offer to forget that account under it ([IphoneAskRows.forgetUnknown]). One close takes them all away ([IphoneActions.dismissNotice]); it acts on the screen of the build at the
      * tap, and is disabled while the engine is busy. The account a verified card names as its server's operator, held
      * locked on this phone, stands between the session not confirmed and the late recovery for as long as it is held: it
      * has no close, and its one action only opens the confirmation to remove it ([IphoneActions.askRemoveHeldOperator]).
@@ -122,7 +122,11 @@ internal object IphoneEntryRows {
             add("firstRun.lateRecovery", IphoneSentences.line(it.line), if (it.result == LateRecoveryResult.RESET) IphoneTone.PLAIN else IphoneTone.ERROR)
         }
         screen.accountDeleted?.let { add("firstRun.accountDeleted", IphoneSentences.line(it.line), IphoneTone.PLAIN) }
-        screen.deletionOutcomeUnknown?.let { add("firstRun.deletionUnknown", IphoneSentences.line(it.line), IphoneTone.PLAIN) }
+        screen.deletionOutcomeUnknown?.let {
+            add("firstRun.deletionUnknown", IphoneSentences.line(it.line), IphoneTone.PLAIN)
+            // The engine's offer to forget that account on this phone, directly under its notice.
+            rows += IphoneAskRows.forgetUnknown("firstRun.deletionForget", enabled, form, actions)
+        }
         return rows
     }
 
@@ -152,7 +156,7 @@ internal object IphoneEntryRows {
      * A way out that signs the kept account OUT stands on the screen: the notice that a kit was wiped names that way out
      * for the kept session that is still the one here (the same mark, neither empty; compared only, never shown).
      */
-    private fun signOutWayOutStands(s: AppSnapshot): Boolean {
+    internal fun signOutWayOutStands(s: AppSnapshot): Boolean {
         val wiped = s.kitWiped ?: return false
         if (wiped.wayOut != KeptWayOut.SIGN_OUT_KEPT_ACCOUNT) return false
         val named = wiped.namedKept?.takeIf { it.isNotEmpty() } ?: return false

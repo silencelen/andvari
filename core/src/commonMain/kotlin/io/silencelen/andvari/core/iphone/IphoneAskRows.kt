@@ -19,16 +19,20 @@ internal object IphoneAskRows {
      * is closed and while the one open is the switch to another server's invitation, which is not drawn here.
      *
      * The question is the words' title ([IphoneSentences.signOutAsk]), else [label]. Its body, in order: on the first
-     * step over a copy that can be opened, the caller's [warning] of what is lost, where there is one; the words' lines;
+     * step over a copy that can be opened, the caller's [body] (id `$id.body`), where there is one, and its [warning] of
+     * what is lost, where there is one; the words' lines;
      * on the first step, where the check offers it and no send is under way, the press that sends the waiting changes
      * first; where the words have one, the press that tries the opening again. The yes signs out or moves to the second
      * step ([IphoneActions.confirmSignOutAsk]); it is enabled only while [enabled] and no send or try is under way. Its
      * id names the step it stands on, so that a tap kept from one step finds no row of its id on the next. A new tap on
      * the second step's yes asks nothing until that step has been on show for its hold
      * ([IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS]); the yes stays enabled meanwhile. The no closes the question and is
-     * always enabled. Every id starts with [id].
+     * always enabled; it says [dismiss] at every step, else the engine's cancel word. Every id starts with [id].
      */
-    fun signOutAsk(form: IphoneForm, id: String, label: IphoneText, warning: IphoneText?, enabled: Boolean, actions: IphoneActions): IphoneRow.Ask? {
+    fun signOutAsk(
+        form: IphoneForm, id: String, label: IphoneText, warning: IphoneText?, enabled: Boolean, actions: IphoneActions,
+        body: IphoneText? = null, dismiss: IphoneText? = null,
+    ): IphoneRow.Ask? {
         val state = actions.signOutAskShown
         if (state.switching) return null
         val words = IphoneSentences.signOutAsk(state) ?: return null
@@ -36,18 +40,19 @@ internal object IphoneAskRows {
         val confirm = words.confirm ?: return null
         val unopenable = state.check?.unopenableCopy == true
         val first = state.step == SignOutStep.FIRST
-        val body = ArrayList<IphoneRow>()
-        if (first && !unopenable && warning != null) body += IphoneRow.Line("$id.warning", warning, IphoneLineLook.ERROR)
-        words.lines.forEachIndexed { i, line -> body += IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN) }
+        val rows = ArrayList<IphoneRow>()
+        if (first && !unopenable && body != null) rows += IphoneRow.Line("$id.body", body, IphoneLineLook.PLAIN)
+        if (first && !unopenable && warning != null) rows += IphoneRow.Line("$id.warning", warning, IphoneLineLook.ERROR)
+        words.lines.forEachIndexed { i, line -> rows += IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN) }
         val sendFirst = state.check?.sendFirstLabel
         if (first && sendFirst != null && !state.sending) {
-            body += form.press("$id.sendFirst", IphoneText.of(sendFirst), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            rows += form.press("$id.sendFirst", IphoneText.of(sendFirst), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
                 actions.sendFirstBeforeSignOut()
                 run.done()
             }
         }
         words.tryAgain?.let { tryAgain ->
-            body += form.press("$id.tryAgain", tryAgain, null, IphonePressStyle.SECOND, enabled && !state.trying, false, emptyList()) { _, run ->
+            rows += form.press("$id.tryAgain", tryAgain, null, IphonePressStyle.SECOND, enabled && !state.trying, false, emptyList()) { _, run ->
                 actions.tryOpeningBeforeSignOut()
                 run.done()
             }
@@ -61,11 +66,11 @@ internal object IphoneAskRows {
             actions.confirmSignOutAsk()
             run.done()
         }
-        val no = form.press("$id.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
+        val no = form.press("$id.cancel", dismiss ?: IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
             actions.closeSignOutAsk()
             run.done()
         }
-        return IphoneRow.Ask(id, words.title ?: label, body, yes, no, false)
+        return IphoneRow.Ask(id, words.title ?: label, rows, yes, no, false)
     }
 
     /**
@@ -211,6 +216,41 @@ internal object IphoneAskRows {
                 run.done()
             },
         )
+    }
+
+    /**
+     * The engine's offer to forget an account whose deletion got no answer ([IphoneActions.forgetUnknownCheck]), as rows,
+     * every id under [id]: nothing where the engine gives no check. While its question is closed: one press of the second
+     * style, with the engine's offer line, that opens it ([IphoneActions.askToForgetUnknownDeletion]) and forgets nothing.
+     * While it is open: the question in the press's place, its body the lines [IphoneSentences.forgetUnknownAsk] gives in
+     * the engine's order, its yes in the danger style for the very state drawn ([IphoneActions.forgetUnknownDeletion]),
+     * which forgets only once that state's hold is over, and cancel with the engine's word
+     * ([IphoneActions.keepUnknownDeletion]). Every press is enabled only while [enabled], which the caller gives as its
+     * snapshot is not busy.
+     */
+    fun forgetUnknown(id: String, enabled: Boolean, form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
+        val check = actions.forgetUnknownCheck ?: return emptyList()
+        val asked = actions.forgetUnknownAsked?.takeIf { it.check === check }
+        val words = IphoneSentences.forgetUnknownAsk(asked)
+        val confirm = words?.confirm
+        if (asked == null || words == null || confirm == null) {
+            return listOf(
+                form.press("$id.offer", IphoneText.of(check.offerLine), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                    actions.askToForgetUnknownDeletion()
+                    run.done()
+                },
+            )
+        }
+        // The backup file this question offers on Android needs the open vault, which neither screen of this offer has.
+        val body = words.lines.mapIndexed { i, line -> IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN) }
+        val yes = form.press("$id.yes", confirm, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
+            actions.forgetUnknownDeletion(asked) { run.done() }
+        }
+        val no = form.press("$id.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.keepUnknownDeletion()
+            run.done()
+        }
+        return listOf(IphoneRow.Ask(id, IphoneText.of(check.offerLine), body, yes, no, false))
     }
 
     /**

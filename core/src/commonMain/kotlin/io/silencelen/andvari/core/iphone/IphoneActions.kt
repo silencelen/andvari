@@ -7,6 +7,7 @@ import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.ForgetUnknownDeletion
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.IntentResult
@@ -25,6 +26,7 @@ import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignUpStartResult
 import io.silencelen.andvari.core.app.VaultUnlockResult
+import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -419,6 +421,11 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     fun signInAgain(screen: LockedScreen) = model.act { this.signInAgain(screen) }
 
+    // ---- the open vault ----
+
+    /** The person's lock of the open vault: the model's own lock ([IphoneTrustModel.lock]), never the engine's directly. */
+    fun lock() = model.lock()
+
     /**
      * The sign-out's confirmation, as the model makes it ([IphoneTrustModel.signOutAsk]): closed until the screen calls
      * its [SignOutAsk.open]. Its steps ([SignOutAsk.confirm], [SignOutAsk.back], [SignOutAsk.sendFirst],
@@ -483,12 +490,29 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         model.forgetEarlierAccount()
     }
 
+    // ---- forgetting an account whose deletion got no answer, offered on the lock screen and the first screen ----
+
+    /** The offer pressed: the question opens for the engine's check on show ([IphoneTrustModel.askToForgetUnknownDeletion]). Nothing is forgotten. */
+    fun askToForgetUnknownDeletion() = model.askToForgetUnknownDeletion()
+
+    /** The person backs out of that question: nothing is forgotten. */
+    fun keepUnknownDeletion() = model.keepUnknownDeletion()
+
+    /**
+     * The question's yes for [ask], the state the row was drawn from ([IphoneTrustModel.forgetUnknownAnswering]): nothing
+     * until that state has been on show for [IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS], and only for the check it was
+     * opened for; then the forgetting, once. Null when nothing was asked of the engine.
+     */
+    fun forgetUnknownDeletion(ask: ForgetUnknownAsk, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.forgetUnknownAnswering(ask, after) }
+
     // ---- what a screen draws: each the model's value as it stands ----
 
     val snapshot: AppSnapshot get() = model.snapshots.value
     val said: Said? get() = model.said.value
     val wentWrong: WentWrong? get() = model.wentWrong.value
     val content: VaultContent? get() = model.content.value
+    val contentState: ContentState? get() = model.contentState.value
     val savedSignInUnreadable: Boolean get() = model.savedSignInUnreadable.value
     val kitCovered: Boolean get() = model.kitCovered.value
     val kitCoveredByFault: Boolean get() = model.kitCoveredByFault.value
@@ -499,6 +523,7 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     val removeHeldAsked: Boolean get() = model.removeHeldAsked.value
     val signOutAskShown: SignOutAskState get() = model.signOutAskShown.value
     val forgetUnknownAsked: ForgetUnknownAsk? get() = model.forgetUnknownAsked.value
+    val forgetUnknownCheck: ForgetUnknownDeletion? get() = model.forgetUnknownCheck()
     val forgetServerAsked: IphoneTrustModel.ForgetServerAsk? get() = model.forgetServerAsked.value
     val forgetOtherServerAsked: IphoneTrustModel.ForgetOtherServerAsk? get() = model.forgetOtherServerAsked.value
     val nameAsk: NameAsk? get() = model.nameAsk.value

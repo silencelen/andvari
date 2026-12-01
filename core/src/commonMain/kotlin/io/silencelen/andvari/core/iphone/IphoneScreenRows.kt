@@ -1,7 +1,9 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.LockedScreen
 
 /**
  * The rows of the screen on show ([IphoneScreens.rows]). A screen whose rows are built gets them ([IphoneEntryRows]);
@@ -19,12 +21,16 @@ internal object IphoneScreenRows {
      * check of a recovered account at its second step adds a mark of that step, so that a press kept from the first
      * step's list never acts on the second ([IphoneCheckAccountRows]). Nothing of it is made from text a server or a
      * link sent.
+     *
+     * The open vault's list ([IphoneVaultRows]) adds the number of the vault's opening [model] counts, so that nothing
+     * the form keeps for one opening (a search typed, a press) is read or acts in the next; without [model] it has none.
      */
-    fun keyOf(form: IphoneForm, place: Place, snapshot: AppSnapshot): String {
+    fun keyOf(form: IphoneForm, place: Place, snapshot: AppSnapshot, model: IphoneTrustModel? = null): String {
         val checkEntry = snapshot.entry as? EntryScreen.CheckAccount
         val step = if (place.screen == EntryScreen.CheckAccount::class && checkEntry?.confirming == true) "+confirming" else ""
-        val mark = form.journeyMark(snapshot.entry?.journey) ?: return keyOf(place) + step
-        return keyOf(place) + "#" + mark + step
+        val vault = if (model != null && IphoneVaultRows.shows(place, snapshot)) IphoneVaultRows.keyMark(model) else ""
+        val mark = form.journeyMark(snapshot.entry?.journey) ?: return keyOf(place) + step + vault
+        return keyOf(place) + "#" + mark + step + vault
     }
 
     private fun nameOf(place: Place): String = place.screen?.simpleName ?: "none"
@@ -36,7 +42,7 @@ internal object IphoneScreenRows {
      */
     fun of(form: IphoneForm, model: IphoneTrustModel, place: Place, snapshot: AppSnapshot, actions: IphoneActions, now: () -> AppSnapshot): IphoneRowList {
         val entry = snapshot.entry
-        val key = keyOf(form, place, snapshot)
+        val key = keyOf(form, place, snapshot, model)
         val frame: (List<IphoneRow>) -> List<IphoneRow> = { own -> IphoneFrameRows.inFront(form, model, now, own) }
         return when {
             place.screen == EntryScreen.FirstRun::class && entry is EntryScreen.FirstRun ->
@@ -97,6 +103,10 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.recoveryWarning(form, key, now, actions, frame)
             place.screen == EntryScreen.OperatorHelp::class && entry is EntryScreen.OperatorHelp ->
                 IphoneEntryRows.operatorHelp(form, key, now, actions, frame)
+            place.phase == AppPhase.LOCKED && place.screen == LockedScreen::class && snapshot.locked != null ->
+                IphoneLockRows.locked(form, model, key, now, actions, frame)
+            IphoneVaultRows.shows(place, snapshot) ->
+                IphoneVaultRows.open(form, model, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)
         }
     }

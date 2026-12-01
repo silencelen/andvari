@@ -1,0 +1,119 @@
+package io.silencelen.andvari.core.iphone
+
+import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.InstanceCardState
+import io.silencelen.andvari.core.app.LockedScreen
+
+/**
+ * The rows of the lock screen ([AppSnapshot.locked]), drawn in the phone's order: the title; the server's card where it is
+ * stopped or its record damaged; the line of the session's end, the line of keys kept at the server, the line of a
+ * previous password that still opens the copy, the deletion's line; the password field and its unlock; the second ways
+ * on; the sign-out. The master password typed here is read only at the unlock press and handed to the engine once per
+ * press; the field is emptied after every answer of the engine, and kept after a throw. Every press acts only for the lock
+ * screen object the newest list read showed: a tap made after another lock screen, another phase or another screen is on
+ * show asks nothing, and the list is read again.
+ */
+internal object IphoneLockRows {
+    fun locked(form: IphoneForm, model: IphoneTrustModel, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList {
+        val read = now().locked
+        return form.list(key, false, false, false) { frame(lockRows(form, model, now, actions, read)) }
+    }
+
+    private fun lockRows(form: IphoneForm, model: IphoneTrustModel, now: () -> AppSnapshot, actions: IphoneActions, read: LockedScreen?): List<IphoneRow> {
+        val s = now()
+        val locked = s.locked ?: return emptyList()
+        val enabled = !s.busy && locked === read
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("lock.title", title(locked), false, false)
+        val instance = s.instance
+        when (instance?.card) {
+            is InstanceCardState.Stopped -> rows += IphoneRow.Line("lock.card.line", IphoneText.of(CopyKey.CARD_FORK), IphoneLineLook.ERROR)
+            is InstanceCardState.Damaged -> {
+                rows += IphoneRow.Title("lock.card.title", IphoneText.Plain(IphoneApproved.CARD_RECORD_DAMAGED_TITLE), false, false)
+                rows += IphoneRow.Line("lock.card.body", IphoneText.approved(IphoneApproved.CARD_RECORD_DAMAGED_BODY, instance.label.origin), IphoneLineLook.PLAIN)
+                // Forgetting the server is asked on another screen today: one quiet line in its place.
+                rows += notDrawn("lock.forget.notDrawn")
+            }
+            else -> Unit
+        }
+        endLine(locked, IphoneEntryRows.signOutWayOutStands(s))?.let { rows += IphoneRow.Line("lock.end", it, IphoneLineLook.ERROR) }
+        locked.keysAtServerLine?.let { rows += IphoneRow.Line("lock.keysAtServer", IphoneText.of(it), IphoneLineLook.PLAIN) }
+        if (locked.previousPasswordOpensCopy) {
+            rows += IphoneRow.Line("lock.previous", IphoneSentences.placeholder(IphonePlaceholder.LOCK_PREVIOUS_PASSWORD_OPENS), IphoneLineLook.ERROR)
+        }
+        IphoneSentences.deletionCannotTell(s, model.deletionCannotTell(s), model.deletionCopyKept(s))?.let {
+            rows += IphoneRow.Line("lock.deletion", it, IphoneLineLook.ERROR)
+        }
+        // The offer to forget an account whose deletion's outcome is unknown, under the deletion's line.
+        if (locked.deletionOutcomeUnknown) rows += IphoneAskRows.forgetUnknown("lock.deletionForget", enabled, form, actions)
+        rows += IphoneRow.Gap("lock.gap")
+        val field = "lock.password"
+        val unlock = "lock.unlock"
+        rows += form.input(field, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, unlock)
+        rows += form.press(unlock, IphoneSentences.placeholder(IphonePlaceholder.UNLOCK_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(field)) { texts, run ->
+            val typed = texts[field]
+            if (typed == null) {
+                run.done()
+            } else {
+                // An answer of the engine empties the field; null means no answer came (a throw), and the text stays.
+                actions.unlock(locked, typed) { r -> if (r != null) run.answered(listOf(field)) else run.done() }
+            }
+        }
+        if (s.busy) rows += IphoneRow.Waiting("lock.unlocking", IphoneSentences.placeholder(IphonePlaceholder.UNLOCKING), false, false, 0)
+        // Quick unlock needs the phone's own biometric prompt: one quiet line in place of its press.
+        if (locked.quickUnlock) rows += notDrawn("lock.quick.notDrawn")
+        if (locked.signedOutByServer) {
+            rows += form.press("lock.signInAgain", IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_AGAIN), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.signInAgain(locked)
+                run.done()
+            }
+        }
+        rows += IphoneRow.Gap("lock.signOutGap")
+        rows += signOut(form, enabled, actions)
+        return rows
+    }
+
+    /** The title: the prompt's own, else [CopyKey.MASTER_PASSWORD_FOR] with the server's name and address. */
+    private fun title(locked: LockedScreen): IphoneText =
+        locked.prompt.title?.let { IphoneText.of(it) } ?: IphoneText.of(CopyKey.MASTER_PASSWORD_FOR, "", locked.prompt.instance.name, locked.prompt.instance.origin)
+
+    /**
+     * The line of the session's end: the engine's line beside a way out that signs the kept account out where one stands,
+     * else the engine's line where it hands one, else the server's end where it signed this device out; null otherwise.
+     */
+    private fun endLine(locked: LockedScreen, besideSignOut: Boolean): IphoneText? {
+        val beside = locked.endLineBesideSignOut
+        val end = locked.endLine
+        return when {
+            besideSignOut && beside != null -> IphoneText.of(beside)
+            end != null -> IphoneText.of(end)
+            !locked.signedOutByServer -> null
+            else -> IphoneSentences.placeholder(IphonePlaceholder.SIGNED_OUT_BY_SERVER)
+        }
+    }
+
+    /**
+     * The sign-out: while its question is closed, the quiet press that opens it; while it is open, the question in the
+     * press's place ([IphoneAskRows.signOutAsk]); while a switch's question is open, nothing.
+     */
+    private fun signOut(form: IphoneForm, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val label = IphoneSentences.placeholder(IphonePlaceholder.SIGN_OUT)
+        val shown = actions.signOutAskShown
+        if (shown.switching) return emptyList()
+        if (shown.step != SignOutStep.CLOSED) {
+            val title = IphoneSentences.placeholder(IphonePlaceholder.SIGN_OUT_CONFIRM)
+            val body = IphoneSentences.placeholder(IphonePlaceholder.SIGN_OUT_BODY)
+            val dismiss = IphoneSentences.placeholder(IphonePlaceholder.STAY_SIGNED_IN)
+            return listOfNotNull(IphoneAskRows.signOutAsk(form, "lock.signOutAsk", title, null, enabled, actions, body, dismiss))
+        }
+        return listOf(
+            form.press("lock.signOut", label, null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.openSignOutAsk()
+                run.done()
+            },
+        )
+    }
+
+    private fun notDrawn(id: String): IphoneRow = IphoneRow.Line(id, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+}

@@ -351,6 +351,7 @@ class IphoneActionsTest {
         IphoneScreenPart.SAID to a.said,
         IphoneScreenPart.WENT_WRONG to a.wentWrong,
         IphoneScreenPart.CONTENT to a.content,
+        IphoneScreenPart.CONTENT_STATE to a.contentState,
         IphoneScreenPart.SAVED_SIGN_IN_UNREADABLE to a.savedSignInUnreadable,
         IphoneScreenPart.KIT_COVERED to a.kitCovered,
         IphoneScreenPart.KIT_COVERED_BY_FAULT to a.kitCoveredByFault,

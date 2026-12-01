@@ -185,17 +185,23 @@ class IphoneForgotRowsTest {
             if (s.entry is EntryScreen.KitEntry || s.entry is EntryScreen.LinkDeviceEnded || s.entry is EntryScreen.RecoveryWarning) continue
             if (s.entry is EntryScreen.CreateAccount || s.entry is EntryScreen.KitRecover || s.entry is EntryScreen.ReplacePassword) continue
             if (s.entry is EntryScreen.AskOperator || s.entry is EntryScreen.OperatorHelp || s.entry is EntryScreen.CheckAccount) continue
+            if (s.phase == AppPhase.LOCKED) continue
             phases += s.phase
             val place = b.m.placeOf(s)
             val l = b.screens.rows
-            assertEquals(IphoneScreenRows.keyOf(b.screens.form, place, s), l.screenKey, "$scene: its key")
+            assertEquals(keyWithVault(b.screens.form, place, s, l), l.screenKey, "$scene: its key")
+            if (drawsOpenVault(place, s)) {
+                assertOpenVaultRows(l, scene)
+                b.crashes.none()
+                continue
+            }
             val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene: one line")
             assertEquals("notDrawn." + (place.screen?.simpleName ?: "none"), line.id, "$scene: its id")
             assertEquals(IphoneLineLook.QUIET, line.look, "$scene: quiet")
             assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, assertIs<IphoneText.Ph>(line.text).placeholder, "$scene: the line that says so")
             b.crashes.none()
         }
-        assertTrue(AppPhase.ENTRY in phases && AppPhase.LOCKED in phases && AppPhase.UNLOCKED in phases, "the bed: every phase was seen: $phases")
+        assertTrue(AppPhase.ENTRY in phases && AppPhase.UNLOCKED in phases, "the bed: every phase not drawn was seen: $phases")
     }
 
     /** Attack: a press whose call faults is left busy, lets the fault out, or says it otherwise than the plain call. */

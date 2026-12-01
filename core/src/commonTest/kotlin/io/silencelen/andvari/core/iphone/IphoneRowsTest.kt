@@ -351,7 +351,7 @@ class IphoneRowsTest {
     /** Attack: a screen is drawn without its line that says it is not drawn yet, or its id does not name the screen. */
     @Test
     fun aScreenNotDrawnYetSaysSo() {
-        val b = RowsBed(FakeScene.LOCKED)
+        val b = RowsBed(FakeScene.KIT_REVEAL)
         val screen = assertNotNull(b.m.placeOf(b.api.snapshot).screen, "the bed: a screen not drawn yet")
         val l = b.screens.rows
         val line = assertIs<IphoneRow.Line>(l.rows.single())

@@ -1,7 +1,34 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.LockedScreen
 import kotlin.reflect.KClass
+import kotlin.test.assertTrue
+
+/** The prefix every row id of the open vault's list starts with. */
+internal const val drawnVaultPrefix = "vault."
+
+/** The open vault's list stands for [snapshot] at [place]: the one place where the not-drawn line no longer does. */
+internal fun drawsOpenVault(place: Place, snapshot: AppSnapshot): Boolean = IphoneVaultRows.shows(place, snapshot)
+
+/** Every row of [list] but the frame's has an id of the open vault's list, and there is at least one. */
+internal fun assertOpenVaultRows(list: IphoneRowList, scene: Any) {
+    val ids = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(list.rows) { out += it } }.map { it.id }.filter { !it.startsWith("frame.") }
+    assertTrue(ids.isNotEmpty() && ids.all { it.startsWith(drawnVaultPrefix) }, "$scene: the open vault's rows: $ids")
+}
+
+/**
+ * The key a list of [place] on [snapshot] has: the key the screens' own rule gives, and for the open vault's list the
+ * mark of the vault's opening taken from [list] itself (the number of an opening is the model's).
+ */
+internal fun keyWithVault(form: IphoneForm, place: Place, snapshot: AppSnapshot, list: IphoneRowList): String {
+    val plain = IphoneScreenRows.keyOf(form, place, snapshot)
+    if (!drawsOpenVault(place, snapshot)) return plain
+    val at = list.screenKey.indexOf("@vault")
+    assertTrue(at >= 0 && list.screenKey.substring(0, at) == plain, "the open vault's key: ${list.screenKey}")
+    return plain + list.screenKey.substring(at)
+}
 
 /**
  * The exact row ids of each entry screen whose list the tests pin whole, written out as plain text so that a change to a
@@ -43,4 +70,5 @@ internal val drawnEntryPrefixes: Map<KClass<*>, String> = mapOf(
     EntryScreen.LinkDevicePassword::class to "linkPassword.",
     EntryScreen.RecoveryWarning::class to "recoveryWarning.",
     EntryScreen.OperatorHelp::class to "operatorHelp.",
+    LockedScreen::class to "lock.",
 )

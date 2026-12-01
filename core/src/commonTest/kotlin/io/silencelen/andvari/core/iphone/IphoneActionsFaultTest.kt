@@ -349,6 +349,12 @@ private val earlierAsked: (FaultBed) -> Unit = { b -> b.actions.askToForgetEarli
 /** The question "Forget this server" open on the stopped server's screen. */
 private val forgetServerOpen: (FaultBed) -> Unit = { b -> b.actions.askToForgetServer(b.entry<EntryScreen.ServerChanged>().instance) }
 
+/** The lock screen of an account whose deletion got no answer: the engine offers to forget it here. */
+private val unknownDeletion: (FaultBed) -> Unit = { b -> b.api.fake.script.deletionOutcomeUnknown = true }
+
+/** The question to forget that account open. */
+private val forgetUnknownOpen: (FaultBed) -> Unit = { b -> b.actions.askToForgetUnknownDeletion() }
+
 private val signOutMade: (FaultBed) -> Unit = { b -> b.ask = b.actions.askSignOut() }
 private val signOutOpen: (FaultBed) -> Unit = { b -> assertNotNull(b.ask).open() }
 private val nothingOpen: (FaultBed) -> Unit = {}
@@ -362,6 +368,8 @@ private fun signOut(name: String, open: Boolean = true, f: (SignOutAsk) -> Unit)
  * as they are (`model.`), the watcher's end (`screens.`) and the steps of a sign-out's confirmation (`signOut.`).
  */
 internal val faultRows: List<FaultRow> = listOf(
+    plain("actions.lock", FakeScene.VAULTS) { it.actions.lock() },
+    getter("actions.contentState") { it.contentState },
     move("actions.back", FakeScene.SIGN_IN_SERVER) { b -> { b.actions.back() } },
     move("actions.startOver", FakeScene.SIGN_IN_SERVER) { b -> { b.actions.startOver() } },
     move("actions.openInviteEntry", FakeScene.FIRST_RUN) { b -> val s = b.entry<EntryScreen.FirstRun>(); { b.actions.openInviteEntry(s) } },
@@ -482,6 +490,12 @@ internal val faultRows: List<FaultRow> = listOf(
         val asked = assertNotNull(b.actions.forgetServerAsked, "the bed: the question is open"); { cb -> b.actions.forgetServer(asked) { cb(it) } }
     },
     getter("actions.forgetServerAsked") { it.forgetServerAsked },
+    move("actions.askToForgetUnknownDeletion", FakeScene.LOCKED, setUp = unknownDeletion) { b -> { b.actions.askToForgetUnknownDeletion() } },
+    plain("actions.keepUnknownDeletion", FakeScene.LOCKED, setUp = unknownDeletion, arm = forgetUnknownOpen) { it.actions.keepUnknownDeletion() },
+    asking("actions.forgetUnknownDeletion", FakeScene.LOCKED, setUp = unknownDeletion, arm = forgetUnknownOpen) { b ->
+        val asked = assertNotNull(b.actions.forgetUnknownAsked, "the bed: the question is open"); { cb -> b.actions.forgetUnknownDeletion(asked) { cb(it) } }
+    },
+    getter("actions.forgetUnknownCheck") { it.forgetUnknownCheck },
     move("actions.askToForgetOtherServer", FakeScene.SERVER_CHANGED) { b ->
         val card = assertIs<InstanceCardState.Moved>(b.entry<EntryScreen.ServerChanged>().instance.card); { b.actions.askToForgetOtherServer(card) }
     },

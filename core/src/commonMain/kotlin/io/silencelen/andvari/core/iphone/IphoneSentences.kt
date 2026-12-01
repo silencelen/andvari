@@ -348,6 +348,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
 
     // ---- the asks ----
     SIGN_OUT("sign out", words = "Sign out"),
+    SIGN_OUT_CONFIRM("sign out of this device?", words = "Sign out of this device?"),
+    STAY_SIGNED_IN("stay signed in", words = "Stay signed in"),
+    SIGN_OUT_BODY("signing out removes this device's copy of the account and its quick unlock; signing in again needs the master password and the server", words = "Signing out removes your vault from this device, including changes that haven't synced. Your account on the server is not affected."),
     SIGN_OUT_SECOND_CONFIRM("second confirmation's title: sign out of this phone although what was not sent is lost?", words = "Sign out anyway?"),
     SIGN_OUT_ALL_THE_SAME("second confirmation's button: sign out all the same, losing what was not sent", words = "Sign out and lose unsent changes"),
     SWITCH_SECOND_CONFIRM("second confirmation's title: switch to the other server although what was not sent is lost?", words = "Switch servers anyway?"),
@@ -390,6 +393,23 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- the sign-in ----
     EMAIL_FIELD("email address", words = "Email address"),
     PASSWORD_FIELD("master password", words = "Master password"),
+    UNLOCK_BUTTON("unlock", words = "Unlock"),
+    UNLOCKING("unlocking", words = "Unlocking…"),
+    UNLOCK_STALE("the unlock did not run: another one was running, or the app locked meanwhile; try again", words = "That unlock didn't finish. Try again."),
+    SIGNED_OUT_BY_SERVER("the server signed this device out; the master password opens this device's copy, read-only", words = "The server signed this device out. Your master password still opens the copy on this device, to read only. Sign in again to sync and make changes."),
+    SIGN_IN_AGAIN("sign in again", words = "Sign in again"),
+    LOCK_PREVIOUS_PASSWORD_OPENS("your master password was changed, but this device's copy still opens with the previous one", words = "Your master password was changed, but on this device andvari still opens with your previous one."),
+    UNLOCK_WRONG_PASSWORD("the master password is wrong", words = "That master password isn't right."),
+    LOCK("lock", words = "Lock"),
+    VAULT_SEARCH("search vault", words = "Search your vault"),
+    VAULT_EMPTY("no items", words = "Nothing here yet."),
+    ITEM_WAITING("not on the server yet", words = "Not on the server yet"),
+    KIND_LOGIN("login", words = "Login"),
+    KIND_CARD("card", words = "Card"),
+    KIND_NOTE("secure note", words = "Secure note"),
+    KIND_OTHER("item", words = "Item"),
+    VAULT_NO_MATCH("nothing matches", words = "Nothing matches."),
+    LIST_SHARED_VAULT("shared vault", words = "Shared vault"),
     SIGN_IN_BUTTON("sign in"),
     TWO_STEP_CODE_FIELD("two-step sign-in code", words = "Code from your authenticator app"),
     SIGN_IN_START_AGAIN("start the sign-in again"),
@@ -929,7 +949,17 @@ object IphoneSentences {
         w.own?.let { return modelLine(it, w.kept) }
         w.key?.let { return IphoneText.of(it) }
         w.line?.let { return IphoneText.of(it) }
-        return result?.let { IphoneText.forResult(it, retryAfterSeconds) }
+        return result?.let { unlockAnswer(it) ?: IphoneText.forResult(it, retryAfterSeconds) }
+    }
+
+    /**
+     * An unlock's answers that the lock screen says in words of its own, as the phone's lock screen says them: an unlock
+     * that did not finish, and a wrong master password; null for every other result, which is said in its own words.
+     */
+    private fun unlockAnswer(r: IntentResult): IphoneText? = when (r) {
+        VaultUnlockResult.STALE -> IphoneText.ph(IphonePlaceholder.UNLOCK_STALE)
+        VaultUnlockResult.WRONG_PASSWORD -> IphoneText.ph(IphonePlaceholder.UNLOCK_WRONG_PASSWORD)
+        else -> null
     }
 
     /** The kept account, its server's name and its address, in that order: each goes into its slot as it is; none without [kept]. */

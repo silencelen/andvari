@@ -268,7 +268,7 @@ class IphoneFirstRunRowsTest {
             val s = each.api.snapshot
             val place = each.m.placeOf(s)
             val l = each.screens.rows
-            assertEquals(IphoneScreenRows.keyOf(each.screens.form, place, s), l.screenKey, "$scene: its key")
+            assertEquals(keyWithVault(each.screens.form, place, s, l), l.screenKey, "$scene: its key")
             val shown = place.screen
             when {
                 shown == EntryScreen.FirstRun::class -> {
@@ -377,6 +377,11 @@ class IphoneFirstRunRowsTest {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("createAccount.") }, "$scene: the new account's rows: $got")
                 }
+                shown == io.silencelen.andvari.core.app.LockedScreen::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("lock.") }, "$scene: the lock screen's rows: $got")
+                }
+                drawsOpenVault(place, s) -> assertOpenVaultRows(l, scene)
                 else -> {
                     val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene: one line")
                     assertEquals("notDrawn." + (place.screen?.simpleName ?: "none"), line.id, "$scene: its id")

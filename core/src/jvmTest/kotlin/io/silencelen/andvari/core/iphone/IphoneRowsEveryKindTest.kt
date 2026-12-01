@@ -84,7 +84,8 @@ class IphoneRowsEveryKindTest {
         for (scene in FakeScene.entries) {
             val api = if (FakeScenes.desktopOnly(scene)) FakeScenes.desktopAt(scene) else fake(scene)
             val crashes = Crashes()
-            val screens = IphoneScreens(model(api, crashes), crashes.scope, {})
+            val m = model(api, crashes)
+            val screens = IphoneScreens(m, crashes.scope, {})
             val l = screens.rows
             val s = api.snapshot
             val name = s.entry?.javaClass?.simpleName ?: s.locked?.javaClass?.simpleName ?: "none"
@@ -92,7 +93,9 @@ class IphoneRowsEveryKindTest {
             // The phase and the class; an entry screen of a journey adds the mark of its journey.
             val journey = screens.form.journeyMark(s.entry?.journey)
             val key = s.phase.name + ":" + name + (if (journey == null) "" else "#$journey")
-            assertEquals(key, l.screenKey, "$scene")
+            // The open vault's list adds the mark of the vault's opening after the key of its phase and class.
+            val vault = drawsOpenVault(m.placeOf(s), s)
+            if (vault) assertTrue(l.screenKey.startsWith("$key@vault"), "$scene: ${l.screenKey}") else assertEquals(key, l.screenKey, "$scene")
             // The first screen, the sign-in choice, the forgotten password and the server choice are drawn as their own
             // rows (IphoneFirstRunRowsTest, IphoneSignInChoiceRowsTest, IphoneForgotRowsTest, IphoneSignInServerRowsTest), and
             // so is the sign-in, its password and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest), and the
@@ -111,7 +114,7 @@ class IphoneRowsEveryKindTest {
             // a kit recovers its account (IphoneKitRecoverRowsTest), and the new master password after a recovery
             // (IphoneReplacePasswordRowsTest), and the screen that asks the operator for help (IphoneAskOperatorRowsTest),
             // and the request for that help on its plain way (IphoneOperatorHelpRowsTest), and the check of the account it
-            // delivered (IphoneCheckAccountRowsTest); every other screen is not yet.
+            // delivered (IphoneCheckAccountRowsTest), and the lock screen (IphoneLockRowsTest); every other screen is not yet.
             val signIn = s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate || s.entry is EntryScreen.CheckAccount ||
                 s.entry is EntryScreen.LinkDeviceWaiting || s.entry is EntryScreen.LinkDeviceEntry || s.entry is EntryScreen.LinkDeviceCode ||
                 s.entry is EntryScreen.InviteEntry || s.entry is EntryScreen.LinkDevicePassword || s.entry is EntryScreen.SignUpEmail ||
@@ -121,7 +124,8 @@ class IphoneRowsEveryKindTest {
             val own = s.entry is EntryScreen.OwnServer || s.entry is EntryScreen.Server || s.entry is EntryScreen.AddressMismatch ||
                 s.entry is EntryScreen.NotTakingAccounts || s.entry is EntryScreen.JoinInvite ||
                 s.entry.let { it is EntryScreen.ServerChanged && IphoneServerRows.serverChangedDrawn(it) }
-            if (s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.SignInServer || signIn || own) {
+            if (vault) assertOpenVaultRows(l, scene)
+            if (vault || s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.SignInServer || signIn || own || s.phase == AppPhase.LOCKED) {
                 crashes.none()
                 continue
             }

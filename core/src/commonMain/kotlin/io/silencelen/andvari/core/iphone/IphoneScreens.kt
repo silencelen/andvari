@@ -15,6 +15,9 @@ enum class IphoneScreenPart {
     SAID,
     WENT_WRONG,
     CONTENT,
+
+    /** The state of the open vault's content ([IphoneTrustModel.contentState]): its items, its query, its sync. */
+    CONTENT_STATE,
     SAVED_SIGN_IN_UNREADABLE,
     KIT_COVERED,
     KIT_COVERED_BY_FAULT,
@@ -43,6 +46,7 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
     IphoneScreenPart.SAID to model.said,
     IphoneScreenPart.WENT_WRONG to model.wentWrong,
     IphoneScreenPart.CONTENT to model.content,
+    IphoneScreenPart.CONTENT_STATE to model.contentState,
     IphoneScreenPart.SAVED_SIGN_IN_UNREADABLE to model.savedSignInUnreadable,
     IphoneScreenPart.KIT_COVERED to model.kitCovered,
     IphoneScreenPart.KIT_COVERED_BY_FAULT to model.kitCoveredByFault,
@@ -143,12 +147,27 @@ class IphoneScreens internal constructor(
      * after the screen moved, before Swift read the new list, does nothing. The key tells the journey of an entry screen
      * apart too ([IphoneScreenRows.keyOf]), so that a tap kept from one server's screen does nothing on another's.
      */
-    internal val form = IphoneForm(model, { keyNow() }, { shown = it }) { call(IphoneScreenPart.FORM) }
+    internal val form = IphoneForm(model, { keyNow() }, { shown = it }) { formChanged() }
+
+    /**
+     * A change of [form]: a search typed into the open vault's list reaches the engine at once
+     * ([IphoneVaultRows.search]), while that list is the screen on show; then the change is told as
+     * [IphoneScreenPart.FORM]. A throw of the engine is said as a list's failed build says it, never thrown to Swift.
+     */
+    private fun formChanged() {
+        try {
+            if (form.key == keyNow()) IphoneVaultRows.search(form, model)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            if (Overtaken.isLock(t)) model.sayLockOvertook() else model.fault(null)
+        }
+        call(IphoneScreenPart.FORM)
+    }
 
     /** The key of the screen on show now, for [form]. */
     private fun keyNow(): String {
         val s = model.snapshots.value
-        return IphoneScreenRows.keyOf(form, model.placeOf(s), s)
+        return IphoneScreenRows.keyOf(form, model.placeOf(s), s, model)
     }
 
     /**
@@ -169,7 +188,7 @@ class IphoneScreens internal constructor(
     val rows: IphoneRowList get() {
         val s = model.snapshots.value
         val place = model.placeOf(s)
-        return drawn(form, { IphoneScreenRows.keyOf(form, place, s) }) { screenOf(form, model, place, s, actions) { model.snapshots.value } }
+        return drawn(form, { IphoneScreenRows.keyOf(form, place, s, model) }) { screenOf(form, model, place, s, actions) { model.snapshots.value } }
     }
 
     /** Each form with the key of the screen whose failed build was said, until a read of that form builds again. */
