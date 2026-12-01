@@ -164,7 +164,12 @@ class IphoneSignInChoiceRowsTest {
             // (IphoneLinkEntryRowsTest), and the digits of a device link (IphoneLinkCodeRowsTest), and the screen that
             // takes an invitation (IphoneInviteEntryRowsTest), and the master password of a device link
             // (IphoneLinkPasswordRowsTest), and the server an invitation led to where the person has no account yet
-            // (IphoneJoinInviteRowsTest), and the code step of sign-up (IphoneSignUpCodeRowsTest).
+            // (IphoneJoinInviteRowsTest), and the code step of sign-up (IphoneSignUpCodeRowsTest), and the screen that
+            // takes a recovery kit (IphoneKitEntryRowsTest), and a device link that ended (IphoneLinkEndedRowsTest), and
+            // the warning before the operator's recovery (IphoneRecoveryWarningRowsTest), and the new account's form
+            // (IphoneCreateAccountRowsTest).
+            if (s.entry is EntryScreen.KitEntry || s.entry is EntryScreen.LinkDeviceEnded || s.entry is EntryScreen.RecoveryWarning) continue
+            if (s.entry is EntryScreen.CreateAccount) continue
             if (s.entry is EntryScreen.LinkDeviceCode || s.entry is EntryScreen.InviteEntry || s.entry is EntryScreen.LinkDevicePassword) continue
             if (s.entry is EntryScreen.JoinInvite || s.entry is EntryScreen.SignUpEmail || s.entry is EntryScreen.SignUpCode) continue
             if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInServer) continue

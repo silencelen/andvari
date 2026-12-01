@@ -10,8 +10,12 @@ import io.silencelen.andvari.core.app.InstanceLabel
 import io.silencelen.andvari.core.app.JoinMode
 import io.silencelen.andvari.core.app.KeptWayOut
 import io.silencelen.andvari.core.app.LateRecoveryResult
+import io.silencelen.andvari.core.app.LinkDeviceEnd
+import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PayloadSource
+import io.silencelen.andvari.core.app.RecoveryQuestion
 import io.silencelen.andvari.core.app.TrustGatePrompt
+import io.silencelen.andvari.core.app.WhoCanRecover
 import io.silencelen.andvari.core.client.pin.TrustGateWording
 
 /**
@@ -489,6 +493,57 @@ internal object IphoneEntryRows {
     }
 
     /**
+     * The only place a recovery kit is scanned or its text pasted, in the phone's order: the title; the scan row, enabled
+     * only while the engine is not [busy], whose read code is sent once as scanned; the kit's text field (a secret:
+     * monospaced, hidden until its eye is pressed, never echoed); the main button, enabled only while the engine is not
+     * [busy] and drawn busy while it is, which sends the field's text exactly as typed, as pasted, for the screen at the
+     * tap, and lets the text go at every answer (a blank text asks nothing). Then the kit typed by hand: a gap; the
+     * account's email (echoed); the server's address (a web address, monospaced, echoed); the eleven groups (a secret:
+     * monospaced, hidden until its eye is pressed, never echoed); the second button, enabled only while the email and
+     * the address are not blank and the engine is not [busy], which sends the email and the address trimmed and the
+     * groups exactly as typed for the screen at the tap, and lets the groups go at every answer while the email and the
+     * address stay (blank groups ask nothing); a gap and a quiet back. Whoever holds a kit's text or its groups can take
+     * its account, so neither is kept once it was answered, and neither press ever sends the other's fields.
+     */
+    fun kitEntry(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(kitEntryRows(form, now, actions)) }
+
+    private fun kitEntryRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.KitEntry ?: return emptyList()
+        val enabled = !s.busy
+        val kitText = "kitEntry.text"
+        val email = "kitEntry.email"
+        val server = "kitEntry.server"
+        val groups = "kitEntry.groups"
+        val typedReady = enabled && form.echoed(email).isNotBlank() && form.echoed(server).isNotBlank()
+        return listOf(
+            IphoneRow.Title("kitEntry.title", IphoneText.of(CopyKey.SIGN_IN_SCAN_KIT), false, false),
+            form.scan("kitEntry.scan", IphoneText.ph(IphonePlaceholder.SCAN_OPEN), enabled) { code ->
+                actions.submitKit(screen, code, PayloadSource.SCANNED) {}
+            },
+            form.input(kitText, IphoneText.ph(IphonePlaceholder.KIT_TEXT_FIELD), IphoneInputKind.NO_LEARN, true, true, false, false, null),
+            form.press("kitEntry.continue", IphoneText.ph(IphonePlaceholder.CONTINUE), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(kitText)) { typed, run ->
+                val pasted = typed[kitText].orEmpty()
+                if (pasted.isBlank()) run.done() else actions.submitKit(screen, pasted, PayloadSource.PASTED) { run.answered(listOf(kitText)) }
+            },
+            IphoneRow.Gap("kitEntry.typedGap"),
+            form.input(email, IphoneText.ph(IphonePlaceholder.EMAIL_FIELD), IphoneInputKind.EMAIL, false, false, false, true, null),
+            form.input(server, IphoneText.ph(IphonePlaceholder.SERVER_ADDRESS_FIELD), IphoneInputKind.ADDRESS, true, false, false, true, null),
+            form.input(groups, IphoneText.ph(IphonePlaceholder.KIT_GROUPS_FIELD), IphoneInputKind.NO_LEARN, true, true, false, false, null),
+            form.press("kitEntry.typedContinue", IphoneText.ph(IphonePlaceholder.CONTINUE), null, IphonePressStyle.SECOND, typedReady, false, listOf(email, server, groups)) { typed, run ->
+                // The groups go to the engine as typed: it ignores the spaces and line breaks among them, and nothing else.
+                val kit = typed[groups].orEmpty()
+                if (kit.isBlank()) {
+                    run.done()
+                } else {
+                    actions.submitTypedKit(screen, typed[email].orEmpty().trim(), typed[server].orEmpty().trim(), kit) { run.answered(listOf(groups)) }
+                }
+            },
+        ) + leave(form, "kitEntry", enabled, actions)
+    }
+
+    /**
      * A device link claimed and waiting for the other device, in the phone's order: the server as the sign-in names it,
      * the line that says this device waits, and the quiet press that gives the link up ([IphoneActions.startOver]),
      * enabled only while the engine is not [busy] and never drawn busy. A claimed link has no way back, so the list
@@ -509,6 +564,54 @@ internal object IphoneEntryRows {
             run.done()
         }
         return rows
+    }
+
+    /**
+     * A device link that ended without linking this device, in the phone's order: the end's line ([linkEndedLine]); a
+     * gap; the main press that starts another link ([IphoneActions.dismissLinkDevice]); only for an end whose line points
+     * to the sign-in with the master password, the second press that opens it
+     * ([IphoneActions.openPasswordSignInAfterLink]); the quiet press that starts over ([IphoneActions.startOver]). Each
+     * press asks for the screen at the tap, is enabled only while the engine is not [busy] and is never drawn busy. The
+     * phone draws no way back here and does not refuse the system's own, and neither does the list. The screen takes no
+     * input.
+     */
+    fun linkEnded(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(linkEndedRows(form, now, actions)) }
+
+    private fun linkEndedRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.LinkDeviceEnded ?: return emptyList()
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("linkEnded.line", linkEndedLine(screen), IphoneLineLook.PLAIN)
+        rows += IphoneRow.Gap("linkEnded.gap")
+        rows += form.press("linkEnded.linkAgain", IphoneText.of(CopyKey.SIGN_IN_LINK_DEVICE), null, IphonePressStyle.MAIN, enabled, false, emptyList()) { _, run ->
+            actions.dismissLinkDevice(screen)
+            run.done()
+        }
+        if (screen.outcome == LinkDeviceEnd.IDENTITY_FAULT_CANNOT_TELL) {
+            rows += form.press("linkEnded.passwordSignIn", IphoneText.of(CopyKey.SIGN_IN_PASSWORD), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.openPasswordSignInAfterLink(screen)
+                run.done()
+            }
+        }
+        rows += form.press("linkEnded.startOver", IphoneSentences.placeholder(IphonePlaceholder.START_OVER), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.startOver()
+            run.done()
+        }
+        return rows
+    }
+
+    /**
+     * The line of the ended link of [screen] as it stands now: the engine's own line once the wait the server named for
+     * too many requests is over ([EntryScreen.LinkDeviceEnded.lineNow]); otherwise the end's sentence, given what is left
+     * of the screen's own wait (0 where it has none). The wait is the one kept with the screen, so a later wait of the app
+     * does not change this line.
+     */
+    private fun linkEndedLine(screen: EntryScreen.LinkDeviceEnded): IphoneText {
+        val wait = screen.wait
+        if (screen.outcome == LinkDeviceEnd.TOO_MANY && wait != null && wait.over) screen.lineNow()?.let { return IphoneText.of(it) }
+        return IphoneSentences.linkDeviceEnd(screen.outcome, wait?.secondsLeft() ?: 0)
     }
 
     /**
@@ -696,6 +799,111 @@ internal object IphoneEntryRows {
     }
 
     /**
+     * The new account's form, in the phone's order: the server as the sign-in names it; where a person sent the link,
+     * the line that names them; the account's address as a quiet line where it is fixed, else its field (echoed); the
+     * name (echoed) and the quiet line under it; the new master password (never echoed, with the eye and the strength
+     * lines) and the same again (never echoed, with the eye); where the server asks for it, the age tick, enabled only
+     * while the engine is not [busy]; a gap. Where the screen has no recovery question: the engine's line that only the
+     * kit can recover the account and a gap. Where it has one: the question and its two choices ([recoveryRows]) and a
+     * gap; the return key of the second password then leads to no press, so that an account is not made from the
+     * keyboard past the question. Then the main press, enabled only while the engine is not busy and drawn busy while
+     * it is. Last the way out.
+     *
+     * At the tap the press asks nothing for an empty first password (nor, as the form acts on no press whose sent
+     * texts are not all filled, for an empty second one or a blank address); where the two passwords are not exactly the same,
+     * it asks nothing, the model says so ([IphoneActions.passwordsDiffer]) and both fields keep what was typed; else it
+     * asks [IphoneActions.createAccount] once, for the screen at the tap, with the fixed address (or the typed one
+     * trimmed), the name trimmed, the password exactly as typed and the tick as the form holds it (not ticked where no
+     * tick is asked), and lets both passwords go at every answer. The master password is the one secret everything
+     * rests on, so it is never echoed and never kept once it was answered.
+     */
+    fun createAccount(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(createAccountRows(form, now, actions)) }
+
+    private fun createAccountRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.CreateAccount ?: return emptyList()
+        val enabled = !s.busy
+        val emailField = "createAccount.email"
+        val nameField = "createAccount.name"
+        val newPasswordField = "createAccount.new"
+        val againField = "createAccount.again"
+        val age = "createAccount.age"
+        val create = "createAccount.create"
+        val fixed = screen.fixedEmail
+        val ageAsked = screen.ageConfirmRequired
+        val question = screen.recovery
+        val rows = ArrayList<IphoneRow>()
+        rows += instanceRows("createAccount", screen.instance)
+        screen.invitedBy?.let { rows += IphoneRow.Line("createAccount.invitedBy", IphoneText.ph(IphonePlaceholder.INVITED_BY, it), IphoneLineLook.PLAIN) }
+        if (fixed != null) {
+            rows += IphoneRow.Line("createAccount.fixedEmail", IphoneText.Plain(fixed), IphoneLineLook.QUIET)
+        } else {
+            rows += form.input(emailField, IphoneSentences.placeholder(IphonePlaceholder.EMAIL_FIELD), IphoneInputKind.EMAIL, false, false, false, true, nameField)
+        }
+        rows += form.input(nameField, IphoneSentences.placeholder(IphonePlaceholder.DISPLAY_NAME_FIELD), IphoneInputKind.NAME, false, false, false, true, newPasswordField)
+        rows += IphoneRow.Line("createAccount.nameUnder", IphoneSentences.placeholder(IphonePlaceholder.DISPLAY_NAME_UNDER), IphoneLineLook.QUIET)
+        rows += form.input(newPasswordField, IphoneSentences.placeholder(IphonePlaceholder.NEW_PASSWORD_FIELD), IphoneInputKind.NEW_PASSWORD, false, true, true, false, againField)
+        rows += form.input(againField, IphoneSentences.placeholder(IphonePlaceholder.NEW_PASSWORD_AGAIN_FIELD), IphoneInputKind.NEW_PASSWORD, false, true, false, false, if (question == null) create else null)
+        if (ageAsked) rows += form.tickRow(age, IphoneText.of(CopyKey.AGE_13_OR_OLDER), enabled)
+        rows += IphoneRow.Gap("createAccount.fieldsGap")
+        if (question == null) {
+            rows += IphoneRow.Line("createAccount.kitOnly", IphoneSentences.key(CopyKey.RECOVERY_KIT_ONLY), IphoneLineLook.PLAIN)
+            rows += IphoneRow.Gap("createAccount.kitOnlyGap")
+        } else {
+            rows += recoveryRows(form, screen, question, enabled, actions)
+            rows += IphoneRow.Gap("createAccount.recovery.gap")
+        }
+        // The name is read from the form's echo, not sent with the press: a press acts only while every text it sends
+        // is filled, and the engine takes an account with no name, as the phone does.
+        val sends = listOfNotNull(emailField.takeIf { fixed == null }, newPasswordField, againField)
+        rows += form.press(create, IphoneSentences.placeholder(IphonePlaceholder.CREATE_ACCOUNT_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, sends) { texts, run ->
+            val first = texts[newPasswordField].orEmpty()
+            when {
+                first.isEmpty() -> run.done()
+                first != texts[againField].orEmpty() -> {
+                    actions.passwordsDiffer()
+                    run.done()
+                }
+                else -> {
+                    val address = fixed ?: texts[emailField].orEmpty().trim()
+                    val ticked = ageAsked && form.ticked(age)
+                    val input = NewAccountInput(address, form.echoed(nameField).trim(), first, ticked)
+                    actions.createAccount(screen, input) { run.answered(listOf(newPasswordField, againField)) }
+                }
+            }
+        }
+        rows += leave(form, "createAccount", enabled, actions)
+        return rows
+    }
+
+    /**
+     * Who can recover the new account: the question as a small heading; where the server's key changed unsigned, the
+     * takeover's title in the error look and the shared code's line of what it means; then the two choices, each enabled
+     * only while the engine is not busy. The mark is the engine's [EntryScreen.CreateAccount.whoCanRecover] alone and
+     * the form keeps nothing of it: the operator's recovery gives the operator a way into the account, so it is turned
+     * on only by the warning's own press with its tick. A tap on the choice not chosen asks the engine: only me again
+     * ([IphoneActions.chooseOnlyMe]), or the warning ([IphoneActions.reviewOperatorRecovery]), which turns nothing on.
+     * A tap on the chosen one asks nothing.
+     */
+    private fun recoveryRows(form: IphoneForm, screen: EntryScreen.CreateAccount, q: RecoveryQuestion, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("createAccount.recovery.question", IphoneSentences.key(q.question), true, false)
+        q.takeoverTitle?.let {
+            rows += IphoneRow.Line("createAccount.recovery.takeover", IphoneSentences.line(it), IphoneLineLook.ERROR)
+            rows += IphoneRow.Line("createAccount.recovery.takeoverBody", IphoneSentences.key(CopyKey.RECOVERY_KEY_CHANGED_BODY), IphoneLineLook.PLAIN)
+        }
+        val onlyMe = screen.whoCanRecover == WhoCanRecover.ONLY_ME
+        rows += form.choice("createAccount.recovery.onlyMe", IphoneSentences.key(q.onlyMe), IphoneSentences.key(q.onlyMeDetail), onlyMe, enabled) {
+            if (!onlyMe) actions.chooseOnlyMe(screen)
+        }
+        rows += form.choice("createAccount.recovery.operator", IphoneSentences.line(q.meOrOperator), IphoneSentences.key(q.meOrOperatorDetail), !onlyMe, enabled) {
+            if (onlyMe) actions.reviewOperatorRecovery(screen)
+        }
+        return rows
+    }
+
+    /**
      * The server an invitation led to, which takes no new accounts, in the phone's order: the screen's headline as the
      * title; the line that says why, where the engine knows it; the server as the sign-in names it; a gap; the second
      * press that signs in there ([IphoneActions.signInWhereInvited]); the way out. The press asks for the screen at the
@@ -717,6 +925,49 @@ internal object IphoneEntryRows {
             actions.signInWhereInvited(screen) { run.done() }
         }
         rows += leave(form, "notTaking", enabled, actions)
+        return rows
+    }
+
+    /**
+     * The warning shown before the operator's recovery can be chosen, in the phone's order: the warning's title; where the
+     * server's key changed unsigned, the takeover's title in the error look and the shared code's line of what it means;
+     * each paragraph as a line; the tick that says the person understands, enabled only while the engine is not [busy];
+     * a gap; the second press that keeps the account private ([IphoneActions.keepRecoveryPrivate]), enabled only while
+     * the engine is not busy; the main press that turns the recovery on ([IphoneActions.acceptOperatorRecovery]), enabled
+     * only while the tick is on and the engine is not busy, and never drawn busy. Each press asks for the screen at the
+     * tap; the main press hands the tick as the form holds it at the tap, and with the tick off it asks nothing at all.
+     * Turning the recovery on gives the operator a way into the account, so the tick lives in the form: it never outlives
+     * the screen and journey it was set on. The phone draws no way back here and does not refuse the system's own, and
+     * neither does the list. The screen takes no input.
+     */
+    fun recoveryWarning(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(recoveryWarningRows(form, now, actions)) }
+
+    private fun recoveryWarningRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.RecoveryWarning ?: return emptyList()
+        val enabled = !s.busy
+        val warning = screen.warning
+        val understand = "recoveryWarning.understand"
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("recoveryWarning.title", IphoneSentences.line(warning.title), false, false)
+        warning.takeoverTitle?.let {
+            rows += IphoneRow.Line("recoveryWarning.takeover", IphoneSentences.line(it), IphoneLineLook.ERROR)
+            rows += IphoneRow.Line("recoveryWarning.takeoverBody", IphoneSentences.key(CopyKey.RECOVERY_KEY_CHANGED_BODY), IphoneLineLook.PLAIN)
+        }
+        warning.paragraphs.forEachIndexed { i, p -> rows += IphoneRow.Line("recoveryWarning.p.$i", IphoneSentences.line(p), IphoneLineLook.PLAIN) }
+        rows += form.tickRow(understand, IphoneSentences.key(warning.understand), enabled)
+        rows += IphoneRow.Gap("recoveryWarning.gap")
+        rows += form.press("recoveryWarning.keepPrivate", IphoneSentences.key(warning.keepPrivate), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.keepRecoveryPrivate(screen)
+            run.done()
+        }
+        rows += form.press("recoveryWarning.turnOn", IphoneSentences.key(warning.turnOn), null, IphonePressStyle.MAIN, enabled && form.ticked(understand), false, emptyList()) { _, run ->
+            // The tick as the form holds it at the tap: with it off, nothing is asked at all.
+            val understood = form.ticked(understand)
+            if (understood) actions.acceptOperatorRecovery(screen, understood)
+            run.done()
+        }
         return rows
     }
 

@@ -67,12 +67,20 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.linkCode(form, key, now, actions, frame)
             place.screen == EntryScreen.LinkDevicePassword::class && entry is EntryScreen.LinkDevicePassword ->
                 IphoneEntryRows.linkPassword(form, key, now, actions, frame)
+            place.screen == EntryScreen.LinkDeviceEnded::class && entry is EntryScreen.LinkDeviceEnded ->
+                IphoneEntryRows.linkEnded(form, key, now, actions, frame)
             place.screen == EntryScreen.InviteEntry::class && entry is EntryScreen.InviteEntry ->
                 IphoneEntryRows.inviteEntry(form, key, now, actions, frame)
+            place.screen == EntryScreen.KitEntry::class && entry is EntryScreen.KitEntry ->
+                IphoneEntryRows.kitEntry(form, key, now, actions, frame)
             place.screen == EntryScreen.SignUpEmail::class && entry is EntryScreen.SignUpEmail ->
                 IphoneEntryRows.signUpEmail(form, key, now, actions, frame)
             place.screen == EntryScreen.SignUpCode::class && entry is EntryScreen.SignUpCode ->
                 IphoneEntryRows.signUpCode(form, key, now, actions, frame)
+            place.screen == EntryScreen.CreateAccount::class && entry is EntryScreen.CreateAccount ->
+                IphoneEntryRows.createAccount(form, key, now, actions, frame)
+            place.screen == EntryScreen.RecoveryWarning::class && entry is EntryScreen.RecoveryWarning ->
+                IphoneEntryRows.recoveryWarning(form, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)
         }
     }

@@ -15,7 +15,6 @@ import io.silencelen.andvari.core.app.fake.FakeScenes
 import io.silencelen.andvari.core.app.fake.FakeServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
-import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -377,6 +376,33 @@ class IphoneSignUpEmailRowsTest {
         c.crashes.none()
     }
 
+    /** Attack: the tick kept when a person comes back from the code step to the first step. */
+    @Test
+    fun theTickDoesNotComeBackFromTheCodeStep() {
+        val b = SignUpBed()
+        b.screens.rows
+        b.screens.tick(SignUpBed.AGE, true)
+        b.screens.typed(SignUpBed.EMAIL, address)
+        assertTrue(b.row<IphoneRow.Tick>(SignUpBed.AGE).on, "the bed: ticked")
+        b.row<IphoneRow.Press>(SignUpBed.SEND).tap.press(mapOf(SignUpBed.EMAIL to address))
+        b.seen()
+        assertIs<EntryScreen.SignUpCode>(b.api.snapshot.entry, "the code step is on show")
+        assertTrue(b.api.asked.single().ageConfirmed, "the bed: the first send was ticked")
+        b.screens.rows
+        b.screens.actions.back()
+        b.seen()
+        assertIs<EntryScreen.SignUpEmail>(b.api.snapshot.entry, "back: the first step is on show")
+        val l = b.screens.rows
+        assertFalse(b.row<IphoneRow.Tick>(SignUpBed.AGE, l).on, "back from the code step: the tick is clear")
+        assertEquals("", b.screens.form.echoed(SignUpBed.EMAIL), "back from the code step: the address is not echoed")
+        assertFalse(b.row<IphoneRow.Press>(SignUpBed.SEND, l).enabled, "back from the code step: the send is not enabled")
+        b.screens.typed(SignUpBed.EMAIL, "bob@example.com")
+        b.row<IphoneRow.Press>(SignUpBed.SEND).tap.press(mapOf(SignUpBed.EMAIL to "bob@example.com"))
+        assertEquals(2, b.api.asked.size, "the second address was sent")
+        assertFalse(b.api.asked.last().ageConfirmed, "back from the code step: the second send is not ticked")
+        b.crashes.none()
+    }
+
     /** Attack: a send kept from this list acting on another screen, or the typed address showing on one. */
     @Test
     fun nothingOfTheStepOnAnotherScreen() {
@@ -483,29 +509,8 @@ class IphoneSignUpEmailRowsTest {
     /** Attack: a scene whose list cannot be built, or another drawn screen's ids changed by this one. */
     @Test
     fun everySceneBuildsAndTheOtherDrawnScreensKeepTheirIds() {
-        val built = mapOf<KClass<*>, List<String>>(
-            EntryScreen.SignInChoice::class to listOf("signInChoice.title", "signInChoice.link", "signInChoice.password", "signInChoice.forgot", "signInChoice.gap", "signInChoice.back"),
-            EntryScreen.Forgot::class to listOf("forgot.title", "forgot.kit", "forgot.operator", "forgot.gap", "forgot.back"),
-            EntryScreen.LinkRequired::class to listOf("linkRequired.title", "linkRequired.body", "linkRequired.gap", "linkRequired.link", "linkRequired.cancel"),
-        )
-        val prefixes = mapOf<KClass<*>, String>(
-            EntryScreen.FirstRun::class to "firstRun.",
-            EntryScreen.SignInServer::class to "signInServer.",
-            EntryScreen.OwnServer::class to "ownServer.",
-            EntryScreen.SignIn::class to "signIn.",
-            EntryScreen.TrustGate::class to "trustGate.",
-            EntryScreen.Server::class to "server.",
-            EntryScreen.AddressMismatch::class to "addressMismatch.",
-            EntryScreen.JoinInvite::class to "joinInvite.",
-            EntryScreen.NotTakingAccounts::class to "notTaking.",
-            EntryScreen.LinkDeviceWaiting::class to "linkWaiting.",
-            EntryScreen.LinkDeviceEntry::class to "linkEntry.",
-            EntryScreen.LinkDeviceCode::class to "linkCode.",
-            EntryScreen.InviteEntry::class to "inviteEntry.",
-            EntryScreen.LinkDevicePassword::class to "linkPassword.",
-            EntryScreen.SignUpEmail::class to SignUpBed.PREFIX,
-            EntryScreen.SignUpCode::class to "signUpCode.",
-        )
+        val built = drawnEntryIds
+        val prefixes = drawnEntryPrefixes
         var shownHere = 0
         for (scene in FakeScene.entries) {
             val b = RowsBed(scene)

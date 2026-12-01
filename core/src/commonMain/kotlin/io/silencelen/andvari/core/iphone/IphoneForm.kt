@@ -416,6 +416,13 @@ internal class IphoneForm(
     fun pick(id: String, group: String, label: IphoneText, detail: IphoneText?, enabled: Boolean): IphoneRow.Pick =
         IphoneRow.Pick(id, label, detail, chosen(group) == id, enabled, tapOf(listOf("pick", group, id), id, emptyList(), enabled, { _, run -> choose(group, id); run.done() }, null))
 
+    /**
+     * One choice whose mark is [chosen] as the caller hands it in, for a choice whose state lives outside the form; its
+     * tap runs [action] and writes nothing into the form.
+     */
+    fun choice(id: String, label: IphoneText, detail: IphoneText?, chosen: Boolean, enabled: Boolean, action: () -> Unit): IphoneRow.Pick =
+        IphoneRow.Pick(id, label, detail, chosen, enabled, tapOf(listOf("choice", id), id, emptyList(), enabled, { _, run -> action(); run.done() }, null))
+
     /** A row of [entries] in their order, each made by [entry] for this row's [id]; it may hold none. */
     fun many(id: String, entries: List<IphoneEntry>): IphoneRow.Many = IphoneRow.Many(id, entries)
 

@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.iphone
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CodeResult
+import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
@@ -11,6 +12,7 @@ import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
@@ -121,7 +123,13 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         override fun openForgot(screen: EntryScreen.SignInChoice) = member("openForgot") { fake.entry.openForgot(screen) }
         override fun openKitEntry(screen: EntryScreen.Forgot) = member("openKitEntry") { fake.entry.openKitEntry(screen) }
         override fun openAskOperator(screen: EntryScreen.Forgot) = member("openAskOperator") { fake.entry.openAskOperator(screen) }
+        override fun acceptOperatorRecovery(screen: EntryScreen.RecoveryWarning, understood: Boolean) =
+            member("acceptOperatorRecovery") { fake.entry.acceptOperatorRecovery(screen, understood) }
+        override fun keepRecoveryPrivate(screen: EntryScreen.RecoveryWarning) = member("keepRecoveryPrivate") { fake.entry.keepRecoveryPrivate(screen) }
+        override fun chooseOnlyMe(screen: EntryScreen.CreateAccount) = member("chooseOnlyMe") { fake.entry.chooseOnlyMe(screen) }
+        override fun reviewOperatorRecovery(screen: EntryScreen.CreateAccount) = member("reviewOperatorRecovery") { fake.entry.reviewOperatorRecovery(screen) }
         override fun linkInstead(screen: EntryScreen.LinkRequired) = member("linkInstead") { fake.entry.linkInstead(screen) }
+        override fun dismissLinkDevice(screen: EntryScreen.LinkDeviceEnded) = member("dismissLinkDevice") { fake.entry.dismissLinkDevice(screen) }
         override fun declineTrustGate(screen: EntryScreen.TrustGate) = member("declineTrustGate") { fake.entry.declineTrustGate(screen) }
 
         override suspend fun confirmTrustGate(screen: EntryScreen.TrustGate): ServerResult =
@@ -169,8 +177,17 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         override suspend fun resendSignUpCode(screen: EntryScreen.SignUpCode): SignUpStartResult =
             member("resendSignUpCode") { fake.entry.resendSignUpCode(screen) }
 
+        override suspend fun createAccount(screen: EntryScreen.CreateAccount, input: NewAccountInput): CreateAccountResult =
+            member("createAccount") { fake.entry.createAccount(screen, input) }
+
         override suspend fun recoverAtNamedAddress(screen: EntryScreen.AddressMismatch): KitScanResult =
             member("recoverAtNamedAddress") { fake.entry.recoverAtNamedAddress(screen) }
+
+        override suspend fun submitKit(screen: EntryScreen.KitEntry, payload: String, source: PayloadSource): KitScanResult =
+            member("submitKit") { fake.entry.submitKit(screen, payload, source) }
+
+        override suspend fun submitTypedKit(screen: EntryScreen.KitEntry, email: String, serverAddress: String, groups: String): KitScanResult =
+            member("submitTypedKit") { fake.entry.submitTypedKit(screen, email, serverAddress, groups) }
 
         override suspend fun submitDeviceLink(screen: EntryScreen.LinkDeviceEntry, payload: String, source: PayloadSource): DeviceLinkScanResult =
             member("submitDeviceLink") { fake.entry.submitDeviceLink(screen, payload, source) }
@@ -303,13 +320,31 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.openForgot", FakeScene.FIRST_RUN, toChoice) { b -> val s = b.entry<EntryScreen.SignInChoice>(); { b.actions.openForgot(s) } },
     move("actions.openKitEntry", FakeScene.FIRST_RUN, toForgot) { b -> val s = b.entry<EntryScreen.Forgot>(); { b.actions.openKitEntry(s) } },
     move("actions.openAskOperator", FakeScene.FIRST_RUN, toForgot) { b -> val s = b.entry<EntryScreen.Forgot>(); { b.actions.openAskOperator(s) } },
+    move("actions.acceptOperatorRecovery", FakeScene.RECOVERY_WARNING) { b ->
+        val s = b.entry<EntryScreen.RecoveryWarning>(); { b.actions.acceptOperatorRecovery(s, true) }
+    },
+    move("actions.keepRecoveryPrivate", FakeScene.RECOVERY_WARNING) { b -> val s = b.entry<EntryScreen.RecoveryWarning>(); { b.actions.keepRecoveryPrivate(s) } },
+    move("actions.chooseOnlyMe", FakeScene.CREATE_ACCOUNT_RECOVERY_CHOICE) { b -> val s = b.entry<EntryScreen.CreateAccount>(); { b.actions.chooseOnlyMe(s) } },
+    move("actions.reviewOperatorRecovery", FakeScene.CREATE_ACCOUNT_RECOVERY_CHOICE) { b ->
+        val s = b.entry<EntryScreen.CreateAccount>(); { b.actions.reviewOperatorRecovery(s) }
+    },
     move("actions.linkInstead", FakeScene.LINK_REQUIRED) { b -> val s = b.entry<EntryScreen.LinkRequired>(); { b.actions.linkInstead(s) } },
+    move("actions.dismissLinkDevice", FakeScene.LINK_DEVICE_CANCELLED) { b -> val s = b.entry<EntryScreen.LinkDeviceEnded>(); { b.actions.dismissLinkDevice(s) } },
+    move("actions.openPasswordSignInAfterLink", FakeScene.LINK_DEVICE_CANCELLED) { b ->
+        val s = b.entry<EntryScreen.LinkDeviceEnded>(); { b.actions.openPasswordSignInAfterLink(s) }
+    },
     move("actions.declineTrustGate", FakeScene.GATE_TYPED_ADDRESS) { b -> val s = b.entry<EntryScreen.TrustGate>(); { b.actions.declineTrustGate(s) } },
     asking("actions.confirmTrustGate", FakeScene.GATE_TYPED_ADDRESS) { b ->
         val s = b.entry<EntryScreen.TrustGate>(); { cb -> b.actions.confirmTrustGate(s) { cb(it) } }
     },
     asking("actions.recoverAtNamedAddress", FakeScene.ADDRESS_MISMATCH_KIT) { b ->
         val s = b.entry<EntryScreen.AddressMismatch>(); { cb -> b.actions.recoverAtNamedAddress(s) { cb(it) } }
+    },
+    asking("actions.submitKit", FakeScene.KIT_ENTRY) { b ->
+        val s = b.entry<EntryScreen.KitEntry>(); { cb -> b.actions.submitKit(s, "andvari-kit:x", PayloadSource.PASTED) { cb(it) } }
+    },
+    asking("actions.submitTypedKit", FakeScene.KIT_ENTRY) { b ->
+        val s = b.entry<EntryScreen.KitEntry>(); { cb -> b.actions.submitTypedKit(s, "kit.person@example.test", "https://kit.example.test", "1111 2222") { cb(it) } }
     },
     asking("actions.submitDeviceLink", FakeScene.LINK_DEVICE_ENTRY) { b ->
         val s = b.entry<EntryScreen.LinkDeviceEntry>(); { cb -> b.actions.submitDeviceLink(s, "https://link.example.invalid/d#x", PayloadSource.PASTED) { cb(it) } }
@@ -365,6 +400,10 @@ internal val faultRows: List<FaultRow> = listOf(
     asking("actions.resendSignUpCode", FakeScene.SIGN_UP_CODE) { b ->
         val s = b.entry<EntryScreen.SignUpCode>(); { cb -> b.actions.resendSignUpCode(s) { cb(it) } }
     },
+    asking("actions.createAccount", FakeScene.CREATE_ACCOUNT) { b ->
+        val s = b.entry<EntryScreen.CreateAccount>(); { cb -> b.actions.createAccount(s, NewAccountInput("ada@example.com", "Ada", "correct horse battery", false)) { cb(it) } }
+    },
+    plain("actions.passwordsDiffer", FakeScene.CREATE_ACCOUNT) { it.actions.passwordsDiffer() },
     asking("actions.signInWhereInvited", FakeScene.NOT_TAKING_ACCOUNTS) { b ->
         val s = b.entry<EntryScreen.NotTakingAccounts>(); { cb -> b.actions.signInWhereInvited(s) { cb(it) } }
     },

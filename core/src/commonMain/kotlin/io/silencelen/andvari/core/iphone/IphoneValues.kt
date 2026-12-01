@@ -52,6 +52,9 @@ enum class ModelLine {
 
     /** As [KEPT_ACCOUNT_PASSWORD_IN_FORCE], for a kept session this phone could not confirm with its server. */
     KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED,
+
+    /** The two new master passwords typed on the new account's form are not the same: nothing was asked. */
+    PASSWORDS_DIFFER,
 }
 
 /** The part of a screen that shows an answer in place, beside its own fields, rather than under the screen's top. */

@@ -12,7 +12,6 @@ import io.silencelen.andvari.core.app.fake.FakeScene
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -318,29 +317,8 @@ class IphoneAddressMismatchRowsTest {
     /** Attack: a scene whose list cannot be built, or another drawn screen's ids changed by this one. */
     @Test
     fun everySceneBuildsAndTheOtherDrawnScreensKeepTheirIds() {
-        val built = mapOf<KClass<*>, List<String>>(
-            EntryScreen.SignInChoice::class to listOf("signInChoice.title", "signInChoice.link", "signInChoice.password", "signInChoice.forgot", "signInChoice.gap", "signInChoice.back"),
-            EntryScreen.Forgot::class to listOf("forgot.title", "forgot.kit", "forgot.operator", "forgot.gap", "forgot.back"),
-            EntryScreen.LinkRequired::class to listOf("linkRequired.title", "linkRequired.body", "linkRequired.gap", "linkRequired.link", "linkRequired.cancel"),
-        )
-        val prefixes = mapOf<KClass<*>, String>(
-            EntryScreen.FirstRun::class to "firstRun.",
-            EntryScreen.SignInServer::class to "signInServer.",
-            EntryScreen.OwnServer::class to "ownServer.",
-            EntryScreen.SignIn::class to "signIn.",
-            EntryScreen.TrustGate::class to "trustGate.",
-            EntryScreen.Server::class to "server.",
-            EntryScreen.AddressMismatch::class to MismatchBed.PREFIX,
-            EntryScreen.JoinInvite::class to "joinInvite.",
-            EntryScreen.SignUpEmail::class to "signUpEmail.",
-            EntryScreen.SignUpCode::class to "signUpCode.",
-            EntryScreen.NotTakingAccounts::class to "notTaking.",
-            EntryScreen.LinkDeviceWaiting::class to "linkWaiting.",
-            EntryScreen.LinkDeviceEntry::class to "linkEntry.",
-            EntryScreen.LinkDeviceCode::class to "linkCode.",
-            EntryScreen.InviteEntry::class to "inviteEntry.",
-            EntryScreen.LinkDevicePassword::class to "linkPassword.",
-        )
+        val built = drawnEntryIds
+        val prefixes = drawnEntryPrefixes
         var mismatches = 0
         for (scene in FakeScene.entries) {
             val b = RowsBed(scene)

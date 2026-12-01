@@ -343,6 +343,10 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     LINK_FIELD("paste a link here", words = "Paste the link here"),
     SCAN_OPEN("scan the QR code with the camera", words = "Scan with the camera"),
 
+    // ---- a recovery kit ----
+    KIT_TEXT_FIELD("recovery kit text", words = "Your kit's text"),
+    KIT_GROUPS_FIELD("the eleven groups of your kit", words = "The 11 groups on your kit"),
+
     // ---- an invitation opened without an account on its server ----
     CREATE_ACCOUNT_BUTTON("create account", words = "Create account"),
 
@@ -361,6 +365,14 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
 
     /** {0} how far the proof of work is, as a percent. */
     PROVING_WORK("preparing sign-up"),
+
+    // ---- the new account's form ----
+    NEW_PASSWORD_FIELD("new master password", words = "New master password"),
+    NEW_PASSWORD_AGAIN_FIELD("new master password again", words = "Type it again"),
+    PASSWORDS_DIFFER("the two passwords differ", words = "The two passwords don't match."),
+    DISPLAY_NAME_FIELD("your name, as people you connect with will see it", words = "Your name"),
+    DISPLAY_NAME_UNDER("under the name field: people you connect with see this name", words = "People you connect with see this name."),
+    INVITED_BY("invited by"),
 
     // ---- the Trust Gate ----
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
@@ -715,6 +727,7 @@ object IphoneSentences {
         ModelLine.KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED -> IphoneText.phNamed(IphonePlaceholder.KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED, *keptSlots(kept))
         ModelLine.KEPT_ACCOUNT_PASSWORD_IN_FORCE -> IphoneText.phNamed(IphonePlaceholder.KEPT_ACCOUNT_PASSWORD_IN_FORCE, *keptSlots(kept))
         ModelLine.KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED -> IphoneText.phNamed(IphonePlaceholder.KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED, *keptSlots(kept))
+        ModelLine.PASSWORDS_DIFFER -> IphoneText.ph(IphonePlaceholder.PASSWORDS_DIFFER)
     }
 
     /** An engine key's sentence, as the shared code gives it (a key awaiting the owner's words is a placeholder). */

@@ -337,6 +337,22 @@ class IphoneFirstRunRowsTest {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("linkPassword.") }, "$scene: the link password's rows: $got")
                 }
+                shown == EntryScreen.KitEntry::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("kitEntry.") }, "$scene: the kit entry's rows: $got")
+                }
+                shown == EntryScreen.LinkDeviceEnded::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("linkEnded.") }, "$scene: the ended link's rows: $got")
+                }
+                shown == EntryScreen.RecoveryWarning::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("recoveryWarning.") }, "$scene: the warning's rows: $got")
+                }
+                shown == EntryScreen.CreateAccount::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("createAccount.") }, "$scene: the new account's rows: $got")
+                }
                 else -> {
                     val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene: one line")
                     assertEquals("notDrawn." + (place.screen?.simpleName ?: "none"), line.id, "$scene: its id")

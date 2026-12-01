@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.iphone
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.IntentResult
@@ -10,6 +11,7 @@ import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
@@ -103,6 +105,13 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     fun openAskOperator(screen: EntryScreen.Forgot) = model.act { entry.openAskOperator(screen) }
 
+    // ---- the warning before the operator's recovery ----
+
+    /** Turns the operator's recovery on for [screen]; the engine does nothing unless [understood] is true. */
+    fun acceptOperatorRecovery(screen: EntryScreen.RecoveryWarning, understood: Boolean) = model.act { entry.acceptOperatorRecovery(screen, understood) }
+
+    fun keepRecoveryPrivate(screen: EntryScreen.RecoveryWarning) = model.act { entry.keepRecoveryPrivate(screen) }
+
     // ---- the sign-in's server ----
 
     fun choosePublicInstance(screen: EntryScreen.SignInServer, answer: (ServerResult?) -> Unit) =
@@ -161,6 +170,27 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun resendSignUpCode(screen: EntryScreen.SignUpCode, answer: (SignUpStartResult?) -> Unit) =
         answerOnce(answer) { after -> model.run({ entry.resendSignUpCode(screen) }, after) }
 
+    // ---- sign-up: the new account's form ----
+
+    /**
+     * Make the account of [screen] with what [input] holds ([io.silencelen.andvari.core.app.EntryApi.createAccount]).
+     * The master password goes into the call as handed in, and nothing here keeps it.
+     */
+    fun createAccount(screen: EntryScreen.CreateAccount, input: NewAccountInput, answer: (CreateAccountResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.createAccount(screen, input) }, after) }
+
+    /** Only the person can recover the account of [screen] again ([io.silencelen.andvari.core.app.EntryApi.chooseOnlyMe]). */
+    fun chooseOnlyMe(screen: EntryScreen.CreateAccount) = model.act { entry.chooseOnlyMe(screen) }
+
+    /**
+     * Show the warning that comes before the operator's recovery can be chosen
+     * ([io.silencelen.andvari.core.app.EntryApi.reviewOperatorRecovery]); it turns nothing on.
+     */
+    fun reviewOperatorRecovery(screen: EntryScreen.CreateAccount) = model.act { entry.reviewOperatorRecovery(screen) }
+
+    /** The two new master passwords typed on the form are not the same: the model says so, and nothing is asked. */
+    fun passwordsDiffer() = model.say(ModelLine.PASSWORDS_DIFFER)
+
     // ---- the server an invitation led to, which takes no new accounts ----
 
     /** Sign in on the server of [screen], where the person already has an account ([io.silencelen.andvari.core.app.EntryApi.signInWhereInvited]). */
@@ -192,6 +222,35 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun submitDeviceLink(screen: EntryScreen.LinkDeviceEntry, payload: String, source: PayloadSource, answer: (DeviceLinkScanResult?) -> Unit) =
         answerOnce(answer) { after -> model.run({ entry.submitDeviceLink(screen, payload, source) }, after) }
+
+    // ---- a device link that ended without linking this device ----
+
+    /** Leave the ended link of [screen] for another link ([io.silencelen.andvari.core.app.EntryApi.dismissLinkDevice]). */
+    fun dismissLinkDevice(screen: EntryScreen.LinkDeviceEnded) = model.act { entry.dismissLinkDevice(screen) }
+
+    /**
+     * From the ended link of [screen], the sign-in with the master password, through the model's own move
+     * ([IphoneTrustModel.openPasswordSignInAfterLink]): each step only from the screen it is asked on.
+     */
+    fun openPasswordSignInAfterLink(screen: EntryScreen.LinkDeviceEnded) = model.openPasswordSignInAfterLink(screen)
+
+    // ---- a recovery kit ----
+
+    /**
+     * A recovery kit scanned or its text pasted on [screen] ([io.silencelen.andvari.core.app.EntryApi.submitKit]): only
+     * a kit is acted on; anything else answers [KitScanResult.NOT_A_KIT] and starts nothing. Nothing is sent to the
+     * kit's server before the recovery is confirmed.
+     */
+    fun submitKit(screen: EntryScreen.KitEntry, payload: String, source: PayloadSource, answer: (KitScanResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.submitKit(screen, payload, source) }, after) }
+
+    /**
+     * A recovery kit typed by hand on [screen] ([io.silencelen.andvari.core.app.EntryApi.submitTypedKit]): the
+     * account's address, the server's address and the kit's eleven groups as typed. Nothing is sent to the server
+     * before the recovery is confirmed; a server this device does not trust yet opens the Trust Gate first.
+     */
+    fun submitTypedKit(screen: EntryScreen.KitEntry, email: String, serverAddress: String, groups: String, answer: (KitScanResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.submitTypedKit(screen, email, serverAddress, groups) }, after) }
 
     // ---- the master password of the account being linked ----
 
