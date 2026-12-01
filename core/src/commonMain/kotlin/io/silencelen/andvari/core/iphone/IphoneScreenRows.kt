@@ -55,6 +55,24 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.trustGate(form, key, now, actions, frame)
             place.screen == EntryScreen.AddressMismatch::class && entry is EntryScreen.AddressMismatch ->
                 IphoneEntryRows.addressMismatch(form, key, now, actions, frame)
+            place.screen == EntryScreen.JoinInvite::class && entry is EntryScreen.JoinInvite ->
+                IphoneEntryRows.joinInvite(form, key, now, actions, frame)
+            place.screen == EntryScreen.NotTakingAccounts::class && entry is EntryScreen.NotTakingAccounts ->
+                IphoneEntryRows.notTakingAccounts(form, key, now, actions, frame)
+            place.screen == EntryScreen.LinkDeviceEntry::class && entry is EntryScreen.LinkDeviceEntry ->
+                IphoneEntryRows.linkEntry(form, key, now, actions, frame)
+            place.screen == EntryScreen.LinkDeviceWaiting::class && entry is EntryScreen.LinkDeviceWaiting ->
+                IphoneEntryRows.linkWaiting(form, key, now, actions, frame)
+            place.screen == EntryScreen.LinkDeviceCode::class && entry is EntryScreen.LinkDeviceCode ->
+                IphoneEntryRows.linkCode(form, key, now, actions, frame)
+            place.screen == EntryScreen.LinkDevicePassword::class && entry is EntryScreen.LinkDevicePassword ->
+                IphoneEntryRows.linkPassword(form, key, now, actions, frame)
+            place.screen == EntryScreen.InviteEntry::class && entry is EntryScreen.InviteEntry ->
+                IphoneEntryRows.inviteEntry(form, key, now, actions, frame)
+            place.screen == EntryScreen.SignUpEmail::class && entry is EntryScreen.SignUpEmail ->
+                IphoneEntryRows.signUpEmail(form, key, now, actions, frame)
+            place.screen == EntryScreen.SignUpCode::class && entry is EntryScreen.SignUpCode ->
+                IphoneEntryRows.signUpCode(form, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)
         }
     }

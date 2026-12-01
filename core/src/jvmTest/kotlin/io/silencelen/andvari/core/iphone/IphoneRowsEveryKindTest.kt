@@ -98,10 +98,20 @@ class IphoneRowsEveryKindTest {
             // so is the sign-in, its password and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest), and the
             // screen that asks for a link (IphoneLinkRequiredRowsTest), the Trust Gate (IphoneTrustGateRowsTest) and "Use your
             // own server" (IphoneOwnServerRowsTest), and the server the app is connected to (IphoneServerScreenRowsTest), and
-            // the address that served a card made for another address (IphoneAddressMismatchRowsTest); every other screen is
-            // not yet.
-            val signIn = s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate
-            val own = s.entry is EntryScreen.OwnServer || s.entry is EntryScreen.Server || s.entry is EntryScreen.AddressMismatch
+            // the address that served a card made for another address (IphoneAddressMismatchRowsTest), and the server an
+            // invitation led to that takes no new accounts (IphoneNotTakingAccountsRowsTest), and the claimed device link
+            // waiting for the other device (IphoneLinkWaitingRowsTest), and the screen that takes a device link
+            // (IphoneLinkEntryRowsTest), and the digits of a device link (IphoneLinkCodeRowsTest), and the screen that takes
+            // an invitation (IphoneInviteEntryRowsTest), and the master password of a device link
+            // (IphoneLinkPasswordRowsTest), and the server an invitation led to where the person has no account yet
+            // (IphoneJoinInviteRowsTest), and the first step of sign-up and its code step (IphoneSignUpEmailRowsTest,
+            // IphoneSignUpCodeRowsTest); every other screen is not yet.
+            val signIn = s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate ||
+                s.entry is EntryScreen.LinkDeviceWaiting || s.entry is EntryScreen.LinkDeviceEntry || s.entry is EntryScreen.LinkDeviceCode ||
+                s.entry is EntryScreen.InviteEntry || s.entry is EntryScreen.LinkDevicePassword || s.entry is EntryScreen.SignUpEmail ||
+                s.entry is EntryScreen.SignUpCode
+            val own = s.entry is EntryScreen.OwnServer || s.entry is EntryScreen.Server || s.entry is EntryScreen.AddressMismatch ||
+                s.entry is EntryScreen.NotTakingAccounts || s.entry is EntryScreen.JoinInvite
             if (s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.SignInServer || signIn || own) {
                 crashes.none()
                 continue

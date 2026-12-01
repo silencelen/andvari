@@ -322,6 +322,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
 
     // ---- the first two entry screens: their back and close buttons, their notices and the sign-up lines ----
     BACK("back", words = "Back"),
+    START_OVER("start over", words = "Start over"),
     DISMISS("dismiss", words = "Close"),
     RESUME_OPERATOR_HELP("resume the request for the operator's help", words = "Check on your request for help"),
     NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "The server signed this device out. That happens when this device is removed from your account, when your master password is changed or reset on another device, or when the operator turns your account off. To use your account here, sign in again."),
@@ -337,12 +338,29 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     SERVER_ADDRESS_FIELD("server address", words = "Server address"),
     SUBMIT_ADDRESS("connect", words = "Connect"),
 
+    // ---- linking this device ----
+    CONTINUE("continue", words = "Continue"),
+    LINK_FIELD("paste a link here", words = "Paste the link here"),
+    SCAN_OPEN("scan the QR code with the camera", words = "Scan with the camera"),
+
+    // ---- an invitation opened without an account on its server ----
+    CREATE_ACCOUNT_BUTTON("create account", words = "Create account"),
+
     // ---- the sign-in ----
     EMAIL_FIELD("email address", words = "Email address"),
     PASSWORD_FIELD("master password", words = "Master password"),
     SIGN_IN_BUTTON("sign in"),
     TWO_STEP_CODE_FIELD("two-step sign-in code", words = "Code from your authenticator app"),
     SIGN_IN_START_AGAIN("start the sign-in again"),
+
+    // ---- sign-up by email ----
+    SEND_CODE("send code", words = "Send me a code"),
+    CODE_FIELD("six-digit code", words = "6-digit code"),
+    RESEND_CODE("send another code", words = "Send another code"),
+    VERIFY_CODE("verify", words = "Verify"),
+
+    /** {0} how far the proof of work is, as a percent. */
+    PROVING_WORK("preparing sign-up"),
 
     // ---- the Trust Gate ----
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
@@ -358,6 +376,10 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     ADDRESS_DEVICE_LINK_NAMES("the address your other device's link names", words = "The address in your other device's link"),
     ADDRESS_THE_KIT_NAMES("the address your recovery kit names", words = "The address on your recovery kit"),
     ADDRESS_CARD_NAMES("the address the server's identity card gave", words = "The address on the server's identity card"),
+
+    // ---- linking this device ----
+    LINK_DEVICE_WAITING("waiting for your other device", words = "Waiting for your other device…"),
+    LINK_CODE_TYPE_THERE("type these digits on your other device", words = "Type these digits on your other device."),
 
     // ---- a shared vault's state ----
     VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),

@@ -2,12 +2,16 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CodeResult
+import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitScanResult
+import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
 import io.silencelen.andvari.core.app.SendFirstResult
@@ -15,6 +19,7 @@ import io.silencelen.andvari.core.app.ServerKind
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignOutCheck
+import io.silencelen.andvari.core.app.SignUpStartResult
 import io.silencelen.andvari.core.app.VaultUnlockResult
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
@@ -146,14 +151,44 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         override suspend fun signInHere(screen: EntryScreen.Server): ServerResult =
             member("signInHere") { fake.entry.signInHere(screen) }
 
+        override suspend fun joinFromInvite(screen: EntryScreen.JoinInvite): ServerResult =
+            member("joinFromInvite") { fake.entry.joinFromInvite(screen) }
+
+        override suspend fun signInFromInvite(screen: EntryScreen.JoinInvite): ServerResult =
+            member("signInFromInvite") { fake.entry.signInFromInvite(screen) }
+
+        override suspend fun signInWhereInvited(screen: EntryScreen.NotTakingAccounts): ServerResult =
+            member("signInWhereInvited") { fake.entry.signInWhereInvited(screen) }
+
+        override suspend fun startSignUp(screen: EntryScreen.SignUpEmail, email: String, ageConfirmed: Boolean): SignUpStartResult =
+            member("startSignUp") { fake.entry.startSignUp(screen, email, ageConfirmed) }
+
+        override suspend fun verifySignUpCode(screen: EntryScreen.SignUpCode, code: String): CodeResult =
+            member("verifySignUpCode") { fake.entry.verifySignUpCode(screen, code) }
+
+        override suspend fun resendSignUpCode(screen: EntryScreen.SignUpCode): SignUpStartResult =
+            member("resendSignUpCode") { fake.entry.resendSignUpCode(screen) }
+
         override suspend fun recoverAtNamedAddress(screen: EntryScreen.AddressMismatch): KitScanResult =
             member("recoverAtNamedAddress") { fake.entry.recoverAtNamedAddress(screen) }
+
+        override suspend fun submitDeviceLink(screen: EntryScreen.LinkDeviceEntry, payload: String, source: PayloadSource): DeviceLinkScanResult =
+            member("submitDeviceLink") { fake.entry.submitDeviceLink(screen, payload, source) }
+
+        override suspend fun submitInvite(screen: EntryScreen.InviteEntry, payload: String, source: PayloadSource): InviteResult =
+            member("submitInvite") { fake.entry.submitInvite(screen, payload, source) }
 
         override suspend fun submitSignIn(screen: EntryScreen.SignIn, email: String, password: String): SignInAnswer =
             member("submitSignIn") { fake.entry.submitSignIn(screen, email, password) }
 
         override suspend fun submitSignInCode(screen: EntryScreen.SignIn, code: String): SignInAnswer =
             member("submitSignInCode") { fake.entry.submitSignInCode(screen, code) }
+
+        override suspend fun submitLinkPassword(screen: EntryScreen.LinkDevicePassword, password: String): LinkPasswordResult =
+            member("submitLinkPassword") { fake.entry.submitLinkPassword(screen, password) }
+
+        override suspend fun submitLinkCode(screen: EntryScreen.LinkDevicePassword, code: String): LinkPasswordResult =
+            member("submitLinkCode") { fake.entry.submitLinkCode(screen, code) }
     }
 }
 
@@ -276,6 +311,18 @@ internal val faultRows: List<FaultRow> = listOf(
     asking("actions.recoverAtNamedAddress", FakeScene.ADDRESS_MISMATCH_KIT) { b ->
         val s = b.entry<EntryScreen.AddressMismatch>(); { cb -> b.actions.recoverAtNamedAddress(s) { cb(it) } }
     },
+    asking("actions.submitDeviceLink", FakeScene.LINK_DEVICE_ENTRY) { b ->
+        val s = b.entry<EntryScreen.LinkDeviceEntry>(); { cb -> b.actions.submitDeviceLink(s, "https://link.example.invalid/d#x", PayloadSource.PASTED) { cb(it) } }
+    },
+    asking("actions.submitLinkPassword", FakeScene.LINK_DEVICE_PASSWORD) { b ->
+        val s = b.entry<EntryScreen.LinkDevicePassword>(); { cb -> b.actions.submitLinkPassword(s, FakeScenes.PASSWORD) { cb(it) } }
+    },
+    asking("actions.submitLinkCode", FakeScene.LINK_DEVICE_PASSWORD) { b ->
+        val s = b.entry<EntryScreen.LinkDevicePassword>(); { cb -> b.actions.submitLinkCode(s, "123456") { cb(it) } }
+    },
+    asking("actions.submitInvite", FakeScene.INVITE_ENTRY) { b ->
+        val s = b.entry<EntryScreen.InviteEntry>(); { cb -> b.actions.submitInvite(s, "https://invite.example.invalid/i#x", PayloadSource.PASTED) { cb(it) } }
+    },
     move("actions.signInAgain", FakeScene.LOCKED) { b -> val s = assertNotNull(b.api.snapshot.locked); { b.actions.signInAgain(s) } },
     move("actions.dismissSavedSignInNotice", FakeScene.FIRST_RUN) { b -> { b.actions.dismissSavedSignInNotice() } },
     move("actions.askRemoveHeldOperator", FakeScene.VAULTS, heldAccount) { b -> { b.actions.askRemoveHeldOperator() } },
@@ -302,6 +349,24 @@ internal val faultRows: List<FaultRow> = listOf(
     },
     asking("actions.signInHere", FakeScene.SERVER) { b ->
         val s = b.entry<EntryScreen.Server>(); { cb -> b.actions.signInHere(s) { cb(it) } }
+    },
+    asking("actions.joinFromInvite", FakeScene.JOIN_INVITE) { b ->
+        val s = b.entry<EntryScreen.JoinInvite>(); { cb -> b.actions.joinFromInvite(s) { cb(it) } }
+    },
+    asking("actions.signInFromInvite", FakeScene.JOIN_INVITE) { b ->
+        val s = b.entry<EntryScreen.JoinInvite>(); { cb -> b.actions.signInFromInvite(s) { cb(it) } }
+    },
+    asking("actions.startSignUp", FakeScene.SIGN_UP_EMAIL) { b ->
+        val s = b.entry<EntryScreen.SignUpEmail>(); { cb -> b.actions.startSignUp(s, "ada@example.com", true) { cb(it) } }
+    },
+    asking("actions.verifySignUpCode", FakeScene.SIGN_UP_CODE) { b ->
+        val s = b.entry<EntryScreen.SignUpCode>(); { cb -> b.actions.verifySignUpCode(s, "654321") { cb(it) } }
+    },
+    asking("actions.resendSignUpCode", FakeScene.SIGN_UP_CODE) { b ->
+        val s = b.entry<EntryScreen.SignUpCode>(); { cb -> b.actions.resendSignUpCode(s) { cb(it) } }
+    },
+    asking("actions.signInWhereInvited", FakeScene.NOT_TAKING_ACCOUNTS) { b ->
+        val s = b.entry<EntryScreen.NotTakingAccounts>(); { cb -> b.actions.signInWhereInvited(s) { cb(it) } }
     },
     asking("actions.submitSignIn", FakeScene.SIGN_IN) { b ->
         val s = b.entry<EntryScreen.SignIn>(); { cb -> b.actions.submitSignIn(s, "ada@example.com", FakeScenes.PASSWORD) { cb(it) } }

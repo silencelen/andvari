@@ -158,10 +158,19 @@ class IphoneSignInChoiceRowsTest {
             // and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest), and the screen that asks for a link
             // (IphoneLinkRequiredRowsTest), and the Trust Gate (IphoneTrustGateRowsTest), and "Use your own server"
             // (IphoneOwnServerRowsTest), and the server the app is connected to (IphoneServerScreenRowsTest), and the
-            // address that served a card made for another address (IphoneAddressMismatchRowsTest).
+            // address that served a card made for another address (IphoneAddressMismatchRowsTest), and the server an
+            // invitation led to that takes no new accounts (IphoneNotTakingAccountsRowsTest), and the claimed device link
+            // waiting for the other device (IphoneLinkWaitingRowsTest), and the screen that takes a device link
+            // (IphoneLinkEntryRowsTest), and the digits of a device link (IphoneLinkCodeRowsTest), and the screen that
+            // takes an invitation (IphoneInviteEntryRowsTest), and the master password of a device link
+            // (IphoneLinkPasswordRowsTest), and the server an invitation led to where the person has no account yet
+            // (IphoneJoinInviteRowsTest), and the code step of sign-up (IphoneSignUpCodeRowsTest).
+            if (s.entry is EntryScreen.LinkDeviceCode || s.entry is EntryScreen.InviteEntry || s.entry is EntryScreen.LinkDevicePassword) continue
+            if (s.entry is EntryScreen.JoinInvite || s.entry is EntryScreen.SignUpEmail || s.entry is EntryScreen.SignUpCode) continue
             if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInServer) continue
             if (s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate) continue
             if (s.entry is EntryScreen.OwnServer || s.entry is EntryScreen.Server || s.entry is EntryScreen.AddressMismatch) continue
+            if (s.entry is EntryScreen.NotTakingAccounts || s.entry is EntryScreen.LinkDeviceWaiting || s.entry is EntryScreen.LinkDeviceEntry) continue
             phases += s.phase
             val place = b.m.placeOf(s)
             val l = b.screens.rows

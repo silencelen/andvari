@@ -296,6 +296,15 @@ class IphoneOwnServerRowsTest {
             EntryScreen.TrustGate::class to "trustGate.",
             EntryScreen.Server::class to "server.",
             EntryScreen.AddressMismatch::class to "addressMismatch.",
+            EntryScreen.JoinInvite::class to "joinInvite.",
+            EntryScreen.SignUpEmail::class to "signUpEmail.",
+            EntryScreen.SignUpCode::class to "signUpCode.",
+            EntryScreen.NotTakingAccounts::class to "notTaking.",
+            EntryScreen.LinkDeviceWaiting::class to "linkWaiting.",
+            EntryScreen.LinkDeviceEntry::class to "linkEntry.",
+            EntryScreen.LinkDeviceCode::class to "linkCode.",
+            EntryScreen.InviteEntry::class to "inviteEntry.",
+            EntryScreen.LinkDevicePassword::class to "linkPassword.",
         )
         var owns = 0
         for (scene in FakeScene.entries) {

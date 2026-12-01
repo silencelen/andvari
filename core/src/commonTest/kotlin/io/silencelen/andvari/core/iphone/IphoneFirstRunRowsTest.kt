@@ -301,6 +301,42 @@ class IphoneFirstRunRowsTest {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("addressMismatch.") }, "$scene: the mismatch's rows: $got")
                 }
+                shown == EntryScreen.JoinInvite::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("joinInvite.") }, "$scene: the rows of an invitation without an account: $got")
+                }
+                shown == EntryScreen.SignUpEmail::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("signUpEmail.") }, "$scene: the rows of sign-up's first step: $got")
+                }
+                shown == EntryScreen.SignUpCode::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("signUpCode.") }, "$scene: the rows of sign-up's code step: $got")
+                }
+                shown == EntryScreen.NotTakingAccounts::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("notTaking.") }, "$scene: the rows of a server taking no accounts: $got")
+                }
+                shown == EntryScreen.LinkDeviceWaiting::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("linkWaiting.") }, "$scene: the waiting link's rows: $got")
+                }
+                shown == EntryScreen.LinkDeviceEntry::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("linkEntry.") }, "$scene: the link entry's rows: $got")
+                }
+                shown == EntryScreen.LinkDeviceCode::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("linkCode.") }, "$scene: the link code's rows: $got")
+                }
+                shown == EntryScreen.InviteEntry::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("inviteEntry.") }, "$scene: the invitation entry's rows: $got")
+                }
+                shown == EntryScreen.LinkDevicePassword::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("linkPassword.") }, "$scene: the link password's rows: $got")
+                }
                 else -> {
                     val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene: one line")
                     assertEquals("notDrawn." + (place.screen?.simpleName ?: "none"), line.id, "$scene: its id")

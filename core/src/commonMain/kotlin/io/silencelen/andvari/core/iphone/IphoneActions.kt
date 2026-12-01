@@ -1,15 +1,21 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.IntentResult
+import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitScanResult
+import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
+import io.silencelen.andvari.core.app.SignUpStartResult
 import io.silencelen.andvari.core.app.VaultUnlockResult
 import io.silencelen.andvari.core.app.content.VaultContent
 import kotlinx.coroutines.CancellationException
@@ -47,6 +53,16 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     // ---- the first screen ----
 
     fun openInviteEntry(screen: EntryScreen.FirstRun) = model.act { entry.openInviteEntry(screen) }
+
+    // ---- "Scan an invite" ----
+
+    /**
+     * An invitation scanned or pasted on [screen] ([io.silencelen.andvari.core.app.EntryApi.submitInvite]): only an
+     * invitation is acted on; a device link answers [InviteResult.DEVICE_LINK_NOT_HERE], a recovery kit
+     * [InviteResult.KIT_NOT_AN_INVITE], and neither starts anything.
+     */
+    fun submitInvite(screen: EntryScreen.InviteEntry, payload: String, source: PayloadSource, answer: (InviteResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.submitInvite(screen, payload, source) }, after) }
 
     fun createAccountOnAndvari(screen: EntryScreen.FirstRun, answer: (ServerResult?) -> Unit) =
         answerOnce(answer) { after -> model.run({ entry.createAccountOnAndvari(screen) }, after) }
@@ -110,6 +126,47 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun signInHere(screen: EntryScreen.Server, answer: (ServerResult?) -> Unit) =
         answerOnce(answer) { after -> model.run({ entry.signInHere(screen) }, after) }
 
+    // ---- the server an invitation led to, where the person has no account yet ----
+
+    /** Begin sign-up on the server of [screen] ([io.silencelen.andvari.core.app.EntryApi.joinFromInvite]). */
+    fun joinFromInvite(screen: EntryScreen.JoinInvite, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.joinFromInvite(screen) }, after) }
+
+    /** Sign in on the server of [screen], to an account the person already has there ([io.silencelen.andvari.core.app.EntryApi.signInFromInvite]). */
+    fun signInFromInvite(screen: EntryScreen.JoinInvite, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.signInFromInvite(screen) }, after) }
+
+    // ---- sign-up: the address a code is sent to ----
+
+    /**
+     * Ask for a code to [email] on the server of [screen] ([io.silencelen.andvari.core.app.EntryApi.startSignUp]), with
+     * [ageConfirmed] as the person ticked it. The answer never says whether the address has an account.
+     */
+    fun startSignUp(screen: EntryScreen.SignUpEmail, email: String, ageConfirmed: Boolean, answer: (SignUpStartResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.startSignUp(screen, email, ageConfirmed) }, after) }
+
+    // ---- sign-up: the six digits the server emailed ----
+
+    /**
+     * Send the six digits [code] for the address of [screen] ([io.silencelen.andvari.core.app.EntryApi.verifySignUpCode]).
+     * A wrong, expired or used-up code is one answer.
+     */
+    fun verifySignUpCode(screen: EntryScreen.SignUpCode, code: String, answer: (CodeResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.verifySignUpCode(screen, code) }, after) }
+
+    /**
+     * Ask for another code for the address of [screen] ([io.silencelen.andvari.core.app.EntryApi.resendSignUpCode]); it
+     * replaces the one before. The answer never says whether the address has an account.
+     */
+    fun resendSignUpCode(screen: EntryScreen.SignUpCode, answer: (SignUpStartResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.resendSignUpCode(screen) }, after) }
+
+    // ---- the server an invitation led to, which takes no new accounts ----
+
+    /** Sign in on the server of [screen], where the person already has an account ([io.silencelen.andvari.core.app.EntryApi.signInWhereInvited]). */
+    fun signInWhereInvited(screen: EntryScreen.NotTakingAccounts, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.signInWhereInvited(screen) }, after) }
+
     // ---- the sign-in ----
 
     fun submitSignIn(screen: EntryScreen.SignIn, email: String, password: String, answer: (SignInAnswer?) -> Unit) =
@@ -125,6 +182,33 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     // ---- an account that must be linked ----
 
     fun linkInstead(screen: EntryScreen.LinkRequired) = model.act { entry.linkInstead(screen) }
+
+    // ---- "Link from your other device" ----
+
+    /**
+     * A device link scanned or pasted on [screen] ([io.silencelen.andvari.core.app.EntryApi.submitDeviceLink]): only a
+     * device link is acted on; an invitation or a recovery kit handed in here answers
+     * [DeviceLinkScanResult.NOT_A_DEVICE_LINK] and starts nothing.
+     */
+    fun submitDeviceLink(screen: EntryScreen.LinkDeviceEntry, payload: String, source: PayloadSource, answer: (DeviceLinkScanResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.submitDeviceLink(screen, payload, source) }, after) }
+
+    // ---- the master password of the account being linked ----
+
+    /**
+     * The master password of the account being linked, on [screen] ([io.silencelen.andvari.core.app.EntryApi.submitLinkPassword]):
+     * it goes only to the origin pinned before the claim; [LinkPasswordResult.CODE_NEEDED] leaves the screen asking for
+     * the two-step code.
+     */
+    fun submitLinkPassword(screen: EntryScreen.LinkDevicePassword, password: String, answer: (LinkPasswordResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.submitLinkPassword(screen, password) }, after) }
+
+    /**
+     * The two-step code of the account being linked, on [screen] ([io.silencelen.andvari.core.app.EntryApi.submitLinkCode]):
+     * it goes with the keys derived from the password already given, which is never sent again.
+     */
+    fun submitLinkCode(screen: EntryScreen.LinkDevicePassword, code: String, answer: (LinkPasswordResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.submitLinkCode(screen, code) }, after) }
 
     // ---- the Trust Gate ----
 
