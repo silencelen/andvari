@@ -10,8 +10,9 @@ import io.silencelen.andvari.core.app.content.VaultContent
  * vault and whether the item is view only, then the plain fields the engine's detail gives ([ItemDetail]), each as a
  * quiet line of its label over a line of its value, and one quiet line for what is not drawn yet. The password, the
  * card's number and code and the notes stand at Android's places where the detail says the item has them, masked until
- * the person's press shows one; a secret is read from the engine only at a press, never at a build. The one-time code is
- * not drawn.
+ * the person's press shows one; a secret is read from the engine only at a press, never at a build. The one-time code
+ * stands after the password where the detail says the item has one: the engine's code of the moment of each build, with
+ * its seconds and its copy press, or its label alone where the engine gives none.
  */
 internal object IphoneItemRows {
     const val BACK = "vault.item.back"
@@ -26,6 +27,7 @@ internal object IphoneItemRows {
     const val CARD_NUMBER = "vault.item.cardNumber"
     const val CARD_CODE = "vault.item.cardCode"
     const val NOTES = "vault.item.notes"
+    const val CODE = "vault.item.code"
     const val MORE = "vault.item.more.notDrawn"
 
     /** What a hidden secret shows in its place, as Android's page shows it. */
@@ -34,10 +36,21 @@ internal object IphoneItemRows {
     /** What a value's row adds to its label's id. */
     private const val VALUE = ".value"
 
-    /** What a secret's show, hide and copy presses add to its label's id, before the item's id. */
+    /** What a secret's show and hide presses add to its label's id, before the item's id. */
     private const val SHOW = ".show."
     private const val HIDE = ".hide."
-    private const val COPY = ".copy."
+
+    /** What a copy press adds to its label's id: its mark, which the item's id then follows in the press's id. */
+    private const val COPY = ".copy"
+
+    /** What the line that says a copy was made adds to its press's mark. */
+    private const val SAID = ".said"
+
+    /** What the one-time code's line of seconds adds to its label's id. */
+    private const val LEFT = ".left"
+
+    /** How many characters of the one-time code stand in a group, as Android's page cuts it. */
+    private const val CODE_GROUP = 3
 
     /** What stands between the parts of the kind line. */
     private const val PARTS = " · "
@@ -63,6 +76,7 @@ internal object IphoneItemRows {
             addCopy(USERNAME) { c -> c.itemDetail(itemId)?.username }
         }
         if (d.hasPassword) addSecret(PASSWORD_ROW, IphonePlaceholder.ITEM_PASSWORD, SecretField.PASSWORD)
+        if (d.hasTotp && page != null) rows += codeRows(form, page, content, busy)
         d.uris.forEachIndexed { i, uri -> rows += field("$ADDRESS.$i", IphonePlaceholder.ITEM_ADDRESS, uri) }
         d.card?.let { card ->
             card.cardholder?.let {
@@ -87,7 +101,7 @@ internal object IphoneItemRows {
             }
         }
         if (d.hasNotes) addSecret(NOTES, IphonePlaceholder.ITEM_NOTES, SecretField.NOTES)
-        // The one-time code, the line of a copy made, the history, changing and deleting are drawn later: one quiet line.
+        // The history, changing and deleting are drawn later: one quiet line.
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
     }
@@ -113,6 +127,7 @@ internal object IphoneItemRows {
         val owner = page.owner
         val value = page.shown[f]
         val eye = if (value == null) IphonePlaceholder.ITEM_REVEAL else IphonePlaceholder.ITEM_HIDE
+        val mark = id + COPY
         return listOf(
             IphoneRow.Line(id, IphoneSentences.placeholder(label), IphoneLineLook.QUIET),
             IphoneRow.Line(id + VALUE, IphoneText.Plain(value ?: MASK), IphoneLineLook.PLAIN),
@@ -127,10 +142,7 @@ internal object IphoneItemRows {
                     run.done()
                 }
             },
-            form.clipPress("$id$COPY$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_COPY), null, IphonePressStyle.QUIET, !busy, { owner.clipboardClearMs() }) {
-                owner.secretToCopy(itemId, opening, f)
-            },
-        )
+        ) + copyRows(form, page, mark, busy) { owner.secretToCopy(itemId, opening, f, mark) }
     }
 
     /**
@@ -145,13 +157,51 @@ internal object IphoneItemRows {
         id: String,
         busy: Boolean,
         read: (VaultContent) -> String?,
-    ): IphoneRow.Press {
+    ): List<IphoneRow> {
         val itemId = page.itemId
         val opening = page.opening
         val owner = page.owner
-        return form.clipPress("$id$COPY$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_COPY), null, IphonePressStyle.QUIET, !busy, { owner.clipboardClearMs() }) {
-            owner.plainToCopy(itemId, opening, read)
-        }
+        val mark = id + COPY
+        return copyRows(form, page, mark, busy) { owner.plainToCopy(itemId, opening, read, mark) }
+    }
+
+    /**
+     * The one-time code's rows, as Android's page draws them, read from [content] at this build and held nowhere: the
+     * engine's code of now in groups of three, large, under its label; one quiet line of the seconds it has left; and the
+     * quiet press that copies it, read from the engine at the tap while [page]'s item is still on show in the same
+     * opening ([IphoneTrustModel.codeToCopy]), for the model's time ([IphoneTrustModel.clipboardClearMs]). Where the
+     * content gives no code, the label stands alone as one quiet line. The model's tick builds the page again each second
+     * while the code is on show ([IphoneTrustModel.codeBeat]).
+     */
+    private fun codeRows(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, content: VaultContent, busy: Boolean): List<IphoneRow> {
+        val itemId = page.itemId
+        val opening = page.opening
+        val owner = page.owner
+        val label = IphoneSentences.placeholder(IphonePlaceholder.ITEM_CODE)
+        val now = content.oneTimeCode(itemId) ?: return listOf(IphoneRow.Line(CODE, label, IphoneLineLook.QUIET))
+        val mark = CODE + COPY
+        return listOf(
+            IphoneRow.Code(CODE + VALUE, label, now.code.chunked(CODE_GROUP), false, true),
+            IphoneRow.Line(CODE + LEFT, IphoneText.Plain("${now.secondsRemaining}s"), IphoneLineLook.QUIET),
+        ) + copyRows(form, page, mark, busy) { owner.codeToCopy(itemId, opening, mark) }
+    }
+
+    /**
+     * The quiet press of the copy whose mark is [mark] on [page], for the model's time
+     * ([IphoneTrustModel.clipboardClearMs]), [give] read at the tap only. While the page holds that mark (a copy made
+     * there, its time not yet over), the press reads that it copied, and one quiet line stands directly after it: what the
+     * system does with the copy, counted over the clip's own time in whole seconds ([IphoneForm.clipTime]). The press's id
+     * is the mark and the item's id, with or without the sign.
+     */
+    private fun copyRows(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, mark: String, busy: Boolean, give: () -> String?): List<IphoneRow> {
+        val owner = page.owner
+        val signed = page.copied == mark
+        val label = IphoneSentences.placeholder(if (signed) IphonePlaceholder.ITEM_COPIED else IphonePlaceholder.ITEM_COPY)
+        val press = form.clipPress("$mark.${page.itemId}", label, null, IphonePressStyle.QUIET, !busy, { owner.clipboardClearMs() }, give)
+        if (!signed) return listOf(press)
+        val seconds = IphoneForm.clipTime(owner.clipboardClearMs()) / 1_000L
+        val said = counted(seconds, IphonePlaceholder.ITEM_COPIED_NOTE, IphonePlaceholder.ITEM_COPIED_NOTE_ONE)
+        return listOf(press, IphoneRow.Line(mark + SAID, said, IphoneLineLook.QUIET))
     }
 
     /** A field's label as a quiet line of id [id], then its value as a plain line. */

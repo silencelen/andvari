@@ -39,14 +39,15 @@ class IphoneItemPressesKeepNoTextTest {
 
     /**
      * What a closure reaches, walked by reflection with bounds: the form and the model are not walked (the model holds
-     * the item on show by design), and an item on show is a hit when it holds a shown text.
+     * the item on show by design), and an item on show is a hit when it holds a shown text; one that holds none is walked
+     * as any other object, so the mark of a copy it holds is looked at too.
      */
     private fun keeps(root: Any?, word: String): String? {
         val seen = IdentityHashMap<Any, Boolean>()
         fun walk(o: Any?, depth: Int, path: String): String? {
             if (o == null || depth > 8 || seen.size > 5_000) return null
             if (o is String) return if (o == word) "$path (the text)" else null
-            if (o is IphoneTrustModel.ItemOnShow) return if (o.shown.isNotEmpty()) "$path (an item on show holding ${o.shown.keys})" else null
+            if (o is IphoneTrustModel.ItemOnShow && o.shown.isNotEmpty()) return "$path (an item on show holding ${o.shown.keys})"
             if (o is IphoneForm || o is IphoneTrustModel || o is Number || o is Boolean || o is Enum<*>) return null
             if (seen.put(o, true) != null) return null
             if (o is Map<*, *>) { for ((k, v) in o) { walk(k, depth + 1, "$path[k]")?.let { return it }; walk(v, depth + 1, "$path[v]")?.let { return it } }; return null }
@@ -86,6 +87,13 @@ class IphoneItemPressesKeepNoTextTest {
         val copy = b.press("$f.copy.${b.login}", hidden).tap
         assertEquals(null, keeps(show.action, b.word), "the show press keeps no text")
         assertEquals(null, keeps(copy.makeClip, b.word), "the copy press keeps no text")
+        // A copy changes nothing but its own sign: the item on show then holds the press's mark and no copied text.
+        assertEquals(b.word, assertNotNull(copy.clip(), "the bed: a clip").text)
+        val held = assertNotNull(b.m.itemOnShow.value, "the item on show")
+        assertEquals("$f.copy", held.copied, "the press's mark")
+        assertEquals(null, keeps(held, b.word), "the item on show keeps no copied text")
+        assertEquals(null, keeps(copy.makeClip, b.word), "after the copy the press keeps no text")
+        for ((part, flow) in watchedOf(b.m)) assertFalse(flow.value.toString().contains(b.word), "$part holds no copied text")
     }
 
     /** The walker's own bed: it finds a text that a closure does hold. */

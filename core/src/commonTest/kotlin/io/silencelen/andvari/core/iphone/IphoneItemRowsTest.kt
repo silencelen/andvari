@@ -224,8 +224,11 @@ class IphoneItemRowsTest {
         fun secrets(item: String, vararg fields: String) = fields.flatMap { listOf(it, "$it.value", "$it.show.$item", "$it.copy.$item") }
         val fullIds = assertNotNull(ids[full])
         val fullCardIds = assertNotNull(ids[fullCard])
-        /** The ids of [item]'s page but its secrets' rows, with the item's id taken off the copy presses of its plain fields. */
-        fun plain(item: String, of: List<String>) = of.filter { !ofASecret(it) }.map { it.removeSuffix(".copy.$item") + if (it.endsWith(".copy.$item")) ".copy" else "" }
+        /**
+         * The ids of [item]'s page but its secrets' and its one-time code's rows, with the item's id taken off the copy
+         * presses of its plain fields.
+         */
+        fun plain(item: String, of: List<String>) = of.filter { !ofASecret(it) && !it.startsWith(IphoneItemRows.CODE) }.map { it.removeSuffix(".copy.$item") + if (it.endsWith(".copy.$item")) ".copy" else "" }
         assertEquals(plain(bare, assertNotNull(ids[bare])), plain(full, fullIds), "a login with every secret draws the other rows of a bare login")
         assertEquals(secrets(full, IphoneItemRows.PASSWORD_ROW, IphoneItemRows.NOTES), fullIds.filter { ofASecret(it) }, "and its secrets' rows")
         assertTrue(assertNotNull(ids[bare]).none { ofASecret(it) }, "a bare login has no secret's row")
@@ -315,7 +318,8 @@ class IphoneItemRowsTest {
             }
         }
         val c = api.counts
-        assertEquals(listOf(0, 0, 0, 0), listOf(c.reveals, c.codes, c.histories, c.previous), "no secret, code or history was asked for")
+        // The one-time code is read at each build of a page that has one; nothing else that is hidden is.
+        assertEquals(listOf(0, 0, 0), listOf(c.reveals, c.histories, c.previous), "no secret or history was asked for")
         assertEquals(emptyList(), api.fake.fakeContent?.recordedUses.orEmpty(), "nothing was revealed")
         crashes.none()
     }

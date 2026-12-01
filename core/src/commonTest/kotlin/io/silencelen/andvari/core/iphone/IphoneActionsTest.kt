@@ -372,8 +372,9 @@ class IphoneActionsTest {
         val watched = watchedOf(b.m)
         val modelParts = IphoneScreenPart.entries.filter { it != IphoneScreenPart.FORM }.toSet()
         assertEquals(modelParts, watched.map { it.first }.toSet(), "every part of the model's is watched")
-        assertEquals(modelParts, parts.keys, "every part of the model's has a getter")
-        for ((part, flow) in watched) {
+        // The one-time code's beat is a part only to build the page again; a screen reads no value of it.
+        assertEquals(modelParts - IphoneScreenPart.CODE_BEAT, parts.keys, "every other part of the model's has a getter")
+        for ((part, flow) in watched.filter { it.first != IphoneScreenPart.CODE_BEAT }) {
             val v = flow.value
             if (v is Boolean) assertEquals(v, parts[part], "$label: $part") else assertSame(v, parts[part], "$label: $part")
         }

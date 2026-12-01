@@ -1,0 +1,363 @@
+package io.silencelen.andvari.core.iphone
+
+import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.AppPhase
+import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.OneTimeCode
+import io.silencelen.andvari.core.app.content.FakeVaultContent
+import io.silencelen.andvari.core.app.content.VaultContent
+import io.silencelen.andvari.core.app.fake.FakeAppApi
+import io.silencelen.andvari.core.app.fake.FakeScene
+import io.silencelen.andvari.core.app.fake.FakeScenes
+import io.silencelen.andvari.core.client.ClientPolicyClamps
+import io.silencelen.andvari.core.client.ItemDoc
+import io.silencelen.andvari.core.client.LoginData
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** An item's one-time code on its own page on the iPhone: read from the engine at each build and at a copy's tap only. */
+class IphoneItemCodeTest {
+    /** The engine's fake, handing a content that counts its code reads, and can answer null or throw instead. */
+    private class Counting(val fake: FakeAppApi) : AppApi by fake {
+        var codes = 0
+        var answersNull = false
+        var throws = false
+        private var handed: Content? = null
+
+        inner class Content(val inner: VaultContent) : VaultContent by inner {
+            override fun oneTimeCode(itemId: String): OneTimeCode? {
+                codes++
+                if (throws) throw IllegalStateException("the bed: the engine throws")
+                return if (answersNull) null else inner.oneTimeCode(itemId)
+            }
+        }
+
+        override val content: VaultContent?
+            get() {
+                val c = fake.content ?: return null
+                val h = handed
+                return if (h != null && h.inner === c) h else Content(c).also { handed = it }
+            }
+    }
+
+    private class Bed {
+        val crashes = Crashes()
+        val clock = HandClock(1_000L)
+        val api = Counting(fake(FakeScene.VAULTS))
+        val parts = ArrayList<IphoneScreenPart>()
+        val m: IphoneTrustModel = model(api, crashes, clock.read)
+        val screens = IphoneScreens(m, crashes.scope, { parts += it })
+        var coded = ""
+        var other = ""
+        var plain = ""
+
+        init {
+            val f = fake()
+            val v = FakeVaultContent.PERSONAL_VAULT_ID
+            coded = f.seed(v, ItemDoc(type = "login", name = "Bank", login = LoginData("rowan-k", "q8-shown-word", listOf("https://bank.example"), KEY_ONE)))
+            other = f.seed(v, ItemDoc(type = "login", name = "Mail", login = LoginData("rowan-m", "q8-other-word", listOf("https://mail.example"), KEY_TWO)))
+            plain = f.seedLogin(v, "Shop", "rowan-s", "q8-plain-word", "https://shop.example")
+            seen()
+        }
+
+        fun fake(): FakeVaultContent = assertNotNull(api.fake.fakeContent, "the bed: the vault is open")
+        fun seen() = m.onSnapshot(api.snapshot)
+        fun rows(list: IphoneRowList = screens.rows): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(list.rows) { out += it } }
+        fun ids(list: IphoneRowList = screens.rows): List<String> = rows(list).map { it.id }.filter { !it.startsWith("frame.") }
+        fun row(id: String, list: IphoneRowList = screens.rows): IphoneRow = rows(list).single { it.id == id }
+        fun line(id: String, list: IphoneRowList = screens.rows): IphoneRow.Line = assertIs(row(id, list), id)
+        fun press(id: String, list: IphoneRowList = screens.rows): IphoneRow.Press = assertIs(row(id, list), id)
+        fun code(list: IphoneRowList = screens.rows): IphoneRow.Code = assertIs(row(VALUE, list), VALUE)
+
+        /** The engine's code of now, read from the fake itself, past the counting content. */
+        fun engine(id: String): OneTimeCode = assertNotNull(fake().oneTimeCode(id), "the bed: $id has a code")
+
+        /** Both clocks moved on: the engine's wall clock, while a content is open, and the model's own. */
+        fun move(ms: Long) {
+            api.fake.fakeContent?.let { it.nowMs += ms }
+            clock.now += ms
+        }
+
+        fun open(id: String): IphoneRowList {
+            val many = assertIs<IphoneRow.Many>(row(IphoneVaultRows.ITEMS))
+            many.entries.single { it.id == id }.tap.press(emptyMap())
+            assertEquals(id, m.itemOnShow.value?.itemId, "the bed: the page of $id")
+            return screens.rows
+        }
+
+        fun back() {
+            assertIs<IphoneRow.Back>(row(IphoneItemRows.BACK)).tap.press(emptyMap())
+            assertNull(m.itemOnShow.value, "the bed: back on the list")
+        }
+
+        fun lock() {
+            press(IphoneVaultRows.LOCK).tap.press(emptyMap())
+            seen()
+            assertEquals(AppPhase.LOCKED, api.snapshot.phase, "the bed: locked")
+        }
+
+        fun unlock() {
+            m.run({ unlock(assertNotNull(snapshot.locked), FakeScenes.PASSWORD) })
+            seen()
+            assertEquals(AppPhase.UNLOCKED, api.snapshot.phase, "the bed: opened again")
+        }
+
+        fun stillOpen() = assertEquals(AppPhase.UNLOCKED, api.snapshot.phase, "the bed: the vault stays open")
+
+        /** The code's text is in no row's id, not in the list's key and in no flow the screens watch. */
+        fun holdsNot(code: String, list: IphoneRowList, what: String) {
+            assertTrue(ids(list).none { it.contains(code) }, "$what: no id holds the code")
+            assertFalse(list.screenKey.contains(code), "$what: the key holds no code")
+            for ((part, flow) in watchedOf(m)) assertFalse(flow.value.toString().contains(code), "$what: $part holds no code")
+        }
+    }
+
+    private companion object {
+        const val KEY_ONE = "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"
+        const val KEY_TWO = "otpauth://totp/y?secret=GEZDGNBVGY3TQOJQ"
+        const val LABEL = "vault.item.code"
+        const val VALUE = "vault.item.code.value"
+        const val LEFT = "vault.item.code.left"
+        const val COPY = "vault.item.code.copy."
+    }
+
+    private fun codeIds(ids: List<String>): List<String> = ids.filter { it == LABEL || it.startsWith("$LABEL.") }
+
+    /** Attack: the code stands elsewhere, not in threes, without its seconds or press, or on a page that has no code. */
+    @Test
+    fun theCodeStandsAfterThePasswordOnlyWhereTheEngineGivesOne() {
+        val b = Bed()
+        val l = b.open(b.coded)
+        val now = b.engine(b.coded)
+        val ids = b.ids(l)
+        val copy = "$COPY${b.coded}"
+        val after = ids.indexOf("${IphoneItemRows.PASSWORD_ROW}.copy.${b.coded}")
+        assertTrue(after >= 0, "the bed: the password's copy press")
+        assertEquals(listOf(VALUE, LEFT, copy), ids.subList(after + 1, after + 4), "after the password's rows: the code, its seconds, its press")
+        assertEquals("${IphoneItemRows.ADDRESS}.0", ids[after + 4], "then the addresses")
+        assertEquals(listOf(VALUE, LEFT, copy), codeIds(ids), "no other row of the code")
+        val c = b.code(l)
+        assertEquals(now.code.chunked(3), c.groups, "the engine's code of now, in threes")
+        assertFalse(c.numbered, "not numbered")
+        assertTrue(c.large, "large")
+        assertEquals(IphonePlaceholder.ITEM_CODE, assertIs<IphoneText.Ph>(c.label).placeholder, "its label")
+        val left = b.line(LEFT, l)
+        assertEquals("${now.secondsRemaining}s", left.text.shown(), "the seconds")
+        assertEquals(IphoneLineLook.QUIET, left.look)
+        val p = b.press(copy, l)
+        assertEquals(IphonePlaceholder.ITEM_COPY, assertIs<IphoneText.Ph>(p.label).placeholder, "the press's label")
+        assertEquals(IphonePressStyle.QUIET, p.style)
+        assertTrue(p.enabled && p.givesClip, "a clip press, enabled")
+        b.holdsNot(now.code, l, "a page with a code")
+        b.back()
+        b.holdsNot(now.code, b.screens.rows, "back on the list")
+
+        b.open(b.plain)
+        assertEquals(emptyList(), codeIds(b.ids()), "a login without a code: none of its rows")
+        b.back()
+
+        b.api.answersNull = true
+        val none = b.open(b.coded)
+        assertEquals(listOf(LABEL), codeIds(b.ids(none)), "a code the engine cannot give: the label alone")
+        val label = b.line(LABEL, none)
+        assertEquals(IphonePlaceholder.ITEM_CODE, assertIs<IphoneText.Ph>(label.text).placeholder)
+        assertEquals(IphoneLineLook.QUIET, label.look)
+        assertTrue(b.ids(none).indexOf(LABEL) > b.ids(none).indexOf("${IphoneItemRows.PASSWORD_ROW}.copy.${b.coded}"), "at the code's place")
+        assertEquals(b.ids(none).toSet().size, b.ids(none).size, "no id twice")
+        b.crashes.none()
+    }
+
+    /** Attack: the page keeps the code of its first build, or the model's tick tells no part when the period turns. */
+    @Test
+    fun aTickInTheNextPeriodDrawsTheNewCodeAndASecondLaterOnlyTheSecondsMove() {
+        val b = Bed()
+        val l = b.open(b.coded)
+        val first = b.engine(b.coded)
+        assertEquals(first.code.chunked(3), b.code(l).groups, "the bed: the code of the build")
+        b.holdsNot(first.code, l, "built")
+        b.move(first.secondsRemaining * 1_000L)
+        val next = b.engine(b.coded)
+        assertNotEquals(first.code, next.code, "the bed: the next period's code differs")
+        val beat = b.m.codeBeat.value
+        b.parts.clear()
+        b.m.tick()
+        b.stillOpen()
+        assertTrue(IphoneScreenPart.CODE_BEAT in b.parts, "the tick tells the beat: ${b.parts}")
+        assertNotEquals(beat, b.m.codeBeat.value, "the beat moved")
+        val turned = b.screens.rows
+        assertEquals(next.code.chunked(3), b.code(turned).groups, "the next build: the new code")
+        assertEquals("${next.secondsRemaining}s", b.line(LEFT, turned).text.shown(), "and its seconds")
+        b.holdsNot(first.code, turned, "turned, the old code")
+        b.holdsNot(next.code, turned, "turned, the new code")
+
+        b.move(1_000L)
+        b.parts.clear()
+        b.m.tick()
+        b.stillOpen()
+        assertTrue(IphoneScreenPart.CODE_BEAT in b.parts, "a second later the beat is told again")
+        val later = b.screens.rows
+        assertNotEquals(b.line(LEFT, turned).text.shown(), b.line(LEFT, later).text.shown(), "the seconds line differs")
+        assertEquals(b.code(turned).groups, b.code(later).groups, "the code does not")
+        b.holdsNot(next.code, later, "a second later")
+        b.crashes.none()
+    }
+
+    /** Attack: the page draws a code that was kept at the tick or at the opening, so a build with no tick between shows the old one. */
+    @Test
+    fun aBuildAfterThePeriodTurnedDrawsTheNewCodeWithNoTickBetween() {
+        val b = Bed()
+        val l = b.open(b.coded)
+        val first = b.engine(b.coded)
+        assertEquals(first.code.chunked(3), b.code(l).groups, "the bed: the code of the build")
+        b.move(first.secondsRemaining * 1_000L)
+        val next = b.engine(b.coded)
+        assertNotEquals(first.code, next.code, "the bed: the next period's code differs")
+        val built = b.screens.rows
+        assertEquals(next.code.chunked(3), b.code(built).groups, "a build with no tick between: the new code")
+        assertEquals("${next.secondsRemaining}s", b.line(LEFT, built).text.shown(), "and its seconds")
+        b.holdsNot(first.code, built, "built anew, the old code")
+        b.crashes.none()
+    }
+
+    /** Attack: the model ticks the engine for a code while no page with a code is on show. */
+    @Test
+    fun withoutAPageWithACodeATickMovesNoBeatAndAsksForNoCode() {
+        val b = Bed()
+        fun still(what: String) {
+            val beat = b.m.codeBeat.value
+            val asked = b.api.codes
+            b.move(1_000L)
+            b.parts.clear()
+            b.m.tick()
+            assertEquals(beat, b.m.codeBeat.value, "$what: the beat stays")
+            assertEquals(asked, b.api.codes, "$what: no code asked")
+            assertFalse(IphoneScreenPart.CODE_BEAT in b.parts, "$what: the beat is not told")
+        }
+        still("no item")
+        b.open(b.plain)
+        still("a login without a code")
+        b.back()
+        b.open(b.coded)
+        val beat = b.m.codeBeat.value
+        b.move(1_000L)
+        b.m.tick()
+        assertNotEquals(beat, b.m.codeBeat.value, "the bed: with the page on show the beat moves")
+        b.back()
+        still("after back")
+        b.open(b.coded)
+        b.lock()
+        still("after a lock")
+        b.unlock()
+        b.open(b.coded)
+        b.m.run({ signOut() })
+        b.seen()
+        assertNull(b.m.itemOnShow.value, "the bed: signed out")
+        still("after a sign-out")
+        b.crashes.none()
+    }
+
+    /** Attack: the copy gives the code the list was built with, or a kept press gives a code off its own page. */
+    @Test
+    fun theCopyGivesTheCodeOfTheTapOnlyOnItsOwnPage() {
+        val b = Bed()
+        val l = b.open(b.coded)
+        val built = b.engine(b.coded)
+        val copy = b.press("$COPY${b.coded}", l)
+        b.move(built.secondsRemaining * 1_000L)
+        val now = b.engine(b.coded)
+        assertNotEquals(built.code, now.code, "the bed: the period turned since the build")
+        val clip = assertNotNull(copy.tap.clip(), "a clip")
+        assertEquals(now.code, clip.text, "the code of the tap")
+        assertEquals(b.m.clipboardClearMs().coerceIn(1_000L, ClientPolicyClamps.CLIPBOARD_CLEAR_MAX_SECONDS * 1_000L), clip.goneAfterMs, "the model's time")
+        b.stillOpen()
+        // What the copy changes: only its own sign, the press's mark in the model; it holds no code.
+        assertEquals("$LABEL.copy", b.m.itemOnShow.value?.copied, "the model holds the press's mark")
+        assertEquals(IphonePlaceholder.ITEM_COPIED, assertIs<IphoneText.Ph>(b.press("$COPY${b.coded}").label).placeholder, "the press's sign")
+        b.holdsNot(now.code, b.screens.rows, "after the copy")
+
+        b.back()
+        b.open(b.other)
+        assertNull(copy.tap.clip(), "kept from another item's page: no clip")
+        b.back()
+        assertNull(copy.tap.clip(), "after back: no clip")
+
+        val again = b.open(b.coded)
+        val kept = b.press("$COPY${b.coded}", again)
+        b.lock()
+        b.unlock()
+        assertNull(kept.tap.clip(), "the list of the next opening: no clip")
+        b.open(b.coded)
+        assertNull(kept.tap.clip(), "the page of the next opening: no clip")
+        assertNotNull(b.press("$COPY${b.coded}").tap.clip(), "the bed: the page's own press gives one")
+        b.crashes.none()
+    }
+
+    /** Attack: the copy press is enabled while busy, or a throw of the engine escapes or leaves a code. */
+    @Test
+    fun busyAndAThrowOfTheEngineGiveNoCode() {
+        val b = Bed()
+        b.screens.actions.openItem(b.coded)
+        val s = b.api.snapshot
+        val busy = AppSnapshot(s.phase, s.entry, s.locked, s.account, s.instance, s.oldData, true)
+        val form = IphoneForm(b.m, null, {}, {})
+        val page = IphoneVaultRows.open(form, b.m, "case", { busy }, b.screens.actions) { it }
+        assertFalse(b.press("$COPY${b.coded}", page).enabled, "busy: no copy")
+        val free = IphoneVaultRows.open(form, b.m, "case", { s }, b.screens.actions) { it }
+        assertTrue(b.press("$COPY${b.coded}", free).enabled, "free: enabled")
+
+        val copy = b.press("$COPY${b.coded}")
+        val uses = b.fake().recordedUses
+        b.api.throws = true
+        val beat = b.m.codeBeat.value
+        b.move(1_000L)
+        b.m.tick()
+        assertEquals(beat, b.m.codeBeat.value, "a throw at a tick moves no beat")
+        b.crashes.none()
+        val l = b.screens.rows
+        assertEquals(listOf(LABEL), codeIds(b.ids(l)), "a throw at a build: the page as for no code")
+        b.crashes.none()
+        assertNull(copy.tap.clip(), "a throw at a tap: no clip")
+        b.crashes.none()
+        assertEquals(uses, b.fake().recordedUses, "no use recorded")
+        b.api.throws = false
+    }
+
+    /** Attack: a scene builds no list with a code's page open, an id stands twice, or a code's read is counted as a use. */
+    @Test
+    fun everySceneBuildsAndNoReadOfTheCodeIsAUse() {
+        for (scene in FakeScene.entries) {
+            val c = KitBed(scene)
+            val screens = IphoneScreens(c.m, c.crashes.scope, {})
+            val content = c.fake.fakeContent
+            if (content != null && c.api.snapshot.phase == AppPhase.UNLOCKED) {
+                val id = content.seed(FakeVaultContent.PERSONAL_VAULT_ID, ItemDoc(type = "login", name = "Bank", login = LoginData("rowan-k", null, emptyList(), KEY_ONE)))
+                screens.actions.openItem(id)
+                c.m.tick()
+            }
+            val l = screens.rows
+            assertTrue(l.rows.isNotEmpty(), "$scene: a list")
+            val ids = ArrayList<String>().also { out -> IphoneForm.walk(l.rows) { out += it.id } }.filter { !it.startsWith("frame.") }
+            assertTrue(ids.none { it.startsWith("drawFailed") }, "$scene: built")
+            assertEquals(ids.toSet().size, ids.size, "$scene: no id twice")
+            c.crashes.none()
+        }
+        val b = Bed()
+        val uses = b.fake().recordedUses
+        val l = b.open(b.coded)
+        assertEquals(b.ids(l).toSet().size, b.ids(l).size, "no id twice on the page")
+        for (i in 0 until 3) {
+            b.move(1_000L)
+            b.m.tick()
+            assertEquals(1, codeIds(b.ids()).count { it == VALUE }, "a build with the code")
+        }
+        assertNotNull(b.press("$COPY${b.coded}").tap.clip(), "the bed: a copy")
+        assertEquals(uses, b.fake().recordedUses, "the uses are as they were")
+        b.crashes.none()
+    }
+}

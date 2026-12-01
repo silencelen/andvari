@@ -155,7 +155,8 @@ class IphoneTrustModel(
      * The item whose own page is on show: its [itemId], and the opening of the vault it was opened in
      * ([GuardedContent.opening]). It holds no detail of the item: a page reads the content's detail at every build. The
      * secrets the person asked to see on that page are held here only ([shown]), so whatever lets go of the item lets go
-     * of them with it; a show or a hide makes a new one. Its text, when printed, holds none of them.
+     * of them with it; a show or a hide makes a new one. Its text, when printed, holds none of them. The page's sign that a
+     * copy was made is held here too, as the mark of the press and a time ([copied], [copiedUntil]), never the copied text.
      */
     class ItemOnShow internal constructor(
         val itemId: String,
@@ -164,6 +165,10 @@ class IphoneTrustModel(
         internal val shown: Map<SecretField, String>,
         /** The model that holds this item, for what its page reads at a tap ([secretToCopy], [clipboardClearMs]). */
         internal val owner: IphoneTrustModel,
+        /** The mark of the copy made last on the page: its press's id without the item's id; null when none stands. */
+        internal val copied: String? = null,
+        /** The model's clock time until which [copied] stands; the first tick at or after it takes the sign away. */
+        internal val copiedUntil: Long = 0L,
     )
 
     private val itemFlow = MutableStateFlow<ItemOnShow?>(null)
@@ -174,6 +179,15 @@ class IphoneTrustModel(
      * where the content no longer has the item.
      */
     val itemOnShow: StateFlow<ItemOnShow?> get() = itemFlow
+
+    private val codeBeatFlow = MutableStateFlow(0L)
+
+    /**
+     * A number, never a code: the model's clock in whole seconds at the last [tick] that found a page with a one-time
+     * code on show, the engine giving a code for it. Each change asks the page to be built again, and the build reads
+     * the engine's code of that moment; no tick moves it while no such page is on show.
+     */
+    val codeBeat: StateFlow<Long> get() = codeBeatFlow
 
     /** Show the page of [itemId]: only while a content is open and its detail of that item is there. */
     internal fun openItem(itemId: String) {
@@ -207,35 +221,82 @@ class IphoneTrustModel(
         val (held, shown) = onShowIn(itemId) ?: return
         val text = shown.revealSecret(itemId, field)
         if (text.isNullOrEmpty() || itemFlow.value !== held) return
-        itemFlow.value = ItemOnShow(itemId, held.opening, held.shown + (field to text), this)
+        itemFlow.value = ItemOnShow(itemId, held.opening, held.shown + (field to text), this, held.copied, held.copiedUntil)
     }
 
     /** Hide the secret [field] of [itemId] again: the item on show is made anew without it. */
     internal fun hideSecret(itemId: String, field: SecretField) {
         val held = itemFlow.value ?: return
         if (held.itemId != itemId || field !in held.shown) return
-        itemFlow.value = ItemOnShow(itemId, held.opening, held.shown - field, this)
+        itemFlow.value = ItemOnShow(itemId, held.opening, held.shown - field, this, held.copied, held.copiedUntil)
     }
 
     /**
      * The secret [field] of the item [itemId] for a copy, read now from the engine: only while that item is the one on
-     * show, of the same [opening]. Nothing of it is held, and the press that asks keeps only the id and the opening.
+     * show, of the same [opening]. Nothing of it is held, and the press that asks keeps only the id and the opening; where
+     * a text is given, the page holds the sign of the copy at [mark] ([signCopy]).
      */
-    internal fun secretToCopy(itemId: String, opening: Any, field: SecretField): String? {
+    internal fun secretToCopy(itemId: String, opening: Any, field: SecretField, mark: String): String? {
         val (held, shown) = onShowIn(itemId) ?: return null
         if (held.opening !== opening) return null
-        return shown.revealSecret(itemId, field)
+        return signCopy(held, mark, shown.revealSecret(itemId, field))
     }
 
     /**
      * A plain field of the item [itemId] for a copy, as [read] gives it from the content this model hands now: only while
      * that item is the one on show, of the same [opening]. Nothing of it is held, and the press that asks keeps only the
-     * id, the opening and what it reads.
+     * id, the opening and what it reads; where a text is given, the page holds the sign of the copy at [mark] ([signCopy]).
      */
-    internal fun plainToCopy(itemId: String, opening: Any, read: (VaultContent) -> String?): String? {
+    internal fun plainToCopy(itemId: String, opening: Any, read: (VaultContent) -> String?, mark: String): String? {
         val (held, shown) = onShowIn(itemId) ?: return null
         if (held.opening !== opening) return null
-        return read(shown)
+        return signCopy(held, mark, read(shown))
+    }
+
+    /**
+     * The one-time code of the item [itemId] for a copy, the engine's code of now: only while that item is the one on
+     * show, of the same [opening]. Nothing of it is held, and the press that asks keeps only the id and the opening; where
+     * a code is given, the page holds the sign of the copy at [mark] ([signCopy]).
+     */
+    internal fun codeToCopy(itemId: String, opening: Any, mark: String): String? {
+        val (held, shown) = onShowIn(itemId) ?: return null
+        if (held.opening !== opening) return null
+        return signCopy(held, mark, shown.oneTimeCode(itemId)?.code)
+    }
+
+    /**
+     * [text], as a copy is about to give it, after the item on show is made anew with the sign of that copy: the [mark] of
+     * its press, standing for [COPIED_LINE_MS] from the clock's now. Only where [text] is a text to give, read already,
+     * and [held] is still the item on show; otherwise nothing is set. The text itself is never held.
+     */
+    private fun signCopy(held: ItemOnShow, mark: String, text: String?): String? {
+        if (text.isNullOrEmpty() || itemFlow.value !== held) return text
+        itemFlow.value = ItemOnShow(held.itemId, held.opening, held.shown, this, mark, clockNow() + COPIED_LINE_MS)
+        return text
+    }
+
+    /**
+     * The sign of a copy taken off the page at the first tick at or after its time ([ItemOnShow.copiedUntil]): the item
+     * on show is made anew without it. A clock that went back before the copy takes it off too.
+     */
+    private fun endCopySign(now: Long) {
+        val held = itemFlow.value ?: return
+        if (held.copied == null) return
+        if (now < held.copiedUntil && held.copiedUntil - now <= COPIED_LINE_MS) return
+        itemFlow.value = ItemOnShow(held.itemId, held.opening, held.shown, this)
+    }
+
+    /**
+     * The beat of the one-time code ([codeBeat]) set to the clock's second now: only while an item is on show in the
+     * content handed now, its detail says it has a code and the engine gives one for it now. Otherwise nothing is asked
+     * and the beat is left as it is.
+     */
+    private fun beatCode(now: Long) {
+        val itemId = itemFlow.value?.itemId ?: return
+        val (_, shown) = onShowIn(itemId) ?: return
+        if (shown.itemDetail(itemId)?.hasTotp != true) return
+        if (shown.oneTimeCode(itemId) == null) return
+        codeBeatFlow.value = now / 1000
     }
 
     /**
@@ -1028,6 +1089,13 @@ class IphoneTrustModel(
     private fun tickNow() {
         val s = api.snapshot
         followKitOnShow(s)
+        // The one-time code's beat and the end of a copy's sign, before the kit's count below can return early; not while a
+        // lock is due now.
+        if (idleLockDueInMs(s) != 0L) {
+            val now = clockNow()
+            beatCode(now)
+            endCopySign(now)
+        }
         // Every kit carries the engine's limit and its warning: counted on this one timer from the later of the kit coming
         // on show and the last touch or key. At the limit the model locks; the lock wipes the kit. The app's own window
         // stays only for a kit that carries no limit.
@@ -2513,6 +2581,9 @@ class IphoneTrustModel(
 
         /** The default clipboard window, used while no account's policy is open. */
         const val DEFAULT_CLIPBOARD_CLEAR_S: Int = 30
+
+        /** How long an item's page says that a copy was made, as Android's page says it: 3.5 seconds. */
+        internal const val COPIED_LINE_MS: Long = 3_500L
 
         /** The idle limit on a verified recovery left on its new-password screen: 300 seconds. */
         const val RECOVERY_IDLE_MS: Long = 300L * 1000

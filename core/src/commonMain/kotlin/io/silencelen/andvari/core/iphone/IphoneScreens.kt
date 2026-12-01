@@ -21,6 +21,9 @@ enum class IphoneScreenPart {
 
     /** The item whose own page is on show ([IphoneTrustModel.itemOnShow]). */
     ITEM,
+
+    /** The second of the one-time code on the item's page ([IphoneTrustModel.codeBeat]): its code is read again. */
+    CODE_BEAT,
     SAVED_SIGN_IN_UNREADABLE,
     KIT_COVERED,
     KIT_COVERED_BY_FAULT,
@@ -51,6 +54,7 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
     IphoneScreenPart.CONTENT to model.content,
     IphoneScreenPart.CONTENT_STATE to model.contentState,
     IphoneScreenPart.ITEM to model.itemOnShow,
+    IphoneScreenPart.CODE_BEAT to model.codeBeat,
     IphoneScreenPart.SAVED_SIGN_IN_UNREADABLE to model.savedSignInUnreadable,
     IphoneScreenPart.KIT_COVERED to model.kitCovered,
     IphoneScreenPart.KIT_COVERED_BY_FAULT to model.kitCoveredByFault,

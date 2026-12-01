@@ -605,7 +605,7 @@ internal class IphoneForm(
         private val TOP = listOf("top")
 
         /** The time after which a copy must be gone, clamped into one second to the clipboard's ceiling. */
-        private fun clipTime(ms: Long): Long = ms.coerceIn(1_000L, ClientPolicyClamps.CLIPBOARD_CLEAR_MAX_SECONDS * 1_000L)
+        internal fun clipTime(ms: Long): Long = ms.coerceIn(1_000L, ClientPolicyClamps.CLIPBOARD_CLEAR_MAX_SECONDS * 1_000L)
 
         /**
          * The name under which the run of the entry [id] of row [row] is kept in flight: the row's length first, so that

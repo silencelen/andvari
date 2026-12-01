@@ -299,6 +299,10 @@ class IphoneItemHiddenFieldsTest {
         assertEquals(words(IphonePlaceholder.ITEM_REVEAL), b.press("$f.show.${b.login}", after).label.shown())
         noneHolds(b, b.word, after, "after a copy")
         assertTrue(shownOf(b).isEmpty())
+        // What the copy changes: only its own sign, the press's mark in the model and its line after the press.
+        assertEquals("$f.copy", b.m.itemOnShow.value?.copied, "the model holds the press's mark")
+        assertEquals(words(IphonePlaceholder.ITEM_COPIED), b.press("$f.copy.${b.login}", after).label.shown(), "the press's sign")
+        assertEquals(b.ids(after).indexOf("$f.copy.${b.login}") + 1, b.ids(after).indexOf("$f.copy.said"), "its line directly after it")
 
         val kept = b.press("$f.copy.${b.login}", after)
         b.crashes.scope.launch { b.fake().deleteItem(b.login) }

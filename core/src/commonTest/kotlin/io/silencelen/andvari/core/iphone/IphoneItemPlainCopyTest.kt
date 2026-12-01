@@ -308,20 +308,32 @@ class IphoneItemPlainCopyTest {
         b.crashes.none()
     }
 
-    /** Attack: a copy changes a row, holds its text in the model, or moves a flow. */
+    /** Attack: a copy changes a row but its own sign, holds its text in the model, or moves a flow but the item on show. */
     @Test
-    fun aCopyChangesNothing() {
+    fun aCopyChangesNothingButItsOwnSign() {
         val b = Bed()
         for ((item, field) in listOf(b.login to IphoneItemRows.USERNAME, b.card to IphoneItemRows.EXPIRY, b.card to IphoneItemRows.POSTAL)) {
             b.screens.actions.openItem(item)
             val l = b.screens.rows
             val before = look(b, l)
             val flows = watchedOf(b.m).map { it.second.value }
-            assertNotNull(b.press(copyOf(field, item), l).tap.clip(), "$field: the bed: a clip")
+            val press = copyOf(field, item)
+            val text = assertNotNull(b.press(press, l).tap.clip(), "$field: the bed: a clip").text
             val after = b.screens.rows
-            assertEquals(before, look(b, after), "$field: the rows are as they were")
-            watchedOf(b.m).map { it.second.value }.forEachIndexed { i, v -> assertSame(flows[i], v, "$field: no flow moved") }
-            assertEquals(item, b.m.itemOnShow.value?.itemId)
+            val said = "$field.copy.said"
+            assertEquals(
+                before.filter { !it.startsWith("$press|") },
+                look(b, after).filter { !it.startsWith("$press|") && !it.startsWith("$said|") },
+                "$field: the rows but the press and its sign are as they were",
+            )
+            assertEquals(words(IphonePlaceholder.ITEM_COPIED), b.press(press, after).label.shown(), "$field: the press's sign")
+            assertEquals(b.ids(after).indexOf(press) + 1, b.ids(after).indexOf(said), "$field: its line directly after it")
+            watchedOf(b.m).forEachIndexed { i, (part, flow) -> if (part != IphoneScreenPart.ITEM) assertSame(flows[i], flow.value, "$field: no other flow moved") }
+            val held = assertNotNull(b.m.itemOnShow.value)
+            assertEquals(item, held.itemId)
+            assertEquals("$field.copy", held.copied, "$field: the model holds the press's mark")
+            assertTrue(held.shown.isEmpty(), "$field: and no shown text")
+            assertFalse(held.copied.orEmpty().contains(text) || held.toString().contains(text), "$field: the model holds no copied text")
         }
         b.crashes.none()
     }
