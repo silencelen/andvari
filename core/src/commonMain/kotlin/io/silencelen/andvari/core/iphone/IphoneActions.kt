@@ -22,6 +22,7 @@ import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
 import io.silencelen.andvari.core.app.ReplacePasswordResult
+import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignUpStartResult
@@ -437,6 +438,15 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /** Leave the item's own page for the list ([IphoneTrustModel.closeItem]). */
     fun closeItem() = model.closeItem()
+
+    /**
+     * Show the secret [field] of the item [itemId] on its page ([IphoneTrustModel.showSecret]): only while that item is on
+     * show in the vault's current opening; the engine is asked once.
+     */
+    fun showSecret(itemId: String, field: SecretField) = model.showSecret(itemId, field)
+
+    /** Hide the secret [field] of the item [itemId] again ([IphoneTrustModel.hideSecret]). */
+    fun hideSecret(itemId: String, field: SecretField) = model.hideSecret(itemId, field)
 
     /**
      * The sign-out's confirmation, as the model makes it ([IphoneTrustModel.signOutAsk]): closed until the screen calls

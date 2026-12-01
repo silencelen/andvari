@@ -100,7 +100,13 @@ class IphoneItemRowsTest {
             .joinToString(" · ")
     }
 
-    private fun pageIds(b: Bed, l: IphoneRowList): List<String> = b.ids(l).filter { it.startsWith("vault.") }
+    /** The first part of each id of a secret's rows. */
+    private val secretRows = listOf(IphoneItemRows.PASSWORD_ROW, IphoneItemRows.CARD_NUMBER, IphoneItemRows.CARD_CODE, IphoneItemRows.NOTES)
+
+    private fun ofASecret(id: String): Boolean = secretRows.any { id == it || id.startsWith("$it.") }
+
+    /** The page's ids but the secrets' rows, which [IphoneItemHiddenFieldsTest] pins. */
+    private fun pageIds(b: Bed, l: IphoneRowList): List<String> = b.ids(l).filter { it.startsWith("vault.") && !ofASecret(it) }
 
     private fun personal(b: Bed): String = assertNotNull(b.m.content.value?.vaultName(FakeVaultContent.PERSONAL_VAULT_ID), "the bed: the vault has a name")
 
@@ -116,7 +122,7 @@ class IphoneItemRowsTest {
         assertEquals(
             listOf(
                 IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.USERNAME, IphoneItemRows.USERNAME + ".value",
-                IphoneItemRows.ADDRESS + ".0", IphoneItemRows.ADDRESS + ".0.value", IphoneItemRows.MORE, IphoneVaultRows.LOCK,
+                IphoneItemRows.USERNAME + ".copy." + b.login, IphoneItemRows.ADDRESS + ".0", IphoneItemRows.ADDRESS + ".0.value", IphoneItemRows.MORE, IphoneVaultRows.LOCK,
             ),
             pageIds(b, l),
         )
@@ -138,7 +144,10 @@ class IphoneItemRowsTest {
 
         val c = b.open(b.card)
         assertEquals(
-            listOf(IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.EXPIRY, IphoneItemRows.EXPIRY + ".value", IphoneItemRows.MORE, IphoneVaultRows.LOCK),
+            listOf(
+                IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.EXPIRY, IphoneItemRows.EXPIRY + ".value",
+                IphoneItemRows.EXPIRY + ".copy." + b.card, IphoneItemRows.MORE, IphoneVaultRows.LOCK,
+            ),
             pageIds(b, c),
         )
         val kind = b.row<IphoneRow.Line>(IphoneItemRows.KIND, c).text.shown()
@@ -175,9 +184,9 @@ class IphoneItemRowsTest {
         b.k.crashes.none()
     }
 
-    /** Attack: a row, an id or a flow shows any kind of secret, or a row tells that an item has one. */
+    /** Attack: before a press a row, an id or a flow shows any kind of secret, or a rich page differs from its bare twin's otherwise. */
     @Test
-    fun everyKindOfSecretStaysOffThePageAndNoRowSaysTheItemHasOne() {
+    fun beforeAPressEveryKindOfSecretStaysOffThePageAndOnlyItsRowsTellTheTwinsApart() {
         val b = Bed()
         val f = b.fake()
         val vault = FakeVaultContent.PERSONAL_VAULT_ID
@@ -212,8 +221,18 @@ class IphoneItemRowsTest {
             ids[id] = b.ids(l)
             b.back(l)
         }
-        assertEquals(ids[bare], ids[full], "a login with every secret draws the rows of a bare login")
-        assertEquals(ids[bareCard], ids[fullCard], "a card with its number and code draws the rows of a bare card")
+        fun secrets(item: String, vararg fields: String) = fields.flatMap { listOf(it, "$it.value", "$it.show.$item", "$it.copy.$item") }
+        val fullIds = assertNotNull(ids[full])
+        val fullCardIds = assertNotNull(ids[fullCard])
+        /** The ids of [item]'s page but its secrets' rows, with the item's id taken off the copy presses of its plain fields. */
+        fun plain(item: String, of: List<String>) = of.filter { !ofASecret(it) }.map { it.removeSuffix(".copy.$item") + if (it.endsWith(".copy.$item")) ".copy" else "" }
+        assertEquals(plain(bare, assertNotNull(ids[bare])), plain(full, fullIds), "a login with every secret draws the other rows of a bare login")
+        assertEquals(secrets(full, IphoneItemRows.PASSWORD_ROW, IphoneItemRows.NOTES), fullIds.filter { ofASecret(it) }, "and its secrets' rows")
+        assertTrue(assertNotNull(ids[bare]).none { ofASecret(it) }, "a bare login has no secret's row")
+        assertEquals(plain(bareCard, assertNotNull(ids[bareCard])), plain(fullCard, fullCardIds), "a card with its number and code draws the other rows of a bare card")
+        assertEquals(secrets(fullCard, IphoneItemRows.CARD_NUMBER, IphoneItemRows.CARD_CODE, IphoneItemRows.NOTES), fullCardIds.filter { ofASecret(it) }, "and its secrets' rows")
+        assertTrue(assertNotNull(ids[bareCard]).none { ofASecret(it) }, "a bare card has no secret's row")
+        assertEquals(emptyList(), b.fake().recordedUses, "nothing was revealed")
         b.k.crashes.none()
     }
 
@@ -259,9 +278,9 @@ class IphoneItemRowsTest {
         val counts: CountsReads get() = assertNotNull(handed, "the bed: the content was handed")
     }
 
-    /** Attack: opening a page, going back or opening again asks the engine for a secret, a code, or the earlier passwords. */
+    /** Attack: opening a page with its secrets' presses, going back or opening again asks the engine for a secret, a code, or the earlier passwords. */
     @Test
-    fun openingPagesNeverAsksTheEngineForASecret() {
+    fun openingPagesNeverAsksTheEngineForASecretBeforeAPress() {
         val crashes = Crashes()
         val api = HandsCounting(fake(FakeScene.VAULTS))
         val m = model(api, crashes)
@@ -287,12 +306,17 @@ class IphoneItemRowsTest {
                 many.entries.single { it.id == id }.tap.press(emptyMap())
                 val page = rowsOf()
                 assertTrue(page.any { it.id == IphoneItemRows.NAME }, "the bed: the page of $id, round $round")
+                val shown = texts(page) + page.map { it.id } + watchedOf(m).map { it.second.value.toString() }
+                for (h in listOf("m4-current-word", "m4-note-body", "4111111111111111", "m4-code-text", "m4-earlier-word")) {
+                    assertTrue(shown.none { it.contains(h) }, "nothing hidden stands before a press: $h")
+                }
                 (page.single { it.id == IphoneItemRows.BACK } as IphoneRow.Back).tap.press(emptyMap())
                 assertNull(m.itemOnShow.value, "the bed: back let go")
             }
         }
         val c = api.counts
         assertEquals(listOf(0, 0, 0, 0), listOf(c.reveals, c.codes, c.histories, c.previous), "no secret, code or history was asked for")
+        assertEquals(emptyList(), api.fake.fakeContent?.recordedUses.orEmpty(), "nothing was revealed")
         crashes.none()
     }
 
@@ -457,7 +481,8 @@ class IphoneItemRowsTest {
         assertEquals(
             listOf(
                 IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.CARDHOLDER, IphoneItemRows.CARDHOLDER + ".value",
-                IphoneItemRows.EXPIRY, IphoneItemRows.EXPIRY + ".value", IphoneItemRows.EXPIRY + ".expired", IphoneItemRows.POSTAL, IphoneItemRows.POSTAL + ".value",
+                IphoneItemRows.CARDHOLDER + ".copy." + old, IphoneItemRows.EXPIRY, IphoneItemRows.EXPIRY + ".value", IphoneItemRows.EXPIRY + ".copy." + old,
+                IphoneItemRows.EXPIRY + ".expired", IphoneItemRows.POSTAL, IphoneItemRows.POSTAL + ".value", IphoneItemRows.POSTAL + ".copy." + old,
                 IphoneItemRows.MORE, IphoneVaultRows.LOCK,
             ),
             pageIds(b, c),

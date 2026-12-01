@@ -23,6 +23,7 @@ import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.ItemDetail
+import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.KeptStops
 import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.KitScreen
@@ -152,9 +153,18 @@ class IphoneTrustModel(
 
     /**
      * The item whose own page is on show: its [itemId], and the opening of the vault it was opened in
-     * ([GuardedContent.opening]). It holds no detail of the item: a page reads the content's detail at every build.
+     * ([GuardedContent.opening]). It holds no detail of the item: a page reads the content's detail at every build. The
+     * secrets the person asked to see on that page are held here only ([shown]), so whatever lets go of the item lets go
+     * of them with it; a show or a hide makes a new one. Its text, when printed, holds none of them.
      */
-    class ItemOnShow internal constructor(val itemId: String, internal val opening: Any)
+    class ItemOnShow internal constructor(
+        val itemId: String,
+        internal val opening: Any,
+        /** The secrets shown on the page, as the engine read them at the person's press; empty when the page opens. */
+        internal val shown: Map<SecretField, String>,
+        /** The model that holds this item, for what its page reads at a tap ([secretToCopy], [clipboardClearMs]). */
+        internal val owner: IphoneTrustModel,
+    )
 
     private val itemFlow = MutableStateFlow<ItemOnShow?>(null)
 
@@ -170,12 +180,62 @@ class IphoneTrustModel(
         if (closed) return
         val shown = contentFlow.value as? GuardedContent ?: return
         if (shown.itemDetail(itemId) == null) return
-        itemFlow.value = ItemOnShow(itemId, shown.opening)
+        itemFlow.value = ItemOnShow(itemId, shown.opening, emptyMap(), this)
     }
 
     /** Leave the item's page. */
     internal fun closeItem() {
         itemFlow.value = null
+    }
+
+    /**
+     * The item on show while it is [itemId] and the content this model hands is of its opening, with that content; null
+     * otherwise.
+     */
+    private fun onShowIn(itemId: String): Pair<ItemOnShow, GuardedContent>? {
+        if (closed) return null
+        val held = itemFlow.value ?: return null
+        val shown = contentFlow.value as? GuardedContent ?: return null
+        return if (held.itemId == itemId && shown.opening === held.opening && !shown.retired) held to shown else null
+    }
+
+    /**
+     * Show the secret [field] of [itemId] on its page: only while that item is on show in the opening of the content
+     * handed now. The engine is asked once ([VaultContent.revealSecret]); nothing is held where it answers nothing.
+     */
+    internal fun showSecret(itemId: String, field: SecretField) {
+        val (held, shown) = onShowIn(itemId) ?: return
+        val text = shown.revealSecret(itemId, field)
+        if (text.isNullOrEmpty() || itemFlow.value !== held) return
+        itemFlow.value = ItemOnShow(itemId, held.opening, held.shown + (field to text), this)
+    }
+
+    /** Hide the secret [field] of [itemId] again: the item on show is made anew without it. */
+    internal fun hideSecret(itemId: String, field: SecretField) {
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || field !in held.shown) return
+        itemFlow.value = ItemOnShow(itemId, held.opening, held.shown - field, this)
+    }
+
+    /**
+     * The secret [field] of the item [itemId] for a copy, read now from the engine: only while that item is the one on
+     * show, of the same [opening]. Nothing of it is held, and the press that asks keeps only the id and the opening.
+     */
+    internal fun secretToCopy(itemId: String, opening: Any, field: SecretField): String? {
+        val (held, shown) = onShowIn(itemId) ?: return null
+        if (held.opening !== opening) return null
+        return shown.revealSecret(itemId, field)
+    }
+
+    /**
+     * A plain field of the item [itemId] for a copy, as [read] gives it from the content this model hands now: only while
+     * that item is the one on show, of the same [opening]. Nothing of it is held, and the press that asks keeps only the
+     * id, the opening and what it reads.
+     */
+    internal fun plainToCopy(itemId: String, opening: Any, read: (VaultContent) -> String?): String? {
+        val (held, shown) = onShowIn(itemId) ?: return null
+        if (held.opening !== opening) return null
+        return read(shown)
     }
 
     /**

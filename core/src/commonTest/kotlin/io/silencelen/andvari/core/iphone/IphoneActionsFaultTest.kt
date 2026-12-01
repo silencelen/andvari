@@ -25,6 +25,7 @@ import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
 import io.silencelen.andvari.core.app.ReplacePasswordResult
+import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.SendFirstResult
 import io.silencelen.andvari.core.app.ServerKind
 import io.silencelen.andvari.core.app.ServerResult
@@ -399,6 +400,8 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.dismissLinkNotUsed", FakeScene.VAULTS, linkNotUsed) { b -> val l = assertNotNull(b.api.snapshot.account?.inviteNotUsed); { b.actions.dismissLinkNotUsed(l) } },
     move("actions.openItem", FakeScene.VAULTS, itemSeeded) { b -> val id = assertNotNull(b.m.contentState.value).items.single().itemId; { b.actions.openItem(id) } },
     move("actions.closeItem", FakeScene.VAULTS, itemOpen) { b -> { b.actions.closeItem() } },
+    move("actions.showSecret", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.showSecret(id, SecretField.NOTES) } },
+    move("actions.hideSecret", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.hideSecret(id, SecretField.NOTES) } },
     getter("actions.contentState") { it.contentState },
     getter("actions.itemOnShow") { it.itemOnShow },
     move("actions.back", FakeScene.SIGN_IN_SERVER) { b -> { b.actions.back() } },
