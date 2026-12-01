@@ -317,6 +317,10 @@ class IphoneFirstRunRowsTest {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("notTaking.") }, "$scene: the rows of a server taking no accounts: $got")
                 }
+                s.entry.let { it is EntryScreen.ServerChanged && IphoneServerRows.serverChangedDrawn(it) } -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("serverChanged.") }, "$scene: the changed server's rows: $got")
+                }
                 shown == EntryScreen.LinkDeviceWaiting::class -> {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("linkWaiting.") }, "$scene: the waiting link's rows: $got")
@@ -348,6 +352,18 @@ class IphoneFirstRunRowsTest {
                 shown == EntryScreen.ReplacePassword::class -> {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("replacePassword.") }, "$scene: the new master password's rows: $got")
+                }
+                shown == EntryScreen.AskOperator::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("askOperator.") }, "$scene: the operator's help's rows: $got")
+                }
+                shown == EntryScreen.OperatorHelp::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("operatorHelp.") }, "$scene: the request's rows: $got")
+                }
+                shown == EntryScreen.CheckAccount::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith("checkAccount.") }, "$scene: the check's rows: $got")
                 }
                 shown == EntryScreen.LinkDeviceEnded::class -> {
                     val got = ids(each, l)

@@ -1,17 +1,20 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.AskOperatorResult
 import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.MoveResult
 import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
@@ -136,6 +139,28 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** Sign in on the server of [screen] ([io.silencelen.andvari.core.app.EntryApi.signInHere]). */
     fun signInHere(screen: EntryScreen.Server, answer: (ServerResult?) -> Unit) =
         answerOnce(answer) { after -> model.run({ entry.signInHere(screen) }, after) }
+
+    // ---- the server whose card changed ----
+
+    /**
+     * Follow the signed move [card] says, the card on show ([io.silencelen.andvari.core.app.InstanceApi.followMove]): the
+     * server's data on this device moves to the new address, unless this device already pins that address.
+     */
+    fun followMove(card: InstanceCardState.Moved, answer: (MoveResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ instance.followMove(card) }, after) }
+
+    /**
+     * Confirm the Trust Gate of the change of kind [card] asks about, the card on show
+     * ([io.silencelen.andvari.core.app.InstanceApi.acceptKindChange]): the new kind's rules apply from here.
+     */
+    fun acceptKindChange(card: InstanceCardState.KindChanged, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ instance.acceptKindChange(card) }, after) }
+
+    /**
+     * "Not now" on the gate of the change of kind [card] asks about ([io.silencelen.andvari.core.app.InstanceApi.kindChangeNotNow]):
+     * the gate closes until the next unlock and the old kind stays in force.
+     */
+    fun kindChangeNotNow(card: InstanceCardState.KindChanged) = model.act { instance.kindChangeNotNow(card) }
 
     // ---- the server an invitation led to, where the person has no account yet ----
 
@@ -271,6 +296,49 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun chooseReplacementPassword(screen: EntryScreen.ReplacePassword, password: String, answer: (ReplacePasswordResult?) -> Unit) =
         answerOnce(answer) { after -> model.run({ entry.chooseReplacementPassword(screen, password) }, after) }
 
+    // ---- asking the server's operator for help ----
+
+    /**
+     * Ask the operator of the server of [screen] for help with the account at [email]
+     * ([io.silencelen.andvari.core.app.EntryApi.requestOperatorHelp]), with no mailbox value. The server answers the
+     * same for every address.
+     */
+    fun requestOperatorHelp(screen: EntryScreen.AskOperator, email: String, answer: (AskOperatorResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.requestOperatorHelp(screen, email) }, after) }
+
+    /**
+     * The code the server emailed for the request of [screen] ([io.silencelen.andvari.core.app.EntryApi.verifyOperatorHelp]).
+     * The code goes into the call as handed in, and nothing here keeps it.
+     */
+    fun verifyOperatorHelp(screen: EntryScreen.OperatorHelp, code: String, answer: (CodeResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.verifyOperatorHelp(screen, code) }, after) }
+
+    /** Ask the server where the request of [screen] stands now ([io.silencelen.andvari.core.app.EntryApi.refreshOperatorHelp]). */
+    fun refreshOperatorHelp(screen: EntryScreen.OperatorHelp, answer: (ServerResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ entry.refreshOperatorHelp(screen) }, after) }
+
+    /** Drop the request of [screen] from this phone ([io.silencelen.andvari.core.app.EntryApi.abandonOperatorHelp]); the server is told nothing. */
+    fun abandonOperatorHelp(screen: EntryScreen.OperatorHelp) = model.act { entry.abandonOperatorHelp(screen) }
+
+    // ---- the check of the account a recovery delivered ----
+
+    /**
+     * "It is the same" on [screen] ([io.silencelen.andvari.core.app.EntryApi.acceptRecoveredAccount]). At the first step
+     * it is asked at once (the engine then shows the second step). At the second step it does nothing until that very
+     * step has been on show for [IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS] ([IphoneTrustModel.checkAccountHoldOver]),
+     * so the second touch of a double tap does not take the account as the person's.
+     */
+    fun acceptRecoveredAccount(screen: EntryScreen.CheckAccount) {
+        if (screen.confirming && !model.checkAccountHoldOver(screen)) return
+        model.act { entry.acceptRecoveredAccount(screen) }
+    }
+
+    /** The account ID is not the person's ([io.silencelen.andvari.core.app.EntryApi.rejectRecoveredAccount]): never held. */
+    fun rejectRecoveredAccount(screen: EntryScreen.CheckAccount) = model.act { entry.rejectRecoveredAccount(screen) }
+
+    /** Leave the check unanswered, the request kept ([io.silencelen.andvari.core.app.EntryApi.recoveredAccountNotNow]): never held. */
+    fun recoveredAccountNotNow(screen: EntryScreen.CheckAccount) = model.act { entry.recoveredAccountNotNow(screen) }
+
     // ---- the master password of the account being linked ----
 
     /**
@@ -356,6 +424,28 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** The opening tried again from the confirmation held open ([SignOutAsk.tryAgain]); nothing while none is open. */
     fun tryOpeningBeforeSignOut() {
         model.signOutAskOpenNow?.tryAgain()
+    }
+
+    // ---- forgetting an earlier account on this device, offered on a refused screen ----
+
+    /** "Forget the earlier account on this device" on the offer on show: its second step, nothing forgotten yet. */
+    fun askToForgetEarlierAccount() {
+        model.askToForgetEarlierAccount()
+    }
+
+    /** Cancel on the offer on show: from the second step back to the offer, from the offer away. */
+    fun keepEarlierAccount() {
+        model.keepEarlierAccount()
+    }
+
+    /**
+     * The second step's button: does nothing until the second step has been asked for
+     * [IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS] ago ([IphoneTrustModel.earlierForgetHoldOver]), so the second touch
+     * of a double tap does not forget; then the forgetting of the confirmation on show, once.
+     */
+    fun forgetEarlierAccount() {
+        if (!model.earlierForgetHoldOver()) return
+        model.forgetEarlierAccount()
     }
 
     // ---- what a screen draws: each the model's value as it stands ----

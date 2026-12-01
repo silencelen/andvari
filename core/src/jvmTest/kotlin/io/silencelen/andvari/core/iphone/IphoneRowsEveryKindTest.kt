@@ -109,15 +109,18 @@ class IphoneRowsEveryKindTest {
             // that ended without linking this device (IphoneLinkEndedRowsTest), and the warning before the operator's recovery
             // (IphoneRecoveryWarningRowsTest), and the new account's form (IphoneCreateAccountRowsTest), and the screen before
             // a kit recovers its account (IphoneKitRecoverRowsTest), and the new master password after a recovery
-            // (IphoneReplacePasswordRowsTest); every other screen is not yet.
-            val signIn = s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate ||
+            // (IphoneReplacePasswordRowsTest), and the screen that asks the operator for help (IphoneAskOperatorRowsTest),
+            // and the request for that help on its plain way (IphoneOperatorHelpRowsTest), and the check of the account it
+            // delivered (IphoneCheckAccountRowsTest); every other screen is not yet.
+            val signIn = s.entry is EntryScreen.SignIn || s.entry is EntryScreen.LinkRequired || s.entry is EntryScreen.TrustGate || s.entry is EntryScreen.CheckAccount ||
                 s.entry is EntryScreen.LinkDeviceWaiting || s.entry is EntryScreen.LinkDeviceEntry || s.entry is EntryScreen.LinkDeviceCode ||
                 s.entry is EntryScreen.InviteEntry || s.entry is EntryScreen.LinkDevicePassword || s.entry is EntryScreen.SignUpEmail ||
                 s.entry is EntryScreen.SignUpCode || s.entry is EntryScreen.KitEntry || s.entry is EntryScreen.LinkDeviceEnded ||
                 s.entry is EntryScreen.RecoveryWarning || s.entry is EntryScreen.CreateAccount || s.entry is EntryScreen.KitRecover ||
-                s.entry is EntryScreen.ReplacePassword
+                s.entry is EntryScreen.ReplacePassword || s.entry is EntryScreen.AskOperator || s.entry is EntryScreen.OperatorHelp
             val own = s.entry is EntryScreen.OwnServer || s.entry is EntryScreen.Server || s.entry is EntryScreen.AddressMismatch ||
-                s.entry is EntryScreen.NotTakingAccounts || s.entry is EntryScreen.JoinInvite
+                s.entry is EntryScreen.NotTakingAccounts || s.entry is EntryScreen.JoinInvite ||
+                s.entry.let { it is EntryScreen.ServerChanged && IphoneServerRows.serverChangedDrawn(it) }
             if (s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.SignInServer || signIn || own) {
                 crashes.none()
                 continue

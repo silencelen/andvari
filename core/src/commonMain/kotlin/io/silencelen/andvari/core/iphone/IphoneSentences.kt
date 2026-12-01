@@ -234,6 +234,22 @@ internal object IphoneApproved {
     /** The Trust Gate's confirm in the `kind`-change wording. */
     const val GATE_KIND_CHANGE_CONTINUE = "Continue"
 
+    /** The Trust Gate's second press in the `kind`-change wording: the question is put off until the next unlock. */
+    const val GATE_KIND_CHANGE_NOT_NOW = "Not now"
+
+    /** A server's newer card that does not verify ([io.silencelen.andvari.core.app.InstanceCardState.NotVerified]). */
+    const val CARD_NOT_VERIFIED =
+        "This server showed an update to its identity card that andvari can't verify. andvari ignored it and kept the card it had already checked. If this message stays, ask the operator what happened."
+
+    /** The title of the check of the account a recovery delivered, above its account ID. */
+    const val RECOVERY_CHECK_ACCOUNT_TITLE = "Is this your account?"
+
+    /** The check's press for an account ID that is not the person's. */
+    const val RECOVERY_CHECK_ACCOUNT_DIFFERENT = "It's different"
+
+    /** The check's quiet press that leaves it unanswered, the request kept. */
+    const val RECOVERY_CHECK_ACCOUNT_NOT_NOW = "Not now"
+
     /** The Trust Gate's caution for an internationalised address shown in its `xn--` form. */
     const val PUNYCODE_CAUTION =
         "This address uses international characters, shown above in their punycode (xn--) form. Check it is exactly the server you expect — lookalike letters are a known phishing trick."
@@ -368,6 +384,12 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     CODE_FIELD("six-digit code", words = "6-digit code"),
     RESEND_CODE("send another code", words = "Send another code"),
     VERIFY_CODE("verify", words = "Verify"),
+    OPERATOR_HELP_CODE_NEEDED("type the code sent to this email address", words = "If your account uses operator recovery, an email with a 6-digit code is on its way. Enter it here."),
+    OPERATOR_HELP_HOLDING("the request is waiting: your signed-in devices can cancel it until", words = "Your request is in its wait. Until it ends, your signed-in devices can cancel it."),
+    OPERATOR_HELP_AWAITING_OPERATOR("the wait is over: the operator has yet to act", words = "The wait is over. The operator will contact you. Read them the code above."),
+    OPERATOR_HELP_EXPIRED("the request expired", words = "This request has expired. You can ask again."),
+    OPERATOR_HELP_DID_NOT_CHECK_OUT("the operator's answer did not check out: nothing was applied", words = "The operator's answer didn't pass andvari's checks, so nothing was changed. Ask the operator what happened."),
+    TRY_AGAIN("try again", words = "Try again"),
 
     /** {0} how far the proof of work is, as a percent. */
     PROVING_WORK("preparing sign-up"),
@@ -383,6 +405,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- the Trust Gate ----
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
     OPERATOR_KEY("operator key", words = "Operator key"),
+    FOLLOW_MOVE("follow the move", words = "Use the new address"),
+    KIND_CHANGE_PUT_OFF("put off: andvari asks about this server's change again the next time you unlock; until then the server's old kind stays in force", words = "andvari asks about this server's change again the next time you unlock. Until then, the server's old kind stays in force."),
+    KIND_CHANGE_ANSWER_NOW("answer it now", words = "Answer it now"),
     HTTP_OTHER_DEVICE_CAUTION("caution: a plain http address that is not on this phone"),
 
     // ---- the address dialed served a card made for another address ----

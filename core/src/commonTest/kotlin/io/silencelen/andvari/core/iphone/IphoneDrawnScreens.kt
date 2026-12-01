@@ -21,8 +21,11 @@ internal val drawnEntryPrefixes: Map<KClass<*>, String> = mapOf(
     EntryScreen.SignInServer::class to "signInServer.",
     EntryScreen.OwnServer::class to "ownServer.",
     EntryScreen.SignIn::class to "signIn.",
+    EntryScreen.CheckAccount::class to "checkAccount.",
     EntryScreen.TrustGate::class to "trustGate.",
     EntryScreen.Server::class to "server.",
+    // This screen is drawn for some of its states only, so the other screens' tests hold nothing about its ids, and its own test holds them.
+    EntryScreen.ServerChanged::class to "",
     EntryScreen.AddressMismatch::class to "addressMismatch.",
     EntryScreen.JoinInvite::class to "joinInvite.",
     EntryScreen.SignUpEmail::class to "signUpEmail.",
@@ -36,7 +39,9 @@ internal val drawnEntryPrefixes: Map<KClass<*>, String> = mapOf(
     EntryScreen.KitEntry::class to "kitEntry.",
     EntryScreen.KitRecover::class to "kitRecover.",
     EntryScreen.ReplacePassword::class to "replacePassword.",
+    EntryScreen.AskOperator::class to "askOperator.",
     EntryScreen.LinkDeviceEnded::class to "linkEnded.",
     EntryScreen.LinkDevicePassword::class to "linkPassword.",
     EntryScreen.RecoveryWarning::class to "recoveryWarning.",
+    EntryScreen.OperatorHelp::class to "operatorHelp.",
 )

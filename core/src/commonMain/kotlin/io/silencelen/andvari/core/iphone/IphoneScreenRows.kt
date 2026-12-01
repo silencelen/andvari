@@ -15,12 +15,16 @@ internal object IphoneScreenRows {
     /**
      * The key of [place] on [snapshot] for [form]: an entry screen of a journey adds the mark [IphoneForm.journeyMark]
      * gives that journey, so that two journeys are never one key, whatever their class, while one journey keeps its key
-     * whatever object its screen is published as; a screen of no journey keeps the key of its phase and class. Nothing
-     * of it is made from text a server or a link sent.
+     * whatever object its screen is published as; a screen of no journey keeps the key of its phase and class. The
+     * check of a recovered account at its second step adds a mark of that step, so that a press kept from the first
+     * step's list never acts on the second ([IphoneCheckAccountRows]). Nothing of it is made from text a server or a
+     * link sent.
      */
     fun keyOf(form: IphoneForm, place: Place, snapshot: AppSnapshot): String {
-        val mark = form.journeyMark(snapshot.entry?.journey) ?: return keyOf(place)
-        return keyOf(place) + "#" + mark
+        val checkEntry = snapshot.entry as? EntryScreen.CheckAccount
+        val step = if (place.screen == EntryScreen.CheckAccount::class && checkEntry?.confirming == true) "+confirming" else ""
+        val mark = form.journeyMark(snapshot.entry?.journey) ?: return keyOf(place) + step
+        return keyOf(place) + "#" + mark + step
     }
 
     private fun nameOf(place: Place): String = place.screen?.simpleName ?: "none"
@@ -59,8 +63,12 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.joinInvite(form, key, now, actions, frame)
             place.screen == EntryScreen.NotTakingAccounts::class && entry is EntryScreen.NotTakingAccounts ->
                 IphoneEntryRows.notTakingAccounts(form, key, now, actions, frame)
+            place.screen == EntryScreen.ServerChanged::class && entry is EntryScreen.ServerChanged && IphoneServerRows.serverChangedDrawn(entry) ->
+                IphoneServerRows.serverChanged(form, key, now, actions, frame)
             place.screen == EntryScreen.LinkDeviceEntry::class && entry is EntryScreen.LinkDeviceEntry ->
                 IphoneEntryRows.linkEntry(form, key, now, actions, frame)
+            place.screen == EntryScreen.CheckAccount::class && entry is EntryScreen.CheckAccount ->
+                IphoneCheckAccountRows.checkAccount(form, key, now, actions, frame)
             place.screen == EntryScreen.LinkDeviceWaiting::class && entry is EntryScreen.LinkDeviceWaiting ->
                 IphoneEntryRows.linkWaiting(form, key, now, actions, frame)
             place.screen == EntryScreen.LinkDeviceCode::class && entry is EntryScreen.LinkDeviceCode ->
@@ -77,6 +85,8 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.kitRecover(form, key, now, actions, frame)
             place.screen == EntryScreen.ReplacePassword::class && entry is EntryScreen.ReplacePassword ->
                 IphoneEntryRows.replacePassword(form, key, now, actions, frame)
+            place.screen == EntryScreen.AskOperator::class && entry is EntryScreen.AskOperator ->
+                IphoneEntryRows.askOperator(form, key, now, actions, frame)
             place.screen == EntryScreen.SignUpEmail::class && entry is EntryScreen.SignUpEmail ->
                 IphoneEntryRows.signUpEmail(form, key, now, actions, frame)
             place.screen == EntryScreen.SignUpCode::class && entry is EntryScreen.SignUpCode ->
@@ -85,6 +95,8 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.createAccount(form, key, now, actions, frame)
             place.screen == EntryScreen.RecoveryWarning::class && entry is EntryScreen.RecoveryWarning ->
                 IphoneEntryRows.recoveryWarning(form, key, now, actions, frame)
+            place.screen == EntryScreen.OperatorHelp::class && entry is EntryScreen.OperatorHelp && IphoneEntryRows.operatorHelpDrawn(entry) ->
+                IphoneEntryRows.operatorHelp(form, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)
         }
     }

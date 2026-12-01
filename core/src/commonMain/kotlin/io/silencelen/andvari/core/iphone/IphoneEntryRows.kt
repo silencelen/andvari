@@ -2,7 +2,9 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AddressMismatchFor
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.AssistKeyChange
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.FirstRunNotice
 import io.silencelen.andvari.core.app.HeldOperatorAccount
@@ -13,6 +15,7 @@ import io.silencelen.andvari.core.app.KeptWayOut
 import io.silencelen.andvari.core.app.LateRecoveryResult
 import io.silencelen.andvari.core.app.LinkDeviceEnd
 import io.silencelen.andvari.core.app.NewAccountInput
+import io.silencelen.andvari.core.app.OperatorHelpStage
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.RecoveryQuestion
 import io.silencelen.andvari.core.app.TrustGatePrompt
@@ -428,7 +431,7 @@ internal object IphoneEntryRows {
     }
 
     /** A server as the sign-in names it: its name where it has one, its origin monospaced, and the self-named mark where it applies. */
-    private fun instanceRows(screen: String, label: InstanceLabel): List<IphoneRow> {
+    internal fun instanceRows(screen: String, label: InstanceLabel): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         if (label.name.isNotEmpty()) rows += IphoneRow.Line("$screen.instance", IphoneText.Plain(label.name), IphoneLineLook.PLAIN)
         rows += IphoneRow.Line("$screen.origin", IphoneText.Plain(originBreaks(label.origin)), IphoneLineLook.MONO)
@@ -570,7 +573,8 @@ internal object IphoneEntryRows {
     /**
      * A device link that ended without linking this device, in the phone's order: the end's line ([linkEndedLine]); the
      * way out of an end for which something kept on this phone stands in the way ([KeptStops.linkWayOut],
-     * [IphoneAskRows.wayOut]); a gap; the main press that starts another link ([IphoneActions.dismissLinkDevice]); only for an end whose line points
+     * [IphoneAskRows.wayOut]); the offer to forget an earlier account where the engine makes one
+     * ([IphoneAskRows.earlierAccount]); a gap; the main press that starts another link ([IphoneActions.dismissLinkDevice]); only for an end whose line points
      * to the sign-in with the master password, the second press that opens it
      * ([IphoneActions.openPasswordSignInAfterLink]); the quiet press that starts over ([IphoneActions.startOver]). Each
      * press asks for the screen at the tap, is enabled only while the engine is not [busy] and is never drawn busy. The
@@ -587,6 +591,7 @@ internal object IphoneEntryRows {
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Line("linkEnded.line", linkEndedLine(screen), IphoneLineLook.PLAIN)
         rows += IphoneAskRows.wayOut(KeptStops.linkWayOut(screen.outcome), s, "linkEnded.wayOut", form, actions)
+        rows += IphoneAskRows.earlierAccount(s.earlierAccount, s, "linkEnded.earlier", form, actions)
         rows += IphoneRow.Gap("linkEnded.gap")
         rows += form.press("linkEnded.linkAgain", IphoneText.of(CopyKey.SIGN_IN_LINK_DEVICE), null, IphonePressStyle.MAIN, enabled, false, emptyList()) { _, run ->
             actions.dismissLinkDevice(screen)
@@ -839,6 +844,35 @@ internal object IphoneEntryRows {
     }
 
     /**
+     * Asking the server's operator for help, in the phone's order: the title; the server as the sign-in names it; the
+     * engine's line on who can help, quiet; the account's address (echoed); the main press, enabled only while the
+     * address is not blank and the engine is not [busy] and drawn busy while it is, which sends the address trimmed
+     * ([IphoneActions.requestOperatorHelp], once, for the screen at the tap; an address blank once trimmed asks nothing);
+     * the way out. The screen's mailbox value is not drawn here and never sent.
+     */
+    fun askOperator(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(askOperatorRows(form, now, actions)) }
+
+    private fun askOperatorRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.AskOperator ?: return emptyList()
+        val enabled = !s.busy
+        val email = "askOperator.email"
+        val ask = "askOperator.ask"
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("askOperator.title", IphoneText.of(CopyKey.ASK_THE_OPERATOR), false, false)
+        rows += instanceRows("askOperator", screen.instance)
+        rows += IphoneRow.Line("askOperator.whoCan", IphoneText.of(CopyKey.ASK_OPERATOR_WHO_CAN), IphoneLineLook.QUIET)
+        rows += form.input(email, IphoneSentences.placeholder(IphonePlaceholder.EMAIL_FIELD), IphoneInputKind.EMAIL, false, false, false, true, ask)
+        rows += form.press(ask, IphoneText.of(CopyKey.ASK_THE_OPERATOR), null, IphonePressStyle.MAIN, enabled && form.echoed(email).isNotBlank(), s.busy, listOf(email)) { texts, run ->
+            val address = texts[email].orEmpty().trim()
+            if (address.isEmpty()) run.done() else actions.requestOperatorHelp(screen, address) { run.done() }
+        }
+        rows += leave(form, "askOperator", enabled, actions)
+        return rows
+    }
+
+    /**
      * The second step of sign-up, the code the server emailed, in the phone's order: the server as the sign-in names it;
      * the address as the person typed it, quiet; the engine's line to check spam, quiet; the screen's own line above the
      * code, quiet; the code field (monospaced, never echoed); the main press, enabled only while the engine is not [busy]
@@ -872,6 +906,192 @@ internal object IphoneEntryRows {
         }
         rows += leave(form, "signUpCode", enabled, actions)
         return rows
+    }
+
+    /**
+     * Whether the request's screen is drawn as rows ([operatorHelp]): on the warning of a key change the old key did not
+     * sign, on the line of a request the server no longer knows, and on its plain way; never while the operator's answer
+     * stops on this phone ([operatorHelpStops]) and neither of the first two holds.
+     */
+    internal fun operatorHelpDrawn(screen: EntryScreen.OperatorHelp): Boolean =
+        screen.keyChange?.warningTitle != null || screen.requestUnknown != null || !operatorHelpStops(screen)
+
+    /**
+     * The request for the operator's help, in the phone's order. Above every road: the server as the sign-in names it;
+     * the address, quiet; the request's code as the screen's groups, and the engine's line to read it out, quiet; a gap.
+     * Then the first road that holds, in this order:
+     *
+     * A change of the server's recovery key that the old key did not sign ([keyChangedRows]): the warning, with stop as
+     * the main press. A request the server no longer knows ([unknownRows]): its line, wait and start again. A stop of the
+     * operator's answer on this phone: no rows at all (the screen keeps its not-drawn line).
+     *
+     * Else the plain way: the request's own line (the screen's ended line where it has one, else its stage's); the one
+     * line of a key change the old key signed; the replaced answer's line in the error look; while the request is held
+     * with an end time, that time. At the stage that needs the emailed code: the engine's line to check spam, quiet; the
+     * code field (monospaced, never echoed); the main press, enabled only while the engine is not [busy] and drawn busy
+     * while it is, which hands the code trimmed to [IphoneActions.verifyOperatorHelp] for the screen at the tap and lets
+     * it go at every answer (a code blank once trimmed asks nothing). At every other stage of a request that has not
+     * ended: the second press that asks where the request stands ([IphoneActions.refreshOperatorHelp]). Last the quiet
+     * press that drops the request ([IphoneActions.abandonOperatorHelp]). Each press is enabled only while the engine is
+     * not busy. The screen has no way back. Each road's presses have ids of their own, so a press kept from one road acts
+     * on nothing once the screen has turned to another.
+     */
+    fun operatorHelp(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
+        form.list(key, false, false, false) { frame(operatorHelpRows(form, now, actions)) }
+
+    private fun operatorHelpRows(form: IphoneForm, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val s = now()
+        val screen = s.entry as? EntryScreen.OperatorHelp ?: return emptyList()
+        val enabled = !s.busy
+        val change = screen.keyChange
+        val warning = change?.warningTitle
+        val unknown = screen.requestUnknown
+        val road: List<IphoneRow> = when {
+            change != null && warning != null -> keyChangedRows(form, s, screen, change, warning, actions)
+            unknown != null -> unknownRows(form, s, screen, unknown, actions)
+            operatorHelpStops(screen) -> return emptyList()
+            else -> plainRows(form, s, screen, actions)
+        }
+        val rows = ArrayList<IphoneRow>()
+        rows += instanceRows("operatorHelp", screen.instance)
+        rows += IphoneRow.Line("operatorHelp.email", IphoneText.Plain(screen.email), IphoneLineLook.QUIET)
+        rows += IphoneRow.Code("operatorHelp.requestCode", IphoneText.Plain(""), screen.requestCode, false, false)
+        rows += IphoneRow.Line("operatorHelp.readOut", IphoneSentences.key(CopyKey.REQUEST_CODE_READ_OUT), IphoneLineLook.QUIET)
+        rows += IphoneRow.Gap("operatorHelp.gap")
+        rows += road
+        return rows
+    }
+
+    /**
+     * The warning of a change of the server's recovery key that the old key did not sign: someone may have taken over the
+     * server's recovery, so the request is stopped and nothing of an answer is opened. The title in the error look; the
+     * body; a gap; stop as the main press, enabled only while the engine is not [busy] and drawn busy while it is, which
+     * drops the request ([IphoneActions.abandonOperatorHelp]). Then keep waiting, quiet, which sends nothing and only puts
+     * in its place the second press that asks where the request stands ([IphoneActions.refreshOperatorHelp]). That choice
+     * is kept for this very screen object, so it is forgotten once the engine shows the request again.
+     */
+    private fun keyChangedRows(
+        form: IphoneForm,
+        s: AppSnapshot,
+        screen: EntryScreen.OperatorHelp,
+        change: AssistKeyChange,
+        warning: CopyLine,
+        actions: IphoneActions,
+    ): List<IphoneRow> {
+        val enabled = !s.busy
+        // The screen's own identity in the name: a new screen of the same journey starts without the choice.
+        val waiting = "operatorHelp.keyChanged.waiting." + screen.hashCode()
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("operatorHelp.keyChanged.title", IphoneSentences.line(warning), IphoneLineLook.ERROR)
+        change.warningBody?.let { rows += IphoneRow.Line("operatorHelp.keyChanged.body", IphoneSentences.key(it), IphoneLineLook.PLAIN) }
+        rows += IphoneRow.Gap("operatorHelp.keyChanged.gap")
+        rows += form.press("operatorHelp.keyChanged.stop", IphoneSentences.key(change.stop), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
+            actions.abandonOperatorHelp(screen)
+            run.done()
+        }
+        if (form.flag(waiting)) {
+            rows += form.press("operatorHelp.keyChanged.tryAgain", IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.refreshOperatorHelp(screen) { run.done() }
+            }
+        } else {
+            rows += form.press("operatorHelp.keyChanged.keepWaiting", IphoneSentences.key(change.keepWaiting), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                run.setFlag(waiting, true)
+                run.done()
+            }
+        }
+        return rows
+    }
+
+    /**
+     * A request the server no longer knows: the screen's line in the error look in place of the stage's; wait, in the
+     * second style, which asks where the request stands ([IphoneActions.refreshOperatorHelp]); start again, quiet, which
+     * drops the request ([IphoneActions.abandonOperatorHelp]). Each enabled only while the engine is not busy.
+     */
+    private fun unknownRows(form: IphoneForm, s: AppSnapshot, screen: EntryScreen.OperatorHelp, unknown: CopyKey, actions: IphoneActions): List<IphoneRow> {
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("operatorHelp.unknown.line", IphoneSentences.key(unknown), IphoneLineLook.ERROR)
+        rows += form.press("operatorHelp.unknown.wait", IphoneSentences.key(CopyKey.ASSIST_REQUEST_UNKNOWN_WAIT), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.refreshOperatorHelp(screen) { run.done() }
+        }
+        rows += form.press("operatorHelp.unknown.startAgain", IphoneSentences.key(CopyKey.ASSIST_REQUEST_UNKNOWN_START_AGAIN), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.abandonOperatorHelp(screen)
+            run.done()
+        }
+        return rows
+    }
+
+    /** The plain way's rows below the head rows (see [operatorHelp]). */
+    private fun plainRows(form: IphoneForm, s: AppSnapshot, screen: EntryScreen.OperatorHelp, actions: IphoneActions): List<IphoneRow> {
+        val enabled = !s.busy
+        val code = "operatorHelp.code"
+        val verify = "operatorHelp.verify"
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("operatorHelp.stage", operatorHelpLine(screen), IphoneLineLook.PLAIN)
+        keyChangeLine(screen.keyChange)?.let { rows += IphoneRow.Line("operatorHelp.keyChange", it, IphoneLineLook.PLAIN) }
+        screen.answerReplaced?.let { rows += IphoneRow.Line("operatorHelp.answerReplaced", IphoneSentences.key(it), IphoneLineLook.ERROR) }
+        if (screen.stage == OperatorHelpStage.HOLDING && screen.holdEndsAtMs > 0) {
+            // The stage's line above already says what the time is: the moment needs no label of its own.
+            rows += IphoneRow.Moment("operatorHelp.holdEnds", IphoneText.Plain(""), screen.holdEndsAtMs)
+        }
+        if (screen.stage == OperatorHelpStage.CODE_NEEDED) {
+            rows += IphoneRow.Line("operatorHelp.checkSpam", IphoneSentences.key(CopyKey.EMAIL_CHECK_SPAM), IphoneLineLook.QUIET)
+            rows += form.input(code, IphoneSentences.placeholder(IphonePlaceholder.CODE_FIELD), IphoneInputKind.ONE_TIME_CODE, true, false, false, false, verify)
+            rows += form.press(verify, IphoneSentences.placeholder(IphonePlaceholder.VERIFY_CODE), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(code)) { texts, run ->
+                // The form hands on a secret of spaces only as typed: a code that is blank once trimmed asks nothing.
+                val trimmed = texts[code].orEmpty().trim()
+                if (trimmed.isEmpty()) run.done() else actions.verifyOperatorHelp(screen, trimmed) { run.answered(listOf(code)) }
+            }
+        } else if (!operatorHelpEnded(screen.stage)) {
+            rows += form.press("operatorHelp.tryAgain", IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.refreshOperatorHelp(screen) { run.done() }
+            }
+        }
+        rows += form.press("operatorHelp.startOver", IphoneSentences.placeholder(IphonePlaceholder.START_OVER), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.abandonOperatorHelp(screen)
+            run.done()
+        }
+        return rows
+    }
+
+    /** The request's own line: the screen's line for a request that is over where it gives one, its stage's otherwise. */
+    private fun operatorHelpLine(screen: EntryScreen.OperatorHelp): IphoneText = screen.endedLine?.let { IphoneSentences.key(it) } ?: when (screen.stage) {
+        OperatorHelpStage.CODE_NEEDED -> IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_HELP_CODE_NEEDED)
+        OperatorHelpStage.HOLDING -> IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_HELP_HOLDING)
+        OperatorHelpStage.AWAITING_OPERATOR -> IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_HELP_AWAITING_OPERATOR)
+        OperatorHelpStage.VETOED -> IphoneSentences.key(CopyKey.ASSIST_REQUEST_ENDED)
+        OperatorHelpStage.EXPIRED -> IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_HELP_EXPIRED)
+        OperatorHelpStage.DID_NOT_CHECK_OUT -> IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_HELP_DID_NOT_CHECK_OUT)
+    }
+
+    /** A request that is over (ended, expired, an answer that did not check out): nothing is left to wait for. */
+    private fun operatorHelpEnded(stage: OperatorHelpStage): Boolean =
+        stage == OperatorHelpStage.VETOED || stage == OperatorHelpStage.EXPIRED || stage == OperatorHelpStage.DID_NOT_CHECK_OUT
+
+    /**
+     * The one line of a change of the server's recovery key that the old key signed, with the day of the signature as a
+     * calendar date (year, month, day, counted in UTC: the shared code of the phone reads no clock and no time zone of the
+     * system); null for no change and for one the old key did not sign.
+     */
+    internal fun keyChangeLine(change: AssistKeyChange?): IphoneText? {
+        val line = change?.line ?: return null
+        return IphoneText.of(line, utcDay(change.rotatedAtMs))
+    }
+
+    /** The calendar day of [ms] since the epoch, in UTC, written year-month-day with zeros in front. */
+    internal fun utcDay(ms: Long): String {
+        val days = ms.floorDiv(86_400_000L)
+        // Days since 1970-01-01 to a civil date, counted in eras of 400 years from 0000-03-01.
+        val z = days + 719_468L
+        val era = z.floorDiv(146_097L)
+        val doe = z - era * 146_097L
+        val yoe = (doe - doe / 1_460L + doe / 36_524L - doe / 146_096L) / 365L
+        val doy = doe - (365L * yoe + yoe / 4L - yoe / 100L)
+        val mp = (5L * doy + 2L) / 153L
+        val day = doy - (153L * mp + 2L) / 5L + 1L
+        val month = if (mp < 10L) mp + 3L else mp - 9L
+        val year = yoe + era * 400L + (if (month <= 2L) 1L else 0L)
+        return year.toString().padStart(4, '0') + "-" + month.toString().padStart(2, '0') + "-" + day.toString().padStart(2, '0')
     }
 
     /**
@@ -1067,21 +1287,7 @@ internal object IphoneEntryRows {
         val p = screen.prompt
         val enabled = !s.busy
         val rows = ArrayList<IphoneRow>()
-        rows += IphoneRow.Title("trustGate.title", trustGateTitle(p), false, false)
-        rows += IphoneRow.Line("trustGate.origin", IphoneText.Plain(originBreaks(p.origin)), IphoneLineLook.MONO)
-        if (p.punycodeCaution) rows += IphoneRow.Line("trustGate.punycode", IphoneText.Plain(IphoneApproved.PUNYCODE_CAUTION), IphoneLineLook.ERROR)
-        if (p.httpCaution) {
-            rows += if (httpOnThisPhone(p.origin)) {
-                IphoneRow.Line("trustGate.http", IphoneText.Plain(IphoneApproved.HTTP_LOOPBACK_CAUTION), IphoneLineLook.QUIET)
-            } else {
-                IphoneRow.Line("trustGate.http", IphoneSentences.placeholder(IphonePlaceholder.HTTP_OTHER_DEVICE_CAUTION), IphoneLineLook.ERROR)
-            }
-        }
-        p.lines.forEachIndexed { i, line -> rows += IphoneRow.Line("trustGate.line.$i", IphoneSentences.line(line), IphoneLineLook.PLAIN) }
-        if (p.wording != TrustGateWording.DEVICE_LINK) {
-            rows += IphoneRow.Line("trustGate.keyLabel", IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_KEY), IphoneLineLook.QUIET)
-            rows += IphoneRow.Line("trustGate.key", IphoneText.Plain(p.operatorKeyShort.chunked(4).joinToString(" ")), IphoneLineLook.MONO)
-        }
+        rows += trustGateBody("trustGate", p)
         val mark = gateMark(p, rows)
         rows += IphoneRow.Gap("trustGate.gap")
         rows += form.press("trustGate.cancel.$mark", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
@@ -1090,6 +1296,31 @@ internal object IphoneEntryRows {
         }
         rows += form.press("trustGate.confirm.$mark", trustGateConfirmLabel(p), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
             actions.confirmTrustGate(screen) { run.done() }
+        }
+        return rows
+    }
+
+    /**
+     * The body of the Trust Gate for [p], each id under [prefix]: the title; the origin exactly, monospaced; the punycode
+     * and the http cautions where the prompt asks for them; the prompt's lines; outside the device-link wording, the
+     * operator key's label and its short form in groups of four.
+     */
+    internal fun trustGateBody(prefix: String, p: TrustGatePrompt): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("$prefix.title", trustGateTitle(p), false, false)
+        rows += IphoneRow.Line("$prefix.origin", IphoneText.Plain(originBreaks(p.origin)), IphoneLineLook.MONO)
+        if (p.punycodeCaution) rows += IphoneRow.Line("$prefix.punycode", IphoneText.Plain(IphoneApproved.PUNYCODE_CAUTION), IphoneLineLook.ERROR)
+        if (p.httpCaution) {
+            rows += if (httpOnThisPhone(p.origin)) {
+                IphoneRow.Line("$prefix.http", IphoneText.Plain(IphoneApproved.HTTP_LOOPBACK_CAUTION), IphoneLineLook.QUIET)
+            } else {
+                IphoneRow.Line("$prefix.http", IphoneSentences.placeholder(IphonePlaceholder.HTTP_OTHER_DEVICE_CAUTION), IphoneLineLook.ERROR)
+            }
+        }
+        p.lines.forEachIndexed { i, line -> rows += IphoneRow.Line("$prefix.line.$i", IphoneSentences.line(line), IphoneLineLook.PLAIN) }
+        if (p.wording != TrustGateWording.DEVICE_LINK) {
+            rows += IphoneRow.Line("$prefix.keyLabel", IphoneSentences.placeholder(IphonePlaceholder.OPERATOR_KEY), IphoneLineLook.QUIET)
+            rows += IphoneRow.Line("$prefix.key", IphoneText.Plain(p.operatorKeyShort.chunked(4).joinToString(" ")), IphoneLineLook.MONO)
         }
         return rows
     }
@@ -1121,7 +1352,7 @@ internal object IphoneEntryRows {
      * then the id and the text of each row as shown (the title, the origin, the cautions, the lines and the key). 64-bit
      * FNV-1a over the characters (each part, then a line break), written in base 36: the same on every platform.
      */
-    private fun gateMark(prompt: TrustGatePrompt, shown: List<IphoneRow>): String {
+    internal fun gateMark(prompt: TrustGatePrompt, shown: List<IphoneRow>): String {
         val parts = arrayListOf(prompt.wording.name, prompt.origin, prompt.operatorKeyShort)
         for (row in shown) {
             parts += row.id

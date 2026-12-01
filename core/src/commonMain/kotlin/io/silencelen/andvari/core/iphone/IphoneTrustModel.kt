@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.app.AttachmentContent
 import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.ConnectResult
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.EarlierAccountKnown
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.DeletionScreen
@@ -606,6 +607,11 @@ class IphoneTrustModel(
         }
         // A lock (or any end of what an ask is about) that this act made closes the asks in this same call.
         contained { snapshotOrNull()?.let { followAsks(it) } }
+        // A confirmation of the forgetting this act brought on show (one the engine showed again by itself included) is
+        // noted as seen now.
+        contained { snapshotOrNull()?.let { followEarlierOnShow(it) } }
+        // So is the check's second step this act brought on show.
+        contained { snapshotOrNull()?.let { followCheckAccountOnShow(it) } }
     }
 
     /**
@@ -1347,7 +1353,10 @@ class IphoneTrustModel(
      */
     private var signOutSecondShownAtMs: Long? = null
 
-    /** The hold's one reading of the time: the clock the model was made with, read apart from the lock clock. */
+    /**
+     * The holds' one reading of the time (the sign-out's second yes, the forgetting's second step): the clock the model
+     * was made with, read apart from the lock clock.
+     */
     private fun signOutHoldNow(): Long = monotonicMs()
 
     /** Show [state]: the clock is noted when the second step comes on show, and forgotten when it leaves. */
@@ -1542,14 +1551,66 @@ class IphoneTrustModel(
     }
 
     // ---- "Forget the earlier account on this device" (decided on 2026-11-17) ----
-    // Each step reads the offer from the snapshot at the person's tap: the model keeps, makes and caches none, so a lock,
+    // Each step reads the offer from the snapshot at the person's tap: the model makes none and acts on none it kept (it
+    // notes the confirmation on show only to time the second step's hold), so a lock,
     // a screen change or a restart (which the engine answers by taking the confirmation back) can never be crossed.
 
-    /** "Forget the earlier account on this device" on the offer on show: its second step. Nothing is forgotten yet. */
+    /**
+     * "Forget the earlier account on this device" on the offer on show: its second step. Nothing is forgotten yet. Where the
+     * engine takes the ask, the confirmation it now shows is noted as seen ([followEarlierOnShow]).
+     */
     fun askToForgetEarlierAccount() = contained {
         val offer = api.snapshot.earlierAccount?.takeIf { !it.confirming } ?: return@contained
         closeAsks()
-        api.entry.askToForgetEarlierAccount(offer)
+        if (api.entry.askToForgetEarlierAccount(offer)) followEarlierOnShow(api.snapshot)
+    }
+
+    /**
+     * The forgetting's confirmation the model last saw on show, told apart by identity: the engine shows a new object for
+     * every confirmation, a new ask's and one it shows again by itself with what holds now when the one answered no longer
+     * holds. Null while no confirmation is on show.
+     */
+    private var earlierOnShow: EarlierAccountKnown? = null
+
+    /** The model's clock as it read when it first saw [earlierOnShow] (lowered where the clock went back since). */
+    private var earlierOnShowAtMs: Long? = null
+
+    /**
+     * The model saw [s]: a confirmation of the forgetting that is not the one noted is noted with the clock now, the one
+     * noted keeps its note, and no confirmation on show clears the note. The clock is read only for a new confirmation.
+     */
+    private fun followEarlierOnShow(s: AppSnapshot) {
+        val confirmation = s.earlierAccount?.takeIf { it.confirming }
+        if (confirmation == null) {
+            earlierOnShow = null
+            earlierOnShowAtMs = null
+        } else if (confirmation !== earlierOnShow) {
+            earlierOnShow = confirmation
+            earlierOnShowAtMs = signOutHoldNow()
+        }
+    }
+
+    /**
+     * The forgetting's confirmation on show now has been on show for at least [SIGN_OUT_SECOND_YES_HOLD_MS], counted from
+     * when the model first saw that very object, the same hold as the sign-out's second yes: so the second touch of a
+     * double tap never confirms what the person never read, a confirmation the engine showed again by itself included.
+     * No confirmation on show: not over. One not seen before is noted now and is not over. A clock that reads less than
+     * the note is not over, and the hold counts again from the lower reading.
+     */
+    internal fun earlierForgetHoldOver(): Boolean {
+        val s = snapshotOrNull() ?: return false
+        val confirmation = s.earlierAccount?.takeIf { it.confirming }
+        if (confirmation == null || confirmation !== earlierOnShow) {
+            followEarlierOnShow(s)
+            return false
+        }
+        val since = earlierOnShowAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            earlierOnShowAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
     }
 
     /** Cancel: from the second step back to the offer, from the offer away. */
@@ -1566,6 +1627,55 @@ class IphoneTrustModel(
     fun forgetEarlierAccount() {
         val confirmation = snapshotOrNull()?.earlierAccount?.takeIf { it.confirming } ?: return
         runEnd(false, null, { entry.forgetEarlierAccount(confirmation) }, { r: ForgetEarlierResult -> confirmation.lineFor(r)?.let { Words.line(it) } }) {}
+    }
+
+    // ---- the second step of the check of a recovered account ----
+
+    /**
+     * The check's second step the model last saw on show ([EntryScreen.CheckAccount.confirming]), told apart by identity:
+     * the engine shows a new object for every step it shows. Null while none is on show.
+     */
+    private var checkAccountOnShow: EntryScreen.CheckAccount? = null
+
+    /** The model's clock as it read when it first saw [checkAccountOnShow] (lowered where the clock went back since). */
+    private var checkAccountOnShowAtMs: Long? = null
+
+    /**
+     * The model saw [s]: a second step of the check that is not the one noted is noted with the clock now, the one noted
+     * keeps its note, and no second step on show clears the note. The clock is read only for a new second step.
+     */
+    private fun followCheckAccountOnShow(s: AppSnapshot) {
+        val confirming = (s.entry as? EntryScreen.CheckAccount)?.takeIf { it.confirming }
+        if (confirming == null) {
+            checkAccountOnShow = null
+            checkAccountOnShowAtMs = null
+        } else if (confirming !== checkAccountOnShow) {
+            checkAccountOnShow = confirming
+            checkAccountOnShowAtMs = signOutHoldNow()
+        }
+    }
+
+    /**
+     * [screen] is the check's second step on show now, and has been for at least [SIGN_OUT_SECOND_YES_HOLD_MS], counted
+     * from when the model first saw that very object, whoever brought it on show: the same hold as the sign-out's second
+     * yes. One not seen before is noted now and is not over; another object than the one on show is not over. A clock
+     * that reads less than the note is not over, and the hold counts again from the lower reading.
+     */
+    internal fun checkAccountHoldOver(screen: EntryScreen.CheckAccount): Boolean {
+        val s = snapshotOrNull() ?: return false
+        val confirming = (s.entry as? EntryScreen.CheckAccount)?.takeIf { it.confirming }
+        if (confirming == null || confirming !== checkAccountOnShow) {
+            followCheckAccountOnShow(s)
+            return false
+        }
+        if (confirming !== screen) return false
+        val since = checkAccountOnShowAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            checkAccountOnShowAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
     }
 
     // ---- forgetting an account after a deletion whose outcome is not known ----
@@ -1911,6 +2021,8 @@ class IphoneTrustModel(
         kitHold.follow(if (kitCoverFlow.value) null else kitUnderClock(s))
         if ((s.entry as? EntryScreen.SignIn)?.codeNeeded != true) codeSpentFlow.value = false
         contained { followAsks(s) }
+        contained { followEarlierOnShow(s) }
+        contained { followCheckAccountOnShow(s) }
         followDeletion(s)
         // Each step reaches the shared code; a fault in one is contained and the others still run.
         contained { refreshContent(s) }

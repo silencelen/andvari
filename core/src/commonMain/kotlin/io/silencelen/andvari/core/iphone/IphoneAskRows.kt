@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.iphone
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.EarlierAccountKnown
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.KeptWayOut
 
@@ -95,6 +96,46 @@ internal object IphoneAskRows {
                 )
             } else emptyList()
         }
+    }
+
+    /**
+     * The offer to forget an earlier account on this phone ([EarlierAccountKnown]), as the rows drawn under a refused
+     * screen's line, every id under [id]: nothing for no offer and outside the entry phase. In order: a gap; at the first
+     * step the offer's title, then one line each for the refusal, the two possibilities and how to tell; at the second
+     * step the confirmation's title and one line for each line it carries; then the step's own press (the offer's, which
+     * asks for the second step, [IphoneActions.askToForgetEarlierAccount]; or the confirmation's, which forgets once its
+     * hold is over, [IphoneActions.forgetEarlierAccount]) and cancel ([IphoneActions.keepEarlierAccount]). The two
+     * presses weigh the same and are enabled only while [s] is not busy. The step's press has an id of its own at each
+     * step, so that a tap kept from one step finds no row of its id on the other.
+     */
+    fun earlierAccount(offer: EarlierAccountKnown?, s: AppSnapshot, id: String, form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
+        if (offer == null || s.phase != AppPhase.ENTRY) return emptyList()
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Gap("$id.gap")
+        val confirmTitle = offer.confirmTitle
+        val confirmLabel = offer.confirmLabel
+        if (offer.confirming && confirmTitle != null && confirmLabel != null) {
+            rows += IphoneRow.Title("$id.title", IphoneText.of(confirmTitle), true, false)
+            offer.confirmLines.forEachIndexed { i, line -> rows += IphoneRow.Line("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.PLAIN) }
+            rows += form.press("$id.confirm", IphoneText.of(confirmLabel), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.forgetEarlierAccount()
+                run.done()
+            }
+        } else {
+            rows += IphoneRow.Title("$id.title", IphoneText.of(offer.title), true, false)
+            val lines = listOf(IphoneText.of(offer.refusal), IphoneText.of(offer.ifRemade), IphoneText.of(offer.ifServer), IphoneText.of(offer.howToTell))
+            lines.forEachIndexed { i, line -> rows += IphoneRow.Line("$id.line.${i + 1}", line, IphoneLineLook.PLAIN) }
+            rows += form.press("$id.forget", IphoneText.of(offer.forgetLabel), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                actions.askToForgetEarlierAccount()
+                run.done()
+            }
+        }
+        rows += form.press("$id.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.keepEarlierAccount()
+            run.done()
+        }
+        return rows
     }
 
     /**

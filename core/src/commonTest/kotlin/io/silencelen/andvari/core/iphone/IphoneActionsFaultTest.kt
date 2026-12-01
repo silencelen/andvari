@@ -2,17 +2,21 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.AskOperatorResult
 import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.HeldOperatorAccount
+import io.silencelen.andvari.core.app.InstanceApi
+import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.MoveResult
 import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
@@ -113,6 +117,12 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
     override suspend fun unlock(screen: LockedScreen, password: String): VaultUnlockResult = member("unlock") { fake.unlock(screen, password) }
     override suspend fun quickUnlock(screen: LockedScreen): QuickUnlockResult = member("quickUnlock") { fake.quickUnlock(screen) }
 
+    override val instance: InstanceApi = object : InstanceApi by fake.instance {
+        override suspend fun followMove(card: InstanceCardState.Moved): MoveResult = member("followMove") { fake.instance.followMove(card) }
+        override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult = member("acceptKindChange") { fake.instance.acceptKindChange(card) }
+        override fun kindChangeNotNow(card: InstanceCardState.KindChanged) = member("kindChangeNotNow") { fake.instance.kindChangeNotNow(card) }
+    }
+
     override val entry: EntryApi = object : EntryApi by fake.entry {
         override fun back(): Boolean = member("back") { fake.entry.back() }
         override fun startOver() = member("startOver") { fake.entry.startOver() }
@@ -133,6 +143,10 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         override fun linkInstead(screen: EntryScreen.LinkRequired) = member("linkInstead") { fake.entry.linkInstead(screen) }
         override fun dismissLinkDevice(screen: EntryScreen.LinkDeviceEnded) = member("dismissLinkDevice") { fake.entry.dismissLinkDevice(screen) }
         override fun declineTrustGate(screen: EntryScreen.TrustGate) = member("declineTrustGate") { fake.entry.declineTrustGate(screen) }
+        override fun abandonOperatorHelp(screen: EntryScreen.OperatorHelp) = member("abandonOperatorHelp") { fake.entry.abandonOperatorHelp(screen) }
+        override fun acceptRecoveredAccount(screen: EntryScreen.CheckAccount) = member("acceptRecoveredAccount") { fake.entry.acceptRecoveredAccount(screen) }
+        override fun rejectRecoveredAccount(screen: EntryScreen.CheckAccount) = member("rejectRecoveredAccount") { fake.entry.rejectRecoveredAccount(screen) }
+        override fun recoveredAccountNotNow(screen: EntryScreen.CheckAccount) = member("recoveredAccountNotNow") { fake.entry.recoveredAccountNotNow(screen) }
 
         override suspend fun confirmTrustGate(screen: EntryScreen.TrustGate): ServerResult =
             member("confirmTrustGate") { fake.entry.confirmTrustGate(screen) }
@@ -190,6 +204,15 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
 
         override suspend fun chooseReplacementPassword(screen: EntryScreen.ReplacePassword, password: String): ReplacePasswordResult =
             member("chooseReplacementPassword") { fake.entry.chooseReplacementPassword(screen, password) }
+
+        override suspend fun requestOperatorHelp(screen: EntryScreen.AskOperator, email: String): AskOperatorResult =
+            member("requestOperatorHelp") { fake.entry.requestOperatorHelp(screen, email) }
+
+        override suspend fun verifyOperatorHelp(screen: EntryScreen.OperatorHelp, code: String): CodeResult =
+            member("verifyOperatorHelp") { fake.entry.verifyOperatorHelp(screen, code) }
+
+        override suspend fun refreshOperatorHelp(screen: EntryScreen.OperatorHelp): ServerResult =
+            member("refreshOperatorHelp") { fake.entry.refreshOperatorHelp(screen) }
 
         override suspend fun submitKit(screen: EntryScreen.KitEntry, payload: String, source: PayloadSource): KitScanResult =
             member("submitKit") { fake.entry.submitKit(screen, payload, source) }
@@ -305,6 +328,18 @@ private val askToRemove: (FaultBed) -> Unit = { b ->
     assertTrue(b.actions.removeHeldAsked, "the bed: the confirmation is open")
 }
 
+/** A sign-in refused because this phone remembers an earlier account under the address: the offer on show. */
+private val earlierOffered: (FaultBed) -> Unit = { b ->
+    b.api.fake.script.publicInstance.addAccount("ada@example.com", FakeScenes.PASSWORD)
+    b.api.fake.script.earlierAccountKnown = true
+    b.api.fake.script.identityFault = true
+    b.actions.submitSignIn(b.entry<EntryScreen.SignIn>(), "ada@example.com", FakeScenes.PASSWORD) {}
+    b.seen()
+    assertNotNull(b.api.snapshot.earlierAccount, "the bed: the offer on show")
+}
+
+private val earlierAsked: (FaultBed) -> Unit = { b -> b.actions.askToForgetEarlierAccount() }
+
 private val signOutMade: (FaultBed) -> Unit = { b -> b.ask = b.actions.askSignOut() }
 private val signOutOpen: (FaultBed) -> Unit = { b -> assertNotNull(b.ask).open() }
 private val nothingOpen: (FaultBed) -> Unit = {}
@@ -355,6 +390,25 @@ internal val faultRows: List<FaultRow> = listOf(
     asking("actions.chooseReplacementPassword", FakeScene.REPLACE_PASSWORD) { b ->
         val s = b.entry<EntryScreen.ReplacePassword>(); { cb -> b.actions.chooseReplacementPassword(s, "a new one") { cb(it) } }
     },
+    asking("actions.requestOperatorHelp", FakeScene.ASK_OPERATOR) { b ->
+        val s = b.entry<EntryScreen.AskOperator>(); { cb -> b.actions.requestOperatorHelp(s, "ada@example.com") { cb(it) } }
+    },
+    asking("actions.verifyOperatorHelp", FakeScene.OPERATOR_HELP_CODE_NEEDED) { b ->
+        val s = b.entry<EntryScreen.OperatorHelp>(); { cb -> b.actions.verifyOperatorHelp(s, "123456") { cb(it) } }
+    },
+    asking("actions.refreshOperatorHelp", FakeScene.OPERATOR_HELP_HOLDING) { b ->
+        val s = b.entry<EntryScreen.OperatorHelp>(); { cb -> b.actions.refreshOperatorHelp(s) { cb(it) } }
+    },
+    move("actions.abandonOperatorHelp", FakeScene.OPERATOR_HELP_HOLDING) { b -> val s = b.entry<EntryScreen.OperatorHelp>(); { b.actions.abandonOperatorHelp(s) } },
+    move("actions.acceptRecoveredAccount", FakeScene.OPERATOR_HELP_CHECK_ACCOUNT) { b ->
+        val s = b.entry<EntryScreen.CheckAccount>(); { b.actions.acceptRecoveredAccount(s) }
+    },
+    move("actions.rejectRecoveredAccount", FakeScene.OPERATOR_HELP_CHECK_ACCOUNT) { b ->
+        val s = b.entry<EntryScreen.CheckAccount>(); { b.actions.rejectRecoveredAccount(s) }
+    },
+    move("actions.recoveredAccountNotNow", FakeScene.OPERATOR_HELP_CHECK_ACCOUNT) { b ->
+        val s = b.entry<EntryScreen.CheckAccount>(); { b.actions.recoveredAccountNotNow(s) }
+    },
     asking("actions.submitKit", FakeScene.KIT_ENTRY) { b ->
         val s = b.entry<EntryScreen.KitEntry>(); { cb -> b.actions.submitKit(s, "andvari-kit:x", PayloadSource.PASTED) { cb(it) } }
     },
@@ -377,6 +431,9 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.dismissSavedSignInNotice", FakeScene.FIRST_RUN) { b -> { b.actions.dismissSavedSignInNotice() } },
     move("actions.askRemoveHeldOperator", FakeScene.VAULTS, heldAccount) { b -> { b.actions.askRemoveHeldOperator() } },
     FaultRow("actions.keepHeldOperator", FakeScene.VAULTS, setUp = heldAccount, arm = askToRemove) { b -> { _ -> b.actions.keepHeldOperator() } },
+    plain("actions.askToForgetEarlierAccount", FakeScene.SIGN_IN, setUp = earlierOffered) { it.actions.askToForgetEarlierAccount() },
+    plain("actions.keepEarlierAccount", FakeScene.SIGN_IN, setUp = earlierOffered) { it.actions.keepEarlierAccount() },
+    plain("actions.forgetEarlierAccount", FakeScene.SIGN_IN, setUp = earlierOffered, arm = earlierAsked) { it.actions.forgetEarlierAccount() },
     move("actions.askSignOut", FakeScene.VAULTS) { b -> { b.actions.askSignOut() } },
     move("actions.openSignOutAsk", FakeScene.VAULTS) { b -> { b.actions.openSignOutAsk() } },
     plain("actions.confirmSignOutAsk", FakeScene.VAULTS, arm = openedByTheLayer) { it.actions.confirmSignOutAsk() },
@@ -404,6 +461,15 @@ internal val faultRows: List<FaultRow> = listOf(
     },
     asking("actions.signInHere", FakeScene.SERVER) { b ->
         val s = b.entry<EntryScreen.Server>(); { cb -> b.actions.signInHere(s) { cb(it) } }
+    },
+    asking("actions.followMove", FakeScene.SERVER_CHANGED) { b ->
+        val card = assertIs<InstanceCardState.Moved>(b.entry<EntryScreen.ServerChanged>().instance.card); { cb -> b.actions.followMove(card) { cb(it) } }
+    },
+    asking("actions.acceptKindChange", FakeScene.CARD_KIND_CHANGED) { b ->
+        val card = assertIs<InstanceCardState.KindChanged>(b.api.fake.snapshot.instance?.card); { cb -> b.actions.acceptKindChange(card) { cb(it) } }
+    },
+    move("actions.kindChangeNotNow", FakeScene.CARD_KIND_CHANGED) { b ->
+        val card = assertIs<InstanceCardState.KindChanged>(b.api.fake.snapshot.instance?.card); { b.actions.kindChangeNotNow(card) }
     },
     asking("actions.joinFromInvite", FakeScene.JOIN_INVITE) { b ->
         val s = b.entry<EntryScreen.JoinInvite>(); { cb -> b.actions.joinFromInvite(s) { cb(it) } }
