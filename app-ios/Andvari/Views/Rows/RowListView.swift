@@ -227,6 +227,8 @@ struct RowView: View {
             RowCodeView(row: r)
         case let r as IphoneRow.Scan:
             RowScanView(row: r)
+        case let r as IphoneRow.Picture:
+            RowPictureView(row: r)
         case let r as IphoneRow.Ask:
             if let drawn = ctx.shape.over, drawn === r {
                 EmptyView()

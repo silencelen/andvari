@@ -138,6 +138,22 @@ enum RowNames {
         return RowFile(data: data, name: made.name, made: made)
     }
 
+    /// The bytes a picture's row reads at this call, as `Data` for one drawing; nil when it has none to show. Kotlin's
+    /// `read: () -> ByteArray?`, a property of a function type, crosses as a block called with no argument; its bytes
+    /// cross as a `KotlinByteArray`, read byte by byte as in `saved`. The property crosses as `read`, as the scan row's
+    /// does; the block is called as a Swift closure, so no other spelling is likely.
+    static func picture(_ row: IphoneRow.Picture) -> Data? {
+        guard let bytes = row.read() else { return nil }
+        let count = Int(bytes.size)
+        var data = Data(count: count)
+        var index = 0
+        while index < count {
+            data[index] = UInt8(bitPattern: bytes.get(index: Int32(index)))
+            index += 1
+        }
+        return data
+    }
+
     /// The clip a press that gives one makes at this call: its text and the seconds after which the copy must be gone;
     /// nil when it made none. `goneAfterMs` is an Int64 of milliseconds.
     static func clip(_ tap: IphoneTap) -> (text: String, goneAfter: TimeInterval)? {

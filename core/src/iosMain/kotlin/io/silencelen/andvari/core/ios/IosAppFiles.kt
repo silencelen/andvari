@@ -105,7 +105,8 @@ object AndvariBridgeApp {
      * calls again on `protectedDataDidBecomeAvailableNotification` or at the next foreground. Also null in an app
      * extension (an `.appex` bundle), which never holds the session: the extensions have their own read-only objects.
      *
-     * Quick unlock is passed no key wrap: it shows as unavailable until the iPhone's Face ID key wrap is written.
+     * Quick unlock's platform key is the Face ID key wrap, over the same layout and the engine's own crypto provider,
+     * with the words of [IosHostChoices.faceIdWords].
      *
      * Must be called on the main thread (the engine publishes there); off it, this throws.
      */
@@ -113,9 +114,10 @@ object AndvariBridgeApp {
         check(platform.Foundation.NSThread.isMainThread) { "AndvariBridgeApp.app() is called on the main thread" }
         built?.let { return it }
         if (platform.Foundation.NSBundle.mainBundle.bundlePath.endsWith(".appex")) return null
+        val layout = IosAppLayout.shipping()
         val seam = IosAppSeam.build(
-            layout = IosAppLayout.shipping(),
-            keyWrap = NO_KEY_WRAP_YET,
+            layout = layout,
+            keyWrap = { crypto -> IosAppSeam.faceIdKeyWrap(layout, crypto, IosHostChoices::faceIdWords) },
             // The app installs under a new app id and nothing of the old app is deleted (decided on 24 November 2026).
             oldStores = IosHostChoices.oldStores,
             bakedSpec = IosAppSeam.bundledSpec(),
@@ -130,7 +132,4 @@ object AndvariBridgeApp {
         check(platform.Foundation.NSThread.isMainThread) { "AndvariBridgeApp.files() is called on the main thread" }
         return builtFiles
     }
-
-    /** No Face ID key wrap exists on the iPhone yet: core then reports quick unlock as unavailable. */
-    private val NO_KEY_WRAP_YET: io.silencelen.andvari.core.client.session.PlatformKeyWrap? = null
 }

@@ -73,7 +73,7 @@ internal sealed class EnclaveDecrypt {
 
 /**
  * Which prompt is shown. The words of each are not decided here: the wrap's builder hands them over
- * ([FaceIdKeyWrap.words]), so the app's own wording is used and no sentence is written in Kotlin.
+ * ([FaceIdKeyWrap.words]); the app passes [IosHostChoices.faceIdWords], the Android app's own words.
  */
 internal sealed class FaceIdPrompt {
     /** The consent at enrolment (turning quick unlock on). */
@@ -133,7 +133,7 @@ internal object FaceIdTags {
  *   [strongBiometric] is false (quick unlock is not offered), [prepare] fails before any key is made and before any
  *   prompt, and [open] and [openToConfirm] are refused before any prompt, with nothing destroyed; [destroy] still destroys.
  *
- * [words] gives the words of each prompt ([FaceIdPrompt]); they are the app's own.
+ * [words] gives the words of each prompt ([FaceIdPrompt]); the app passes [IosHostChoices.faceIdWords].
  */
 internal class FaceIdKeyWrap(
     private val enclave: SecureEnclaveCalls,
@@ -221,7 +221,7 @@ internal class FaceIdKeyWrap(
         opened(slot, sealed, aad, FaceIdPrompt.Unlock)
 
     override suspend fun openToConfirm(slot: String, sealed: ByteArray, aad: ByteArray, reason: String?): KeyWrapOpen =
-        opened(slot, sealed, aad, reason?.let { FaceIdPrompt.Confirm(it) } ?: FaceIdPrompt.ConfirmWithoutReason)
+        opened(slot, sealed, aad, reason?.takeIf { it.isNotBlank() }?.let { FaceIdPrompt.Confirm(it) } ?: FaceIdPrompt.ConfirmWithoutReason)
 
     private suspend fun opened(slot: String, sealed: ByteArray, aad: ByteArray, prompt: FaceIdPrompt): KeyWrapOpen {
         // A tag outside the rule is never opened: no such key is this wrap's.

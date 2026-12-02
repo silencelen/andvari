@@ -32,6 +32,9 @@ internal object IphoneScreenRows {
         val step = if (place.screen == EntryScreen.CheckAccount::class && checkEntry?.confirming == true) "+confirming" else ""
         val vault = when {
             model == null -> ""
+            // The kit with the vault open stands in front of the vault's other pages: it has the vault opening's mark too.
+            IphoneKitRows.showsInVault(place, snapshot) -> IphoneVaultRows.keyMark(model)
+            IphoneOpenedRows.shows(place, snapshot) -> IphoneOpenedRows.keyMark(model, snapshot)
             IphoneVaultRows.shows(place, snapshot) -> IphoneVaultRows.keyMark(model)
             IphoneDeviceLinkRows.shows(place, snapshot) -> IphoneDeviceLinkRows.keyMark(model, snapshot)
             else -> ""
@@ -50,7 +53,7 @@ internal object IphoneScreenRows {
     fun of(form: IphoneForm, model: IphoneTrustModel, place: Place, snapshot: AppSnapshot, actions: IphoneActions, now: () -> AppSnapshot): IphoneRowList {
         val entry = snapshot.entry
         val key = keyOf(form, place, snapshot, model)
-        val frame: (List<IphoneRow>) -> List<IphoneRow> = { own -> IphoneFrameRows.inFront(form, model, now, own) }
+        val frame: (List<IphoneRow>) -> List<IphoneRow> = { own -> IphoneFrameRows.inFront(form, model, now, actions, own) }
         return when {
             place.screen == EntryScreen.FirstRun::class && entry is EntryScreen.FirstRun ->
                 IphoneEntryRows.firstRun(form, key, now, actions, frame)
@@ -118,6 +121,8 @@ internal object IphoneScreenRows {
                 IphoneKitRows.vault(form, model, key, now, actions, frame)
             IphoneDeviceLinkRows.shows(place, snapshot) ->
                 IphoneDeviceLinkRows.page(form, model, key, now, actions, frame)
+            IphoneOpenedRows.shows(place, snapshot) ->
+                IphoneOpenedRows.page(form, model, key, now, actions, frame)
             IphoneVaultRows.shows(place, snapshot) ->
                 IphoneVaultRows.open(form, model, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)

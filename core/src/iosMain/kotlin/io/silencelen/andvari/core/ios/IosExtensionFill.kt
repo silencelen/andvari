@@ -1,0 +1,105 @@
+package io.silencelen.andvari.core.ios
+
+import io.silencelen.andvari.core.app.ExtensionAvailability
+import io.silencelen.andvari.core.app.ExtensionFill
+import io.silencelen.andvari.core.app.ExtensionGate
+import io.silencelen.andvari.core.app.ExtensionUnlock
+import io.silencelen.andvari.core.app.FillCard
+import io.silencelen.andvari.core.app.FillCredential
+import io.silencelen.andvari.core.app.FillLogin
+import io.silencelen.andvari.core.app.SaveQueued
+import io.silencelen.andvari.core.client.session.IosClocks
+import io.silencelen.andvari.core.crypto.createCryptoProvider
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * The fill of the iPhone's AutoFill extension and the Safari extension's native handler, by the new path's rules: the
+ * shared [ExtensionFill] over the record the app hands its extensions, the fill snapshot and the save queue in the App
+ * Group, and the Face ID key wrap. It holds no token, takes no transport and sends nothing; it never writes the record,
+ * never writes or deletes the fill snapshot, and never destroys a platform key (all of that is [ExtensionFill]'s).
+ *
+ * COMPILED, NEVER RUN: everything here compiles for both iPhone targets on Linux against Apple's interfaces; nothing of
+ * it has been linked or run.
+ */
+class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
+    /** Whether a fill can start, and for whom, before any prompt ([ExtensionFill.availability]). */
+    fun availability(): ExtensionAvailability = fill.availability()
+
+    /** The gates, then the Face ID prompt over the record's key, then the fill snapshot opened in memory ([ExtensionFill.unlock]). */
+    @Throws(CancellationException::class)
+    suspend fun unlock(): ExtensionUnlock = fill.unlock()
+
+    /** The sentence to say for a refused [gate] ([IosExtensionWords]). */
+    fun wordsForGate(gate: ExtensionGate): String = IosExtensionWords.of(gate)
+
+    /** The sentence to say for an unlock's answer; null where it needs none ([IosExtensionWords]). */
+    fun wordsForUnlock(unlock: ExtensionUnlock): String? = IosExtensionWords.of(unlock)
+
+    /** The sentence to say for an availability; null while a fill may start ([IosExtensionWords]). */
+    fun wordsForAvailability(availability: ExtensionAvailability): String? = IosExtensionWords.of(availability)
+
+    /** The logins, those matching one of [hosts] first; empty while not open. */
+    fun logins(hosts: List<String>): List<FillLogin> = fill.logins(hosts)
+
+    /** Whether [itemId] is a login for one of the service [identifiers]: asked before a suggestion's record is filled. False while not open. */
+    fun matches(itemId: String, identifiers: List<String>): Boolean = fill.matches(itemId, identifiers)
+
+    /** The user name and password of login [itemId]; null while not open or when there is no such login. */
+    fun credential(itemId: String): FillCredential? = fill.credential(itemId)
+
+    /** The payment cards (names and masked lines only); empty while not open. */
+    fun cards(): List<FillCard> = fill.cards()
+
+    /** One stored field of card [itemId], or null while not open or when it has none. */
+    fun cardField(itemId: String, field: String): String? = fill.cardField(itemId, field)
+
+    /** The current one-time code of [itemId]; null while not open or when it has none. */
+    fun oneTimeCode(itemId: String): String? = fill.oneTimeCode(itemId)
+
+    /**
+     * Queue a login the system asked this extension to save: sealed to the account's published key, an entry of its own,
+     * for the app to show and import at its next unlock ([ExtensionFill.queueSave]). Needs no unlock and sends nothing.
+     */
+    fun queueSave(site: String, username: String, password: String): SaveQueued = fill.queueSave(site, username, password, SOURCE)
+
+    /** End the fill: the snapshot's items are let go, and an unlock whose prompt is up keeps nothing. Idempotent. */
+    fun close() = fill.close()
+
+    companion object {
+        /** What a queued save names as where it was caught, as the extensions have always named it. */
+        private const val SOURCE = "autofill"
+
+        /**
+         * The entry of an extension's process over the shipping layout ([IosAppLayout.shipping]), or null where the
+         * layout has no group folder (the App Group is not provisioned) or anything fails. It builds no engine, opens no
+         * database, takes no transport and reads no token.
+         */
+        fun shipping(): IosExtensionFill? = runCatching { over(IosAppLayout.shipping()) }.getOrNull()
+
+        /**
+         * The entry over [layout]'s group folder: the record, the fill snapshot and the save queue with the protection
+         * classes the app gives them, the extensions' Face ID key wrap ([IosAppSeam.extensionFaceIdKeyWrap]) with the
+         * app's words, and one crypto provider shared by the wrap and the fill. Null with no group folder or on a fault.
+         */
+        internal fun over(layout: IosAppLayout): IosExtensionFill? {
+            val record = layout.fillUnlockPath ?: return null
+            val snapshot = layout.fillSnapshotPath ?: return null
+            val saves = layout.saveQueueDir ?: return null
+            return runCatching { built(layout, record, snapshot, saves) }.getOrNull()
+        }
+
+        private fun built(layout: IosAppLayout, record: String, snapshot: String, saves: String): IosExtensionFill {
+            val crypto = createCryptoProvider()
+            return IosExtensionFill(
+                ExtensionFill(
+                    crypto = crypto,
+                    record = FileFillUnlock(record, FileClasses.OPEN_OR_NEW),
+                    fill = FileFillSnapshots(snapshot, FileClasses.OPEN_OR_NEW),
+                    saves = FileSaveQueue(saves),
+                    wrap = IosAppSeam.extensionFaceIdKeyWrap(layout, crypto, IosHostChoices::faceIdWords),
+                    clocks = IosClocks,
+                ),
+            )
+        }
+    }
+}

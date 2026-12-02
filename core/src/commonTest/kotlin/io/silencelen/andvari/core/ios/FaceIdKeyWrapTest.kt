@@ -229,6 +229,23 @@ class FaceIdKeyWrapTest {
         assertTrue(enclave.hasKey(slot))
     }
 
+    /** A reason that is blank once trimmed is asked as a confirmation without one; any other reason goes through as given. */
+    @Test fun aBlankReasonIsAskedAsAConfirmationWithoutOne() = runBlocking<Unit> {
+        val asked = ArrayList<FaceIdPrompt>()
+        val enclave = StandInEnclave(crypto)
+        val wrap = FaceIdKeyWrap(enclave, crypto, { true }) { prompt -> asked += prompt; standInWords(prompt) }
+        val b = Bed(enclave, wrap)
+        val sealed = b.seal()
+        asked.clear()
+        assertIs<KeyWrapOpen.Opened>(wrap.openToConfirm(slot, sealed, aad, " \t\n "))
+        assertIs<KeyWrapOpen.Opened>(wrap.openToConfirm(slot, sealed, aad, ""))
+        assertIs<KeyWrapOpen.Opened>(wrap.openToConfirm(slot, sealed, aad, " r1 "))
+        assertEquals(3, asked.size)
+        assertSame(FaceIdPrompt.ConfirmWithoutReason, asked[0])
+        assertSame(FaceIdPrompt.ConfirmWithoutReason, asked[1])
+        assertEquals(" r1 ", assertIs<FaceIdPrompt.Confirm>(asked[2]).reason)
+    }
+
     /**
      * (K10) Destroying a slot, and the first start's deletion, touch only the new path's tags: the app of today's key,
      * a tag of any other shape and another slot's key stay; in the same bed the new path's keys go.

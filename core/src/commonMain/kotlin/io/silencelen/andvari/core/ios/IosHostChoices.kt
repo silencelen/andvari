@@ -25,6 +25,26 @@ internal object IosHostChoices {
 
     /** The new path's Keychain service (the Keychain matches it exactly, so it shares no item with another service). */
     const val KEYCHAIN_SERVICE: String = "io.silencelen.andvari.ovh"
+
+    /**
+     * The words of each Face ID prompt: the Android app's own, character for character (its `AndroidKeyWrap`), so both
+     * apps ask in the same words. A confirmation shows the reason the engine hands over as it is; the button that gives
+     * up on Face ID for the master password says the same on every prompt.
+     */
+    fun faceIdWords(prompt: FaceIdPrompt): PromptWords = PromptWords(
+        when (prompt) {
+            FaceIdPrompt.Consent -> ENROL_TITLE
+            FaceIdPrompt.Unlock -> UNLOCK_TITLE
+            is FaceIdPrompt.Confirm -> prompt.reason
+            FaceIdPrompt.ConfirmWithoutReason -> CONFIRM_TITLE
+        },
+        NEGATIVE,
+    )
+
+    private const val ENROL_TITLE = "Enable quick unlock"
+    private const val UNLOCK_TITLE = "Unlock andvari"
+    private const val NEGATIVE = "Use master password"
+    private const val CONFIRM_TITLE = "Approve adding a device"
 }
 
 /**

@@ -147,6 +147,7 @@ class IphoneKitEntryRowsTest {
         is IphoneRow.Back -> listOf(r.label.shown())
         is IphoneRow.Input -> listOf(r.label.shown())
         is IphoneRow.Scan -> listOf(r.label.shown())
+        is IphoneRow.Picture -> listOfNotNull(r.label?.shown())
         is IphoneRow.Ask -> listOf(r.question.shown())
         is IphoneRow.Waiting -> listOf(r.text.shown())
         is IphoneRow.Code -> listOf(r.label.shown()) + r.groups

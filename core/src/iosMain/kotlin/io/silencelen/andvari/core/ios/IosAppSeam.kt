@@ -5,6 +5,7 @@ package io.silencelen.andvari.core.ios
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.FillSnapshotStore
+import io.silencelen.andvari.core.app.FillUnlockStore
 import io.silencelen.andvari.core.app.PreCutoverStores
 import io.silencelen.andvari.core.app.SaveQueueStore
 import io.silencelen.andvari.core.app.content.ContentStores
@@ -29,6 +30,8 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.stringWithContentsOfFile
@@ -44,7 +47,7 @@ import platform.UIKit.UIDevice
  * - [root]: `Application Support/andvari-ovh` in the app's own container (Android: `no_backup/ovh`), excluded from
  *   backup. The device state, the install marker, the vault cache, the kept records and `ns/`.
  * - [groupDir]: `<App Group container>/ovh`, or null where the group is not provisioned (then nothing is shared): the
- *   extensions' fill snapshot and save queue, and nothing else.
+ *   extensions' fill snapshot, save queue and the record they unlock with for filling, and nothing else.
  * - [keychainService]: the session-grade store's Keychain service ([IosHostChoices.KEYCHAIN_SERVICE]); the old app's
  *   are `io.silencelen.andvari` (and `.quickunlock`), matched exactly by the Keychain, so no delete here reaches them.
  */
@@ -58,10 +61,20 @@ class IosAppLayout internal constructor(
 
     /** Beside [installMarker]: the Face ID keys an earlier install left are known to be gone ([FirstStart]). */
     internal val earlierKeysMarker: String get() = "$root/.earlier-faceid-keys-gone"
+
+    /**
+     * The twin of [earlierKeysMarker] in the group folder, or null with no group: the extensions cannot see the app's own
+     * container, so their Face ID key wrap reads this one alone ([IosAppSeam.extensionFaceIdKeyWrap]). The app writes it
+     * with its own marker, and only once the earlier install's keys were found gone.
+     */
+    internal val groupEarlierKeysMarker: String? get() = groupDir?.let { "$it/.earlier-faceid-keys-gone" }
     internal val vaultCacheDir: String get() = "$root/vault-cache"
     internal val keptDir: String get() = "$root/kept"
     internal val fillSnapshotPath: String? get() = groupDir?.let { "$it/autofill-snapshot.json" }
     internal val saveQueueDir: String? get() = groupDir?.let { "$it/saves" }
+
+    /** The record the extensions unlock with for filling ([FileFillUnlock]): a file of its own, never the fill snapshot's. */
+    internal val fillUnlockPath: String? get() = groupDir?.let { "$it/fill-unlock-record.json" }
 
     companion object {
         /** The new path's Keychain service. */
@@ -120,9 +133,10 @@ class IosAppSeam internal constructor(
          * earlier install left in the Keychain could not be deleted yet (Swift asks again once the protected data can
          * be read: `UIApplication.protectedDataDidBecomeAvailableNotification`, or the next foreground).
          *
-         * [keyWrap] is quick unlock's platform key. **Pass null today**: the iPhone's `PlatformKeyWrap` (the Face ID
-         * key wrap, [faceIdKeyWrap]) is not wired until the Swift adapter brings the prompts' words, and with no key wrap
-         * core shows quick unlock as [io.silencelen.andvari.core.app.QuickUnlockState.UNAVAILABLE] and offers nothing.
+         * [keyWrap] makes quick unlock's platform key, called once with the engine's own [CryptoProvider] so that the
+         * wrap and the engine share one provider. The app makes the Face ID key wrap ([faceIdKeyWrap]) with the words of
+         * [IosHostChoices.faceIdWords]; a maker that answers null leaves no key wrap, and core then shows quick unlock as
+         * [io.silencelen.andvari.core.app.QuickUnlockState.UNAVAILABLE] and offers nothing.
          *
          * [oldStores] is the first-launch wipe's answer (§12.4): [IosHostChoices.oldStores] in the app, which finds every
          * old store gone and touches nothing, since the iPhone app installs under a new app id and starts empty (as
@@ -131,7 +145,7 @@ class IosAppSeam internal constructor(
          */
         fun build(
             layout: IosAppLayout,
-            keyWrap: PlatformKeyWrap?,
+            keyWrap: (CryptoProvider) -> PlatformKeyWrap?,
             oldStores: PreCutoverStores,
             bakedSpec: String?,
             protectedDataAvailable: () -> Boolean = ::protectedDataReadableNow,
@@ -139,7 +153,7 @@ class IosAppSeam internal constructor(
         ): IosAppSeam? {
             IosFiles.dir(layout.root, FileClasses.OPEN_OR_NEW)
             val secureFile = KeychainStateFile(layout.keychainService, IosAppLayout.SECURE_ACCOUNT)
-            if (!firstStartSettled(layout, secureFile, protectedDataAvailable)) return null
+            if (!firstStartSettled(layout, secureFile, protectedDataAvailable = protectedDataAvailable)) return null
             val spec = bakedSpec?.let(PublicInstanceSpec::parse)
             val state = fileDeviceState(layout.deviceStateDir)
             // The only public way to open a client: the Dialer carries the guard that stops all traffic to a server whose
@@ -175,6 +189,7 @@ class IosAppSeam internal constructor(
             // which would carry the bell. MAC DAY: decide with a run whether the bell survives one.
             val dialer = Dialer(PinStore(state), IosHttpClients.create(), AppPlatform.IOS.wireName)
             val crypto = createCryptoProvider()
+            val wrap = keyWrap(crypto)
             val api: AppApi = EngineAppApi(
                 AppEngine(
                     platform = AppPlatform.IOS,
@@ -193,7 +208,7 @@ class IosAppSeam internal constructor(
                     // Android uses Main.immediate too. MAC DAY: that kotlinx.coroutines' Darwin main dispatcher runs
                     // `immediate` work in place on the main thread (it is documented to).
                     main = Dispatchers.Main.immediate,
-                    keyWrap = keyWrap,
+                    keyWrap = wrap,
                     // Quick unlock's freshness rule reads the monotonic clock and the boot identity; the old path's
                     // clocks, as they have run. Core offers quick unlock only with a key wrap as well.
                     clocks = IosClocks,
@@ -222,6 +237,9 @@ class IosAppSeam internal constructor(
                     ),
                     // The iPhone takes what the server holds after a restore of the server (the host's choice).
                     afterRestore = IosHostChoices.afterRestore,
+                    // The record the extensions unlock with for filling, in the App Group beside the fill snapshot and with
+                    // its protection class; the engine writes it at a publish and deletes it when there is none to hand.
+                    fillUnlock = layout.fillUnlockPath?.let { FileFillUnlock(it, FileClasses.OPEN_OR_NEW) } ?: FillUnlockStore.None,
                 ),
             )
             // Started where it is built, as on Android: nothing in the API works before start(), which is idempotent.
@@ -236,10 +254,21 @@ class IosAppSeam internal constructor(
          * The first start of an install ([FirstStart]: the rule, tested on every platform) over the new path's own
          * marker ([IosAppLayout.installMarker]) and its Keychain item ([secure]): what an earlier install of the new path
          * left in the Keychain goes before anything reads it, once the protected data can be read. False: not settled,
-         * so nothing may be built yet.
+         * so nothing may be built yet. [earlierKeysDelete] deletes the earlier install's Face ID keys (tests pass their own).
+         *
+         * The mark that those keys are gone has a twin in the group folder ([IosAppLayout.groupEarlierKeysMarker]) for the
+         * extensions. It is written with the app's own mark, and at a settled start where the app's mark stands and the
+         * twin does not (an install from before the twin, or a twin that could not be written): the app's mark is written
+         * only after the delete found the keys gone, so the twin never comes before that. A twin found while the app's mark
+         * is absent goes before the keys are deleted, so no extension opens a key from before this install.
          */
-        internal fun firstStartSettled(layout: IosAppLayout, secure: KeychainStateFile, protectedDataAvailable: () -> Boolean): Boolean =
-            FirstStart.settled(
+        internal fun firstStartSettled(
+            layout: IosAppLayout,
+            secure: KeychainStateFile,
+            earlierKeysDelete: () -> Boolean = { FaceIdEarlierInstall.deleteKeys(IosSecureEnclave()) },
+            protectedDataAvailable: () -> Boolean,
+        ): Boolean {
+            val settled = FirstStart.settled(
                 object : FirstStartSteps {
                     override fun markerThere(): Boolean = IosFiles.exists(layout.installMarker)
 
@@ -254,20 +283,53 @@ class IosAppSeam internal constructor(
 
                     // The Face ID keys of the new path's tags in the new path's group; a key of any other tag is never
                     // touched (FaceIdEarlierInstall). MAC DAY: that a reinstall finds no key, and what the listing answers
-                    // in an app not entitled to the group (the start must still be built).
-                    override fun deleteEarlierKeys(): Boolean = FaceIdEarlierInstall.deleteKeys(IosSecureEnclave())
+                    // in an app not entitled to the group (the start must still be built). A stale twin goes first; the
+                    // keys are deleted whatever its removal answered, and the answer is the delete's alone: once the keys
+                    // are gone, a twin that could not be removed says the truth.
+                    override fun deleteEarlierKeys(): Boolean {
+                        layout.groupEarlierKeysMarker?.let(IosFiles::remove)
+                        return earlierKeysDelete()
+                    }
 
-                    override fun writeEarlierKeysMark(): Boolean = IosFiles.touch(layout.earlierKeysMarker)
+                    // True only when every mark this layout has stands: the app's, then the group's. The twin is kept
+                    // out of backups as the fill unlock record is.
+                    override fun writeEarlierKeysMark(): Boolean {
+                        if (!IosFiles.touch(layout.earlierKeysMarker)) return false
+                        val twin = layout.groupEarlierKeysMarker ?: return true
+                        val written = IosFiles.touch(twin)
+                        NSURL.fileURLWithPath(twin).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
+                        return written
+                    }
                 },
             )
+            val twin = layout.groupEarlierKeysMarker
+            if (settled && twin != null && IosFiles.exists(layout.earlierKeysMarker) && !IosFiles.exists(twin)) {
+                IosFiles.touch(twin)
+                NSURL.fileURLWithPath(twin).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
+            }
+            return settled
+        }
 
         /**
          * The iPhone's Face ID key wrap over [layout], with the app's [words] for each prompt. It makes and opens no key
          * until the first start has found the keys an earlier install left gone ([IosAppLayout.earlierKeysMarker]).
-         * Not wired yet: [build] is passed no key wrap until the Swift adapter brings the prompts' words.
+         * The app passes it to [build] with [IosHostChoices.faceIdWords]. Making it shows no prompt and reads no key.
          */
         internal fun faceIdKeyWrap(layout: IosAppLayout, crypto: CryptoProvider, words: (FaceIdPrompt) -> PromptWords): FaceIdKeyWrap =
             FaceIdKeyWrap(IosSecureEnclave(), crypto, { IosFiles.exists(layout.earlierKeysMarker) }, words)
+
+        /**
+         * The Face ID key wrap of an extension's process over [layout], with [words] for each prompt: as [faceIdKeyWrap],
+         * but over the group folder's twin of the mark ([IosAppLayout.groupEarlierKeysMarker]) alone, since an extension
+         * cannot see the app's container. With no twin, or no group folder, it makes and opens no key. [enclave] is the
+         * Secure Enclave's calls (tests pass a stand-in). Making it shows no prompt and reads no key.
+         */
+        internal fun extensionFaceIdKeyWrap(
+            layout: IosAppLayout,
+            crypto: CryptoProvider,
+            words: (FaceIdPrompt) -> PromptWords,
+            enclave: SecureEnclaveCalls = IosSecureEnclave(),
+        ): FaceIdKeyWrap = FaceIdKeyWrap(enclave, crypto, { layout.groupEarlierKeysMarker?.let(IosFiles::exists) ?: false }, words)
 
         /** The bundled spec's text: `public-instance.json` at the bundle's root, or null when the bundle has none. */
         fun bundledSpec(): String? =

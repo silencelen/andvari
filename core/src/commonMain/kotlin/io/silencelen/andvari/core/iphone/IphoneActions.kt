@@ -21,11 +21,13 @@ import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.KitScreen
+import io.silencelen.andvari.core.app.KitStep
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
 import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.MoveResult
 import io.silencelen.andvari.core.app.NewAccountInput
+import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.PasswordChangeResult
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
@@ -434,7 +436,7 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         answerOnce(answer) { after -> model.run({ this.unlock(screen, password) }, after) }
 
     fun quickUnlock(screen: LockedScreen, answer: (QuickUnlockResult?) -> Unit) =
-        answerOnce(answer) { after -> model.run({ this.quickUnlock(screen) }, after) }
+        answerOnce(answer) { after -> model.quickUnlockFromLock(screen, after) }
 
     fun signInAgain(screen: LockedScreen) = model.act { this.signInAgain(screen) }
 
@@ -1030,6 +1032,42 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         answerOnce(answer) { after -> model.addContactAnswering(number, after) }
 
     /**
+     * Continue on the page of a link opened while signed in ([IphoneTrustModel.acknowledgeOpenedKeyChange]): the engine
+     * goes on past the changed key of [opened], only while that very link stands on its page and nothing is busy.
+     */
+    fun acknowledgeKeyChange(opened: OpenedInvite.KeyChanged) = model.acknowledgeOpenedKeyChange(opened)
+
+    /**
+     * The way out of the page of a link opened while signed in ([IphoneTrustModel.dismissOpenedOnPage]): the engine puts
+     * the link away, sending nothing, only while [opened] itself stands on its page and nothing is busy.
+     */
+    fun dismissOpened(opened: OpenedInvite) = model.dismissOpenedOnPage(opened)
+
+    /**
+     * Connect on the page of a link opened while signed in ([IphoneTrustModel.connectOpenedOnPage]): the engine is asked
+     * once, only while [opened] itself stands on its page, nothing is busy and no connect of it is awaited; where this
+     * phone keeps no name, the question for the name opens first and nothing is asked. [done] is called once, when the
+     * connect ended or nothing was asked.
+     */
+    fun connectOpened(opened: OpenedInvite.Connect, done: () -> Unit) = model.connectOpenedOnPage(opened, done)
+
+    /**
+     * The name typed into the question for the name ([IphoneTrustModel.giveOwnName]), only while [ask] itself is the
+     * question open and nothing is busy.
+     */
+    fun giveOwnName(ask: NameAsk, name: String) = model.giveOwnNameAsked(ask, name)
+
+    /** Cancel on the question for the name ([IphoneTrustModel.dropNameAsk]), only while [ask] itself is the one open. */
+    fun dropNameAsk(ask: NameAsk) = model.dropNameAskAsked(ask)
+
+    /**
+     * The confirm of the Trust Gate of a link opened while signed in ([IphoneTrustModel.confirmOpenedGateOnPage]): the
+     * engine pins that server, asked once, only while [opened] itself stands on its page, nothing is busy and no confirm
+     * of it is awaited. [done] is called once, when the confirm ended or nothing was asked.
+     */
+    fun confirmOpenedGate(opened: OpenedInvite.TrustGate, done: () -> Unit) = model.confirmOpenedGateOnPage(opened, done)
+
+    /**
      * The presses that add a contact of one drawing of the members list, by their contacts' numbers
      * ([IphoneTrustModel.addPressesDrawn]): each asks only once it has stood for its contact for the hold.
      */
@@ -1220,6 +1258,29 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /** Go on from the reveal of [kit] to its confirming ([IphoneTrustModel.proceedKitToConfirm]): once, for the kit under the clock. */
     fun proceedKitToConfirm(kit: KitScreen) = model.proceedKitToConfirm(kit)
+
+    /**
+     * Confirm [kit] with the [groups] typed back, in the order of its groups to type ([IphoneTrustModel.confirmTypedKit]):
+     * each goes into the model's hold exactly as typed, spaces and case and all, and the engine is asked once with them.
+     * Nothing is asked unless [kit] stands on its confirm step, the engine is not busy, and every group holds more than
+     * spaces; the hold takes nothing then. The hold keeps none of them after the ask: its fields are emptied at once, and
+     * the text the engine was handed is the work's own.
+     */
+    fun confirmKit(kit: KitScreen, groups: List<String>) {
+        if (kit.step != KitStep.CONFIRM || snapshot.busy) return
+        if (groups.size != kit.groupsToType.size || groups.any { it.isBlank() }) return
+        val hold = model.kitHold
+        hold.startTyping(kit)
+        try {
+            for (i in groups.indices) hold.type(kit, i, groups[i].toCharArray())
+            model.confirmTypedKit(kit)
+        } finally {
+            for (i in groups.indices) hold.type(kit, i, CharArray(0))
+        }
+    }
+
+    /** From the confirming of [kit] back to its reveal ([IphoneTrustModel.showKitAgain]): once, for the kit under the clock. */
+    fun showKitAgain(kit: KitScreen) = model.showKitAgain(kit)
 
     /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
     fun openItem(itemId: String) = model.openItem(itemId)

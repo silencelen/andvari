@@ -41,6 +41,11 @@ class IphoneTwoStepSetupTest {
         var dropped = false
         var expired = false
 
+        /** While set, an enrolment that no longer stands still gets the key it last got, as a careless engine would give it. */
+        var lenient = false
+        var keyFault = false
+        private val given = HashMap<TwoStepEnrolment, TwoStepKey>()
+
         override suspend fun openTwoStep(): PlainResult {
             opens++
             return inner.openTwoStep()
@@ -48,8 +53,11 @@ class IphoneTwoStepSetupTest {
 
         override fun twoStepKey(enrolment: TwoStepEnrolment): TwoStepKey? {
             keys++
+            if (keyFault) throw IllegalStateException("the engine call failed")
             if (dropped) return null
-            return inner.twoStepKey(enrolment)
+            val key = inner.twoStepKey(enrolment)
+            if (key != null) given[enrolment] = key
+            return key ?: if (lenient) given[enrolment] else null
         }
 
         override suspend fun confirmTwoStep(enrolment: TwoStepEnrolment, code: String): TwoStepResult {
@@ -135,6 +143,7 @@ class IphoneTwoStepSetupTest {
         fun press(id: String, list: IphoneRowList = screens.rows): IphoneRow.Press = assertIs<IphoneRow.Press>(all(list).single { it.id == id }, id)
         fun input(id: String): IphoneRow.Input = assertIs<IphoneRow.Input>(all().single { it.id == id }, id)
         fun line(id: String): IphoneRow.Line = assertIs<IphoneRow.Line>(all().single { it.id == id }, id)
+        fun picture(): IphoneRow.Picture = assertIs<IphoneRow.Picture>(all().single { it.id == QR }, QR)
         fun tap(id: String) {
             press(id).tap.press(emptyMap())
             seen()
@@ -240,7 +249,7 @@ class IphoneTwoStepSetupTest {
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
         const val NEW_KEY = "vault.settings.twoStep.newKey"
-        const val QR = "vault.settings.twoStep.qr.notDrawn"
+        const val QR = "vault.settings.twoStep.qr"
         const val TYPE_KEY = "vault.settings.twoStep.typeKey"
         const val KEY = "vault.settings.twoStep.key"
         const val FIELD = "vault.settings.twoStep.verifyCode"
@@ -279,8 +288,7 @@ class IphoneTwoStepSetupTest {
             assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, SAID, CLOSE), plain(rows.map { it.id }), "with a key")
             assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), plain(b.built(screen, sample).map { it.id }))
             assertEquals(if (enabled) IphonePlaceholder.TWO_STEP_ON else IphonePlaceholder.TWO_STEP_OFF, entry(rows, STATE))
-            assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, entry(rows, QR))
-            assertEquals(IphoneLineLook.QUIET, assertIs<IphoneRow.Line>(rows.single { it.id == QR }).look)
+            assertNull(assertIs<IphoneRow.Picture>(rows.single { it.id == QR }).label, "the picture, not announced, as on Android")
             assertEquals(IphonePlaceholder.TWO_STEP_TYPE_KEY, entry(rows, TYPE_KEY))
             val key = assertIs<IphoneRow.Line>(rows.single { it.id == KEY })
             assertEquals(IphoneLineLook.MONO, key.look)
@@ -694,6 +702,97 @@ class IphoneTwoStepSetupTest {
         b.all()
         assertEquals(0, b.asks.keys - k, "in the on state")
         b.noOtherAsked()
+        b.crashes.none()
+    }
+
+    /** Attack: the picture out of its place, another text than the standing key's URI, or a picture with no key. */
+    @Test
+    fun theSetUpsPictureAnswersTheStandingKeysUriAndStandsOnlyWithAKey() {
+        val b = Bed()
+        val enrolment = b.enrol()
+        val fakeKey = b.fakeKey(enrolment)
+        val card = b.card()
+        assertEquals(card.indexOf(TYPE_KEY) - 1, card.indexOf(QR), "just before the line to type the key: $card")
+        assertTrue(card.none { it.endsWith(".notDrawn") }, "no not-drawn line: $card")
+        val picture = b.picture()
+        assertNull(picture.label, "not announced, as on Android")
+        val keys = b.asks.keys
+        val bytes = assertNotNull(picture.read(), "bytes to draw")
+        assertTrue(bytes.contentEquals(fakeKey.uri.encodeToByteArray()), "exactly the key's URI")
+        assertEquals(keys + 1, b.asks.keys, "asked of the engine at the read")
+
+        // The key's time ran out: nothing to draw, and no picture at the next drawing.
+        b.asks.dropped = true
+        assertNull(picture.read(), "the key ran out")
+        assertTrue(b.all().none { it is IphoneRow.Picture }, "no picture with no key")
+        assertTrue(KEY_GONE in b.card(), "the expired line")
+        b.noOtherAsked()
+        b.crashes.none()
+    }
+
+    /** Attack: a picture kept from a set-up answers a key once that set-up no longer stands, the old key after a new one above all. */
+    @Test
+    fun aKeptPictureAnswersNothingOnceItsSetUpNoLongerStands() {
+        val roads = listOf("verified", "ran out", "closed", "a new key", "a lock", "a fault")
+        assertTrue(roads.size < 20, "bounded")
+        for (road in roads) {
+            val b = Bed()
+            b.asks.lenient = true
+            val first = b.enrol()
+            val oldUri = b.fakeKey(first).uri.encodeToByteArray()
+            val kept = b.picture()
+            assertTrue(assertNotNull(kept.read(), "$road: the bed: bytes to draw").contentEquals(oldUri), "$road: the bed: the key's URI")
+            when (road) {
+                "verified" -> {
+                    b.pressVerify()
+                    assertNull(b.twoStep()?.enrolment, "the bed: done")
+                }
+                "ran out" -> b.asks.dropped = true
+                "closed" -> {
+                    b.tap(CLOSE)
+                    assertNull(b.twoStep(), "the bed: closed")
+                }
+                "a new key" -> {
+                    b.pressVerify()
+                    val on = assertNotNull(b.twoStep())
+                    assertTrue(on.enabled && on.enrolment == null, "the bed: on")
+                    b.m.run({ b.api.fake.settings.replaceTwoStepKey(on, b.code, FakeScenes.PASSWORD) })
+                    b.seen()
+                    val second = assertNotNull(b.twoStep()?.enrolment, "the bed: a new set-up")
+                    assertTrue(second !== first, "the bed: another enrolment")
+                    val fresh = assertNotNull(b.picture().read(), "the bed: the new key draws")
+                    assertTrue(fresh.contentEquals(b.fakeKey(second).uri.encodeToByteArray()), "the bed: the new key's URI")
+                }
+                "a lock" -> b.lock()
+                else -> b.asks.keyFault = true
+            }
+            val after = kept.read()
+            assertNull(after, "$road: nothing to draw")
+            if (road == "a fault") {
+                b.asks.keyFault = false
+                assertNotNull(kept.read(), "the bed: the set-up still stands once the engine answers")
+            }
+            if (road == "a lock") {
+                b.unlock()
+                assertNull(kept.read(), "after the unlock too")
+            }
+            b.noOtherAsked()
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: the key or its URI spelled in the picture's id, its label or its text form. */
+    @Test
+    fun theSetUpsPictureCarriesNoTextOfTheKey() {
+        val b = Bed()
+        val fakeKey = b.fakeKey(b.enrol())
+        val picture = b.picture()
+        assertNotNull(picture.read(), "the bed: bytes to draw")
+        for (held in listOf(fakeKey.uri, fakeKey.secret)) {
+            assertFalse(held in picture.id, "the id")
+            assertFalse(held in (picture.label?.shown() ?: ""), "the label")
+            assertFalse(held in picture.toString(), "the text form")
+        }
         b.crashes.none()
     }
 }

@@ -8,8 +8,11 @@ import io.silencelen.andvari.core.app.AppSnapshot
  * build, so that a tap acts on the frame as it stands at that moment.
  */
 internal object IphoneFrameRows {
-    /** [own], the screen's own rows, with the frame's rows of the snapshot [now] gives in front. */
-    fun inFront(form: IphoneForm, model: IphoneTrustModel, now: () -> AppSnapshot, own: List<IphoneRow>): List<IphoneRow> {
+    /**
+     * [own], the screen's own rows, with the frame's rows of the snapshot [now] gives in front; last of them, while it is
+     * open, the question for the name ([IphoneNameAskRows]), over whatever screen stands.
+     */
+    fun inFront(form: IphoneForm, model: IphoneTrustModel, now: () -> AppSnapshot, actions: IphoneActions, own: List<IphoneRow>): List<IphoneRow> {
         val s = now()
         val frame = buildList {
             // A notice above the screen that stays usable, never a wall.
@@ -25,6 +28,7 @@ internal object IphoneFrameRows {
             val said = model.saidOn(s)?.takeIf { it.section == null && !(fault != null && it.words.own == fault.line) }
             val text = said?.let { IphoneSentences.said(it) }
             if (text != null) add(IphoneRow.Line("frame.said", text, IphoneLineLook.ERROR))
+            IphoneNameAskRows.ask(form, model.nameAsk.value, s, actions)?.let { add(it) }
         }
         return frame + own
     }

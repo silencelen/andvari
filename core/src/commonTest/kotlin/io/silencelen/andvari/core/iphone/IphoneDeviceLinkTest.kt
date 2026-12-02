@@ -46,6 +46,7 @@ class IphoneDeviceLinkTest {
         val shownAsked = ArrayList<Boolean>()
         var startGate: CompletableDeferred<PlainResult>? = null
         var cancelAnswer: PlainResult? = null
+        var showFault = false
 
         override suspend fun revokeDevice(device: DeviceRow, password: String): ProofResult {
             revokes++
@@ -65,6 +66,7 @@ class IphoneDeviceLinkTest {
 
         override fun deviceLinkToShow(screen: DeviceLinkHost.Shown): String? {
             shownAsked += screen === fake.snapshot.account?.deviceLink
+            if (showFault) throw IllegalStateException("the engine call failed")
             return inner.deviceLinkToShow(screen)
         }
 
@@ -208,6 +210,7 @@ class IphoneDeviceLinkTest {
         }
 
         fun ph(id: String): IphoneText.Ph = assertIs<IphoneText.Ph>(line(id).text, id)
+        fun picture(): IphoneRow.Picture = assertIs<IphoneRow.Picture>(all().single { it.id == PICTURE }, PICTURE)
 
         /** Neither the link's digits or approval nor the card's sign-out or setting reached the engine. */
         fun noStepAsked() {
@@ -242,7 +245,7 @@ class IphoneDeviceLinkTest {
         const val TITLE = "vault.deviceLink.title"
         const val TIME = "vault.deviceLink.timeLeft"
         const val LINE = "vault.deviceLink.line"
-        const val PICTURE = "vault.deviceLink.picture.notDrawn"
+        const val PICTURE = "vault.deviceLink.picture"
         const val AS_TEXT = "vault.deviceLink.asText"
         const val LINK = "vault.deviceLink.link"
         const val COPY = "vault.deviceLink.copy"
@@ -413,8 +416,7 @@ class IphoneDeviceLinkTest {
         assertEquals(IphonePlaceholder.DEVICE_ADD, assertIs<IphoneText.Ph>(assertIs<IphoneRow.Title>(b.all().single { it.id == TITLE }).text).placeholder)
         val host = assertIs<DeviceLinkHost.Shown>(b.host())
         assertEquals(IphoneSentences.line(host.line).shown(), b.line(LINE).text.shown())
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, b.ph(PICTURE).placeholder)
-        assertEquals(IphoneLineLook.QUIET, b.line(PICTURE).look)
+        assertEquals(IphonePlaceholder.DEVICE_LINK_QR, assertIs<IphoneText.Ph>(assertNotNull(b.picture().label)).placeholder)
         assertEquals(IphonePlaceholder.DEVICE_LINK_AS_TEXT, b.ph(AS_TEXT).placeholder)
         assertEquals(payload, b.line(LINK).text.shown())
         assertEquals(IphoneLineLook.MONO, b.line(LINK).look)
@@ -800,6 +802,103 @@ class IphoneDeviceLinkTest {
         assertNotEquals(number, c.number(), "a new number")
         c.noStepAsked()
         c.crashes.none()
+        b.crashes.none()
+    }
+
+    /** Attack: the picture out of its place, another text than the link the page shows, or bytes kept from an earlier read. */
+    @Test
+    fun thePictureStandsBeforeTheLinkAsTextAndAnswersTheShownLinksBytesAtEachRead() {
+        val b = Bed()
+        b.start()
+        val page = b.page()
+        assertEquals(page.indexOf(AS_TEXT) - 1, page.indexOf(PICTURE), "just before the as-text line: $page")
+        assertTrue(page.none { it.endsWith(".notDrawn") }, "no not-drawn line: $page")
+        val picture = b.picture()
+        val shown = b.line(LINK).text.shown()
+        val bytes = assertNotNull(picture.read(), "bytes to draw")
+        assertTrue(bytes.contentEquals(shown.encodeToByteArray()), "exactly the link the text line shows")
+        assertTrue(bytes.contentEquals(b.hostLink().payload.encodeToByteArray()), "the engine's link")
+        val asked = b.asks.shownAsked.size
+        assertNotNull(picture.read())
+        assertEquals(asked + 1, b.asks.shownAsked.size, "asked of the engine at the read")
+        assertTrue(b.asks.shownAsked.all { it }, "only the standing object")
+        b.noStepAsked()
+        b.crashes.none()
+    }
+
+    /** Attack: a picture kept from a link answers it once that link moved on, ended, went, gave way to another or was locked. */
+    @Test
+    fun aKeptPictureAnswersNothingOnceItsLinkIsNoLongerTheOneShown() {
+        val roads = listOf("moved on", "confirmed", "ran out", "cancelled", "a new link", "a lock", "a fault")
+        assertTrue(roads.size < 20, "bounded")
+        for (road in roads) {
+            val b = Bed()
+            b.start()
+            val kept = b.picture()
+            assertNotNull(kept.read(), "$road: the bed: bytes to draw")
+            when (road) {
+                "moved on" -> b.to(FakeHostStep.TYPE_DIGITS)
+                "confirmed" -> b.to(FakeHostStep.APPROVED)
+                "ran out" -> b.step { it.end(DeviceLinkHostEnd.EXPIRED) }
+                "cancelled" -> {
+                    b.tap(CANCEL)
+                    assertEquals(1, b.asks.cancels, "the bed: cancelled")
+                    assertFalse(b.host() is DeviceLinkHost.Shown, "the bed: the link is no longer shown")
+                }
+                "a new link" -> {
+                    val first = b.number()
+                    b.to(FakeHostStep.APPROVED)
+                    b.tap(DONE)
+                    b.start()
+                    assertNotEquals(first, b.number(), "the bed: a new number")
+                    assertNotNull(b.picture().read(), "the bed: the new link draws")
+                }
+                "a lock" -> b.lock()
+                else -> b.asks.showFault = true
+            }
+            assertNull(kept.read(), "$road: nothing to draw")
+            if (road == "a fault") {
+                assertFalse(PICTURE in b.page(), "a fault at the build: no picture")
+                b.asks.showFault = false
+                assertNotNull(kept.read(), "the bed: the link still stands once the engine answers")
+            }
+            if (road == "a lock") {
+                b.unlock()
+                assertNull(kept.read(), "after the unlock too")
+            }
+            b.noStepAsked()
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: the link spelled in the picture's id, its label or its text form. */
+    @Test
+    fun thePictureCarriesNoTextOfTheLink() {
+        val b = Bed()
+        b.start()
+        val payload = b.hostLink().payload
+        val picture = b.picture()
+        assertNotNull(picture.read(), "the bed: bytes to draw")
+        assertFalse(payload in picture.id, "the id")
+        assertFalse(payload in assertNotNull(picture.label).shown(), "the label")
+        assertFalse(payload in picture.toString(), "the text form")
+        b.crashes.none()
+    }
+
+    /** Attack: a place still drawn by the dispatcher's fallback loses the rows above every screen or the key it was given. */
+    @Test
+    fun theFallbackListCarriesTheFrameAndTheDispatchersKey() {
+        val b = Bed()
+        b.start()
+        assertNotNull(b.api.fake.session).contactsOpen = true
+        b.publish()
+        assertEquals(listOf("notDrawn.none"), b.ids(), "the bed: the fallback")
+        b.m.fault(null)
+        val list = b.screens.rows
+        val s = b.api.snapshot
+        val place = b.m.placeOf(s)
+        assertEquals("frame.wentWrong", list.rows.first().id, "the rows above every screen first")
+        assertEquals(IphoneScreenRows.keyOf(b.screens.form, place, s, b.m), list.screenKey, "the dispatcher's key")
         b.crashes.none()
     }
 }

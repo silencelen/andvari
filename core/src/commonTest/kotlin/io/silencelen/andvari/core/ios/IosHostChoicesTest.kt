@@ -124,6 +124,53 @@ class IosHostChoicesTest {
         assertFalse(IosHostChoices.KEYCHAIN_SERVICE in oldKeychainServices)
     }
 
+    // ---- the words of the Face ID prompts ----
+
+    /** A reason as the engine could hand one over, built here at run time, with a right-to-left override inside it. */
+    private fun engineReason(): String = buildString {
+        append("device ")
+        append(Char(0x202E))
+        append(" 7")
+    }
+
+    private fun everyPrompt(): List<FaceIdPrompt> =
+        listOf(FaceIdPrompt.Consent, FaceIdPrompt.Unlock, FaceIdPrompt.Confirm(engineReason()), FaceIdPrompt.ConfirmWithoutReason)
+
+    /** Every prompt has a reason the system shows, and every one offers the same way back to the master password. */
+    @Test fun everyFaceIdPromptHasAReasonAndOneSameFallbackButton() {
+        val words = everyPrompt().map(IosHostChoices::faceIdWords)
+        for (w in words) assertTrue(w.reason.isNotBlank(), "a blank reason shows no prompt")
+        val fallback = words.first().fallbackButton
+        assertTrue(fallback.isNotBlank(), "the fallback button is shown")
+        for (w in words) assertEquals(fallback, w.fallbackButton, "one fallback button for every prompt")
+    }
+
+    /** A confirmation shows what the engine names, unchanged, a direction control included. */
+    @Test fun aConfirmationShowsTheEnginesReasonUnchanged() {
+        val plain = engineReason().filter { it != Char(0x202E) }
+        assertEquals(plain, IosHostChoices.faceIdWords(FaceIdPrompt.Confirm(plain)).reason)
+        val marked = engineReason()
+        assertTrue(marked.contains(Char(0x202E)))
+        assertEquals(marked, IosHostChoices.faceIdWords(FaceIdPrompt.Confirm(marked)).reason)
+    }
+
+    /** The three fixed reasons differ, and a confirmation never reads as an unlock. */
+    @Test fun theFixedReasonsDifferAndAConfirmationNeverSaysUnlock() {
+        val consent = IosHostChoices.faceIdWords(FaceIdPrompt.Consent).reason
+        val unlock = IosHostChoices.faceIdWords(FaceIdPrompt.Unlock).reason
+        val confirm = IosHostChoices.faceIdWords(FaceIdPrompt.ConfirmWithoutReason).reason
+        assertEquals(3, setOf(consent, unlock, confirm).size, "three different reasons")
+        assertTrue(unlock.isNotBlank())
+        assertFalse(confirm.contains(unlock), "the confirmation does not hold the unlock's words")
+        assertFalse(unlock.contains(confirm), "nor the unlock the confirmation's")
+    }
+
+    /** Turning quick unlock on and unlocking each show their own title, never the other's. */
+    @Test fun theConsentAndTheUnlockAreNeverSwapped() {
+        assertTrue(IosHostChoices.faceIdWords(FaceIdPrompt.Consent).reason.startsWith("Enable"))
+        assertTrue(IosHostChoices.faceIdWords(FaceIdPrompt.Unlock).reason.startsWith("Unlock"))
+    }
+
     // ---- after a restore: the rig of EngineRestoredTakeTest ----
 
     private class Files : VaultCacheFiles {

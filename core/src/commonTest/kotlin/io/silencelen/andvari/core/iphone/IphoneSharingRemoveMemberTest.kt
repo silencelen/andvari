@@ -201,7 +201,6 @@ class IphoneSharingRemoveMemberTest {
         const val BACK = "vault.sharing.back"
         const val M = "vault.sharing.members."
         const val M_TITLE = "vault.sharing.members.title"
-        const val M_MORE = "vault.sharing.members.more.notDrawn"
         const val M_CLOSE = "vault.sharing.members.close"
         const val VAULT_A = "vault-a"
         const val VAULT_B = "vault-b"
@@ -292,7 +291,7 @@ class IphoneSharingRemoveMemberTest {
         assertEquals(
             listOf(
                 M_TITLE, who(0), b.role(ann), b.rem(ann), M + "offer." + b.actions.memberNumber(ann), who(1), who(2), deleted(2), b.unlist(gone), who(3), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo),
-                who(4), b.role(cy), b.rem(cy), M + "offer." + b.actions.memberNumber(cy), who(5), M + "add", M_MORE, M_CLOSE,
+                who(4), b.role(cy), b.rem(cy), M + "offer." + b.actions.memberNumber(cy), who(5), M + "add", M_CLOSE,
             ),
             b.mine(),
         )
@@ -321,7 +320,7 @@ class IphoneSharingRemoveMemberTest {
         assertTrue(b.press(b.rem(ann)).enabled)
 
         b.put(a, ann, gone, bo, manage = false)
-        assertEquals(listOf(M_TITLE, who(0), who(1), deleted(1), b.unlist(gone), who(2), M_MORE, M_CLOSE), b.mine(), "not manageable")
+        assertEquals(listOf(M_TITLE, who(0), who(1), deleted(1), b.unlist(gone), who(2), M_CLOSE), b.mine(), "not manageable")
         b.crashes.none()
     }
 
@@ -336,7 +335,7 @@ class IphoneSharingRemoveMemberTest {
         assertEquals(emptyList(), b.api.removed)
         assertEquals(emptyList(), b.api.asked())
         assertEquals(
-            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.notDrawn(ann), b.yes(ann), b.cancel(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M + "add", M_MORE, M_CLOSE),
+            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.notDrawn(ann), b.yes(ann), b.cancel(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M + "add", M_CLOSE),
             b.mine(),
         )
         val q = b.ask(b.rem(ann))

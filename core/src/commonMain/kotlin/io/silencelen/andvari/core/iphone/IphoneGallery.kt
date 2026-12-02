@@ -184,6 +184,8 @@ internal class IphoneGallery(private val form: IphoneForm) {
         add(form.tickRow("inputs.tick.disabled", g("a tick that is not enabled"), false))
         add(form.scan("inputs.scan", g("read a code"), true) { text -> form.say(g("a code was read", text.length.toString())) })
         add(form.scan("inputs.scan.disabled", g("a camera that is not enabled"), false) { _ -> })
+        add(IphoneRow.Picture("inputs.picture", g("a picture to scan"), { "andvari gallery picture".encodeToByteArray() }))
+        add(IphoneRow.Picture("inputs.picture.none", null, { null }))
     }
 
     // ---- 4: asks ----

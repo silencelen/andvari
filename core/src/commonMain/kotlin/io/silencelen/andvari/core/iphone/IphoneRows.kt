@@ -206,6 +206,15 @@ sealed class IphoneRow(val id: String) {
     class Scan internal constructor(id: String, val label: IphoneText, val enabled: Boolean, val read: IphoneScanRead) : IphoneRow(id)
 
     /**
+     * A picture to scan: a QR code in byte mode of the bytes [read] answers at the drawing; null: nothing to draw (the
+     * source was let go or may not be read now). The row keeps no copy of the bytes: [read] hands out its source's own
+     * array, which that source wipes when it lets go of it. [label] is what a screen reader says; null: the picture is
+     * not announced. A view that draws it calls [read] at every drawing, draws nothing where it answers null, and keeps
+     * no copy of the bytes or of an image made from them.
+     */
+    class Picture internal constructor(id: String, val label: IphoneText?, val read: () -> ByteArray?) : IphoneRow(id)
+
+    /**
      * A question with two answers, [body] drawn between the question and the answers. [over] false: drawn in place;
      * true: drawn over the screen as the iPhone's own question.
      */

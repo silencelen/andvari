@@ -28,7 +28,7 @@ internal object IphoneTwoStepRows {
     const val CODE_FIELD = "$ROOT.code"
     const val TURN_OFF = "$ROOT.turnOff"
     const val NEW_KEY = "$ROOT.newKey"
-    const val QR = "$ROOT.qr.notDrawn"
+    const val QR = "$ROOT.qr"
     const val TYPE_KEY = "$ROOT.typeKey"
     const val KEY = "$ROOT.key"
     const val VERIFY_FIELD = "$ROOT.verifyCode"
@@ -48,10 +48,24 @@ internal object IphoneTwoStepRows {
         val said = model.saidIn(s, SaidSection.TWO_STEP)?.let { saidText(it) }
         // The key is read here only, for this build; the rows built are handed out and nothing here keeps them.
         val key = screen?.enrolment?.let { model.twoStepKeyForBuild(it) }
-        return card(form, screen, s.busy, contentBusy, model.twoStepOpenAwaited, said, actions, key)
+        return card(form, screen, s.busy, contentBusy, model.twoStepOpenAwaited, said, actions, key) { model.twoStepKeyUriToShow(it) }
     }
 
-    fun card(form: IphoneForm, screen: TwoStepScreen?, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, said: IphoneText?, actions: IphoneActions, key: TwoStepKey? = null): List<IphoneRow> {
+    /**
+     * The card for [screen]; [uriNow] answers, at each drawing of the picture to scan, the bytes of the URI of the key of
+     * the set-up it is given while that set-up still stands, null otherwise.
+     */
+    fun card(
+        form: IphoneForm,
+        screen: TwoStepScreen?,
+        appBusy: Boolean,
+        contentBusy: Boolean,
+        awaited: Boolean,
+        said: IphoneText?,
+        actions: IphoneActions,
+        key: TwoStepKey? = null,
+        uriNow: (TwoStepEnrolment) -> ByteArray? = { null },
+    ): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_TITLE), true, false)
         if (screen == null) {
@@ -65,7 +79,7 @@ internal object IphoneTwoStepRows {
         rows += IphoneRow.Line(STATE, IphoneSentences.placeholder(state), IphoneLineLook.PLAIN)
         val enrolment = screen.enrolment
         if (enrolment != null) {
-            rows += setUpRows(form, enrolment, key, appBusy, awaited, actions)
+            rows += setUpRows(form, enrolment, key, appBusy, awaited, actions, uriNow)
         } else if (screen.enabled) {
             rows += onRows(form, appBusy, awaited, actions)
         } else {
@@ -117,8 +131,9 @@ internal object IphoneTwoStepRows {
     }
 
     /**
-     * While a set-up is under way, in Android's order. With the engine's [key] for it: one quiet line where Android's
-     * picture to scan stands; the line to type the key; the key itself in groups of four, as Android writes it; the code
+     * While a set-up is under way, in Android's order. With the engine's [key] for it: the picture to scan, which keeps
+     * only this very [enrolment] and asks [uriNow] for it at each drawing, so that it draws nothing once another key,
+     * another set-up or none stands; the line to type the key; the key itself in groups of four, as Android writes it; the code
      * from the authenticator app; Verify, which sends that code with this very [enrolment], is drawn off by the form while
      * the code is empty, and is enabled while the engine is not busy and no ask of the card is awaited; its id carries the
      * enrolment object's own number ([IphoneActions.twoStepEnrolmentNumber]), so that a press drawn for one set-up is
@@ -126,13 +141,14 @@ internal object IphoneTwoStepRows {
      * text when the work of Verify ends, whatever its end. With no key (its time ran out): only the line that it has
      * expired, and neither field nor press.
      */
-    private fun setUpRows(form: IphoneForm, enrolment: TwoStepEnrolment, key: TwoStepKey?, appBusy: Boolean, awaited: Boolean, actions: IphoneActions): List<IphoneRow> {
+    private fun setUpRows(form: IphoneForm, enrolment: TwoStepEnrolment, key: TwoStepKey?, appBusy: Boolean, awaited: Boolean, actions: IphoneActions, uriNow: (TwoStepEnrolment) -> ByteArray?): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         if (key == null) {
             rows += IphoneRow.Line(KEY_GONE, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_KEY_GONE), IphoneLineLook.PLAIN)
             return rows
         }
-        rows += IphoneRow.Line(QR, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        // Android does not announce this picture.
+        rows += IphoneRow.Picture(QR, null) { uriNow(enrolment) }
         rows += IphoneRow.Line(TYPE_KEY, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_TYPE_KEY), IphoneLineLook.PLAIN)
         rows += IphoneRow.Line(KEY, IphoneText.Plain(key.secret.chunked(4).joinToString(" ")), IphoneLineLook.MONO)
         val verify = "$VERIFY.${actions.twoStepEnrolmentNumber(enrolment)}"

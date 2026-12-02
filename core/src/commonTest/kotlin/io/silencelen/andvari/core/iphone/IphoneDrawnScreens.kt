@@ -14,7 +14,7 @@ internal const val drawnVaultPrefix = "vault."
  * the not-drawn line no longer does.
  */
 internal fun drawsOpenVault(place: Place, snapshot: AppSnapshot): Boolean =
-    IphoneVaultRows.shows(place, snapshot) || IphoneDeviceLinkRows.shows(place, snapshot) || IphoneKitRows.showsInVault(place, snapshot)
+    IphoneVaultRows.shows(place, snapshot) || IphoneDeviceLinkRows.shows(place, snapshot) || IphoneOpenedRows.shows(place, snapshot) || IphoneKitRows.showsInVault(place, snapshot)
 
 /** Every row of [list] but the frame's has an id of the open vault's list, and there is at least one. */
 internal fun assertOpenVaultRows(list: IphoneRowList, scene: Any) {
@@ -28,9 +28,16 @@ internal fun assertOpenVaultRows(list: IphoneRowList, scene: Any) {
  */
 internal fun keyWithVault(form: IphoneForm, place: Place, snapshot: AppSnapshot, list: IphoneRowList): String {
     val plain = IphoneScreenRows.keyOf(form, place, snapshot)
-    // The kit with a vault open keeps the key of its place: no mark of an opening.
-    if (!drawsOpenVault(place, snapshot) || IphoneKitRows.showsInVault(place, snapshot)) return plain
-    val at = list.screenKey.indexOf(if (IphoneDeviceLinkRows.shows(place, snapshot)) "+deviceLink" else "@vault")
+    // The kit with a vault open has the mark of the vault's opening, as the vault's other pages have.
+    val kit = IphoneKitRows.showsInVault(place, snapshot)
+    if (!drawsOpenVault(place, snapshot) && !kit) return plain
+    val mark = when {
+        kit -> "@vault"
+        IphoneOpenedRows.shows(place, snapshot) -> "+opened"
+        IphoneDeviceLinkRows.shows(place, snapshot) -> "+deviceLink"
+        else -> "@vault"
+    }
+    val at = list.screenKey.indexOf(mark)
     assertTrue(at >= 0 && list.screenKey.substring(0, at) == plain, "the open vault's key: ${list.screenKey}")
     return plain + list.screenKey.substring(at)
 }

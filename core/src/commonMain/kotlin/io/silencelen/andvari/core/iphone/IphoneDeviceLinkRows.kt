@@ -9,7 +9,7 @@ import io.silencelen.andvari.core.app.content.ItemText
 /**
  * The page of a device link made on this phone from Settings' card Your devices, in Android's order: the way back, which
  * leaves the link ([IphoneTrustModel.leaveDeviceLink]); the title; while the link runs, the time it has left; then by
- * its state the engine's line, a quiet line where the picture to scan will stand, the link as text and Copy; the line
+ * its state the engine's line, the picture to scan, the link as text and Copy; the line
  * that a new device picked the link up; on the step of the new device's six digits, the engine's line, the field, what
  * was said under the link and Verify, which sends a ready text once ([IphoneActions.submitDeviceDigits]); the lines of a
  * on the step of approval, the line that names the new device, the master password field, what was said under the link
@@ -24,7 +24,7 @@ internal object IphoneDeviceLinkRows {
     const val TITLE = "$ROOT.title"
     const val TIME_LEFT = "$ROOT.timeLeft"
     const val LINE = "$ROOT.line"
-    const val PICTURE = "$ROOT.picture.notDrawn"
+    const val PICTURE = "$ROOT.picture"
     const val AS_TEXT = "$ROOT.asText"
     const val LINK = "$ROOT.link"
     const val COPY = "$ROOT.copy"
@@ -104,7 +104,10 @@ internal object IphoneDeviceLinkRows {
                 // Read for this build only, from the engine, for the link that stands now.
                 val link = model.deviceLinkToShow(number)
                 if (link != null) {
-                    rows += IphoneRow.Line(PICTURE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+                    // The picture asks the engine at each drawing and keeps no copy of the link.
+                    rows += IphoneRow.Picture(PICTURE, IphoneSentences.placeholder(IphonePlaceholder.DEVICE_LINK_QR)) {
+                        model.deviceLinkToShow(number)?.encodeToByteArray()
+                    }
                     rows += IphoneRow.Line(AS_TEXT, IphoneSentences.placeholder(IphonePlaceholder.DEVICE_LINK_AS_TEXT), IphoneLineLook.QUIET)
                     rows += IphoneRow.Line(LINK, IphoneText.Plain(link), IphoneLineLook.MONO)
                     rows += form.clipPress(COPY, IphoneSentences.placeholder(IphonePlaceholder.DEVICE_LINK_COPY), null, IphonePressStyle.QUIET, true, { model.clipboardClearMs() }) {

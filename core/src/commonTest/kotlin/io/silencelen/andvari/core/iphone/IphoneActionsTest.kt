@@ -167,7 +167,7 @@ class IphoneActionsTest {
             val s = assertNotNull(b.api.snapshot.locked)
             call { a -> b.actions.unlock(s, FakeScenes.PASSWORD, a) }
         },
-        Ask("quickUnlock", FakeScene.LOCKED, QuickUnlockResult.entries) { b ->
+        Ask("quickUnlock", FakeScene.LOCKED, QuickUnlockResult.entries, guarded = true) { b ->
             val s = assertNotNull(b.api.snapshot.locked)
             call { a -> b.actions.quickUnlock(s, a) }
         },

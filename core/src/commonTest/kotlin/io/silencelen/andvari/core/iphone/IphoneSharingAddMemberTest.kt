@@ -198,7 +198,6 @@ class IphoneSharingAddMemberTest {
         const val TITLE = "vault.sharing.title"
         const val ADD = "vault.sharing.members.add"
         const val ADD_AT = "vault.sharing.members.add."
-        const val MORE = "vault.sharing.members.more.notDrawn"
         const val CLOSE = "vault.sharing.members.close"
         const val WARNING_LINE = "vault.sharing.warning.line"
         const val WARNING_CANCEL = "vault.sharing.warning.cancel."
@@ -261,7 +260,7 @@ class IphoneSharingAddMemberTest {
         assertEquals(2, adds.size, "none for the member")
         assertEquals(before.subList(0, at), ids.subList(0, at), "the rows above stay")
         assertEquals(adds, ids.subList(at, at + 2), "where the opening press stood")
-        assertEquals(MORE, ids[at + 2])
+        assertEquals(CLOSE, ids[at + 2])
         assertFalse(ADD in ids, "the opening press is gone")
         val labels = adds.map { b.press(it).label.shown() }
         assertEquals(
@@ -284,7 +283,7 @@ class IphoneSharingAddMemberTest {
             assertTrue(roles <= 2, "the loop's bound")
             b.put(vault(VAULT_A, role), false, ann)
             val drawn = b.ids()
-            assertTrue(MORE in drawn, "the bed: the list stands for $role")
+            assertTrue(CLOSE in drawn,"the bed: the list stands for $role")
             assertEquals(emptyList(), drawn.filter { it.startsWith(ADD) }, "$role")
         }
         b.crashes.none()

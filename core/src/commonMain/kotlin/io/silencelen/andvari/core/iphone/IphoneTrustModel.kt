@@ -142,6 +142,7 @@ class IphoneTrustModel(
     val content: StateFlow<VaultContent?> get() = contentFlow
 
     private fun refreshContent(s: AppSnapshot) {
+        if (s.phase != AppPhase.LOCKED) lockLeaves++
         val now = if (!lockFailed(s) && s.phase == AppPhase.UNLOCKED) api.content else null
         val old = contentFlow.value as? GuardedContent
         // Every content [contentNow] handed over another than the open vault's is retired, as the flow's one is below.
@@ -2945,11 +2946,12 @@ class IphoneTrustModel(
 
     /**
      * Every note of a drawn Remove from the list goes, so that each hold starts anew at the press's next drawing; so do
-     * the notes of the presses that add a contact ([letGoAddDrawn]).
+     * the notes of the presses that add a contact ([letGoAddDrawn]), and the number of an opened link ([letGoOpened]).
      */
     private fun letGoUnlistDrawn() {
         unlistDrawnAtMs.clear()
         letGoAddDrawn()
+        letGoOpened()
     }
 
     /** The number of the member whose question before an offer of the ownership stands on the Sharing page, one at a time; null while none stands. */
@@ -3280,6 +3282,143 @@ class IphoneTrustModel(
     private fun vaultPagesHidden(): Boolean {
         val s = snapshotOrNull() ?: return true
         return !IphoneVaultRows.shows(placeOf(s), s)
+    }
+
+    /** The number of the opened link on show; null while none has one. */
+    private var openedNumberHeld: Long? = null
+
+    /** The opened link the number was given to. */
+    private var openedNumberedFor: OpenedInvite? = null
+
+    /** The last number given to an opened link; never given twice in this model's life. */
+    private var openedCounted = 0L
+
+    /** The number of the opened link on show now, as last given; null for none. */
+    internal val openedNumberNow: Long? get() = openedNumberHeld
+
+    /**
+     * The number of the opened link [opened] for the key of its page: each object the engine publishes gets the next
+     * number and keeps it while it stands, so that no press kept from one link acts on the next. No link lets the number
+     * go, as a lock does ([letGoOpened]).
+     */
+    internal fun openedNumber(opened: OpenedInvite?): Long? {
+        if (opened == null) {
+            letGoOpened()
+            return null
+        }
+        if (opened === openedNumberedFor) return openedNumberHeld
+        openedNumberedFor = opened
+        return (++openedCounted).also { openedNumberHeld = it }
+    }
+
+    /** The number of the opened link and the link it was given to go. */
+    private fun letGoOpened() {
+        openedNumberHeld = null
+        openedNumberedFor = null
+        openedConnecting = null
+        openedGateConfirming = null
+    }
+
+    /** The snapshot of now where the page of an opened link stands and nothing is busy; null otherwise. */
+    private fun openedPageNow(): AppSnapshot? {
+        val s = snapshotOrNull() ?: return null
+        if (s.busy || !IphoneOpenedRows.shows(placeOf(s), s)) return null
+        return s
+    }
+
+    /** Continue on the page of an opened link: the engine is asked once, only while [opened] itself still stands there. */
+    internal fun acknowledgeOpenedKeyChange(opened: OpenedInvite.KeyChanged) {
+        val s = openedPageNow() ?: return
+        if (s.account?.opened !== opened) return
+        act { links.acknowledgeKeyChange(opened) }
+    }
+
+    /** The way out of the page of an opened link: the engine puts it away, only while [opened] itself still stands there. */
+    internal fun dismissOpenedOnPage(opened: OpenedInvite) {
+        val s = openedPageNow() ?: return
+        if (s.account?.opened !== opened) return
+        // The question for the name that this link's Connect opened ends with the page, its act not done.
+        if (nameAskFlow.value?.act?.opened === opened) dropNameAsk()
+        act { links.dismissOpened() }
+    }
+
+    /** The opened link whose connect, asked from its page, is awaited; null while none is. */
+    private var openedConnecting: OpenedInvite.Connect? = null
+
+    /** Whether a connect of [opened] asked from its page is awaited. */
+    internal fun openedConnectAwaited(opened: OpenedInvite.Connect): Boolean = openedConnecting === opened
+
+    /** The opened link whose Trust Gate's confirm, asked from its page, is awaited; null while none is. */
+    private var openedGateConfirming: OpenedInvite.TrustGate? = null
+
+    /** Whether a confirm of the Trust Gate of [opened] asked from its page is awaited. */
+    internal fun openedGateConfirmAwaited(opened: OpenedInvite.TrustGate): Boolean = openedGateConfirming === opened
+
+    /**
+     * Connect on the page of an opened link: [linkAct] with [opened], only while [opened] itself stands on its page,
+     * nothing is busy and no connect of the page is awaited. Where this phone keeps no name, that opens the question for
+     * the name and asks the engine nothing. [done] is called once: when the connect ended (also by a fault or a lock), at
+     * once where the question opened or nothing was asked. The answer is said as a link act's answer is.
+     */
+    internal fun connectOpenedOnPage(opened: OpenedInvite.Connect, done: () -> Unit) {
+        var ended = false
+        val end = {
+            if (!ended) {
+                ended = true
+                if (openedConnecting === opened) openedConnecting = null
+                done()
+            }
+        }
+        val s = openedPageNow()
+        if (s == null || s.account?.opened !== opened || openedConnecting != null) return end()
+        openedConnecting = opened
+        val job = try {
+            startLinkAct(LinkAct.connect(opened)) {}
+        } catch (t: Throwable) {
+            end()
+            throw t
+        }
+        if (job == null) end() else job.invokeOnCompletion { end() }
+    }
+
+    /** The person's name typed into the question for the name: given only while [ask] itself is open and nothing is busy. */
+    internal fun giveOwnNameAsked(ask: NameAsk, name: String) {
+        if (nameAskFlow.value !== ask) return
+        val s = snapshotOrNull() ?: return
+        if (s.busy) return
+        giveOwnName(name)
+    }
+
+    /** Cancel on the question for the name: only while [ask] itself is open. */
+    internal fun dropNameAskAsked(ask: NameAsk) {
+        if (nameAskFlow.value === ask) dropNameAsk()
+    }
+
+    /**
+     * The confirm of the Trust Gate on the page of an opened link: the engine pins that server and goes on, asked once,
+     * only while [opened] itself stands on its page, nothing is busy and no confirm of the page is awaited. [done] is
+     * called once: when the confirm ended (also by a fault or a lock), at once where nothing was asked. The answer is
+     * said as a link act's answer is: nothing where it was done.
+     */
+    internal fun confirmOpenedGateOnPage(opened: OpenedInvite.TrustGate, done: () -> Unit) {
+        var ended = false
+        val end = {
+            if (!ended) {
+                ended = true
+                if (openedGateConfirming === opened) openedGateConfirming = null
+                done()
+            }
+        }
+        val s = openedPageNow()
+        if (s == null || s.account?.opened !== opened || openedGateConfirming != null) return end()
+        openedGateConfirming = opened
+        val job = try {
+            runSaying({ links.confirmOpenedGate(opened) }, { r -> wordsFor(r) })
+        } catch (t: Throwable) {
+            end()
+            throw t
+        }
+        job.invokeOnCompletion { end() }
     }
 
     /** The model's clock as it read when the press that adds a contact was first drawn, by the contact's number (lowered where the clock went back since). */
@@ -4348,6 +4487,19 @@ class IphoneTrustModel(
             if (!Contained.isFault(t)) throw t
             null
         }
+    }
+
+    /**
+     * The bytes of the `otpauth://` URI of the key of the set-up [enrolment], for the picture to scan on Settings' card
+     * Two-step sign-in, read now from the engine at each drawing of the picture: only while that very [enrolment] stands
+     * as [twoStepKeyForBuild] asks it; null otherwise, once the key's time ran out, and where the engine faults. Nothing
+     * here keeps the key, the URI or the bytes.
+     */
+    internal fun twoStepKeyUriToShow(enrolment: TwoStepEnrolment): ByteArray? = try {
+        twoStepKeyForBuild(enrolment)?.uri?.encodeToByteArray()
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        null
     }
 
     /** The time the running link has left, read now from the engine; 0 where the engine faults. */
@@ -5582,9 +5734,64 @@ class IphoneTrustModel(
         act { settings.turnOffQuickUnlock(setting) }
     }
 
-    /** The mark of an awaited ask of Settings' card Quick unlock goes. */
+    /** The marks of an awaited ask of Settings' card Quick unlock and of the lock screen's quick unlock go. */
     private fun letGoQuickUnlock() {
         quickUnlockAsking = null
+        lockQuickAsking = null
+    }
+
+    /** The one mark of the lock screen's quick unlock, while it is awaited; null otherwise. */
+    private var lockQuickAsking: Any? = null
+
+    /**
+     * Goes up at every snapshot the model reads in another phase than [AppPhase.LOCKED]: a lock screen read after it
+     * moved came after the app left the lock. Only compared for change, so its wrap does no harm.
+     */
+    private var lockLeaves = 0
+
+    /** Whether the lock screen's quick unlock is awaited. */
+    internal val lockQuickAwaited: Boolean get() = lockQuickAsking != null
+
+    /**
+     * Quick unlock on the lock screen: the engine opens the vault with the platform's biometric
+     * ([AppApi.quickUnlock]) for the lock screen that stands at the tap, once, as Android asks it. Only while no quick
+     * unlock is awaited, the engine is not busy and [screen] is the lock screen on show; otherwise nothing is launched and
+     * null is answered. Its answer is said where the lock screen's unlock answers are said, and only while the app is
+     * still on the lock that asked: still locked, its mark still standing and [lockLeaves] unmoved since the ask. The
+     * engine builds a new lock screen object when the answer itself changes the offer (quick unlock turned off), and that
+     * lock screen still hears its answer; a lock screen after the app left the lock (an unlock by the master password,
+     * then a new lock) hears nothing of it. A done and a cancelled prompt say nothing, as on Android, and the master
+     * password's field is never read. The mark that refuses a second ask goes when the work ends, whatever its end, and
+     * with [letGoQuickUnlock].
+     */
+    internal fun quickUnlockFromLock(screen: io.silencelen.andvari.core.app.LockedScreen, after: (io.silencelen.andvari.core.app.QuickUnlockResult) -> Unit): Job? {
+        if (lockQuickAsking != null || appBusy()) return null
+        val s = snapshotOrNull() ?: return null
+        if (s.phase != AppPhase.LOCKED || s.locked !== screen) return null
+        val mark = Any()
+        val leaves = lockLeaves
+        lockQuickAsking = mark
+        val job = try {
+            runSaying({ quickUnlock(screen) }, { r ->
+                val onTheSameLock = lockQuickAsking === mark && lockLeaves == leaves && snapshotOrNull()?.phase == AppPhase.LOCKED
+                if (onTheSameLock) lockQuickWords(r) else null
+            }, after)
+        } catch (t: Throwable) {
+            if (lockQuickAsking === mark) lockQuickAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (lockQuickAsking === mark) lockQuickAsking = null }
+        return job
+    }
+
+    /** What the lock screen's quick unlock says: nothing for a done or a cancelled prompt, else as any answer is said. */
+    private fun lockQuickWords(r: io.silencelen.andvari.core.app.QuickUnlockResult): Words? = when (r) {
+        io.silencelen.andvari.core.app.QuickUnlockResult.DONE,
+        io.silencelen.andvari.core.app.QuickUnlockResult.CANCELLED,
+        -> null
+        io.silencelen.andvari.core.app.QuickUnlockResult.USE_PASSWORD -> Words.ph(IphonePlaceholder.QUICK_UNLOCK_USE_PASSWORD)
+        io.silencelen.andvari.core.app.QuickUnlockResult.TURNED_OFF -> Words.ph(IphonePlaceholder.QUICK_UNLOCK_TURNED_OFF)
+        else -> resultWords(r)
     }
 
     /** Launch [ask] under the card's one mark; the mark goes when its work ends, whatever its end, or when it throws. */
@@ -6920,6 +7127,10 @@ class IphoneTrustModel(
         // Every ask of the person's closes with the lock, and what it held goes, in this same call.
         closeAsks()
         kitHold.wipe()
+        // The marks of a kit's retry awaited and of a kit moved on go too: an engine call of a kit from before the lock
+        // never holds the press of a kit made after it.
+        kitRetrying = null
+        kitProceeded = null
         // The earlier versions read for the page, and the choices of another vault, go before the content does. A lock is
         // not a cancel: the engine keeps an unfinished move or copy's plan for a try again after the unlock ([letGoMove]).
         contained { letGoMove(cancel = false) }
@@ -7063,8 +7274,8 @@ class IphoneTrustModel(
 
     /**
      * From the reveal of [kit] to its confirming ([io.silencelen.andvari.core.app.KitApi.proceedToConfirm]), once per
-     * kit object, and only while the model is neither ended nor away, the kit is not covered, no retry is awaited,
-     * [kit] stands on its reveal and is the very kit under the clock. A fault of the call is contained as the kit's own
+     * kit object, and only while the model is neither ended nor away, the kit is not covered, no retry is awaited, the
+     * engine is not busy, [kit] stands on its reveal and is the very kit under the clock. A fault of the call is contained as the kit's own
      * work is: the kit is let go and covered. The hold lets the groups go at the snapshot that leaves the reveal.
      */
     fun proceedKitToConfirm(kit: KitScreen) {
@@ -7072,10 +7283,33 @@ class IphoneTrustModel(
         if (kitRetrying != null) return
         if (kit.step != KitStep.REVEAL) return
         if (kitProceeded === kit) return
+        if (appBusy()) return
         val s = snapshotOrNull() ?: return
         if (kitUnderClock(s) !== kit) return
         kitProceeded = kit
         kitContained { api.kit.proceedToConfirm(kit) }
+    }
+
+    /**
+     * From the confirming of [kit] back to its reveal ([io.silencelen.andvari.core.app.KitApi.showKitAgain]), once per
+     * kit object, and only while the model is neither ended nor away, the kit is not covered, no retry is awaited, the
+     * engine is not busy, [kit] stands on its confirm step and is the very kit under the clock. What was typed into the
+     * hold for [kit] goes first. A fault of the call is contained as the kit's own work is: the kit is let go and
+     * covered. The reveal is read again from the engine at its first drawing.
+     */
+    fun showKitAgain(kit: KitScreen) {
+        if (closed || away || kitCoverFlow.value) return
+        if (kitRetrying != null) return
+        if (kit.step != KitStep.CONFIRM) return
+        if (kitProceeded === kit) return
+        if (appBusy()) return
+        val s = snapshotOrNull() ?: return
+        if (kitUnderClock(s) !== kit) return
+        kitProceeded = kit
+        kitContained {
+            kitHold.wipe()
+            api.kit.showKitAgain(kit)
+        }
     }
 
     // ---- a sign-in's two-step code that the engine already used ----
@@ -8154,32 +8388,37 @@ class IphoneTrustModel(
      * sent), the person is asked for it first ([nameAsk]); the model never fills one in. [after] sees the act's result.
      */
     fun linkAct(act: LinkAct, after: (IntentResult) -> Unit = {}) {
-        val s = snapshotOrNull() ?: return
+        startLinkAct(act, after)
+    }
+
+    /** [linkAct], answering the job of the act it launched; null where it launched none (the name asked first, a fault). */
+    private fun startLinkAct(act: LinkAct, after: (IntentResult) -> Unit): Job? {
+        val s = snapshotOrNull() ?: return null
         val name = try {
             api.links.ownName()
         } catch (t: Throwable) {
             if (!Contained.isFault(t)) throw t
             fault(null)
-            return
+            return null
         }
         if (name == null) {
             contained { askName(act, after, s) }
-            return
+            return null
         }
         val intent: suspend AppApi.() -> IntentResult = when (act.kind) {
             LinkActKind.MAKE_CONNECT_LINK -> { { links.createConnectLink(act.shares, act.minutes) } }
             LinkActKind.MAKE_INVITATION -> { { links.createInvitation(act.minutes) } }
             LinkActKind.CONNECT -> {
-                val opened = act.opened ?: return
+                val opened = act.opened ?: return null
                 { links.connect(opened) }
             }
             LinkActKind.RETRY_CONNECTION -> {
-                val prompt = act.prompt ?: return
+                val prompt = act.prompt ?: return null
                 { links.retryConnection(prompt) }
             }
         }
         // NAME_NEEDED is said by the question itself, not as a refusal under the screen's top.
-        runSaying(intent, { r -> if (nameNeeded(r)) null else wordsFor(r) }) { r ->
+        return runSaying(intent, { r -> if (nameNeeded(r)) null else wordsFor(r) }) { r ->
             if (nameNeeded(r)) {
                 val now = api.snapshot
                 current(act, now)?.let { askName(it, after, now) }

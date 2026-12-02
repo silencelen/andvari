@@ -4,6 +4,7 @@ package io.silencelen.andvari.core.ios
 
 import io.silencelen.andvari.core.app.BlobStore
 import io.silencelen.andvari.core.app.FillSnapshotStore
+import io.silencelen.andvari.core.app.FillUnlockStore
 import io.silencelen.andvari.core.app.SaveQueue
 import io.silencelen.andvari.core.app.SaveQueueStore
 import io.silencelen.andvari.core.app.content.StrictBlobStore
@@ -312,6 +313,38 @@ internal class FileFillSnapshots(private val path: String, private val protectio
         runCatching { NSFileManager.defaultManager.removeItemAtPath(path, error = null) }
         runCatching { NSFileManager.defaultManager.removeItemAtPath("$path.tmp", error = null) }
     }
+}
+
+/**
+ * The record the app hands its extensions so that they can unlock for filling ([FillUnlockStore]), in one file of the
+ * App Group: replaced by a rename so a reader sees the old record or the new one, never a torn one; excluded from
+ * backup, with the protection class [protection] ([FileClasses]). A class of its own, apart from [FileFillSnapshots]:
+ * the record and the fill snapshot are never one file. Never throws.
+ */
+internal class FileFillUnlock(private val path: String, private val protection: Any?) : FillUnlockStore {
+    override fun write(bytes: ByteArray): Boolean = runCatching {
+        val fm = NSFileManager.defaultManager
+        fm.createDirectoryAtPath(path.substringBeforeLast('/'), withIntermediateDirectories = true, attributes = null, error = null)
+        val tmp = "$path.tmp"
+        val attributes = mapOf<Any?, Any?>(NSFileProtectionKey to protection)
+        if (!fm.createFileAtPath(tmp, contents = bytes.toNSData(), attributes = attributes)) return@runCatching false
+        if (rename(tmp, path) != 0) {
+            fm.removeItemAtPath(tmp, error = null)
+            return@runCatching false
+        }
+        NSURL.fileURLWithPath(path).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
+        true
+    }.getOrDefault(false)
+
+    override fun read(): ByteArray? = runCatching { NSFileManager.defaultManager.contentsAtPath(path)?.toByteArray() }.getOrNull()
+
+    /** True only when neither the record nor a temporary file of a write is left. */
+    override fun delete(): Boolean = runCatching {
+        val fm = NSFileManager.defaultManager
+        fm.removeItemAtPath(path, error = null)
+        fm.removeItemAtPath("$path.tmp", error = null)
+        !fm.fileExistsAtPath(path) && !fm.fileExistsAtPath("$path.tmp")
+    }.getOrDefault(false)
 }
 
 /**

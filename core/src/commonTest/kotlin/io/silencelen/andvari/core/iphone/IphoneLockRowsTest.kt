@@ -120,7 +120,6 @@ private class LockBed(scene: FakeScene = FakeScene.LOCKED) {
         const val END = "lock.end"
         const val SIGN_IN_AGAIN = "lock.signInAgain"
         const val SIGN_OUT = "lock.signOut"
-        const val QUICK = "lock.quick.notDrawn"
         const val FORGET = "lock.forget.notDrawn"
         const val DELETION = "lock.deletion.notDrawn"
     }
@@ -183,7 +182,6 @@ class IphoneLockRowsTest {
         ended.crashes.none()
 
         val quiet: List<Triple<String, String, (LockBed) -> Unit>> = listOf(
-            Triple("quick unlock", LockBed.QUICK) { c -> c.lockWith(c.other(quick = true)) },
             Triple("damaged record", LockBed.FORGET) { c -> c.lockWith(c.other(), card = InstanceCardState.Damaged()) },
         )
         // The offer to forget after an unknown deletion is drawn now: where the engine gives no check, nothing stands in its place.

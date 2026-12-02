@@ -99,14 +99,18 @@ class IphoneFrameRowsTest {
     fun theNotDrawnListCarriesTheFrameToo() {
         val b = RowsBed(FakeScene.KIT_CONFIRM)
         val place = b.m.placeOf(b.api.snapshot)
-        assertNotNull(place.screen, "the bed: a screen not drawn yet")
+        val screen = assertNotNull(place.screen, "the bed: a place with a screen")
         b.m.fault(null)
-        val l = b.screens.rows
+        val l = IphoneScreenRows.notDrawn(
+            b.screens.form, place,
+            { own -> IphoneFrameRows.inFront(b.screens.form, b.m, { b.api.snapshot }, b.screens.actions, own) },
+            IphoneScreenRows.keyOf(b.screens.form, place, b.api.snapshot),
+        )
         assertEquals(IphoneScreenRows.keyOf(b.screens.form, place, b.api.snapshot), l.screenKey, "the screen's key")
         assertEquals("frame.wentWrong", l.rows.first().id, "the fault's line first: ${ids(b, l)}")
         assertEquals(1, linesOf(b, l, IphonePlaceholder.WENT_WRONG), "the fault's line: ${ids(b, l)}")
         val last = assertIs<IphoneRow.Line>(l.rows.last(), "the not-drawn line last")
-        assertEquals(IphoneKitRows.ENTRY + "notDrawn", last.id)
+        assertEquals("notDrawn." + screen.simpleName, last.id)
         b.crashes.none()
     }
 

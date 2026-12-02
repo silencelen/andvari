@@ -240,7 +240,7 @@ class IphoneTwoStepOnTest {
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
         const val NEW_KEY = "vault.settings.twoStep.newKey"
-        const val QR = "vault.settings.twoStep.qr.notDrawn"
+        const val QR = "vault.settings.twoStep.qr"
         const val TYPE_KEY = "vault.settings.twoStep.typeKey"
         const val KEY = "vault.settings.twoStep.key"
         const val VERIFY_FIELD = "vault.settings.twoStep.verifyCode"

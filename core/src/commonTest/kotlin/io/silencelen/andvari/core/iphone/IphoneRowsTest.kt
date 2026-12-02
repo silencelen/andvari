@@ -352,10 +352,11 @@ class IphoneRowsTest {
     @Test
     fun aScreenNotDrawnYetSaysSo() {
         val b = RowsBed(FakeScene.KIT_CONFIRM)
-        val screen = assertNotNull(b.m.placeOf(b.api.snapshot).screen, "the bed: a screen not drawn yet")
-        val l = b.screens.rows
+        val place = b.m.placeOf(b.api.snapshot)
+        val screen = assertNotNull(place.screen, "the bed: a place with a screen")
+        val l = IphoneScreenRows.notDrawn(b.screens.form, place)
         val line = assertIs<IphoneRow.Line>(l.rows.single())
-        assertTrue(screen == io.silencelen.andvari.core.app.EntryScreen.Kit::class && line.id == IphoneKitRows.ENTRY + "notDrawn", line.id)
+        assertEquals("notDrawn." + screen.simpleName, line.id)
         assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, assertIs<IphoneText.Ph>(line.text).placeholder)
     }
 }

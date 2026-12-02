@@ -16,7 +16,7 @@ import io.silencelen.andvari.core.app.KitStep
  * refusal's lines and the idle warning, each in the error look; then the step. Making: its line with a spinner.
  * Not made: the line by the kit's reason, the line that names the account and the server, the master password and the
  * main press that makes the kit again. The reveal draws the kit from the model's hold and its press on to the confirming
- * ([reveal]); the confirm draws one quiet not-drawn line.
+ * ([reveal]); the confirm draws the fields to type groups back and its two presses ([confirm]).
  */
 internal object IphoneKitRows {
     /** The prefix of every id of the journey's kit. */
@@ -75,7 +75,35 @@ internal object IphoneKitRows {
             KitStep.MAKING -> rows += IphoneRow.Waiting(p + "making", IphoneSentences.placeholder(IphonePlaceholder.KIT_MAKING), true, false, 0)
             KitStep.NOT_MADE -> rows += notMade(form, p, s, kit, actions)
             KitStep.REVEAL -> rows += reveal(form, model, p, s, kit, actions)
-            KitStep.CONFIRM -> rows += IphoneRow.Line(p + "notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+            KitStep.CONFIRM -> rows += confirm(form, p, s, kit, actions)
+        }
+        return rows
+    }
+
+    /**
+     * The confirm step of [kit], in Android's order: the title that names the groups to type; the tries line, quiet, only
+     * after a wrong entry; one field per group to type, labelled with the group's number, shown as typed but never
+     * learned or suggested, in a fixed-width face; the main press, which hands every field to
+     * [IphoneActions.confirmKit] for [kit], the kit at the tap, exactly as typed and in the order of the groups to type;
+     * the quiet press back to the reveal ([IphoneActions.showKitAgain]). Each press lets every field go at the tap,
+     * whatever follows; a field with nothing but spaces asks nothing.
+     */
+    private fun confirm(form: IphoneForm, p: String, s: AppSnapshot, kit: KitScreen, actions: IphoneActions): List<IphoneRow> {
+        val fields = List(kit.groupsToType.size) { p + "group" + it }
+        val rows = ArrayList<IphoneRow>()
+        kit.confirmLine?.let { rows += IphoneRow.Title(p + "title", IphoneSentences.line(it), false, false) }
+        if (kit.failedTries > 0) rows += IphoneRow.Line(p + "tries", IphoneText.ph(IphonePlaceholder.KIT_FAILED_TRIES, kit.failedTries.toString()), IphoneLineLook.QUIET)
+        kit.groupsToType.forEachIndexed { i, n ->
+            rows += form.input(fields[i], IphoneText.ph(IphonePlaceholder.KIT_GROUP_FIELD, n.toString()), IphoneInputKind.NO_LEARN, true, false, false, false, null)
+        }
+        rows += form.press(p + "confirm", IphoneText.ph(IphonePlaceholder.KIT_CONFIRM), null, IphonePressStyle.MAIN, !s.busy, s.busy, fields) { texts, run ->
+            val groups = fields.map { texts[it].orEmpty() }
+            run.answered(fields)
+            if (groups.none { it.isBlank() }) actions.confirmKit(kit, groups)
+        }
+        rows += form.press(p + "again", IphoneText.ph(IphonePlaceholder.KIT_SHOW_AGAIN), null, IphonePressStyle.QUIET, !s.busy, false, emptyList()) { _, run ->
+            run.answered(fields)
+            actions.showKitAgain(kit)
         }
         return rows
     }
@@ -85,7 +113,8 @@ internal object IphoneKitRows {
      * the kit under the clock and may be drawn; otherwise nothing. In Android's order: the title; the keep-private line
      * in the error look; the email and the server, each a value in its own line; the date after its label; the groups
      * as one numbered, large code row, built from the hold's arrays at this drawing and kept by nothing here; the
-     * quiet not-drawn line where Android draws the picture to scan; the account's ID line; the how-to-recover line; the
+     * picture to scan, whose read answers the hold's bytes of [kit] only while the hold may still show [kit] and copies
+     * nothing; the account's ID line; the how-to-recover line; the
      * main press, which asks [IphoneActions.proceedKitToConfirm] for [kit], the kit at the tap.
      */
     private fun reveal(form: IphoneForm, model: IphoneTrustModel, p: String, s: AppSnapshot, kit: KitScreen, actions: IphoneActions): List<IphoneRow> {
@@ -103,7 +132,8 @@ internal object IphoneKitRows {
         rows += IphoneRow.Gap(p + "dateGap")
         rows += IphoneRow.Code(p + "groups", IphoneText.Plain(""), List(hold.groupCount) { hold.group(it)?.concatToString().orEmpty() }, true, true)
         rows += IphoneRow.Gap(p + "groupsGap")
-        rows += IphoneRow.Line(p + "notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        // Android's picture has no description, so the row is not announced.
+        rows += IphoneRow.Picture(p + "picture", null) { hold.qrPayloadFor(kit) }
         rows += IphoneRow.Gap(p + "pictureGap")
         rows += IphoneRow.Line(p + "accountId", IphoneSentences.line(idLine), IphoneLineLook.PLAIN)
         rows += IphoneRow.Line(p + "howToRecover", IphoneSentences.key(CopyKey.KIT_HOW_TO_RECOVER), IphoneLineLook.PLAIN)

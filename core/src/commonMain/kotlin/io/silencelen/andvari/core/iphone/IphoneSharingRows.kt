@@ -109,7 +109,6 @@ internal object IphoneSharingRows {
     const val MEMBER_DELETED = "deleted"
     const val MEMBERS_INCOMPLETE = "vault.sharing.members.incomplete"
     const val MEMBERS_ADD = "vault.sharing.members.add"
-    const val MEMBERS_MORE = "vault.sharing.members.more.notDrawn"
     const val MEMBERS_CLOSE = "vault.sharing.members.close"
 
     /** A member's press Change role and its question, by the model's number of the member; the quiet line of what the role allows. */
@@ -235,8 +234,7 @@ internal object IphoneSharingRows {
      * the first row of each user only; the
      * approved line why the list may be incomplete; where the list can be managed and the contacts are not open, the
      * quiet press that opens them ([IphoneActions.addSomeone]), enabled as Close is, and where they are open, in its
-     * place, a press per contact who can be added ([addRows]); one quiet line where Android's other
-     * presses for the members stand, as they are not drawn; and Close ([IphoneActions.closeMembers]), enabled while nothing is busy and no ask of
+     * place, a press per contact who can be added ([addRows]); and Close ([IphoneActions.closeMembers]), enabled while nothing is busy and no ask of
      * the page runs. A member's rows carry their place in the list, never a person's id or name.
      */
     private fun membersRows(form: IphoneForm, account: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
@@ -277,7 +275,6 @@ internal object IphoneSharingRows {
             actions.addDrawn(emptyList())
             emptyList()
         }
-        rows += IphoneRow.Line(MEMBERS_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         rows += form.press(MEMBERS_CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, actions.sharingCreateFree, false, emptyList()) { _, run ->
             actions.closeMembers()
             run.done()
@@ -671,7 +668,7 @@ internal object IphoneSharingRows {
     }
 
     /** A line of the shared code with every value shown as one safe line, as a name is. */
-    private fun line(l: CopyLine): IphoneText = IphoneText.of(CopyLine(l.key, l.values.map { label(it) }))
+    internal fun line(l: CopyLine): IphoneText = IphoneText.of(CopyLine(l.key, l.values.map { label(it) }))
 
     private fun label(text: String): String = ItemText.label(text)
 

@@ -232,7 +232,6 @@ class IphoneSharingAddSomeoneTest {
         const val TITLE = "vault.sharing.title"
         const val M = "vault.sharing.members."
         const val ADD = "vault.sharing.members.add"
-        const val MORE = "vault.sharing.members.more.notDrawn"
         const val CLOSE = "vault.sharing.members.close"
         const val VAULT_A = "vault-a"
         const val VAULT_B = "vault-b"
@@ -277,7 +276,7 @@ class IphoneSharingAddSomeoneTest {
 
     /** Attack: the press for a reader or a writer, with no members list, or while the contacts are open. */
     @Test
-    fun theOpeningPressStandsAboveTheQuietLineOnlyForAManagerWhileTheContactsAreClosed() {
+    fun theOpeningPressStandsAboveCloseOnlyForAManagerWhileTheContactsAreClosed() {
         val b = Bed()
         val a = b.ready()
         assertFalse(ADD in b.ids(), "no members list")
@@ -285,7 +284,7 @@ class IphoneSharingAddSomeoneTest {
         b.put(a, true, ann)
         val ids = b.ids()
         assertEquals(1, ids.count { it == ADD })
-        assertEquals(ids.indexOf(MORE) - 1, ids.indexOf(ADD), "directly above the quiet line")
+        assertEquals(ids.indexOf(CLOSE) - 1, ids.indexOf(ADD), "directly above Close")
         assertTrue(b.press(ADD).enabled)
         var bounded = 0
         for (role in listOf(RoleInVault.READER, RoleInVault.WRITER)) {
@@ -293,14 +292,14 @@ class IphoneSharingAddSomeoneTest {
             assertTrue(bounded <= 2, "the loop's bound")
             b.put(vault(VAULT_A, role), false, ann)
             val drawn = b.ids()
-            assertTrue(MORE in drawn, "the bed: the list stands for $role")
+            assertTrue(CLOSE in drawn,"the bed: the list stands for $role")
             assertFalse(ADD in drawn, "$role")
         }
         b.put(a, true, ann)
         b.elsewhere()
         assertTrue(b.contactsOpen(), "the bed: the contacts open")
         val open = b.ids()
-        assertTrue(MORE in open, "the quiet line stands")
+        assertTrue(CLOSE in open, "Close stands")
         assertFalse(ADD in open, "with the contacts open")
         b.crashes.none()
     }
@@ -487,7 +486,7 @@ class IphoneSharingAddSomeoneTest {
         assertTrue(b.shows(), "the pages show")
         val ids = b.ids()
         assertTrue(TITLE in ids, "the page draws")
-        assertFalse(MORE in ids, "no members list")
+        assertFalse(CLOSE in ids, "no members list")
         b.crashes.none()
 
         val p = Bed()

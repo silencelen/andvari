@@ -215,7 +215,6 @@ class IphoneSharingOfferOwnerTest {
         const val BACK = "vault.sharing.back"
         const val M = "vault.sharing.members."
         const val M_TITLE = "vault.sharing.members.title"
-        const val M_MORE = "vault.sharing.members.more.notDrawn"
         const val M_CLOSE = "vault.sharing.members.close"
         const val VAULT_A = "vault-a"
         const val VAULT_B = "vault-b"
@@ -311,7 +310,7 @@ class IphoneSharingOfferOwnerTest {
         assertEquals(
             listOf(
                 M_TITLE, who(0), b.role(ann), b.rem(ann), b.off(ann), who(1), who(2), deleted(2), b.unlist(gone), who(3), b.role(bo), b.rem(bo), b.off(bo),
-                who(4), b.role(cy), b.rem(cy), b.off(cy), M + "add", M_MORE, M_CLOSE,
+                who(4), b.role(cy), b.rem(cy), b.off(cy), M + "add", M_CLOSE,
             ),
             b.mine(),
         )
@@ -353,7 +352,7 @@ class IphoneSharingOfferOwnerTest {
         assertEquals(emptyList(), b.api.offered)
         assertEquals(emptyList(), b.api.asked())
         assertEquals(
-            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.off(ann), b.body(ann), b.yes(ann), b.cancel(ann), who(1), b.role(bo), b.rem(bo), b.off(bo), M + "add", M_MORE, M_CLOSE),
+            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.off(ann), b.body(ann), b.yes(ann), b.cancel(ann), who(1), b.role(bo), b.rem(bo), b.off(bo), M + "add", M_CLOSE),
             b.mine(),
         )
         val q = b.ask(b.off(ann))

@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.app.QuickUnlockSetting
 import io.silencelen.andvari.core.app.QuickUnlockState
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
+import io.silencelen.andvari.core.app.fake.FakeScenes
 import io.silencelen.andvari.core.app.content.FakeVaultContent
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
@@ -397,6 +398,34 @@ class IphoneQuickUnlockCardTest {
                 assertTrue(rows.none { it.enabled }, "$appBusy $contentBusy $awaited")
             }
         }
+        b.crashes.none()
+    }
+
+    /** Attack: a Turn on cut by a lock that leaves the card off or refusing after the next unlock, or its late answer said there. */
+    @Test
+    fun aLockWhileTurnOnIsAwaitedLeavesTheCardFreeAfterTheNextUnlock() {
+        val b = Bed()
+        b.open()
+        b.state(QuickUnlockState.OFF)
+        val held = CompletableDeferred<Unit>()
+        b.asks.gate = held
+        b.tap(TURN_ON)
+        assertTrue(b.m.quickUnlockAwaited, "the bed: awaited")
+        b.lock()
+        b.m.run({ unlock(assertNotNull(snapshot.locked), FakeScenes.PASSWORD) })
+        b.seen()
+        b.open()
+        b.state(QuickUnlockState.OFF)
+        assertFalse(b.m.quickUnlockAwaited, "not awaited after the lock")
+        assertTrue(b.press(TURN_ON).enabled, "Turn on is on")
+        b.asks.gate = null
+        b.asks.answer = QuickEnrolResult.CANCELLED
+        b.tap(TURN_ON)
+        assertEquals(2, b.asks.turnOns.size, "a new Turn on asks")
+        b.asks.answer = QuickEnrolResult.FAILED
+        held.complete(Unit)
+        b.seen()
+        assertEquals(listOf(TITLE, LINE, TURN_ON), b.card(), "the late answer of the first says nothing on the card")
         b.crashes.none()
     }
 

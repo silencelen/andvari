@@ -17,7 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
  * kept. What the engine itself made of the kit, and what the Swift side makes of what it draws, are theirs: a
  * [KitDocument]'s own strings cannot be wiped from here, and a text the screen builds to draw a group cannot either.
  *
- * Swift draws a group from [group] each time it draws (the array itself, not a copy), the QR from [qrPayload], and
+ * Swift draws a group from [group] each time it draws (the array itself, not a copy), the QR from the reveal's
+ * picture row (which reads [qrPayloadFor]), and
  * reads [changes] to know when to draw again; the typed fields go in through [type], one array per change.
  */
 class KitHold internal constructor(
@@ -82,6 +83,12 @@ class KitHold internal constructor(
 
     /** The kit QR's payload as bytes, for a QR drawn in byte mode; null when no reveal is held. */
     fun qrPayload(): ByteArray? = qr
+
+    /**
+     * The QR payload of [kit]'s reveal, the array the hold wipes; null unless the reveal held is [kit]'s and [kit] may be
+     * read now (the kit under the clock, not covered, the app on show, the model not ended). Reads nothing of the engine.
+     */
+    internal fun qrPayloadFor(kit: KitScreen): ByteArray? = if (revealedFor === kit && mayRead(kit)) qr else null
 
     /** The date printed on the kit, unix milliseconds; null when no reveal is held. */
     val madeAtMs: Long? get() = madeAt

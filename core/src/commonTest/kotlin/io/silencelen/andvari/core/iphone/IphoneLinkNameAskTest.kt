@@ -1,172 +1,243 @@
 package io.silencelen.andvari.core.iphone
 
-import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.ConnectResult
 import io.silencelen.andvari.core.app.CopyKey
-import io.silencelen.andvari.core.app.LinkCreateResult
-import io.silencelen.andvari.core.app.LinkLifetimes
 import io.silencelen.andvari.core.app.LinksApi
 import io.silencelen.andvari.core.app.OpenedInvite
-import io.silencelen.andvari.core.app.OwnLinkKind
-import io.silencelen.andvari.core.app.fake.FakeAccount
+import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/**
- * On a phone signed in to an account made on another device, the phone does not know the name the account goes by in
- * its links, and the server serves none. Before anything is made or sent, the model asks for it, once, never invents
- * one, keeps a refused name's text for its field, and then goes on with what the person was doing. Android's model
- * cases, over the iPhone's fake.
- */
+/** The question for the person's own name that Connect on an opened link's page opens, drawn over the screen. */
 class IphoneLinkNameAskTest {
-    private fun at(scene: FakeScene, wrap: (FakeAppApi) -> AppApi = { it }): Pair<FakeAppApi, IphoneTrustModel> {
-        val fake = fake(scene)
-        return fake to model(wrap(fake))
-    }
+    /** The engine's links, counting the connects asked. */
+    private class Counted(val inner: LinksApi) : LinksApi by inner {
+        var connects = 0
 
-    /** As on a second device: this phone keeps no name for the signed-in account. */
-    private fun madeElsewhere(api: FakeAppApi): FakeAccount {
-        val origin = assertNotNull(api.snapshot.instance).label.origin
-        val me = assertNotNull(api.script.server(origin)).accounts.values.single { it.email.equals(FakeScenes.EMAIL, ignoreCase = true) }
-        me.nameHere = null
-        assertNull(api.links.ownName())
-        return me
-    }
-
-    private fun ownLinks(api: FakeAppApi) = assertNotNull(assertNotNull(api.snapshot.account).links).links
-
-    /** Attack: a link is made with an invented name, or a refused name is kept. */
-    @Test
-    fun makingAConnectLinkAsksForTheNameKeepsARefusedOneAndThenMakesTheLink() {
-        val (api, m) = at(FakeScene.VAULTS)
-        madeElsewhere(api)
-        m.run({ links.openLinks() })
-        var cleared = false
-        m.linkAct(LinkAct.makeConnectLink(emptyList(), 60)) { cleared = it.done }
-        val ask = assertNotNull(m.nameAsk.value, "the question for the name")
-        assertEquals(LinkActKind.MAKE_CONNECT_LINK, ask.act.kind)
-        assertNull(ask.refused)
-        assertEquals("", ask.typed, "the field starts empty")
-        assertTrue(ownLinks(api).isEmpty(), "nothing was made")
-        assertNull(m.saidOn(api.snapshot), "no refusal under the top: the question says it")
-
-        m.giveOwnName(" Ada ")
-        assertEquals(CopyKey.LINK_NAME_NOT_A_NAME, assertNotNull(m.nameAsk.value).refused)
-        assertEquals(" Ada ", assertNotNull(m.nameAsk.value).typed, "what was typed is kept for the field")
-        assertNull(api.links.ownName())
-        assertTrue(ownLinks(api).isEmpty())
-
-        m.giveOwnName("Ada L")
-        assertNull(m.nameAsk.value)
-        assertEquals("Ada L", api.links.ownName())
-        assertEquals(OwnLinkKind.CONNECT, ownLinks(api).single().kind)
-        assertTrue(cleared, "what the screen does after the link was made ran once it was made")
-
-        m.linkAct(LinkAct.makeConnectLink(emptyList(), 60))
-        assertNull(m.nameAsk.value)
-        assertEquals(2, ownLinks(api).size, "asked once: the next link goes straight on")
-    }
-
-    /** Attack: an invitation is sent with no name, or the name is asked and the invitation dropped. */
-    @Test
-    fun makingAnInvitationAsksForTheNameFirstThenMakesTheInvitation() {
-        val (api, m) = at(FakeScene.RECOVERY)
-        madeElsewhere(api)
-        m.run({ links.openLinks() })
-        assertTrue(assertNotNull(assertNotNull(api.snapshot.account).links).invitationsAllowed)
-        m.linkAct(LinkAct.makeInvitation(LinkLifetimes.IN_PERSON_MINUTES))
-        assertEquals(LinkActKind.MAKE_INVITATION, assertNotNull(m.nameAsk.value).act.kind)
-        assertTrue(ownLinks(api).isEmpty())
-        m.giveOwnName("Ada")
-        assertNull(m.nameAsk.value)
-        assertEquals(OwnLinkKind.INVITATION, ownLinks(api).single().kind)
-    }
-
-    /** A phone whose engine says it has a name, but whose call still answers NAME_NEEDED (nothing sent). */
-    private class NameNotReallyKept(val fake: FakeAppApi) : AppApi by fake {
-        override val links: LinksApi = object : LinksApi by fake.links {
-            override fun ownName(): String? = fake.links.ownName() ?: "stale"
+        override suspend fun connect(prompt: OpenedInvite.Connect): ConnectResult {
+            connects++
+            return inner.connect(prompt)
         }
     }
 
-    /** Attack: NAME_NEEDED is said as a refusal, or Connect goes on with another link than the one asked about. */
-    @Test
-    fun connectOnAPastedLinkAsksForTheNameWhenTheCallAnswersNameNeededThenConnectsTheSameLink() {
-        val (api, m) = at(FakeScene.OPENED_CONNECT) { NameNotReallyKept(it) }
-        val me = madeElsewhere(api)
-        val opened = assertNotNull(assertNotNull(api.snapshot.account).opened) as OpenedInvite.Connect
-        val contacts = me.contacts.size
-        m.linkAct(LinkAct.connect(opened))
-        val ask = assertNotNull(m.nameAsk.value, "NAME_NEEDED opens the question")
-        assertSame(opened, ask.act.opened, "for the same opened link")
-        assertSame(opened, assertNotNull(api.snapshot.account).opened, "the question \"Connect with …?\" stays")
-        assertNull(m.saidOn(api.snapshot), "NAME_NEEDED is not said as a refusal")
-        assertEquals(contacts, me.contacts.size, "nothing was answered")
-
-        m.giveOwnName("Ada")
-        assertNull(m.nameAsk.value)
-        assertTrue(assertNotNull(api.snapshot.account).opened is OpenedInvite.Connected, "Connect went on with the same link")
-        assertEquals(contacts + 1, me.contacts.size)
+    private class Api(val fake: FakeAppApi) : AppApi by fake {
+        val counted = Counted(fake.links)
+        override val links: LinksApi get() = counted
     }
 
-    /** Attack: Cancel keeps a name or sends; a question outlives the link it was for. */
-    @Test
-    fun connectOnAPastedLinkAsksBeforeCallingWhenThisPhoneKeepsNoName() {
-        val (api, m) = at(FakeScene.OPENED_CONNECT)
-        madeElsewhere(api)
-        val opened = assertNotNull(assertNotNull(api.snapshot.account).opened) as OpenedInvite.Connect
-        m.linkAct(LinkAct.connect(opened))
-        assertNotNull(m.nameAsk.value)
-        m.dropNameAsk()
-        assertNull(m.nameAsk.value)
-        assertNull(api.links.ownName())
-        assertSame(opened, assertNotNull(api.snapshot.account).opened)
-        m.linkAct(LinkAct.connect(opened))
-        m.act { links.dismissOpened() }
-        m.onSnapshot(api.snapshot)
-        assertNull(m.nameAsk.value, "putting the opened link away closes a question that was for it")
+    private class Bed(scene: FakeScene) {
+        val crashes = Crashes()
+        val api = Api(fake(scene))
+        val m = model(api, crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+
+        init {
+            seen()
+        }
+
+        fun seen() = m.onSnapshot(api.snapshot)
+        fun all(): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
+        fun top(): List<String> = screens.rows.rows.map { it.id }
+        fun page(): List<String> = all().map { it.id }.filter { it.startsWith(IphoneOpenedRows.ROOT) }
+        fun press(id: String): IphoneRow.Press = assertIs<IphoneRow.Press>(all().single { it.id == id }, id)
+        fun ask(): IphoneRow.Ask = assertIs<IphoneRow.Ask>(all().single { it.id == IphoneNameAskRows.ASK })
+        fun tap(id: String) {
+            press(id).tap.press(emptyMap())
+            seen()
+        }
+
+        /** The name typed into the field, then the press that gives it. */
+        fun give(name: String) {
+            all()
+            screens.typed(IphoneNameAskRows.FIELD, name)
+            press(IphoneNameAskRows.GIVE).tap.press(mapOf(IphoneNameAskRows.FIELD to name))
+            seen()
+        }
+
+        fun opened(): OpenedInvite? = api.snapshot.account?.opened
+
+        /** This phone keeps no name for the account. */
+        fun noName() {
+            assertNotNull(api.fake.session).account.nameHere = null
+            assertNull(api.links.ownName(), "the bed: no name")
+        }
+
+        fun nameKept(): String? = api.links.ownName()
+
+        fun openConnect(from: String) {
+            val script = api.fake.script
+            val engine = api.fake.links
+            val invite = script.connectInvite(script.publicInstance, from)
+            m.run({ engine.openInvite(invite, PayloadSource.SCANNED) })
+            seen()
+        }
+
+        fun lock() {
+            screens.actions.lock()
+            seen()
+        }
+
+        fun unlock() {
+            m.run({ unlock(assertNotNull(snapshot.locked), FakeScenes.PASSWORD) })
+            seen()
+        }
     }
 
-    /** Attack: the answer a sign-in owes is sent without a name, or never sent once the name is given. */
-    @Test
-    fun theConnectionASignInStillOwesIsSentOnceTheNameIsGiven() {
-        val (api, m) = at(FakeScene.PROMPT_CONNECTION_NOT_MADE)
-        val me = madeElsewhere(api)
-        val owed = assertNotNull(assertNotNull(api.snapshot.account).prompts.filterIsInstance<AccountPrompt.ConnectionNotMade>().singleOrNull())
-        assertTrue(owed.canRetry)
-        m.linkAct(LinkAct.retryConnection(owed))
-        assertEquals(LinkActKind.RETRY_CONNECTION, assertNotNull(m.nameAsk.value).act.kind)
-        assertTrue(me.contacts.none { it.label == "Bo" }, "nothing was sent")
-
-        m.giveOwnName("Ada")
-        assertNull(m.nameAsk.value)
-        assertTrue(assertNotNull(api.snapshot.account).prompts.none { it is AccountPrompt.ConnectionNotMade }, "the owed answer went")
-        assertTrue(me.contacts.any { it.label == "Bo" })
-        assertNull(m.said.value?.result?.takeIf { it != ConnectResult.DONE }, "nothing refused")
+    private fun Bed.askOpen(): NameAsk {
+        tap(IphoneOpenedRows.CONNECT)
+        return assertNotNull(m.nameAsk.value, "the question is open")
     }
 
-    /** Attack: the question outlives a lock, and a name given after the lock is kept or sent. */
     @Test
-    fun aLockWhileTheQuestionIsOpenClosesItAndKeepsNothing() {
-        val (api, m) = at(FakeScene.VAULTS)
-        madeElsewhere(api)
-        m.linkAct(LinkAct.makeConnectLink(emptyList(), 60))
-        assertNotNull(m.nameAsk.value)
-        m.act { lock() }
-        assertEquals(AppPhase.LOCKED, api.snapshot.phase)
-        assertNull(m.nameAsk.value, "closed in the same call as the lock")
-        m.giveOwnName("Ada")
-        assertNull(m.nameAsk.value, "an answer after the lock does nothing")
-        assertNull(api.links.ownName())
-        assertEquals(CopyKey.LINK_NAME_NEEDED, LinkCreateResult.NAME_NEEDED.sentence)
+    fun connectWithNoNameAsksForItFirst() {
+        val b = Bed(FakeScene.OPENED_CONNECT)
+        b.noName()
+        val pageBefore = b.page()
+        assertTrue(b.top().none { it.startsWith(IphoneNameAskRows.ASK) }, "no question yet")
+        b.askOpen()
+        assertEquals(0, b.api.counted.connects, "the engine is asked nothing yet")
+        val ask = b.ask()
+        assertTrue(ask.over, "drawn over the screen")
+        assertEquals(IphoneText.of(CopyKey.LINK_NAME_NEEDED).shown(), ask.question.shown())
+        val field = assertIs<IphoneRow.Input>(ask.body.single { it.id == IphoneNameAskRows.FIELD })
+        assertEquals(IphoneInputKind.NAME, field.kind)
+        assertTrue(field.echo)
+        assertFalse(field.kind.secret)
+        assertEquals(IphoneNameAskRows.GIVE, ask.yes.id)
+        assertEquals(IphoneNameAskRows.CANCEL, ask.no.id)
+        assertEquals(IphoneSentences.key(CopyKey.CANCEL).shown(), ask.no.label.shown())
+        assertEquals(IphoneSentences.placeholder(IphonePlaceholder.CONTINUE).shown(), ask.yes.label.shown())
+        assertFalse(ask.yes.enabled, "off while the field is empty")
+        assertTrue(ask.no.enabled)
+        // In front of the page: the question comes before the page's rows.
+        val top = b.top()
+        assertTrue(top.indexOf(IphoneNameAskRows.ASK) in 0 until top.indexOfFirst { it.startsWith(IphoneOpenedRows.ROOT) }, "$top")
+        assertEquals(pageBefore, b.page(), "the page stands under it")
+        // Cancel: nothing runs, and the page stands as before.
+        b.tap(IphoneNameAskRows.CANCEL)
+        assertNull(b.m.nameAsk.value)
+        assertTrue(b.all().none { it.id.startsWith(IphoneNameAskRows.ASK) })
+        assertEquals(pageBefore, b.page())
+        assertEquals(0, b.api.counted.connects)
+        assertNull(b.nameKept())
+        // Asked again, a name given runs the connect once.
+        b.askOpen()
+        b.all()
+        b.screens.typed(IphoneNameAskRows.FIELD, "Ada")
+        val give = b.press(IphoneNameAskRows.GIVE)
+        assertTrue(give.enabled, "on once a name is typed")
+        give.tap.press(mapOf(IphoneNameAskRows.FIELD to "Ada"))
+        b.seen()
+        assertEquals(1, b.api.counted.connects, "connected once")
+        assertIs<OpenedInvite.Connected>(b.opened())
+        assertNull(b.m.nameAsk.value)
+        give.tap.press(mapOf(IphoneNameAskRows.FIELD to "Ada"))
+        b.seen()
+        assertEquals(1, b.api.counted.connects, "a kept press runs nothing more")
+        b.crashes.none()
+    }
+
+    @Test
+    fun aRefusedNameKeepsTheQuestionWithTheRefusal() {
+        val b = Bed(FakeScene.OPENED_CONNECT)
+        b.noName()
+        b.askOpen()
+        assertTrue(b.all().none { it.id == IphoneNameAskRows.REFUSED }, "no refusal yet")
+        b.give(" Ada")
+        val held = assertNotNull(b.m.nameAsk.value, "the question stays")
+        assertEquals(CopyKey.LINK_NAME_NOT_A_NAME, held.refused)
+        assertEquals(" Ada", held.typed, "the field as the model holds it")
+        val refused = assertIs<IphoneRow.Line>(b.ask().body.single { it.id == IphoneNameAskRows.REFUSED })
+        assertEquals(IphoneLineLook.ERROR, refused.look)
+        assertEquals(IphoneText.of(CopyKey.LINK_NAME_NOT_A_NAME).shown(), refused.text.shown())
+        assertTrue(b.ask().body.any { it.id == IphoneNameAskRows.FIELD })
+        assertEquals(0, b.api.counted.connects)
+        assertNull(b.nameKept())
+        b.give("Ada")
+        assertEquals(1, b.api.counted.connects, "a second giving works")
+        assertIs<OpenedInvite.Connected>(b.opened())
+        assertNull(b.m.nameAsk.value)
+        b.crashes.none()
+    }
+
+    @Test
+    fun theQuestionEndsWithItsPage() {
+        val ends: List<Pair<String, (Bed) -> Unit>> = listOf(
+            "the way out" to { b -> b.tap(IphoneOpenedRows.OUT) },
+            "a lock" to { b ->
+                b.lock()
+                assertEquals(AppPhase.LOCKED, b.api.snapshot.phase)
+                b.unlock()
+            },
+            "another link" to { b -> b.openConnect("Eve") },
+        )
+        for ((what, end) in ends) {
+            val b = Bed(FakeScene.VAULTS)
+            b.openConnect("Eve")
+            val first = assertIs<OpenedInvite.Connect>(b.opened(), what)
+            b.noName()
+            val ask = b.askOpen()
+            b.all()
+            b.screens.typed(IphoneNameAskRows.FIELD, "Ada")
+            val give = b.press(IphoneNameAskRows.GIVE)
+            end(b)
+            assertNull(b.m.nameAsk.value, "$what: the question is closed")
+            assertTrue(b.all().none { it.id.startsWith(IphoneNameAskRows.ASK) }, what)
+            assertFalse(b.opened() === first, "$what: the link is not on show")
+            give.tap.press(mapOf(IphoneNameAskRows.FIELD to "Ada"))
+            b.seen()
+            b.screens.actions.giveOwnName(ask, "Ada")
+            b.seen()
+            assertEquals(0, b.api.counted.connects, "$what: nothing connects")
+            assertNull(b.nameKept(), "$what: no name is kept")
+            assertNull(b.m.nameAsk.value, what)
+            b.crashes.none()
+        }
+    }
+
+    @Test
+    fun theTypedNameStandsInNoIdAndNoLine() {
+        val typed = "Qx" + Char(0x0416).toString().repeat(6)
+        val b = Bed(FakeScene.OPENED_CONNECT)
+        b.noName()
+        b.askOpen()
+        b.all()
+        b.screens.typed(IphoneNameAskRows.FIELD, typed)
+        fun nowhere(at: String) {
+            for (r in b.all()) {
+                assertFalse(typed in r.id, "$at: ${r.id}")
+                val text = when (r) {
+                    is IphoneRow.Line -> r.text.shown()
+                    is IphoneRow.Press -> r.label.shown()
+                    is IphoneRow.Ask -> r.question.shown()
+                    is IphoneRow.Input -> r.label.shown()
+                    else -> ""
+                }
+                assertFalse(typed.trim() in text, "$at: ${r.id}")
+            }
+            assertFalse(b.m.said.value?.let { IphoneSentences.said(it)?.shown() }?.contains(typed.trim()) == true, at)
+        }
+        nowhere("typed")
+        // Refused, with what was typed held by the model for the field only.
+        b.give(" $typed")
+        assertNotNull(b.m.nameAsk.value?.refused, "the bed: refused")
+        nowhere("refused")
+        b.tap(IphoneNameAskRows.CANCEL)
+        nowhere("ended")
+        assertNull(b.m.nameAsk.value)
+        assertTrue(b.screens.form.keptTexts.values.none { typed in it }, "the form keeps nothing of it")
+        assertTrue(b.screens.form.keptTexts.keys.none { it.startsWith(IphoneNameAskRows.ASK) })
+        assertEquals(0, b.api.counted.connects)
+        b.crashes.none()
     }
 }

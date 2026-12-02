@@ -96,6 +96,7 @@ final class RowGalleryUITests: XCTestCase {
         require("inputs.tick", "the tick").tap()
         changes(tickLine, from: tickBefore, "the line that follows the tick")
         require("inputs.scan", "the camera's stand-in")
+        require("inputs.picture", "the picture to scan")
         next()
 
         // Page 5: questions, in place and over the screen.

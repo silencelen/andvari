@@ -61,8 +61,12 @@ internal object IphoneLockRows {
             }
         }
         if (s.busy) rows += IphoneRow.Waiting("lock.unlocking", IphoneSentences.placeholder(IphonePlaceholder.UNLOCKING), false, false, 0)
-        // Quick unlock needs the phone's own biometric prompt: one quiet line in place of its press.
-        if (locked.quickUnlock) rows += notDrawn("lock.quick.notDrawn")
+        // Quick unlock, only while the engine offers it: off while one is awaited; the password field is not read by it.
+        if (locked.quickUnlock) {
+            rows += form.press("lock.quick", IphoneSentences.placeholder(IphonePlaceholder.QUICK_UNLOCK_BUTTON), null, IphonePressStyle.SECOND, enabled && !model.lockQuickAwaited, false, emptyList()) { _, run ->
+                actions.quickUnlock(locked) { run.done() }
+            }
+        }
         if (locked.signedOutByServer) {
             rows += form.press("lock.signInAgain", IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_AGAIN), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
                 actions.signInAgain(locked)

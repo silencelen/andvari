@@ -21,6 +21,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -180,6 +181,76 @@ class IosAppSeamTest {
     }
 
     @Test
+    fun theStartThatFindsTheEarlierKeysGoneMarksItInTheAppAndInTheGroup() {
+        val root = scratch()
+        val layout = IosAppLayout.under("$root/app", "$root/group", "io.silencelen.andvari.test.${NSUUID().UUIDString}")
+        val secure = KeychainStateFile(layout.keychainService, IosAppLayout.SECURE_ACCOUNT)
+        val twin = assertNotNull(layout.groupEarlierKeysMarker)
+        assertTrue(twin.startsWith("$root/group/"), twin)
+        IosFiles.touch(layout.installMarker) // not the install's first start: the Keychain is not asked to delete anything
+        assertTrue(IosAppSeam.firstStartSettled(layout, secure, earlierKeysDelete = { false }) { true }, "settled while the keys stay")
+        assertFalse(IosFiles.exists(layout.earlierKeysMarker), "the keys not found gone: no marker")
+        assertFalse(IosFiles.exists(twin), "nor its twin")
+        assertTrue(IosAppSeam.firstStartSettled(layout, secure, earlierKeysDelete = { true }) { true })
+        assertTrue(IosFiles.exists(layout.earlierKeysMarker), "the app's marker")
+        assertTrue(IosFiles.exists(twin), "and the group's")
+    }
+
+    @Test
+    fun aTwinStandingBeforeTheKeysWereFoundGoneIsTakenAway() {
+        val root = scratch()
+        val layout = IosAppLayout.under("$root/app", "$root/group", "io.silencelen.andvari.test.${NSUUID().UUIDString}")
+        val secure = KeychainStateFile(layout.keychainService, IosAppLayout.SECURE_ACCOUNT)
+        val twin = assertNotNull(layout.groupEarlierKeysMarker)
+        IosFiles.touch(layout.installMarker)
+        assertTrue(IosFiles.touch(twin))
+        assertTrue(IosAppSeam.firstStartSettled(layout, secure, earlierKeysDelete = { false }) { true })
+        assertFalse(IosFiles.exists(twin), "an extension opens no key until this install found the earlier keys gone")
+        assertFalse(IosFiles.exists(layout.earlierKeysMarker))
+    }
+
+    @Test
+    fun anAppMarkerWithoutItsTwinGetsTheTwinAtTheNextBuild() {
+        val root = scratch()
+        val layout = IosAppLayout.under("$root/app", "$root/group", "io.silencelen.andvari.test.${NSUUID().UUIDString}")
+        val twin = assertNotNull(layout.groupEarlierKeysMarker)
+        IosFiles.touch(layout.installMarker)
+        IosFiles.touch(layout.earlierKeysMarker)
+        assertFalse(IosFiles.exists(twin))
+        val seam = assertNotNull(IosAppSeam.build(layout, keyWrap = { null }, oldStores = Recording(true), bakedSpec = null, protectedDataAvailable = { false }, deviceName = "iPhone"))
+        seam.api.close()
+        assertTrue(IosFiles.exists(twin), "written at the build")
+    }
+
+    @Test
+    fun withNoGroupFolderNothingIsWrittenOutsideTheRoot() {
+        val root = scratch()
+        val layout = IosAppLayout.under("$root/app", null, "io.silencelen.andvari.test.${NSUUID().UUIDString}")
+        val secure = KeychainStateFile(layout.keychainService, IosAppLayout.SECURE_ACCOUNT)
+        assertNull(layout.groupEarlierKeysMarker)
+        IosFiles.touch(layout.installMarker)
+        assertTrue(IosAppSeam.firstStartSettled(layout, secure, earlierKeysDelete = { true }) { true })
+        assertTrue(IosFiles.exists(layout.earlierKeysMarker), "the app's marker alone")
+        assertEquals(listOf("app"), IosFiles.list(root))
+    }
+
+    @Test
+    fun aGroupFolderThatCannotBeWrittenStillLeavesTheAppsMarkerAndOneDelete() {
+        val root = scratch()
+        write("$root/group", "x")
+        val layout = IosAppLayout.under("$root/app", "$root/group", "io.silencelen.andvari.test.${NSUUID().UUIDString}")
+        val secure = KeychainStateFile(layout.keychainService, IosAppLayout.SECURE_ACCOUNT)
+        val twin = assertNotNull(layout.groupEarlierKeysMarker)
+        IosFiles.touch(layout.installMarker)
+        var deletes = 0
+        assertTrue(IosAppSeam.firstStartSettled(layout, secure, earlierKeysDelete = { deletes++; true }) { true })
+        assertTrue(IosAppSeam.firstStartSettled(layout, secure, earlierKeysDelete = { deletes++; true }) { true })
+        assertTrue(IosFiles.exists(layout.earlierKeysMarker), "the app's marker stands")
+        assertFalse(IosFiles.exists(twin))
+        assertEquals(1, deletes, "the second start finds the app's marker and deletes nothing")
+    }
+
+    @Test
     fun theSessionGradeStoreRoundTripsWhereTheKeychainAnswers() {
         val service = "io.silencelen.andvari.test.${NSUUID().UUIDString}"
         val file = KeychainStateFile(service, "secure-state", tries = 2, pause = {})
@@ -221,7 +292,7 @@ class IosAppSeamTest {
         IosFiles.touch(layout.installMarker) // not a first start: the Keychain is not asked to delete anything
         try {
             val stores = Recording(true)
-            val seam = assertNotNull(IosAppSeam.build(layout, keyWrap = null, oldStores = stores, bakedSpec = null, protectedDataAvailable = { true }, deviceName = "iPhone"))
+            val seam = assertNotNull(IosAppSeam.build(layout, keyWrap = { null }, oldStores = stores, bakedSpec = null, protectedDataAvailable = { true }, deviceName = "iPhone"))
             try {
                 assertEquals(AppPhase.ENTRY, seam.api.snapshot.phase, "no kept session: the first screen")
                 assertEquals(PreCutoverStore.entries.toSet(), stores.asked.toSet(), "every old store is wiped at the first launch")
@@ -232,7 +303,7 @@ class IosAppSeamTest {
             }
             // A relaunch: every store is known to be gone, so none is asked again.
             val again = Recording(true)
-            val second = assertNotNull(IosAppSeam.build(layout, null, again, null, { true }, "iPhone"))
+            val second = assertNotNull(IosAppSeam.build(layout, { null }, again, null, { true }, "iPhone"))
             try {
                 assertEquals(emptyList(), again.asked)
                 assertTrue(IosFiles.exists("${layout.deviceStateDir}/device-state.json"), "the device state is a file of the new path's folder")
@@ -245,16 +316,67 @@ class IosAppSeamTest {
     }
 
     @Test
+    fun aSignedOutSeamLeavesNoFillUnlockRecordInTheGroupFolder() {
+        val root = scratch()
+        val group = "$root/group"
+        val layout = IosAppLayout.under(root, group, "io.silencelen.andvari.test.${NSUUID().UUIDString}")
+        IosFiles.touch(layout.installMarker) // not a first start: the Keychain is not asked to delete anything
+        try {
+            val path = assertNotNull(layout.fillUnlockPath)
+            assertTrue(path.startsWith("$group/"), path)
+            assertNotEquals(layout.fillSnapshotPath, path)
+            val seam = assertNotNull(IosAppSeam.build(layout, keyWrap = { null }, oldStores = Recording(true), bakedSpec = null, protectedDataAvailable = { true }, deviceName = "iPhone"))
+            try {
+                assertEquals(AppPhase.ENTRY, seam.api.snapshot.phase)
+                assertFalse(IosFiles.exists(path))
+                assertFalse(IosFiles.exists("$path.tmp"))
+            } finally {
+                seam.api.close()
+            }
+            assertNull(IosAppLayout.under(root, null, layout.keychainService).fillUnlockPath)
+        } finally {
+            drop(root)
+        }
+    }
+
+    @Test
+    fun theSeamBuiltWithTheFaceIdKeyWrapStartsAtTheFirstScreen() {
+        val root = scratch()
+        val layout = IosAppLayout.under(root, null, "io.silencelen.andvari.test.${NSUUID().UUIDString}")
+        IosFiles.touch(layout.installMarker) // not a first start: the Keychain is not asked to delete anything
+        try {
+            val seam = assertNotNull(
+                IosAppSeam.build(
+                    layout,
+                    keyWrap = { crypto -> IosAppSeam.faceIdKeyWrap(layout, crypto, IosHostChoices::faceIdWords) },
+                    oldStores = Recording(true),
+                    bakedSpec = null,
+                    protectedDataAvailable = { true },
+                    deviceName = "iPhone",
+                ),
+            )
+            try {
+                // Whatever quick unlock says here (a simulator has no Secure Enclave), reading the first snapshot does not throw.
+                assertEquals(AppPhase.ENTRY, seam.api.snapshot.phase, "no kept session: the first screen")
+            } finally {
+                seam.api.close()
+            }
+        } finally {
+            drop(root)
+        }
+    }
+
+    @Test
     fun anOldStoreThatStaysIsAskedAgainAtTheNextStart() {
         val root = scratch()
         val layout = IosAppLayout.under(root, null, "io.silencelen.andvari.test.${NSUUID().UUIDString}")
         IosFiles.touch(layout.installMarker)
         try {
-            val first = assertNotNull(IosAppSeam.build(layout, null, Recording(false), null, { true }, "iPhone"))
+            val first = assertNotNull(IosAppSeam.build(layout, { null }, Recording(false), null, { true }, "iPhone"))
             assertNotNull(first.api.snapshot.oldData, "the first screen says old data is left")
             first.api.close()
             val again = Recording(true)
-            assertNotNull(IosAppSeam.build(layout, null, again, null, { true }, "iPhone")).api.close()
+            assertNotNull(IosAppSeam.build(layout, { null }, again, null, { true }, "iPhone")).api.close()
             assertEquals(PreCutoverStore.entries.toSet(), again.asked.toSet())
         } finally {
             drop(root)
@@ -268,7 +390,7 @@ class IosAppSeamTest {
         IosFiles.touch(layout.installMarker)
         val text = """{"v":1,"PUBLIC_INSTANCE":{"origin":"https://vault.andvaripass.com","instanceId":"PLACEHOLDER: a","card0Hash":"PLACEHOLDER: b","kind":"public"},"joinBase":"https://andvaripass.com"}"""
         try {
-            val seam = assertNotNull(IosAppSeam.build(layout, null, Recording(true), text, { true }, "iPhone"))
+            val seam = assertNotNull(IosAppSeam.build(layout, { null }, Recording(true), text, { true }, "iPhone"))
             try {
                 assertEquals("https://andvaripass.com", seam.joinBase)
                 assertEquals(listOf("instanceId", "card0Hash"), seam.placeholders)

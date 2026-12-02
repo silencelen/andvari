@@ -133,10 +133,11 @@ internal object IphoneVaultRows {
     /**
      * One of the account's own screens that hide the vault's pages stands in [account]: the recovery kit, an opened
      * invitation or link, comparing codes, the contacts where no members screen stands, the links, a move of a vault, and
-     * where [deviceLink] the device link. The one rule both [shows] and [showsButForDeviceLink] read.
+     * where [deviceLink] the device link. The one rule both [shows] and [showsButForDeviceLink] read. Without [deviceLink],
+     * an opened link does not count while a device link stands: that link is drawn in front of it, as on Android.
      */
     internal fun accountScreenStands(account: AccountSnapshot, deviceLink: Boolean = true): Boolean =
-        account.kit != null || account.opened != null || account.comparing != null ||
+        account.kit != null || (account.opened != null && (deviceLink || account.deviceLink == null)) || account.comparing != null ||
             (account.contacts != null && account.members == null) || account.links != null || account.moving != null ||
             (deviceLink && account.deviceLink != null)
 

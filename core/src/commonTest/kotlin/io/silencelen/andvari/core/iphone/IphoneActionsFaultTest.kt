@@ -615,6 +615,30 @@ internal val faultRows: List<FaultRow> = listOf(
         { _ -> b.actions.contactNumber("vault", io.silencelen.andvari.core.app.ContactRow("user", "Ann", 0L, true, true, "", false)) }
     },
     FaultRow("actions.addContact", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.addContact(1L) {} } },
+    move("actions.acknowledgeKeyChange", FakeScene.OPENED_KEY_CHANGED) { b ->
+        val opened = assertIs<io.silencelen.andvari.core.app.OpenedInvite.KeyChanged>(b.shown.account?.opened);
+        { b.actions.acknowledgeKeyChange(opened) }
+    },
+    move("actions.dismissOpened", FakeScene.OPENED_CONNECT) { b ->
+        val opened = assertNotNull(b.shown.account?.opened);
+        { b.actions.dismissOpened(opened) }
+    },
+    asking("actions.connectOpened", FakeScene.OPENED_CONNECT) { b ->
+        val opened = assertIs<io.silencelen.andvari.core.app.OpenedInvite.Connect>(b.shown.account?.opened);
+        { cb -> b.actions.connectOpened(opened) { cb(null) } }
+    },
+    move("actions.giveOwnName", FakeScene.OPENED_CONNECT) { b ->
+        val ask = NameAsk(LinkAct.connect(assertIs(b.shown.account?.opened)), null);
+        { b.actions.giveOwnName(ask, "Ada") }
+    },
+    move("actions.dropNameAsk", FakeScene.OPENED_CONNECT) { b ->
+        val ask = NameAsk(LinkAct.connect(assertIs(b.shown.account?.opened)), null);
+        { b.actions.dropNameAsk(ask) }
+    },
+    asking("actions.confirmOpenedGate", FakeScene.OPENED_TRUST_GATE) { b ->
+        val opened = assertIs<io.silencelen.andvari.core.app.OpenedInvite.TrustGate>(b.shown.account?.opened);
+        { cb -> b.actions.confirmOpenedGate(opened) { cb(null) } }
+    },
     move("actions.addDrawn", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.addDrawn(listOf(1L)) } },
     FaultRow("actions.setImportVault", FakeScene.VAULTS) { b -> { _ -> b.actions.setImportVault("vault") {} } },
     FaultRow("actions.confirmImport", FakeScene.VAULTS) { b -> { _ -> b.actions.confirmImport {} } },
@@ -655,6 +679,8 @@ internal val faultRows: List<FaultRow> = listOf(
     },
     move("actions.uncoverKit", FakeScene.KIT_REVEAL) { b -> { b.actions.uncoverKit() } },
     move("actions.proceedKitToConfirm", FakeScene.KIT_REVEAL) { b -> val k = b.entry<EntryScreen.Kit>().kit; { b.actions.proceedKitToConfirm(k) } },
+    move("actions.confirmKit", FakeScene.KIT_CONFIRM) { b -> val k = b.entry<EntryScreen.Kit>().kit; { b.actions.confirmKit(k, List(k.groupsToType.size) { "g$it" }) } },
+    move("actions.showKitAgain", FakeScene.KIT_CONFIRM) { b -> val k = b.entry<EntryScreen.Kit>().kit; { b.actions.showKitAgain(k) } },
     move("actions.openItem", FakeScene.VAULTS, itemSeeded) { b -> val id = assertNotNull(b.m.contentState.value).items.single().itemId; { b.actions.openItem(id) } },
     move("actions.closeItem", FakeScene.VAULTS, itemOpen) { b -> { b.actions.closeItem() } },
     move("actions.showSecret", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.showSecret(id, SecretField.NOTES) } },

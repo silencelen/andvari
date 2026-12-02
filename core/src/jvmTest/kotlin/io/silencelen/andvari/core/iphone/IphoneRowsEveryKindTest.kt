@@ -96,7 +96,12 @@ class IphoneRowsEveryKindTest {
             // The open vault's list adds the mark of the vault's opening after the key of its phase and class; a device
             // link's page, the mark of the link.
             val vault = drawsOpenVault(m.placeOf(s), s)
-            val mark = if (IphoneKitRows.showsInVault(m.placeOf(s), s)) "" else if (IphoneDeviceLinkRows.shows(m.placeOf(s), s)) "+deviceLink" else "@vault"
+            val mark = when {
+                IphoneKitRows.showsInVault(m.placeOf(s), s) -> ""
+                IphoneOpenedRows.shows(m.placeOf(s), s) -> "+opened"
+                IphoneDeviceLinkRows.shows(m.placeOf(s), s) -> "+deviceLink"
+                else -> "@vault"
+            }
             if (vault) assertTrue(l.screenKey.startsWith("$key$mark"), "$scene: ${l.screenKey}") else assertEquals(key, l.screenKey, "$scene")
             // The first screen, the sign-in choice, the forgotten password and the server choice are drawn as their own
             // rows (IphoneFirstRunRowsTest, IphoneSignInChoiceRowsTest, IphoneForgotRowsTest, IphoneSignInServerRowsTest), and

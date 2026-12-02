@@ -120,6 +120,7 @@ class IphoneLinkCodeRowsTest {
         is IphoneRow.Back -> listOf(row.label.shown())
         is IphoneRow.Input -> listOf(row.label.shown())
         is IphoneRow.Scan -> listOf(row.label.shown())
+        is IphoneRow.Picture -> listOfNotNull(row.label?.shown())
         is IphoneRow.Ask -> listOf(row.question.shown())
         is IphoneRow.Waiting -> listOf(row.text.shown())
         is IphoneRow.Code -> listOf(row.label.shown()) + row.groups
