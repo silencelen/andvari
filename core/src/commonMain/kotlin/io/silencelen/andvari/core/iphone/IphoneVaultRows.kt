@@ -6,12 +6,17 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.ItemSummary
+import io.silencelen.andvari.core.app.content.ContentState
+import io.silencelen.andvari.core.app.content.VaultSyncState
 
 /**
  * The rows of the open vault ([AppPhase.UNLOCKED], none of the account's own screens open), in the phone's order: what
- * needs the person wherever they are ([above]), the search, the items as the engine's state gives them (or one line where it gives none), the lock, and one quiet line for
+ * needs the person wherever they are ([above]), the search, the Add press while something can be saved ([canAdd]), the
+ * items as the engine's state gives them (or one line where it gives none), the lock, and one quiet line for
  * what is not drawn yet. While the model holds an item on show ([IphoneTrustModel.itemOnShow]) and the content still has
- * it, that item's own page ([IphoneItemRows]) stands in place of the search and the items, under the same key. Only what the engine's summary of an item gives is drawn ([ItemSummary]), never a secret, and
+ * it, that item's own page ([IphoneItemRows]) stands in place of the search and the items, under the same key; while a
+ * new item's editor stands ([IphoneTrustModel.addingItem]), that editor ([IphoneItemNewRows]) stands there in the same
+ * way. Only what the engine's summary of an item gives is drawn ([ItemSummary]), never a secret, and
  * only while the vault is open: the content the model hands goes at a lock, a sign-out or a session's end, and so does
  * everything this list drew of it. The list's key carries the number of the vault's opening ([keyMark]), so that a search
  * typed, or a press kept, in one opening is never read or acted on in the next.
@@ -28,6 +33,8 @@ internal object IphoneVaultRows {
     const val LINK_NOT_USED = "vault.linkNotUsed"
     const val LINK_NOT_USED_DISMISS = "vault.linkNotUsed.dismiss"
     const val ABOVE_MORE = "vault.above.notDrawn"
+    const val ADD = "vault.add"
+    const val ADD_CANCEL = "vault.add.cancel"
 
     /** The form's flag of a search field whose text the engine's query holds while an item's page is drawn. */
     private const val SEARCH_HELD = "vault.search.held"
@@ -93,6 +100,14 @@ internal object IphoneVaultRows {
             rows += lockPress(form, s, actions)
             return rows
         }
+        // A new item's editor of this opening stands in place of the search, the items and the Add.
+        val adding = model.addingOnShow()
+        if (content != null && adding != null) {
+            rows += above(form, model, s, actions)
+            rows += IphoneItemNewRows.rows(form, content, adding, s.busy, actions)
+            rows += lockPress(form, s, actions)
+            return rows
+        }
         // The field is what the query is: a list built after the form was dropped (an account's screen came and went)
         // shows an empty field, and the engine's query follows it.
         search(form, model)
@@ -100,6 +115,7 @@ internal object IphoneVaultRows {
         val items = state?.items.orEmpty()
         rows += above(form, model, s, actions)
         rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.PLAIN, false, false, false, true, null)
+        if (state != null && canAdd(state)) rows += addRows(form, model, s, actions)
         if (items.isEmpty()) {
             val words = if (state?.query.orEmpty().isNotBlank()) IphonePlaceholder.VAULT_NO_MATCH else IphonePlaceholder.VAULT_EMPTY
             rows += IphoneRow.Line(EMPTY, IphoneSentences.placeholder(words), IphoneLineLook.QUIET)
@@ -117,8 +133,42 @@ internal object IphoneVaultRows {
             )
         }
         rows += lockPress(form, s, actions)
-        // Adding items, sharing and the settings are drawn later: one quiet line in their place.
+        // Sharing and the settings are drawn later: one quiet line in their place.
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        return rows
+    }
+
+    /** Anything can be saved at all, as Android offers its Add and its Save: the server is not stopped, nor the sync. */
+    fun canAdd(state: ContentState): Boolean = !state.serverStopped && state.sync != VaultSyncState.STOPPED
+
+    /**
+     * The Add press, as Android offers it on the plain list; while the model holds that the kinds are asked
+     * ([IphoneTrustModel.addKindsAsked]), in its place one press per kind with the kind's words and a quiet cancel that
+     * puts the Add press back. A kind's press opens the new item's editor ([IphoneActions.openAddingItem]); the search
+     * field's text is then held by the engine's query, as at an entry's tap.
+     */
+    private fun addRows(form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val enabled = !s.busy
+        if (!model.addKindsAsked) {
+            return listOf(
+                form.press(ADD, IphoneSentences.placeholder(IphonePlaceholder.ITEM_ADD), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                    actions.askAddKinds()
+                    run.done()
+                },
+            )
+        }
+        val rows = ArrayList<IphoneRow>()
+        for (kind in IphoneItemNewRows.KINDS) {
+            rows += form.press("$ADD.$kind", IphoneSentences.placeholder(kindPlaceholder(kind)), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                run.setFlag(SEARCH_HELD, true)
+                actions.openAddingItem(kind)
+                run.done()
+            }
+        }
+        rows += form.press(ADD_CANCEL, IphoneSentences.placeholder(IphonePlaceholder.ITEM_CANCEL), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.cancelAddKinds()
+            run.done()
+        }
         return rows
     }
 
@@ -242,14 +292,15 @@ internal object IphoneVaultRows {
     private fun sharedVaultMark(item: ItemSummary): String? =
         if (!item.sharedVault) null else item.vaultName?.takeIf { it.isNotBlank() } ?: words(IphonePlaceholder.LIST_SHARED_VAULT)
 
-    internal fun kindWords(type: String): String = words(
-        when (type) {
-            "login" -> IphonePlaceholder.KIND_LOGIN
-            "card" -> IphonePlaceholder.KIND_CARD
-            "note" -> IphonePlaceholder.KIND_NOTE
-            else -> IphonePlaceholder.KIND_OTHER
-        },
-    )
+    internal fun kindWords(type: String): String = words(kindPlaceholder(type))
+
+    /** The words of an item's kind, as the engine's detail names the kind. */
+    private fun kindPlaceholder(type: String): IphonePlaceholder = when (type) {
+        "login" -> IphonePlaceholder.KIND_LOGIN
+        "card" -> IphonePlaceholder.KIND_CARD
+        "note" -> IphonePlaceholder.KIND_NOTE
+        else -> IphonePlaceholder.KIND_OTHER
+    }
 
     private fun words(p: IphonePlaceholder): String = IphoneSentences.placeholder(p).shown()
 }

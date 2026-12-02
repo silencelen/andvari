@@ -117,8 +117,10 @@ class IphoneTrustModel(
         handedEarly.removeAll(gone)
         for (g in gone) g.retire()
         if (old?.inner === now) return
-        // The item on show was of the content that goes.
+        // The item on show was of the content that goes, and so were the kinds asked and the new item's editor.
         itemFlow.value = null
+        addKinds = false
+        adding = null
         // What a lock cut short is the next unlock's content's to say: the model keeps nothing of the closed content.
         // The opening goes on only where the vault was composed again with no lock between (the content never went to
         // null) for the same account: the policy's wipe of the copy, after which the account goes on from the server.
@@ -225,6 +227,30 @@ class IphoneTrustModel(
     }
 
     /**
+     * The editor of a new item, standing in place of the vault's list: the item's [kind] as the engine's detail names it,
+     * its [number], counted with the item editors' so that no number is used twice in this model's life; the [opening] of
+     * the content it was opened in; the vault the person chose for it ([vaultId], null while none was chosen); whether its
+     * question for leaving stands ([leaveAsked]); a save of it running ([saving]) and the engine's message of a save that
+     * was not done ([said]). It holds nothing typed.
+     */
+    class AddingItem internal constructor(
+        val kind: String,
+        val number: Long,
+        internal val opening: Any,
+        /** The vault the person chose among those offered for a new item; null for none chosen. */
+        internal val vaultId: String?,
+        val leaveAsked: Boolean,
+        /** Its save, launched by its press ([saveAddingItemAnswering]), has not answered yet. */
+        internal val saving: Boolean,
+        /** The engine's message of a save that was not done, said in the editor; null for none. */
+        internal val said: String?,
+    ) {
+        /** This editor with its vault, its question and its save as given, its kind, number and opening carried over. */
+        internal fun with(vaultId: String? = this.vaultId, leaveAsked: Boolean = this.leaveAsked, saving: Boolean = this.saving, said: String? = this.said): AddingItem =
+            AddingItem(kind, number, opening, vaultId, leaveAsked, saving, said)
+    }
+
+    /**
      * A field of the item editor after the name, as Android's editor draws them: a login's four, a card's six, and the
      * notes, which every kind has as its last field (a note's text).
      */
@@ -248,11 +274,15 @@ class IphoneTrustModel(
      */
     val codeBeat: StateFlow<Long> get() = codeBeatFlow
 
-    /** Show the page of [itemId]: only while a content is open and its detail of that item is there. */
+    /**
+     * Show the page of [itemId]: only while a content is open and its detail of that item is there, and no new item's
+     * editor stands ([addingItem]). The kinds of a new item asked on the list ([addKindsAsked]) go.
+     */
     internal fun openItem(itemId: String) {
-        if (closed) return
+        if (closed || adding != null) return
         val shown = contentFlow.value as? GuardedContent ?: return
         if (shown.itemDetail(itemId) == null) return
+        addKinds = false
         itemFlow.value = ItemOnShow(itemId, shown.opening, emptyMap(), this)
     }
 
@@ -448,6 +478,7 @@ class IphoneTrustModel(
      * again when the editor is left.
      */
     internal fun openItemEditor(itemId: String) {
+        if (adding != null) return
         val (held, shown) = onShowIn(itemId) ?: return
         if (held.editor != null || held.deleting) return
         if (!editable(shown, itemId)) return
@@ -647,6 +678,235 @@ class IphoneTrustModel(
         if (held.itemId == itemId && held.opening === opening && editor.number == number && editor.saving) {
             itemFlow.value = held.withEditor(editor.withSave(running = false, message = editor.said))
         }
+    }
+
+    // ---- a new item ----
+
+    /** The kinds of a new item are asked on the vault's list, in place of its Add press. */
+    private var addKinds = false
+
+    /**
+     * The kinds of a new item are asked on the vault's list ([askAddKinds]). The ask goes at a lock, a sign-out, a new
+     * opening of the content, when an item's page opens and when a kind opens the new item's editor.
+     */
+    internal val addKindsAsked: Boolean get() = addKinds
+
+    private var adding: AddingItem? = null
+
+    /**
+     * The new item's editor that stands in place of the vault's list; null for none. It goes whenever the content this
+     * model hands changes or goes (a lock, a sign-out, a new opening), at [close], at its leaving's yes and at a done save.
+     * No change of it is told by a flow of its own: it changes only at a press of the list, whose run tells the form's
+     * change when it ends, and with the content, which is told as the content.
+     */
+    internal val addingItem: AddingItem? get() = adding
+
+    /**
+     * The new item's editor, while the content handed now is of its opening; null otherwise. A vault it holds that the
+     * content no longer offers for a new item ([VaultContent.vaultsForNewItems]) is let go here, as the rows are built,
+     * so that the personal one is shown chosen again.
+     */
+    internal fun addingOnShow(): AddingItem? {
+        val held = adding ?: return null
+        val shown = contentFlow.value as? GuardedContent ?: return null
+        if (shown.opening !== held.opening || shown.retired) return null
+        val vaultId = held.vaultId ?: return held
+        if (shown.vaultsForNewItems().any { it.vaultId == vaultId }) return held
+        val now = held.with(vaultId = null)
+        adding = now
+        return now
+    }
+
+    /** The content handed now while something can be saved there ([IphoneVaultRows.canAdd]); null otherwise. */
+    private fun addableContent(): GuardedContent? {
+        if (closed) return null
+        val shown = contentFlow.value as? GuardedContent ?: return null
+        if (shown.retired || !IphoneVaultRows.canAdd(shown.state)) return null
+        return shown
+    }
+
+    /** Add on the vault's list: the kinds are asked, only while something can be saved and no page or editor stands. */
+    internal fun askAddKinds() {
+        addableContent() ?: return
+        if (itemFlow.value != null || adding != null) return
+        addKinds = true
+    }
+
+    /** The kinds' cancel: the Add press stands again. */
+    internal fun cancelAddKinds() {
+        addKinds = false
+    }
+
+    /**
+     * A kind's press: the editor of a new item of [kind] ("login", "card" or "note"), of a new number, stands in place of
+     * the list, once every other question has closed, with no vault chosen. Only while the kinds are asked, something can
+     * be saved and no item's page and no editor stands.
+     */
+    internal fun openAddingItem(kind: String) {
+        if (!addKinds || kind !in IphoneItemNewRows.KINDS) return
+        if (itemFlow.value != null || adding != null) return
+        addableContent() ?: return
+        closeAsks()
+        val shown = addableContent() ?: return
+        if (!addKinds || itemFlow.value != null || adding != null) return
+        addKinds = false
+        editorsOpened++
+        adding = AddingItem(kind, editorsOpened, shown.opening, null, false, false, null)
+    }
+
+    /** The new item's editor while it is [number] and the content handed now is of its opening, with that content; null otherwise. */
+    private fun addingIn(number: Long): Pair<AddingItem, GuardedContent>? {
+        if (closed) return null
+        val held = adding ?: return null
+        val shown = contentFlow.value as? GuardedContent ?: return null
+        return if (held.number == number && shown.opening === held.opening && !shown.retired) held to shown else null
+    }
+
+    /**
+     * The choice of [vaultId] in the new item's editor [number]: it is held only while that editor stands, no save of it
+     * runs and the vault is among those the content offers for a new item at this moment.
+     */
+    internal fun chooseAddingVault(number: Long, vaultId: String) {
+        val (held, shown) = addingIn(number) ?: return
+        if (held.saving) return
+        if (shown.vaultsForNewItems().none { it.vaultId == vaultId }) return
+        if (adding !== held) return
+        adding = held.with(vaultId = vaultId)
+    }
+
+    /**
+     * Leave the new item's editor [number]: its question opens at the editor's end, once every other question has closed.
+     * Nothing while its save runs.
+     */
+    internal fun askLeaveAddingItem(number: Long) {
+        val (held, _) = addingIn(number) ?: return
+        if (held.leaveAsked || held.saving) return
+        closeAsks()
+        val now = addingIn(number)?.first ?: return
+        if (now.saving) return
+        adding = now.with(leaveAsked = true)
+    }
+
+    /** Keep editing, the question's no: the question of the new item's editor [number] closes. */
+    internal fun keepAddingItem(number: Long) {
+        val (held, _) = addingIn(number) ?: return
+        if (!held.leaveAsked) return
+        adding = held.with(leaveAsked = false)
+    }
+
+    /**
+     * The question's yes: the new item's editor [number] closes with nothing saved, while its question stands and no save
+     * of it runs.
+     */
+    internal fun leaveAddingItem(number: Long) {
+        val (held, _) = addingIn(number) ?: return
+        if (!held.leaveAsked || held.saving) return
+        adding = null
+    }
+
+    /** The question for leaving the new item's editor is taken away ([closeAsks]); the editor stays. */
+    private fun closeAddingLeaveAsk() {
+        val held = adding ?: return
+        if (held.leaveAsked) adding = held.with(leaveAsked = false)
+    }
+
+    /**
+     * The press of the new item's editor [number] built in [opening], with [name] and the kind's fields [typed] as typed:
+     * the engine saves a new item of the editor's kind once ([VaultContent.saveLogin], [VaultContent.saveCard],
+     * [VaultContent.saveNote]) with no item id, [name], each field's text exactly as typed and the empty text for a field
+     * not in [typed], not a favourite, a login's addresses as Android builds them: the list of the one typed address.
+     * None of these texts is kept by the model.
+     * Its vault: the one the person chose; where none was chosen, the personal vault among those the content offers for a
+     * new item now; where none of those is personal, none. A shared vault is never handed that the person did not choose.
+     * Only where that editor stands in that opening, something can be saved, the name is not blank and no save runs;
+     * otherwise nothing is launched and null is answered. The engine's answer is handed to [after], and taken by the
+     * editor only while that same editor still stands with its save running ([addingSaveAnswered]).
+     */
+    internal fun saveAddingItemAnswering(opening: Any, number: Long, name: String, typed: Map<EditField, String>, after: (ActionResult) -> Unit): Job? {
+        if (saveUnderWay || name.isBlank()) return null
+        val (held, shown) = addingIn(number) ?: return null
+        if (held.opening !== opening || held.saving) return null
+        if (!IphoneVaultRows.canAdd(shown.state)) return null
+        val into = held.vaultId ?: shown.vaultsForNewItems().firstOrNull { it.personal }?.vaultId
+        if (adding !== held) return null
+        fun t(field: EditField): String = typed[field].orEmpty()
+        val save: suspend () -> ActionResult = when (held.kind) {
+            "login" -> {
+                // As Android's editor builds the addresses: the list of the one typed address.
+                val input = LoginInput(name, t(EditField.USERNAME), t(EditField.PASSWORD), listOf(t(EditField.ADDRESS)), t(EditField.NOTES), t(EditField.TOTP), false)
+                ({ shown.saveLogin(null, input, into) })
+            }
+            "card" -> {
+                val input = CardInput(
+                    name,
+                    t(EditField.CARDHOLDER),
+                    t(EditField.CARD_NUMBER),
+                    t(EditField.EXP_MONTH),
+                    t(EditField.EXP_YEAR),
+                    t(EditField.CARD_CODE),
+                    t(EditField.POSTAL_CODE),
+                    t(EditField.NOTES),
+                    false,
+                )
+                ({ shown.saveCard(null, input, into) })
+            }
+            "note" -> {
+                val input = NoteInput(name, t(EditField.NOTES), false)
+                ({ shown.saveNote(null, input, into) })
+            }
+            else -> return null
+        }
+        saveUnderWay = true
+        adding = held.with(saving = true, said = null)
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = save()
+                    addingSaveAnswered(opening, number, r)
+                    after(r)
+                } finally {
+                    addingSaveEnded(opening, number)
+                }
+            }
+        } catch (t: Throwable) {
+            addingSaveEnded(opening, number)
+            throw t
+        }
+    }
+
+    /**
+     * The engine's answer [r] to the save of the new item's editor [number] asked in [opening], taken only while that
+     * editor stands with its save running: done, the editor closes and the list is drawn; the model's own contained
+     * failure, its line is said ([containedLine]); a message of the engine's, it is held for the editor; no message,
+     * nothing is said. In the last three the editor stands.
+     */
+    private fun addingSaveAnswered(opening: Any, number: Long, r: ActionResult) {
+        if (closed) return
+        val held = adding ?: return
+        if (held.number != number || held.opening !== opening || !held.saving) return
+        val line = containedLine(r)
+        when {
+            r is ActionResult.Ok -> adding = null
+            line != null -> {
+                adding = held.with(saving = false, said = null)
+                say(line)
+            }
+            else -> {
+                val message = when (r) {
+                    is ActionResult.Failed -> r.message
+                    is ActionResult.NotDone -> r.message
+                    else -> null
+                }
+                adding = held.with(saving = false, said = message?.takeIf { it.isNotEmpty() })
+            }
+        }
+    }
+
+    /** The save of the new item's editor [number] asked in [opening] ended, answered or not: its mark is taken off. */
+    private fun addingSaveEnded(opening: Any, number: Long) {
+        saveUnderWay = false
+        val held = adding ?: return
+        if (held.number == number && held.opening === opening && held.saving) adding = held.with(saving = false)
     }
 
     /**
@@ -1871,6 +2131,8 @@ class IphoneTrustModel(
         keepScreenOnFlow.value = false
         val shown = contentFlow.value as? GuardedContent
         itemFlow.value = null
+        addKinds = false
+        adding = null
         contentFlow.value = null
         followContentState(null)
         shown?.retire()
@@ -1972,6 +2234,7 @@ class IphoneTrustModel(
         forgetOtherShownAtMs = null
         closeDeleteAsk()
         closeLeaveAsk()
+        closeAddingLeaveAsk()
         askKind = null
         askSubject = null
     }

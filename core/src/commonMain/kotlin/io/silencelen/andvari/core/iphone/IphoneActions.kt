@@ -480,6 +480,47 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun saveItem(itemId: String, opening: Any, editor: Long, name: String, typed: Map<IphoneTrustModel.EditField, String>, answer: (ActionResult?) -> Unit) =
         answerOnce(answer) { after -> model.saveItemAnswering(itemId, opening, editor, name, typed, after) }
 
+    /** Add on the vault's list: the kinds of a new item are asked in its place ([IphoneTrustModel.askAddKinds]). */
+    fun askAddKinds() = model.askAddKinds()
+
+    /** The kinds' cancel: the Add press stands again ([IphoneTrustModel.cancelAddKinds]). */
+    fun cancelAddKinds() = model.cancelAddKinds()
+
+    /**
+     * A kind's press: the editor of a new item of [kind] stands in place of the list, with a new number
+     * ([IphoneTrustModel.openAddingItem]); only while the kinds are asked.
+     */
+    fun openAddingItem(kind: String) = model.openAddingItem(kind)
+
+    /**
+     * The choice of [vaultId] in the new item's editor of the number [editor] ([IphoneTrustModel.chooseAddingVault]):
+     * held only while that editor stands and the vault is among those offered for a new item now.
+     */
+    fun chooseAddingVault(editor: Long, vaultId: String) = model.chooseAddingVault(editor, vaultId)
+
+    /** The new item's editor's way back: its question for leaving opens and nothing closes ([IphoneTrustModel.askLeaveAddingItem]). */
+    fun askLeaveAddingItem(editor: Long) = model.askLeaveAddingItem(editor)
+
+    /** Keep editing, the question's no: it closes and the editor stays ([IphoneTrustModel.keepAddingItem]). */
+    fun keepAddingItem(editor: Long) = model.keepAddingItem(editor)
+
+    /** The question's yes: the new item's editor closes with nothing saved and the list stands ([IphoneTrustModel.leaveAddingItem]). */
+    fun leaveAddingItem(editor: Long) = model.leaveAddingItem(editor)
+
+    /**
+     * The new item's editor's save, of the editor of the number [editor] built in [opening], with [name] and the kind's
+     * fields [typed] as typed, a field not in [typed] as the empty text ([IphoneTrustModel.saveAddingItemAnswering]): a
+     * new item, saved once, into the vault the person chose or else the personal one. [answer] gets the engine's answer,
+     * or null where nothing was launched.
+     */
+    fun saveAddingItem(
+        opening: Any,
+        editor: Long,
+        name: String,
+        typed: Map<IphoneTrustModel.EditField, String>,
+        answer: (ActionResult?) -> Unit,
+    ) = answerOnce(answer) { after -> model.saveAddingItemAnswering(opening, editor, name, typed, after) }
+
     /**
      * Show the secret [field] of the item [itemId] on its page ([IphoneTrustModel.showSecret]): only while that item is on
      * show in the vault's current opening; the engine is asked once.

@@ -422,4 +422,29 @@ class IphoneItemCardFieldsTest {
         }
         b.crashes.none()
     }
+
+    // ---- a month with no year ----
+
+    /** Attack: a start taken from the shown expiry, a year filled in, a month and year changed by a save that sent them back. */
+    @Test
+    fun aStoredMonthWithNoYear() {
+        val b = Bed()
+        val month = b.fake().seed(b.v, ItemDoc(type = "card", name = "Monthly", card = CardData(number = "4000056655665556", expMonth = "09")))
+        b.seen()
+        val before = b.view(month)
+        assertEquals("09", before["expMonth"], "the bed: a stored month")
+        assertEquals("", before["expYear"], "the bed: no year")
+        b.open(month)
+        val n = b.edit(month)
+        val starts = b.startsOf(n)
+        assertEquals("09", starts["expMonth"], "the month's start: the stored month")
+        assertEquals("", starts["expYear"], "the year's start: the empty text")
+        b.save(n, "Monthly", starts.mapValues { assertNotNull(it.value) })
+        assertNull(b.m.itemOnShow.value?.editor, "saved")
+        val after = b.view(month)
+        assertEquals("09", after["expMonth"], "the month as stored")
+        assertEquals("", after["expYear"], "the year as stored")
+        assertEquals(before, after, "every value as stored")
+        b.crashes.none()
+    }
 }

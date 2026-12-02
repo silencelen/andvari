@@ -20,7 +20,7 @@ internal object IphoneItemEditRows {
     const val ROOT = "vault.item.edit"
 
     /** The last part of the id of the notes input, every kind's last field. */
-    private const val NOTES = "notes"
+    internal const val NOTES = "notes"
 
     fun rows(
         form: IphoneForm,
@@ -107,8 +107,11 @@ internal object IphoneItemEditRows {
         IphoneTrustModel.EditField.POSTAL_CODE to Triple("postalCode", IphonePlaceholder.ITEM_POSTAL_CODE, IphoneInputKind.PLAIN),
     )
 
-    /** The fields of an item of [type] between the name and the notes: a login's four, a card's six, none for a note. */
-    private fun ownFields(type: String): List<Pair<IphoneTrustModel.EditField, Triple<String, IphonePlaceholder, IphoneInputKind>>> = when (type) {
+    /**
+     * The fields of an item of [type] between the name and the notes: a login's four, a card's six, none for a note. The
+     * new item's editor draws the same ([IphoneItemNewRows]).
+     */
+    internal fun ownFields(type: String): List<Pair<IphoneTrustModel.EditField, Triple<String, IphonePlaceholder, IphoneInputKind>>> = when (type) {
         "login" -> LOGIN_FIELDS
         "card" -> CARD_FIELDS
         else -> emptyList()
