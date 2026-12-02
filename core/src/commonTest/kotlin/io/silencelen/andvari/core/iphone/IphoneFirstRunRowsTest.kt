@@ -381,6 +381,10 @@ class IphoneFirstRunRowsTest {
                     val got = ids(each, l)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("lock.") }, "$scene: the lock screen's rows: $got")
                 }
+                shown == EntryScreen.Kit::class -> {
+                    val got = ids(each, l)
+                    assertTrue(got.isNotEmpty() && got.all { it.startsWith(IphoneKitRows.ENTRY) }, "$scene: the kit's rows: $got")
+                }
                 drawsOpenVault(place, s) -> assertOpenVaultRows(l, scene)
                 else -> {
                     val line = assertIs<IphoneRow.Line>(l.rows.single(), "$scene: one line")

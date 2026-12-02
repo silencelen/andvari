@@ -175,7 +175,7 @@ class IphoneSignInChoiceRowsTest {
             if (s.phase == AppPhase.LOCKED) continue
             if (s.entry is EntryScreen.KitEntry || s.entry is EntryScreen.LinkDeviceEnded || s.entry is EntryScreen.RecoveryWarning) continue
             if (s.entry is EntryScreen.CreateAccount || s.entry is EntryScreen.KitRecover || s.entry is EntryScreen.ReplacePassword) continue
-            if (s.entry is EntryScreen.AskOperator || s.entry is EntryScreen.OperatorHelp || s.entry is EntryScreen.CheckAccount) continue
+            if (s.entry is EntryScreen.AskOperator || s.entry is EntryScreen.OperatorHelp || s.entry is EntryScreen.CheckAccount || s.entry is EntryScreen.Kit) continue
             if (s.entry is EntryScreen.LinkDeviceCode || s.entry is EntryScreen.InviteEntry || s.entry is EntryScreen.LinkDevicePassword) continue
             if (s.entry is EntryScreen.JoinInvite || s.entry is EntryScreen.SignUpEmail || s.entry is EntryScreen.SignUpCode) continue
             if (s.entry is EntryScreen.SignInChoice || s.entry is EntryScreen.Forgot || s.entry is EntryScreen.FirstRun || s.entry is EntryScreen.SignInServer) continue
@@ -198,7 +198,8 @@ class IphoneSignInChoiceRowsTest {
             assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, assertIs<IphoneText.Ph>(line.text).placeholder, "$scene: the line that says so")
             b.crashes.none()
         }
-        assertTrue(AppPhase.ENTRY in phases && AppPhase.UNLOCKED in phases, "the bed: every phase not drawn was seen: $phases")
+        // The kit's screens were the last of the journey not drawn: only the open vault's phase is left.
+        assertTrue(AppPhase.UNLOCKED in phases, "the bed: every phase not drawn was seen: $phases")
     }
 
     /** Attack: a press whose call faults is left busy, lets the fault out, or says it otherwise than the plain call. */

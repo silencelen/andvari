@@ -312,6 +312,25 @@ class IphoneDevicesLinkSettingTest {
         b.crashes.none()
     }
 
+    /** Attack: while a press is awaited, and after a done that left the engine's screen as it was, the state line shows the pressed value. */
+    @Test
+    fun theStateLineStaysTheStandingScreensWhileAPressIsAwaitedAndAfterADoneThatChangedNothing() {
+        val b = Bed()
+        b.two()
+        val gate = CompletableDeferred<ProofResult>()
+        b.asks.gate = gate
+        b.pressLink(LINK_ON)
+        assertEquals(1, b.asks.links.size, "the bed: asked")
+        assertEquals(IphonePlaceholder.DEVICE_REQUIRE_LINK_UNKNOWN, b.state(), "awaited")
+        assertEquals(listOf(LINK_ON, LINK_OFF), b.choices(), "awaited: both still drawn")
+        assertFalse(b.press(LINK_ON).enabled || b.press(LINK_OFF).enabled, "awaited: both not enabled")
+        gate.complete(ProofResult.DONE)
+        b.seen()
+        assertEquals(IphonePlaceholder.DEVICE_REQUIRE_LINK_UNKNOWN, b.state(), "a done the screen did not draw")
+        assertEquals(listOf(LINK_ON, LINK_OFF), b.choices(), "after the done: both drawn")
+        b.crashes.none()
+    }
+
     /** Attack: a second ask while one is awaited, another choice asked, no ask again after an end, or a sign-out reached. */
     @Test
     fun aPressAsksOnceWithItsChoiceAndAgainAfterEveryEnd() {

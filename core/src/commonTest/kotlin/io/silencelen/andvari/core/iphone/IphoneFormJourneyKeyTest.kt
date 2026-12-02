@@ -234,7 +234,7 @@ class IphoneFormJourneyKeyTest {
                 without++
                 // The open vault's list adds the mark of the vault's opening after the key of its phase and class; a
                 // device link's page, the mark of the link.
-                if (drawsOpenVault(place, s)) {
+                if (drawsOpenVault(place, s) && !IphoneKitRows.showsInVault(place, s)) {
                     val mark = if (IphoneDeviceLinkRows.shows(place, s)) "+deviceLink" else "@vault"
                     assertTrue(l.screenKey.startsWith(IphoneScreenRows.keyOf(place) + mark), "$scene: the key of its phase and class, then the opening's mark: ${l.screenKey}")
                 } else {

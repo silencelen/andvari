@@ -498,6 +498,29 @@ class IphoneDeletionCardTest {
         b.crashes.none()
     }
 
+    /** Attack: an empty word asks nothing, and a code handed with no code field drawn reaches the engine as null. */
+    @Test
+    fun anEmptyWordAsksNothingAndAHandedCodeWithNoCodeFieldGoesAsNull() {
+        val b = Bed()
+        b.open()
+        val session = assertNotNull(b.api.fake.session)
+        for (v in session.account.vaults) v.purgeAtMs = 1L
+        session.account.isOperator = false
+        b.tap(OPEN)
+        val email = assertNotNull(assertNotNull(b.api.snapshot.account).deletion, "the bed: open").email
+        assertFalse(b.m.deletionCodeAsked, "the bed: no code asked")
+        b.screens.actions.deleteAccount(email, "", null) {}
+        b.seen()
+        assertEquals(0, b.asks.deletes, "an empty word asks nothing")
+        var answered: DeletionResult? = null
+        b.screens.actions.deleteAccount(email, "word-b", "999999") { answered = it }
+        b.seen()
+        assertEquals(1, b.asks.deletes, "asked once")
+        assertEquals(listOf<String?>(null), b.asks.codes, "the code goes as null")
+        assertNotNull(answered, "answered")
+        b.crashes.none()
+    }
+
     /** Attack: Close enabled while the engine is busy. */
     @Test
     fun closeIsNotEnabledWhileTheEngineIsBusy() {

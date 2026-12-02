@@ -292,7 +292,7 @@ class IphoneSharingRemoveMemberTest {
         assertEquals(
             listOf(
                 M_TITLE, who(0), b.role(ann), b.rem(ann), M + "offer." + b.actions.memberNumber(ann), who(1), who(2), deleted(2), b.unlist(gone), who(3), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo),
-                who(4), b.role(cy), b.rem(cy), M + "offer." + b.actions.memberNumber(cy), who(5), M_MORE, M_CLOSE,
+                who(4), b.role(cy), b.rem(cy), M + "offer." + b.actions.memberNumber(cy), who(5), M + "add", M_MORE, M_CLOSE,
             ),
             b.mine(),
         )
@@ -336,7 +336,7 @@ class IphoneSharingRemoveMemberTest {
         assertEquals(emptyList(), b.api.removed)
         assertEquals(emptyList(), b.api.asked())
         assertEquals(
-            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.notDrawn(ann), b.yes(ann), b.cancel(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M_MORE, M_CLOSE),
+            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.notDrawn(ann), b.yes(ann), b.cancel(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M + "add", M_MORE, M_CLOSE),
             b.mine(),
         )
         val q = b.ask(b.rem(ann))

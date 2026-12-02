@@ -528,7 +528,11 @@ class IphoneDeviceLinkTest {
             assertEquals(PlainResult.UNREACHABLE, said.result)
             assertTrue(SAID in b.page(), "$step: said on the page")
             assertEquals(IphoneLineLook.ERROR, b.line(SAID).look)
-            val next = if (step == FakeHostStep.TYPE_DIGITS) "vault.deviceLink.verify.${b.number()}" else CANCEL
+            val next = when (step) {
+                FakeHostStep.TYPE_DIGITS -> "vault.deviceLink.verify.${b.number()}"
+                FakeHostStep.APPROVABLE -> "vault.deviceLink.approve.${b.number()}"
+                else -> CANCEL
+            }
             assertEquals(b.page().indexOf(next) - 1, b.page().indexOf(SAID), "$step: before Cancel")
 
             // The way back: any other answer is said and the link is kept.
@@ -680,22 +684,22 @@ class IphoneDeviceLinkTest {
             for (id in b.ids()) assertFalse(id.contains("name-") || id.contains("long-") || id.contains("turned"), "$id holds a value")
         }
 
-        // No field and no press but Cancel or Done on the steps this page does not draw.
+        // On approval only the master password field, its press and Cancel; once approved only Done.
         for (step in listOf(FakeHostStep.APPROVABLE, FakeHostStep.APPROVED)) {
             b.to(step)
             val rows = b.all()
-            assertTrue(rows.none { it is IphoneRow.Input }, "$step: no field")
+            val approve = "vault.deviceLink.approve.${b.number()}"
+            val fields = rows.filterIsInstance<IphoneRow.Input>().map { it.id }
+            assertEquals(if (step == FakeHostStep.APPROVED) emptyList() else listOf("vault.deviceLink.password"), fields, "$step: fields")
             val presses = rows.filterIsInstance<IphoneRow.Press>().map { it.id }.filter { it.startsWith(PAGE) }
-            assertEquals(if (step == FakeHostStep.APPROVED) listOf(DONE) else listOf(CANCEL), presses, "$step")
-            assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, b.ph(STEP).placeholder, "$step: one quiet line")
-            assertEquals(IphoneLineLook.QUIET, b.line(STEP).look)
+            assertEquals(if (step == FakeHostStep.APPROVED) listOf(DONE) else listOf(approve, CANCEL), presses, "$step")
             // The answer said by an earlier step's Cancel may stand; it is no press and no field.
-            val page = b.page().filter { it != SAID }
+            val page = b.page().filter { it != SAID && it != STEP }
             if (step == FakeHostStep.APPROVED) {
-                assertEquals(listOf(BACK, TITLE, STEP, DONE), page)
+                assertEquals(listOf(BACK, TITLE, "vault.deviceLink.approved.line", "vault.deviceLink.approved.next", DONE), page)
                 assertEquals(IphonePlaceholder.DONE, assertIs<IphoneText.Ph>(b.press(DONE).label).placeholder)
             } else {
-                assertEquals(listOf(BACK, TITLE, TIME, STEP, CANCEL), page)
+                assertEquals(listOf(BACK, TITLE, TIME, "vault.deviceLink.approve.line", "vault.deviceLink.password", approve, CANCEL), page)
             }
             // Every direct road of this piece, kept or fresh, with the link on this step.
             val number = b.number()

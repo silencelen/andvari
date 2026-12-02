@@ -42,8 +42,10 @@ import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.KeptStops
 import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.KitScreen
+import io.silencelen.andvari.core.app.KitStep
 import io.silencelen.andvari.core.app.KitWipedNotice
 import io.silencelen.andvari.core.app.LinkCreateResult
+import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.MembersScreen
 import io.silencelen.andvari.core.app.MoveNote
@@ -54,8 +56,10 @@ import io.silencelen.andvari.core.app.OwnNameResult
 import io.silencelen.andvari.core.app.PasswordChangeResult
 import io.silencelen.andvari.core.app.PersonName
 import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.RecoveryChangeResult
 import io.silencelen.andvari.core.app.RecoveryRequestRow
 import io.silencelen.andvari.core.app.RoleInVault
+import io.silencelen.andvari.core.app.WhoCanRecover
 import io.silencelen.andvari.core.trust.MemberRole
 import io.silencelen.andvari.core.app.PolicyWipeNotice
 import io.silencelen.andvari.core.app.SharedVaultRow
@@ -67,6 +71,7 @@ import io.silencelen.andvari.core.app.Trouble
 import io.silencelen.andvari.core.app.TwoStepEnrolment
 import io.silencelen.andvari.core.app.TwoStepKey
 import io.silencelen.andvari.core.app.TwoStepResult
+import io.silencelen.andvari.core.app.UncomparedShareWarning
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.content.VaultSyncState
@@ -179,6 +184,7 @@ class IphoneTrustModel(
         letGoTwoStepOpen()
         letGoPasswordChange()
         letGoRecovery()
+        letGoQuickUnlock()
         sharingFor = null
         saveElsewhereAskFor = null
         removeAskFor = null
@@ -2193,6 +2199,7 @@ class IphoneTrustModel(
         addKinds = false
         closeRemoveAskUnderCover()
         settingsFor = shown
+        letGoRecoveryWarning()
         backupPageOpens()
     }
 
@@ -2315,13 +2322,14 @@ class IphoneTrustModel(
 
     /**
      * The content of the Sharing page while it stands with no other page over it (no item's page, no editor, no new
-     * item's editor, no Trash held or being opened, no Password health, Settings or import's page) and neither the engine
-     * nor the content is busy; null otherwise.
+     * item's editor, no Trash held or being opened, no Password health, Settings or import's page), the rows would draw
+     * the vault's pages ([vaultPagesHidden]) and neither the engine nor the content is busy; null otherwise.
      */
     private fun sharingAlone(): GuardedContent? {
         if (!sharingOnShow()) return null
         val shown = listedContent() ?: return null
         if (itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null) return null
+        if (vaultPagesHidden()) return null
         val busy = try {
             val state = shown.state
             state.trash != null || state.csvImport != null || state.busy || api.snapshot.busy
@@ -2614,13 +2622,17 @@ class IphoneTrustModel(
     /**
      * Close under a vault's members on the Sharing page: the engine's members screen closes ([SharedVaultsApi.closeMembers])
      * as a plain act ([act]), only where one stands and the page stands alone with nothing busy ([sharingAlone]);
-     * otherwise nothing is asked.
+     * otherwise nothing is asked. Contacts that are open close in the same act ([ContactsApi.closeContacts]).
      */
     internal fun closeMembersOnSharing() {
         sharingAlone() ?: return
         if (!membersStand()) return
         letGoRoleAsk()
-        act { vaults.closeMembers() }
+        act {
+            // The contacts opened under the list close with it, so that they never stand without it.
+            if (snapshot.account?.contacts != null) contacts.closeContacts()
+            vaults.closeMembers()
+        }
     }
 
     /** Whether the engine's members screen stands in the snapshot now; false where the snapshot cannot be read. */
@@ -2868,13 +2880,15 @@ class IphoneTrustModel(
     /**
      * The question before a member's removal closes, whichever member it stood for, and its hold with it; so does the
      * question before an offer of the ownership ([letGoOwnershipOfferAsk]), as only one question stands on the page,
-     * and every hold of Remove from the list starts anew ([letGoUnlistDrawn]).
+     * and every hold of Remove from the list starts anew ([letGoUnlistDrawn]), as does the hold of Share now under the
+     * engine's warning before a share ([letGoWarningHold]); the warning itself stays.
      */
     private fun letGoMemberRemoveAsk() {
         memberRemoveAskFor = null
         memberRemoveAskShownAtMs = null
         letGoUnlistDrawn()
         letGoOwnershipOfferAsk()
+        letGoWarningHold()
     }
 
     /**
@@ -2900,9 +2914,14 @@ class IphoneTrustModel(
     /**
      * The presses Remove from the list of one drawing of the members list, by their members' numbers: a number drawn
      * for the first time is noted with the clock now, a number noted before keeps its first reading, and the note of
-     * every number not drawn this time goes, so that its hold starts anew at its next drawing.
+     * every number not drawn this time goes, so that its hold starts anew at its next drawing. Drawn while the Sharing
+     * page does not stand alone in view, every note goes.
      */
     internal fun unlistPressesDrawn(numbers: List<Long>) {
+        if (sharingCovered() || !sharingOnShow()) {
+            unlistDrawnAtMs.clear()
+            return
+        }
         val t = signOutHoldNow()
         unlistDrawnAtMs.keys.retainAll(numbers.toSet())
         for (n in numbers) {
@@ -2924,9 +2943,13 @@ class IphoneTrustModel(
         return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
     }
 
-    /** Every note of a drawn Remove from the list goes, so that each hold starts anew at the press's next drawing. */
+    /**
+     * Every note of a drawn Remove from the list goes, so that each hold starts anew at the press's next drawing; so do
+     * the notes of the presses that add a contact ([letGoAddDrawn]).
+     */
     private fun letGoUnlistDrawn() {
         unlistDrawnAtMs.clear()
+        letGoAddDrawn()
     }
 
     /** The number of the member whose question before an offer of the ownership stands on the Sharing page, one at a time; null while none stands. */
@@ -3016,6 +3039,312 @@ class IphoneTrustModel(
         offerAskShownAtMs = null
     }
 
+    /** The number of each warning object before a share, in the order the model first saw them stand. */
+    private val warningNumbers = ArrayList<Pair<UncomparedShareWarning, Long>>()
+
+    /** The last number given to a warning object; never given twice in this model's life. */
+    private var warningsCounted = 0L
+
+    /** The number of the warning whose first drawing on the Sharing page is noted; null while none is. */
+    private var warningDrawnFor: Long? = null
+
+    /** The model's clock as it read at [warningDrawnFor]'s first drawing (lowered where the clock went back since). */
+    private var warningDrawnAtMs: Long? = null
+
+    /** The engine's warning before a share in the snapshot now; null where none stands or the snapshot cannot be read. */
+    private fun shareWarningNow(): UncomparedShareWarning? = try {
+        api.snapshot.account?.shareWarning
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        null
+    }
+
+    /**
+     * The number of [warning] for its rows' ids on the Sharing page: the warning object that stands in the snapshot now
+     * gets the next number where it has none, and [warning] too where it was drawn from a snapshot that no longer stands;
+     * an object that no longer stands is forgotten. A new warning is a new object, so it gets a new number and its rows
+     * new ids: a press drawn for an earlier warning never reaches a later one.
+     */
+    internal fun warningNumber(warning: UncomparedShareWarning): Long {
+        val standing = shareWarningNow()
+        warningNumbers.removeAll { n -> n.first !== warning && n.first !== standing }
+        for (w in listOfNotNull(standing, warning)) {
+            if (warningNumbers.none { it.first === w }) warningNumbers += w to ++warningsCounted
+        }
+        return warningNumbers.first { it.first === warning }.second
+    }
+
+    /** The warning that stands in the snapshot now, that very object, with its number; null where none stands or it has no number yet. */
+    private fun standingWarning(): Pair<UncomparedShareWarning, Long>? {
+        val w = shareWarningNow() ?: return null
+        return warningNumbers.firstOrNull { it.first === w }
+    }
+
+    /**
+     * The warning of number [number] was drawn on the Sharing page: where it is the standing warning's and the page stands
+     * with no other page over it, its first drawing is noted with the clock now; a drawing after that keeps the first
+     * reading, so neither a drawing nor a tap shortens or restarts its hold.
+     */
+    internal fun warningDrawnOnSharing(number: Long) {
+        val covered = itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null
+        if (covered || !sharingOnShow()) return
+        val standing = standingWarning() ?: return
+        if (standing.second != number || warningDrawnFor == number) return
+        warningDrawnFor = number
+        warningDrawnAtMs = signOutHoldNow()
+    }
+
+    /**
+     * The standing warning of number [number] has been drawn for at least [SIGN_OUT_SECOND_YES_HOLD_MS] since its first
+     * drawing, as [ownershipOfferAskHoldOver] counts it; false where its first drawing is not noted.
+     */
+    private fun warningHoldOver(number: Long): Boolean {
+        if (warningDrawnFor != number) return false
+        val since = warningDrawnAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            warningDrawnAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /**
+     * Share now under the engine's warning before a share: inside the hold it does nothing. After the hold the engine is
+     * asked to release the one share the warning names ([SharedVaultsApi.confirmUncomparedShare]) with the warning that
+     * stands in the snapshot now, that very object, once, by the road of every account's action ([sharingRun]), only
+     * while [number] is that warning's, no ask of the page runs, and the page stands alone with nothing busy
+     * ([sharingAlone]). The hold starts anew as it is asked. Null is answered wherever nothing is launched.
+     */
+    internal fun confirmUncomparedShareAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        val (warning, standing) = standingWarning() ?: return null
+        if (standing != number) return null
+        if (!warningHoldOver(standing)) return null
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        letGoWarningHold()
+        return sharingRun(shown, false, { vaults.confirmUncomparedShare(warning) }, after)
+    }
+
+    /**
+     * Cancel under the engine's warning before a share: the engine drops the warning that stands in the snapshot now
+     * ([SharedVaultsApi.cancelUncomparedShare]), that very object, as a plain act ([act]), at each tap, only while [number]
+     * is that warning's, no ask of the page runs, and the page stands alone with nothing busy ([sharingAlone]). No hold
+     * comes first, and nothing is answered.
+     */
+    internal fun cancelUncomparedShareOnSharing(number: Long) {
+        val (warning, standing) = standingWarning() ?: return
+        if (standing != number) return
+        if (sharingAsking()) return
+        sharingAlone() ?: return
+        act { vaults.cancelUncomparedShare(warning) }
+    }
+
+    /** The note of the warning's first drawing goes, so that the hold of Share now starts anew at its next drawing. */
+    private fun letGoWarningHold() {
+        warningDrawnFor = null
+        warningDrawnAtMs = null
+    }
+
+    /**
+     * The Sharing page's press under the members asked the engine to open the account's contacts: noted as the ask is
+     * launched, whatever it answers or throws, since the engine opens them before it reads the server. It goes only once
+     * the contacts are seen closed while no opening ask of the page is awaited ([followContactsUnderMembers]).
+     */
+    private var contactsAskedOpen = false
+
+    /** The page's opening ask that is awaited now; null when none is. */
+    private var contactsOpening: Any? = null
+
+    /** A close of the contacts asked by [followContactsUnderMembers] runs now, so that no second is asked meanwhile. */
+    private var contactsClosing = false
+
+    /**
+     * The press under a vault's members on the Sharing page: the engine opens the account's contacts
+     * ([ContactsApi.openContacts]), once, by the road of the page's asks ([sharingPlainRun]), only where the members list
+     * stands and can be managed, the contacts are not open, no ask of the page runs, and the page stands alone with
+     * nothing busy ([sharingAlone]). The model notes that this page asked to open the contacts ([contactsAskedOpen]) as
+     * the ask is launched, and that the ask is awaited until its every end ([contactsOpening]), at which the contacts are
+     * followed ([followContactsUnderMembers]). Null is answered wherever nothing is launched.
+     */
+    internal fun addSomeoneAnswering(after: (PlainResult) -> Unit): Job? {
+        val account = try {
+            api.snapshot.account
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        val screen = account?.members ?: return null
+        if (!screen.canManage || account.contacts != null) return null
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val opening = Any()
+        contactsAskedOpen = true
+        contactsOpening = opening
+        val job = try {
+            sharingPlainRun(shown, { contacts.openContacts() }, {}, after)
+        } catch (t: Throwable) {
+            if (contactsOpening === opening) contactsOpening = null
+            throw t
+        }
+        job.invokeOnCompletion {
+            if (contactsOpening === opening) contactsOpening = null
+            contained { followContactsUnderMembers() }
+        }
+        return job
+    }
+
+    /**
+     * The contacts this page asked to open never stand without the members list: where the note stands, the contacts
+     * are open and the engine's members screen went, the contacts close as a plain act ([ContactsApi.closeContacts]), so
+     * that the vault's pages draw again; the note stays, so that a close that faulted is asked again at the next
+     * snapshot, and no second close is asked while one runs. The note goes only once the contacts are seen closed, by
+     * any road (a lock and the session's end included), while no opening ask of the page is awaited. Contacts opened by
+     * another road (no note) are never closed here.
+     */
+    private fun followContactsUnderMembers() {
+        if (!contactsAskedOpen) return
+        val account = try {
+            api.snapshot.account
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return
+        }
+        if (account?.contacts == null) {
+            if (contactsOpening == null) contactsAskedOpen = false
+            return
+        }
+        if (account.members != null || contactsClosing) return
+        contactsClosing = true
+        try {
+            act { contacts.closeContacts() }
+        } finally {
+            contactsClosing = false
+        }
+    }
+
+    /** The number of each contact seen under a members list, as the list's vault id, the contact's user id and the number, in the order first seen. */
+    private val contactNumbers = ArrayList<Triple<String, String, Long>>()
+
+    /** The last number given to a contact under a members list; never given twice in this model's life. */
+    private var contactsCounted = 0L
+
+    /**
+     * The members list that stands now and the contacts open now who are not members of its vault, in the contacts'
+     * order; null where either does not stand or the snapshot cannot be read.
+     */
+    private fun contactsToAddNow(): Pair<MembersScreen, List<ContactRow>>? {
+        val account = try {
+            api.snapshot.account
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        val screen = account?.members ?: return null
+        val open = account.contacts?.contacts ?: return null
+        val inVault = screen.members.map { it.userId }.toSet()
+        return screen to open.filter { it.userId !in inVault }
+    }
+
+    /**
+     * The number of [contact] under the members list of vault [vaultId] (the vault and the contact's user together) for
+     * the id of its press on the Sharing page: every contact who stands now to be added and has none gets the next
+     * number, in the contacts' order, and [contact] too where it was drawn from a list that no longer stands; one who no
+     * longer stands is forgotten. A press keeps meaning the person and the vault it was drawn for, whatever place that
+     * person takes in a later list, and a number never names another person or another vault.
+     */
+    internal fun contactNumber(vaultId: String, contact: ContactRow): Long {
+        val standing = contactsToAddNow()
+        val now = standing?.let { (screen, open) -> open.map { screen.vault.vaultId to it.userId } }.orEmpty()
+        contactNumbers.removeAll { n -> !(n.first == vaultId && n.second == contact.userId) && now.none { it.first == n.first && it.second == n.second } }
+        for ((v, u) in now + (vaultId to contact.userId)) {
+            if (contactNumbers.none { it.first == v && it.second == u }) contactNumbers += Triple(v, u, ++contactsCounted)
+        }
+        return contactNumbers.first { it.first == vaultId && it.second == contact.userId }.third
+    }
+
+    /**
+     * Another page stands over the Sharing page: an item's page, an editor, the Trash, Password health, Settings or the
+     * import's page, or a screen of the account or of the entry that the rows draw in place of the vault's pages
+     * ([vaultPagesHidden]).
+     */
+    private fun sharingCovered(): Boolean =
+        itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null ||
+            vaultPagesHidden()
+
+    /**
+     * The rows would not draw the vault's pages, and with them the Sharing page, for the snapshot that stands now
+     * ([IphoneVaultRows.shows]: an entry screen, or one of the account's own screens such as the links, comparing, a
+     * move or a device link); a snapshot that cannot be read counts as hidden.
+     */
+    private fun vaultPagesHidden(): Boolean {
+        val s = snapshotOrNull() ?: return true
+        return !IphoneVaultRows.shows(placeOf(s), s)
+    }
+
+    /** The model's clock as it read when the press that adds a contact was first drawn, by the contact's number (lowered where the clock went back since). */
+    private val addDrawnAtMs = HashMap<Long, Long>()
+
+    /**
+     * The presses that add a contact of one drawing of the members list, by their contacts' numbers: a number drawn for
+     * the first time is noted with the clock now, a number noted before keeps its first reading, and the note of every
+     * number not drawn this time goes, so that its hold starts anew at its next drawing. Drawn while the Sharing page
+     * does not stand alone in view, every note goes.
+     */
+    internal fun addPressesDrawn(numbers: List<Long>) {
+        if (sharingCovered() || !sharingOnShow()) return letGoAddDrawn()
+        val t = signOutHoldNow()
+        addDrawnAtMs.keys.retainAll(numbers.toSet())
+        for (n in numbers) {
+            if (!addDrawnAtMs.containsKey(n)) addDrawnAtMs[n] = t
+        }
+    }
+
+    /**
+     * The press that adds the contact of number [number] was drawn and has stood for at least
+     * [SIGN_OUT_SECOND_YES_HOLD_MS] since its first drawing, as [unlistHoldOver] counts it; false where it was not drawn.
+     */
+    private fun addHoldOver(number: Long): Boolean {
+        val since = addDrawnAtMs[number] ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            addDrawnAtMs[number] = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /** Every note of a drawn press that adds a contact goes, so that each hold starts anew at the press's next drawing. */
+    private fun letGoAddDrawn() {
+        addDrawnAtMs.clear()
+    }
+
+    /**
+     * The press under a vault's members that adds the contact of number [number] as a reader: inside the hold since the
+     * press's first drawing ([addHoldOver]) nothing is asked and the hold is not restarted; a press touched while another
+     * page stands over the Sharing page, or with the page gone, asks nothing and every such hold starts anew. Then the
+     * engine is asked to add that person ([SharedVaultsApi.addMember]) with the members screen and the contact row that
+     * stand in the snapshot now, those very objects, and the role reader, once, by the road of every account's action
+     * ([sharingRun]), only while no ask of the page runs, the page stands alone and nothing is busy ([sharingAlone]), the
+     * members list stands for the number's vault and can be managed, the contacts are open and hold that person, and the
+     * person is not a member of the vault. The engine itself refuses a person whose codes were not compared and raises
+     * its warning before a share instead. Null is answered wherever nothing is launched.
+     */
+    internal fun addContactAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        if (sharingCovered() || !sharingOnShow()) {
+            letGoAddDrawn()
+            return null
+        }
+        val n = contactNumbers.firstOrNull { it.third == number } ?: return null
+        if (!addHoldOver(number)) return null
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val (screen, open) = contactsToAddNow() ?: return null
+        if (!screen.canManage || screen.vault.vaultId != n.first) return null
+        val contact = open.firstOrNull { it.userId == n.second } ?: return null
+        return sharingRun(shown, false, { vaults.addMember(screen, contact, MemberRole.READER) }, after)
+    }
+
     /**
      * One of a shared vault's ends on the Sharing page: the engine is asked with the vault's row that stands in the
      * snapshot now for [vaultId], that very object, once, by the road of every account's action ([sharingRun]). Only
@@ -3055,6 +3384,26 @@ class IphoneTrustModel(
         sharingAsk = asked
         val job = try {
             runSaying(intent, { r -> if (sharingAskHolds(asked)) wordsFor(r) else null }) { r ->
+                if (sharingAskHolds(asked)) after(r)
+            }
+        } catch (t: Throwable) {
+            if (sharingAsk === asked) sharingAsk = null
+            throw t
+        }
+        job.invokeOnCompletion { if (sharingAsk === asked) sharingAsk = null }
+        return job
+    }
+
+    /**
+     * As [sharingRun], for an ask whose answer is a [PlainResult]: marked as the page's one ask, said and handed to
+     * [after] only while the page still stands as it was asked. [ended] sees every answer, the page gone or not.
+     */
+    private fun sharingPlainRun(shown: GuardedContent, intent: suspend AppApi.() -> PlainResult, ended: (PlainResult) -> Unit, after: (PlainResult) -> Unit): Job {
+        val asked = SharingAsk(shown, false)
+        sharingAsk = asked
+        val job = try {
+            runSaying(intent, { r -> if (sharingAskHolds(asked)) wordsFor(r) else null }) { r ->
+                ended(r)
                 if (sharingAskHolds(asked)) after(r)
             }
         } catch (t: Throwable) {
@@ -3946,6 +4295,9 @@ class IphoneTrustModel(
     /** The mark of an awaited Verify of the link's page, while it is awaited; null otherwise. It holds no digits. */
     private var deviceLinkVerifying: Any? = null
 
+    /** The mark of an awaited approval of the link's page, while it is awaited; null otherwise. It holds no password. */
+    private var deviceLinkApproving: Any? = null
+
     private val deviceLinkBeatFlow = MutableStateFlow(0L)
 
     /**
@@ -4051,7 +4403,7 @@ class IphoneTrustModel(
      * [digits] is kept in no state of this model.
      */
     internal fun submitDeviceDigitsAnswering(number: Long, digits: String, after: (DigitsResult) -> Unit): Job? {
-        if (deviceLinkVerifying != null) return null
+        if (deviceLinkVerifying != null || deviceLinkApproving != null) return null
         val host = deviceLinkOnShow(number) as? DeviceLinkHost.TypeDigits ?: return null
         if (!IphoneDeviceLinkRows.digitsReady(digits)) return null
         if (appBusy()) return null
@@ -4068,6 +4420,40 @@ class IphoneTrustModel(
     }
 
     /**
+     * Approve on the page of the device link of [number]: the engine approves the new device with the master [password],
+     * exactly as typed, for that very state object of the link's standing step of approval, once
+     * ([io.silencelen.andvari.core.app.DevicesApi.approveWithPassword]), by [runIn] under the link's section, so that an
+     * answer is said on the page with Android's words: a wrong password and a password changed on another device each
+     * say their own line, and every other answer that is not done says the result's own words. Only while no Verify and
+     * no approval is awaited, that link's page stands on its step of approval, [password] is not empty and the engine is
+     * not busy; otherwise nothing is launched and null is answered. Fingerprint or face is never asked from here.
+     * [password] is kept in no state of this model.
+     */
+    internal fun approveDeviceLinkAnswering(number: Long, password: String, after: (ProofResult) -> Unit): Job? {
+        if (deviceLinkVerifying != null || deviceLinkApproving != null) return null
+        val host = deviceLinkOnShow(number) as? DeviceLinkHost.Approvable ?: return null
+        if (password.isEmpty()) return null
+        if (appBusy()) return null
+        val mark = Any()
+        deviceLinkApproving = mark
+        val job = try {
+            runIn(SaidSection.DEVICE_LINK, { devices.approveWithPassword(host, password) }, { r -> deviceLinkProofWords(r) }, after)
+        } catch (t: Throwable) {
+            if (deviceLinkApproving === mark) deviceLinkApproving = null
+            throw t
+        }
+        job.invokeOnCompletion { if (deviceLinkApproving === mark) deviceLinkApproving = null }
+        return job
+    }
+
+    /** What an approval of the device link answered, in Android's words: two lines of their own, the result's otherwise. */
+    private fun deviceLinkProofWords(r: ProofResult): Words = when (r) {
+        ProofResult.WRONG_PASSWORD -> Words.ph(IphonePlaceholder.DEVICE_LINK_WRONG_PASSWORD)
+        ProofResult.CHANGED_ELSEWHERE -> Words.ph(IphonePlaceholder.DEVICE_LINK_CHANGED_ELSEWHERE)
+        else -> Words.ofResult()
+    }
+
+    /**
      * The beat of a device link's page ([deviceLinkBeat]) set to the clock's second now: only while the page is drawn
      * with the link running and no lock is due. Otherwise the beat is left as it is.
      */
@@ -4079,12 +4465,13 @@ class IphoneTrustModel(
         deviceLinkBeatFlow.value = clockNow() / 1000
     }
 
-    /** The link's number, its awaited Cancel and Verify and its beat go: with no link, at a lock, with a new content and at [close]. */
+    /** The link's number, its awaited Cancel, Verify and approval and its beat go: with no link, at a lock, with a new content and at [close]. */
     private fun letGoDeviceLink() {
         deviceLinkNumberHeld = null
         deviceLinkShownAt = null
         deviceLinkCancelling = null
         deviceLinkVerifying = null
+        deviceLinkApproving = null
         deviceLinkBeatFlow.value = 0L
     }
 
@@ -4989,10 +5376,20 @@ class IphoneTrustModel(
         return recoveryRequestNumbers.getOrPut(request.requestId) { ++recoveryRequestsCounted }
     }
 
-    /** The mark of an awaited ask of Settings' card Recovery goes, and the numbers of its requests are let go. */
+    /** The mark of an awaited ask of Settings' card Recovery goes, and the numbers of its requests and its warning are let go. */
     private fun letGoRecovery() {
         recoveryAsking = null
         recoveryRequestNumbers.clear()
+        letGoRecoveryWarning()
+    }
+
+    /**
+     * The warning held on Settings' card Recovery and its number are let go: a warning that still stands gets a new
+     * number at its next drawing, so its tick is off and its field empty, and a press kept from before asks nothing.
+     */
+    private fun letGoRecoveryWarning() {
+        recoveryWarningHeld = null
+        recoveryWarningHeldNumber = 0L
     }
 
     /** Launch [ask] under the recovery card's one mark; the mark goes when its work ends, whatever its end, or when it throws. */
@@ -5007,6 +5404,187 @@ class IphoneTrustModel(
         }
         job.invokeOnCompletion { if (recoveryAsking === mark) recoveryAsking = null }
         return job
+    }
+
+    /**
+     * Turn off on Settings' card Recovery: the engine turns recovery by the operator off
+     * ([io.silencelen.andvari.core.app.RecoveryApi.turnOffOperatorRecovery]) for the very recovery screen that stands now,
+     * with [password] as typed, once, by [runIn] with the recovery section, at one tap, as Android asks it: the master
+     * password is what confirms it. Only while no ask of the card is awaited, the Settings page stands with nothing over
+     * it, the card is offered and open, its screen holds no warning and says that the operator can recover the account,
+     * neither the engine nor the content is busy and [password] is not empty; otherwise nothing is launched and null is
+     * answered. [password] is kept nowhere: only the engine's call gets it.
+     */
+    internal fun turnOffOperatorRecoveryAnswering(password: String, after: (RecoveryChangeResult) -> Unit): Job? {
+        if (recoveryAsking != null) return null
+        val (_, state) = settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneRecoveryRows.offered(account)) return null
+        val screen = account.recovery ?: return null
+        if (screen.warning != null) return null
+        if (screen.whoCanRecover != WhoCanRecover.ME_OR_OPERATOR) return null
+        if (appBusy() || state.busy || password.isEmpty()) return null
+        return askRecovery { runIn(SaidSection.RECOVERY, { recovery.turnOffOperatorRecovery(screen, password) }, after = after) }
+    }
+
+    /** The warning on Settings' card Recovery that holds [recoveryWarningHeldNumber]; null when none is held. */
+    private var recoveryWarningHeld: io.silencelen.andvari.core.app.OperatorRecoveryWarning? = null
+
+    /** The number of [recoveryWarningHeld], while it is held. */
+    private var recoveryWarningHeldNumber = 0L
+
+    /**
+     * The choice on Settings' card Recovery: the engine shows the warning that comes before operator recovery is turned
+     * on ([io.silencelen.andvari.core.app.RecoveryApi.reviewOperatorRecovery]) for the very recovery screen that stands
+     * now, as a plain act, as Android asks it. Only while no ask of the card is awaited, the Settings page stands with
+     * nothing over it, the card is offered and open, its screen offers the choice and neither the engine nor the content
+     * is busy; otherwise nothing is asked.
+     */
+    internal fun openOperatorRecoveryWarning() {
+        if (recoveryAsking != null) return
+        val (_, state) = settingsDrawn() ?: return
+        val account = snapshotOrNull()?.account ?: return
+        if (!IphoneRecoveryRows.offered(account)) return
+        val screen = account.recovery ?: return
+        if (IphoneRecoveryRows.offer(screen) != IphoneRecoveryRows.Offer.CHOICE) return
+        if (appBusy() || state.busy) return
+        act { recovery.reviewOperatorRecovery(screen) }
+    }
+
+    /**
+     * The number of the warning [warning] for the ids of its rows on Settings' card Recovery, by the object itself: the
+     * warning standing on the recovery screen now gets the next number the first time it is seen and keeps it while it is
+     * held; any other warning gets a number of its own that nothing else holds. Numbers come from the card's one count,
+     * so none is given twice, and a tick or a password set under one warning never counts under another. The warning
+     * held is let go at a lock, with a new content, at [close] and at every opening of Settings, so a tick set on an
+     * earlier visit never counts on a new one.
+     */
+    internal fun recoveryWarningNumber(warning: io.silencelen.andvari.core.app.OperatorRecoveryWarning): Long {
+        if (snapshotOrNull()?.account?.recovery?.warning !== warning) return ++recoveryRequestsCounted
+        if (recoveryWarningHeld !== warning) {
+            recoveryWarningHeld = warning
+            recoveryWarningHeldNumber = ++recoveryRequestsCounted
+        }
+        return recoveryWarningHeldNumber
+    }
+
+    /**
+     * The warning standing now on Settings' card Recovery, when it is the one held under [number], no ask of the card is
+     * awaited, the Settings page stands with nothing over it, the card is offered and open, and neither the engine nor
+     * the content is busy; null otherwise.
+     */
+    private fun standingRecoveryWarning(number: Long): io.silencelen.andvari.core.app.OperatorRecoveryWarning? {
+        if (recoveryAsking != null) return null
+        val (_, state) = settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneRecoveryRows.offered(account)) return null
+        val warning = account.recovery?.warning ?: return null
+        if (number <= 0 || warning !== recoveryWarningHeld || number != recoveryWarningHeldNumber) return null
+        if (appBusy() || state.busy) return null
+        return warning
+    }
+
+    /**
+     * Turn on under the warning on Settings' card Recovery: the engine turns recovery by the operator on
+     * ([io.silencelen.andvari.core.app.RecoveryApi.turnOnOperatorRecovery]) with the very warning that stands now under
+     * [number], [understood] and [password] as typed, once, by [runIn] with the recovery section, as Android asks it.
+     * Only with [understood] on (the tick at the tap), [password] not empty, and the warning standing as
+     * [standingRecoveryWarning] reads it; otherwise nothing is launched and null is answered. [password] is kept nowhere.
+     */
+    internal fun turnOnOperatorRecoveryAnswering(number: Long, understood: Boolean, password: String, after: (RecoveryChangeResult) -> Unit): Job? {
+        if (!understood) return null
+        if (password.isEmpty()) return null
+        val warning = standingRecoveryWarning(number) ?: return null
+        return askRecovery { runIn(SaidSection.RECOVERY, { recovery.turnOnOperatorRecovery(warning, understood, password) }, after = after) }
+    }
+
+    /**
+     * Keep it private under the warning on Settings' card Recovery: the engine closes the very warning that stands now
+     * under [number] ([io.silencelen.andvari.core.app.RecoveryApi.keepRecoveryPrivate]), as a plain act with no answer,
+     * only while [standingRecoveryWarning] reads it; otherwise nothing is asked.
+     */
+    internal fun closeOperatorRecoveryWarning(number: Long) {
+        val warning = standingRecoveryWarning(number) ?: return
+        act { recovery.keepRecoveryPrivate(warning) }
+    }
+
+    /** The one mark of the ask of Settings' card Quick unlock (its Turn on), while that ask is awaited; null otherwise. */
+    private var quickUnlockAsking: Any? = null
+
+    /** Whether the ask of Settings' card Quick unlock (its Turn on) is awaited. */
+    internal val quickUnlockAwaited: Boolean get() = quickUnlockAsking != null
+
+    /**
+     * The quick unlock setting standing now in the snapshot, while no ask of the card is awaited, the Settings page stands
+     * with nothing over it and neither the engine nor the content is busy; null otherwise.
+     */
+    private fun standingQuickUnlock(): io.silencelen.andvari.core.app.QuickUnlockSetting? {
+        if (quickUnlockAsking != null) return null
+        val (_, state) = settingsDrawn() ?: return null
+        val setting = snapshotOrNull()?.account?.quickUnlock ?: return null
+        if (!IphoneQuickUnlockRows.enabled(appBusy(), state.busy, false)) return null
+        return setting
+    }
+
+    /**
+     * Turn on on Settings' card Quick unlock: the engine turns quick unlock on
+     * ([io.silencelen.andvari.core.app.AccountSettingsApi.turnOnQuickUnlock]) with the setting that stands at the tap,
+     * once, by [runIn] with the card's section, as Android asks it; the platform's prompt is the engine's. A done, a
+     * cancelled prompt and a device that cannot have it say nothing, as on Android; every other answer is said at the
+     * card in its own words. Only while that setting is off and [standingQuickUnlock] reads it; otherwise nothing is
+     * launched and null is answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at
+     * a lock, with a new content and at [close].
+     */
+    internal fun turnOnQuickUnlockAnswering(after: (io.silencelen.andvari.core.app.QuickEnrolResult) -> Unit): Job? {
+        val setting = standingQuickUnlock() ?: return null
+        if (setting.state != io.silencelen.andvari.core.app.QuickUnlockState.OFF) return null
+        val mark = Any()
+        quickUnlockAsking = mark
+        val job = try {
+            runIn(SaidSection.QUICK_UNLOCK, { settings.turnOnQuickUnlock(setting) }, words = ::quickEnrolWords, after = after)
+        } catch (t: Throwable) {
+            if (quickUnlockAsking === mark) quickUnlockAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (quickUnlockAsking === mark) quickUnlockAsking = null }
+        return job
+    }
+
+    /** What turning quick unlock on says at the card: nothing for a done, a cancelled prompt or a device that cannot have it. */
+    private fun quickEnrolWords(r: io.silencelen.andvari.core.app.QuickEnrolResult): Words? = when (r) {
+        io.silencelen.andvari.core.app.QuickEnrolResult.DONE,
+        io.silencelen.andvari.core.app.QuickEnrolResult.CANCELLED,
+        io.silencelen.andvari.core.app.QuickEnrolResult.NOT_AVAILABLE,
+        -> null
+        else -> Words.ofResult()
+    }
+
+    /**
+     * Not now on Settings' card Quick unlock: the engine puts the offer off
+     * ([io.silencelen.andvari.core.app.AccountSettingsApi.quickUnlockNotNow]) with the setting standing now, as a plain act
+     * with no answer, only while that setting is off and offered now and [standingQuickUnlock] reads it; otherwise nothing
+     * is asked.
+     */
+    internal fun quickUnlockNotNow() {
+        val setting = standingQuickUnlock() ?: return
+        if (setting.state != io.silencelen.andvari.core.app.QuickUnlockState.OFF || !setting.offerNow) return
+        act { settings.quickUnlockNotNow(setting) }
+    }
+
+    /**
+     * Turn off on Settings' card Quick unlock: the engine turns quick unlock off
+     * ([io.silencelen.andvari.core.app.AccountSettingsApi.turnOffQuickUnlock]) with the setting standing now, as a plain
+     * act with no answer, only while that setting is on and [standingQuickUnlock] reads it; otherwise nothing is asked.
+     */
+    internal fun turnOffQuickUnlock() {
+        val setting = standingQuickUnlock() ?: return
+        if (setting.state != io.silencelen.andvari.core.app.QuickUnlockState.ON) return
+        act { settings.turnOffQuickUnlock(setting) }
+    }
+
+    /** The mark of an awaited ask of Settings' card Quick unlock goes. */
+    private fun letGoQuickUnlock() {
+        quickUnlockAsking = null
     }
 
     /** Launch [ask] under the card's one mark; the mark goes when its work ends, whatever its end, or when it throws. */
@@ -6451,6 +7029,55 @@ class IphoneTrustModel(
         }, after)
     }
 
+    /** The retry of a kit that is awaited: a second one is not asked meanwhile. */
+    private var kitRetrying: Any? = null
+
+    /**
+     * Make [kit] again on its step NOT_MADE ([io.silencelen.andvari.core.app.KitApi.retryKit]) with the master
+     * [password] exactly as typed, once, by [run], so that its answer is said in place as every intent's is. Only while no
+     * retry is awaited, [password] is not empty, [kit] stands on that step and is the very kit on show (the journey's or
+     * the one with the vault open), and the engine is not busy; otherwise nothing is launched and null is answered.
+     * [password] is kept in no state of this model.
+     */
+    internal fun retryKitAnswering(kit: KitScreen, password: String, after: (KitConfirmResult) -> Unit): Job? {
+        if (kitRetrying != null) return null
+        if (password.isEmpty()) return null
+        if (kit.step != KitStep.NOT_MADE) return null
+        if (appBusy()) return null
+        val s = snapshotOrNull() ?: return null
+        if (kitUnderClock(s) !== kit) return null
+        val mark = Any()
+        kitRetrying = mark
+        val job = try {
+            run({ this.kit.retryKit(kit, password) }, after)
+        } catch (t: Throwable) {
+            if (kitRetrying === mark) kitRetrying = null
+            throw t
+        }
+        job.invokeOnCompletion { if (kitRetrying === mark) kitRetrying = null }
+        return job
+    }
+
+    /** The kit this model last asked to go on to the confirming, by identity: a kit is asked for once. */
+    private var kitProceeded: KitScreen? = null
+
+    /**
+     * From the reveal of [kit] to its confirming ([io.silencelen.andvari.core.app.KitApi.proceedToConfirm]), once per
+     * kit object, and only while the model is neither ended nor away, the kit is not covered, no retry is awaited,
+     * [kit] stands on its reveal and is the very kit under the clock. A fault of the call is contained as the kit's own
+     * work is: the kit is let go and covered. The hold lets the groups go at the snapshot that leaves the reveal.
+     */
+    fun proceedKitToConfirm(kit: KitScreen) {
+        if (closed || away || kitCoverFlow.value) return
+        if (kitRetrying != null) return
+        if (kit.step != KitStep.REVEAL) return
+        if (kitProceeded === kit) return
+        val s = snapshotOrNull() ?: return
+        if (kitUnderClock(s) !== kit) return
+        kitProceeded = kit
+        kitContained { api.kit.proceedToConfirm(kit) }
+    }
+
     // ---- a sign-in's two-step code that the engine already used ----
 
     private val codeSpentFlow = MutableStateFlow(false)
@@ -6548,6 +7175,7 @@ class IphoneTrustModel(
         letGoTwoStepOpen()
         letGoPasswordChange()
         letGoRecovery()
+        letGoQuickUnlock()
         sharingFor = null
         saveElsewhereAskFor = null
         removeAskFor = null
@@ -7430,7 +8058,7 @@ class IphoneTrustModel(
      * itself; DONE and an outcome nobody can tell say nothing there (the first screen's notice, and the deletion screen's
      * own state, say them). A second tap while one is under way sends nothing.
      */
-    fun deleteAccount(screen: DeletionScreen, typedEmail: String, password: String, code: String?) {
+    internal fun deleteAccount(screen: DeletionScreen, typedEmail: String, password: String, code: String?) {
         runEnd(true, SaidSection.DELETION, { settings.deleteAccount(screen, typedEmail, password, code) }, { r -> deletionWords(r) }) { deletionAnswered(it) }
     }
 
@@ -7673,6 +8301,7 @@ class IphoneTrustModel(
         contained { roleChangeAsked() }
         contained { memberRemoveAsked() }
         contained { ownershipOfferAsked() }
+        contained { followContactsUnderMembers() }
         followDeletion(s)
         // Each step reaches the shared code; a fault in one is contained and the others still run.
         contained { refreshContent(s) }

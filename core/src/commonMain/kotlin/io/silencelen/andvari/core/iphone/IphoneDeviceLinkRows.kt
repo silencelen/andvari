@@ -12,9 +12,11 @@ import io.silencelen.andvari.core.app.content.ItemText
  * its state the engine's line, a quiet line where the picture to scan will stand, the link as text and Copy; the line
  * that a new device picked the link up; on the step of the new device's six digits, the engine's line, the field, what
  * was said under the link and Verify, which sends a ready text once ([IphoneActions.submitDeviceDigits]); the lines of a
- * link that ended and the press that closes it; and, while the link runs, what was said under the link (where Verify
- * does not stand) and Cancel last. The steps that approve the new device are one quiet line here: no road of this page
- * reaches them.
+ * on the step of approval, the line that names the new device, the master password field, what was said under the link
+ * and the press that approves with that password ([IphoneActions.approveDeviceLink]), then one quiet line where
+ * fingerprint or face is offered, which this page does not draw; once approved, the two lines and Done; the lines of a
+ * link that ended and the press that closes it; and, while the link runs, what was said under the link (where neither
+ * Verify nor the approval stands) and Cancel last.
  */
 internal object IphoneDeviceLinkRows {
     const val ROOT = "vault.deviceLink"
@@ -37,6 +39,15 @@ internal object IphoneDeviceLinkRows {
 
     /** Verify's id carries the link's number after it: a press kept from one link is never one of the next. */
     const val VERIFY = "$ROOT.verify"
+
+    /** The approval's line, the master password field, and the press whose id carries the link's number after it. */
+    const val APPROVE_LINE = "$ROOT.approve.line"
+    const val MASTER_FIELD = "$ROOT.password"
+    const val APPROVE = "$ROOT.approve"
+
+    /** The lines once the new device is approved. */
+    const val APPROVED_LINE = "$ROOT.approved.line"
+    const val APPROVED_NEXT = "$ROOT.approved.next"
 
     /** What a key of this page carries before the link's number. */
     private const val MARK = "+deviceLink"
@@ -118,10 +129,27 @@ internal object IphoneDeviceLinkRows {
                     if (digitsReady(typed)) actions.submitDeviceDigits(number, typed) { run.answered(sent) } else run.done()
                 }
             }
-            is DeviceLinkHost.Approvable -> rows += notDrawn()
-            is DeviceLinkHost.Approved -> {
-                rows += notDrawn()
+            is DeviceLinkHost.Approvable -> {
+                rows += IphoneRow.Line(
+                    APPROVE_LINE,
+                    IphoneText.ph(IphonePlaceholder.DEVICE_LINK_APPROVE, ItemText.label(host.deviceName), ItemText.label(host.platform.wireName)),
+                    IphoneLineLook.PLAIN,
+                )
+                val approve = "$APPROVE.$number"
+                rows += form.input(MASTER_FIELD, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, approve)
                 said(model, s)?.let { rows += it }
+                val sent = listOf(MASTER_FIELD)
+                rows += form.press(approve, IphoneSentences.placeholder(IphonePlaceholder.DEVICE_LINK_APPROVE_BUTTON), null, IphonePressStyle.MAIN, !s.busy, false, sent) { texts, run ->
+                    val typed = texts[MASTER_FIELD].orEmpty()
+                    // An empty field asks nothing; a sent password is forgotten by the field at the ask's end, whatever it is.
+                    if (typed.isNotEmpty()) actions.approveDeviceLink(number, typed) { run.answered(sent) } else run.done()
+                }
+                // Fingerprint or face is not drawn here: one quiet line where the standing state offers it.
+                if (host.biometricsOffered) rows += notDrawn()
+            }
+            is DeviceLinkHost.Approved -> {
+                rows += IphoneRow.Line(APPROVED_LINE, IphoneText.ph(IphonePlaceholder.DEVICE_LINK_APPROVED, ItemText.label(host.deviceName)), IphoneLineLook.PLAIN)
+                rows += IphoneRow.Line(APPROVED_NEXT, IphoneSentences.placeholder(IphonePlaceholder.DEVICE_LINK_APPROVED_NEXT), IphoneLineLook.QUIET)
                 rows += closePress(form, DONE, IphonePlaceholder.DONE, number, actions)
             }
             is DeviceLinkHost.Ended -> {
@@ -130,7 +158,7 @@ internal object IphoneDeviceLinkRows {
             }
         }
         if (running) {
-            if (host !is DeviceLinkHost.TypeDigits) said(model, s)?.let { rows += it }
+            if (host !is DeviceLinkHost.TypeDigits && host !is DeviceLinkHost.Approvable) said(model, s)?.let { rows += it }
             rows += form.press(CANCEL, IphoneSentences.key(CopyKey.CANCEL), null, IphonePressStyle.QUIET, !s.busy, false, emptyList()) { _, run ->
                 actions.cancelDeviceLink(number) { run.done() }
             }

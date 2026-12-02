@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AskOperatorResult
 import io.silencelen.andvari.core.app.CodeResult
+import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
@@ -16,8 +17,10 @@ import io.silencelen.andvari.core.app.ForgetUnknownDeletion
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
+import io.silencelen.andvari.core.app.KitScreen
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
 import io.silencelen.andvari.core.app.MemberRow
@@ -37,6 +40,7 @@ import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignUpStartResult
 import io.silencelen.andvari.core.app.TwoStepEnrolment
 import io.silencelen.andvari.core.app.TwoStepResult
+import io.silencelen.andvari.core.app.UncomparedShareWarning
 import io.silencelen.andvari.core.app.VaultUnlockResult
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
@@ -701,6 +705,60 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** The number of the live request [request] for its press's id ([IphoneTrustModel.recoveryRequestNumber]). */
     fun recoveryRequestNumber(request: RecoveryRequestRow): Long = model.recoveryRequestNumber(request)
 
+    /**
+     * Turn off on Settings' card Recovery ([IphoneTrustModel.turnOffOperatorRecoveryAnswering]): the engine turns
+     * recovery by the operator off for the recovery screen standing now with the master [password], once, only while the
+     * card is open with no warning, the operator can recover the account and nothing is busy or awaited. [answer] gets
+     * the engine's answer, or null where nothing was asked of the engine or the work ended without one.
+     */
+    fun turnOffOperatorRecovery(password: String, answer: (io.silencelen.andvari.core.app.RecoveryChangeResult?) -> Unit) =
+        answerOnce(answer) { after -> model.turnOffOperatorRecoveryAnswering(password, after) }
+
+    /**
+     * The choice on Settings' card Recovery ([IphoneTrustModel.openOperatorRecoveryWarning]): the engine shows the warning
+     * that comes before operator recovery is turned on, for the recovery screen standing now, only while that screen
+     * offers the choice and nothing is busy or awaited.
+     */
+    fun openOperatorRecoveryWarning() = model.openOperatorRecoveryWarning()
+
+    /** The number of the warning [warning] for the ids of its rows ([IphoneTrustModel.recoveryWarningNumber]). */
+    fun recoveryWarningNumber(warning: io.silencelen.andvari.core.app.OperatorRecoveryWarning): Long = model.recoveryWarningNumber(warning)
+
+    /**
+     * Turn on under the warning on Settings' card Recovery ([IphoneTrustModel.turnOnOperatorRecoveryAnswering]): the
+     * engine turns recovery by the operator on with the master [password], once, only for the warning standing now under
+     * the [number] its rows were drawn with, with [understood] (the tick at the tap) on, and while nothing is busy or
+     * awaited. [answer] gets the engine's answer, or null where nothing was asked of the engine or the work ended without one.
+     */
+    fun turnOnOperatorRecovery(number: Long, understood: Boolean, password: String, answer: (io.silencelen.andvari.core.app.RecoveryChangeResult?) -> Unit) =
+        answerOnce(answer) { after -> model.turnOnOperatorRecoveryAnswering(number, understood, password, after) }
+
+    /**
+     * Keep it private under the warning on Settings' card Recovery ([IphoneTrustModel.closeOperatorRecoveryWarning]): the
+     * engine closes the warning standing now under [number], only while nothing is busy or awaited. Nothing changes.
+     */
+    fun closeOperatorRecoveryWarning(number: Long) = model.closeOperatorRecoveryWarning(number)
+
+    /**
+     * Turn on on Settings' card Quick unlock ([IphoneTrustModel.turnOnQuickUnlockAnswering]): the engine turns quick
+     * unlock on with the setting standing now, once, only while it is off and nothing is busy or awaited. [answer] gets
+     * the engine's answer, or null where nothing was asked of the engine or the work ended without one.
+     */
+    fun turnOnQuickUnlock(answer: (io.silencelen.andvari.core.app.QuickEnrolResult?) -> Unit) =
+        answerOnce(answer) { after -> model.turnOnQuickUnlockAnswering(after) }
+
+    /**
+     * Not now on Settings' card Quick unlock ([IphoneTrustModel.quickUnlockNotNow]): the engine puts the offer off, only
+     * while it is off and offered now and nothing is busy or awaited.
+     */
+    fun quickUnlockNotNow() = model.quickUnlockNotNow()
+
+    /**
+     * Turn off on Settings' card Quick unlock ([IphoneTrustModel.turnOffQuickUnlock]): the engine turns quick unlock off,
+     * only while it is on and nothing is busy or awaited.
+     */
+    fun turnOffQuickUnlock() = model.turnOffQuickUnlock()
+
     /** The question of the copies open on the page, while its group and member are in the view; null otherwise. */
     val healthDuplicateAsked: Any? get() = model.healthDuplicateAsked
 
@@ -929,6 +987,54 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** The number of the member whose question before an offer of the ownership stands, or null ([IphoneTrustModel.ownershipOfferAsked]). */
     val ownershipOfferAsked: Long? get() = model.ownershipOfferAsked()
 
+    /** The number of [warning], the engine's warning before a share, for its rows' ids on the Sharing page ([IphoneTrustModel.warningNumber]). */
+    fun warningNumber(warning: UncomparedShareWarning): Long = model.warningNumber(warning)
+
+    /**
+     * The warning of number [number] was drawn on the Sharing page ([IphoneTrustModel.warningDrawnOnSharing]): its hold
+     * counts from its first drawing.
+     */
+    fun warningDrawn(number: Long) = model.warningDrawnOnSharing(number)
+
+    /**
+     * Share now under the warning ([IphoneTrustModel.confirmUncomparedShareAnswering]): the engine releases the one share
+     * the standing warning of number [number] names, once, with that very warning, only after the hold and while every
+     * look still holds. [answer] gets the engine's answer while the page still stands as it was asked, or null where
+     * nothing was asked or the answer came late.
+     */
+    fun confirmUncomparedShare(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmUncomparedShareAnswering(number, after) }
+
+    /** Cancel under the warning: the engine drops the standing warning of number [number] ([IphoneTrustModel.cancelUncomparedShareOnSharing]). */
+    fun cancelUncomparedShare(number: Long) = model.cancelUncomparedShareOnSharing(number)
+
+    /**
+     * The press under a vault's members that opens the account's contacts ([IphoneTrustModel.addSomeoneAnswering]): the
+     * engine opens them, once, only while the members list stands and can be managed, the contacts are not open, no
+     * other ask of the page runs, and the page stands with no other page over it and nothing busy. [answer] gets the
+     * engine's answer while the page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun addSomeone(answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.addSomeoneAnswering(after) }
+
+    /** The number of [contact] under the members list of vault [vaultId], for the id of its press ([IphoneTrustModel.contactNumber]). */
+    fun contactNumber(vaultId: String, contact: ContactRow): Long = model.contactNumber(vaultId, contact)
+
+    /**
+     * The press that adds the contact of number [number] to the vault as a reader ([IphoneTrustModel.addContactAnswering]):
+     * after the hold since its first drawing, the engine is asked once with the members screen and the contact row that
+     * stand now, only while every look still holds. [answer] gets the engine's answer while the page still stands as it
+     * was asked, or null where nothing was asked or the answer came late.
+     */
+    fun addContact(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.addContactAnswering(number, after) }
+
+    /**
+     * The presses that add a contact of one drawing of the members list, by their contacts' numbers
+     * ([IphoneTrustModel.addPressesDrawn]): each asks only once it has stood for its contact for the hold.
+     */
+    fun addDrawn(numbers: List<Long>) = model.addPressesDrawn(numbers)
+
     /**
      * A vault's choice on the import's page ([IphoneTrustModel.setImportVaultAnswering]): the engine plans the import again
      * for [vaultId], once, only where the import offers that vault and no other ask of the page runs; null when nothing
@@ -1091,6 +1197,29 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun submitDeviceDigits(number: Long, digits: String, answer: (DigitsResult?) -> Unit) =
         answerOnce(answer) { after -> model.submitDeviceDigitsAnswering(number, digits, after) }
+
+    /**
+     * Approve on the page of the device link of [number] ([IphoneTrustModel.approveDeviceLinkAnswering]): the engine
+     * approves the new device with the master [password] exactly as typed, once, only while that link stands on its step
+     * of approval and the password is not empty. [answer] gets the engine's answer, or null where nothing was asked of
+     * the engine.
+     */
+    fun approveDeviceLink(number: Long, password: String, answer: (ProofResult?) -> Unit) =
+        answerOnce(answer) { after -> model.approveDeviceLinkAnswering(number, password, after) }
+
+    /**
+     * Make the kit again on its step NOT_MADE ([IphoneTrustModel.retryKitAnswering]): the engine takes the master
+     * [password] exactly as typed, once, only while [kit] is the kit on show and stands on that step. [answer] gets the
+     * engine's answer, or null where nothing was asked of the engine.
+     */
+    fun retryKit(kit: KitScreen, password: String, answer: (KitConfirmResult?) -> Unit) =
+        answerOnce(answer) { after -> model.retryKitAnswering(kit, password, after) }
+
+    /** Show the kit again over the background's cover ([IphoneTrustModel.uncoverKit]); nothing over the fault's. */
+    fun uncoverKit() = model.uncoverKit()
+
+    /** Go on from the reveal of [kit] to its confirming ([IphoneTrustModel.proceedKitToConfirm]): once, for the kit under the clock. */
+    fun proceedKitToConfirm(kit: KitScreen) = model.proceedKitToConfirm(kit)
 
     /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
     fun openItem(itemId: String) = model.openItem(itemId)

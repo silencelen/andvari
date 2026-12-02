@@ -105,23 +105,40 @@ internal object IphoneVaultRows {
 
     /**
      * Every look of [shows] but the device link: the vault is open on an account and none of the account's own screens
-     * but a device link is. The page of a device link ([IphoneDeviceLinkRows.alone]) is drawn by these same looks.
+     * but a device link is. The page of a device link ([IphoneDeviceLinkRows.alone]) is drawn by these same looks. The
+     * contacts hide the pages only where no members screen stands: under one, the Sharing page's press for a new member
+     * opened them.
      */
     internal fun showsButForDeviceLink(place: Place, snapshot: AppSnapshot): Boolean {
         val a = snapshot.account ?: return false
-        return place.phase == AppPhase.UNLOCKED && snapshot.phase == AppPhase.UNLOCKED && place.screen == null &&
-            a.kit == null && a.opened == null && a.comparing == null && a.contacts == null &&
-            a.links == null && a.moving == null
+        return vaultOpen(place, snapshot) && !accountScreenStands(a, deviceLink = false)
     }
 
     /**
      * The list draws [snapshot]: the vault is open on an account and none of the account's own screens is. The deletion's
      * screen is drawn by Settings' card ([IphoneDeletionRows]), so it never hides the list; so are the two-step screen
      * ([IphoneTwoStepRows]), the devices screen ([IphoneDevicesRows]) and the recovery screen ([IphoneRecoveryRows]);
-     * a vault's members are drawn by the Sharing page ([IphoneSharingRows]).
+     * a vault's members are drawn by the Sharing page ([IphoneSharingRows]). The model asks this same look before a press
+     * of the Sharing page asks the engine anything.
      */
-    fun shows(place: Place, snapshot: AppSnapshot): Boolean =
-        snapshot.account?.deviceLink == null && showsButForDeviceLink(place, snapshot)
+    fun shows(place: Place, snapshot: AppSnapshot): Boolean {
+        val a = snapshot.account ?: return false
+        return vaultOpen(place, snapshot) && !accountScreenStands(a)
+    }
+
+    /** The vault is open: the place and the snapshot are both unlocked and no entry screen stands. */
+    private fun vaultOpen(place: Place, snapshot: AppSnapshot): Boolean =
+        place.phase == AppPhase.UNLOCKED && snapshot.phase == AppPhase.UNLOCKED && place.screen == null
+
+    /**
+     * One of the account's own screens that hide the vault's pages stands in [account]: the recovery kit, an opened
+     * invitation or link, comparing codes, the contacts where no members screen stands, the links, a move of a vault, and
+     * where [deviceLink] the device link. The one rule both [shows] and [showsButForDeviceLink] read.
+     */
+    internal fun accountScreenStands(account: AccountSnapshot, deviceLink: Boolean = true): Boolean =
+        account.kit != null || account.opened != null || account.comparing != null ||
+            (account.contacts != null && account.members == null) || account.links != null || account.moving != null ||
+            (deviceLink && account.deviceLink != null)
 
     /**
      * The mark of the vault's opening on show for a key of this list, as [model] numbers openings, and while an export is
@@ -502,6 +519,7 @@ internal object IphoneVaultRows {
         val backup = backupEnabled(s.busy, state)
         rows += exportPress(form, SETTINGS_BACKUP_BACKUP, IphonePlaceholder.EXPORT_BACKUP, IphonePressStyle.MAIN, backup, ExportKind.BACKUP, actions)
         rows += exportPress(form, SETTINGS_BACKUP_CSV, IphonePlaceholder.EXPORT_CSV, IphonePressStyle.SECOND, backup, ExportKind.CSV, actions)
+        rows += IphoneQuickUnlockRows.rows(form, model, account.quickUnlock, s, contentBusy, actions)
         if (IphoneTwoStepRows.offered(account)) rows += IphoneTwoStepRows.rows(form, model, account.twoStep, s, contentBusy, actions)
         if (IphoneDevicesRows.offered(account)) rows += IphoneDevicesRows.rows(form, model, account.devices, s, contentBusy, actions)
         rows += IphoneRow.Line(SETTINGS_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)

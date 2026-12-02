@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.OperatorHelpStage
+import io.silencelen.andvari.core.app.OperatorRecoveryWarning
 import io.silencelen.andvari.core.app.RecoveryRequestRow
 import io.silencelen.andvari.core.app.RecoveryScreen
 import io.silencelen.andvari.core.app.WhoCanRecover
@@ -13,9 +14,10 @@ import io.silencelen.andvari.core.app.WhoCanRecover
  * open the recovery screen ([IphoneActions.openRecovery]), with the answer said under it. Open, it is the title; the
  * takeover lines in the error look, only while the screen holds no warning; who can recover the account; where there
  * are live requests for the operator's help, the alert, then for each its line, its flag lines and a quiet Cancel
- * ([IphoneActions.cancelRecoveryRequest]); the lines under the list; the answer said at the card; one quiet line where
- * Android has what changes the recovery (the choice, the warning with its tick, the master password, Turn off and a new
- * kit), none of which this card draws or reaches; and Close last ([IphoneActions.closeRecovery]).
+ * ([IphoneActions.cancelRecoveryRequest]); the lines under the list; the answer said at the card; for the choice its one
+ * press ([IphoneActions.openOperatorRecoveryWarning]), for a standing warning its rows ([warningRows]); the engine's note
+ * where Android draws Turn off's; with no warning standing, the master password with Turn off while the operator can
+ * recover, then the quiet line for the new kit ([changeRows]); and Close last ([IphoneActions.closeRecovery]).
  */
 internal object IphoneRecoveryRows {
     const val ROOT = "vault.settings.recovery"
@@ -32,7 +34,20 @@ internal object IphoneRecoveryRows {
     const val UNREADABLE = "$ROOT.unreadable"
     const val NOT_READ = "$ROOT.notRead"
     const val NOT_DRAWN = "$ROOT.notDrawn"
+    const val TURN_OFF_NOTE = "$ROOT.turnOffNote"
+    const val FIELD = "$ROOT.password"
+    const val TURN_OFF = "$ROOT.turnOff"
     const val CLOSE = "$ROOT.close"
+    const val CHOICE = "$ROOT.choice"
+    const val WARNING = "$ROOT.warning"
+    const val WARNING_TAKEOVER = "$WARNING.takeover"
+    const val WARNING_TAKEOVER_BODY = "$WARNING.takeoverBody"
+    const val WARNING_TITLE = "$WARNING.title"
+    const val WARNING_P = "$WARNING.p"
+    const val WARNING_TICK = "$WARNING.tick"
+    const val WARNING_FIELD = "$WARNING.password"
+    const val WARNING_TURN_ON = "$WARNING.turnOn"
+    const val WARNING_KEEP_PRIVATE = "$WARNING.keepPrivate"
 
     /** The card is offered where the two-step card is: not on a copy stopped at a jump of the server's counter. */
     fun offered(account: AccountSnapshot): Boolean = IphoneTwoStepRows.offered(account)
@@ -70,9 +85,86 @@ internal object IphoneRecoveryRows {
         screen.unreadableLine?.let { rows += IphoneRow.Line(UNREADABLE, IphoneSentences.line(it), IphoneLineLook.ERROR) }
         screen.notReadLine?.let { rows += IphoneRow.Line(NOT_READ, IphoneSentences.key(it), IphoneLineLook.ERROR) }
         said?.let { rows += IphoneRow.Line(SAID, it, IphoneLineLook.ERROR) }
-        rows += IphoneRow.Line(NOT_DRAWN, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        when (offer(screen)) {
+            Offer.WARNING -> screen.warning?.let { rows += warningRows(form, it, appBusy, contentBusy, awaited, actions) }
+            Offer.CHOICE -> screen.question?.let { question ->
+                rows += form.press(CHOICE, IphoneSentences.line(question.meOrOperator), null, IphonePressStyle.SECOND, !appBusy && !contentBusy && !awaited, false, emptyList()) { _, run ->
+                    actions.openOperatorRecoveryWarning()
+                    run.done()
+                }
+            }
+            Offer.TURN_OFF -> rows += IphoneRow.Line(TURN_OFF_NOTE, IphoneSentences.key(CopyKey.RECOVERY_TURN_OFF_NOTE), IphoneLineLook.QUIET)
+            Offer.NOTHING -> Unit
+        }
+        if (screen.warning == null) rows += changeRows(form, screen, appBusy, contentBusy, awaited, actions)
         rows += form.press(CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, !appBusy && !awaited, false, emptyList()) { _, run ->
             actions.closeRecovery()
+            run.done()
+        }
+        return rows
+    }
+
+    /** What the open card offers under the requests, as Android decides it: the warning first, then Turn off, then the choice. */
+    enum class Offer { WARNING, TURN_OFF, CHOICE, NOTHING }
+
+    fun offer(screen: RecoveryScreen): Offer = when {
+        screen.warning != null -> Offer.WARNING
+        screen.whoCanRecover == WhoCanRecover.ME_OR_OPERATOR -> Offer.TURN_OFF
+        screen.question != null -> Offer.CHOICE
+        else -> Offer.NOTHING
+    }
+
+    /**
+     * With no warning standing: only while the operator can recover the account, the master password, hidden from the
+     * list, with Turn off ([IphoneActions.turnOffOperatorRecovery]). The press sends the field, is drawn off by the form
+     * while it is empty, and is enabled while neither the engine nor the content is busy and no ask of the card is
+     * awaited. The field has no return key, and forgets its text when the work ends, whatever its end. Where Make a new
+     * kit would stand, the card draws its quiet not-drawn line; under the choice it stands directly under the choice's press.
+     */
+    private fun changeRows(form: IphoneForm, screen: RecoveryScreen, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        if (screen.whoCanRecover == WhoCanRecover.ME_OR_OPERATOR) {
+            val enabled = !appBusy && !contentBusy && !awaited
+            val sent = listOf(FIELD)
+            rows += form.input(FIELD, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, null)
+            rows += form.press(TURN_OFF, IphoneSentences.placeholder(IphonePlaceholder.TURN_OFF), null, IphonePressStyle.SECOND, enabled, false, sent) { texts, run ->
+                actions.turnOffOperatorRecovery(texts[FIELD].orEmpty()) { run.answered(sent) }
+            }
+        }
+        rows += IphoneRow.Line(NOT_DRAWN, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        return rows
+    }
+
+    /**
+     * The warning that stands before operator recovery is turned on, in Android's order: the takeover lines in the error
+     * look, only where the warning has a takeover title; its title; each paragraph; the tick; the master password, hidden
+     * from the list, with no return key; Turn on in the main look ([IphoneActions.turnOnOperatorRecovery]), enabled only
+     * with the tick on, drawn off by the form while the field is empty and never drawn busy; and a quiet Keep it private
+     * ([IphoneActions.closeOperatorRecoveryWarning]). Every id of the tick, the field and the presses carries the warning's own
+     * number ([IphoneActions.recoveryWarningNumber]), so a tick or a password set under one warning never counts under a
+     * newer one. Turn on hands the engine the tick as the form holds it at the tap; the field forgets its text when the
+     * work ends, whatever its end.
+     */
+    private fun warningRows(form: IphoneForm, warning: OperatorRecoveryWarning, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val n = actions.recoveryWarningNumber(warning)
+        val enabled = !appBusy && !contentBusy && !awaited
+        val tick = "$WARNING_TICK.$n"
+        val field = "$WARNING_FIELD.$n"
+        val sent = listOf(field)
+        val rows = ArrayList<IphoneRow>()
+        warning.takeoverTitle?.let { title ->
+            rows += IphoneRow.Line(WARNING_TAKEOVER, IphoneSentences.line(title), IphoneLineLook.ERROR)
+            rows += IphoneRow.Line(WARNING_TAKEOVER_BODY, IphoneSentences.key(CopyKey.RECOVERY_KEY_CHANGED_BODY), IphoneLineLook.ERROR)
+        }
+        rows += IphoneRow.Title(WARNING_TITLE, IphoneSentences.line(warning.title), false, false)
+        warning.paragraphs.forEachIndexed { i, p -> rows += IphoneRow.Line("$WARNING_P.$i", IphoneSentences.line(p), IphoneLineLook.PLAIN) }
+        rows += form.tickRow(tick, IphoneSentences.key(warning.understand), enabled)
+        rows += form.input(field, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, null)
+        rows += form.press("$WARNING_TURN_ON.$n", IphoneSentences.key(warning.turnOn), null, IphonePressStyle.MAIN, enabled && form.ticked(tick), false, sent) { texts, run ->
+            actions.turnOnOperatorRecovery(n, form.ticked(tick), texts[field].orEmpty()) { run.answered(sent) }
+        }
+        rows += form.press("$WARNING_KEEP_PRIVATE.$n", IphoneSentences.key(warning.keepPrivate), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.closeOperatorRecoveryWarning(n)
             run.done()
         }
         return rows

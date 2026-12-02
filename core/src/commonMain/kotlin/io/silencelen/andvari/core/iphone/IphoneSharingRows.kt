@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.MemberRow
+import io.silencelen.andvari.core.app.ContactsScreen
 import io.silencelen.andvari.core.app.MembersScreen
 import io.silencelen.andvari.core.app.OwnershipOfferRow
 import io.silencelen.andvari.core.app.PersonName
@@ -17,7 +18,7 @@ import io.silencelen.andvari.core.trust.MemberRole
 
 /**
  * The Sharing page of the open vault, as Android's Sharing page draws its first section: a way back to the list
- * ([IphoneActions.closeSharing]), the page's title, the shared vaults offered to this account that wait for an answer
+ * ([IphoneActions.closeSharing]), the page's title, the engine's warning before a share while one stands, the shared vaults offered to this account that wait for an answer
  * with Accept and Decline, the section's title, then each shared vault of the account
  * ([AccountSnapshot.vaults]) in the snapshot's order, with its name, its role line, its state lines, the press of an open
  * ownership offer (Become the owner, Cancel the offer) and the presses that end or bring back the membership (Restore,
@@ -107,6 +108,7 @@ internal object IphoneSharingRows {
     const val MEMBER_WHO = "who"
     const val MEMBER_DELETED = "deleted"
     const val MEMBERS_INCOMPLETE = "vault.sharing.members.incomplete"
+    const val MEMBERS_ADD = "vault.sharing.members.add"
     const val MEMBERS_MORE = "vault.sharing.members.more.notDrawn"
     const val MEMBERS_CLOSE = "vault.sharing.members.close"
 
@@ -126,6 +128,12 @@ internal object IphoneSharingRows {
     /** What stands between a member's name and their role, as Android joins them. */
     private const val MEMBER_PARTS = "  ·  "
 
+    /** The rows of the engine's warning before a share: its line, the line it names, Cancel and Share now by the model's number of the warning. */
+    const val WARNING_LINE = "vault.sharing.warning.line"
+    const val WARNING_WHO = "vault.sharing.warning.who"
+    const val WARNING_CANCEL = "vault.sharing.warning.cancel"
+    const val WARNING_SHARE = "vault.sharing.warning.share"
+
     /**
      * Android asks first before a copy out of [v], as its Sharing page does: a frozen, failed or withheld history, or a
      * vault in the holding area, whose items may have been changed.
@@ -144,6 +152,7 @@ internal object IphoneSharingRows {
         // Leaving the page asks nothing of the engine: the way back is never held.
         rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), true) { actions.closeSharing() }
         rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.SHARING), false, false)
+        rows += warningRows(form, account, actions)
         rows += membersRows(form, account, actions)
         rows += incomingRows(form, account, actions)
         rows += IphoneRow.Title(VAULTS_TITLE, IphoneSentences.placeholder(IphonePlaceholder.SHARED_VAULTS), true, false)
@@ -158,6 +167,35 @@ internal object IphoneSharingRows {
         rows += createRows(form, actions)
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
+    }
+
+    /**
+     * The engine's warning before a share with a person whose codes were not compared ([AccountSnapshot.shareWarning]),
+     * directly under the page's title while it stands, as Android draws it: the engine's line in the error look; one
+     * plain line with the vault's name, the person's label and the role's word, each name as one safe line; Cancel
+     * ([IphoneActions.cancelUncomparedShare]) and Share now ([IphoneActions.confirmUncomparedShare]), both enabled while
+     * nothing is busy and no ask of the page runs. The presses' ids carry the model's own number of the warning object
+     * ([IphoneActions.warningNumber]), and the drawing is handed over ([IphoneActions.warningDrawn]), as Share now
+     * asks only once the warning has stood for the hold since its first drawing.
+     */
+    private fun warningRows(form: IphoneForm, account: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val w = account.shareWarning ?: return emptyList()
+        val number = actions.warningNumber(w)
+        actions.warningDrawn(number)
+        val free = actions.sharingCreateFree
+        val role = if (w.role == MemberRole.WRITER) RoleInVault.WRITER else RoleInVault.READER
+        val who = label(w.vaultName) + MEMBER_PARTS + label(w.label) + MEMBER_PARTS + roleWord(role)
+        return listOf(
+            IphoneRow.Line(WARNING_LINE, IphoneText.of(CopyKey.UNCOMPARED_WARNING), IphoneLineLook.ERROR),
+            IphoneRow.Line(WARNING_WHO, IphoneText.Plain(who), IphoneLineLook.PLAIN),
+            form.press("$WARNING_CANCEL.$number", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.cancelUncomparedShare(number)
+                run.done()
+            },
+            form.press("$WARNING_SHARE.$number", IphoneSentences.placeholder(IphonePlaceholder.LINK_RELEASE_SHARE), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                actions.confirmUncomparedShare(number) { run.done() }
+            },
+        )
     }
 
     /**
@@ -195,13 +233,16 @@ internal object IphoneSharingRows {
      * under it with Remove from the list ([unlistPress]), then the member's press Change role or its question ([roleRows])
      * the press Remove or its question ([removeRows]) and the press Make owner or its question ([offerRows]), each for
      * the first row of each user only; the
-     * approved line why the list may be incomplete; one quiet line where Android's other presses for the members stand, as
-     * they are not drawn; and Close ([IphoneActions.closeMembers]), enabled while nothing is busy and no ask of
+     * approved line why the list may be incomplete; where the list can be managed and the contacts are not open, the
+     * quiet press that opens them ([IphoneActions.addSomeone]), enabled as Close is, and where they are open, in its
+     * place, a press per contact who can be added ([addRows]); one quiet line where Android's other
+     * presses for the members stand, as they are not drawn; and Close ([IphoneActions.closeMembers]), enabled while nothing is busy and no ask of
      * the page runs. A member's rows carry their place in the list, never a person's id or name.
      */
     private fun membersRows(form: IphoneForm, account: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
         val screen = account.members ?: run {
             actions.unlistDrawn(emptyList())
+            actions.addDrawn(emptyList())
             return emptyList()
         }
         val rows = ArrayList<IphoneRow>()
@@ -226,11 +267,46 @@ internal object IphoneSharingRows {
         }
         actions.unlistDrawn(unlisted)
         if (screen.mayBeIncomplete) rows += IphoneRow.Line(MEMBERS_INCOMPLETE, IphoneText.Plain(IphoneApproved.MEMBERS_MAY_BE_INCOMPLETE_WHY), IphoneLineLook.QUIET)
+        val open = account.contacts
+        if (screen.canManage && open == null) {
+            rows += form.press(MEMBERS_ADD, IphoneSentences.placeholder(IphonePlaceholder.VAULT_ADD_MEMBER), null, IphonePressStyle.QUIET, actions.sharingCreateFree, false, emptyList()) { _, run ->
+                actions.addSomeone { run.done() }
+            }
+        }
+        rows += if (screen.canManage && open != null) addRows(form, screen, open, actions) else {
+            actions.addDrawn(emptyList())
+            emptyList()
+        }
         rows += IphoneRow.Line(MEMBERS_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         rows += form.press(MEMBERS_CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, actions.sharingCreateFree, false, emptyList()) { _, run ->
             actions.closeMembers()
             run.done()
         }
+        return rows
+    }
+
+    /**
+     * With the contacts open under a list that can be managed, in the opening press's place, as Android draws it: for each
+     * contact who is not a member of the vault, in the contacts' order and once per person, the quiet press that adds them
+     * as a reader, their label made one safe line. The ids carry the model's own number of the contact under this vault
+     * ([IphoneActions.contactNumber]), never a person's id or name; each press is enabled while nothing is busy and no ask
+     * of the page runs, and asks only once it has stood for its contact for the hold ([IphoneActions.addContact]); the
+     * numbers go to the model as the presses of this drawing ([IphoneActions.addDrawn]).
+     */
+    private fun addRows(form: IphoneForm, screen: MembersScreen, open: ContactsScreen, actions: IphoneActions): List<IphoneRow> {
+        val inVault = screen.members.map { it.userId }.toSet()
+        val seen = HashSet<String>()
+        val drawn = ArrayList<Long>()
+        val rows = ArrayList<IphoneRow>()
+        for (c in open.contacts) {
+            if (c.userId in inVault || !seen.add(c.userId)) continue
+            val number = actions.contactNumber(screen.vault.vaultId, c)
+            drawn += number
+            rows += form.press("$MEMBERS_ADD.$number", IphoneText.ph(IphonePlaceholder.VAULT_ADD_THIS_PERSON, label(c.label)), null, IphonePressStyle.QUIET, actions.sharingCreateFree, false, emptyList()) { _, run ->
+                actions.addContact(number) { run.done() }
+            }
+        }
+        actions.addDrawn(drawn)
         return rows
     }
 

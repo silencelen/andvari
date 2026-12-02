@@ -63,6 +63,7 @@ enum class SaidSection {
     TWO_STEP,
     PASSWORD_CHANGE,
     RECOVERY,
+    QUICK_UNLOCK,
     DELETION,
 }
 

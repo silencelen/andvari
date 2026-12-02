@@ -112,6 +112,10 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.operatorHelp(form, key, now, actions, frame)
             place.phase == AppPhase.LOCKED && place.screen == LockedScreen::class && snapshot.locked != null ->
                 IphoneLockRows.locked(form, model, key, now, actions, frame)
+            place.screen == EntryScreen.Kit::class && entry is EntryScreen.Kit ->
+                IphoneKitRows.entry(form, model, key, now, actions, frame)
+            IphoneKitRows.showsInVault(place, snapshot) ->
+                IphoneKitRows.vault(form, model, key, now, actions, frame)
             IphoneDeviceLinkRows.shows(place, snapshot) ->
                 IphoneDeviceLinkRows.page(form, model, key, now, actions, frame)
             IphoneVaultRows.shows(place, snapshot) ->

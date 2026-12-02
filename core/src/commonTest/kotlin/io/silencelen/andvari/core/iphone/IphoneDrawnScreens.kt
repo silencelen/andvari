@@ -14,7 +14,7 @@ internal const val drawnVaultPrefix = "vault."
  * the not-drawn line no longer does.
  */
 internal fun drawsOpenVault(place: Place, snapshot: AppSnapshot): Boolean =
-    IphoneVaultRows.shows(place, snapshot) || IphoneDeviceLinkRows.shows(place, snapshot)
+    IphoneVaultRows.shows(place, snapshot) || IphoneDeviceLinkRows.shows(place, snapshot) || IphoneKitRows.showsInVault(place, snapshot)
 
 /** Every row of [list] but the frame's has an id of the open vault's list, and there is at least one. */
 internal fun assertOpenVaultRows(list: IphoneRowList, scene: Any) {
@@ -28,7 +28,8 @@ internal fun assertOpenVaultRows(list: IphoneRowList, scene: Any) {
  */
 internal fun keyWithVault(form: IphoneForm, place: Place, snapshot: AppSnapshot, list: IphoneRowList): String {
     val plain = IphoneScreenRows.keyOf(form, place, snapshot)
-    if (!drawsOpenVault(place, snapshot)) return plain
+    // The kit with a vault open keeps the key of its place: no mark of an opening.
+    if (!drawsOpenVault(place, snapshot) || IphoneKitRows.showsInVault(place, snapshot)) return plain
     val at = list.screenKey.indexOf(if (IphoneDeviceLinkRows.shows(place, snapshot)) "+deviceLink" else "@vault")
     assertTrue(at >= 0 && list.screenKey.substring(0, at) == plain, "the open vault's key: ${list.screenKey}")
     return plain + list.screenKey.substring(at)
@@ -68,6 +69,7 @@ internal val drawnEntryPrefixes: Map<KClass<*>, String> = mapOf(
     EntryScreen.InviteEntry::class to "inviteEntry.",
     EntryScreen.KitEntry::class to "kitEntry.",
     EntryScreen.KitRecover::class to "kitRecover.",
+    EntryScreen.Kit::class to "kit.",
     EntryScreen.ReplacePassword::class to "replacePassword.",
     EntryScreen.AskOperator::class to "askOperator.",
     EntryScreen.LinkDeviceEnded::class to "linkEnded.",

@@ -96,7 +96,7 @@ class IphoneRowsEveryKindTest {
             // The open vault's list adds the mark of the vault's opening after the key of its phase and class; a device
             // link's page, the mark of the link.
             val vault = drawsOpenVault(m.placeOf(s), s)
-            val mark = if (IphoneDeviceLinkRows.shows(m.placeOf(s), s)) "+deviceLink" else "@vault"
+            val mark = if (IphoneKitRows.showsInVault(m.placeOf(s), s)) "" else if (IphoneDeviceLinkRows.shows(m.placeOf(s), s)) "+deviceLink" else "@vault"
             if (vault) assertTrue(l.screenKey.startsWith("$key$mark"), "$scene: ${l.screenKey}") else assertEquals(key, l.screenKey, "$scene")
             // The first screen, the sign-in choice, the forgotten password and the server choice are drawn as their own
             // rows (IphoneFirstRunRowsTest, IphoneSignInChoiceRowsTest, IphoneForgotRowsTest, IphoneSignInServerRowsTest), and
@@ -122,7 +122,8 @@ class IphoneRowsEveryKindTest {
                 s.entry is EntryScreen.InviteEntry || s.entry is EntryScreen.LinkDevicePassword || s.entry is EntryScreen.SignUpEmail ||
                 s.entry is EntryScreen.SignUpCode || s.entry is EntryScreen.KitEntry || s.entry is EntryScreen.LinkDeviceEnded ||
                 s.entry is EntryScreen.RecoveryWarning || s.entry is EntryScreen.CreateAccount || s.entry is EntryScreen.KitRecover ||
-                s.entry is EntryScreen.ReplacePassword || s.entry is EntryScreen.AskOperator || s.entry is EntryScreen.OperatorHelp
+                s.entry is EntryScreen.ReplacePassword || s.entry is EntryScreen.AskOperator || s.entry is EntryScreen.OperatorHelp ||
+                s.entry is EntryScreen.Kit
             val own = s.entry is EntryScreen.OwnServer || s.entry is EntryScreen.Server || s.entry is EntryScreen.AddressMismatch ||
                 s.entry is EntryScreen.NotTakingAccounts || s.entry is EntryScreen.JoinInvite ||
                 s.entry.let { it is EntryScreen.ServerChanged && IphoneServerRows.serverChangedDrawn(it) }

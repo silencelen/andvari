@@ -233,7 +233,7 @@ class IphoneExportPageTest {
         b.settings()
         assertEquals(listOf(SECTION_TITLE, BACKUP, CSV), b.section())
         val ids = b.ids()
-        assertEquals(ids.indexOf(IphoneTwoStepRows.TITLE) - 1, ids.indexOf(CSV))
+        assertEquals(ids.indexOf(IphoneQuickUnlockRows.TITLE) - 1, ids.indexOf(CSV))
         assertTrue(ids.indexOf(CSV) < ids.indexOf(SETTINGS_MORE))
         assertEquals(ids.indexOf(BACKUP) + 1, ids.indexOf(CSV))
         assertEquals(IphonePlaceholder.VAULT_BACKUP, placeholderOf(assertIs<IphoneRow.Title>(b.row(SECTION_TITLE)).text))

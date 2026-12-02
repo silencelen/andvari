@@ -19,8 +19,11 @@ import io.silencelen.andvari.core.app.ForgetServerCheck
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.KitApi
+import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
+import io.silencelen.andvari.core.app.KitScreen
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
 import io.silencelen.andvari.core.app.MemberRow
@@ -134,6 +137,10 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
 
     override val links: LinksApi = object : LinksApi by fake.links {
         override fun dismissOpened() = member("dismissOpened") { fake.links.dismissOpened() }
+    }
+
+    override val kit: KitApi = object : KitApi by fake.kit {
+        override suspend fun retryKit(screen: KitScreen, password: String): KitConfirmResult = member("retryKit") { fake.kit.retryKit(screen, password) }
     }
 
     override val instance: InstanceApi = object : InstanceApi by fake.instance {
@@ -540,6 +547,16 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.openRecovery", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.openRecovery {} } },
     move("actions.closeRecovery", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeRecovery() } },
     FaultRow("actions.cancelRecoveryRequest", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.cancelRecoveryRequest(1L) {} } },
+    FaultRow("actions.turnOffOperatorRecovery", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.turnOffOperatorRecovery("") {} } },
+    move("actions.openOperatorRecoveryWarning", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.openOperatorRecoveryWarning() } },
+    FaultRow("actions.recoveryWarningNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b ->
+        { _ -> b.actions.recoveryWarningNumber(io.silencelen.andvari.core.app.OperatorRecoveryWarning(io.silencelen.andvari.core.app.InstanceLabel("Home", "https://home.example", io.silencelen.andvari.core.app.ServerKind.PRIVATE_SERVER, false), false)) }
+    },
+    FaultRow("actions.turnOnOperatorRecovery", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.turnOnOperatorRecovery(1L, true, "") {} } },
+    move("actions.closeOperatorRecoveryWarning", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeOperatorRecoveryWarning(1L) } },
+    FaultRow("actions.turnOnQuickUnlock", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.turnOnQuickUnlock {} } },
+    move("actions.quickUnlockNotNow", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.quickUnlockNotNow() } },
+    move("actions.turnOffQuickUnlock", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.turnOffQuickUnlock() } },
     FaultRow("actions.recoveryRequestNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b ->
         { _ -> b.actions.recoveryRequestNumber(RecoveryRequestRow("request-0", OperatorHelpStage.HOLDING, 1L, 1L, 1L, AppPlatform.IOS)) }
     },
@@ -587,6 +604,18 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.confirmOwnershipOffer", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.confirmOwnershipOffer(1L) {} } },
     move("actions.cancelOwnershipOffer", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelOwnershipOffer(1L) } },
     getter("actions.ownershipOfferAsked") { it.ownershipOfferAsked },
+    FaultRow("actions.warningNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
+        { _ -> b.actions.warningNumber(io.silencelen.andvari.core.app.UncomparedShareWarning("vault", "Team", "user", "Ann", io.silencelen.andvari.core.trust.MemberRole.READER)) }
+    },
+    move("actions.warningDrawn", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.warningDrawn(1L) } },
+    FaultRow("actions.confirmUncomparedShare", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.confirmUncomparedShare(1L) {} } },
+    move("actions.cancelUncomparedShare", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelUncomparedShare(1L) } },
+    FaultRow("actions.addSomeone", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.addSomeone {} } },
+    FaultRow("actions.contactNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
+        { _ -> b.actions.contactNumber("vault", io.silencelen.andvari.core.app.ContactRow("user", "Ann", 0L, true, true, "", false)) }
+    },
+    FaultRow("actions.addContact", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.addContact(1L) {} } },
+    move("actions.addDrawn", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.addDrawn(listOf(1L)) } },
     FaultRow("actions.setImportVault", FakeScene.VAULTS) { b -> { _ -> b.actions.setImportVault("vault") {} } },
     FaultRow("actions.confirmImport", FakeScene.VAULTS) { b -> { _ -> b.actions.confirmImport {} } },
     move("actions.closeImport", FakeScene.VAULTS) { b -> { b.actions.closeImport() } },
@@ -620,6 +649,12 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.dismissDeviceLink", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.dismissDeviceLink(1L) } },
     move("actions.leaveDeviceLink", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.leaveDeviceLink() } },
     FaultRow("actions.submitDeviceDigits", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.submitDeviceDigits(1L, "") {} } },
+    FaultRow("actions.approveDeviceLink", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.approveDeviceLink(1L, "") {} } },
+    asking("actions.retryKit", FakeScene.KIT_NOT_MADE) { b ->
+        val k = b.entry<EntryScreen.Kit>().kit; { cb -> b.actions.retryKit(k, FakeScenes.PASSWORD) { cb(it) } }
+    },
+    move("actions.uncoverKit", FakeScene.KIT_REVEAL) { b -> { b.actions.uncoverKit() } },
+    move("actions.proceedKitToConfirm", FakeScene.KIT_REVEAL) { b -> val k = b.entry<EntryScreen.Kit>().kit; { b.actions.proceedKitToConfirm(k) } },
     move("actions.openItem", FakeScene.VAULTS, itemSeeded) { b -> val id = assertNotNull(b.m.contentState.value).items.single().itemId; { b.actions.openItem(id) } },
     move("actions.closeItem", FakeScene.VAULTS, itemOpen) { b -> { b.actions.closeItem() } },
     move("actions.showSecret", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.showSecret(id, SecretField.NOTES) } },

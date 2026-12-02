@@ -235,11 +235,10 @@ class IphoneDeviceLinkDigitsTest {
             for (id in b.ids()) assertFalse(id.contains("name-") || id.contains("long-") || id.contains("turned"), "$id holds a value")
         }
 
-        // Approvable and Approved keep their quiet line and draw no field and no Verify.
+        // Approvable and Approved draw no digits' field and no Verify.
         for (step in listOf(FakeHostStep.APPROVABLE, FakeHostStep.APPROVED)) {
             b.to(step)
-            assertTrue(STEP in b.page(), "$step: the quiet line")
-            assertTrue(b.all().none { it is IphoneRow.Input }, "$step: no field")
+            assertFalse(DIGITS in b.page(), "$step: no digits' field")
             assertTrue(b.page().none { it.startsWith(VERIFY) }, "$step: no Verify")
         }
         assertEquals(0, b.asks.digitsAsked)
@@ -459,14 +458,13 @@ class IphoneDeviceLinkDigitsTest {
             b.crashes.none()
         }
 
-        // Done: nothing said, Approvable keeps its quiet line.
+        // Done: nothing said, Approvable draws no digits' field.
         val d = Bed()
         d.start()
         d.type(d.code())
         assertIs<DeviceLinkHost.Approvable>(d.host())
         assertFalse(SAID in d.page(), "done: nothing said")
-        assertTrue(STEP in d.page(), "the quiet line")
-        assertTrue(d.all().none { it is IphoneRow.Input }, "no field")
+        assertFalse(DIGITS in d.page(), "no digits' field")
 
         // Digits that differ: the link ended, its lines drawn, no field and no Verify.
         val e = Bed()

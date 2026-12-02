@@ -168,7 +168,7 @@ class IphoneSettingsPageTest {
         assertEquals((0 until policyIds.size).map { "$POLICY$it" }, policyIds, "numbered in order")
         assertTrue(policyIds.isNotEmpty(), "the policy's lines")
         val backup = listOf(IphoneVaultRows.SETTINGS_BACKUP_TITLE, IphoneVaultRows.SETTINGS_BACKUP_BACKUP, IphoneVaultRows.SETTINGS_BACKUP_CSV)
-        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + policyIds + backup + listOf(IphoneTwoStepRows.TITLE, IphoneTwoStepRows.OPEN, IphoneDevicesRows.OPEN, MORE, IphonePassChangeRows.OPEN, IphoneRecoveryRows.OPEN, IphoneDeletionRows.OPEN, LOCK, SIGN_OUT), page(b))
+        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + policyIds + backup + listOf(IphoneQuickUnlockRows.TITLE, IphoneQuickUnlockRows.LINE, IphoneQuickUnlockRows.TURN_OFF, IphoneTwoStepRows.TITLE, IphoneTwoStepRows.OPEN, IphoneDevicesRows.OPEN, MORE, IphonePassChangeRows.OPEN, IphoneRecoveryRows.OPEN, IphoneDeletionRows.OPEN, LOCK, SIGN_OUT), page(b))
         for (id in LIST_ONLY) assertFalse(id in b.ids(), "not on the page: $id")
 
         val back = assertIs<IphoneRow.Back>(b.all().single { it.id == BACK })

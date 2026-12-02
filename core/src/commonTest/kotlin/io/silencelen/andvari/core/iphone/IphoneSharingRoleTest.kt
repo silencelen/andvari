@@ -271,7 +271,7 @@ class IphoneSharingRoleTest {
         val twin = person("ann", "Ann again", RoleInVault.WRITER)
         val a = b.ready(ann, you(), gone, bo, cy, twin)
         assertEquals(
-            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), M + "offer." + b.actions.memberNumber(ann), who(1), who(2), deleted(2), M + "unlist." + b.actions.memberNumber(gone), who(3), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), who(4), b.role(cy), b.rem(cy), M + "offer." + b.actions.memberNumber(cy), who(5), M_MORE, M_CLOSE),
+            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), M + "offer." + b.actions.memberNumber(ann), who(1), who(2), deleted(2), M + "unlist." + b.actions.memberNumber(gone), who(3), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), who(4), b.role(cy), b.rem(cy), M + "offer." + b.actions.memberNumber(cy), who(5), M + "add", M_MORE, M_CLOSE),
             b.mine(),
         )
         assertTrue(b.press(b.role(ann)).enabled)
@@ -311,7 +311,7 @@ class IphoneSharingRoleTest {
         b.tap(b.role(ann))
         assertEquals(emptyList(), b.api.roles)
         assertEquals(emptyList(), b.api.other)
-        assertEquals(listOf(M_TITLE, who(0), b.role(ann), b.role(ann) + ".allows", b.yes(ann), b.cancel(ann), b.rem(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M_MORE, M_CLOSE), b.mine())
+        assertEquals(listOf(M_TITLE, who(0), b.role(ann), b.role(ann) + ".allows", b.yes(ann), b.cancel(ann), b.rem(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M + "add", M_MORE, M_CLOSE), b.mine())
         val q = b.ask(b.role(ann))
         assertEquals(askLine("Ann", RoleInVault.WRITER), q.question.shown())
         assertEquals(listOf(IphoneText.ph(IphonePlaceholder.ROLE_WRITER_ALLOWS).shown()), q.body.map { assertIs<IphoneRow.Line>(it).text.shown() })
