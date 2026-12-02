@@ -232,9 +232,11 @@ class IphoneFormJourneyKeyTest {
             assertEquals(ids.size, ids.toSet().size, "$scene: no id twice in $ids")
             if (s.entry?.journey == null) {
                 without++
-                // The open vault's list adds the mark of the vault's opening after the key of its phase and class.
+                // The open vault's list adds the mark of the vault's opening after the key of its phase and class; a
+                // device link's page, the mark of the link.
                 if (drawsOpenVault(place, s)) {
-                    assertTrue(l.screenKey.startsWith(IphoneScreenRows.keyOf(place) + "@vault"), "$scene: the key of its phase and class, then the opening's mark: ${l.screenKey}")
+                    val mark = if (IphoneDeviceLinkRows.shows(place, s)) "+deviceLink" else "@vault"
+                    assertTrue(l.screenKey.startsWith(IphoneScreenRows.keyOf(place) + mark), "$scene: the key of its phase and class, then the opening's mark: ${l.screenKey}")
                 } else {
                     assertEquals(IphoneScreenRows.keyOf(place), l.screenKey, "$scene: the key of its phase and class")
                 }

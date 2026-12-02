@@ -292,6 +292,19 @@ internal object IphoneApproved {
 
     /** {0} the member's label, {1} the vault's name, {2} the day the offer ends. The note while the offer is open. */
     const val OWNERSHIP_OFFER_NOTE = "You asked {0} to take over “{1}”. They can accept until {2}."
+
+    /** Entry 26, the dialog before the offer: {0} the member's label, {1} the vault's name. */
+    const val OWNERSHIP_OFFER_TITLE = "Make {0} the owner of “{1}”?"
+
+    /** {0} the member's label. The confirm button; the other is the existing [CopyKey.CANCEL]. */
+    const val OWNERSHIP_OFFER_ASK = "Ask {0} to take over"
+
+    /** The dialog's body. It names 14 days, which core's offer now lasts (`OwnershipOffer.DAYS`). */
+    const val OWNERSHIP_OFFER_BODY =
+        "Nothing changes until they accept in their app. They have 14 days, and you can cancel until then. Afterwards they manage the vault's members, and only they can rename it, hand it over or delete it. You stay in it as a writer."
+
+    /** Under a vault's members while the list may be incomplete. */
+    const val MEMBERS_MAY_BE_INCOMPLETE_WHY = "An item in this vault mentions history the server hasn't shown, so there may be members this device can't see."
 }
 
 /** A line with a count before its noun: [one], whose words carry the 1 and the noun for one, when [n] is 1; otherwise [many] with [slots] and then the count, which is its last value. */
@@ -470,6 +483,15 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     VAULT_CANCEL_OFFER("cancel the offer", words = "Cancel the offer"),
     VAULT_SAVE_ELSEWHERE("save its items in my own vault", words = "Copy its items to your personal vault"),
     HELD_REMOVE_CONFIRM("remove this device's copy? the server is not told", words = "Remove this vault's copy from this device? Nothing is sent to the server."),
+    VAULT_MEMBERS("members", words = "Members"),
+    VAULT_MEMBERS_OF("members of", words = "Members of “{0}”"),
+    LINK_ROLE_SWITCH("switch between reader and writer", words = "Change role"),
+    ROLE_CHANGE_ASK("change this person's role? (person), (new role)", words = "Make {0} a {1}?"),
+    ROLE_CHANGE_CONFIRM("change role", words = "Change role"),
+    ROLE_WRITER_ALLOWS("a writer can add, change and delete this vault's items", words = "A writer can add, change and delete the items in this vault."),
+    ROLE_READER_ALLOWS("a reader can see this vault's items but not change them", words = "A reader can see the items in this vault but can't change them."),
+    VAULT_REMOVE_MEMBER("remove", words = "Remove"),
+    VAULT_OFFER_OWNERSHIP("offer ownership", words = "Make owner"),
     SYNC_NOW("sync now", words = "Sync now"),
     SETTINGS("settings", words = "Settings"),
     ACCOUNT_ID_TITLE("your account ID", words = "Your account ID"),
@@ -523,6 +545,33 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     DELETION_CHANGED_ELSEWHERE("the master password was changed on another device meanwhile; nothing was deleted", words = "Your master password was changed on another device meanwhile. Nothing was deleted. Sign in again with the new one."),
     DELETION_CHECK("check whether the account still exists", words = "Check whether the account still exists"),
     DELETION_CHECKED_STILL_THERE("the account is still there; nothing was deleted", words = "Your account is still there. Nothing was deleted."),
+    DEVICES("your devices", words = "Your devices"),
+    DEVICE_THIS_ONE("this device", words = "This device"),
+    DEVICE_JOINED_REGISTERED("joined: created the account", words = "Created the account"),
+    DEVICE_JOINED_PASSWORD("joined: signed in with the password", words = "Signed in with the master password"),
+    DEVICE_JOINED_LINKED("joined: linked from (device)", words = "Linked from {0}"),
+    DEVICE_JOINED_RECOVERED("joined: through a recovery", words = "Added through a recovery"),
+    DEVICE_JOINED_NOT_KNOWN("joined: not known", words = "How it joined isn't known"),
+    DEVICE_LIVE("signed in (added, last seen, version)"),
+    DEVICE_NOT_LIVE("signed out (added, last seen, version)"),
+    DEVICE_REVOKE("sign this device out", words = "Sign this device out"),
+    DEVICE_REQUIRE_LINK_TITLE("the setting's name: new devices must be linked", words = "New devices must be linked"),
+    DEVICE_REQUIRE_LINK_BODY("what the setting does: a new device joins only by a link from one already used; a kit recovery still works and turns it off", words = "When this is on, a new device can join your account only by being linked from one you already use. Recovering with your recovery kit still works, and turns this off."),
+    DEVICE_REQUIRE_LINK_ON("require new devices to be linked from one of mine", words = "Turn on"),
+    DEVICE_REQUIRE_LINK_OFF("stop requiring new devices to be linked", words = "Turn off"),
+    DEVICE_REQUIRE_LINK_UNKNOWN("new devices must be linked from one of mine: not known on this device (the server does not say); choose on or off", words = "This device doesn't know whether it's on, because the server doesn't say. Choose on or off."),
+    DEVICE_REQUIRE_LINK_IS_ON("new devices must be linked from one of mine: on", words = "It's on."),
+    DEVICE_REQUIRE_LINK_IS_OFF("new devices must be linked from one of mine: off", words = "It's off."),
+    DEVICE_ADD("add a device", words = "Add a device"),
+    DEVICE_LINK_TIME_LEFT("time left (seconds)", words = "{0} seconds left"),
+    DEVICE_LINK_AS_TEXT("or paste this link on the new device's Link from your other device screen", words = "Or, on the new device, open andvari → Sign in → Link from your other device and paste this link."),
+    DEVICE_LINK_COPY("copy the link", words = "Copy"),
+    DEVICE_LINK_DIGITS_DIFFERED("the digits typed here were not the ones the new device showed", words = "The digits typed here weren't the ones the new device showed."),
+    DEVICE_LINK_EXPIRED("the link ran out of time; nothing was linked", words = "The link ran out of time, and nothing was linked. To add the device, start again."),
+    DEVICE_LINK_DID_NOT_CHECK_OUT("the new device's answers did not check out, so the link was stopped; nothing was linked", words = "The new device's answer didn't pass andvari's checks, so andvari stopped the link. Nothing was linked."),
+    DONE("done", words = "Done"),
+    DEVICE_LINK_CLAIMED("a new device picked up the link (name, platform)", words = "A new device opened the link: {0} ({1})."),
+    DEVICE_LINK_TIME_LEFT_ONE("one second left"),
     POLICY_AUTO_LOCK("locks after N idle seconds (server policy)", words = "Locks after {0} seconds without use, as your server sets."),
     POLICY_AUTO_LOCK_ONE("locks after one idle second (server policy)", words = "Locks after 1 second without use, as your server sets."),
     POLICY_CLIPBOARD("clears a copied secret after N seconds (server policy)", words = "Clears a copied password after {0} seconds, as your server sets."),
@@ -626,6 +675,22 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     TWO_STEP_TYPE_KEY("or type this key", words = "Or type this key:"),
     TWO_STEP_KEY_GONE("the key's ten minutes are up: close and turn it on again for a new key", words = "This key has expired: it lasts 10 minutes. Close this, then turn two-step sign-in on again for a new key."),
     TURN_ON("turn on", words = "Turn on"),
+    TWO_STEP_NEW_KEY("get a new key for the authenticator app", words = "Get a new key for your authenticator app"),
+    CHANGE_PASSWORD("change master password", words = "Change master password"),
+    CHANGE_PASSWORD_EFFECT("every other session ends; your recovery kit and any operator recovery stay valid", words = "This signs you out on your other devices. Your recovery kit, and operator recovery if you use it, keep working."),
+    PASSWORD_CHANGE_WRONG("the current master password is wrong; nothing changed", words = "That master password isn't right. Nothing was changed."),
+    PASSWORD_CHANGE_WEAK("the new master password is too weak; nothing was sent", words = "The new master password is too weak. Choose a longer one. Nothing was sent."),
+    PASSWORD_CHANGE_CHANGED_ELSEWHERE("the master password was changed on another device or by a recovery meanwhile; nothing changed here", words = "Your master password was changed on another device, or by a recovery, while you were changing it here. Nothing was changed here. Sign in again with the new one."),
+    PASSWORD_CHANGE_NO_ANSWER("the server did not answer; try again", words = "The server didn't answer, so andvari can't tell whether your master password changed. Next time you sign in, try the new one. If it doesn't work, the old one still does."),
+    PASSWORD_CHANGED("master password changed; your other devices were signed out", words = "Your master password is changed. Your other devices were signed out. They need the new master password to sign in again."),
+    PASSWORD_CHANGED_NO_KIT("no new recovery kit: the one you have stays valid, and so does any operator recovery", words = "Your recovery kit, and operator recovery if you use it, still work. You don't need a new kit."),
+    PASSWORD_CHANGED_THIS_PHONE("this phone opens with the new master password from now on; the old one no longer opens it", words = "andvari on this device opens with the new master password from now on. The old one no longer opens it."),
+    PASSWORD_CHANGED_PREVIOUS_OPENS_HERE("changed: the new password is in force for your account, but this phone's copy still opens with the previous one until it is wrapped again", words = "Your master password is changed, but andvari on this device couldn't switch to it. Here, your previous master password still opens andvari. Everywhere else, use the new one."),
+    RECOVERY_SETTINGS("recovery", words = "Recovery"),
+    RECOVERY_ME_OR_OPERATOR("you or the operator can recover this account", words = "You or the operator can recover this account."),
+    RECOVERY_REQUEST_ROW("request (stage, asked, hold ends, platform as reported)", words = "Request for help: {0} · asked {1} · wait ends {2} · from {3}, as that device reported it"),
+    RECOVERY_ROW_STAGE_HOLDING("the request is in its wait", words = "In its wait"),
+    RECOVERY_ROW_STAGE_AWAITING_OPERATOR("the request's wait is over and it waits for the operator", words = "Waiting for the operator"),
     TIME_NOT_KNOWN("not known", words = "Not known"),
     HISTORY("earlier versions", words = "Earlier versions"),
     HISTORY_HIDE("hide the earlier versions", words = "Hide earlier versions"),

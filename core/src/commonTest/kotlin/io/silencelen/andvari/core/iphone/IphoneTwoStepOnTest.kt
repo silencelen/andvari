@@ -239,7 +239,7 @@ class IphoneTwoStepOnTest {
         const val MASTER = "vault.settings.twoStep.password"
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
-        const val NEW_KEY = "vault.settings.twoStep.newKey.notDrawn"
+        const val NEW_KEY = "vault.settings.twoStep.newKey"
         const val QR = "vault.settings.twoStep.qr.notDrawn"
         const val TYPE_KEY = "vault.settings.twoStep.typeKey"
         const val KEY = "vault.settings.twoStep.key"
@@ -260,6 +260,9 @@ class IphoneTwoStepOnTest {
         }
 
         fun fours(text: String): String = text.chunked(4).joinToString(" ")
+
+        /** The ids with the Verify press's number taken off, so that a list can be compared in order. */
+        fun plain(ids: List<String>): List<String> = ids.map { if (it.startsWith("$VERIFY.")) VERIFY else it }
     }
 
     private fun ph(text: IphoneText, what: String): IphoneText.Ph = assertIs<IphoneText.Ph>(text, what)
@@ -306,7 +309,7 @@ class IphoneTwoStepOnTest {
         }
         assertEquals(listOf(TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY, CLOSE), b.built(TwoStepScreen(true, null)).map { it.id })
         val setUp = IphoneTwoStepRows.card(IphoneForm(b.m, null, {}, {}), TwoStepScreen(false, TwoStepEnrolment()), false, false, false, null, b.screens.actions, sample)
-        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), setUp.map { it.id })
+        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), plain(setUp.map { it.id }))
 
         // On the page, from the engine's own state.
         b.off()
@@ -550,7 +553,7 @@ class IphoneTwoStepOnTest {
             val text = IphoneTwoStepRows.saidText(done)
             if (text == null) assertFalse(SAID in b.card()) else assertEquals(text.shown(), b.line(SAID).text.shown())
         }
-        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), b.card().filter { it != SAID })
+        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
         assertEquals(fours(b.fakeKey(enrolment).secret), b.line(KEY).text.shown())
         b.noOtherAsked()
         b.crashes.none()
@@ -573,7 +576,7 @@ class IphoneTwoStepOnTest {
         assertEquals(keys, b.asks.keys, "the landing reads no key")
         assertTrue(b.m.settingsOnShow(), "Settings stands")
         val enrolment = assertNotNull(b.twoStep()?.enrolment, "the bed: the set-up stands")
-        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), b.card().filter { it != SAID })
+        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
         assertEquals(fours(b.fakeKey(enrolment).secret), b.line(KEY).text.shown())
         assertEquals(opens, b.asks.opens)
 
@@ -627,5 +630,74 @@ class IphoneTwoStepOnTest {
         assertEquals(ids.size, ids.toSet().size, "distinct on the page: $ids")
         b.noOtherAsked()
         b.crashes.none()
+    }
+
+    /** Attack: the way back from the landing undone by a later snapshot or a sync, or the key read on the list. */
+    @Test
+    fun theWayBackAfterTheLandingStaysOverSnapshotsAndSyncs() {
+        val b = Bed()
+        b.off()
+        b.enrolPast()
+        b.lock()
+        val before = b.asks.keys
+        b.unlock()
+        assertTrue(b.m.settingsOnShow(), "landed")
+        assertEquals(before, b.asks.keys, "the landing itself reads no key")
+        b.all()
+        assertTrue(b.asks.keys > before, "the card's drawing reads the key")
+        b.back()
+        assertFalse(b.m.settingsOnShow(), "back")
+        b.all()
+        val listed = b.asks.keys
+        for (i in 0 until 6) {
+            b.seen()
+            if (i % 2 == 0) {
+                b.screens.actions.syncNow {}
+                b.seen()
+            }
+            assertFalse(b.m.settingsOnShow(), "round $i")
+            assertFalse(b.ids().any { it.startsWith(ROOT) }, "round $i")
+        }
+        assertEquals(listed, b.asks.keys, "no key read on the list")
+        b.crashes.none()
+    }
+
+    /** Attack: an unlock with two-step sign-in on and no set-up lands on Settings. */
+    @Test
+    fun anUnlockWithTwoStepOnLandsOnTheList() {
+        val b = Bed()
+        b.off()
+        b.onPast()
+        b.lock()
+        b.unlock()
+        assertFalse(b.m.settingsOnShow(), "on: the list")
+        b.crashes.none()
+    }
+
+    /** Attack: Turn on asked, or the landing made, on a copy stopped at a jump of the server's counter. */
+    @Test
+    fun onAStoppedCopyTurnOnAsksNothingAndAnUnlockInASetUpLandsOnTheList() {
+        val b = Bed()
+        b.off()
+        b.fakeContent().stopAtJump()
+        b.seen()
+        assertTrue(assertNotNull(b.api.snapshot.account).restoredStop.isNotEmpty(), "the bed: stopped")
+        b.direct()
+        assertEquals(0, b.asks.starts, "stopped: nothing asked")
+
+        val c = Bed()
+        c.off()
+        c.enrolPast()
+        c.fakeContent().stopAtJump()
+        c.seen()
+        c.lock()
+        c.unlock()
+        assertTrue(assertNotNull(c.api.snapshot.account).restoredStop.isNotEmpty(), "the bed: still stopped")
+        assertNotNull(c.twoStep()?.enrolment, "the bed: the set-up stands")
+        assertFalse(c.m.settingsOnShow(), "stopped: the list")
+        b.noOtherAsked()
+        c.noOtherAsked()
+        b.crashes.none()
+        c.crashes.none()
     }
 }

@@ -327,7 +327,7 @@ class IphoneVaultRowsTest {
             assertTrue(b.ids(l).none { it.startsWith("drawFailed") }, "$scene: built")
             val s = b.k.api.snapshot
             val a = s.account
-            if (s.phase == AppPhase.UNLOCKED && a != null && !IphoneVaultRows.shows(b.m.placeOf(s), s)) {
+            if (s.phase == AppPhase.UNLOCKED && a != null && !drawsOpenVault(b.m.placeOf(s), s)) {
                 assertTrue(b.ids(l).none { it.startsWith("vault.") }, "$scene: an account's screen keeps the not-drawn line")
             }
         }

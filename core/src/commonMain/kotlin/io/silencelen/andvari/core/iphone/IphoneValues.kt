@@ -62,6 +62,7 @@ enum class SaidSection {
     DEVICE_LINK,
     TWO_STEP,
     PASSWORD_CHANGE,
+    RECOVERY,
     DELETION,
 }
 

@@ -2,14 +2,17 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AskOperatorResult
 import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
+import io.silencelen.andvari.core.app.DeviceRow
 import io.silencelen.andvari.core.app.EntryApi
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.HeldOperatorAccount
+import io.silencelen.andvari.core.app.HowDeviceJoined
 import io.silencelen.andvari.core.app.InstanceApi
 import io.silencelen.andvari.core.app.LinksApi
 import io.silencelen.andvari.core.app.ForgetServerCheck
@@ -20,12 +23,17 @@ import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.MoveResult
 import io.silencelen.andvari.core.app.NewAccountInput
+import io.silencelen.andvari.core.app.OperatorHelpStage
 import io.silencelen.andvari.core.app.PayloadSource
+import io.silencelen.andvari.core.app.PersonName
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
+import io.silencelen.andvari.core.app.RecoveryRequestRow
 import io.silencelen.andvari.core.app.ReplacePasswordResult
+import io.silencelen.andvari.core.app.RoleInVault
 import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.SendFirstResult
 import io.silencelen.andvari.core.app.ServerKind
@@ -524,6 +532,17 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.turnOffTwoStepWithPassword", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.turnOffTwoStepWithPassword("", "") {} } },
     FaultRow("actions.confirmTwoStep", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.confirmTwoStep(TwoStepEnrolment(), "") {} } },
     FaultRow("actions.startTwoStep", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.startTwoStep("") {} } },
+    FaultRow("actions.replaceTwoStepKey", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.replaceTwoStepKey("", "") {} } },
+    FaultRow("actions.twoStepEnrolmentNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.twoStepEnrolmentNumber(TwoStepEnrolment()) } },
+    move("actions.openPasswordChange", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.openPasswordChange() } },
+    move("actions.closePasswordChange", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closePasswordChange() } },
+    FaultRow("actions.changeMasterPassword", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.changeMasterPassword("", "") {} } },
+    FaultRow("actions.openRecovery", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.openRecovery {} } },
+    move("actions.closeRecovery", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeRecovery() } },
+    FaultRow("actions.cancelRecoveryRequest", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.cancelRecoveryRequest(1L) {} } },
+    FaultRow("actions.recoveryRequestNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b ->
+        { _ -> b.actions.recoveryRequestNumber(RecoveryRequestRow("request-0", OperatorHelpStage.HOLDING, 1L, 1L, 1L, AppPlatform.IOS)) }
+    },
     getter("actions.healthDuplicateAsked") { it.healthDuplicateAsked },
     FaultRow("actions.syncNow", FakeScene.VAULTS) { b -> { _ -> b.actions.syncNow {} } },
     move("actions.openSettings", FakeScene.VAULTS) { b -> { b.actions.openSettings() } },
@@ -549,6 +568,25 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.confirmRemoveFromThisDevice", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.confirmRemoveFromThisDevice("vault") } },
     move("actions.cancelRemoveFromThisDevice", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelRemoveFromThisDevice("vault") } },
     getter("actions.removeAsked") { it.removeAsked },
+    FaultRow("actions.openMembers", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.openMembers("vault") {} } },
+    move("actions.closeMembers", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.closeMembers() } },
+    FaultRow("actions.memberNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
+        { _ -> b.actions.memberNumber(MemberRow("vault", "user", PersonName.You(), RoleInVault.READER, false)) }
+    },
+    move("actions.changeRole", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.changeRole(1L) } },
+    FaultRow("actions.confirmRoleChange", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.confirmRoleChange(1L) {} } },
+    move("actions.cancelRoleChange", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelRoleChange(1L) } },
+    getter("actions.roleChangeAsked") { it.roleChangeAsked },
+    move("actions.removeMember", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.removeMember(1L) } },
+    FaultRow("actions.confirmRemoveMember", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.confirmRemoveMember(1L) {} } },
+    move("actions.cancelRemoveMember", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelRemoveMember(1L) } },
+    getter("actions.memberRemoveAsked") { it.memberRemoveAsked },
+    FaultRow("actions.unlistMember", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.unlistMember(1L) {} } },
+    move("actions.unlistDrawn", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.unlistDrawn(listOf(1L)) } },
+    move("actions.makeOwner", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.makeOwner(1L) } },
+    FaultRow("actions.confirmOwnershipOffer", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.confirmOwnershipOffer(1L) {} } },
+    move("actions.cancelOwnershipOffer", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelOwnershipOffer(1L) } },
+    getter("actions.ownershipOfferAsked") { it.ownershipOfferAsked },
     FaultRow("actions.setImportVault", FakeScene.VAULTS) { b -> { _ -> b.actions.setImportVault("vault") {} } },
     FaultRow("actions.confirmImport", FakeScene.VAULTS) { b -> { _ -> b.actions.confirmImport {} } },
     move("actions.closeImport", FakeScene.VAULTS) { b -> { b.actions.closeImport() } },
@@ -572,6 +610,16 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.closeDeletion", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeDeletion() } },
     FaultRow("actions.deleteAccount", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.deleteAccount("", "", null) {} } },
     FaultRow("actions.checkDeletion", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.checkDeletion {} } },
+    FaultRow("actions.openDevices", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.openDevices {} } },
+    move("actions.closeDevices", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeDevices() } },
+    FaultRow("actions.deviceNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.deviceNumber(DeviceRow("device", AppPlatform.IOS, "Ann", "1", 0L, 0L, true, HowDeviceJoined.REGISTERED, "", false)) } },
+    FaultRow("actions.revokeDevice", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.revokeDevice(1L, "") {} } },
+    FaultRow("actions.setRequireLink", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.setRequireLink(true, "") {} } },
+    FaultRow("actions.startDeviceLink", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.startDeviceLink {} } },
+    FaultRow("actions.cancelDeviceLink", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.cancelDeviceLink(1L) {} } },
+    move("actions.dismissDeviceLink", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.dismissDeviceLink(1L) } },
+    move("actions.leaveDeviceLink", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.leaveDeviceLink() } },
+    FaultRow("actions.submitDeviceDigits", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.submitDeviceDigits(1L, "") {} } },
     move("actions.openItem", FakeScene.VAULTS, itemSeeded) { b -> val id = assertNotNull(b.m.contentState.value).items.single().itemId; { b.actions.openItem(id) } },
     move("actions.closeItem", FakeScene.VAULTS, itemOpen) { b -> { b.actions.closeItem() } },
     move("actions.showSecret", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.showSecret(id, SecretField.NOTES) } },

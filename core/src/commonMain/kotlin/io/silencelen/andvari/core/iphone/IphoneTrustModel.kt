@@ -22,6 +22,9 @@ import io.silencelen.andvari.core.app.DeletionPlan
 import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.DeletionScreen
 import io.silencelen.andvari.core.app.DeviceLinkHost
+import io.silencelen.andvari.core.app.DeviceRow
+import io.silencelen.andvari.core.app.DigitsResult
+import io.silencelen.andvari.core.app.ProofResult
 import io.silencelen.andvari.core.app.DuplicateClusterView
 import io.silencelen.andvari.core.app.HealthView
 import io.silencelen.andvari.core.app.EntryScreen
@@ -41,12 +44,19 @@ import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.KitScreen
 import io.silencelen.andvari.core.app.KitWipedNotice
 import io.silencelen.andvari.core.app.LinkCreateResult
+import io.silencelen.andvari.core.app.MemberRow
+import io.silencelen.andvari.core.app.MembersScreen
 import io.silencelen.andvari.core.app.MoveNote
 import io.silencelen.andvari.core.app.MoveNotes
 import io.silencelen.andvari.core.app.NewAccountRememberedNotice
 import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.OwnNameResult
+import io.silencelen.andvari.core.app.PasswordChangeResult
+import io.silencelen.andvari.core.app.PersonName
 import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.RecoveryRequestRow
+import io.silencelen.andvari.core.app.RoleInVault
+import io.silencelen.andvari.core.trust.MemberRole
 import io.silencelen.andvari.core.app.PolicyWipeNotice
 import io.silencelen.andvari.core.app.SharedVaultRow
 import io.silencelen.andvari.core.app.SignInAnswer
@@ -164,12 +174,17 @@ class IphoneTrustModel(
             keepUnknownDeletion()
         }
         letGoBackup()
+        letGoDevicesOpen()
         letGoDeletionOpen()
         letGoTwoStepOpen()
+        letGoPasswordChange()
+        letGoRecovery()
         sharingFor = null
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoRoleAsk()
+        memberNumbers.clear()
         importSource = null
         // The content that goes is asked to close the health view opened for it, before it is retired below.
         letGoHealth()
@@ -468,10 +483,11 @@ class IphoneTrustModel(
 
     /**
      * Show the page of [itemId]: only while a content is open and its detail of that item is there, and no new item's
-     * editor stands ([addingItem]). The kinds of a new item asked on the list ([addKindsAsked]) go.
+     * editor stands ([addingItem]) and no device link stands. The kinds of a new item asked on the list
+     * ([addKindsAsked]) go.
      */
     internal fun openItem(itemId: String) {
-        if (closed || adding != null) return
+        if (closed || adding != null || snapshotOrNull()?.account?.deviceLink != null) return
         val shown = contentFlow.value as? GuardedContent ?: return
         if (shown.itemDetail(itemId) == null) return
         listKinds = false
@@ -2187,8 +2203,10 @@ class IphoneTrustModel(
      * ([keepUnknownDeletion]): it never stands undrawn and comes back with its hold spent.
      */
     internal fun closeSettings() {
-        // The account's deletion under way holds the page in view ([deletionUnderWay]).
-        if (settingsFor == null || deletionAsking != null) return
+        // The account's deletion under way ([deletionUnderWay]) and an awaited change of the master password
+        // ([passwordChangeUnderWay]) hold the page in view.
+        if (settingsFor == null || deletionAsking != null || passwordChangeUnderWay) return
+        letGoPasswordChange()
         settingsFor = null
         backupPageGoes()
         shutSettingsSignOutAsk()
@@ -2243,14 +2261,21 @@ class IphoneTrustModel(
         sharingFor = shown
     }
 
-    /** The Sharing page's way back: the list stands again, its search, sort and filters as they were. */
+    /**
+     * The Sharing page's way back: the list stands again, its search, sort and filters as they were. A members screen of
+     * the engine that stands while the page stands is closed with it ([SharedVaultsApi.closeMembers], as a plain act), so it
+     * never stands unseen.
+     */
     internal fun closeSharing() {
+        val members = sharingOnShow() && membersStand()
         sharingFor = null
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoRoleAsk()
         // An ask of the page still awaited is answered to a page that is gone: its answer says nothing and empties nothing.
         sharingAsk?.left = true
+        if (members) act { vaults.closeMembers() }
     }
 
     /** Whether the Sharing page stands: opened for the content handed now. */
@@ -2457,6 +2482,7 @@ class IphoneTrustModel(
             saveElsewhereAskFor = vaultId
             removeAskFor = null
             removeAskShownAtMs = null
+            letGoRoleAsk()
             return null
         }
         return sharingRun(shown, false, { vaults.saveItemsElsewhere(row, null) }, after)
@@ -2495,6 +2521,7 @@ class IphoneTrustModel(
         val row = sharingRowNow(vaultId) ?: return
         if (!row.canRemoveFromDevice) return
         saveElsewhereAskFor = null
+        letGoRoleAsk()
         removeAskFor = vaultId
         removeAskShownAtMs = signOutHoldNow()
     }
@@ -2573,6 +2600,420 @@ class IphoneTrustModel(
     private fun closeRemoveAskUnderCover() {
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoRoleAsk()
+    }
+
+    /**
+     * Members, on the Sharing page, of the shared vault [vaultId] ([SharedVaultsApi.openMembers]), as [vaultEndAnswering]
+     * asks it, only while that vault's row offers the press ([IphoneSharingRows.membersOffered]). No question comes first,
+     * as on Android.
+     */
+    internal fun openMembersAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? =
+        vaultEndAnswering(vaultId, IphoneSharingRows::membersOffered, after) { vaults.openMembers(it) }
+
+    /**
+     * Close under a vault's members on the Sharing page: the engine's members screen closes ([SharedVaultsApi.closeMembers])
+     * as a plain act ([act]), only where one stands and the page stands alone with nothing busy ([sharingAlone]);
+     * otherwise nothing is asked.
+     */
+    internal fun closeMembersOnSharing() {
+        sharingAlone() ?: return
+        if (!membersStand()) return
+        letGoRoleAsk()
+        act { vaults.closeMembers() }
+    }
+
+    /** Whether the engine's members screen stands in the snapshot now; false where the snapshot cannot be read. */
+    private fun membersStand(): Boolean = try {
+        api.snapshot.account?.members != null
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        false
+    }
+
+    /** The number of each member seen in the members list, as its vault id, its user id and the number, in the order first seen. */
+    private val memberNumbers = ArrayList<Triple<String, String, Long>>()
+
+    /** The last number given to a member; never given twice in this model's life. */
+    private var membersCounted = 0L
+
+    /**
+     * The number of [row]'s member (its vault and its user together) for the ids of its press and question on the Sharing
+     * page: every member of the list that stands now and has none gets the next number, in the list's order, and [row]'s
+     * member too where it was drawn from a list that no longer stands; a member that no longer stands is forgotten. A press
+     * keeps meaning the member it was drawn for, whatever place that member takes in a later list. The numbers go at a lock
+     * and at [close].
+     */
+    internal fun memberNumber(row: MemberRow): Long {
+        val standing = membersScreenNow()?.members.orEmpty()
+        memberNumbers.removeAll { n ->
+            !(n.first == row.vaultId && n.second == row.userId) && standing.none { it.vaultId == n.first && it.userId == n.second }
+        }
+        for (m in standing + row) {
+            if (memberNumbers.none { it.first == m.vaultId && it.second == m.userId }) memberNumbers += Triple(m.vaultId, m.userId, ++membersCounted)
+        }
+        return memberNumbers.first { it.first == row.vaultId && it.second == row.userId }.third
+    }
+
+    /** The engine's members screen in the snapshot now; null where none stands or the snapshot cannot be read. */
+    private fun membersScreenNow(): MembersScreen? = try {
+        api.snapshot.account?.members
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        null
+    }
+
+    /**
+     * The member row of the list that stands now for [number], that very object: the first row of the member's user in the
+     * list of the member's vault. Null where the number was never given, the list stands for another vault or none, or the
+     * member is not in it.
+     */
+    private fun memberRowNow(number: Long): MemberRow? {
+        val n = memberNumbers.firstOrNull { it.third == number } ?: return null
+        val screen = membersScreenNow() ?: return null
+        if (screen.vault.vaultId != n.first) return null
+        return screen.members.firstOrNull { it.vaultId == n.first && it.userId == n.second }
+    }
+
+    /** The press Change role is offered for [m] in [screen], as on Android: the list can be managed, and [m] is not this account nor deleted by the operator. */
+    private fun roleChangeOffered(screen: MembersScreen, m: MemberRow): Boolean =
+        screen.canManage && m.who !is PersonName.You && !m.deletedByOperator
+
+    /** The number of the member whose question before a role change stands on the Sharing page, one at a time; null while none stands. */
+    private var roleAskFor: Long? = null
+
+    /** The role [roleAskFor]'s question names: the one the member would hold. */
+    private var roleAskNext: MemberRole? = null
+
+    /** The member's role when [roleAskFor]'s question was opened. */
+    private var roleAskFrom: RoleInVault? = null
+
+    /** The model's clock as it read when [roleAskFor]'s question was opened (lowered where the clock went back since). */
+    private var roleAskShownAtMs: Long? = null
+
+    /**
+     * The press Change role on the Sharing page: the engine is asked nothing. Only where the page stands alone and nothing
+     * is busy ([sharingAlone]), no ask of the page runs, the members list stands and a member of number [number] stands in
+     * it with the press offered ([roleChangeOffered]) and not an owner, the question before the change opens for that
+     * member, with the other role of a writer or a reader, in place of any other question of the page, and its hold starts
+     * anew. The change is asked only at the question's yes ([confirmRoleChangeAnswering]).
+     */
+    internal fun changeRoleOnSharing(number: Long) {
+        if (sharingAsking()) return
+        sharingAlone() ?: return
+        val screen = membersScreenNow() ?: return
+        val m = memberRowNow(number) ?: return
+        if (!roleChangeOffered(screen, m) || m.role == RoleInVault.OWNER) return
+        saveElsewhereAskFor = null
+        removeAskFor = null
+        removeAskShownAtMs = null
+        letGoMemberRemoveAsk()
+        roleAskFor = number
+        roleAskNext = if (m.role == RoleInVault.READER) MemberRole.WRITER else MemberRole.READER
+        roleAskFrom = m.role
+        roleAskShownAtMs = signOutHoldNow()
+    }
+
+    /**
+     * The member's number and the role named by the question before a role change, while it may stand: the Sharing page
+     * stands with no other page over it, the members list stands and that member stands in it with the press still offered.
+     * Otherwise the question closes here, and null is answered.
+     */
+    internal fun roleChangeAsked(): Pair<Long, MemberRole>? {
+        val number = roleAskFor ?: return null
+        val next = roleAskNext
+        val covered = itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null
+        val screen = membersScreenNow()
+        val m = memberRowNow(number)
+        if (next != null && !covered && sharingOnShow() && screen != null && m != null && roleChangeOffered(screen, m)) return number to next
+        letGoRoleAsk()
+        return null
+    }
+
+    /**
+     * The question before a role change has been on show for at least [SIGN_OUT_SECOND_YES_HOLD_MS], counted from its
+     * opening, as the question before a removal counts it ([removeAskHoldOver]).
+     */
+    private fun roleAskHoldOver(): Boolean {
+        val since = roleAskShownAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            roleAskShownAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /**
+     * The question's yes: inside the hold it does nothing and leaves the question open. After the hold the question
+     * closes, and the engine is asked to give the member of number [number] the role the question named
+     * ([SharedVaultsApi.changeRole]), with the member row that stands in the snapshot now, that very object, once, by the
+     * road of every account's action ([sharingRun]), only while the page stands alone and nothing is busy
+     * ([sharingAlone]), no ask of the page runs, the members list stands for the member's vault and can be managed, the
+     * member is not this account nor deleted by the operator, and their role is still the one the question was opened
+     * against, so that the named role is still the other one. Null is answered wherever nothing is launched.
+     */
+    internal fun confirmRoleChangeAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        val asked = roleChangeAsked() ?: return null
+        if (asked.first != number) return null
+        if (!roleAskHoldOver()) return null
+        val from = roleAskFrom
+        letGoRoleAsk()
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val screen = membersScreenNow() ?: return null
+        val m = memberRowNow(number) ?: return null
+        if (!roleChangeOffered(screen, m)) return null
+        if (m.role != from) return null
+        val next = asked.second
+        return sharingRun(shown, false, { vaults.changeRole(m, next) }, after)
+    }
+
+    /** The question's cancel: the question before a role change of the member of number [number] closes, and nothing is asked. */
+    internal fun cancelRoleChange(number: Long) {
+        if (roleAskFor == number) letGoRoleAsk()
+    }
+
+    /**
+     * The question before a role change closes, whichever member it stood for, and its hold with it; so does the
+     * question before a member's removal ([letGoMemberRemoveAsk]), as only one question stands on the page.
+     */
+    private fun letGoRoleAsk() {
+        roleAskFor = null
+        roleAskNext = null
+        roleAskFrom = null
+        roleAskShownAtMs = null
+        letGoMemberRemoveAsk()
+    }
+
+    /** The number of the member whose question before a removal stands on the Sharing page, one at a time; null while none stands. */
+    private var memberRemoveAskFor: Long? = null
+
+    /** The model's clock as it read when [memberRemoveAskFor]'s question was opened (lowered where the clock went back since). */
+    private var memberRemoveAskShownAtMs: Long? = null
+
+    /**
+     * The press Remove on the Sharing page: the engine is asked nothing. Only where the page stands alone and nothing is
+     * busy ([sharingAlone]), no ask of the page runs, the members list stands and a member of number [number] stands in
+     * it with the press offered (as Change role is, [roleChangeOffered], an owner too), the question before the removal
+     * opens for that member in place of any other question of the page, and its hold starts anew. The removal is asked
+     * only at the question's yes ([confirmRemoveMemberAnswering]).
+     */
+    internal fun removeMemberOnSharing(number: Long) {
+        if (sharingAsking()) return
+        sharingAlone() ?: return
+        val screen = membersScreenNow() ?: return
+        val m = memberRowNow(number) ?: return
+        if (!roleChangeOffered(screen, m)) return
+        saveElsewhereAskFor = null
+        removeAskFor = null
+        removeAskShownAtMs = null
+        letGoRoleAsk()
+        memberRemoveAskFor = number
+        memberRemoveAskShownAtMs = signOutHoldNow()
+    }
+
+    /**
+     * The member's number of the question before a removal, while it may stand: the Sharing page stands with no other
+     * page over it, the members list stands and that member stands in it with the press still offered. Otherwise the
+     * question closes here, and null is answered.
+     */
+    internal fun memberRemoveAsked(): Long? {
+        val number = memberRemoveAskFor ?: return null
+        val covered = itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null
+        val screen = membersScreenNow()
+        val m = memberRowNow(number)
+        if (!covered && sharingOnShow() && screen != null && m != null && roleChangeOffered(screen, m)) return number
+        letGoMemberRemoveAsk()
+        return null
+    }
+
+    /** The question before a member's removal has been on show for at least [SIGN_OUT_SECOND_YES_HOLD_MS], as [roleAskHoldOver] counts it. */
+    private fun memberRemoveAskHoldOver(): Boolean {
+        val since = memberRemoveAskShownAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            memberRemoveAskShownAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /**
+     * The question's yes: inside the hold it does nothing and leaves the question open. After the hold the question
+     * closes, and the engine is asked to remove the member of number [number] ([SharedVaultsApi.removeMember]), with the
+     * member row that stands in the snapshot now, that very object, once, by the road of every account's action
+     * ([sharingRun]), only while the page stands alone and nothing is busy ([sharingAlone]), no ask of the page runs, the
+     * members list stands for the member's vault and can be managed, and the member is not this account nor deleted by
+     * the operator. Null is answered wherever nothing is launched.
+     */
+    internal fun confirmRemoveMemberAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        val asked = memberRemoveAsked() ?: return null
+        if (asked != number) return null
+        if (!memberRemoveAskHoldOver()) return null
+        letGoMemberRemoveAsk()
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val screen = membersScreenNow() ?: return null
+        val m = memberRowNow(number) ?: return null
+        if (!roleChangeOffered(screen, m)) return null
+        return sharingRun(shown, false, { vaults.removeMember(m) }, after)
+    }
+
+    /** The question's cancel: the question before the removal of the member of number [number] closes, and nothing is asked. */
+    internal fun cancelRemoveMember(number: Long) {
+        if (memberRemoveAskFor == number) letGoMemberRemoveAsk()
+    }
+
+    /**
+     * The question before a member's removal closes, whichever member it stood for, and its hold with it; so does the
+     * question before an offer of the ownership ([letGoOwnershipOfferAsk]), as only one question stands on the page,
+     * and every hold of Remove from the list starts anew ([letGoUnlistDrawn]).
+     */
+    private fun letGoMemberRemoveAsk() {
+        memberRemoveAskFor = null
+        memberRemoveAskShownAtMs = null
+        letGoUnlistDrawn()
+        letGoOwnershipOfferAsk()
+    }
+
+    /**
+     * Remove from the list under a member whose account the operator deleted, at one tap as on Android once the press
+     * has stood for that member for the hold since its first drawing ([unlistHoldOver]); inside the hold nothing is
+     * asked and the hold is not restarted. Then the engine is asked to remove the member of number [number] ([SharedVaultsApi.removeMember]) with the member row that stands in
+     * the snapshot now, that very object, once, by the road of every account's action ([sharingRun]), only while the page
+     * stands alone and nothing is busy ([sharingAlone]), no ask of the page runs, and that member still stands in the
+     * list of its vault deleted by the operator. Null is answered wherever nothing is launched.
+     */
+    internal fun unlistMemberAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        if (!unlistHoldOver(number)) return null
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val m = memberRowNow(number) ?: return null
+        if (!m.deletedByOperator) return null
+        return sharingRun(shown, false, { vaults.removeMember(m) }, after)
+    }
+
+    /** The model's clock as it read when Remove from the list was first drawn for each member's number (lowered where the clock went back since). */
+    private val unlistDrawnAtMs = HashMap<Long, Long>()
+
+    /**
+     * The presses Remove from the list of one drawing of the members list, by their members' numbers: a number drawn
+     * for the first time is noted with the clock now, a number noted before keeps its first reading, and the note of
+     * every number not drawn this time goes, so that its hold starts anew at its next drawing.
+     */
+    internal fun unlistPressesDrawn(numbers: List<Long>) {
+        val t = signOutHoldNow()
+        unlistDrawnAtMs.keys.retainAll(numbers.toSet())
+        for (n in numbers) {
+            if (!unlistDrawnAtMs.containsKey(n)) unlistDrawnAtMs[n] = t
+        }
+    }
+
+    /**
+     * Remove from the list was drawn for the member of number [number] and has stood for at least
+     * [SIGN_OUT_SECOND_YES_HOLD_MS] since its first drawing, as [memberRemoveAskHoldOver] counts it; false where it was not drawn.
+     */
+    private fun unlistHoldOver(number: Long): Boolean {
+        val since = unlistDrawnAtMs[number] ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            unlistDrawnAtMs[number] = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /** Every note of a drawn Remove from the list goes, so that each hold starts anew at the press's next drawing. */
+    private fun letGoUnlistDrawn() {
+        unlistDrawnAtMs.clear()
+    }
+
+    /** The number of the member whose question before an offer of the ownership stands on the Sharing page, one at a time; null while none stands. */
+    private var offerAskFor: Long? = null
+
+    /** The model's clock as it read when [offerAskFor]'s question was opened (lowered where the clock went back since). */
+    private var offerAskShownAtMs: Long? = null
+
+    /**
+     * The press Make owner on the Sharing page: the engine is asked nothing. Only where the page stands alone and nothing
+     * is busy ([sharingAlone]), no ask of the page runs, the members list stands and a member of number [number] stands in
+     * it with the press offered ([roleChangeOffered]) and not an owner, the question before the offer opens for that member
+     * in place of any other question of the page, and its hold starts anew. The offer is asked only at the question's yes
+     * ([confirmOwnershipOfferAnswering]).
+     */
+    internal fun makeOwnerOnSharing(number: Long) {
+        if (sharingAsking()) return
+        sharingAlone() ?: return
+        val screen = membersScreenNow() ?: return
+        val m = memberRowNow(number) ?: return
+        if (!roleChangeOffered(screen, m) || m.role == RoleInVault.OWNER) return
+        saveElsewhereAskFor = null
+        removeAskFor = null
+        removeAskShownAtMs = null
+        letGoRoleAsk()
+        offerAskFor = number
+        offerAskShownAtMs = signOutHoldNow()
+    }
+
+    /**
+     * The member's number of the question before an offer of the ownership, while it may stand: the Sharing page stands
+     * with no other page over it, the members list stands and that member stands in it with the press still offered.
+     * Otherwise the question closes here, and null is answered.
+     */
+    internal fun ownershipOfferAsked(): Long? {
+        val number = offerAskFor ?: return null
+        val covered = itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null
+        val screen = membersScreenNow()
+        val m = memberRowNow(number)
+        if (!covered && sharingOnShow() && screen != null && m != null && roleChangeOffered(screen, m)) return number
+        letGoOwnershipOfferAsk()
+        return null
+    }
+
+    /** The question before an offer of the ownership has been on show for at least [SIGN_OUT_SECOND_YES_HOLD_MS], as [memberRemoveAskHoldOver] counts it. */
+    private fun ownershipOfferAskHoldOver(): Boolean {
+        val since = offerAskShownAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            offerAskShownAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /**
+     * The question's yes: inside the hold it does nothing and leaves the question open. After the hold the question
+     * closes, and the engine is asked to offer the ownership to the member of number [number]
+     * ([SharedVaultsApi.offerOwnership]), with the member row that stands in the snapshot now, that very object, once, by
+     * the road of every account's action ([sharingRun]), only while the page stands alone and nothing is busy
+     * ([sharingAlone]), no ask of the page runs, the members list stands for the member's vault and can be managed, and
+     * the member is not this account, not deleted by the operator and not an owner. Null is answered wherever nothing is
+     * launched.
+     */
+    internal fun confirmOwnershipOfferAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        val asked = ownershipOfferAsked() ?: return null
+        if (asked != number) return null
+        if (!ownershipOfferAskHoldOver()) return null
+        letGoOwnershipOfferAsk()
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val screen = membersScreenNow() ?: return null
+        val m = memberRowNow(number) ?: return null
+        if (!roleChangeOffered(screen, m)) return null
+        if (m.role == RoleInVault.OWNER) return null
+        return sharingRun(shown, false, { vaults.offerOwnership(m) }, after)
+    }
+
+    /** The question's cancel: the question before an offer of the ownership to the member of number [number] closes, and nothing is asked. */
+    internal fun cancelOwnershipOffer(number: Long) {
+        if (offerAskFor == number) letGoOwnershipOfferAsk()
+    }
+
+    /** The question before an offer of the ownership closes, whichever member it stood for, and its hold with it. */
+    private fun letGoOwnershipOfferAsk() {
+        offerAskFor = null
+        offerAskShownAtMs = null
     }
 
     /**
@@ -3316,6 +3757,337 @@ class IphoneTrustModel(
         else -> wordsFor(r)
     }
 
+    /** The mark of the devices screen's open asked from Settings' card Your devices, while it is awaited; null otherwise. */
+    private var devicesAsking: Any? = null
+
+    /** Whether an open of the devices screen asked from Settings' card is awaited. */
+    internal val devicesOpenAwaited: Boolean get() = devicesAsking != null
+
+    /** The mark of an awaited ask of the card and the devices' numbers go: at a lock, with a new content and at the model's close. */
+    private fun letGoDevicesOpen() {
+        devicesAsking = null
+        deviceNumbers.clear()
+        letGoDeviceLink()
+    }
+
+    /**
+     * The press of Settings' card Your devices: the engine opens the devices screen, once
+     * ([io.silencelen.andvari.core.app.DevicesApi.openDevices]), by [run], so that its answer is said where [run] says
+     * one, as Android asks it. Only while the Settings page stands with nothing over it, the card is offered and closed,
+     * neither the engine nor the content is busy and no other open is awaited; otherwise nothing is launched and null is
+     * answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new
+     * content and at [close].
+     */
+    internal fun openDevicesAnswering(after: (PlainResult) -> Unit): Job? {
+        if (devicesAsking != null) return null
+        val (_, state) = settingsDrawn() ?: return null
+        val s = snapshotOrNull() ?: return null
+        if (!IphoneVaultRows.shows(placeOf(s), s)) return null
+        val account = s.account ?: return null
+        if (account.devices != null || !IphoneDevicesRows.offered(account)) return null
+        if (!IphoneDevicesRows.openEnabled(appBusy(), state.busy, false)) return null
+        val mark = Any()
+        devicesAsking = mark
+        val job = try {
+            run({ devices.openDevices() }, after)
+        } catch (t: Throwable) {
+            if (devicesAsking === mark) devicesAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (devicesAsking === mark) devicesAsking = null }
+        return job
+    }
+
+    /**
+     * Close on Settings' card Your devices: the engine closes the devices screen, as Android's Close does. Only while the
+     * Settings page stands with nothing over it, the screen is open and the engine is not busy, as the press is enabled;
+     * otherwise nothing is asked.
+     */
+    internal fun closeDevices() {
+        settingsDrawn() ?: return
+        val s = snapshotOrNull() ?: return
+        if (!IphoneVaultRows.shows(placeOf(s), s)) return
+        if (s.account?.devices == null || appBusy()) return
+        act { devices.closeDevices() }
+    }
+
+    /** The number of each device id seen on the devices screen, in the order the model first saw them stand. */
+    private val deviceNumbers = ArrayList<Pair<String, Long>>()
+
+    /** The last number given to a device id; never given twice in this model's life. */
+    private var devicesCounted = 0L
+
+    /**
+     * The number of [row]'s device for the id of its press on Settings' card Your devices: every device of the screen
+     * that stands now and has none gets the next number, in the screen's order, and [row]'s device too where it was
+     * drawn from a screen that no longer stands; a device that no longer stands is forgotten. A press keeps meaning the
+     * device it was drawn for, whatever place that device takes in a later list. The numbers go where the mark of the
+     * card's ask goes: at a lock, with a new content and at [close].
+     */
+    internal fun deviceNumber(row: DeviceRow): Long {
+        val standing = snapshotOrNull()?.account?.devices?.devices.orEmpty()
+        deviceNumbers.removeAll { n -> n.first != row.deviceId && standing.none { it.deviceId == n.first } }
+        for (d in standing + row) {
+            if (deviceNumbers.none { it.first == d.deviceId }) deviceNumbers += d.deviceId to ++devicesCounted
+        }
+        return deviceNumbers.first { it.first == row.deviceId }.second
+    }
+
+    /**
+     * Sign this device out on Settings' card Your devices: the engine signs out the device whose number is [number]
+     * ([deviceNumber]) with the master [password]
+     * ([io.silencelen.andvari.core.app.DevicesApi.revokeDevice]), once, by [run], so that its answer is said where the
+     * open's is, as Android asks it. The row handed to the engine is the one of the screen that stands now. Only while
+     * no ask of the card is awaited, the Settings page stands with nothing over it, the card is offered and open, a
+     * device of that number stands and is not this device, the engine is not busy and the password is not empty;
+     * otherwise nothing is launched and null is answered. Nothing here keeps the password. The card's one mark refuses
+     * a second ask and goes when the work ends, whatever its end, and at a lock, with a new content and at [close].
+     */
+    internal fun revokeDeviceAnswering(number: Long, password: String, after: (ProofResult) -> Unit): Job? {
+        if (devicesAsking != null) return null
+        settingsDrawn() ?: return null
+        val s = snapshotOrNull() ?: return null
+        if (!IphoneVaultRows.shows(placeOf(s), s)) return null
+        val account = s.account ?: return null
+        if (!IphoneDevicesRows.offered(account)) return null
+        val screen = account.devices ?: return null
+        val id = deviceNumbers.firstOrNull { it.second == number }?.first ?: return null
+        val row = screen.devices.firstOrNull { it.deviceId == id } ?: return null
+        if (row.current) return null
+        if (appBusy()) return null
+        if (password.isEmpty()) return null
+        val mark = Any()
+        devicesAsking = mark
+        val job = try {
+            run({ devices.revokeDevice(row, password) }, after)
+        } catch (t: Throwable) {
+            if (devicesAsking === mark) devicesAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (devicesAsking === mark) devicesAsking = null }
+        return job
+    }
+
+    /**
+     * Turn on or off, as [next] says, the setting that new devices must be linked, on Settings' card Your devices: the
+     * engine sets it with the master [password] ([io.silencelen.andvari.core.app.DevicesApi.setRequireLink]), once, by
+     * [run], so that its answer is said where the open's is, as Android asks it. Only while no ask of the card is
+     * awaited, the Settings page stands with nothing over it, the card is offered and open, the standing screen offers
+     * [next] ([IphoneDevicesRows.requireLinkChoices]), the engine is not busy and the password is not empty; otherwise
+     * nothing is launched and null is answered. Nothing here keeps the password. The card's one mark refuses a second
+     * ask and goes when the work ends, whatever its end, and at a lock, with a new content and at [close].
+     */
+    internal fun setRequireLinkAnswering(next: Boolean, password: String, after: (ProofResult) -> Unit): Job? {
+        if (devicesAsking != null) return null
+        settingsDrawn() ?: return null
+        val s = snapshotOrNull() ?: return null
+        if (!IphoneVaultRows.shows(placeOf(s), s)) return null
+        val account = s.account ?: return null
+        if (!IphoneDevicesRows.offered(account)) return null
+        val screen = account.devices ?: return null
+        if (next !in IphoneDevicesRows.requireLinkChoices(screen)) return null
+        if (appBusy()) return null
+        if (password.isEmpty()) return null
+        val mark = Any()
+        devicesAsking = mark
+        val job = try {
+            run({ devices.setRequireLink(next, password) }, after)
+        } catch (t: Throwable) {
+            if (devicesAsking === mark) devicesAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (devicesAsking === mark) devicesAsking = null }
+        return job
+    }
+
+    /**
+     * Add a device on Settings' card Your devices: the engine starts a device link, once
+     * ([io.silencelen.andvari.core.app.DevicesApi.startDeviceLink]), by [run], so that an answer that is not done is said
+     * where the card's other answers are, as Android asks it. Only while no ask of the card is awaited, the Settings page
+     * stands with nothing over it and the vault's own pages but for a link are what the phone draws, the card is offered
+     * and open, no link stands and the engine is not busy; otherwise nothing is launched and null is answered. The card's
+     * one mark refuses a second ask and goes when the work ends, whatever its end, and at a lock, with a new content and
+     * at [close].
+     */
+    internal fun startDeviceLinkAnswering(after: (PlainResult) -> Unit): Job? {
+        if (devicesAsking != null) return null
+        settingsDrawn() ?: return null
+        val s = snapshotOrNull() ?: return null
+        if (!IphoneDeviceLinkRows.alone(placeOf(s), s)) return null
+        val account = s.account ?: return null
+        if (!IphoneDevicesRows.offered(account)) return null
+        account.devices ?: return null
+        if (account.deviceLink != null) return null
+        if (appBusy()) return null
+        val mark = Any()
+        devicesAsking = mark
+        val job = try {
+            run({ devices.startDeviceLink() }, after)
+        } catch (t: Throwable) {
+            if (devicesAsking === mark) devicesAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (devicesAsking === mark) devicesAsking = null }
+        return job
+    }
+
+    /** The number of the device link on show; null while none has one. It never holds anything of the link itself. */
+    private var deviceLinkNumberHeld: Long? = null
+
+    /** The link's first screen the number was given at, where that was its Shown state: a new Shown is a new link. */
+    private var deviceLinkShownAt: DeviceLinkHost.Shown? = null
+
+    /** The last number given to a device link; never given twice in this model's life. */
+    private var deviceLinksCounted = 0L
+
+    /** The mark of an awaited Cancel of the link's page, while it is awaited; null otherwise. */
+    private var deviceLinkCancelling: Any? = null
+
+    /** The mark of an awaited Verify of the link's page, while it is awaited; null otherwise. It holds no digits. */
+    private var deviceLinkVerifying: Any? = null
+
+    private val deviceLinkBeatFlow = MutableStateFlow(0L)
+
+    /**
+     * A number, never anything of the link: the model's clock in whole seconds at the last [tick] that found a device
+     * link's page drawn with the link running. Each change asks the page to be built again, and the build reads the
+     * engine's time left of that moment; no tick moves it while no such page is drawn.
+     */
+    val deviceLinkBeat: StateFlow<Long> get() = deviceLinkBeatFlow
+
+    /** The number of the device link on show now, as last given; null for none. */
+    internal val deviceLinkNumberNow: Long? get() = deviceLinkNumberHeld
+
+    /**
+     * The number of the device link [host] for the key of its page: a link's first screen seen gets the next number, and
+     * keeps it while it moves through its states; a new Shown state is a new link. No link lets the number go, as a lock
+     * does ([letGoDeviceLink]).
+     */
+    internal fun deviceLinkNumber(host: DeviceLinkHost?): Long? {
+        if (host == null) {
+            letGoDeviceLink()
+            return null
+        }
+        val held = deviceLinkNumberHeld
+        if (held != null && (host !is DeviceLinkHost.Shown || host === deviceLinkShownAt)) return held
+        deviceLinkShownAt = host as? DeviceLinkHost.Shown
+        return (++deviceLinksCounted).also { deviceLinkNumberHeld = it }
+    }
+
+    /** The link of [number] stands on its page now; null otherwise. */
+    private fun deviceLinkOnShow(number: Long): DeviceLinkHost? {
+        val s = snapshotOrNull() ?: return null
+        if (!IphoneDeviceLinkRows.shows(placeOf(s), s)) return null
+        val host = s.account?.deviceLink ?: return null
+        if (deviceLinkNumberHeld != number || deviceLinkNumber(host) != number) return null
+        return host
+    }
+
+    /**
+     * The link itself, read now from the engine for the Shown state of the link of [number] that stands
+     * ([io.silencelen.andvari.core.app.DevicesApi.deviceLinkToShow]); null once that link moved on or went, and where the
+     * engine faults. It is read for a build of the page and at Copy's tap only, and kept nowhere.
+     */
+    internal fun deviceLinkToShow(number: Long): String? {
+        val host = deviceLinkOnShow(number) as? DeviceLinkHost.Shown ?: return null
+        return try {
+            api.devices.deviceLinkToShow(host)
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            null
+        }
+    }
+
+    /** The time the running link has left, read now from the engine; 0 where the engine faults. */
+    internal fun deviceLinkTimeLeftMs(): Long = try {
+        api.devices.deviceLinkTimeLeftMs()
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        0L
+    }
+
+    /**
+     * Cancel on the page of the device link of [number]: the engine cancels the running link, once
+     * ([io.silencelen.andvari.core.app.DevicesApi.cancelDeviceLink]), by [runIn] under the link's section, so that an
+     * answer that is not done is said on the page, as Android asks it. Only while that link's page stands, the link runs,
+     * no Cancel is awaited and the engine is not busy; otherwise nothing is launched and null is answered.
+     */
+    internal fun cancelDeviceLinkAnswering(number: Long, after: (PlainResult) -> Unit): Job? {
+        if (deviceLinkCancelling != null) return null
+        val host = deviceLinkOnShow(number) ?: return null
+        if (!IphoneDeviceLinkRows.running(host)) return null
+        if (appBusy()) return null
+        val mark = Any()
+        deviceLinkCancelling = mark
+        val job = try {
+            runIn(SaidSection.DEVICE_LINK, { devices.cancelDeviceLink() }, null, after)
+        } catch (t: Throwable) {
+            if (deviceLinkCancelling === mark) deviceLinkCancelling = null
+            throw t
+        }
+        job.invokeOnCompletion { if (deviceLinkCancelling === mark) deviceLinkCancelling = null }
+        return job
+    }
+
+    /**
+     * Done or Close on the page of the device link of [number]: the engine closes the approved or ended link
+     * ([io.silencelen.andvari.core.app.DevicesApi.dismissDeviceLink]), as Android does. Only while that link's page
+     * stands and the link is over; otherwise nothing is asked.
+     */
+    internal fun dismissDeviceLink(number: Long) {
+        val host = deviceLinkOnShow(number) ?: return
+        if (IphoneDeviceLinkRows.running(host)) return
+        act { devices.dismissDeviceLink() }
+    }
+
+    /**
+     * Verify on the page of the device link of [number]: the engine takes [digits], exactly as typed, for that very
+     * state object of the link's standing step of the digits, once
+     * ([io.silencelen.andvari.core.app.DevicesApi.submitDeviceDigits]), by [runIn] under the link's section, so that an answer is said on the page where Cancel's is, with Android's words:
+     * digits that differ end the link and the ended lines say so, so that answer says nothing more; every other answer
+     * that is not done says the result's own words. Only while no Verify is awaited, that link's page stands on its step
+     * of the digits, the text is ready ([IphoneDeviceLinkRows.digitsReady]) and the engine is not busy; otherwise nothing
+     * is launched and null is answered. The engine gives one try only, so a text that is not ready is never sent.
+     * [digits] is kept in no state of this model.
+     */
+    internal fun submitDeviceDigitsAnswering(number: Long, digits: String, after: (DigitsResult) -> Unit): Job? {
+        if (deviceLinkVerifying != null) return null
+        val host = deviceLinkOnShow(number) as? DeviceLinkHost.TypeDigits ?: return null
+        if (!IphoneDeviceLinkRows.digitsReady(digits)) return null
+        if (appBusy()) return null
+        val mark = Any()
+        deviceLinkVerifying = mark
+        val job = try {
+            runIn(SaidSection.DEVICE_LINK, { devices.submitDeviceDigits(host, digits) }, { r -> if (r == DigitsResult.MISMATCH) null else Words.ofResult() }, after)
+        } catch (t: Throwable) {
+            if (deviceLinkVerifying === mark) deviceLinkVerifying = null
+            throw t
+        }
+        job.invokeOnCompletion { if (deviceLinkVerifying === mark) deviceLinkVerifying = null }
+        return job
+    }
+
+    /**
+     * The beat of a device link's page ([deviceLinkBeat]) set to the clock's second now: only while the page is drawn
+     * with the link running and no lock is due. Otherwise the beat is left as it is.
+     */
+    private fun beatDeviceLink(s: AppSnapshot) {
+        if (idleLockDueInMs(s) == 0L) return
+        if (!IphoneDeviceLinkRows.shows(placeOf(s), s)) return
+        val host = s.account?.deviceLink ?: return
+        if (!IphoneDeviceLinkRows.running(host)) return
+        deviceLinkBeatFlow.value = clockNow() / 1000
+    }
+
+    /** The link's number, its awaited Cancel and Verify and its beat go: with no link, at a lock, with a new content and at [close]. */
+    private fun letGoDeviceLink() {
+        deviceLinkNumberHeld = null
+        deviceLinkShownAt = null
+        deviceLinkCancelling = null
+        deviceLinkVerifying = null
+        deviceLinkBeatFlow.value = 0L
+    }
+
     /**
      * Whether the Settings page stands: opened for the content handed now. An item's page, an editor and the Trash are
      * drawn over it while they stand, as they are over the list.
@@ -3836,25 +4608,32 @@ class IphoneTrustModel(
     }
 
     /**
-     * The one mark of every ask of Settings' card Two-step sign-in (its open, its Turn off), while that ask is awaited;
-     * null otherwise.
+     * The one mark of every ask of Settings' card Two-step sign-in (its open, Turn off, Turn on, Verify and Get a new
+     * key), while that ask is awaited; null otherwise.
      */
     private var twoStepAsking: Any? = null
 
-    /** Whether an ask of Settings' card Two-step sign-in (its open or its Turn off) is awaited. */
+    /** Whether an ask of Settings' card Two-step sign-in (its open, Turn off, Turn on, Verify or Get a new key) is awaited. */
     internal val twoStepOpenAwaited: Boolean get() = twoStepAsking != null
 
-    /** The mark of an awaited ask of the card goes: at a lock, with a new content and at the model's close. */
+    /**
+     * The mark of an awaited ask of the card goes, and the set-up enrolment counted for its Verify press is let go: at a
+     * lock, with a new content and at the model's close.
+     */
     private fun letGoTwoStepOpen() {
         twoStepAsking = null
+        twoStepEnrolmentSeen = null
     }
 
     /**
      * The content handed now with its state, while the Settings page stands with no other page drawn over it (an item's
-     * page, a new item's editor, the Trash, Password health, an export or an import); null otherwise.
+     * page, a new item's editor, the Trash, Password health, an export or an import) and no screen of the engine over
+     * the vault's own pages (as [deletionCardFree] reads it); null otherwise.
      */
     private fun settingsDrawn(): Pair<GuardedContent, ContentState>? {
         if (!settingsOnShow() || itemFlow.value != null || adding != null || trashOpening != null) return null
+        val s = snapshotOrNull() ?: return null
+        if (!IphoneVaultRows.shows(placeOf(s), s)) return null
         val shown = listedContent() ?: return null
         val state = try {
             shown.state
@@ -3970,6 +4749,264 @@ class IphoneTrustModel(
         if (appBusy()) return null
         if (password.isEmpty()) return null
         return askTwoStep { runIn(SaidSection.TWO_STEP, { settings.startTwoStep(screen, password) }, after = after) }
+    }
+
+    /**
+     * Get a new key on Settings' card Two-step sign-in: the engine starts a set-up of a new key with the [code] and the
+     * master [password] ([io.silencelen.andvari.core.app.AccountSettingsApi.replaceTwoStepKey]) for the two-step screen
+     * that stands now, once, by [runIn] with the two-step section, as Android asks it. Only while the Settings page stands
+     * with nothing over it, the card is offered and open, the screen says on and holds no enrolment, the engine is not
+     * busy, no ask of the card is awaited, the code is not blank and the password is not empty; otherwise nothing is
+     * launched and null is answered. On done the screen holds the new enrolment while two-step sign-in stays on, and the
+     * old key stays in force until the new one is confirmed. Nothing here keeps the code or the password. The mark that
+     * refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new content and at [close].
+     */
+    internal fun replaceTwoStepKeyAnswering(code: String, password: String, after: (TwoStepResult) -> Unit): Job? {
+        if (twoStepAsking != null) return null
+        settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneTwoStepRows.offered(account)) return null
+        val screen = account.twoStep ?: return null
+        if (!screen.enabled || screen.enrolment != null) return null
+        if (appBusy()) return null
+        if (code.isBlank() || password.isEmpty()) return null
+        return askTwoStep { runIn(SaidSection.TWO_STEP, { settings.replaceTwoStepKey(screen, code, password) }, after = after) }
+    }
+
+    /** The set-up enrolment object last counted on the standing two-step screen; null once let go. */
+    private var twoStepEnrolmentSeen: TwoStepEnrolment? = null
+
+    /** The number given to [twoStepEnrolmentSeen]. */
+    private var twoStepEnrolmentSeenNumber = 0L
+
+    /** The last number given to a set-up enrolment object; never given twice in this model's life. */
+    private var twoStepEnrolmentCounted = 0L
+
+    /**
+     * The number of the set-up [enrolment] for its Verify press's id on Settings' card Two-step sign-in: the enrolment
+     * standing on the two-step screen now gets the next number whenever it is another object than the one last counted
+     * (by identity, not by equality), and keeps it while it stands; an [enrolment] that does not stand gets a number of
+     * its own that nothing else holds. So a press drawn for one set-up is never reached by a newer one's id. The object
+     * counted is let go at a lock, with a new content and at [close], so a set-up drawn again after them gets a new one.
+     */
+    internal fun twoStepEnrolmentNumber(enrolment: TwoStepEnrolment): Long {
+        val standing = snapshotOrNull()?.account?.twoStep?.enrolment
+        if (standing != null && standing !== twoStepEnrolmentSeen) {
+            twoStepEnrolmentSeen = standing
+            twoStepEnrolmentSeenNumber = ++twoStepEnrolmentCounted
+        }
+        if (enrolment === twoStepEnrolmentSeen) return twoStepEnrolmentSeenNumber
+        return ++twoStepEnrolmentCounted
+    }
+
+    /** Whether Settings' card Change master password stands open. */
+    internal var passwordChangeOpen = false
+        private set
+
+    /** Whether the open card stands in its done form, after a change that is done. */
+    internal var passwordChangeDone = false
+        private set
+
+    /** The card's own mark while its ask is awaited; null otherwise. It holds no password. */
+    private var passwordChangeAsking: Any? = null
+
+    /**
+     * The ask of Settings' card Change master password is awaited: true exactly while the card's mark stands. Meanwhile
+     * the Settings page stays in view: its way back is held ([closeSettings] does nothing) and so is the card's Close, so
+     * that a done change, after which this phone opens only with the new master password, is never answered out of
+     * sight. A lock still lets it go.
+     */
+    internal val passwordChangeUnderWay: Boolean get() = passwordChangeAsking != null
+
+    /**
+     * Whether Settings' card Change master password is offered for [account] ([IphonePassChangeRows.offered]). Where it
+     * is not, the card's open and done forms are let go, so that it never comes back later in the form it stood in; an
+     * awaited ask keeps them until its answer was taken, and they go at the next such read after it.
+     */
+    internal fun passwordChangeOffered(account: AccountSnapshot): Boolean {
+        if (IphonePassChangeRows.offered(account)) return true
+        if (passwordChangeAsking == null) {
+            passwordChangeOpen = false
+            passwordChangeDone = false
+        }
+        return false
+    }
+
+    /**
+     * Settings' card Change master password closes and forgets its done form, and the mark of an awaited ask goes: at a
+     * lock, with a new content, at [close] and when Settings is left.
+     */
+    private fun letGoPasswordChange() {
+        passwordChangeOpen = false
+        passwordChangeDone = false
+        passwordChangeAsking = null
+    }
+
+    /**
+     * The closed press of Settings' card Change master password: the card opens in its open form. Nothing is asked of the
+     * engine. Only while the Settings page stands with nothing over it, the card is offered and no ask of it is awaited.
+     */
+    internal fun openPasswordChange() {
+        if (passwordChangeAsking != null) return
+        settingsDrawn() ?: return
+        val account = snapshotOrNull()?.account ?: return
+        if (!IphonePassChangeRows.offered(account)) return
+        passwordChangeOpen = true
+        passwordChangeDone = false
+    }
+
+    /**
+     * Close on Settings' card Change master password: the card closes and forgets its done form, as Android's. Nothing is
+     * asked of the engine. Only while the Settings page stands with nothing over it and no ask of the card is awaited.
+     */
+    internal fun closePasswordChange() {
+        if (passwordChangeAsking != null) return
+        settingsDrawn() ?: return
+        passwordChangeOpen = false
+        passwordChangeDone = false
+    }
+
+    /**
+     * The main press of Settings' card Change master password: the engine changes the master password from [current] to
+     * [replacement] ([io.silencelen.andvari.core.app.AccountSettingsApi.changeMasterPassword]), once, by [runIn] with the
+     * card's own section, so that its answer is said in the card by Android's line for it. Only while no ask of the card
+     * is awaited, the Settings page stands with nothing over it, the card is offered, open and not in its done form, the
+     * engine is not busy and neither password is empty; otherwise nothing is launched and null is answered. A done change
+     * puts the card into its done form. Nothing here keeps either password beyond the one call. The mark that refuses a
+     * second ask goes when the work ends, whatever its end, and at a lock, with a new content and at [close]; while it
+     * stands the Settings page is held ([passwordChangeUnderWay]).
+     */
+    internal fun changeMasterPasswordAnswering(current: String, replacement: String, after: (PasswordChangeResult) -> Unit): Job? {
+        if (passwordChangeAsking != null) return null
+        settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphonePassChangeRows.offered(account)) return null
+        if (!passwordChangeOpen || passwordChangeDone) return null
+        if (appBusy()) return null
+        if (current.isEmpty() || replacement.isEmpty()) return null
+        val mark = Any()
+        passwordChangeAsking = mark
+        val job = try {
+            runIn(SaidSection.PASSWORD_CHANGE, { settings.changeMasterPassword(current, replacement) }, { r -> passwordChangeWords(r) }) { r ->
+                if (r.done && passwordChangeAsking === mark) passwordChangeDone = true
+                after(r)
+            }
+        } catch (t: Throwable) {
+            if (passwordChangeAsking === mark) passwordChangeAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (passwordChangeAsking === mark) passwordChangeAsking = null }
+        return job
+    }
+
+    /**
+     * What a password change says in the card, as Android's words for it: nothing for a done change (the done form
+     * follows); a wrong current password, a new one too weak, a change made elsewhere meanwhile, no answer, and a change
+     * in force while this phone still opens with the previous one (never to try again), each in its own entry; every
+     * other answer as the phone says it.
+     */
+    private fun passwordChangeWords(r: PasswordChangeResult): Words? = when (r) {
+        PasswordChangeResult.DONE -> null
+        PasswordChangeResult.WRONG_PASSWORD -> Words.ph(IphonePlaceholder.PASSWORD_CHANGE_WRONG)
+        PasswordChangeResult.WEAK_PASSWORD -> Words.ph(IphonePlaceholder.PASSWORD_CHANGE_WEAK)
+        PasswordChangeResult.CHANGED_ELSEWHERE -> Words.ph(IphonePlaceholder.PASSWORD_CHANGE_CHANGED_ELSEWHERE)
+        PasswordChangeResult.UNREACHABLE -> Words.ph(IphonePlaceholder.PASSWORD_CHANGE_NO_ANSWER)
+        PasswordChangeResult.CHANGED_PREVIOUS_OPENS_HERE -> Words.ph(IphonePlaceholder.PASSWORD_CHANGED_PREVIOUS_OPENS_HERE)
+        else -> r.sentence?.let { Words.key(it) } ?: Words.ofResult()
+    }
+
+    /** The one mark of every ask of Settings' card Recovery (its open and Cancel), while that ask is awaited; null otherwise. */
+    private var recoveryAsking: Any? = null
+
+    /** Whether an ask of Settings' card Recovery (its open or a Cancel) is awaited. */
+    internal val recoveryAwaited: Boolean get() = recoveryAsking != null
+
+    /** The number given to each live request's id on Settings' card Recovery, while it is held. */
+    private val recoveryRequestNumbers = HashMap<String, Long>()
+
+    /** The last number given on Settings' card Recovery; it only grows, so no number is ever given twice. */
+    private var recoveryRequestsCounted = 0L
+
+    /**
+     * The press of Settings' card Recovery: the engine opens the recovery screen, once
+     * ([io.silencelen.andvari.core.app.RecoveryApi.openRecovery]), by [runIn] with the recovery section, as Android asks
+     * it. Only while no ask of the card is awaited, the Settings page stands with nothing over it, the card is offered and
+     * no recovery screen stands, and neither the engine nor the content is busy; otherwise nothing is launched and null is
+     * answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new
+     * content and at [close].
+     */
+    internal fun openRecoveryAnswering(after: (PlainResult) -> Unit): Job? {
+        if (recoveryAsking != null) return null
+        val (_, state) = settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (account.recovery != null || !IphoneRecoveryRows.offered(account)) return null
+        if (!IphoneRecoveryRows.openEnabled(appBusy(), state.busy, false)) return null
+        return askRecovery { runIn(SaidSection.RECOVERY, { recovery.openRecovery() }, after = after) }
+    }
+
+    /**
+     * Close on Settings' card Recovery: the engine closes the recovery screen, as Android's Close does. Only while the
+     * Settings page stands with nothing over it, a recovery screen stands, the engine is not busy and no ask of the card
+     * is awaited, as the press is enabled; otherwise nothing is asked.
+     */
+    internal fun closeRecovery() {
+        if (recoveryAsking != null) return
+        settingsDrawn() ?: return
+        if (snapshotOrNull()?.account?.recovery == null || appBusy()) return
+        act { recovery.closeRecovery() }
+    }
+
+    /**
+     * Cancel under a live request on Settings' card Recovery: the engine cancels the request that stands now under
+     * [number] ([io.silencelen.andvari.core.app.RecoveryApi.cancelRecoveryRequest]), that very row of the screen, once, by
+     * [runIn] with the recovery section, with no question first, as Android asks it. Only while no ask of the card is
+     * awaited, the Settings page stands with nothing over it, the card is offered and open, a request standing on the
+     * screen holds [number] and the engine is not busy; otherwise nothing is launched and null is answered. The mark that
+     * refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new content and at [close].
+     */
+    internal fun cancelRecoveryRequestAnswering(number: Long, after: (PlainResult) -> Unit): Job? {
+        if (recoveryAsking != null) return null
+        settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneRecoveryRows.offered(account)) return null
+        val screen = account.recovery ?: return null
+        if (number <= 0) return null
+        val request = screen.requests.firstOrNull { recoveryRequestNumbers[it.requestId] == number } ?: return null
+        if (appBusy()) return null
+        return askRecovery { runIn(SaidSection.RECOVERY, { recovery.cancelRecoveryRequest(request) }, after = after) }
+    }
+
+    /**
+     * The number of the live request [request] for the ids of its rows on Settings' card Recovery: a request standing on
+     * the recovery screen now gets the next number the first time its id is seen and keeps it while it is held; a
+     * [request] that does not stand gets a number of its own that nothing else holds. So a press drawn for one request is
+     * never reached by another's number. The numbers held are let go at a lock, with a new content and at [close], so a
+     * request drawn again after them gets a new one.
+     */
+    internal fun recoveryRequestNumber(request: RecoveryRequestRow): Long {
+        val standing = snapshotOrNull()?.account?.recovery?.requests?.any { it === request } == true
+        if (!standing) return ++recoveryRequestsCounted
+        return recoveryRequestNumbers.getOrPut(request.requestId) { ++recoveryRequestsCounted }
+    }
+
+    /** The mark of an awaited ask of Settings' card Recovery goes, and the numbers of its requests are let go. */
+    private fun letGoRecovery() {
+        recoveryAsking = null
+        recoveryRequestNumbers.clear()
+    }
+
+    /** Launch [ask] under the recovery card's one mark; the mark goes when its work ends, whatever its end, or when it throws. */
+    private fun askRecovery(ask: () -> Job): Job {
+        val mark = Any()
+        recoveryAsking = mark
+        val job = try {
+            ask()
+        } catch (t: Throwable) {
+            if (recoveryAsking === mark) recoveryAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (recoveryAsking === mark) recoveryAsking = null }
+        return job
     }
 
     /** Launch [ask] under the card's one mark; the mark goes when its work ends, whatever its end, or when it throws. */
@@ -4989,6 +6026,7 @@ class IphoneTrustModel(
         away = false
         contained { api.returnedToForeground() }
         kitContained { followItemOnShow(api.snapshot) }
+        kitContained { beatDeviceLink(api.snapshot) }
         kitContained { refreshKeepScreenOn() }
     }
 
@@ -5170,6 +6208,7 @@ class IphoneTrustModel(
         followKitOnShow(s)
         // Before the kit's count below can return early.
         followItemOnShow(s)
+        beatDeviceLink(s)
         // Every kit carries the engine's limit and its warning: counted on this one timer from the later of the kit coming
         // on show and the last touch or key. At the limit the model locks; the lock wipes the kit. The app's own window
         // stays only for a kit that carries no limit.
@@ -5504,12 +6543,17 @@ class IphoneTrustModel(
         adding = null
         settingsFor = null
         letGoBackup()
+        letGoDevicesOpen()
         letGoDeletionOpen()
         letGoTwoStepOpen()
+        letGoPasswordChange()
+        letGoRecovery()
         sharingFor = null
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoRoleAsk()
+        memberNumbers.clear()
         importSource = null
         letGoHealth()
         contentFlow.value = null
@@ -6626,6 +7670,9 @@ class IphoneTrustModel(
         contained { followCheckAccountOnShow(s) }
         contained { followSaveElsewhereAsk() }
         contained { removeFromThisDeviceAsked() }
+        contained { roleChangeAsked() }
+        contained { memberRemoveAsked() }
+        contained { ownershipOfferAsked() }
         followDeletion(s)
         // Each step reaches the shared code; a fault in one is contained and the others still run.
         contained { refreshContent(s) }
@@ -6695,6 +7742,8 @@ class IphoneTrustModel(
         kitWasOnShow = onShow
         followKitOnShow(s)
         followPersonEnd(s)
+        // A device link's number is given at its first screen the engine publishes, and goes when no link stands.
+        deviceLinkNumber(s.account?.deviceLink)
         kitHold.follow(kitUnderClock(s))
         if (arrived && away) {
             cover()

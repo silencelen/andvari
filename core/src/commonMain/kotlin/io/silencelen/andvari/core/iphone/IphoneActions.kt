@@ -9,6 +9,8 @@ import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
+import io.silencelen.andvari.core.app.DeviceRow
+import io.silencelen.andvari.core.app.DigitsResult
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.ForgetUnknownDeletion
 import io.silencelen.andvari.core.app.InstanceCardState
@@ -18,12 +20,16 @@ import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.MoveResult
 import io.silencelen.andvari.core.app.NewAccountInput
+import io.silencelen.andvari.core.app.PasswordChangeResult
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.ProofResult
 import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
+import io.silencelen.andvari.core.app.RecoveryRequestRow
 import io.silencelen.andvari.core.app.ReplacePasswordResult
 import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.ServerResult
@@ -34,6 +40,7 @@ import io.silencelen.andvari.core.app.TwoStepResult
 import io.silencelen.andvari.core.app.VaultUnlockResult
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
+import io.silencelen.andvari.core.trust.MemberRole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 
@@ -646,6 +653,54 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun startTwoStep(password: String, answer: (TwoStepResult?) -> Unit) =
         answerOnce(answer) { after -> model.startTwoStepAnswering(password, after) }
 
+    /**
+     * Get a new key on Settings' card Two-step sign-in ([IphoneTrustModel.replaceTwoStepKeyAnswering]): the engine starts a
+     * set-up of a new key with [code] and the master [password] while two-step sign-in stays on, once, only while the card
+     * stands open and on with no enrolment and nothing is busy or awaited. [answer] gets the engine's answer, or null
+     * where nothing was asked of the engine.
+     */
+    fun replaceTwoStepKey(code: String, password: String, answer: (TwoStepResult?) -> Unit) =
+        answerOnce(answer) { after -> model.replaceTwoStepKeyAnswering(code, password, after) }
+
+    /** The number of the set-up [enrolment] for its Verify press's id ([IphoneTrustModel.twoStepEnrolmentNumber]). */
+    fun twoStepEnrolmentNumber(enrolment: TwoStepEnrolment): Long = model.twoStepEnrolmentNumber(enrolment)
+
+    /** The closed press of Settings' card Change master password ([IphoneTrustModel.openPasswordChange]): nothing is asked. */
+    fun openPasswordChange() = model.openPasswordChange()
+
+    /** Close on Settings' card Change master password ([IphoneTrustModel.closePasswordChange]): nothing is asked. */
+    fun closePasswordChange() = model.closePasswordChange()
+
+    /**
+     * The main press of Settings' card Change master password ([IphoneTrustModel.changeMasterPasswordAnswering]): the
+     * engine changes the master password from [current] to [replacement], once, only while the card stands open and not
+     * done and nothing is busy or awaited. [answer] gets the engine's answer, or null where nothing was asked of the
+     * engine or the work ended without one.
+     */
+    fun changeMasterPassword(current: String, replacement: String, answer: (PasswordChangeResult?) -> Unit) =
+        answerOnce(answer) { after -> model.changeMasterPasswordAnswering(current, replacement, after) }
+
+    /**
+     * The closed press of Settings' card Recovery ([IphoneTrustModel.openRecoveryAnswering]): the engine opens the
+     * recovery screen, once, only while the card is offered and closed and nothing is busy or awaited. [answer] gets the
+     * engine's answer, or null where nothing was asked of the engine. It changes nothing of the recovery.
+     */
+    fun openRecovery(answer: (PlainResult?) -> Unit) = answerOnce(answer) { after -> model.openRecoveryAnswering(after) }
+
+    /** Close on Settings' card Recovery: the engine closes the recovery screen ([IphoneTrustModel.closeRecovery]). */
+    fun closeRecovery() = model.closeRecovery()
+
+    /**
+     * Cancel under a live request on Settings' card Recovery ([IphoneTrustModel.cancelRecoveryRequestAnswering]): the
+     * engine cancels the request standing now under the [number] its press was drawn with, once, only while the card is
+     * open and nothing is busy or awaited. [answer] gets the engine's answer, or null where nothing was asked of the engine.
+     */
+    fun cancelRecoveryRequest(number: Long, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.cancelRecoveryRequestAnswering(number, after) }
+
+    /** The number of the live request [request] for its press's id ([IphoneTrustModel.recoveryRequestNumber]). */
+    fun recoveryRequestNumber(request: RecoveryRequestRow): Long = model.recoveryRequestNumber(request)
+
     /** The question of the copies open on the page, while its group and member are in the view; null otherwise. */
     val healthDuplicateAsked: Any? get() = model.healthDuplicateAsked
 
@@ -782,6 +837,99 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     val removeAsked: String? get() = model.removeFromThisDeviceAsked()
 
     /**
+     * The press Members on the Sharing page ([IphoneTrustModel.openMembersAnswering]): the engine opens the members of the
+     * shared vault [vaultId], once, with the row that stands for it now, only while that row offers the press, the page
+     * stands with no other page over it, nothing is busy and no other ask of the page runs. [answer] gets the engine's
+     * answer while the page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun openMembers(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openMembersAnswering(vaultId, after) }
+
+    /** Close under a vault's members on the Sharing page: the engine's members screen closes ([IphoneTrustModel.closeMembersOnSharing]). */
+    fun closeMembers() = model.closeMembersOnSharing()
+
+    /** The model's own number of [row]'s member, for the ids of its press and question ([IphoneTrustModel.memberNumber]). */
+    fun memberNumber(row: MemberRow): Long = model.memberNumber(row)
+
+    /**
+     * The press Change role of the member whose number is [number] ([IphoneTrustModel.changeRoleOnSharing]): the question
+     * before the change opens in the press's place, with the role the member would hold. The engine is asked nothing.
+     */
+    fun changeRole(number: Long) = model.changeRoleOnSharing(number)
+
+    /**
+     * The question's yes ([IphoneTrustModel.confirmRoleChangeAnswering]): the engine changes the role of the member whose
+     * number is [number] to the role the question named, once, with the member row that stands now, only after the hold
+     * and while every look of the question still holds. [answer] gets the engine's answer while the page still stands as
+     * it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun confirmRoleChange(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmRoleChangeAnswering(number, after) }
+
+    /** The question's cancel: the question before a role change closes, and nothing is asked ([IphoneTrustModel.cancelRoleChange]). */
+    fun cancelRoleChange(number: Long) = model.cancelRoleChange(number)
+
+    /** The member's number and the role named by the question before a role change that stands, or null ([IphoneTrustModel.roleChangeAsked]). */
+    val roleChangeAsked: Pair<Long, MemberRole>? get() = model.roleChangeAsked()
+
+    /**
+     * The press Remove of the member whose number is [number] ([IphoneTrustModel.removeMemberOnSharing]): the question
+     * before the removal opens in the press's place, with the engine's warning. The engine is asked nothing.
+     */
+    fun removeMember(number: Long) = model.removeMemberOnSharing(number)
+
+    /**
+     * The question's yes ([IphoneTrustModel.confirmRemoveMemberAnswering]): the engine removes the member whose number is
+     * [number], once, with the member row that stands now, only after the hold and while every look of the question still
+     * holds. [answer] gets the engine's answer while the page still stands as it was asked, or null where nothing was
+     * asked or the answer came late.
+     */
+    fun confirmRemoveMember(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmRemoveMemberAnswering(number, after) }
+
+    /** The question's cancel: the question before a removal closes, and nothing is asked ([IphoneTrustModel.cancelRemoveMember]). */
+    fun cancelRemoveMember(number: Long) = model.cancelRemoveMember(number)
+
+    /** The number of the member whose question before a removal stands, or null ([IphoneTrustModel.memberRemoveAsked]). */
+    val memberRemoveAsked: Long? get() = model.memberRemoveAsked()
+
+    /**
+     * Remove from the list under a member whose account the operator deleted ([IphoneTrustModel.unlistMemberAnswering]):
+     * the engine removes that member, once, with the member row that stands now, only while it is still so deleted; no
+     * question comes first. [answer] gets the engine's answer while the page still stands as it was asked, or null where
+     * nothing was asked or the answer came late.
+     */
+    fun unlistMember(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.unlistMemberAnswering(number, after) }
+
+    /**
+     * The presses Remove from the list of one drawing of the members list, by their members' numbers
+     * ([IphoneTrustModel.unlistPressesDrawn]): each asks only once it has stood for its member for the hold.
+     */
+    fun unlistDrawn(numbers: List<Long>) = model.unlistPressesDrawn(numbers)
+
+    /**
+     * The press Make owner of the member whose number is [number] ([IphoneTrustModel.makeOwnerOnSharing]): the question
+     * before the offer of the ownership opens in the press's place. The engine is asked nothing.
+     */
+    fun makeOwner(number: Long) = model.makeOwnerOnSharing(number)
+
+    /**
+     * The question's yes ([IphoneTrustModel.confirmOwnershipOfferAnswering]): the engine offers the ownership to the member
+     * whose number is [number], once, with the member row that stands now, only after the hold and while every look of the
+     * question still holds. [answer] gets the engine's answer while the page still stands as it was asked, or null where
+     * nothing was asked or the answer came late.
+     */
+    fun confirmOwnershipOffer(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmOwnershipOfferAnswering(number, after) }
+
+    /** The question's cancel: the question before an offer of the ownership closes, and nothing is asked ([IphoneTrustModel.cancelOwnershipOffer]). */
+    fun cancelOwnershipOffer(number: Long) = model.cancelOwnershipOffer(number)
+
+    /** The number of the member whose question before an offer of the ownership stands, or null ([IphoneTrustModel.ownershipOfferAsked]). */
+    val ownershipOfferAsked: Long? get() = model.ownershipOfferAsked()
+
+    /**
      * A vault's choice on the import's page ([IphoneTrustModel.setImportVaultAnswering]): the engine plans the import again
      * for [vaultId], once, only where the import offers that vault and no other ask of the page runs; null when nothing
      * was asked of the engine.
@@ -883,6 +1031,66 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      * nothing.
      */
     fun checkDeletion(answer: (PlainResult?) -> Unit) = answerOnce(answer) { after -> model.checkDeletionAnswering(after) }
+
+    /**
+     * Your devices on Settings' card ([IphoneTrustModel.openDevicesAnswering]): the engine opens the devices screen, once,
+     * only while the Settings page stands with nothing over it, nothing is busy and no ask of the card is awaited; null
+     * when nothing was asked of the engine.
+     */
+    fun openDevices(answer: (PlainResult?) -> Unit) = answerOnce(answer) { after -> model.openDevicesAnswering(after) }
+
+    /** Close on Settings' card Your devices: the engine closes the devices screen ([IphoneTrustModel.closeDevices]). */
+    fun closeDevices() = model.closeDevices()
+
+    /** The number of [row]'s device for the id of its press on Settings' card Your devices ([IphoneTrustModel.deviceNumber]). */
+    fun deviceNumber(row: DeviceRow): Long = model.deviceNumber(row)
+
+    /**
+     * Sign this device out on Settings' card Your devices ([IphoneTrustModel.revokeDeviceAnswering]): the engine signs
+     * out the standing device of [number] with the master [password], once, only while the card stands open, that
+     * device is not this one and nothing is busy or awaited. [answer] gets the engine's answer, or null where nothing
+     * was asked of the engine.
+     */
+    fun revokeDevice(number: Long, password: String, answer: (ProofResult?) -> Unit) =
+        answerOnce(answer) { after -> model.revokeDeviceAnswering(number, password, after) }
+
+    /**
+     * Turn on or off, as [next] says, the setting that new devices must be linked, on Settings' card Your devices
+     * ([IphoneTrustModel.setRequireLinkAnswering]): the engine sets it with the master [password], once, only while the
+     * card stands open, the standing screen offers that choice and nothing is busy or awaited. [answer] gets the engine's
+     * answer, or null where nothing was asked of the engine.
+     */
+    fun setRequireLink(next: Boolean, password: String, answer: (ProofResult?) -> Unit) =
+        answerOnce(answer) { after -> model.setRequireLinkAnswering(next, password, after) }
+
+    /**
+     * Add a device on Settings' card Your devices ([IphoneTrustModel.startDeviceLinkAnswering]): the engine starts a
+     * device link, once, only while the card stands open, no link stands and nothing is busy or awaited. [answer] gets
+     * the engine's answer, or null where nothing was asked of the engine.
+     */
+    fun startDeviceLink(answer: (PlainResult?) -> Unit) = answerOnce(answer) { after -> model.startDeviceLinkAnswering(after) }
+
+    /**
+     * Cancel on the page of the device link of [number] ([IphoneTrustModel.cancelDeviceLinkAnswering]): the engine
+     * cancels the running link, once, only while that link's page stands and the engine is not busy. [answer] gets the
+     * engine's answer, or null where nothing was asked of the engine.
+     */
+    fun cancelDeviceLink(number: Long, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.cancelDeviceLinkAnswering(number, after) }
+
+    /** Done or Close on the page of the approved or ended device link of [number] ([IphoneTrustModel.dismissDeviceLink]). */
+    fun dismissDeviceLink(number: Long) = model.dismissDeviceLink(number)
+
+    /** The way back from a device link's page ([IphoneTrustModel.leaveDeviceLink]): a running link is cancelled, then closed. */
+    fun leaveDeviceLink() = model.leaveDeviceLink()
+
+    /**
+     * Verify on the page of the device link of [number] ([IphoneTrustModel.submitDeviceDigitsAnswering]): the engine
+     * takes [digits] exactly as typed, once, only while that link stands on its step of the digits and the text is
+     * ready. [answer] gets the engine's answer, or null where nothing was asked of the engine.
+     */
+    fun submitDeviceDigits(number: Long, digits: String, answer: (DigitsResult?) -> Unit) =
+        answerOnce(answer) { after -> model.submitDeviceDigitsAnswering(number, digits, after) }
 
     /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
     fun openItem(itemId: String) = model.openItem(itemId)

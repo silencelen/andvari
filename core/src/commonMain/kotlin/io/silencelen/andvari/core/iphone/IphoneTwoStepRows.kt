@@ -12,8 +12,8 @@ import io.silencelen.andvari.core.app.TwoStepScreen
  * to open the two-step screen ([IphoneActions.openTwoStep]), with the answer said under it. Open, it is the title; the
  * line that two-step sign-in is on or off; while a setup is under way, its key as text, the code and Verify
  * ([IphoneActions.confirmTwoStep]), or the line that the key has expired once the engine dropped it; while it is on with
- * no setup under way, the master password, the code, Turn off ([IphoneActions.turnOffTwoStepWithPassword]) and one
- * quiet line where Android's press for a new key stands; while it is off with no setup under way, the master password
+ * no setup under way, the master password, the code, Turn off ([IphoneActions.turnOffTwoStepWithPassword]) and Get a
+ * new key ([IphoneActions.replaceTwoStepKey]), which starts a setup while it stays on; while it is off with no setup under way, the master password
  * and Turn on ([IphoneActions.startTwoStep]), which starts a setup; the answer said at the card; and Close last
  * ([IphoneActions.closeTwoStep]).
  */
@@ -27,7 +27,7 @@ internal object IphoneTwoStepRows {
     const val MASTER_FIELD = "$ROOT.password"
     const val CODE_FIELD = "$ROOT.code"
     const val TURN_OFF = "$ROOT.turnOff"
-    const val NEW_KEY = "$ROOT.newKey.notDrawn"
+    const val NEW_KEY = "$ROOT.newKey"
     const val QR = "$ROOT.qr.notDrawn"
     const val TYPE_KEY = "$ROOT.typeKey"
     const val KEY = "$ROOT.key"
@@ -82,8 +82,9 @@ internal object IphoneTwoStepRows {
     /**
      * While two-step sign-in is on and no setup is under way, in Android's order: the master password and the code, both
      * hidden from the list; Turn off, which sends both, is drawn off by the form while either is empty, and is enabled
-     * while the engine is not busy and no ask of the card is awaited; then one quiet line where Android's press for a new
-     * key stands. Both fields forget their text when the work of Turn off ends, whatever its end.
+     * while the engine is not busy and no ask of the card is awaited; then, quieter, Get a new key, which sends the same
+     * two fields to start a set-up of a new key while two-step sign-in stays on, drawn off and enabled as Turn off is.
+     * Both fields forget their text when the work of either press ends, whatever its end.
      */
     private fun onRows(form: IphoneForm, appBusy: Boolean, awaited: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
@@ -93,7 +94,9 @@ internal object IphoneTwoStepRows {
         rows += form.press(TURN_OFF, IphoneSentences.placeholder(IphonePlaceholder.TURN_OFF), null, IphonePressStyle.SECOND, !appBusy && !awaited, false, sent) { texts, run ->
             actions.turnOffTwoStepWithPassword(texts[CODE_FIELD].orEmpty(), texts[MASTER_FIELD].orEmpty()) { run.answered(sent) }
         }
-        rows += IphoneRow.Line(NEW_KEY, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        rows += form.press(NEW_KEY, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_NEW_KEY), null, IphonePressStyle.QUIET, !appBusy && !awaited, false, sent) { texts, run ->
+            actions.replaceTwoStepKey(texts[CODE_FIELD].orEmpty(), texts[MASTER_FIELD].orEmpty()) { run.answered(sent) }
+        }
         return rows
     }
 
@@ -117,9 +120,11 @@ internal object IphoneTwoStepRows {
      * While a set-up is under way, in Android's order. With the engine's [key] for it: one quiet line where Android's
      * picture to scan stands; the line to type the key; the key itself in groups of four, as Android writes it; the code
      * from the authenticator app; Verify, which sends that code with this very [enrolment], is drawn off by the form while
-     * the code is empty, and is enabled while the engine is not busy and no ask of the card is awaited. The code field
-     * forgets its text when the work of Verify ends, whatever its end. With no key (its time ran out): only the line that
-     * it has expired, and neither field nor press.
+     * the code is empty, and is enabled while the engine is not busy and no ask of the card is awaited; its id carries the
+     * enrolment object's own number ([IphoneActions.twoStepEnrolmentNumber]), so that a press drawn for one set-up is
+     * never reached by a newer one's id, and the code field's return key names that very id. The code field forgets its
+     * text when the work of Verify ends, whatever its end. With no key (its time ran out): only the line that it has
+     * expired, and neither field nor press.
      */
     private fun setUpRows(form: IphoneForm, enrolment: TwoStepEnrolment, key: TwoStepKey?, appBusy: Boolean, awaited: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
@@ -130,9 +135,10 @@ internal object IphoneTwoStepRows {
         rows += IphoneRow.Line(QR, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         rows += IphoneRow.Line(TYPE_KEY, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_TYPE_KEY), IphoneLineLook.PLAIN)
         rows += IphoneRow.Line(KEY, IphoneText.Plain(key.secret.chunked(4).joinToString(" ")), IphoneLineLook.MONO)
-        rows += form.input(VERIFY_FIELD, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_CODE_FIELD), IphoneInputKind.ONE_TIME_CODE, true, false, false, false, VERIFY)
+        val verify = "$VERIFY.${actions.twoStepEnrolmentNumber(enrolment)}"
+        rows += form.input(VERIFY_FIELD, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_CODE_FIELD), IphoneInputKind.ONE_TIME_CODE, true, false, false, false, verify)
         val sent = listOf(VERIFY_FIELD)
-        rows += form.press(VERIFY, IphoneSentences.placeholder(IphonePlaceholder.VERIFY_CODE), null, IphonePressStyle.MAIN, !appBusy && !awaited, false, sent) { texts, run ->
+        rows += form.press(verify, IphoneSentences.placeholder(IphonePlaceholder.VERIFY_CODE), null, IphonePressStyle.MAIN, !appBusy && !awaited, false, sent) { texts, run ->
             actions.confirmTwoStep(enrolment, texts[VERIFY_FIELD].orEmpty()) { run.answered(sent) }
         }
         return rows

@@ -452,7 +452,7 @@ class IphoneItemRowsTest {
             val c = Bed(scene)
             val now = c.k.api.snapshot
             val content = c.k.fake.fakeContent ?: continue
-            if (now.phase != AppPhase.UNLOCKED || now.account == null || IphoneVaultRows.shows(c.m.placeOf(now), now)) continue
+            if (now.phase != AppPhase.UNLOCKED || now.account == null || drawsOpenVault(c.m.placeOf(now), now)) continue
             val id = content.seedNote(FakeVaultContent.PERSONAL_VAULT_ID, "Plans", "x")
             c.screens.actions.openItem(id)
             assertTrue(c.ids(c.screens.rows).none { it.startsWith("vault.") }, "$scene: an account's screen, no page")

@@ -9,8 +9,12 @@ import kotlin.test.assertTrue
 /** The prefix every row id of the open vault's list starts with. */
 internal const val drawnVaultPrefix = "vault."
 
-/** The open vault's list stands for [snapshot] at [place]: the one place where the not-drawn line no longer does. */
-internal fun drawsOpenVault(place: Place, snapshot: AppSnapshot): Boolean = IphoneVaultRows.shows(place, snapshot)
+/**
+ * The open vault's list, or the page of a device link made from it, stands for [snapshot] at [place]: the places where
+ * the not-drawn line no longer does.
+ */
+internal fun drawsOpenVault(place: Place, snapshot: AppSnapshot): Boolean =
+    IphoneVaultRows.shows(place, snapshot) || IphoneDeviceLinkRows.shows(place, snapshot)
 
 /** Every row of [list] but the frame's has an id of the open vault's list, and there is at least one. */
 internal fun assertOpenVaultRows(list: IphoneRowList, scene: Any) {
@@ -25,7 +29,7 @@ internal fun assertOpenVaultRows(list: IphoneRowList, scene: Any) {
 internal fun keyWithVault(form: IphoneForm, place: Place, snapshot: AppSnapshot, list: IphoneRowList): String {
     val plain = IphoneScreenRows.keyOf(form, place, snapshot)
     if (!drawsOpenVault(place, snapshot)) return plain
-    val at = list.screenKey.indexOf("@vault")
+    val at = list.screenKey.indexOf(if (IphoneDeviceLinkRows.shows(place, snapshot)) "+deviceLink" else "@vault")
     assertTrue(at >= 0 && list.screenKey.substring(0, at) == plain, "the open vault's key: ${list.screenKey}")
     return plain + list.screenKey.substring(at)
 }

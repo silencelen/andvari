@@ -93,9 +93,11 @@ class IphoneRowsEveryKindTest {
             // The phase and the class; an entry screen of a journey adds the mark of its journey.
             val journey = screens.form.journeyMark(s.entry?.journey)
             val key = s.phase.name + ":" + name + (if (journey == null) "" else "#$journey")
-            // The open vault's list adds the mark of the vault's opening after the key of its phase and class.
+            // The open vault's list adds the mark of the vault's opening after the key of its phase and class; a device
+            // link's page, the mark of the link.
             val vault = drawsOpenVault(m.placeOf(s), s)
-            if (vault) assertTrue(l.screenKey.startsWith("$key@vault"), "$scene: ${l.screenKey}") else assertEquals(key, l.screenKey, "$scene")
+            val mark = if (IphoneDeviceLinkRows.shows(m.placeOf(s), s)) "+deviceLink" else "@vault"
+            if (vault) assertTrue(l.screenKey.startsWith("$key$mark"), "$scene: ${l.screenKey}") else assertEquals(key, l.screenKey, "$scene")
             // The first screen, the sign-in choice, the forgotten password and the server choice are drawn as their own
             // rows (IphoneFirstRunRowsTest, IphoneSignInChoiceRowsTest, IphoneForgotRowsTest, IphoneSignInServerRowsTest), and
             // so is the sign-in, its password and its two-step code (IphoneSignInRowsTest, IphoneSignInCodeRowsTest), and the

@@ -33,6 +33,7 @@ class IphoneDeletionCardTest {
         var closes = 0
         var deletes = 0
         var checks = 0
+        val codes = ArrayList<String?>()
         var gate: CompletableDeferred<PlainResult>? = null
         var answer: PlainResult? = null
         var fault = false
@@ -51,6 +52,7 @@ class IphoneDeletionCardTest {
 
         override suspend fun deleteAccount(screen: DeletionScreen, typedEmail: String, password: String, code: String?): DeletionResult {
             deletes++
+            codes += code
             return inner.deleteAccount(screen, typedEmail, password, code)
         }
 
@@ -213,7 +215,8 @@ class IphoneDeletionCardTest {
         b.open()
         val ids = b.ids()
         assertEquals(1, ids.count { it == OPEN }, "once: $ids")
-        assertEquals(ids.indexOf(MORE) + 1, ids.indexOf(OPEN), "directly after the quiet line: $ids")
+        assertEquals(ids.indexOf("vault.settings.recovery.open") + 1, ids.indexOf(OPEN), "directly after the recovery card: $ids")
+        assertTrue(ids.indexOf(MORE) < ids.indexOf(OPEN), "after the quiet line: $ids")
         assertEquals(ids.indexOf(OPEN) + 1, ids.indexOf(LOCK), "directly before the lock: $ids")
         assertEquals(listOf(OPEN), b.card(), "closed: the press alone")
         val p = b.press(OPEN)
@@ -474,6 +477,24 @@ class IphoneDeletionCardTest {
         val now = b.m.saidIn(b.api.snapshot, SaidSection.DELETION)
         if (now == null) assertFalse(SAID in b.card(), "${b.card()}") else assertEquals(assertNotNull(IphoneSentences.said(now)).shown(), b.line(SAID).text.shown())
         b.noDeleteAsked()
+        b.crashes.none()
+    }
+
+    /** Attack: a code handed by a direct call while the card asks for no code goes to the engine. */
+    @Test
+    fun aCodeHandedWhileNoCodeFieldIsAskedIsNotSent() {
+        val b = Bed()
+        b.open()
+        val session = assertNotNull(b.api.fake.session)
+        for (v in session.account.vaults) v.purgeAtMs = 1L
+        session.account.isOperator = false
+        b.tap(OPEN)
+        val screen = assertNotNull(assertNotNull(b.api.snapshot.account).deletion, "the bed: open")
+        assertTrue(assertNotNull(screen.plan).canProceed, "the bed: nothing in the way")
+        b.screens.actions.deleteAccount(" " + screen.email.uppercase(), "word-a", "999999") {}
+        b.seen()
+        assertEquals(1, b.asks.deletes, "the deletion asked once")
+        assertEquals(listOf<String?>(null), b.asks.codes, "no code sent")
         b.crashes.none()
     }
 

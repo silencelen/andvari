@@ -24,11 +24,18 @@ internal object IphoneScreenRows {
      *
      * The open vault's list ([IphoneVaultRows]) adds the number of the vault's opening [model] counts, so that nothing
      * the form keeps for one opening (a search typed, a press) is read or acts in the next; without [model] it has none.
+     * The page of a device link ([IphoneDeviceLinkRows]) adds the number [model] gives that link, so that no press kept
+     * from one link acts in the next.
      */
     fun keyOf(form: IphoneForm, place: Place, snapshot: AppSnapshot, model: IphoneTrustModel? = null): String {
         val checkEntry = snapshot.entry as? EntryScreen.CheckAccount
         val step = if (place.screen == EntryScreen.CheckAccount::class && checkEntry?.confirming == true) "+confirming" else ""
-        val vault = if (model != null && IphoneVaultRows.shows(place, snapshot)) IphoneVaultRows.keyMark(model) else ""
+        val vault = when {
+            model == null -> ""
+            IphoneVaultRows.shows(place, snapshot) -> IphoneVaultRows.keyMark(model)
+            IphoneDeviceLinkRows.shows(place, snapshot) -> IphoneDeviceLinkRows.keyMark(model, snapshot)
+            else -> ""
+        }
         val mark = form.journeyMark(snapshot.entry?.journey) ?: return keyOf(place) + step + vault
         return keyOf(place) + "#" + mark + step + vault
     }
@@ -105,6 +112,8 @@ internal object IphoneScreenRows {
                 IphoneEntryRows.operatorHelp(form, key, now, actions, frame)
             place.phase == AppPhase.LOCKED && place.screen == LockedScreen::class && snapshot.locked != null ->
                 IphoneLockRows.locked(form, model, key, now, actions, frame)
+            IphoneDeviceLinkRows.shows(place, snapshot) ->
+                IphoneDeviceLinkRows.page(form, model, key, now, actions, frame)
             IphoneVaultRows.shows(place, snapshot) ->
                 IphoneVaultRows.open(form, model, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)

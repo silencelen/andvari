@@ -4,6 +4,8 @@ import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.MemberRow
+import io.silencelen.andvari.core.app.MembersScreen
 import io.silencelen.andvari.core.app.OwnershipOfferRow
 import io.silencelen.andvari.core.app.PersonName
 import io.silencelen.andvari.core.app.RoleInVault
@@ -11,6 +13,7 @@ import io.silencelen.andvari.core.app.SharedVaultRow
 import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.VaultLogState
 import io.silencelen.andvari.core.app.content.ItemText
+import io.silencelen.andvari.core.trust.MemberRole
 
 /**
  * The Sharing page of the open vault, as Android's Sharing page draws its first section: a way back to the list
@@ -92,6 +95,37 @@ internal object IphoneSharingRows {
     /** The question before a removal from this device, a part of a row id; its yes and cancel end as the copy's do. */
     const val REMOVE_ASK = "removeAsk"
 
+    /** The press that opens a vault's members, the last part of its vault's row id. */
+    const val MEMBERS = "members"
+
+    /** Members is offered, as on Android: this account has a role in the vault and the vault was not purged. */
+    internal fun membersOffered(v: SharedVaultRow): Boolean = v.role != null && v.log != VaultLogState.PURGED
+
+    /** The rows of the open members list: its heading, each member's lines by place, the why-line, the quiet line and Close. */
+    const val MEMBERS_TITLE = "vault.sharing.members.title"
+    private const val MEMBER = "vault.sharing.members.member"
+    const val MEMBER_WHO = "who"
+    const val MEMBER_DELETED = "deleted"
+    const val MEMBERS_INCOMPLETE = "vault.sharing.members.incomplete"
+    const val MEMBERS_MORE = "vault.sharing.members.more.notDrawn"
+    const val MEMBERS_CLOSE = "vault.sharing.members.close"
+
+    /** A member's press Change role and its question, by the model's number of the member; the quiet line of what the role allows. */
+    const val MEMBER_ROLE = "vault.sharing.members.role"
+    const val ROLE_ALLOWS = "allows"
+
+    /** A member's press Remove and its question, and Remove from the list, by the model's number of the member; the quiet line where moving everything stands. */
+    const val MEMBER_REMOVE = "vault.sharing.members.remove"
+    const val MEMBER_UNLIST = "vault.sharing.members.unlist"
+    const val MOVE_EVERYTHING_NOT_DRAWN = "moveEverything.notDrawn"
+
+    /** A member's press Make owner and its question, by the model's number of the member; the question's body line. */
+    const val MEMBER_OFFER = "vault.sharing.members.offer"
+    const val OFFER_BODY = "body"
+
+    /** What stands between a member's name and their role, as Android joins them. */
+    private const val MEMBER_PARTS = "  ·  "
+
     /**
      * Android asks first before a copy out of [v], as its Sharing page does: a frozen, failed or withheld history, or a
      * vault in the holding area, whose items may have been changed.
@@ -110,12 +144,14 @@ internal object IphoneSharingRows {
         // Leaving the page asks nothing of the engine: the way back is never held.
         rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), true) { actions.closeSharing() }
         rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.SHARING), false, false)
+        rows += membersRows(form, account, actions)
         rows += incomingRows(form, account, actions)
         rows += IphoneRow.Title(VAULTS_TITLE, IphoneSentences.placeholder(IphonePlaceholder.SHARED_VAULTS), true, false)
         for (v in account.vaults) {
             rows += IphoneRow.Line(vaultRowId(v.vaultId, NAME), vaultName(v), IphoneLineLook.PLAIN)
             rows += IphoneRow.Line(vaultRowId(v.vaultId, ROLE), IphoneText.Plain(roleLine(v)), IphoneLineLook.QUIET)
             rows += stateLines(v)
+            rows += membersPress(form, v, actions)
             rows += offerRows(form, v, actions)
             rows += endRows(form, v, actions)
         }
@@ -150,6 +186,191 @@ internal object IphoneSharingRows {
             }
         }
         return rows
+    }
+
+    /**
+     * The engine's members screen ([AccountSnapshot.members]), read only, at the top of the page while it stands, as
+     * Android draws it: the heading naming the vault, marked in brackets where the list may be incomplete; each member in
+     * the engine's order on one line, the person as Android names them and their role, and a deleted member's line
+     * under it with Remove from the list ([unlistPress]), then the member's press Change role or its question ([roleRows])
+     * the press Remove or its question ([removeRows]) and the press Make owner or its question ([offerRows]), each for
+     * the first row of each user only; the
+     * approved line why the list may be incomplete; one quiet line where Android's other presses for the members stand, as
+     * they are not drawn; and Close ([IphoneActions.closeMembers]), enabled while nothing is busy and no ask of
+     * the page runs. A member's rows carry their place in the list, never a person's id or name.
+     */
+    private fun membersRows(form: IphoneForm, account: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val screen = account.members ?: run {
+            actions.unlistDrawn(emptyList())
+            return emptyList()
+        }
+        val rows = ArrayList<IphoneRow>()
+        val unlisted = ArrayList<Long>()
+        val name = NameSlot.of(screen.vault.name?.let { label(it) }, IphoneText.ph(IphonePlaceholder.VAULT_NAME_IN_LINE_NOT_KNOWN))
+        val heading = IphoneText.phNamed(IphonePlaceholder.VAULT_MEMBERS_OF, name)
+        val title = if (!screen.mayBeIncomplete) heading else IphoneText.Plain(heading.shown() + " (" + IphoneText.of(CopyKey.MEMBERS_MAY_BE_INCOMPLETE).shown() + ")")
+        rows += IphoneRow.Title(MEMBERS_TITLE, title, true, false)
+        val users = HashSet<String>()
+        screen.members.forEachIndexed { n, m ->
+            val first = users.add(m.userId)
+            rows += IphoneRow.Line("$MEMBER.$n.$MEMBER_WHO", IphoneText.Plain(personLine(m.who) + MEMBER_PARTS + roleWord(m.role)), IphoneLineLook.PLAIN)
+            m.deletedLine?.let {
+                rows += IphoneRow.Line("$MEMBER.$n.$MEMBER_DELETED", line(it), IphoneLineLook.PLAIN)
+                if (first) rows += unlistPress(form, m, actions, unlisted)
+            }
+            if (first) {
+                rows += roleRows(form, screen, m, actions)
+                rows += removeRows(form, screen, m, actions)
+                rows += offerRows(form, screen, m, actions)
+            }
+        }
+        actions.unlistDrawn(unlisted)
+        if (screen.mayBeIncomplete) rows += IphoneRow.Line(MEMBERS_INCOMPLETE, IphoneText.Plain(IphoneApproved.MEMBERS_MAY_BE_INCOMPLETE_WHY), IphoneLineLook.QUIET)
+        rows += IphoneRow.Line(MEMBERS_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        rows += form.press(MEMBERS_CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, actions.sharingCreateFree, false, emptyList()) { _, run ->
+            actions.closeMembers()
+            run.done()
+        }
+        return rows
+    }
+
+    /**
+     * The press Change role of [m], after the member's lines, only under Android's condition (the list can be managed, and
+     * [m] is not this account nor deleted by the operator) and in Android's quieter look; it is enabled while nothing is
+     * busy, no ask of the page runs and [m] is not an owner, and it only opens the question ([IphoneActions.changeRole]).
+     * Where that question stands for [m] ([IphoneActions.roleChangeAsked]), it stands in the press's place, as Android asks
+     * it: the person and the role they would hold, then, quiet, what that role allows; its yes
+     * ([IphoneActions.confirmRoleChange]) and its cancel ([IphoneActions.cancelRoleChange]). The ids carry the model's own
+     * number of the member ([IphoneActions.memberNumber]), never a person's id or name.
+     */
+    private fun roleRows(form: IphoneForm, screen: MembersScreen, m: MemberRow, actions: IphoneActions): List<IphoneRow> {
+        if (!screen.canManage || m.who is PersonName.You || m.deletedByOperator) return emptyList()
+        val number = actions.memberNumber(m)
+        val at = "$MEMBER_ROLE.$number"
+        val free = actions.sharingCreateFree
+        val asked = actions.roleChangeAsked
+        if (asked != null && asked.first == number) {
+            val next = asked.second
+            val nextRole = if (next == MemberRole.WRITER) RoleInVault.WRITER else RoleInVault.READER
+            val yes = form.press("$at.$COPY_YES", IphoneSentences.placeholder(IphonePlaceholder.ROLE_CHANGE_CONFIRM), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                actions.confirmRoleChange(number) { run.done() }
+            }
+            val no = form.press("$at.$COPY_NO", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+                actions.cancelRoleChange(number)
+                run.done()
+            }
+            val allows = IphoneSentences.placeholder(if (next == MemberRole.WRITER) IphonePlaceholder.ROLE_WRITER_ALLOWS else IphonePlaceholder.ROLE_READER_ALLOWS)
+            val question = IphoneText.ph(IphonePlaceholder.ROLE_CHANGE_ASK, personLine(m.who), roleWord(nextRole))
+            return listOf(IphoneRow.Ask(at, question, listOf(IphoneRow.Line("$at.$ROLE_ALLOWS", allows, IphoneLineLook.QUIET)), yes, no, false))
+        }
+        return listOf(
+            form.press(at, IphoneSentences.placeholder(IphonePlaceholder.LINK_ROLE_SWITCH), null, IphonePressStyle.QUIET, free && m.role != RoleInVault.OWNER, false, emptyList()) { _, run ->
+                actions.changeRole(number)
+                run.done()
+            },
+        )
+    }
+
+    /**
+     * The press Remove of [m], directly after its press Change role and under the same condition, in Android's quieter
+     * look; it is enabled while nothing is busy and no ask of the page runs, an owner too, as on Android, and it only
+     * opens the question ([IphoneActions.removeMember]). Where that question stands for [m]
+     * ([IphoneActions.memberRemoveAsked]), it stands in the press's place: the engine's warning, then, quiet, one line
+     * where Android offers to move everything to a new vault, as that is not drawn; its yes
+     * ([IphoneActions.confirmRemoveMember]) and its cancel ([IphoneActions.cancelRemoveMember]).
+     */
+    private fun removeRows(form: IphoneForm, screen: MembersScreen, m: MemberRow, actions: IphoneActions): List<IphoneRow> {
+        if (!screen.canManage || m.who is PersonName.You || m.deletedByOperator) return emptyList()
+        val number = actions.memberNumber(m)
+        val at = "$MEMBER_REMOVE.$number"
+        val free = actions.sharingCreateFree
+        if (actions.memberRemoveAsked == number) {
+            val yes = form.press("$at.$COPY_YES", IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                actions.confirmRemoveMember(number) { run.done() }
+            }
+            val no = form.press("$at.$COPY_NO", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+                actions.cancelRemoveMember(number)
+                run.done()
+            }
+            val more = IphoneRow.Line("$at.$MOVE_EVERYTHING_NOT_DRAWN", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+            return listOf(IphoneRow.Ask(at, IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING), listOf(more), yes, no, false))
+        }
+        return listOf(
+            form.press(at, IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.removeMember(number)
+                run.done()
+            },
+        )
+    }
+
+    /**
+     * The press Make owner of [m], directly after its press Remove and under the same condition, in Android's quieter look;
+     * it is enabled while nothing is busy, no ask of the page runs and [m] is not an owner, and it only opens the question
+     * ([IphoneActions.makeOwner]). Where that question stands for [m] ([IphoneActions.ownershipOfferAsked]), it stands in
+     * the press's place, as Android asks it: the approved title with the person and the vault's name each in its slot, as
+     * the note of an open offer names them, then the approved body; its yes with the approved words naming the person
+     * ([IphoneActions.confirmOwnershipOffer]) and its cancel ([IphoneActions.cancelOwnershipOffer]).
+     */
+    private fun offerRows(form: IphoneForm, screen: MembersScreen, m: MemberRow, actions: IphoneActions): List<IphoneRow> {
+        if (!screen.canManage || m.who is PersonName.You || m.deletedByOperator) return emptyList()
+        val number = actions.memberNumber(m)
+        val at = "$MEMBER_OFFER.$number"
+        val free = actions.sharingCreateFree && m.role != RoleInVault.OWNER
+        if (actions.ownershipOfferAsked == number) {
+            val person = personLine(m.who)
+            val yes = form.press("$at.$COPY_YES", IphoneText.approved(IphoneApproved.OWNERSHIP_OFFER_ASK, person), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                actions.confirmOwnershipOffer(number) { run.done() }
+            }
+            val no = form.press("$at.$COPY_NO", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+                actions.cancelOwnershipOffer(number)
+                run.done()
+            }
+            val title = IphoneText.approvedNamed(
+                IphoneApproved.OWNERSHIP_OFFER_TITLE,
+                NameSlot.said(person),
+                NameSlot.of(screen.vault.name?.let { label(it) }, IphoneText.ph(IphonePlaceholder.VAULT_NAME_IN_LINE_NOT_KNOWN)),
+            )
+            val body = IphoneRow.Line("$at.$OFFER_BODY", IphoneText.Plain(IphoneApproved.OWNERSHIP_OFFER_BODY), IphoneLineLook.PLAIN)
+            return listOf(IphoneRow.Ask(at, title, listOf(body), yes, no, false))
+        }
+        return listOf(
+            form.press(at, IphoneSentences.placeholder(IphonePlaceholder.VAULT_OFFER_OWNERSHIP), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.makeOwner(number)
+                run.done()
+            },
+        )
+    }
+
+    /**
+     * Remove from the list, directly under the line of [m] whose account the operator deleted, as Android draws it, in
+     * the quieter look; it is enabled while nothing is busy and no ask of the page runs, and it asks the engine at one tap
+     * for that very member, while it is still so deleted, once the press has stood for that member for the hold
+     * ([IphoneActions.unlistMember]). The member's number goes into [drawn], which the list hands over as the presses of
+     * this drawing ([IphoneActions.unlistDrawn]): the hold counts from the first drawing and starts anew once the press
+     * is not drawn.
+     */
+    private fun unlistPress(form: IphoneForm, m: MemberRow, actions: IphoneActions, drawn: MutableList<Long>): IphoneRow {
+        val number = actions.memberNumber(m)
+        drawn += number
+        return form.press("$MEMBER_UNLIST.$number", IphoneText.of(CopyKey.REMOVE_FROM_THE_LIST), null, IphonePressStyle.QUIET, actions.sharingCreateFree, false, emptyList()) { _, run ->
+            actions.unlistMember(number) { run.done() }
+        }
+    }
+
+    /**
+     * The press Members of [v], first among its presses, only under Android's condition ([membersOffered]) and in Android's
+     * quieter look; no question comes first, as on Android. It acts on the row that stands then for the same vault, only
+     * while the condition still holds there ([IphoneActions.openMembers]); it is enabled while nothing is busy and no ask
+     * of the page runs.
+     */
+    private fun membersPress(form: IphoneForm, v: SharedVaultRow, actions: IphoneActions): List<IphoneRow> {
+        if (!membersOffered(v)) return emptyList()
+        val vaultId = v.vaultId
+        return listOf(
+            form.press(vaultRowId(vaultId, MEMBERS), IphoneSentences.placeholder(IphonePlaceholder.VAULT_MEMBERS), null, IphonePressStyle.QUIET, actions.sharingCreateFree, false, emptyList()) { _, run ->
+                actions.openMembers(vaultId) { run.done() }
+            },
+        )
     }
 
     /**
@@ -367,7 +588,7 @@ internal object IphoneSharingRows {
     private fun roleLine(v: SharedVaultRow): String =
         listOfNotNull(IphoneText.ph(IphonePlaceholder.LIST_SHARED_VAULT).shown(), v.role?.let { roleWord(it) }).joinToString(PARTS)
 
-    private fun roleWord(role: RoleInVault): String = when (role) {
+    internal fun roleWord(role: RoleInVault): String = when (role) {
         RoleInVault.OWNER -> "owner"
         RoleInVault.WRITER -> "writer"
         RoleInVault.READER -> "reader"

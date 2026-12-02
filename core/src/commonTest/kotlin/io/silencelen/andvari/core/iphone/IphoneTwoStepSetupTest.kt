@@ -167,9 +167,12 @@ class IphoneTwoStepSetupTest {
         fun fakeKey(enrolment: TwoStepEnrolment): TwoStepKey = assertNotNull(api.fake.settings.twoStepKey(enrolment), "the bed: a key")
 
         fun pressVerify(typedCode: String = code) {
-            press(VERIFY).tap.press(mapOf(FIELD to typedCode))
+            verifyPress().tap.press(mapOf(FIELD to typedCode))
             seen()
         }
+
+        /** The one Verify press drawn now, whatever the number its id carries. */
+        fun verifyPress(): IphoneRow.Press = assertIs<IphoneRow.Press>(all().single { it.id.startsWith("$VERIFY.") }, VERIFY)
 
         fun direct(enrolment: TwoStepEnrolment, typedCode: String = code) {
             screens.actions.confirmTwoStep(enrolment, typedCode) {}
@@ -236,7 +239,7 @@ class IphoneTwoStepSetupTest {
         const val MASTER = "vault.settings.twoStep.password"
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
-        const val NEW_KEY = "vault.settings.twoStep.newKey.notDrawn"
+        const val NEW_KEY = "vault.settings.twoStep.newKey"
         const val QR = "vault.settings.twoStep.qr.notDrawn"
         const val TYPE_KEY = "vault.settings.twoStep.typeKey"
         const val KEY = "vault.settings.twoStep.key"
@@ -256,6 +259,9 @@ class IphoneTwoStepSetupTest {
         }
 
         fun fours(text: String): String = text.chunked(4).joinToString(" ")
+
+        /** The ids with the Verify press's number taken off, so that a list can be compared in order. */
+        fun plain(ids: List<String>): List<String> = ids.map { if (it.startsWith("$VERIFY.")) VERIFY else it }
     }
 
     private fun ph(text: IphoneText, what: String): IphoneText.Ph = assertIs<IphoneText.Ph>(text, what)
@@ -270,8 +276,8 @@ class IphoneTwoStepSetupTest {
         for (enabled in listOf(false, true)) {
             val screen = TwoStepScreen(enabled, TwoStepEnrolment())
             val rows = b.built(screen, sample, IphoneText.Plain("said-c"))
-            assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, SAID, CLOSE), rows.map { it.id }, "with a key")
-            assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), b.built(screen, sample).map { it.id })
+            assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, SAID, CLOSE), plain(rows.map { it.id }), "with a key")
+            assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), plain(b.built(screen, sample).map { it.id }))
             assertEquals(if (enabled) IphonePlaceholder.TWO_STEP_ON else IphonePlaceholder.TWO_STEP_OFF, entry(rows, STATE))
             assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, entry(rows, QR))
             assertEquals(IphoneLineLook.QUIET, assertIs<IphoneRow.Line>(rows.single { it.id == QR }).look)
@@ -282,12 +288,12 @@ class IphoneTwoStepSetupTest {
             val field = assertIs<IphoneRow.Input>(rows.single { it.id == FIELD })
             assertEquals(IphoneInputKind.ONE_TIME_CODE, field.kind)
             assertEquals(IphonePlaceholder.TWO_STEP_CODE_FIELD, entry(rows, FIELD))
-            val verify = assertIs<IphoneRow.Press>(rows.single { it.id == VERIFY })
-            assertEquals(IphonePlaceholder.VERIFY_CODE, entry(rows, VERIFY))
+            val verify = assertIs<IphoneRow.Press>(rows.single { it.id.startsWith("$VERIFY.") })
+            assertEquals(IphonePlaceholder.VERIFY_CODE, entry(rows, verify.id))
             assertEquals(IphonePressStyle.MAIN, verify.style)
             assertEquals(listOf(FIELD), verify.sends, "it sends the field and is drawn off while it is empty")
             assertTrue(verify.enabled)
-            assertFalse(assertIs<IphoneRow.Press>(b.built(screen, sample, appBusy = true).single { it.id == VERIFY }).enabled, "busy")
+            assertFalse(assertIs<IphoneRow.Press>(b.built(screen, sample, appBusy = true).single { it.id.startsWith("$VERIFY.") }).enabled, "busy")
 
             val gone = b.built(screen, null)
             assertEquals(listOf(TITLE, STATE, KEY_GONE, CLOSE), gone.map { it.id }, "with no key")
@@ -298,7 +304,7 @@ class IphoneTwoStepSetupTest {
         // On the page, from the engine's own state.
         val enrolment = b.enrol()
         val fakeKey = b.fakeKey(enrolment)
-        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), b.card().filter { it != SAID })
+        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
         assertEquals(fours(fakeKey.secret), b.line(KEY).text.shown())
         assertEquals(IphoneLineLook.MONO, b.line(KEY).look)
         val card = b.card()
@@ -441,7 +447,7 @@ class IphoneTwoStepSetupTest {
     fun aKeptVerifyAsksNothingAndTheMarkIsLetGoOnEveryRoad() {
         val k = Bed()
         val first = k.enrol()
-        val kept = k.press(VERIFY)
+        val kept = k.verifyPress()
         k.m.run({ k.api.fake.settings.confirmTwoStep(first, k.code) })
         k.seen()
         assertNull(k.twoStep()?.enrolment, "the bed: the enrolment went")
@@ -455,13 +461,13 @@ class IphoneTwoStepSetupTest {
         val opens = b.asks.opens
         val gate = CompletableDeferred<TwoStepResult>()
         b.asks.gate = gate
-        val held = b.press(VERIFY)
+        val held = b.verifyPress()
         held.tap.press(mapOf(FIELD to WRONG_CODE))
         b.seen()
         assertEquals(1, b.asks.confirms)
         assertTrue(b.m.twoStepOpenAwaited, "awaited")
-        assertFalse(b.press(VERIFY).enabled && !b.press(VERIFY).busy, "not free while awaited")
-        b.press(VERIFY).tap.press(mapOf(FIELD to WRONG_CODE))
+        assertFalse(b.verifyPress().enabled && !b.verifyPress().busy, "not free while awaited")
+        b.verifyPress().tap.press(mapOf(FIELD to WRONG_CODE))
         held.tap.press(mapOf(FIELD to WRONG_CODE))
         b.screens.actions.openTwoStep {}
         b.screens.actions.turnOffTwoStepWithPassword(b.code, FakeScenes.PASSWORD) {}
@@ -527,7 +533,7 @@ class IphoneTwoStepSetupTest {
         assertNotEquals(beat, b.m.codeBeat.value, "the beat moved")
         val after = b.all()
         val ids = after.map { it.id }
-        assertTrue(KEY_GONE in ids && KEY !in ids && FIELD !in ids && VERIFY !in ids, "$ids")
+        assertTrue(KEY_GONE in ids && KEY !in ids && FIELD !in ids && ids.none { it.startsWith("$VERIFY.") }, "$ids")
         assertTrue(groups.size < 1000, "bounded")
         for (r in after) {
             val shown = textOf(r)?.shown()
@@ -612,7 +618,7 @@ class IphoneTwoStepSetupTest {
             val line = b.line(SAID).text
             if (text is IphoneText.Ph) assertEquals(text.placeholder, ph(line, "said").placeholder) else assertEquals(text.shown(), line.shown())
             val card = b.card()
-            assertEquals(card.indexOf(VERIFY) + 1, card.indexOf(SAID), "under the press: $card")
+            assertEquals(card.indexOfFirst { it.startsWith("$VERIFY.") } + 1, card.indexOf(SAID), "under the press: $card")
             val ids = b.ids()
             assertEquals(1, ids.count { it.endsWith(".said") }, "nowhere else: $ids")
             assertFalse(BACKUP_SAID in ids || DELETION_SAID in ids, "$ids")
@@ -649,6 +655,44 @@ class IphoneTwoStepSetupTest {
         val ids = b.ids()
         assertTrue(SAID in ids && KEY in ids, "$ids")
         assertEquals(ids.size, ids.toSet().size, "distinct on the page: $ids")
+        b.noOtherAsked()
+        b.crashes.none()
+    }
+
+    /** Attack: the key read by a tap beyond its drawing, after a lock, or in the on state after a done Verify. */
+    @Test
+    fun theKeyIsReadOnlyByADrawingOfTheSetUpNotAfterALockOrOnceOn() {
+        val b = Bed()
+        b.enrol()
+        var k = b.asks.keys
+        val press = b.verifyPress()
+        val perBuild = b.asks.keys - k
+        assertTrue(perBuild >= 1, "the bed: a drawing reads the key")
+        k = b.asks.keys
+        press.tap.press(emptyMap())
+        b.seen()
+        assertTrue(b.asks.keys - k <= perBuild, "a tap with nothing typed: ${b.asks.keys - k}")
+        assertEquals(0, b.asks.confirms, "nothing typed: nothing asked")
+
+        // A lock with the set-up card drawn: nothing reads the key, by a drawing or a tick.
+        b.lock()
+        k = b.asks.keys
+        b.all()
+        b.tickAfter(1000)
+        b.tickAfter(1000)
+        assertEquals(0, b.asks.keys - k, "after a lock")
+        b.unlock()
+
+        // Done: the on state reads no key.
+        b.enrol()
+        b.pressVerify(b.code)
+        assertEquals(true, b.twoStep()?.enabled, "the bed: on")
+        assertNull(b.twoStep()?.enrolment, "the bed: done")
+        k = b.asks.keys
+        b.all()
+        b.tickAfter(1000)
+        b.all()
+        assertEquals(0, b.asks.keys - k, "in the on state")
         b.noOtherAsked()
         b.crashes.none()
     }

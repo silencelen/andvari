@@ -243,7 +243,7 @@ class IphoneTwoStepOffTest {
         const val MASTER = "vault.settings.twoStep.password"
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
-        const val NEW_KEY = "vault.settings.twoStep.newKey.notDrawn"
+        const val NEW_KEY = "vault.settings.twoStep.newKey"
         const val WRONG_WORD = "quartz-lantern-91"
         const val WRONG_CODE = "135797"
 
@@ -262,7 +262,7 @@ class IphoneTwoStepOffTest {
 
     /** Attack: the fields or Turn off drawn while off or with an enrolment, out of order, or a field that is not hidden. */
     @Test
-    fun theOnCardDrawsTheTwoFieldsTurnOffAndOneQuietLine() {
+    fun theOnCardDrawsTheTwoFieldsTurnOffAndTheQuietNewKeyPress() {
         val b = Bed()
         val on = b.built(TwoStepScreen(true, null), IphoneText.Plain("said-b"))
         assertEquals(listOf(TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY, SAID, CLOSE), on.map { it.id })
@@ -281,8 +281,8 @@ class IphoneTwoStepOffTest {
         assertEquals(IphonePressStyle.SECOND, off.style)
         assertEquals(listOf(MASTER, CODE), off.sends, "it sends both fields and is drawn off while either is empty")
         assertTrue(off.enabled)
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, entry(on, NEW_KEY))
-        assertEquals(IphoneLineLook.QUIET, assertIs<IphoneRow.Line>(on.single { it.id == NEW_KEY }).look)
+        assertEquals(IphonePlaceholder.TWO_STEP_NEW_KEY, entry(on, NEW_KEY))
+        assertEquals(IphonePressStyle.QUIET, assertIs<IphoneRow.Press>(on.single { it.id == NEW_KEY }).style)
 
         val busy = b.built(TwoStepScreen(true, null), appBusy = true)
         assertFalse(assertIs<IphoneRow.Press>(busy.single { it.id == CLOSE }).enabled, "busy: Close not enabled")

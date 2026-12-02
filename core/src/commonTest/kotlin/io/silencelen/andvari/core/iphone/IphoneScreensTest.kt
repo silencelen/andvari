@@ -68,6 +68,7 @@ class IphoneScreensTest {
             IphoneScreenPart.REMOVE_HELD_ASKED to m.removeHeldAsked, IphoneScreenPart.SIGN_OUT_ASK to m.signOutAskShown,
             IphoneScreenPart.FORGET_UNKNOWN_ASKED to m.forgetUnknownAsked,
             IphoneScreenPart.NAME_ASK to m.nameAsk,
+            IphoneScreenPart.DEVICE_LINK_BEAT to m.deviceLinkBeat,
         )
         assertEquals(modelParts, screens.watched.map { it.first }, "every part, once, in order")
         expected.forEachIndexed { i, (part, flow) -> assertSame(flow, screens.watched[i].second, "$part is its own flow") }

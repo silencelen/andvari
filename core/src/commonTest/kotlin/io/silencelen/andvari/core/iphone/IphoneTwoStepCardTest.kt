@@ -234,7 +234,8 @@ class IphoneTwoStepCardTest {
         val ids = b.ids()
         assertEquals(1, ids.count { it == OPEN }, "once: $ids")
         assertEquals(ids.indexOf(TITLE) + 1, ids.indexOf(OPEN), "the title, then the press: $ids")
-        assertEquals(ids.indexOf(OPEN) + 1, ids.indexOf(MORE), "directly before the quiet line: $ids")
+        assertEquals(ids.indexOf(OPEN) + 1, ids.indexOf(IphoneDevicesRows.OPEN), "directly before the card Your devices: $ids")
+        assertEquals(ids.indexOf(OPEN) + 2, ids.indexOf(MORE), "then the quiet line: $ids")
         assertEquals(listOf(TITLE, OPEN), b.card(), "closed: the title and the press alone")
         assertEquals(IphonePlaceholder.TWO_STEP_TITLE, ph(assertIs<IphoneRow.Title>(b.all().single { it.id == TITLE }).text, "title").placeholder)
         val p = b.press(OPEN)
@@ -329,15 +330,15 @@ class IphoneTwoStepCardTest {
 
     /** Attack: the open card draws a field, a press past Close, a line of another entry, or anything of the key. */
     @Test
-    fun theOpenCardIsTheTitleTheStateOneQuietLineAndClose() {
+    fun theOpenCardIsTheTitleTheStateBothFieldsTurnOffTheNewKeyPressAndClose() {
         val b = Bed()
         val on = b.built(TwoStepScreen(true, null))
         assertEquals(listOf(TITLE, STATE, IphoneTwoStepRows.MASTER_FIELD, IphoneTwoStepRows.CODE_FIELD, IphoneTwoStepRows.TURN_OFF, IphoneTwoStepRows.NEW_KEY, CLOSE), on.map { it.id })
         assertIs<IphoneRow.Title>(on.single { it.id == TITLE })
         assertEquals(IphonePlaceholder.TWO_STEP_TITLE, entry(on, TITLE))
         assertEquals(IphonePlaceholder.TWO_STEP_ON, entry(on, STATE))
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, entry(on, IphoneTwoStepRows.NEW_KEY))
-        assertEquals(IphoneLineLook.QUIET, look(on, IphoneTwoStepRows.NEW_KEY))
+        assertEquals(IphonePlaceholder.TWO_STEP_NEW_KEY, entry(on, IphoneTwoStepRows.NEW_KEY))
+        assertEquals(IphonePressStyle.QUIET, assertIs<IphoneRow.Press>(on.single { it.id == IphoneTwoStepRows.NEW_KEY }).style)
         assertEquals(IphonePlaceholder.CLOSE, entry(on, CLOSE))
         assertIs<IphoneRow.Press>(on.single { it.id == CLOSE })
 
@@ -359,7 +360,7 @@ class IphoneTwoStepCardTest {
         b.seen()
         val enrolment = assertNotNull(b.twoStep()?.enrolment, "the bed: an enrolment")
         val key = assertNotNull(b.api.fake.settings.twoStepKey(enrolment), "the bed: a key")
-        assertEquals(listOf(TITLE, STATE, IphoneTwoStepRows.QR, IphoneTwoStepRows.TYPE_KEY, IphoneTwoStepRows.KEY, IphoneTwoStepRows.VERIFY_FIELD, IphoneTwoStepRows.VERIFY, CLOSE), b.card().filter { it != SAID }, "${b.card()}")
+        assertEquals(listOf(TITLE, STATE, IphoneTwoStepRows.QR, IphoneTwoStepRows.TYPE_KEY, IphoneTwoStepRows.KEY, IphoneTwoStepRows.VERIFY_FIELD, IphoneTwoStepRows.VERIFY, CLOSE), b.card().filter { it != SAID }.map { if (it.startsWith("${IphoneTwoStepRows.VERIFY}.")) IphoneTwoStepRows.VERIFY else it }, "${b.card()}")
         val drawn = b.all()
         val marks = listOf(key.secret, key.secret.take(8), key.uri)
         for (r in drawn) {

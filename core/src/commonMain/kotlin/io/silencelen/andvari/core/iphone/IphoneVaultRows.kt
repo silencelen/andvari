@@ -104,16 +104,24 @@ internal object IphoneVaultRows {
     private const val PARTS = " · "
 
     /**
-     * The list draws [snapshot]: the vault is open on an account and none of the account's own screens is. The deletion's
-     * screen is drawn by Settings' card ([IphoneDeletionRows]), so it never hides the list; so is the two-step screen
-     * ([IphoneTwoStepRows]).
+     * Every look of [shows] but the device link: the vault is open on an account and none of the account's own screens
+     * but a device link is. The page of a device link ([IphoneDeviceLinkRows.alone]) is drawn by these same looks.
      */
-    fun shows(place: Place, snapshot: AppSnapshot): Boolean {
+    internal fun showsButForDeviceLink(place: Place, snapshot: AppSnapshot): Boolean {
         val a = snapshot.account ?: return false
         return place.phase == AppPhase.UNLOCKED && snapshot.phase == AppPhase.UNLOCKED && place.screen == null &&
-            a.kit == null && a.deviceLink == null && a.opened == null && a.comparing == null && a.contacts == null &&
-            a.links == null && a.members == null && a.moving == null && a.devices == null && a.recovery == null
+            a.kit == null && a.opened == null && a.comparing == null && a.contacts == null &&
+            a.links == null && a.moving == null
     }
+
+    /**
+     * The list draws [snapshot]: the vault is open on an account and none of the account's own screens is. The deletion's
+     * screen is drawn by Settings' card ([IphoneDeletionRows]), so it never hides the list; so are the two-step screen
+     * ([IphoneTwoStepRows]), the devices screen ([IphoneDevicesRows]) and the recovery screen ([IphoneRecoveryRows]);
+     * a vault's members are drawn by the Sharing page ([IphoneSharingRows]).
+     */
+    fun shows(place: Place, snapshot: AppSnapshot): Boolean =
+        snapshot.account?.deviceLink == null && showsButForDeviceLink(place, snapshot)
 
     /**
      * The mark of the vault's opening on show for a key of this list, as [model] numbers openings, and while an export is
@@ -475,8 +483,10 @@ internal object IphoneVaultRows {
         val contentBusy = state.busy
         val rows = ArrayList<IphoneRow>()
         // Leaving the page asks nothing of the engine: the way back is held only while the account's deletion is under way
-        // ([IphoneTrustModel.deletionUnderWay]), so that it cannot run out of sight.
-        rows += form.back(SETTINGS_BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), !model.deletionUnderWay) { actions.closeSettings() }
+        // ([IphoneTrustModel.deletionUnderWay]) or a change of the master password is awaited
+        // ([IphoneTrustModel.passwordChangeUnderWay]), so that neither runs out of sight.
+        val held = model.deletionUnderWay || model.passwordChangeUnderWay
+        rows += form.back(SETTINGS_BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), !held) { actions.closeSettings() }
         rows += IphoneRow.Title(SETTINGS_TITLE, IphoneSentences.placeholder(IphonePlaceholder.SETTINGS), false, false)
         rows += IphoneRow.Line(SETTINGS_EMAIL, IphoneText.Plain(account.email), IphoneLineLook.PLAIN)
         rows += IphoneRow.Title(SETTINGS_ACCOUNT_ID_TITLE, IphoneSentences.placeholder(IphonePlaceholder.ACCOUNT_ID_TITLE), true, false)
@@ -493,7 +503,10 @@ internal object IphoneVaultRows {
         rows += exportPress(form, SETTINGS_BACKUP_BACKUP, IphonePlaceholder.EXPORT_BACKUP, IphonePressStyle.MAIN, backup, ExportKind.BACKUP, actions)
         rows += exportPress(form, SETTINGS_BACKUP_CSV, IphonePlaceholder.EXPORT_CSV, IphonePressStyle.SECOND, backup, ExportKind.CSV, actions)
         if (IphoneTwoStepRows.offered(account)) rows += IphoneTwoStepRows.rows(form, model, account.twoStep, s, contentBusy, actions)
+        if (IphoneDevicesRows.offered(account)) rows += IphoneDevicesRows.rows(form, model, account.devices, s, contentBusy, actions)
         rows += IphoneRow.Line(SETTINGS_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        if (model.passwordChangeOffered(account)) rows += IphonePassChangeRows.rows(form, model, s, actions)
+        if (IphoneRecoveryRows.offered(account)) rows += IphoneRecoveryRows.rows(form, model, account.recovery, s, contentBusy, actions)
         if (IphoneDeletionRows.offered(account)) rows += IphoneDeletionRows.rows(form, model, account.deletion, s, contentBusy, actions)
         rows += lockPress(form, s, actions, SETTINGS_LOCK)
         rows += IphoneLockRows.signOut(form, SETTINGS_SIGN_OUT, SETTINGS_SIGN_OUT_ASK, !s.busy && !contentBusy, actions)

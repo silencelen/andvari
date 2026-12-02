@@ -152,7 +152,7 @@ class IphoneSharingPageTest {
         /** The ids of [vaultId]'s lines on the page, in their order, by what each says; the presses that end a membership or copy its items are left out. */
         fun vaultParts(vaultId: String): List<String> {
             val start = IphoneSharingRows.vaultRowId(vaultId, "")
-            val ends = setOf(IphoneSharingRows.RESTORE, IphoneSharingRows.DELETE, IphoneSharingRows.LEAVE, IphoneSharingRows.COPY_ITEMS)
+            val ends = setOf(IphoneSharingRows.RESTORE, IphoneSharingRows.DELETE, IphoneSharingRows.LEAVE, IphoneSharingRows.COPY_ITEMS, IphoneSharingRows.MEMBERS)
             return page().map { it.id }.filter { it.startsWith(start) }.map { it.removePrefix(start) }.filter { it !in ends }
         }
     }
@@ -376,11 +376,14 @@ class IphoneSharingPageTest {
         b.open()
         val pressable = b.page().filter { it !is IphoneRow.Title && it !is IphoneRow.Line }
         val ends = listOf(
+            IphoneSharingRows.vaultRowId("a", IphoneSharingRows.MEMBERS),
             IphoneSharingRows.vaultRowId("a", IphoneSharingRows.BECOME_OWNER) + "." + DAY_MS,
             IphoneSharingRows.vaultRowId("a", IphoneSharingRows.COPY_ITEMS),
             IphoneSharingRows.vaultRowId("a", IphoneSharingRows.LEAVE),
+            IphoneSharingRows.vaultRowId("c", IphoneSharingRows.MEMBERS),
             IphoneSharingRows.vaultRowId("c", IphoneSharingRows.COPY_ITEMS),
             IphoneSharingRows.vaultRowId("c", IphoneSharingRows.LEAVE),
+            IphoneSharingRows.vaultRowId("o", IphoneSharingRows.MEMBERS),
             IphoneSharingRows.vaultRowId("o", IphoneSharingRows.RESTORE),
             IphoneSharingRows.vaultRowId("o", IphoneSharingRows.COPY_ITEMS),
         )
