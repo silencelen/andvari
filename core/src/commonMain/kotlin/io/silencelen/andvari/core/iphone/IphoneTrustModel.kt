@@ -17,6 +17,8 @@ import io.silencelen.andvari.core.app.ConnectResult
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EarlierAccountKnown
 import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.AccountSnapshot
+import io.silencelen.andvari.core.app.DeletionPlan
 import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.DeletionScreen
 import io.silencelen.andvari.core.app.DeviceLinkHost
@@ -46,11 +48,13 @@ import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.OwnNameResult
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.PolicyWipeNotice
+import io.silencelen.andvari.core.app.SharedVaultRow
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignOutCheck
 import io.silencelen.andvari.core.app.Subscription
 import io.silencelen.andvari.core.app.TrashItemView
 import io.silencelen.andvari.core.app.Trouble
+import io.silencelen.andvari.core.app.TwoStepResult
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.content.VaultSyncState
@@ -157,6 +161,8 @@ class IphoneTrustModel(
             shutSettingsSignOutAsk()
         }
         letGoBackup()
+        letGoDeletionOpen()
+        letGoTwoStepOpen()
         sharingFor = null
         importSource = null
         // The content that goes is asked to close the health view opened for it, before it is retired below.
@@ -2145,7 +2151,8 @@ class IphoneTrustModel(
      * switch's question, drawn elsewhere, stays.
      */
     internal fun closeSettings() {
-        if (settingsFor == null) return
+        // The account's deletion under way holds the page in view ([deletionUnderWay]).
+        if (settingsFor == null || deletionAsking != null) return
         settingsFor = null
         backupPageGoes()
         shutSettingsSignOutAsk()
@@ -2202,8 +2209,8 @@ class IphoneTrustModel(
     /** The Sharing page's way back: the list stands again, its search, sort and filters as they were. */
     internal fun closeSharing() {
         sharingFor = null
-        // A create still asked is answered to a page that is gone: its answer says nothing and empties nothing.
-        sharingCreate?.left = true
+        // An ask of the page still awaited is answered to a page that is gone: its answer says nothing and empties nothing.
+        sharingAsk?.left = true
     }
 
     /** Whether the Sharing page stands: opened for the content handed now. */
@@ -2212,25 +2219,34 @@ class IphoneTrustModel(
         return held === listedContent()
     }
 
-    /** A create of a shared vault asked on the Sharing page: the content it was asked in, and whether the page was left since. */
-    private class SharingCreate(val content: GuardedContent) {
+    /**
+     * An ask of the Sharing page (a create of a shared vault, or an answer to a shared vault offered to this account):
+     * the content it was asked in, whether it is a create, and whether the page was left since.
+     */
+    private class SharingAsk(val content: GuardedContent, val create: Boolean) {
         var left = false
     }
 
-    /** The create of a shared vault asked last, while its ask runs; null once it ended. */
-    private var sharingCreate: SharingCreate? = null
+    /** The Sharing page's ask made last, while it runs; null once it ended. One runs at a time. */
+    private var sharingAsk: SharingAsk? = null
 
     /**
-     * Whether a create of a shared vault runs for the content handed now: the Sharing page's press refuses meanwhile. A
-     * create asked in a content that went (a lock, a new content, the model's close) holds nothing.
+     * Whether an ask of the Sharing page runs for the content handed now: every press of the page that asks the engine
+     * refuses meanwhile. An ask made in a content that went (a lock, a new content, the model's close) holds nothing.
      */
-    internal fun sharingCreating(): Boolean {
-        val running = sharingCreate ?: return false
+    internal fun sharingAsking(): Boolean {
+        val running = sharingAsk ?: return false
         return running.content === listedContent()
     }
 
-    /** Whether the Sharing page's create may be pressed: the page stands alone, nothing is busy and no create runs. */
-    internal fun sharingCreateFree(): Boolean = !sharingCreating() && sharingAlone() != null
+    /** Whether the ask of the Sharing page that runs for the content handed now is a create of a shared vault. */
+    internal fun sharingCreating(): Boolean = sharingAsking() && sharingAsk?.create == true
+
+    /**
+     * Whether the Sharing page's presses that ask the engine (the create, the answers to an offered vault) may be
+     * pressed: the page stands alone, nothing is busy and no ask of the page runs.
+     */
+    internal fun sharingCreateFree(): Boolean = !sharingAsking() && sharingAlone() != null
 
     /**
      * The content of the Sharing page while it stands with no other page over it (no item's page, no editor, no new
@@ -2251,33 +2267,139 @@ class IphoneTrustModel(
         return if (busy) null else shown
     }
 
-    /** Whether [asked] is still the create that runs, for the Sharing page that stands now as it stood when it was asked. */
-    private fun sharingCreateHolds(asked: SharingCreate): Boolean =
-        sharingCreate === asked && !asked.left && sharingFor === asked.content && asked.content === listedContent()
+    /** Whether [asked] is still the ask that runs, for the Sharing page that stands now as it stood when it was asked. */
+    private fun sharingAskHolds(asked: SharingAsk): Boolean =
+        sharingAsk === asked && !asked.left && sharingFor === asked.content && asked.content === listedContent()
 
     /**
      * Create a shared vault on the Sharing page: the engine creates one this account owns ([SharedVaultsApi.createVault]),
-     * once, with [name] trimmed as Android trims it, by the road of every account's action ([runSaying], said as [run]
-     * says it). Only where the page stands alone and nothing is busy ([sharingAlone]), the name is not blank and no
-     * create runs for this content; otherwise nothing is launched and null is answered. The answer is said, and handed to
-     * [after], only while the page still stands as it was asked ([sharingCreateHolds]); a late one says nothing. The
-     * mark of the create is let go when its work ends, whatever the end; one asked in a content that went holds nothing.
+     * once, with [name] trimmed as Android trims it, by the road of every account's action ([sharingRun]). Only where the
+     * page stands alone and nothing is busy ([sharingAlone]), the name is not blank and no ask of the page runs for this
+     * content; otherwise nothing is launched and null is answered.
      */
     internal fun createSharedVaultAnswering(name: String, after: (VaultActionResult) -> Unit): Job? {
         val trimmed = name.trim()
-        if (trimmed.isEmpty() || sharingCreating()) return null
+        if (trimmed.isEmpty() || sharingAsking()) return null
         val shown = sharingAlone() ?: return null
-        val asked = SharingCreate(shown)
-        sharingCreate = asked
+        return sharingRun(shown, true, { vaults.createVault(trimmed) }, after)
+    }
+
+    /**
+     * Answer, on the Sharing page, the shared vault offered to this account by [prompt], the very prompt object a press
+     * was drawn from: the engine accepts ([SharedVaultsApi.acceptIncoming], [accept] true) or declines
+     * ([SharedVaultsApi.declineIncoming]) that object, once, by the road of every account's action ([sharingRun]). Only
+     * where the page stands alone and nothing is busy ([sharingAlone]), no ask of the page runs for this content, and
+     * that very object still stands in the snapshot's prompts; where it was answered meanwhile, taken back, asked anew,
+     * or renewed by the engine with another line (a new object for the same asking), nothing is launched and null is
+     * answered, so an answer always answers the line that was shown. No question comes before a decline, as on Android.
+     */
+    internal fun answerIncomingVaultAnswering(prompt: AccountPrompt.IncomingVault, accept: Boolean, after: (VaultActionResult) -> Unit): Job? {
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val prompts = try {
+            api.snapshot.account?.prompts.orEmpty()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (prompts.none { it === prompt }) return null
+        return sharingRun(shown, false, { if (accept) vaults.acceptIncoming(prompt) else vaults.declineIncoming(prompt) }, after)
+    }
+
+    /** The number of each offered vault's prompt object, in the order the model first saw them stand. */
+    private val incomingNumbers = ArrayList<Pair<AccountPrompt.IncomingVault, Long>>()
+
+    /** The last number given to a prompt object; never given twice in this model's life. */
+    private var incomingCounted = 0L
+
+    /**
+     * The number of [prompt] for its rows' ids on the Sharing page: every offered vault's prompt object that stands in
+     * the snapshot now and has none gets the next number, in the snapshot's order, and [prompt] too where it was drawn
+     * from a snapshot that no longer stands; an object that no longer stands is forgotten. A renewed prompt of the same
+     * vault and asking is a new object, so it gets a new number and its rows new ids: a press drawn for the earlier one
+     * is never reached by the new one's id.
+     */
+    internal fun incomingNumber(prompt: AccountPrompt.IncomingVault): Long {
+        val standing = try {
+            api.snapshot.account?.prompts.orEmpty().filterIsInstance<AccountPrompt.IncomingVault>()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            emptyList()
+        }
+        incomingNumbers.removeAll { n -> n.first !== prompt && standing.none { it === n.first } }
+        for (p in standing + prompt) {
+            if (incomingNumbers.none { it.first === p }) incomingNumbers += p to ++incomingCounted
+        }
+        return incomingNumbers.first { it.first === prompt }.second
+    }
+
+    /**
+     * Restore, on the Sharing page, the deleted shared vault [vaultId] during its grace ([SharedVaultsApi.restoreVault]),
+     * as [vaultEndAnswering] asks it, only while that vault's row offers it ([IphoneSharingRows.restoreOffered]).
+     */
+    internal fun restoreVaultAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? =
+        vaultEndAnswering(vaultId, IphoneSharingRows::restoreOffered, after) { vaults.restoreVault(it) }
+
+    /**
+     * Delete, on the Sharing page, the shared vault [vaultId] this account owns ([SharedVaultsApi.deleteVault]), as
+     * [vaultEndAnswering] asks it, only while that vault's row offers it ([IphoneSharingRows.deleteOffered]).
+     */
+    internal fun deleteVaultAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? =
+        vaultEndAnswering(vaultId, IphoneSharingRows::deleteOffered, after) { vaults.deleteVault(it) }
+
+    /**
+     * Leave, on the Sharing page, the shared vault [vaultId] ([SharedVaultsApi.leaveVault]), as [vaultEndAnswering] asks
+     * it, only while that vault's row offers it ([IphoneSharingRows.leaveOffered]).
+     */
+    internal fun leaveVaultAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? =
+        vaultEndAnswering(vaultId, IphoneSharingRows::leaveOffered, after) { vaults.leaveVault(it) }
+
+    /**
+     * One of a shared vault's ends on the Sharing page: the engine is asked with the vault's row that stands in the
+     * snapshot now for [vaultId], that very object, once, by the road of every account's action ([sharingRun]). Only
+     * where the page stands alone and nothing is busy ([sharingAlone]), no ask of the page runs for this content, such a
+     * row stands and [offered] still holds on it; where the vault went, or the role or the state changed so that the
+     * press is no longer offered, nothing is launched and null is answered. No question comes first, as on Android.
+     */
+    private fun vaultEndAnswering(
+        vaultId: String,
+        offered: (SharedVaultRow) -> Boolean,
+        after: (VaultActionResult) -> Unit,
+        ask: suspend AppApi.(SharedVaultRow) -> VaultActionResult,
+    ): Job? {
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val standing = try {
+            api.snapshot.account?.vaults.orEmpty()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        val row = standing.firstOrNull { it.vaultId == vaultId } ?: return null
+        if (!offered(row)) return null
+        return sharingRun(shown, false, { ask(row) }, after)
+    }
+
+    /**
+     * Run an ask of the Sharing page asked in [shown]: by the road of every account's action ([runSaying], said as [run]
+     * says it), marked as the page's one ask ([sharingAsk]). The answer is said, and handed to [after], only while the
+     * page still stands as it was asked ([sharingAskHolds]); a late one is not handed to [after], and is said only as the
+     * shared road says it: nothing after the way back or a new content, and, after a lock and a new opening of the same
+     * account, an answer that was not done is said with the lock's line ([saidInLaterOpening]). The mark is let go when
+     * the work ends, whatever the end; one asked in a content that went holds nothing.
+     */
+    private fun sharingRun(shown: GuardedContent, create: Boolean, intent: suspend AppApi.() -> VaultActionResult, after: (VaultActionResult) -> Unit): Job {
+        val asked = SharingAsk(shown, create)
+        sharingAsk = asked
         val job = try {
-            runSaying({ vaults.createVault(trimmed) }, { r -> if (sharingCreateHolds(asked)) wordsFor(r) else null }) { r ->
-                if (sharingCreateHolds(asked)) after(r)
+            runSaying(intent, { r -> if (sharingAskHolds(asked)) wordsFor(r) else null }) { r ->
+                if (sharingAskHolds(asked)) after(r)
             }
         } catch (t: Throwable) {
-            if (sharingCreate === asked) sharingCreate = null
+            if (sharingAsk === asked) sharingAsk = null
             throw t
         }
-        job.invokeOnCompletion { if (sharingCreate === asked) sharingCreate = null }
+        job.invokeOnCompletion { if (sharingAsk === asked) sharingAsk = null }
         return job
     }
 
@@ -2781,6 +2903,152 @@ class IphoneTrustModel(
             }
         }
 
+    /** The mark of the deletion's open asked from Settings' card Delete account, while it is awaited; null otherwise. */
+    private var deletionOpenAsking: Any? = null
+
+    /** Whether an open of the deletion asked from Settings' card is awaited. */
+    internal val deletionOpenAwaited: Boolean get() = deletionOpenAsking != null
+
+    /** The mark of an awaited open goes: at a lock, with a new content and at the model's close. */
+    private fun letGoDeletionOpen() {
+        deletionOpenAsking = null
+        deletionCodeAsked = false
+    }
+
+    /**
+     * The press of Settings' card Delete account: the engine opens the deletion, once
+     * ([io.silencelen.andvari.core.app.AccountSettingsApi.openDeletion]), by [runIn] with the deletion's section, as
+     * Android asks it. Only while the Settings page stands, the card is offered and closed, neither the engine nor the
+     * content is busy and no other open is awaited; otherwise nothing is launched and null is answered. The mark that
+     * refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new content and at [close].
+     */
+    internal fun openDeletionAnswering(after: (PlainResult) -> Unit): Job? {
+        if (deletionOpenAsking != null || !settingsOnShow()) return null
+        val shown = listedContent() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (account.deletion != null || !IphoneDeletionRows.offered(account)) return null
+        val contentBusy = try {
+            shown.state.busy
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (!IphoneDeletionRows.openEnabled(appBusy(), contentBusy, false)) return null
+        val mark = Any()
+        deletionOpenAsking = mark
+        val job = try {
+            runIn(SaidSection.DELETION, { settings.openDeletion() }, after = after)
+        } catch (t: Throwable) {
+            if (deletionOpenAsking === mark) deletionOpenAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (deletionOpenAsking === mark) deletionOpenAsking = null }
+        return job
+    }
+
+    /**
+     * Close on Settings' card Delete account: the engine closes the deletion, as Android's Close does, and the code
+     * field asked by an answer goes with the card. Nothing while the deletion is under way ([deletionUnderWay]).
+     */
+    internal fun closeDeletion() {
+        if (deletionAsking != null) return
+        deletionCodeAsked = false
+        act { settings.closeDeletion() }
+    }
+
+    /** The mark of the deletion asked by the card's delete press, from the press until its answer was taken; null otherwise. */
+    private var deletionAsking: Any? = null
+
+    /**
+     * The deletion asked by the card's delete press is under way, from the press until its answer was taken. Meanwhile
+     * the Settings page stays in view: its way back is held ([closeSettings] does nothing), Close is held
+     * ([closeDeletion] does nothing) and no second deletion is asked. This is the one page whose way back is held,
+     * because a deletion that runs, or tries again by itself, out of sight could race what the person saves meanwhile.
+     */
+    internal val deletionUnderWay: Boolean get() = deletionAsking != null
+
+    /**
+     * The server asked for the two-step code ([DeletionResult.CODE_NEEDED] or [DeletionResult.WRONG_CODE]): the card's
+     * code field stands from then on, as on Android, until Close, a lock, a new content or the model's close.
+     */
+    internal var deletionCodeAsked = false
+        private set
+
+    /** The card's code field stands for [plan]: the plan needs the code, or an answer asked for it. */
+    internal fun deletionCodeDrawn(plan: DeletionPlan): Boolean = plan.codeNeeded || deletionCodeAsked
+
+    /**
+     * The card can be acted on now, read from what stands: the Settings page is on show for the content handed now with
+     * no other page over it (an import, an export, an item's page, an editor, the Trash, Password health, a screen of
+     * the account), the card is offered, and neither the engine nor the content is busy. A fault reading the content
+     * answers false.
+     */
+    private fun deletionCardFree(s: AppSnapshot, account: AccountSnapshot): Boolean {
+        if (!settingsOnShow() || !IphoneVaultRows.shows(placeOf(s), s) || !IphoneDeletionRows.offered(account)) return false
+        val shown = listedContent() ?: return false
+        return try {
+            val state = shown.state
+            !state.busy && !appBusy() && state.csvImport == null && state.exporting == null && state.trash == null &&
+                !(state.health != null && healthOnShow()) && itemOnShowDetail() == null && addingOnShow() == null
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            false
+        }
+    }
+
+    /**
+     * The card's delete press: the account's deletion, asked once, as Android's press asks it. Only while all of this
+     * holds now, read from what stands and not from what the press was drawn with: no deletion and no other of the
+     * person's ends is under way; the card is free ([deletionCardFree]); the deletion screen stands with a plan that can
+     * proceed; it is not retrying and its outcome is not unknown; the address typed is the account's as Android compares
+     * them ([IphoneDeletionRows.typedEmailMatches]); [password] is not empty; and while the code field stands
+     * ([deletionCodeDrawn]) [code] is not blank. An address that is not the account's asks nothing and sends nothing,
+     * and says [DeletionResult.EMAIL_MISMATCH] in the deletion's section, as the server's answer would. Otherwise nothing
+     * is launched and null is answered.
+     *
+     * The ask is the model's own deletion ([deleteAccount]: the person's own end of the session, by [runEndJob], said
+     * with [deletionWords], answered to [deletionAnswered]) with the screen standing now, the address as typed,
+     * [password], and [code] only while the code field stands (else null). An answer of [DeletionResult.CODE_NEEDED] or
+     * [DeletionResult.WRONG_CODE] draws the code field from then on; then [after] gets the answer. The mark of
+     * [deletionUnderWay] goes once the answer was taken, or when the work ends without one.
+     */
+    internal fun deleteAccountAnswering(typedEmail: String, password: String, code: String?, after: (DeletionResult) -> Unit): Job? {
+        if (deletionAsking != null || endUnderWay) return null
+        val s = snapshotOrNull() ?: return null
+        val account = s.account ?: return null
+        val screen = account.deletion ?: return null
+        val plan = screen.plan ?: return null
+        if (!plan.canProceed || screen.retrying || screen.outcomeUnknown) return null
+        if (!deletionCardFree(s, account)) return null
+        if (!IphoneDeletionRows.typedEmailMatches(screen.email, typedEmail)) {
+            val words = deletionWords(DeletionResult.EMAIL_MISMATCH) ?: return null
+            saidFlow.value = Said(placeOf(s), DeletionResult.EMAIL_MISMATCH, words, SaidSection.DELETION, journey = journeyOf(s))
+            return null
+        }
+        val codeDrawn = deletionCodeDrawn(plan)
+        if (password.isEmpty() || (codeDrawn && code.isNullOrBlank())) return null
+        val sentCode = if (codeDrawn) code else null
+        val mark = Any()
+        deletionAsking = mark
+        val job = try {
+            runEndJob(true, SaidSection.DELETION, { settings.deleteAccount(screen, typedEmail, password, sentCode) }, { r -> deletionWords(r) }) { r ->
+                if (r == DeletionResult.CODE_NEEDED || r == DeletionResult.WRONG_CODE) deletionCodeAsked = true
+                deletionAnswered(r)
+                if (deletionAsking === mark) deletionAsking = null
+                after(r)
+            }
+        } catch (t: Throwable) {
+            if (deletionAsking === mark) deletionAsking = null
+            throw t
+        }
+        if (job == null) {
+            if (deletionAsking === mark) deletionAsking = null
+            return null
+        }
+        job.invokeOnCompletion { if (deletionAsking === mark) deletionAsking = null }
+        return job
+    }
+
     /**
      * Whether the Settings page stands: opened for the content handed now. An item's page, an editor and the Trash are
      * drawn over it while they stand, as they are over the list.
@@ -3208,6 +3476,190 @@ class IphoneTrustModel(
             if (!Contained.isFault(t)) throw t
             null
         }
+    }
+
+    /**
+     * The content of the page on show while no action of the page waits for its answer and [shown]'s view offers the
+     * login [itemId]: as gone ([HealthView.offerDelete]) where [bad] is false, as refusing its password
+     * ([HealthView.offerBad]) where it is true. Null otherwise, so a press drawn for an offer that went asks nothing.
+     */
+    private fun healthOffer(itemId: String, bad: Boolean): GuardedContent? {
+        if (closed || healthBreachesRunning != null || !healthOnShow()) return null
+        val shown = listedContent() ?: return null
+        val h = healthViewOf(shown) ?: return null
+        val offer = if (bad) h.offerBad else h.offerDelete
+        return shown.takeIf { offer?.itemId == itemId }
+    }
+
+    /** Keep it: the engine lets the offer of the login [itemId] marked as gone go ([VaultContent.keepGoneLogin]) once, by the page's one road ([healthRun]). */
+    internal fun keepGoneLoginAnswering(itemId: String, after: (ActionResult) -> Unit): Job? {
+        healthAsking = null
+        val shown = healthOffer(itemId, bad = false) ?: return null
+        return healthRun(shown, after) {
+            it.keepGoneLogin()
+            ActionResult.Ok
+        }
+    }
+
+    /**
+     * Move to trash: the engine moves the login [itemId] marked as gone to the trash ([VaultContent.trashGoneLogin])
+     * once, only while the copies could be acted on ([healthWritable]) and the offer stands for that login; its answer
+     * goes the page's one road ([healthRun]) and is said as every answer of the page is ([healthBreachesAnswered]).
+     */
+    internal fun trashGoneLoginAnswering(itemId: String, after: (ActionResult) -> Unit): Job? {
+        healthAsking = null
+        healthWritable() ?: return null
+        val shown = healthOffer(itemId, bad = false) ?: return null
+        return healthRun(shown, after) { it.trashGoneLogin() }
+    }
+
+    /** Later: the engine lets the offer of the login [itemId] that refused its password go ([VaultContent.answerBadOffer] with false) once, by the page's one road. */
+    internal fun declineBadOfferAnswering(itemId: String, after: (ActionResult) -> Unit): Job? {
+        healthAsking = null
+        val shown = healthOffer(itemId, bad = true) ?: return null
+        return healthRun(shown, after) {
+            it.answerBadOffer(false)
+            ActionResult.Ok
+        }
+    }
+
+    /**
+     * Open the item, in Android's order: the engine takes the offer of the login [itemId] that refused its password
+     * ([VaultContent.answerBadOffer] with true) once, the page lets health go ([letGoHealth]) and that login's page opens
+     * ([openItem]), only while the offer stands for that login and no action of the page waits. Where the login is no
+     * longer in the vault, no page opens and the vault's list stands.
+     */
+    internal fun openBadOffer(itemId: String) {
+        healthAsking = null
+        val shown = healthOffer(itemId, bad = true) ?: return
+        shown.answerBadOffer(true)
+        if (closed || shown.retired || !healthOnShow()) return
+        letGoHealth()
+        openItem(itemId)
+    }
+
+    /**
+     * Make a new password, in Android's order: the engine takes the offer of the login [itemId] that refused its password
+     * ([VaultContent.answerBadOffer] with true) once, the page lets health go ([letGoHealth]), that login's page opens
+     * ([openItem]) with its editor ([openItemEditor]), and the engine's standard password is made once by the road of the
+     * editor's own Generate press ([generateFor]) and held in that editor's [GeneratedHold], so that the password field's
+     * next ask hands it out once, unsaved, and every road that lets go of what that press made lets go of it too. Only
+     * while the vault can be written and nothing of the page is busy ([healthWritable]), the offer stands for that login
+     * ([healthOffer]) and no editor stands. Where the login is no longer in the vault, nothing is made and the vault's
+     * list stands; where it is there but cannot be edited, nothing is made and its page stands without an editor.
+     */
+    internal fun makeBadOfferPassword(itemId: String) {
+        healthAsking = null
+        if (itemFlow.value?.editor != null) return
+        healthWritable() ?: return
+        val shown = healthOffer(itemId, bad = true) ?: return
+        shown.answerBadOffer(true)
+        if (closed || shown.retired || !healthOnShow()) return
+        letGoHealth()
+        openItem(itemId)
+        if (shown.itemDetail(itemId)?.type != "login") return
+        openItemEditor(itemId)
+        val (held, now) = onShowIn(itemId) ?: return
+        val editor = held.editor ?: return
+        editor.generated.text = null
+        val made = generateFor(now) ?: return
+        if (itemFlow.value !== held) return
+        editor.generated.text = made
+    }
+
+    /**
+     * The one mark of every ask of Settings' card Two-step sign-in (its open, its Turn off), while that ask is awaited;
+     * null otherwise.
+     */
+    private var twoStepAsking: Any? = null
+
+    /** Whether an ask of Settings' card Two-step sign-in (its open or its Turn off) is awaited. */
+    internal val twoStepOpenAwaited: Boolean get() = twoStepAsking != null
+
+    /** The mark of an awaited ask of the card goes: at a lock, with a new content and at the model's close. */
+    private fun letGoTwoStepOpen() {
+        twoStepAsking = null
+    }
+
+    /**
+     * The content handed now with its state, while the Settings page stands with no other page drawn over it (an item's
+     * page, a new item's editor, the Trash, Password health, an export or an import); null otherwise.
+     */
+    private fun settingsDrawn(): Pair<GuardedContent, ContentState>? {
+        if (!settingsOnShow() || itemFlow.value != null || adding != null || trashOpening != null) return null
+        val shown = listedContent() ?: return null
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (state.trash != null || state.csvImport != null || state.exporting != null) return null
+        if (state.health != null && healthOnShow()) return null
+        return shown to state
+    }
+
+    /**
+     * The press of Settings' card Two-step sign-in: the engine opens the two-step screen, once
+     * ([io.silencelen.andvari.core.app.AccountSettingsApi.openTwoStep]), by [runIn] with the two-step section, as
+     * Android asks it. Only while the Settings page stands with nothing over it, the card is offered and closed, neither
+     * the engine nor the content is busy and no other open is awaited; otherwise nothing is launched and null is
+     * answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new
+     * content and at [close].
+     */
+    internal fun openTwoStepAnswering(after: (PlainResult) -> Unit): Job? {
+        if (twoStepAsking != null) return null
+        val (_, state) = settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (account.twoStep != null || !IphoneTwoStepRows.offered(account)) return null
+        if (!IphoneTwoStepRows.openEnabled(appBusy(), state.busy, false)) return null
+        return askTwoStep { runIn(SaidSection.TWO_STEP, { settings.openTwoStep() }, after = after) }
+    }
+
+    /**
+     * Close on Settings' card Two-step sign-in: the engine closes the two-step screen, as Android's Close does. Only while
+     * the Settings page stands with nothing over it, the screen is open and the engine is not busy, as the press is
+     * enabled; otherwise nothing is asked.
+     */
+    internal fun closeTwoStep() {
+        settingsDrawn() ?: return
+        if (snapshotOrNull()?.account?.twoStep == null || appBusy()) return
+        act { settings.closeTwoStep() }
+    }
+
+    /**
+     * Turn off on Settings' card Two-step sign-in: the engine turns two-step sign-in off with the [code] and the master
+     * [password] ([io.silencelen.andvari.core.app.AccountSettingsApi.turnOffTwoStepWithPassword]) for the two-step screen
+     * that stands now, once, by [runIn] with the two-step section, as Android asks it. Only while the Settings page stands
+     * with nothing over it, the card is offered and open, the screen says on and holds no enrolment, the engine is not
+     * busy, no ask of the card is awaited, the code is not blank and the password is not empty; otherwise nothing is
+     * launched and null is answered. Nothing here keeps the code or the password. The mark that refuses a second ask goes
+     * when the work ends, whatever its end, and at a lock, with a new content and at [close].
+     */
+    internal fun turnOffTwoStepAnswering(code: String, password: String, after: (TwoStepResult) -> Unit): Job? {
+        if (twoStepAsking != null) return null
+        settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneTwoStepRows.offered(account)) return null
+        val screen = account.twoStep ?: return null
+        if (!screen.enabled || screen.enrolment != null) return null
+        if (appBusy()) return null
+        if (code.isBlank() || password.isEmpty()) return null
+        return askTwoStep { runIn(SaidSection.TWO_STEP, { settings.turnOffTwoStepWithPassword(screen, code, password) }, after = after) }
+    }
+
+    /** Launch [ask] under the card's one mark; the mark goes when its work ends, whatever its end, or when it throws. */
+    private fun askTwoStep(ask: () -> Job): Job {
+        val mark = Any()
+        twoStepAsking = mark
+        val job = try {
+            ask()
+        } catch (t: Throwable) {
+            if (twoStepAsking === mark) twoStepAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (twoStepAsking === mark) twoStepAsking = null }
+        return job
     }
 
     /** The group [signature] among [shown]'s copies, whether or not it may be merged. */
@@ -3874,11 +4326,11 @@ class IphoneTrustModel(
      * An answer is said only in the opening of the vault it was asked in. [asked] is that opening ([followOpening] at the
      * ask; null when the intent was not asked in the open vault) and [account] its account. Null when the answer arrives
      * in that opening, or while no vault is open (then the rules before this one say it). Otherwise it arrives in a later
-     * opening, and is overtaken: of the same account, true is answered (its screen's step runs, as for any overtaken
-     * work), and what is said follows [done]: work that was done says nothing (it was made, and doing it again would make
-     * it twice), and anything else (an answer that is not done, a throw) is said as the lock that overtook it, once for
-     * the earlier opening, where it lands, never with the result's own words; work that was done does not use up that
-     * once. Of another account, nothing of it is said or shown, and false is answered (its screen's step does not run).
+     * opening, and is overtaken. Of the same account, true is answered: an answer's screen's step then runs, as for any
+     * overtaken work. What is said there follows [done]: work that was done says nothing (it was made, and doing it again
+     * would make it twice), and anything else (an answer that is not done, a throw) is said as the lock that overtook it,
+     * once for the earlier opening, where it lands, never with the result's own words; work that was done does not use up
+     * that once. Of another account, nothing of it is said or shown, and false is answered (its screen's step does not run).
      */
     private fun saidInLaterOpening(asked: Int?, account: String?, done: Boolean = false): Boolean? {
         if (asked == null) return null
@@ -4727,6 +5179,8 @@ class IphoneTrustModel(
         adding = null
         settingsFor = null
         letGoBackup()
+        letGoDeletionOpen()
+        letGoTwoStepOpen()
         sharingFor = null
         importSource = null
         letGoHealth()
@@ -5608,9 +6062,21 @@ class IphoneTrustModel(
         runEnd(true, SaidSection.DELETION, { settings.deleteAccount(screen, typedEmail, password, code) }, { r -> deletionWords(r) }) { deletionAnswered(it) }
     }
 
-    /** What a deletion says in place: nothing for DONE and an outcome not known; never "deleted" for anything else. */
-    private fun deletionWords(r: DeletionResult): Words? =
-        if (r == DeletionResult.DONE || r == DeletionResult.OUTCOME_UNKNOWN) null else r.sentence?.let { Words.key(it) } ?: Words.ofResult()
+    /**
+     * What a deletion says in place: nothing for DONE and an outcome not known; the seven answers Android's screen says
+     * in its own entries, in those entries; every other one as now. Never "deleted" for anything else.
+     */
+    private fun deletionWords(r: DeletionResult): Words? = when (r) {
+        DeletionResult.DONE, DeletionResult.OUTCOME_UNKNOWN -> null
+        DeletionResult.EMAIL_MISMATCH -> Words.ph(IphonePlaceholder.DELETION_EMAIL_MISMATCH)
+        DeletionResult.WRONG_PASSWORD -> Words.ph(IphonePlaceholder.DELETION_WRONG_PASSWORD)
+        DeletionResult.CODE_NEEDED -> Words.ph(IphonePlaceholder.DELETION_CODE_NEEDED)
+        DeletionResult.WRONG_CODE -> Words.ph(IphonePlaceholder.DELETION_WRONG_CODE)
+        DeletionResult.BLOCKED -> Words.ph(IphonePlaceholder.DELETION_BLOCKED)
+        DeletionResult.STILL_CHANGING -> Words.ph(IphonePlaceholder.DELETION_STILL_CHANGING)
+        DeletionResult.CHANGED_ELSEWHERE -> Words.ph(IphonePlaceholder.DELETION_CHANGED_ELSEWHERE)
+        else -> r.sentence?.let { Words.key(it) } ?: Words.ofResult()
+    }
 
     /** A deletion of this account ([io.silencelen.andvari.core.app.AccountSnapshot.accountId]) answered with no outcome. */
     private var deletionUnknownFor: String? = null

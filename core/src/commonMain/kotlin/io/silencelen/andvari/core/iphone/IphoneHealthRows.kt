@@ -12,7 +12,7 @@ import io.silencelen.andvari.core.app.content.ItemText
  * The Password health page of the open vault, in Android's order: a way back that lets the content's view go
  * ([IphoneActions.closeHealth]) and its title; the view's message, where it has one, with a quiet Close
  * ([IphoneActions.dismissHealthMessage]); the engine's message of the page's last breach check that was not done, in the
- * error look ([IphoneActions.healthBreachesSaid]); while a check run is on, the login it stands on ([runRows]); the seven counts, one line each ([tiles], [tileText], [tileLook]); the
+ * error look ([IphoneActions.healthBreachesSaid]); the engine's offers after an answer of the run ([offerRows]); while a check run is on, the login it stands on ([runRows]); the seven counts, one line each ([tiles], [tileText], [tileLook]); the
  * breach scan's progress while one runs; Check for breaches ([IphoneActions.checkBreaches]), enabled only while nothing
  * is busy, no scan runs and no check of the press waits for its answer; Check again ([IphoneActions.refreshHealth]),
  * enabled only while nothing is busy; the logins with a password under their title, in the view's order, each its name
@@ -44,6 +44,13 @@ internal object IphoneHealthRows {
     const val RUN_ALL = "vault.health.checked.runAll"
     const val RUN_NEVER = "vault.health.checked.runNever"
     const val RUN = "vault.health.run"
+    const val OFFER_GONE_LINE = "vault.health.offer.gone.line"
+    const val OFFER_GONE_KEEP = "vault.health.offer.gone.keep"
+    const val OFFER_GONE_TRASH = "vault.health.offer.gone.trash"
+    const val OFFER_BAD_LINE = "vault.health.offer.bad.line"
+    const val OFFER_BAD_LATER = "vault.health.offer.bad.later"
+    const val OFFER_BAD_OPEN = "vault.health.offer.bad.open"
+    const val OFFER_BAD_NEW = "vault.health.offer.bad.new"
 
     /** The four answers of the check run, in Android's order and as the content takes them: it worked, it refused the password, gone, could not finish. */
     internal val VERDICTS: List<String> = listOf("ok", "bad", "gone", "blocked")
@@ -71,6 +78,7 @@ internal object IphoneHealthRows {
         actions.healthBreachesSaid?.let { rows += IphoneRow.Line(SAID, IphoneText.Plain(it), IphoneLineLook.ERROR) }
         val free = !s.busy && !state.busy
         val writable = free && IphoneVaultRows.canAdd(state) && !actions.healthBreachesRuns
+        rows += offerRows(form, h, writable, actions)
         h.run?.let { rows += runRows(form, it, free, writable, actions) }
         tiles(h.tiles).forEachIndexed { n, t -> rows += IphoneRow.Line("$TILE.$n", IphoneText.Plain(tileText(t)), tileLook(t.bad)) }
         h.scan?.let { rows += IphoneRow.Line(SCAN, IphoneText.ph(IphonePlaceholder.HEALTH_CHECKING, it.done.toString(), it.total.toString()), IphoneLineLook.PLAIN) }
@@ -89,7 +97,7 @@ internal object IphoneHealthRows {
         }
         rows += duplicateRows(form, h, writable, actions)
         rows += checkedRows(form, h, writable, actions)
-        // The other lists and the offers are drawn later: one quiet line in their place.
+        // The other lists are drawn later: one quiet line in their place.
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
     }
@@ -222,6 +230,42 @@ internal object IphoneHealthRows {
         }
         rows += quiet(form,"$at.skip", IphonePlaceholder.HEALTH_SKIP, true) { actions.skipCheck() }
         rows += quiet(form,"$at.stop", IphonePlaceholder.HEALTH_STOP, true) { actions.stopCheckRun() }
+        return rows
+    }
+
+    /**
+     * The engine's two offers after an answer of the check run, as Android's panel draws them: for a login marked as gone
+     * its line with the name as one safe line, Keep it ([IphoneActions.keepGoneLogin]) and Move to trash
+     * ([IphoneActions.trashGoneLogin]); for a login marked as refusing its password its line, Later
+     * ([IphoneActions.declineBadOffer]), Open the item ([IphoneActions.openBadOffer]) and Make a new password
+     * ([IphoneActions.makeBadOfferPassword]). Move to trash and Make a new password are enabled only while [writable],
+     * the others while no action of the page waits for its answer, as [writable] holds too. Each press carries the login of the offer it was drawn for, and its id holds that login's id, since the
+     * form acts a tap as the press of the same id drawn at the tap: a press kept from an earlier offer asks nothing of
+     * the next.
+     */
+    private fun offerRows(form: IphoneForm, h: HealthView, writable: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        // No action of the page waits for its answer: while one does, these presses ask nothing.
+        val idle = !actions.healthBreachesRuns
+        h.offerDelete?.let { o ->
+            val itemId = o.itemId
+            rows += IphoneRow.Line(OFFER_GONE_LINE, IphoneText.ph(IphonePlaceholder.HEALTH_OFFER_GONE, ItemText.label(o.name)), IphoneLineLook.PLAIN)
+            rows += form.press("$OFFER_GONE_KEEP.$itemId", IphoneSentences.placeholder(IphonePlaceholder.HEALTH_KEEP_IT), null, IphonePressStyle.QUIET, idle, false, emptyList()) { _, run ->
+                actions.keepGoneLogin(itemId) { run.done() }
+            }
+            rows += form.press("$OFFER_GONE_TRASH.$itemId", IphoneSentences.placeholder(IphonePlaceholder.HEALTH_TO_TRASH), null, IphonePressStyle.QUIET, writable, false, emptyList()) { _, run ->
+                actions.trashGoneLogin(itemId) { run.done() }
+            }
+        }
+        h.offerBad?.let { o ->
+            val itemId = o.itemId
+            rows += IphoneRow.Line(OFFER_BAD_LINE, IphoneText.ph(IphonePlaceholder.HEALTH_OFFER_BAD, ItemText.label(o.name)), IphoneLineLook.PLAIN)
+            rows += form.press("$OFFER_BAD_LATER.$itemId", IphoneSentences.placeholder(IphonePlaceholder.LATER), null, IphonePressStyle.QUIET, idle, false, emptyList()) { _, run ->
+                actions.declineBadOffer(itemId) { run.done() }
+            }
+            rows += quiet(form, "$OFFER_BAD_OPEN.$itemId", IphonePlaceholder.HEALTH_OPEN_ITEM, idle) { actions.openBadOffer(itemId) }
+            rows += quiet(form, "$OFFER_BAD_NEW.$itemId", IphonePlaceholder.HEALTH_NEW_PASSWORD, writable) { actions.makeBadOfferPassword(itemId) }
+        }
         return rows
     }
 

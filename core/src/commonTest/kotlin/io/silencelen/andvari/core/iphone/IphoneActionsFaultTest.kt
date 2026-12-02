@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AskOperatorResult
@@ -512,6 +513,14 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.recordCheck", FakeScene.VAULTS, setUp = { b -> b.actions.openHealth() }) { b -> { _ -> b.actions.recordCheck("k9-item", 1, "ok") {} } },
     move("actions.skipCheck", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.skipCheck() } },
     move("actions.stopCheckRun", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.stopCheckRun() } },
+    FaultRow("actions.keepGoneLogin", FakeScene.VAULTS, setUp = { b -> b.actions.openHealth() }) { b -> { _ -> b.actions.keepGoneLogin("k9-item") {} } },
+    FaultRow("actions.trashGoneLogin", FakeScene.VAULTS, setUp = { b -> b.actions.openHealth() }) { b -> { _ -> b.actions.trashGoneLogin("k9-item") {} } },
+    FaultRow("actions.declineBadOffer", FakeScene.VAULTS, setUp = { b -> b.actions.openHealth() }) { b -> { _ -> b.actions.declineBadOffer("k9-item") {} } },
+    move("actions.openBadOffer", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.openBadOffer("k9-item") } },
+    move("actions.makeBadOfferPassword", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.makeBadOfferPassword("k9-item") } },
+    FaultRow("actions.openTwoStep", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.openTwoStep {} } },
+    move("actions.closeTwoStep", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeTwoStep() } },
+    FaultRow("actions.turnOffTwoStepWithPassword", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.turnOffTwoStepWithPassword("", "") {} } },
     getter("actions.healthDuplicateAsked") { it.healthDuplicateAsked },
     FaultRow("actions.syncNow", FakeScene.VAULTS) { b -> { _ -> b.actions.syncNow {} } },
     move("actions.openSettings", FakeScene.VAULTS) { b -> { b.actions.openSettings() } },
@@ -521,6 +530,12 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.createSharedVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.createSharedVault("Team") {} } },
     getter("actions.sharingCreating") { it.sharingCreating },
     getter("actions.sharingCreateFree") { it.sharingCreateFree },
+    FaultRow("actions.acceptIncomingVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.acceptIncomingVault(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) {} } },
+    FaultRow("actions.declineIncomingVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.declineIncomingVault(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) {} } },
+    FaultRow("actions.incomingNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.incomingNumber(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) } },
+    FaultRow("actions.restoreVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.restoreVault("vault") {} } },
+    FaultRow("actions.deleteVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.deleteVault("vault") {} } },
+    FaultRow("actions.leaveVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.leaveVault("vault") {} } },
     FaultRow("actions.setImportVault", FakeScene.VAULTS) { b -> { _ -> b.actions.setImportVault("vault") {} } },
     FaultRow("actions.confirmImport", FakeScene.VAULTS) { b -> { _ -> b.actions.confirmImport {} } },
     move("actions.closeImport", FakeScene.VAULTS) { b -> { b.actions.closeImport() } },
@@ -540,6 +555,9 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.saveExportCsv", FakeScene.VAULTS) { b -> { _ -> b.actions.saveExportCsv(false, 1) {} } },
     move("actions.setExportAttachments", FakeScene.VAULTS) { b -> { b.actions.setExportAttachments(true) } },
     FaultRow("actions.saveExportBackup", FakeScene.VAULTS) { b -> { _ -> b.actions.saveExportBackup("", "", 1) {} } },
+    FaultRow("actions.openDeletion", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.openDeletion {} } },
+    move("actions.closeDeletion", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeDeletion() } },
+    FaultRow("actions.deleteAccount", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.deleteAccount("", "", null) {} } },
     move("actions.openItem", FakeScene.VAULTS, itemSeeded) { b -> val id = assertNotNull(b.m.contentState.value).items.single().itemId; { b.actions.openItem(id) } },
     move("actions.closeItem", FakeScene.VAULTS, itemOpen) { b -> { b.actions.closeItem() } },
     move("actions.showSecret", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.showSecret(id, SecretField.NOTES) } },

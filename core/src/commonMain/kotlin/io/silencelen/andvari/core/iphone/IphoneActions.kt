@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.AppSnapshot
@@ -21,12 +22,14 @@ import io.silencelen.andvari.core.app.MoveResult
 import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
 import io.silencelen.andvari.core.app.ReplacePasswordResult
 import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignUpStartResult
+import io.silencelen.andvari.core.app.TwoStepResult
 import io.silencelen.andvari.core.app.VaultUnlockResult
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
@@ -590,6 +593,42 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** Stop of the check run ([IphoneTrustModel.stopCheckRun]). */
     fun stopCheckRun() = model.stopCheckRun()
 
+    /** Keep it of the offer for the login [itemId] marked as gone ([IphoneTrustModel.keepGoneLoginAnswering]). [answer] as above. */
+    fun keepGoneLogin(itemId: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.keepGoneLoginAnswering(itemId, after) }
+
+    /** Move to trash of the offer for the login [itemId] marked as gone ([IphoneTrustModel.trashGoneLoginAnswering]). [answer] as above. */
+    fun trashGoneLogin(itemId: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.trashGoneLoginAnswering(itemId, after) }
+
+    /** Later of the offer for the login [itemId] that refused its password ([IphoneTrustModel.declineBadOfferAnswering]). [answer] as above. */
+    fun declineBadOffer(itemId: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.declineBadOfferAnswering(itemId, after) }
+
+    /** Open the item of the offer for the login [itemId] that refused its password ([IphoneTrustModel.openBadOffer]). */
+    fun openBadOffer(itemId: String) = model.openBadOffer(itemId)
+
+    /** Make a new password of the offer for the login [itemId] that refused its password ([IphoneTrustModel.makeBadOfferPassword]). */
+    fun makeBadOfferPassword(itemId: String) = model.makeBadOfferPassword(itemId)
+
+    /**
+     * Show two-step sign-in on Settings' card ([IphoneTrustModel.openTwoStepAnswering]): the engine opens the two-step
+     * screen, once, only while the Settings page stands with nothing over it, nothing is busy and no other open is
+     * awaited; null when nothing was asked of the engine. It turns nothing on or off.
+     */
+    fun openTwoStep(answer: (PlainResult?) -> Unit) = answerOnce(answer) { after -> model.openTwoStepAnswering(after) }
+
+    /** Close on Settings' card Two-step sign-in: the engine closes the two-step screen ([IphoneTrustModel.closeTwoStep]). */
+    fun closeTwoStep() = model.closeTwoStep()
+
+    /**
+     * Turn off on Settings' card Two-step sign-in ([IphoneTrustModel.turnOffTwoStepAnswering]): the engine turns two-step
+     * sign-in off with [code] and the master [password], once, only while the card stands open and on with no enrolment
+     * and nothing is busy or awaited. [answer] gets the engine's answer, or null where nothing was asked of the engine.
+     */
+    fun turnOffTwoStepWithPassword(code: String, password: String, answer: (TwoStepResult?) -> Unit) =
+        answerOnce(answer) { after -> model.turnOffTwoStepAnswering(code, password, after) }
+
     /** The question of the copies open on the page, while its group and member are in the view; null otherwise. */
     val healthDuplicateAsked: Any? get() = model.healthDuplicateAsked
 
@@ -630,8 +669,44 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** Whether a create of a shared vault runs for the content handed now ([IphoneTrustModel.sharingCreating]). */
     val sharingCreating: Boolean get() = model.sharingCreating()
 
-    /** Whether the Sharing page's create may be pressed now ([IphoneTrustModel.sharingCreateFree]). */
+    /**
+     * Whether the Sharing page's create, and its answers to a shared vault offered to this account, may be pressed now
+     * ([IphoneTrustModel.sharingCreateFree]).
+     */
     val sharingCreateFree: Boolean get() = model.sharingCreateFree()
+
+    /**
+     * Accept, on the Sharing page, the shared vault offered by [prompt], the very prompt object the press was drawn from
+     * ([IphoneTrustModel.answerIncomingVaultAnswering]): once, only while that object stands, the page stands with no
+     * other page over it, nothing is busy and no other ask of the page runs. [answer] gets the engine's answer while the
+     * page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun acceptIncomingVault(prompt: AccountPrompt.IncomingVault, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.answerIncomingVaultAnswering(prompt, true, after) }
+
+    /** Decline, on the Sharing page, the shared vault offered by [prompt], as [acceptIncomingVault] accepts it. */
+    fun declineIncomingVault(prompt: AccountPrompt.IncomingVault, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.answerIncomingVaultAnswering(prompt, false, after) }
+
+    /** The number of [prompt] for its rows' ids on the Sharing page ([IphoneTrustModel.incomingNumber]). */
+    fun incomingNumber(prompt: AccountPrompt.IncomingVault): Long = model.incomingNumber(prompt)
+
+    /**
+     * Restore, on the Sharing page, the deleted shared vault [vaultId] ([IphoneTrustModel.restoreVaultAnswering]): once,
+     * with the row that stands for it now, only while that row offers the restore, the page stands with no other page
+     * over it, nothing is busy and no other ask of the page runs. [answer] gets the engine's answer while the page still
+     * stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun restoreVault(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.restoreVaultAnswering(vaultId, after) }
+
+    /** Delete, on the Sharing page, the shared vault [vaultId] ([IphoneTrustModel.deleteVaultAnswering]), as [restoreVault] restores one. */
+    fun deleteVault(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.deleteVaultAnswering(vaultId, after) }
+
+    /** Leave, on the Sharing page, the shared vault [vaultId] ([IphoneTrustModel.leaveVaultAnswering]), as [restoreVault] restores one. */
+    fun leaveVault(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.leaveVaultAnswering(vaultId, after) }
 
     /**
      * A vault's choice on the import's page ([IphoneTrustModel.setImportVaultAnswering]): the engine plans the import again
@@ -708,6 +783,25 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun saveExportBackup(passphrase: String, confirm: String, opening: Int, answer: (IphoneFile?) -> Unit) =
         answerOnce(answer) { after -> model.exportBackupAnswering(passphrase, confirm, opening, after) }
+
+    /**
+     * Delete account on Settings' card ([IphoneTrustModel.openDeletionAnswering]): the engine opens the deletion, once,
+     * only while the Settings page stands, nothing is busy and no other open is awaited; null when nothing was asked of
+     * the engine. It deletes nothing.
+     */
+    fun openDeletion(answer: (PlainResult?) -> Unit) = answerOnce(answer) { after -> model.openDeletionAnswering(after) }
+
+    /** Close on Settings' card Delete account: the engine closes the deletion ([IphoneTrustModel.closeDeletion]). */
+    fun closeDeletion() = model.closeDeletion()
+
+    /**
+     * The delete press of Settings' open card ([IphoneTrustModel.deleteAccountAnswering]): the account's deletion, asked
+     * once, with [typedEmail] as typed, [password], and [code] while the card's code field stands (else null), only while
+     * everything the model reads at the press allows it; [answer] gets the deletion's answer, or null when nothing was
+     * asked or the work ended without one.
+     */
+    fun deleteAccount(typedEmail: String, password: String, code: String?, answer: (DeletionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.deleteAccountAnswering(typedEmail, password, code, after) }
 
     /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
     fun openItem(itemId: String) = model.openItem(itemId)

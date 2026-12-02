@@ -382,6 +382,22 @@ class IphoneExportBackupFileTest {
         b.crashes.none()
     }
 
+    /** Attack: a fault of the engine while the file is made leaves a passphrase in memory, hands a file, or ends the press for good. */
+    @Test
+    fun aFaultInTheMakingZeroesBothArraysHandsNothingAndTheNextPressAsksAgain() {
+        val b = Bed()
+        b.show(view())
+        b.api.making = { throw IllegalStateException("fault-a") }
+        b.save(SAMPLE_WORD, SAMPLE_WORD)
+        assertTrue(b.api.arrays.size == 2 && b.api.arrays.all { a -> a.all { it == Char(0) } })
+        assertNull(b.taken())
+        assertEquals(emptyList(), b.api.saved)
+        assertEquals(emptyList(), b.api.notSaved)
+        b.api.making = { null }
+        b.save(SAMPLE_WORD, SAMPLE_WORD)
+        assertEquals(2, b.api.asked.size)
+    }
+
     @Test
     fun aMadeFileIsHandedOnceAndItsEndIsToldOnce() {
         val b = Bed()

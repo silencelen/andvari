@@ -149,10 +149,11 @@ class IphoneSharingPageTest {
             return rows.subList(at, rows.size)
         }
 
-        /** The ids of [vaultId]'s rows on the page, in their order, by what each says. */
+        /** The ids of [vaultId]'s lines on the page, in their order, by what each says; the presses that end a membership are left out. */
         fun vaultParts(vaultId: String): List<String> {
             val start = IphoneSharingRows.vaultRowId(vaultId, "")
-            return page().map { it.id }.filter { it.startsWith(start) }.map { it.removePrefix(start) }
+            val ends = setOf(IphoneSharingRows.RESTORE, IphoneSharingRows.DELETE, IphoneSharingRows.LEAVE)
+            return page().map { it.id }.filter { it.startsWith(start) }.map { it.removePrefix(start) }.filter { it !in ends }
         }
     }
 
@@ -357,9 +358,12 @@ class IphoneSharingPageTest {
         b.crashes.none()
     }
 
-    /** Attack: a press on the page beside the way back, the create and the Lock; the page reaching for the shared vaults or the contacts. */
+    /**
+     * Attack: a press on the page beside the way back, a vault's own ends, the create and the Lock; the page reaching for
+     * the shared vaults or the contacts while it is drawn.
+     */
     @Test
-    fun noPressButTheWayBackTheCreateAndTheLockAndNoCallOfTheVaultsOrTheContacts() {
+    fun noPressButTheWayBackTheEndsTheCreateAndTheLockAndNoCallOfTheVaultsOrTheContacts() {
         val b = Bed()
         b.api.shared = listOf(
             row("a", offer = OwnershipOfferRow(PersonName.Unverified("Ann"), toMe = true, expiresAtMs = DAY_MS), changeWaiting = true, waiting = waitingOf("a")),
@@ -371,11 +375,17 @@ class IphoneSharingPageTest {
         b.api.contactsReached = 0
         b.open()
         val pressable = b.page().filter { it !is IphoneRow.Title && it !is IphoneRow.Line }
-        assertEquals(listOf(BACK, IphoneSharingRows.CREATE_NAME, IphoneSharingRows.CREATE, IphoneVaultRows.LOCK), pressable.map { it.id }, "${b.page().map { it.id }}")
+        val ends = listOf(
+            IphoneSharingRows.vaultRowId("a", IphoneSharingRows.LEAVE),
+            IphoneSharingRows.vaultRowId("c", IphoneSharingRows.LEAVE),
+            IphoneSharingRows.vaultRowId("o", IphoneSharingRows.RESTORE),
+        )
+        assertEquals(listOf(BACK) + ends + listOf(IphoneSharingRows.CREATE_NAME, IphoneSharingRows.CREATE, IphoneVaultRows.LOCK), pressable.map { it.id }, "${b.page().map { it.id }}")
         assertIs<IphoneRow.Back>(pressable[0])
-        assertIs<IphoneRow.Input>(pressable[1])
-        assertIs<IphoneRow.Press>(pressable[2])
-        assertIs<IphoneRow.Press>(pressable[3])
+        for (i in 1..3) assertIs<IphoneRow.Press>(pressable[i])
+        assertIs<IphoneRow.Input>(pressable[4])
+        assertIs<IphoneRow.Press>(pressable[5])
+        assertIs<IphoneRow.Press>(pressable[6])
         b.seen()
         b.ids()
         b.back()
@@ -551,6 +561,36 @@ class IphoneSharingPageTest {
         b.seen()
         assertFalse(b.m.sharingOnShow(), "not there again")
         assertTrue(SHARING in b.ids() && BACK !in b.ids(), "${b.ids()}")
+        b.crashes.none()
+    }
+
+    /** Three different days: each slot carries its own field's day, never another's. */
+    @Test
+    fun eachDaySlotCarriesItsOwnField() {
+        val d1 = DAY_MS
+        val d2 = d1 + 9L * 86_400_000L
+        val d3 = d1 + 23L * 86_400_000L
+        val b = Bed()
+        b.api.shared = listOf(
+            row(
+                "d",
+                role = RoleInVault.OWNER,
+                deleted = true,
+                purgeAtMs = d1,
+                heldUntilMs = d2,
+                offer = OwnershipOfferRow(PersonName.Contact("Lee"), toMe = false, expiresAtMs = d3),
+            ),
+        )
+        b.seen()
+        b.open()
+        val p = IphoneSharingRows
+        assertEquals(3, listOf(daySlot(d1), daySlot(d2), daySlot(d3)).distinct().size, "the bed: three days")
+        assertEquals(listOf(daySlot(d1)), assertIs<IphoneText.Ph>(b.line(p.vaultRowId("d", p.DELETED)).text).args, "grace end")
+        assertEquals(listOf(daySlot(d2)), assertIs<IphoneText.Ph>(b.line(p.vaultRowId("d", p.HELD_UNTIL)).text).args, "held until")
+        assertEquals(
+            IphoneText.approvedNamed(IphoneApproved.OWNERSHIP_OFFER_NOTE, NameSlot.said("Lee"), NameSlot.said("Team"), NameSlot.said(daySlot(d3))).shown(),
+            b.line(p.vaultRowId("d", p.OFFER)).text.shown(),
+        )
         b.crashes.none()
     }
 }

@@ -76,19 +76,24 @@ class Place internal constructor(val phase: AppPhase, val screen: KClass<*>?) {
 }
 
 /**
- * What is said. At most one of [own], [key] and [line] is set; with none of them, the result it goes with is said in
- * its own words (a trouble, or the intent's own refusal). [kept] is the account this phone keeps that a kept-account
- * line names ([ModelLine.KEPT_ACCOUNT_SIGN_OUT_FIRST] and its kin); null otherwise.
+ * What is said. At most one of [own], [placeholder], [key] and [line] is set; with none of them, the result it goes
+ * with is said in its own words (a trouble, or the intent's own refusal). [kept] is the account this phone keeps that a
+ * kept-account line names ([ModelLine.KEPT_ACCOUNT_SIGN_OUT_FIRST] and its kin); null otherwise. [placeholder] is an
+ * answer the phone says in an entry of its own, as Android's screen says it.
  */
 class Words internal constructor(
     val own: ModelLine?,
     val key: CopyKey?,
     val line: CopyLine?,
     val kept: MasterPasswordPrompt? = null,
+    val placeholder: IphonePlaceholder? = null,
 ) {
     companion object {
         /** One of the model's own lines. */
         fun own(line: ModelLine): Words = Words(line, null, null)
+
+        /** An answer said in the phone's own entry. */
+        fun ph(placeholder: IphonePlaceholder): Words = Words(null, null, null, null, placeholder)
 
         /** An engine key's sentence. */
         fun key(key: CopyKey): Words = Words(null, key, null)

@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
@@ -7,15 +8,18 @@ import io.silencelen.andvari.core.app.OwnershipOfferRow
 import io.silencelen.andvari.core.app.PersonName
 import io.silencelen.andvari.core.app.RoleInVault
 import io.silencelen.andvari.core.app.SharedVaultRow
+import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.VaultLogState
 import io.silencelen.andvari.core.app.content.ItemText
 
 /**
  * The Sharing page of the open vault, as Android's Sharing page draws its first section: a way back to the list
- * ([IphoneActions.closeSharing]), the page's title and the section's title, then each shared vault of the account
- * ([AccountSnapshot.vaults]) in the snapshot's order, with its name, its role line and its state lines, the name field
- * and the press that creates a shared vault, and one quiet line for what the page does not draw yet. That press is the
- * only one on it that acts; the vaults' rows change nothing. Every row is made from the snapshot
+ * ([IphoneActions.closeSharing]), the page's title, the shared vaults offered to this account that wait for an answer
+ * with Accept and Decline, the section's title, then each shared vault of the account
+ * ([AccountSnapshot.vaults]) in the snapshot's order, with its name, its role line, its state lines and the presses that
+ * end or bring back the membership (Restore, Delete, Leave), the name field and the press that creates a shared vault,
+ * and one quiet line for what the page does not draw yet. Those presses are the only ones on it that act; the vaults'
+ * other rows change nothing. Every row is made from the snapshot
  * of this drawing, so a vault that leaves the account's list leaves the page. A name a person or a server chose is shown
  * as one safe line ([ItemText.label]), inside a sentence too.
  */
@@ -29,6 +33,13 @@ internal object IphoneSharingRows {
 
     /** What a row of one vault carries before the vault's id. */
     private const val VAULT = "vault.sharing.vault"
+
+    /** The title over the shared vaults offered to this account, and what a row of one offer carries before its vault's id. */
+    const val INCOMING_TITLE = "vault.sharing.incoming.title"
+    private const val INCOMING = "vault.sharing.incoming"
+    const val INCOMING_LINE = "line"
+    const val INCOMING_ACCEPT = "accept"
+    const val INCOMING_DECLINE = "decline"
 
     const val NAME = "name"
     const val ROLE = "role"
@@ -45,6 +56,21 @@ internal object IphoneSharingRows {
     const val OFFER = "offer"
     const val UNFINISHED_MOVE = "unfinishedMove"
 
+    /** The presses that end or bring back a membership, each the last part of its vault's row id. */
+    const val RESTORE = "restore"
+    const val DELETE = "delete"
+    const val LEAVE = "leave"
+
+    /** Restore is offered, as on Android: this account owns the vault and it is deleted. */
+    internal fun restoreOffered(v: SharedVaultRow): Boolean = v.role == RoleInVault.OWNER && v.deleted
+
+    /** Delete is offered, as on Android: this account owns the vault, it is not deleted, and it may be written. */
+    internal fun deleteOffered(v: SharedVaultRow): Boolean = v.role == RoleInVault.OWNER && !v.deleted && v.writable
+
+    /** Leave is offered, as on Android: this account is a member but not the owner, and was neither removed nor purged. */
+    internal fun leaveOffered(v: SharedVaultRow): Boolean =
+        v.role != null && v.role != RoleInVault.OWNER && v.log != VaultLogState.REMOVED && v.log != VaultLogState.PURGED
+
     /** What stands between the parts of a vault's role line, as Android joins them. */
     private const val PARTS = " · "
 
@@ -56,14 +82,66 @@ internal object IphoneSharingRows {
         // Leaving the page asks nothing of the engine: the way back is never held.
         rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), true) { actions.closeSharing() }
         rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.SHARING), false, false)
+        rows += incomingRows(form, account, actions)
         rows += IphoneRow.Title(VAULTS_TITLE, IphoneSentences.placeholder(IphonePlaceholder.SHARED_VAULTS), true, false)
         for (v in account.vaults) {
             rows += IphoneRow.Line(vaultRowId(v.vaultId, NAME), vaultName(v), IphoneLineLook.PLAIN)
             rows += IphoneRow.Line(vaultRowId(v.vaultId, ROLE), IphoneText.Plain(roleLine(v)), IphoneLineLook.QUIET)
             rows += stateLines(v)
+            rows += endRows(form, v, actions)
         }
         rows += createRows(form, actions)
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        return rows
+    }
+
+    /**
+     * The shared vaults offered to this account that wait for the person's answer, as Android draws these prompts: only
+     * while one stands, a title, then for each offer in the snapshot's order its line (the person's label and the vault's
+     * name each as one safe line), Accept and Decline. A press answers the very prompt object it was drawn from, only while
+     * that object stands ([IphoneActions.acceptIncomingVault], [IphoneActions.declineIncomingVault]); the rows' ids carry
+     * the object's own number ([IphoneActions.incomingNumber]) after its asking; both are enabled while
+     * nothing is busy and no ask of the page runs. No other kind of prompt is drawn here.
+     */
+    private fun incomingRows(form: IphoneForm, account: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val offers = account.prompts.filterIsInstance<AccountPrompt.IncomingVault>()
+        if (offers.isEmpty()) return emptyList()
+        val free = actions.sharingCreateFree
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title(INCOMING_TITLE, IphoneSentences.placeholder(IphonePlaceholder.PROMPTS), true, false)
+        for (p in offers) {
+            // The prompt object's own number follows its asking: a renewed prompt of the same asking gets new ids.
+            val at = "$INCOMING.${idPart(p.vaultId)}.${p.addSeq}.${actions.incomingNumber(p)}"
+            rows += IphoneRow.Line("$at.$INCOMING_LINE", line(p.line), IphoneLineLook.PLAIN)
+            rows += form.press("$at.$INCOMING_ACCEPT", IphoneText.of(CopyKey.INCOMING_ACCEPT), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                actions.acceptIncomingVault(p) { run.done() }
+            }
+            rows += form.press("$at.$INCOMING_DECLINE", IphoneText.of(CopyKey.INCOMING_DECLINE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.declineIncomingVault(p) { run.done() }
+            }
+        }
+        return rows
+    }
+
+    /**
+     * The presses that end or bring back this account's membership of [v], after its state lines, each only under
+     * Android's condition and in Android's quieter look: Restore, Delete this vault, Leave this vault. No question comes
+     * first, as on Android. A press acts on the row that stands then for the same vault, and only while its condition
+     * still holds there ([IphoneActions.restoreVault], [IphoneActions.deleteVault], [IphoneActions.leaveVault]); each
+     * is enabled while nothing is busy and no ask of the page runs.
+     */
+    private fun endRows(form: IphoneForm, v: SharedVaultRow, actions: IphoneActions): List<IphoneRow> {
+        val vaultId = v.vaultId
+        val free = actions.sharingCreateFree
+        val rows = ArrayList<IphoneRow>()
+        fun end(part: String, placeholder: IphonePlaceholder, ask: (String, (VaultActionResult?) -> Unit) -> Unit) {
+            rows += form.press(vaultRowId(vaultId, part), IphoneSentences.placeholder(placeholder), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                ask(vaultId) { run.done() }
+            }
+        }
+        if (restoreOffered(v)) end(RESTORE, IphonePlaceholder.VAULT_RESTORE, actions::restoreVault)
+        if (deleteOffered(v)) end(DELETE, IphonePlaceholder.VAULT_DELETE, actions::deleteVault)
+        if (leaveOffered(v)) end(LEAVE, IphonePlaceholder.VAULT_LEAVE, actions::leaveVault)
         return rows
     }
 

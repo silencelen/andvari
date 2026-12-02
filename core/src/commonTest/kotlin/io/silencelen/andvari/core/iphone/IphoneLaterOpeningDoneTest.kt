@@ -256,4 +256,27 @@ class IphoneLaterOpeningDoneTest {
         assertEquals(ModelLine.WENT_WRONG, b.own())
         b.crashes.none()
     }
+
+    /** A caller's own words for a done answer: said in the opening it was asked in, nothing in a later one; the step runs. */
+    @Test
+    fun aCallersOwnWordsForADoneAreSaidOnlyInItsOwnOpening() {
+        val b = Bed()
+        val same = b.api.hold()
+        b.m.runSaying({ vaults.createVault("A") }, { _: VaultActionResult -> Words.own(ModelLine.WENT_WRONG) })
+        b.seen()
+        same.complete(VaultActionResult.DONE)
+        b.seen()
+        assertEquals(ModelLine.WENT_WRONG, b.own(), "same opening: the caller's line")
+        val late = b.api.hold()
+        var stepped = false
+        b.m.runSaying({ vaults.createVault("B") }, { _: VaultActionResult -> Words.own(ModelLine.WENT_WRONG) }) { stepped = true }
+        b.seen()
+        b.reopen()
+        assertNull(b.m.said.value, "the bed: nothing before")
+        late.complete(VaultActionResult.DONE)
+        b.seen()
+        assertNull(b.m.said.value, "later opening: nothing")
+        assertTrue(stepped, "the step ran")
+        b.crashes.none()
+    }
 }
