@@ -42,7 +42,7 @@ class UnlockKeepsTheAcceptWaitingTest : SentPlaceBed() {
         return b.adoption(v)
     }
 
-    private fun notKnown(v: String) = Adoption.AnswerNotKnown(v, accepted = true, adopted = false).toString()
+    private fun notKnown(v: String) = Adoption.AcceptWaits(v).toString()
 
     private fun unlocked(server: Server, state: SharedState, device: MemoryDeviceState) = engine(server, bob, state, mapOf(alice.userId to alice.pub), device)
 
@@ -154,6 +154,39 @@ class UnlockKeepsTheAcceptWaitingTest : SentPlaceBed() {
         assertEquals(
             listOf("the accept" to notKnown(v), "the unlock's reopen" to notKnown(v), "a key in memory" to false, "reads failing" to notKnown(v)).toString(),
             listOf("the accept" to accepted.toString(), "the unlock's reopen" to reopen.toString(), "a key in memory" to held, "reads failing" to down.toString()).toString(),
+        )
+    }
+
+    /**
+     * Bob accepts on this device while reads of the vault's log get no answer; the account's write works, so the accept is
+     * recorded. The answer is that the accept waits for its read, never that its outcome is not known: at the answer, at
+     * the rules of adoption, and at the reopening at an unlock after a new start. One read begun after the accept was seen
+     * completes, and the vault is adopted. By the answers' names, so that the case also runs against an engine that has no
+     * such answer.
+     */
+    @Test fun anAcceptRecordedHereWaitsForItsReadAtTheRulesAndAtAReopenThenOneReadTakesIt() = bounded {
+        val server = Server()
+        val state = SharedState()
+        val device = MemoryDeviceState()
+        val b = unlocked(server, state, device)
+        val v = invited(server, b)
+        server.logReadsDown = true
+        val accepted = b.answerIncoming(assertIs<Adoption.AskAccept>(b.adoption(v)), accept = true)
+        val record = state.doc.accepted[v]?.decision
+        val rules = b.adoption(v)
+        val again = restarted(server, state, device)
+        val reopen = again.reopenAdopted(v)
+        val held = again.adoptionSettled(v)
+        server.logReadsDown = false
+        val fetches = server.fetches
+        val up = sync(server, again, v)
+        assertEquals(
+            listOf("the record" to AcceptedRecord.ACCEPT, "the accept" to "AcceptWaits", "the rules" to "AcceptWaits", "the reopen after a new start" to "AcceptWaits",
+                "a key in memory" to false, "after one read" to "Adopted", "reads" to 1).toString(),
+            listOf("the record" to record, "the accept" to accepted::class.simpleName, "the rules" to rules::class.simpleName,
+                "the reopen after a new start" to reopen::class.simpleName, "a key in memory" to held, "after one read" to up::class.simpleName,
+                "reads" to (server.fetches - fetches)).toString(),
+            "the accept: $accepted, the rules: $rules, the reopen: $reopen, then: $up",
         )
     }
 

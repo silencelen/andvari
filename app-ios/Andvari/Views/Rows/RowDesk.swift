@@ -118,6 +118,10 @@ final class RowDesk: ObservableObject {
     @Published private(set) var revealed: Set<String> = []
     private var revealedKey = ""
     @Published var fileToSave: RowFile?
+    /// The tap of the press that asks a file whose chooser is open; nil while none is.
+    @Published var fileAsker: IphoneTap?
+    /// The tap of a chooser that has just closed, kept until its answer takes it or the next chooser opens.
+    var closedAsker: IphoneTap?
 
     /// The text of input `id`, or nothing where it was typed under another key or another reset number.
     func text(_ id: String, shape: RowShape) -> String {
@@ -185,7 +189,7 @@ final class RowDesk: ObservableObject {
 
     /// A press with the texts of exactly its `sends` and its `mayBeEmpty`, the latter empty where nothing was typed. A press that returns a file asks the shared code for it and
     /// keeps it for the system's sheet for saving a file. A press that gives a clip asks the shared code for it and
-    /// copies it with its own time; it keeps nothing.
+    /// copies it with its own time; it keeps nothing. A press that asks a file opens the chooser for its tap.
     func press(_ row: IphoneRow.Press, shape: RowShape) {
         guard canPress(row, shape: shape) else { return }
         var given: [String: String] = [:]
@@ -195,7 +199,10 @@ final class RowDesk: ObservableObject {
         for id in row.mayBeEmpty {
             given[id] = text(id, shape: shape)
         }
-        if row.givesClip {
+        if row.asksFile {
+            closedAsker = nil
+            fileAsker = row.tap
+        } else if row.givesClip {
             if let clip = RowNames.clip(row.tap) {
                 Clipboard.copy(clip.text, goneAfter: clip.goneAfter)
             }
@@ -206,6 +213,32 @@ final class RowDesk: ObservableObject {
         } else {
             RowNames.press(row.tap, typed: given)
         }
+    }
+
+    /// The file a run of a press handed the list's form, taken once and kept for the system's sheet for saving a file;
+    /// nothing where none waits for this list.
+    func takeFile(_ list: IphoneRowList) {
+        if let file = RowNames.takeFile(list) {
+            fileToSave = file
+        }
+    }
+
+    /// The chooser closed: its tap is kept for its answer, and no chooser is open. A second closing changes nothing.
+    func closeAsker() {
+        if let open = fileAsker {
+            closedAsker = open
+            fileAsker = nil
+        }
+    }
+
+    /// The tap the chooser's answer goes to, whether the chooser has closed yet or not; afterwards neither is kept.
+    func takeAsker() -> IphoneTap? {
+        let asker = fileAsker ?? closedAsker
+        closedAsker = nil
+        if fileAsker != nil {
+            fileAsker = nil
+        }
+        return asker
     }
 }
 #endif

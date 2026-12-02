@@ -138,6 +138,8 @@ sealed class IphoneText {
             if (result.done) return null
             result.sentence?.let { return of(it) }
             if (result == VaultActionResult.SENT_PENDING) return Plain(IphoneApproved.VAULT_CHANGE_WAITING)
+            // An accept saved whose vault waits for its read: no trouble and nothing to try again.
+            if (result == VaultActionResult.ACCEPT_WAITS) return Ph(IphonePlaceholder.INCOMING_ACCEPT_WAITS, emptyList())
             if (result == ComparisonResult.NOT_SAVED) return Plain(IphoneApproved.COMPARE_MATCHED_NOT_SAVED)
             result.trouble?.let { return IphoneOutcomeWords.trouble(it, retryAfterSeconds) }
             return IphoneOutcomeWords.refusal(result) ?: Ph(IphonePlaceholder.REFUSAL, emptyList())
@@ -295,6 +297,10 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- generic ----
     RESERVED_COPY("reserved copy key"),
     AWAITING_OWNER("awaiting the owner's words"),
+    INCOMING_ACCEPT_WAITS(
+        "your accept is saved: the vault opens here once this device has read its history",
+        words = "Your answer is saved. andvari checks the vault's history with the server before it opens the vault here. You don't need to do anything.",
+    ),
     REFUSAL("result without wording", words = "andvari couldn't do that."),
     TROUBLE("trouble without wording"),
     WORKING("working", words = "Working…"),
@@ -424,6 +430,22 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     LIST_NOTES("notes", words = "Notes"),
     LIST_CARDS("cards", words = "Cards"),
     LIST_ALL_VAULTS("all vaults", words = "All vaults"),
+    TRASH("trash", words = "Trash"),
+    TRASH_DELETED_ON("deleted", words = "Deleted {0}"),
+    TRASH_NOT_READ_YET("not read yet; restore reads it first", words = "Not read yet. Restore reads it first."),
+    TRASH_UNREADABLE("no readable version: it can only be deleted forever", words = "No version of this item can be read, so it can only be deleted forever."),
+    TRASH_PURGE("delete forever", words = "Delete forever"),
+    TRASH_PURGE_CONFIRM("delete forever, now", words = "Delete it forever now"),
+    SYNC_NOW("sync now", words = "Sync now"),
+    SETTINGS("settings", words = "Settings"),
+    ACCOUNT_ID_TITLE("your account ID", words = "Your account ID"),
+    ACCOUNT_ID_LINE("the same ID is on your recovery kit and in andvari's emails about this account, except those about a request for the operator's help", words = "The same ID is on your recovery kit and in andvari's emails about this account, except the emails about a request for the operator's help."),
+    SETTINGS_ASKING_LEFT_OUT("settings that ask the server are hidden on a stopped copy", words = "andvari stopped using this server on this device, so the settings that ask it are hidden. They come back after you sign out and sign in again."),
+    POLICY_AUTO_LOCK("locks after N idle seconds (server policy)", words = "Locks after {0} seconds without use, as your server sets."),
+    POLICY_AUTO_LOCK_ONE("locks after one idle second (server policy)", words = "Locks after 1 second without use, as your server sets."),
+    POLICY_CLIPBOARD("clears a copied secret after N seconds (server policy)", words = "Clears a copied password after {0} seconds, as your server sets."),
+    POLICY_CLIPBOARD_ONE("clears a copied secret after one second (server policy)", words = "Clears a copied password after 1 second, as your server sets."),
+    POLICY_NOT_READ("the server's policy has not been read yet", words = "andvari hasn't read your server's rules yet."),
     LIST_SHARED_VAULT("shared vault", words = "Shared vault"),
     SIGNED_OUT_BY_SERVER_OPEN("signed out by the server: this is this device's copy, read-only, and nothing is sent; lock, then sign in again", words = "The server signed this device out. You're reading the copy on this device: nothing is sent, and nothing can be changed. To sync again, lock, then sign in."),
     ITEM_BACK("back", words = "Back"),
@@ -480,6 +502,13 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     HISTORY_RESTORE_CONFIRM("restore this version?", words = "Restore this version?"),
     HISTORY_RESTORE_CONFIRM_BODY("the item's current version is replaced by the one from (date); the replaced version stays in its history", words = "The item's current version is replaced by the one from {0}. The replaced version stays in its earlier versions."),
     TRASH_RESTORE("restore", words = "Restore"),
+    MOVE_OR_COPY("move or copy to another vault", words = "Move or copy to another vault"),
+    MOVE_NO_TARGETS("no other vault can take it", words = "There's no other vault this item can go to."),
+    COPY_TO_VAULT("copy here", words = "Copy here"),
+    MOVE_TO_VAULT("move here", words = "Move here"),
+    ATTACHMENTS("files", words = "Files"),
+    ATTACHMENT_SAVE("save to device", words = "Save a copy"),
+    ATTACHMENT_SAVE_COPY_STOPPED("a file cannot be fetched: this copy stopped using its server", words = "andvari can't fetch this file: it stopped using this server on this device."),
     SIGN_IN_BUTTON("sign in"),
     TWO_STEP_CODE_FIELD("two-step sign-in code", words = "Code from your authenticator app"),
     SIGN_IN_START_AGAIN("start the sign-in again"),

@@ -220,7 +220,7 @@ class FirstEntryPlaceTest : SentPlaceBed() {
     }
 
     private fun expected(c: Declined) = listOf(
-        "the accept" to Adoption.AnswerNotKnown(c.v, accepted = true, adopted = false).toString(), "adopted at the next sync" to false,
+        "the accept" to Adoption.AcceptWaits(c.v).toString(), "adopted at the next sync" to false,
         "adopted after a start" to false, "after one read" to "Removed", "adopted then" to false, "sent since the accept" to 0, "leaves signed" to 1,
     ).toString()
 

@@ -464,6 +464,56 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** The vault's choices close, the vault as it was ([IphoneTrustModel.cancelListVaults]). */
     fun cancelListVaults() = model.cancelListVaults()
 
+    /**
+     * The Trash on the vault's list ([IphoneTrustModel.openTrashAnswering]): the engine reads it once
+     * ([VaultContent.openTrash]), only while the list stands. [answer] gets the engine's answer, or null where nothing was
+     * launched.
+     */
+    fun openTrash(answer: (ActionResult?) -> Unit) = answerOnce(answer) { after -> model.openTrashAnswering(after) }
+
+    /** The Trash's way back: what it read goes and the list stands again ([IphoneTrustModel.closeTrash]). */
+    fun closeTrash() = model.closeTrash()
+
+    /**
+     * Restore on the Trash's entry [itemId] of the Trash's opening [opening] ([IphoneTrustModel.restoreFromTrashAnswering]):
+     * the engine restores it only where that entry is listed in that opening and may be restored; null when nothing was
+     * asked of the engine.
+     */
+    fun restoreFromTrash(itemId: String, opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.restoreFromTrashAnswering(itemId, opening, after) }
+
+    /**
+     * Delete forever on the Trash's entry [itemId] of the opening [opening]: its second step stands in place
+     * ([IphoneTrustModel.askPurgeFromTrash]), and nothing is deleted.
+     */
+    fun askPurgeFromTrash(itemId: String, opening: Any) = model.askPurgeFromTrash(itemId, opening)
+
+    /** The second step's back: it goes and the entry stays ([IphoneTrustModel.keepInTrash]). */
+    fun keepInTrash(itemId: String) = model.keepInTrash(itemId)
+
+    /**
+     * The second step's press for the entry [itemId] of the opening [opening] ([IphoneTrustModel.purgeFromTrashAnswering]):
+     * the engine deletes it forever only where its second step stands; null when nothing was asked of the engine.
+     */
+    fun purgeFromTrash(itemId: String, opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.purgeFromTrashAnswering(itemId, opening, after) }
+
+    /**
+     * Sync now on the vault's list ([IphoneTrustModel.syncNowAnswering]): the engine syncs once ([VaultContent.refresh]),
+     * only while nothing is busy and no other sync of this press runs. [answer] gets the engine's answer, or null where
+     * nothing was launched.
+     */
+    fun syncNow(answer: (ActionResult?) -> Unit) = answerOnce(answer) { after -> model.syncNowAnswering(after) }
+
+    /**
+     * Settings on the vault's list: its page stands in place of the list ([IphoneTrustModel.openSettings]), only while
+     * the list stands and nothing is busy. Nothing is asked of the engine.
+     */
+    fun openSettings() = model.openSettings()
+
+    /** The Settings page's way back: the list stands again as it was ([IphoneTrustModel.closeSettings]). */
+    fun closeSettings() = model.closeSettings()
+
     /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
     fun openItem(itemId: String) = model.openItem(itemId)
 
@@ -513,6 +563,43 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun restoreVersion(itemId: String, opening: Any, rev: Long, answer: (ActionResult?) -> Unit) =
         answerOnce(answer) { after -> model.restoreVersionAnswering(itemId, opening, rev, after) }
+
+    /**
+     * Show the password the earlier version [rev] of the item [itemId] held, on its page
+     * ([IphoneTrustModel.showVersionPassword]): read once from the engine, only where that version holds one.
+     */
+    fun showVersionPassword(itemId: String, rev: Long) = model.showVersionPassword(itemId, rev)
+
+    /** Hide the password of the earlier version [rev] of the item [itemId] again ([IphoneTrustModel.hideVersionPassword]). */
+    fun hideVersionPassword(itemId: String, rev: Long) = model.hideVersionPassword(itemId, rev)
+
+    /**
+     * Move or copy on the page of the item [itemId]: its choices of another vault open there
+     * ([IphoneTrustModel.openMoveChoices]); nothing is asked of the engine.
+     */
+    fun openMoveChoices(itemId: String) = model.openMoveChoices(itemId)
+
+    /**
+     * Back on the choices [choices] of the page of the item [itemId]: an unfinished move or copy is cancelled and they
+     * close ([IphoneTrustModel.closeMoveChoices]).
+     */
+    fun closeMoveChoices(itemId: String, choices: Any) = model.closeMoveChoices(itemId, choices)
+
+    /**
+     * Copy, or where [move] move, the item [itemId] to the vault [targetVaultId] from the choices [choices] open on its
+     * page ([IphoneTrustModel.moveOrCopyAnswering]): the engine is asked only where those very choices stand and offer
+     * that vault; null when nothing was asked of the engine.
+     */
+    fun moveOrCopyItem(itemId: String, choices: Any, targetVaultId: String, move: Boolean, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.moveOrCopyAnswering(itemId, choices, targetVaultId, move, after) }
+
+    /**
+     * Save a copy of the file [attachmentId] of the item [itemId] from the opening [opening] of its page
+     * ([IphoneTrustModel.saveItemFileAnswering]): [answer] gets the one file to hand the phone, or null where nothing is
+     * to be handed (nothing asked, a message said, an answer the page may no longer show).
+     */
+    fun saveItemFile(itemId: String, opening: Any, attachmentId: String, answer: (IphoneFile?) -> Unit) =
+        answerOnce(answer) { after -> model.saveItemFileAnswering(itemId, opening, attachmentId, after) }
 
     /**
      * Edit on the page of the item [itemId] ([IphoneTrustModel.openItemEditor]): an editor of a new number stands in

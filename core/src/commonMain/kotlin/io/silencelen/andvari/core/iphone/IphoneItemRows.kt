@@ -63,6 +63,32 @@ internal object IphoneItemRows {
     /** The question whether to delete, standing at the Delete press's place. */
     const val DELETE_ASK = "$DELETE.ask"
 
+    /** The closed press of a move or copy to another vault, before a dot and the item's id; the root of its choices' ids. */
+    const val MOVE = "vault.item.move"
+    const val MOVE_BACK = "$MOVE.back"
+    const val MOVE_NONE = "$MOVE.none"
+
+    /** The line of the engine's message of a move or copy that was not done. */
+    const val MOVE_SAID = "$MOVE.said"
+
+    /** The root of a target vault's rows, before a dot, the vault's id and their own mark. */
+    private const val MOVE_TO = "$MOVE.to"
+
+    /** The label of the item's files; the line of a Save that gave no file. */
+    const val FILES = "vault.item.files"
+    const val FILES_SAID = "$FILES.said"
+
+    /** The root of a file's rows, before a dot, the file's id and their own mark. */
+    const val FILE = "vault.item.file"
+    private const val FILE_NAME = ".name"
+    private const val FILE_SAVE = ".save"
+
+    /** What stands between a file's name and its size, as Android's page writes it. */
+    private const val FILE_PARTS = "  ·  "
+
+    /** The bytes of a megabyte. */
+    private const val MEGABYTE = 1024L * 1024L
+
     /** What the question's line adds to the question's id. */
     private const val ASK_LINE = ".line"
 
@@ -75,6 +101,9 @@ internal object IphoneItemRows {
 
     /** What a value's row adds to its label's id. */
     private const val VALUE = ".value"
+
+    /** What the rows of the password an earlier version held add to that version's id. */
+    private const val PASSWORD_PART = ".password"
 
     /** What a secret's show and hide presses add to its label's id, before the item's id. */
     private const val SHOW = ".show."
@@ -145,12 +174,110 @@ internal object IphoneItemRows {
             }
         }
         if (d.hasNotes) addSecret(NOTES, IphonePlaceholder.ITEM_NOTES, SecretField.NOTES)
+        if (page != null) rows += fileRows(form, page, content, d, busy, actions)
         if (page != null) rows += historyRows(form, page, content, busy, actions)
         if (page != null && canDelete(d, content.state)) {
             if (d.type in EDIT_KINDS) rows += editPress(form, page, busy, actions)
             rows += deleteRows(form, page, d, busy, actions)
         }
+        if (page != null) rows += moveRows(form, page, content, busy, actions)
         return rows
+    }
+
+    /**
+     * Move or copy to another vault, as Android's page ends: while [page] holds no choices, the quiet press that opens
+     * them ([IphoneActions.openMoveChoices]), only where something can be saved ([IphoneVaultRows.canAdd]) and not while
+     * the Delete question stands. While it holds them: the engine's message of a try that was not done, in the error
+     * look; the quiet Back ([IphoneActions.closeMoveChoices]); the line that says no vault can take the item where the
+     * engine offers none; else per vault the engine offers, in its order, its name, the line that everyone in it will
+     * see the item where it is not the personal vault, Copy and, where the engine allows the item to move out, Move
+     * ([IphoneActions.moveOrCopyItem]). Every press of the choices carries the token of their opening and is enabled only
+     * while nothing is busy and no try of theirs runs; a target's ids carry the vault's id.
+     */
+    private fun moveRows(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, content: VaultContent, busy: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val itemId = page.itemId
+        val state = content.state
+        val choices = page.moveOpen
+        if (choices == null) {
+            if (page.deleteAsked || !IphoneVaultRows.canAdd(state)) return emptyList()
+            val label = IphoneSentences.placeholder(IphonePlaceholder.MOVE_OR_COPY)
+            return listOf(
+                form.press("$MOVE.$itemId", label, null, IphonePressStyle.QUIET, !busy && !page.deleting, false, emptyList()) { _, run ->
+                    actions.openMoveChoices(itemId)
+                    run.done()
+                },
+            )
+        }
+        val idle = !busy && !state.busy && !page.moving
+        val rows = ArrayList<IphoneRow>()
+        page.moveSaid?.let { rows += IphoneRow.Line(MOVE_SAID, IphoneText.Plain(it), IphoneLineLook.ERROR) }
+        rows += form.press(MOVE_BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), null, IphonePressStyle.QUIET, !page.moving, false, emptyList()) { _, run ->
+            actions.closeMoveChoices(itemId, choices)
+            run.done()
+        }
+        val targets = content.moveTargets(itemId)
+        if (targets.isEmpty()) {
+            rows += IphoneRow.Line(MOVE_NONE, IphoneSentences.placeholder(IphonePlaceholder.MOVE_NO_TARGETS), IphoneLineLook.PLAIN)
+            return rows
+        }
+        val canMove = content.canMoveOut(itemId)
+        for (t in targets) {
+            val root = "$MOVE_TO.${t.vaultId}"
+            val vaultId = t.vaultId
+            rows += IphoneRow.Line("$root.name", IphoneText.Plain(t.name), IphoneLineLook.PLAIN)
+            if (!t.personal) rows += IphoneRow.Line("$root.shared", IphoneSentences.placeholder(IphonePlaceholder.ITEM_SHARED_VAULT_SEES), IphoneLineLook.QUIET)
+            rows += form.press("$root.copy", IphoneSentences.placeholder(IphonePlaceholder.COPY_TO_VAULT), null, IphonePressStyle.QUIET, idle, false, emptyList()) { _, run ->
+                actions.moveOrCopyItem(itemId, choices, vaultId, move = false) { run.done() }
+            }
+            if (canMove) {
+                rows += form.press("$root.move", IphoneSentences.placeholder(IphonePlaceholder.MOVE_TO_VAULT), null, IphonePressStyle.QUIET, idle, false, emptyList()) { _, run ->
+                    actions.moveOrCopyItem(itemId, choices, vaultId, move = true) { run.done() }
+                }
+            }
+        }
+        return rows
+    }
+
+    /**
+     * The item's files, as Android's page lists them, only where the detail lists one: a quiet label; the line of the
+     * last Save that gave no file, in the error look (the engine's message, or the stopped copy's line); then per file,
+     * in the detail's order, its name and size on one plain line and the quiet Save press
+     * ([IphoneActions.saveItemFile]), which carries this opening of the page and is enabled only while nothing is busy
+     * and no read of a file runs. The press's run ends by handing the phone the file, where one is answered.
+     */
+    private fun fileRows(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, content: VaultContent, d: ItemDetail, busy: Boolean, actions: IphoneActions): List<IphoneRow> {
+        if (d.attachments.isEmpty()) return emptyList()
+        val itemId = page.itemId
+        val files = page.files
+        val opening = files.opening
+        val idle = !busy && !content.state.busy && files.asked == null && !page.owner.fileReadRuns
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line(FILES, IphoneSentences.placeholder(IphonePlaceholder.ATTACHMENTS), IphoneLineLook.QUIET)
+        when {
+            files.stopped -> rows += IphoneRow.Line(FILES_SAID, IphoneSentences.placeholder(IphonePlaceholder.ATTACHMENT_SAVE_COPY_STOPPED), IphoneLineLook.ERROR)
+            files.said != null -> rows += IphoneRow.Line(FILES_SAID, IphoneText.Plain(files.said), IphoneLineLook.ERROR)
+        }
+        for (a in d.attachments) {
+            val attachmentId = a.id
+            rows += IphoneRow.Line("$FILE.$attachmentId$FILE_NAME", IphoneText.Plain(a.name + FILE_PARTS + sizeText(a.size)), IphoneLineLook.PLAIN)
+            rows += form.press("$FILE.$attachmentId$FILE_SAVE", IphoneSentences.placeholder(IphonePlaceholder.ATTACHMENT_SAVE), null, IphonePressStyle.QUIET, idle, false, emptyList()) { _, run ->
+                actions.saveItemFile(itemId, opening, attachmentId) { file -> if (file != null) run.doneWithFile(file) else run.done() }
+            }
+        }
+        return rows
+    }
+
+    /**
+     * A size for people, as Android writes it: bytes below a kilobyte, whole kilobytes rounded up below a megabyte, else
+     * megabytes with one decimal, rounded half up.
+     */
+    fun sizeText(bytes: Long): String = when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "${(bytes + 1023) / 1024} KB"
+        else -> {
+            val tenths = (bytes * 10 + MEGABYTE / 2) / MEGABYTE
+            "${tenths / 10}.${tenths % 10} MB"
+        }
     }
 
     /** A restore of an earlier version can be made now: something can be saved and the engine is not busy, as on Android. */
@@ -161,7 +288,8 @@ internal object IphoneItemRows {
      * The item's earlier versions, as Android's page offers them, from the state's history ([ContentState.history]) read
      * at this build. While the history is not of this item: the quiet press that opens it ([IphoneActions.openItemHistory]).
      * While it is: a quiet label; the view's own line where it has no versions; else per version, in the state's order,
-     * when it was archived, its name, its detail where it has one and, where the view allows a restore, the quiet Restore
+     * when it was archived, its name, its detail where it has one, the password it held where it held one
+     * ([versionPasswordRows]) and, where the view allows a restore, the quiet Restore
      * press, which only asks ([IphoneActions.askRestoreVersion]); the question stands in that press's place while [page]
      * holds it for that version; last, the quiet press that hides them ([IphoneActions.closeItemHistory]). The engine's
      * message of an open or a restore that was not done follows, in the error look. Every id of a version carries its rev.
@@ -185,6 +313,7 @@ internal object IphoneItemRows {
                 rows += IphoneRow.Moment("$root.at", IphoneText.Plain(""), v.archivedAtMs)
                 rows += IphoneRow.Line("$root.name", IphoneText.Plain(v.name), IphoneLineLook.PLAIN)
                 v.detail?.let { rows += IphoneRow.Line("$root.detail", IphoneText.Plain(it), IphoneLineLook.QUIET) }
+                if (v.hasPassword) rows += versionPasswordRows(form, page, "$root$PASSWORD_PART", v.rev, !idle, actions)
                 if (!history.canRestore) continue
                 val ask = page.versionAsk
                 if (ask != null && ask.rev == v.rev) {
@@ -203,6 +332,42 @@ internal object IphoneItemRows {
         }
         page.historySaid?.let { rows += IphoneRow.Line(HISTORY_SAID, IphoneText.Plain(it), IphoneLineLook.ERROR) }
         return rows
+    }
+
+    /**
+     * The password an earlier version held, as Android's page offers it, under [id]: the mask, or the text [page] holds
+     * for the version [rev] while it is shown ([IphoneTrustModel.showVersionPassword]); the quiet press that shows it, or
+     * hides it again ([IphoneTrustModel.hideVersionPassword]); and the press that copies it, read from the engine at the
+     * tap while [page]'s item is still on show ([IphoneTrustModel.versionPasswordToCopy]). The presses carry the item's
+     * id, so a press kept from one item's page is never offered on another's.
+     */
+    private fun versionPasswordRows(
+        form: IphoneForm,
+        page: IphoneTrustModel.ItemOnShow,
+        id: String,
+        rev: Long,
+        busy: Boolean,
+        actions: IphoneActions,
+    ): List<IphoneRow> {
+        val itemId = page.itemId
+        val opening = page.opening
+        val owner = page.owner
+        val value = page.versionShown[rev]
+        val mark = id + COPY
+        return listOf(
+            IphoneRow.Line(id + VALUE, IphoneText.Plain(value ?: MASK), IphoneLineLook.PLAIN),
+            if (value == null) {
+                form.press("$id$SHOW$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_REVEAL), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
+                    actions.showVersionPassword(itemId, rev)
+                    run.done()
+                }
+            } else {
+                form.press("$id$HIDE$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_HIDE), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
+                    actions.hideVersionPassword(itemId, rev)
+                    run.done()
+                }
+            },
+        ) + copyRows(form, page, mark, busy) { owner.versionPasswordToCopy(itemId, opening, rev, mark) }
     }
 
     /**

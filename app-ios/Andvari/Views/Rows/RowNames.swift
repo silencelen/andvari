@@ -75,6 +75,56 @@ enum RowNames {
     /// The file a press that returns a file makes, as bytes Swift can save; nil when it made none.
     static func file(_ tap: IphoneTap, typed: [String: String]) -> RowFile? {
         guard let made = tap.file(typed: typed) else { return nil }
+        return saved(made)
+    }
+
+    /// The file a run handed the form, taken once from the list on show; nil when none waits for this list. Kotlin's
+    /// `takeFile()`, a function with no argument.
+    static func takeFile(_ list: IphoneRowList) -> RowFile? {
+        guard let made = list.takeFile() else { return nil }
+        return saved(made)
+    }
+
+    /// The most bytes the phone may read for a press that asks a file; 0 where its tap may not act. Kotlin's
+    /// `fileRoom(): Long`, whose `Long` crosses as `Int64`.
+    static func fileRoom(_ tap: IphoneTap) -> Int64 {
+        tap.fileRoom()
+    }
+
+    /// A chosen file read whole, handed to the shared code once, which may overwrite it with zeros. Kotlin's
+    /// `fileChosen(name: String, bytes: ByteArray)`; the bytes cross as a `KotlinByteArray`, filled here byte by byte.
+    static func fileChosen(_ tap: IphoneTap, name: String, data: Data) {
+        guard data.count <= Int(Int32.max) else {
+            fileTooLarge(tap, size: Int64(data.count))
+            return
+        }
+        let bytes = KotlinByteArray(size: Int32(data.count))
+        var index: Int32 = 0
+        for byte in data {
+            bytes.set(index: index, value: Int8(bitPattern: byte))
+            index += 1
+        }
+        tap.fileChosen(name: name, bytes: bytes)
+    }
+
+    /// The chosen file is larger than the room. Kotlin's `fileTooLarge(size: Long)`, whose `Long` crosses as `Int64`.
+    static func fileTooLarge(_ tap: IphoneTap, size: Int64) {
+        tap.fileTooLarge(size: size)
+    }
+
+    /// The chosen file could not be read. Kotlin's `fileNotRead()`, a function with no argument.
+    static func fileNotRead(_ tap: IphoneTap) {
+        tap.fileNotRead()
+    }
+
+    /// The number of files the list's form was handed by runs; it changes each time one begins to wait. Kotlin's `Int`
+    /// crosses as `Int32`.
+    static func fileMark(_ list: IphoneRowList) -> Int32 {
+        list.fileMark
+    }
+
+    /// A file of the shared code as bytes Swift can save.
+    private static func saved(_ made: IphoneFile) -> RowFile {
         let bytes = made.bytes
         // KotlinByteArray: `size` is an Int32, `get(index:)` an Int8. Other likely spelling: bytes.get(index_: ...).
         let count = Int(bytes.size)

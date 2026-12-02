@@ -37,7 +37,7 @@ class AnAdoptionAfterAHeldDeclineReopensTest : SentPlaceBed() {
         return b.adoption(v)
     }
 
-    private fun notKnown(v: String) = Adoption.AnswerNotKnown(v, accepted = true, adopted = false).toString()
+    private fun notKnown(v: String) = Adoption.AcceptWaits(v).toString()
 
     private fun unlocked(server: Server, state: SharedState, device: MemoryDeviceState) = engine(server, bob, state, mapOf(alice.userId to alice.pub), device)
 

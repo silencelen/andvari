@@ -133,8 +133,8 @@ class IphoneItemDeleteTest {
             it.singleOrNull()?.let { r -> assertIs<IphoneRow.Ask>(r) }
         }
 
-        /** The ids of the item rows that are no part of the delete. */
-        fun otherIds(list: IphoneRowList = screens.rows): List<String> = ids(list).filter { !it.startsWith(DELETE_ROOT) }
+        /** The ids of the item rows that are no part of the delete, nor the move or copy press its question hides. */
+        fun otherIds(list: IphoneRowList = screens.rows): List<String> = ids(list).filter { !it.startsWith(DELETE_ROOT) && !it.startsWith(IphoneItemRows.MOVE) }
 
         /** The names the items show. */
         fun entries(): List<String> = assertIs<IphoneRow.Many>(row(IphoneVaultRows.ITEMS)).entries.map { it.id }
@@ -170,7 +170,9 @@ class IphoneItemDeleteTest {
         val edit = "vault.item.edit.$item"
         val before = if (ids[at - 1] == edit) at - 2 else at - 1
         assertEquals(IphoneItemRows.HISTORY_OPEN + "." + item, ids[before], "$what: after the earlier versions' press, directly or past the Edit press")
-        assertEquals(IphoneVaultRows.LOCK, ids.getOrNull(at + 1), "$what: the page's last own row")
+        // Only the move or copy press, where it stands, follows Delete.
+        val next = if (ids.getOrNull(at + 1) == "${IphoneItemRows.MOVE}.$item") at + 2 else at + 1
+        assertEquals(IphoneVaultRows.LOCK, ids.getOrNull(next), "$what: the page's last own row but the move or copy press")
         val p = b.deletePress(item)
         assertEquals(IphonePressStyle.DANGER, p.style, "$what: the danger style")
         assertEquals(IphonePlaceholder.ITEM_DELETE, label(p), "$what: the Delete word")
@@ -254,7 +256,7 @@ class IphoneItemDeleteTest {
         b.stillThere(b.first, "a tap")
         val after = b.ids()
         assertEquals(pressAt, after.indexOf(ASK), "the question at the press's place")
-        assertEquals(before.filter { !it.startsWith(DELETE_ROOT) }, b.otherIds(), "no other row moves")
+        assertEquals(before.filter { !it.startsWith(DELETE_ROOT) && !it.startsWith(IphoneItemRows.MOVE) }, b.otherIds(), "no other row moves")
         val q = assertNotNull(b.question())
         assertFalse(q.over, "in place")
         assertEquals(assertNotNull(b.fake().itemDetail(b.first)).name, q.question.shown(), "the question is the item's name")

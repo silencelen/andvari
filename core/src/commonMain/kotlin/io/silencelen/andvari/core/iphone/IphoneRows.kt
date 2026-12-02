@@ -64,6 +64,9 @@ enum class IphoneInputKind(internal val secret: Boolean) {
  * another kind of screen comes on show, and Swift then forgets every typed text and tells a screen reader that the
  * screen changed. [centred]: the rows stand in the middle of the screen's height where they are shorter than it.
  * [backRefused]: the system's own way back does nothing. [keepAwake]: the screen does not dim while the list is on show.
+ * [fileMark]: goes up each time a run of a press hands its form a file to save (0 while none ever did); when it changes,
+ * Swift calls [takeFile] once and offers the file it gets to be saved. Every list read after the file began to wait
+ * carries the same number, and any of them may take it.
  */
 class IphoneRowList internal constructor(
     val screenKey: String,
@@ -71,7 +74,16 @@ class IphoneRowList internal constructor(
     val centred: Boolean,
     val backRefused: Boolean,
     val keepAwake: Boolean,
-)
+    val fileMark: Int,
+    private val take: () -> IphoneFile?,
+) {
+    /**
+     * The file a run handed the form, given once in all and forgotten in the same call: any list its form read after the
+     * file began to wait may take it, and the first take of them gets it. Null when none waits, when another list took
+     * it already, when this list was read before the file began to wait, or when the form was dropped.
+     */
+    fun takeFile(): IphoneFile? = take()
+}
 
 /**
  * One row of a screen. Every row, a gap too, has an [id] that is stable and unique within its list (the rows inside an
@@ -110,7 +122,10 @@ sealed class IphoneRow(val id: String) {
      * that has no entry among the typed texts, stops the run). [returnsFile]: Swift calls
      * [IphoneTap.file] in place of [IphoneTap.press] and offers the file it gets to be saved. [givesClip]: Swift calls
      * [IphoneTap.clip] in place of [IphoneTap.press], puts the text it gets on the clipboard and takes it off again once
-     * the clip's time is up.
+     * the clip's time is up. [asksFile]: Swift opens the phone's own chooser of one file in place of calling
+     * [IphoneTap.press], asks [IphoneTap.fileRoom] for the most bytes it may read, and hands what came to
+     * [IphoneTap.fileChosen], [IphoneTap.fileTooLarge] or [IphoneTap.fileNotRead]; a chooser the person cancelled calls
+     * nothing.
      */
     class Press internal constructor(
         id: String,
@@ -123,6 +138,7 @@ sealed class IphoneRow(val id: String) {
         val mayBeEmpty: List<String>,
         val returnsFile: Boolean,
         val givesClip: Boolean,
+        val asksFile: Boolean,
         val tap: IphoneTap,
     ) : IphoneRow(id)
 
@@ -234,6 +250,18 @@ class IphoneFile internal constructor(val bytes: ByteArray, val name: String)
 class IphoneClip internal constructor(val text: String, val goneAfterMs: Long)
 
 /**
+ * What the phone answered a press that [IphoneRow.Press.asksFile]: the chosen file read whole ([Read]), a file larger
+ * than the room the press gave ([TooLarge], with its size in bytes), or a file that could not be read ([NotRead]).
+ */
+internal sealed class IphoneAsked {
+    class Read(val name: String, val bytes: ByteArray) : IphoneAsked()
+
+    class TooLarge(val size: Long) : IphoneAsked()
+
+    object NotRead : IphoneAsked()
+}
+
+/**
  * What a [IphoneRow.Press], a [IphoneRow.Back], a [IphoneRow.Pick] or an [IphoneEntry] does. Swift calls it from the main thread with the
  * texts of the [IphoneRow.Press.sends] and [IphoneRow.Press.mayBeEmpty] rows. It returns nothing and never throws into Swift: what happened shows in the
  * next list. A press already running is not started a second time. A tap may be kept across lists of its screen: it acts
@@ -255,6 +283,10 @@ class IphoneTap internal constructor(
     internal val action: ((Map<String, String>, IphoneRun) -> Unit)?,
     internal val makeFile: ((Map<String, String>) -> IphoneFile?)?,
     internal val makeClip: (() -> IphoneClip?)?,
+    /** The most bytes the phone may read for a press that asks a file, read at each ask; null for every other tap. */
+    internal val room: (() -> Long)? = null,
+    /** What a press that asks a file does with the phone's answer; null for every other tap. */
+    internal val asked: ((IphoneAsked, IphoneRun) -> Unit)? = null,
 ) {
     /** Where the list that read this tap draws its row ([IphoneForm.list]); null before a list read and for two places. */
     internal var place: List<String>? = null
@@ -266,6 +298,25 @@ class IphoneTap internal constructor(
 
     /** The clip of a press that [IphoneRow.Press.givesClip], made at this call; null when there is none (nothing to copy). */
     fun clip(): IphoneClip? = form.clip(this)
+
+    /**
+     * The most bytes the phone may read for a press that [IphoneRow.Press.asksFile], read now; 0 for a tap that may not
+     * act now (as [press] says) and for every other tap.
+     */
+    fun fileRoom(): Long = form.fileRoom(this)
+
+    /**
+     * The person chose a file and the phone read it whole: the press's run starts with it as [press] starts one. Bytes
+     * longer than the room are handed on as too large, with their length. Bytes that start no run, or that are too
+     * large, hold only zeros when this returns; the shared code keeps no reference to them after its action.
+     */
+    fun fileChosen(name: String, bytes: ByteArray) = form.fileChosen(this, name, bytes)
+
+    /** The chosen file is [size] bytes, more than [fileRoom]: the press's run starts with that, as [press] starts one. */
+    fun fileTooLarge(size: Long) = form.fileTooLarge(this, size)
+
+    /** The chosen file could not be read: the press's run starts with that, as [press] starts one. */
+    fun fileNotRead() = form.fileNotRead(this)
 }
 
 /**

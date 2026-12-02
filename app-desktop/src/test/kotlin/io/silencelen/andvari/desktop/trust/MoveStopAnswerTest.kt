@@ -27,7 +27,12 @@ import kotlin.test.assertTrue
  */
 class MoveStopAnswerTest {
     /** What is drawn under the stop's shared line. */
-    private enum class Under { NOTHING, SENTENCE, OWN_LINE, TROUBLE, WITHOUT_WORDING }
+    private enum class Under { NOTHING, SENTENCE, OWN_LINE, OWN_PLACEHOLDER, TROUBLE, WITHOUT_WORDING }
+
+    /** The desktop's own placeholder line for an answer drawn as [Under.OWN_PLACEHOLDER]: neither a refusal nor a trouble. */
+    private val ownPlaceholder: Map<VaultActionResult, Placeholder> = mapOf(
+        VaultActionResult.ACCEPT_WAITS to Placeholder.INCOMING_ACCEPT_WAITS,
+    )
 
     /** Under the shared line of an ordinary stop ([CopyKey.MOVE_STOPPED]). */
     private val under: Map<VaultActionResult, Under> = mapOf(
@@ -56,6 +61,8 @@ class MoveStopAnswerTest {
         // The copy is stopped at a jump of the server's change counter and nothing was sent: the shared code's line of an
         // ask that was not sent.
         VaultActionResult.SERVER_STOPPED to Under.SENTENCE,
+        // An accept saved whose vault waits for its read: the desktop's own line, never a refusal or a trouble.
+        VaultActionResult.ACCEPT_WAITS to Under.OWN_PLACEHOLDER,
     )
 
     /** The answers the shared line of a stop at a frozen old vault says itself, so that nothing is drawn under it. */
@@ -102,6 +109,14 @@ class MoveStopAnswerTest {
                 assertTrue(result.sentence == null && result.trouble == null, "$where, ${result.name}: a line of the desktop's own only where the shared code hands none")
                 assertIs<UiText.Plain>(line, "$where, ${result.name}: an approved line, never a placeholder without wording")
                 assertTrue(line.shown().isNotBlank())
+            }
+            Under.OWN_PLACEHOLDER -> {
+                assertTrue(result.sentence == null && result.trouble == null, "$where, ${result.name}: a line of the desktop's own only where the shared code hands none")
+                val own = assertNotNull(ownPlaceholder[result], "$where, ${result.name}: its own placeholder is named here")
+                val shown = assertIs<UiText.Ph>(line, "$where, ${result.name}").placeholder
+                assertEquals(own, shown, "$where, ${result.name}")
+                assertTrue(own != Placeholder.TROUBLE && own != Placeholder.REFUSAL, "$where, ${result.name}: its own placeholder is neither the general trouble nor the general refusal")
+                assertTrue(!own.words.isNullOrBlank(), "$where, ${result.name}: its own placeholder has words")
             }
             Under.TROUBLE -> {
                 val trouble = assertNotNull(result.trouble, "$where, ${result.name}")

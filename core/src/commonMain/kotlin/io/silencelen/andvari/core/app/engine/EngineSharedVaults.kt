@@ -49,6 +49,7 @@ import io.silencelen.andvari.core.client.log.ServerGrants
 import io.silencelen.andvari.core.client.log.StoredVaultLogs
 import io.silencelen.andvari.core.client.log.VaultLogStatus
 import io.silencelen.andvari.core.client.log.VerifiedVaultState
+import io.silencelen.andvari.core.client.log.readForAcceptSeenElsewhereInPass
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.trust.MemberRole
 import io.silencelen.andvari.core.trust.VaultLogVerdict
@@ -715,8 +716,15 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
                     continue
                 }
                 if (v.logs.status(id) is VaultLogStatus.Unknown) continue
-                val a = v.logs.adoption(id)
+                var a = v.logs.adoption(id)
                 if (v.closed) return
+                // An accept seen as given on another device that waits for a read: its one forced read, and the rules
+                // once more on what it read, so the vault is taken in this pass and not only at the next sync.
+                if (v.logs.readForAcceptSeenElsewhereInPass(id)) {
+                    if (v.closed) return
+                    a = v.logs.adoption(id)
+                    if (v.closed) return
+                }
                 adoptions[id] = a
                 if (a is Adoption.Adopted) adopted = true
             }
@@ -1584,6 +1592,9 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             !accept && r is Adoption.Declined -> if (changeWaiting(v, prompt.vaultId)) VaultActionResult.SENT_PENDING else VaultActionResult.DONE
             // The log moved meanwhile (a new `add`, a removal): what it answers now is shown instead.
             r is Adoption.AskAccept -> VaultActionResult.CHANGED_MEANWHILE
+            // The accept is recorded and the vault waits for a read of its history to complete: not a failure, and nothing
+            // to try again. An accept whose write got no answer ([Adoption.AnswerNotKnown]) stays a failure.
+            accept && r is Adoption.AcceptWaits -> VaultActionResult.ACCEPT_WAITS
             else -> VaultActionResult.FAILED
         }
     }

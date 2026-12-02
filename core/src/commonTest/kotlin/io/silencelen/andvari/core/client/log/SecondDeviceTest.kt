@@ -93,6 +93,11 @@ class SecondDeviceTest {
         /** Run once, at the next self-wrap post, BEFORE the server acts on it (a sync of another device "meanwhile"). */
         var beforeWrap: (suspend () -> Unit)? = null
 
+        /** Every log fetch asked for; with [refuseFetch], the next one gets no answer, and is counted in [refusedFetches]. */
+        var fetches = 0
+        var refuseFetch = false
+        var refusedFetches = 0
+
         fun head(vaultId: String): SyncLogHead {
             val log = logs.getValue(vaultId)
             return SyncLogHead(log.size - 1L, Bytes.toHexLower(crypto.sha256(Bytes.fromB64(log.last()))))
@@ -118,7 +123,11 @@ class SecondDeviceTest {
                             WireResult.Ok(decode(WireJson.json.encodeToString(AccountStateResponse.serializer(), AccountStateResponse(put.sealedState, cas + 1))), 200)
                         }
                     }
-                    WireRoute.LOG_FETCH -> {
+                    WireRoute.LOG_FETCH -> if (refuseFetch.also { fetches++ }) {
+                        refuseFetch = false
+                        refusedFetches++
+                        WireResult.NoAnswer(NoAnswerKind.TRANSPORT)
+                    } else {
                         val log = logs.getValue(pathParams.getValue("vaultId"))
                         val from = ((query?.removePrefix("after=")?.toLong() ?: -1L) + 1).toInt()
                         val page = if (from < log.size) log.subList(from, log.size).toList() else emptyList()
@@ -219,6 +228,19 @@ class SecondDeviceTest {
         }
 
         /**
+         * [sync], with the one forced read its own pass makes for an accept seen as given on another device left without
+         * an answer by the server: the vault still waits for a read begun after that accept was first seen.
+         */
+        suspend fun syncWithThePassReadUnanswered(vaults: Boolean = true, grants: Boolean = true, counter: Counter = Counter.NONE) {
+            val refusedBefore = server.refusedFetches
+            logs.afterAdoption = { server.refuseFetch = true }
+            sync(vaults, grants, counter)
+            logs.afterAdoption = null
+            server.refuseFetch = false
+            assertEquals(refusedBefore + 1, server.refusedFetches, "the pass made its one forced read, and it got no answer")
+        }
+
+        /**
          * What the vault's row shows after the sync: the outcome that adopted the key, or else the app's own pass right
          * after the sync (`EngineSharedVaults.refresh` asks [VaultLogEngine.adoption] again for a vault not adopted).
          */
@@ -228,12 +250,33 @@ class SecondDeviceTest {
         fun reads(vaultId: String): Boolean = keys.access(vaultId) != null && key(vaultId) != null
 
         fun key(vaultId: String): ByteArray? = engine.keyFor(vaultId)
+
+        /**
+         * One read of [vaultId]'s history begun now (a forced re-read of one log): an accept in the account's record that
+         * this device first saw before it is taken only on such a read.
+         */
+        suspend fun readOnce(vaultId: String) {
+            logs.refresh(vaultId, null, null, force = true)
+        }
     }
 
-    /** The engine, with every adoption's outcome kept: the sync's own pass drops it, the test reads it. */
+    /** What a device answers while the account's accept, first seen there, waits for a read of the history begun after it. */
+    private fun waiting(vaultId: String) = Adoption.AcceptWaits(vaultId)
+
+    /**
+     * The engine, with every adoption's outcome kept (the sync's own pass drops it, the test reads it), a hook run once
+     * after the next adoption, and a count of the forced reads made for an accept seen as given on another device.
+     */
     private class Recording(val engine: StoredVaultLogs) : VaultLogEngine by engine {
         val outcomes = HashMap<String, Adoption>()
-        override suspend fun adoption(vaultId: String): Adoption = engine.adoption(vaultId).also { outcomes[vaultId] = it }
+        var afterAdoption: (() -> Unit)? = null
+        var forcedReads = 0
+        override suspend fun adoption(vaultId: String): Adoption = engine.adoption(vaultId).also {
+            outcomes[vaultId] = it
+            afterAdoption?.let { hook -> afterAdoption = null; hook() }
+        }
+        override suspend fun readForAcceptSeenElsewhere(vaultId: String): Boolean =
+            engine.readForAcceptSeenElsewhere(vaultId).also { if (it) forcedReads++ }
     }
 
     /** Alice creates "Family" and adds Bob as a writer. */
@@ -266,7 +309,9 @@ class SecondDeviceTest {
 
         // Signed in with the password only, after the accept: no current contacts, a copy of the account state never read.
         val b2 = Device(server, bob)
-        b2.sync()
+        b2.syncWithThePassReadUnanswered()
+        assertEquals(waiting(v), b2.shown(v), "the account's answer, first seen here: it waits for a read begun after it")
+        b2.readOnce(v)
         assertEquals(Adoption.Adopted(v, KeySource.SELF_WRAP), b2.shown(v), "the account's answer and its self-wrap: adopted by itself")
         assertTrue(b2.reads(v))
         assertContentEquals(a.key(v), b2.key(v))
@@ -277,6 +322,27 @@ class SecondDeviceTest {
         val reads = server.stateReads.getValue(bob.userId)
         b2.sync()
         assertEquals(reads, server.stateReads.getValue(bob.userId))
+    }
+
+    @Test fun theSyncThatFirstSeesAnAcceptGivenElsewhereTakesTheVaultWithOneForcedRead() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = aliceShares(server)
+        val (b1, ask) = firstDeviceAsked(server, v)
+        accept(b1, ask)
+
+        val b2 = Device(server, bob)
+        val before = server.fetches
+        b2.sync()
+        assertEquals(
+            listOf("taken" to Adoption.Adopted(v, KeySource.SELF_WRAP), "forced reads" to 1, "fetches" to 2).toString(),
+            listOf("taken" to b2.logs.outcomes[v], "forced reads" to b2.logs.forcedReads, "fetches" to server.fetches - before).toString(),
+            "the sync's own read and the pass's one forced read; the pass itself takes the vault",
+        )
+        assertTrue(b2.reads(v))
+        assertContentEquals(a.key(v), b2.key(v))
+        // The sight had its read: the next sync makes none.
+        b2.sync()
+        assertEquals(1, b2.logs.forcedReads)
     }
 
     @Test fun aSecondDeviceSignedInBeforeTheAcceptGetsTheVaultAtTheFirstSyncAfterIt() = runBlocking<Unit> {
@@ -294,7 +360,9 @@ class SecondDeviceTest {
         val (b1, ask) = firstDeviceAsked(server, v)
         accept(b1, ask)
         now += 1000
-        b2.sync()
+        b2.syncWithThePassReadUnanswered()
+        assertEquals(waiting(v), b2.shown(v))
+        b2.readOnce(v)
         assertEquals(Adoption.Adopted(v, KeySource.SELF_WRAP), b2.shown(v))
         assertTrue(b2.reads(v))
     }
@@ -311,17 +379,25 @@ class SecondDeviceTest {
         assertIs<Adoption.AskAccept>(b3.shown(v), "before the answer, a linked device is asked like the first")
 
         val (b1, ask) = firstDeviceAsked(server, v)
+        var waiting2: Adoption? = null
+        var waiting3: Adoption? = null
         var meanwhile2: Adoption? = null
         var meanwhile3: Adoption? = null
         // The answer is in the account state; the self-wrap's post has reached the server, which has not acted on it yet.
         server.beforeWrap = {
             now += 1000
-            b2.sync()
+            b2.syncWithThePassReadUnanswered()
+            waiting2 = b2.shown(v)
+            b2.readOnce(v)
             meanwhile2 = b2.shown(v)
-            b3.sync()
+            b3.syncWithThePassReadUnanswered()
+            waiting3 = b3.shown(v)
+            b3.readOnce(v)
             meanwhile3 = b3.shown(v)
         }
         accept(b1, ask)
+        assertEquals(waiting(v), waiting2, "the answer, first seen on the password-only device: it waits for a read begun after it")
+        assertEquals(waiting(v), waiting3, "the answer, first seen on the linked device: it waits for a read begun after it")
         // The password-only device has no key yet (the grant needs a current contact, the wrap is not stored): it adopts
         // nothing and is asked nothing. The linked one is not asked again: it takes the grant under the account's answer.
         assertIs<Adoption.ConnectFirst>(meanwhile2)
@@ -346,7 +422,9 @@ class SecondDeviceTest {
         assertTrue(server.grants.getValue(v to bob.userId).wrappedVk.isEmpty(), "the post did not land")
 
         val b2 = Device(server, bob)
-        b2.sync()
+        b2.syncWithThePassReadUnanswered()
+        assertEquals(waiting(v), b2.shown(v), "the account's answer, first seen here: it waits for a read begun after it")
+        b2.readOnce(v)
         assertIs<Adoption.ConnectFirst>(b2.shown(v), "no wrap stored: nothing a password-only device can open")
 
         // The first device's next syncs: not again within the retry interval, then once.
@@ -400,7 +478,9 @@ class SecondDeviceTest {
 
         // The vault row first, its grant row in a later answer.
         val early = Device(server, bob)
-        early.sync(grants = false)
+        early.syncWithThePassReadUnanswered(grants = false)
+        assertEquals(waiting(v), early.shown(v), "the account's answer, first seen here: it waits for a read begun after it")
+        early.readOnce(v)
         assertIs<Adoption.Refused>(early.shown(v), "no grant row yet: no key, nothing asked")
         assertTrue(!early.reads(v))
         early.sync(vaults = false)
@@ -411,7 +491,9 @@ class SecondDeviceTest {
         late.sync(vaults = false)
         assertIs<VaultLogStatus.Unknown>(late.logs.status(v))
         assertTrue(!late.reads(v))
-        late.sync(grants = false)
+        late.syncWithThePassReadUnanswered(grants = false)
+        assertEquals(waiting(v), late.shown(v), "the account's answer, first seen here: it waits for a read begun after it")
+        late.readOnce(v)
         assertEquals(Adoption.Adopted(v, KeySource.SELF_WRAP), late.shown(v))
         assertTrue(late.reads(v))
     }
@@ -431,7 +513,9 @@ class SecondDeviceTest {
         assertTrue(!b2.reads(v))
         server.states[bob.userId] = withAnswer
         now += 1000
-        b2.sync()
+        b2.syncWithThePassReadUnanswered()
+        assertEquals(waiting(v), b2.shown(v), "the account's answer, first seen here: it waits for a read begun after it")
+        b2.readOnce(v)
         assertEquals(Adoption.Adopted(v, KeySource.SELF_WRAP), b2.shown(v))
     }
 
@@ -486,7 +570,9 @@ class SecondDeviceTest {
         accept(b1, ask)
         val before = server.reads(bob.userId)
         now += 1000
-        b2.sync(counter = Counter.TRUE)
+        b2.syncWithThePassReadUnanswered(counter = Counter.TRUE)
+        assertEquals(waiting(v), b2.shown(v), "the other device's decision, first seen here: it waits for a read begun after it")
+        b2.readOnce(v)
         assertEquals(Adoption.Adopted(v, KeySource.SELF_WRAP), b2.shown(v), "the other device's decision arrives with the next sync")
         assertEquals(before + 1, server.reads(bob.userId), "and is read once")
         assertContentEquals(b1.key(v), b2.key(v))
@@ -521,7 +607,9 @@ class SecondDeviceTest {
         assertTrue(!b2.reads(v), "nothing is adopted without the account's answer")
         // The counter moves (or the server stops sending it): read once, and the answer is taken.
         now += 1000
-        b2.sync(counter = Counter.TRUE)
+        b2.syncWithThePassReadUnanswered(counter = Counter.TRUE)
+        assertEquals(waiting(v), b2.shown(v), "the account's answer, first seen here: it waits for a read begun after it")
+        b2.readOnce(v)
         assertEquals(Adoption.Adopted(v, KeySource.SELF_WRAP), b2.shown(v))
         assertEquals(before + 1, server.reads(bob.userId))
         assertContentEquals(b1.key(v), b2.key(v))
@@ -543,7 +631,9 @@ class SecondDeviceTest {
 
         val (b1, ask) = firstDeviceAsked(server, v)
         accept(b1, ask)
-        b2.sync()
+        b2.syncWithThePassReadUnanswered()
+        assertEquals(waiting(v), b2.shown(v), "the account's answer, first seen here: it waits for a read begun after it")
+        b2.readOnce(v)
         assertIs<Adoption.Adopted>(b2.shown(v))
 
         // An ownership offer: from the verified log, on every device of the account.
@@ -557,7 +647,9 @@ class SecondDeviceTest {
         b1.sync()
         assertIs<AppendOutcome.Appended>(b1.logs.append(v, LogAction.Accept))
         val b3 = Device(server, bob)
-        b3.sync()
+        b3.syncWithThePassReadUnanswered()
+        assertEquals(waiting(v), b3.shown(v), "the account's answer, first seen here: it waits for a read begun after it")
+        b3.readOnce(v)
         assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), b3.shown(v))
         b2.sync()
         assertEquals(bob.userId, assertIs<VaultLogStatus.Verified>(b2.logs.status(v)).state.owner, "and the second sees itself the owner")

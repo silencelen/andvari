@@ -123,7 +123,7 @@ class IphoneItemRowsTest {
             listOf(
                 IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.HEALTH_STRENGTH, IphoneItemRows.HEALTH_USED,
                 IphoneItemRows.USERNAME, IphoneItemRows.USERNAME + ".value", IphoneItemRows.USERNAME + ".copy." + b.login, IphoneItemRows.ADDRESS + ".0", IphoneItemRows.ADDRESS + ".0.value", IphoneItemRows.HISTORY_OPEN + "." + b.login,
-                IphoneItemEditRows.ROOT + "." + b.login, IphoneItemRows.DELETE + "." + b.login, IphoneVaultRows.LOCK,
+                IphoneItemEditRows.ROOT + "." + b.login, IphoneItemRows.DELETE + "." + b.login, IphoneItemRows.MOVE + "." + b.login, IphoneVaultRows.LOCK,
             ),
             pageIds(b, l),
         )
@@ -148,7 +148,7 @@ class IphoneItemRowsTest {
         assertEquals(
             listOf(
                 IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.EXPIRY, IphoneItemRows.EXPIRY + ".value",
-                IphoneItemRows.EXPIRY + ".copy." + b.card, IphoneItemRows.HISTORY_OPEN + "." + b.card,IphoneItemEditRows.ROOT + "." + b.card, IphoneItemRows.DELETE + "." + b.card, IphoneVaultRows.LOCK,
+                IphoneItemRows.EXPIRY + ".copy." + b.card, IphoneItemRows.HISTORY_OPEN + "." + b.card,IphoneItemEditRows.ROOT + "." + b.card, IphoneItemRows.DELETE + "." + b.card, IphoneItemRows.MOVE + "." + b.card, IphoneVaultRows.LOCK,
             ),
             pageIds(b, c),
         )
@@ -163,7 +163,7 @@ class IphoneItemRowsTest {
         b.back(c)
 
         val n = b.open(b.note)
-        assertEquals(listOf(IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.HISTORY_OPEN + "." + b.note, IphoneItemEditRows.ROOT + "." + b.note, IphoneItemRows.DELETE + "." + b.note, IphoneVaultRows.LOCK), pageIds(b, n))
+        assertEquals(listOf(IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.HISTORY_OPEN + "." + b.note, IphoneItemEditRows.ROOT + "." + b.note, IphoneItemRows.DELETE + "." + b.note, IphoneItemRows.MOVE + "." + b.note, IphoneVaultRows.LOCK), pageIds(b, n))
         assertEquals("Plans", b.row<IphoneRow.Title>(IphoneItemRows.NAME, n).text.shown())
         assertEquals(words(IphonePlaceholder.KIND_NOTE) + " · " + vault, b.row<IphoneRow.Line>(IphoneItemRows.KIND, n).text.shown())
         b.k.crashes.none()
@@ -228,10 +228,12 @@ class IphoneItemRowsTest {
         val fullCardIds = assertNotNull(ids[fullCard])
         /**
          * The ids of [item]'s page but its secrets' and its one-time code's rows and its password's strength, with the
-         * item's id taken off the copy presses of its plain fields and off its Edit, Delete and earlier versions' presses.
+         * item's id taken off the copy presses of its plain fields and off its Edit, Delete, move or copy and earlier
+         * versions' presses.
          */
         fun plain(item: String, of: List<String>) = of.filter { !ofASecret(it) && !it.startsWith(IphoneItemRows.CODE) && it != IphoneItemRows.HEALTH_STRENGTH }
             .map { if (it == "${IphoneItemRows.DELETE}.$item") IphoneItemRows.DELETE else it }
+            .map { if (it == "${IphoneItemRows.MOVE}.$item") IphoneItemRows.MOVE else it }
             .map { if (it == "${IphoneItemEditRows.ROOT}.$item") IphoneItemEditRows.ROOT else it }
             .map { if (it == "${IphoneItemRows.HISTORY_OPEN}.$item") IphoneItemRows.HISTORY_OPEN else it }
             .map { it.removeSuffix(".copy.$item") + if (it.endsWith(".copy.$item")) ".copy" else "" }
@@ -493,7 +495,7 @@ class IphoneItemRowsTest {
                 IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.CARDHOLDER, IphoneItemRows.CARDHOLDER + ".value",
                 IphoneItemRows.CARDHOLDER + ".copy." + old, IphoneItemRows.EXPIRY, IphoneItemRows.EXPIRY + ".value", IphoneItemRows.EXPIRY + ".copy." + old,
                 IphoneItemRows.EXPIRY + ".expired", IphoneItemRows.POSTAL, IphoneItemRows.POSTAL + ".value", IphoneItemRows.POSTAL + ".copy." + old,
-                IphoneItemRows.HISTORY_OPEN + "." + old, IphoneItemEditRows.ROOT + "." + old, IphoneItemRows.DELETE + "." + old, IphoneVaultRows.LOCK,
+                IphoneItemRows.HISTORY_OPEN + "." + old, IphoneItemEditRows.ROOT + "." + old, IphoneItemRows.DELETE + "." + old, IphoneItemRows.MOVE + "." + old, IphoneVaultRows.LOCK,
             ),
             pageIds(b, c),
         )

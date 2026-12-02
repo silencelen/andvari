@@ -42,7 +42,7 @@ class AnAnswerBelowTheRecordEndsTheWaitTest : SentPlaceBed() {
         return b.adoption(v)
     }
 
-    private fun notKnown(v: String) = Adoption.AnswerNotKnown(v, accepted = true, adopted = false).toString()
+    private fun notKnown(v: String) = Adoption.AcceptWaits(v).toString()
 
     /** A new engine over a copy of the records as they were stored, the earlier engine never used again. */
     private fun restarted(server: Server, state: SharedState, device: MemoryDeviceState): StoredVaultLogs {

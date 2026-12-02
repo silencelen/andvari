@@ -19,6 +19,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * An item's earlier versions on its own page on the iPhone: a quiet press opens them through the engine; open, each
@@ -37,14 +38,27 @@ class IphoneItemVersionsTest {
         var engineBusy = false
         var serverStopped = false
         var syncStopped = false
+        /** Every read of the state throws while set, as a fault of the engine would. */
+        var stateThrows = false
+        /** While set, the open waits for it before it answers: the engine answers late. */
+        var gate: CompletableDeferred<Unit>? = null
         val opens = ArrayList<String>()
         var closes = 0
         val restores = ArrayList<Pair<String, Long>>()
+        /** The item whose detail the content no longer gives, as after a delete elsewhere; null for none. */
+        var gone: String? = null
         private var handed: Content? = null
 
+        /** The next read of [content] hands a new content over the same vault, as a composition with no lock between does. */
+        fun recompose() {
+            handed = null
+        }
+
         inner class Content(val inner: VaultContent) : VaultContent by inner {
+            override fun itemDetail(itemId: String) = if (itemId == gone) null else inner.itemDetail(itemId)
+
             override val state: ContentState
-                get() = inner.state.let { s ->
+                get() = if (stateThrows) throw IllegalStateException("v9-state") else inner.state.let { s ->
                     ContentState(
                         revision = s.revision, items = s.items, query = s.query, vaults = s.vaults, vaultNotices = s.vaultNotices,
                         sync = if (syncStopped) VaultSyncState.STOPPED else s.sync, queued = s.queued,
@@ -59,6 +73,7 @@ class IphoneItemVersionsTest {
 
             override suspend fun openItemHistory(itemId: String): ActionResult {
                 opens += itemId
+                gate?.await()
                 val r = openAnswer
                 if (r == ActionResult.Ok) history = onOpen?.let { ItemHistoryView(itemId, it, canRestore) }
                 return r
@@ -95,6 +110,11 @@ class IphoneItemVersionsTest {
         init {
             seen()
         }
+
+        /** The model's own calls, past the form and its guards, as a kept or forged call from the screen would make them. */
+        val a get() = screens.actions
+
+        fun opening(): Any = assertNotNull(m.itemOnShow.value, "the bed: a page on show").opening
 
         fun fake(): FakeVaultContent = assertNotNull(api.fake.fakeContent, "the bed: the vault is open")
         fun seen() = m.onSnapshot(api.snapshot)
@@ -183,7 +203,9 @@ class IphoneItemVersionsTest {
         assertTrue("$OPEN.${b.login}" !in ids, "open: no open press")
         val want = listOf(
             LABEL,
-            "$ROOT.7.at", "$ROOT.7.name", "$ROOT.7.detail", "$ROOT.7.restore",
+            "$ROOT.7.at", "$ROOT.7.name", "$ROOT.7.detail",
+            "$ROOT.7.password.value", "$ROOT.7.password.show.${b.login}", "$ROOT.7.password.copy.${b.login}",
+            "$ROOT.7.restore",
             "$ROOT.3.at", "$ROOT.3.name", "$ROOT.3.restore",
             HIDE, "$EDIT.${b.login}",
         )
@@ -401,5 +423,246 @@ class IphoneItemVersionsTest {
             assertTrue(all.none { it.startsWith("drawFailed") }, "$scene: built")
             assertEquals(all.toSet().size, all.size, "$scene: no id twice")
         }
+    }
+
+    // ---- the model's own refusals, called past the form ----
+
+    /** Attack: the model restoring a version other than the one asked, after Keep, or twice for one question. */
+    @Test
+    fun theModelRestoresOnlyTheVersionAskedAndOnlyOnce() {
+        val other = Bed()
+        other.opened(listOf(NEWER, OLDER))
+        other.a.askRestoreVersion(other.login, 7)
+        assertEquals(7L, other.m.itemOnShow.value?.versionAsk?.rev, "the question stands for the version asked")
+        other.a.restoreVersion(other.login, other.opening(), 3) {}
+        assertEquals(emptyList(), other.api.restores, "a yes for another version than the one asked")
+
+        val kept = Bed()
+        kept.opened(listOf(NEWER, OLDER))
+        kept.a.askRestoreVersion(kept.login, 7)
+        kept.a.keepVersion(kept.login)
+        kept.a.restoreVersion(kept.login, kept.opening(), 7) {}
+        assertEquals(emptyList(), kept.api.restores, "a yes kept after Keep")
+
+        val twice = Bed()
+        twice.opened(listOf(NEWER, OLDER))
+        twice.a.askRestoreVersion(twice.login, 7)
+        val o = twice.opening()
+        twice.a.restoreVersion(twice.login, o, 7) {}
+        twice.a.restoreVersion(twice.login, o, 7) {}
+        assertEquals(listOf(twice.login to 7L), twice.api.restores, "two yes, one restore")
+        for (x in listOf(other, kept, twice)) x.crashes.none()
+    }
+
+    /** Attack: the model restoring while the engine is busy. */
+    @Test
+    fun theModelRestoresNothingWhileTheEngineIsBusy() {
+        val b = Bed()
+        b.opened(listOf(NEWER, OLDER))
+        b.a.askRestoreVersion(b.login, 7)
+        b.api.engineBusy = true
+        b.a.restoreVersion(b.login, b.opening(), 7) {}
+        assertEquals(emptyList(), b.api.restores)
+        b.crashes.none()
+    }
+
+    /** Attack: a yes of a page let go restoring on the same item's page opened again. */
+    @Test
+    fun anOldYesAfterTheWayBackAndAReopenRestoresNothing() {
+        val b = Bed()
+        b.opened(listOf(NEWER, OLDER))
+        b.a.askRestoreVersion(b.login, 7)
+        val o = b.opening()
+        b.a.closeItem()
+        b.a.openItem(b.login)
+        b.api.history = ItemHistoryView(b.login, listOf(NEWER, OLDER), true)
+        b.a.restoreVersion(b.login, o, 7) {}
+        assertEquals(emptyList(), b.api.restores)
+        b.crashes.none()
+    }
+
+    /** Attack: another item's history in the state asking, restoring or drawing on this item's page. */
+    @Test
+    fun anotherItemsHistoryNeitherAsksNorRestores() {
+        val b = Bed()
+        b.seed()
+        b.open(b.login)
+        b.api.history = ItemHistoryView(b.other, listOf(NEWER), true)
+        b.a.askRestoreVersion(b.login, 7)
+        assertNull(b.m.itemOnShow.value?.versionAsk, "no question")
+        b.a.restoreVersion(b.login, b.opening(), 7) {}
+        b.a.restoreVersion(b.other, b.opening(), 7) {}
+        assertEquals(emptyList(), b.api.restores)
+        assertTrue(b.ids().none { it.startsWith("$ROOT.7") }, "nothing of it drawn")
+        b.crashes.none()
+    }
+
+    /** Attack: a question for a version not listed, where no restore is allowed, or outliving the editor's opening. */
+    @Test
+    fun noQuestionForAnUnlistedVersionOrWithoutRestoreAndTheEditorClosesIt() {
+        val unlisted = Bed()
+        unlisted.opened(listOf(NEWER, OLDER))
+        unlisted.a.askRestoreVersion(unlisted.login, 99)
+        assertNull(unlisted.m.itemOnShow.value?.versionAsk, "a version not listed")
+
+        val readOnly = Bed()
+        readOnly.api.canRestore = false
+        readOnly.opened(listOf(NEWER, OLDER))
+        readOnly.a.askRestoreVersion(readOnly.login, 7)
+        assertNull(readOnly.m.itemOnShow.value?.versionAsk, "no restore allowed")
+
+        val editor = Bed()
+        editor.opened(listOf(NEWER, OLDER))
+        editor.a.askRestoreVersion(editor.login, 7)
+        editor.a.openItemEditor(editor.login)
+        assertNull(editor.m.itemOnShow.value?.versionAsk, "the editor closes the question")
+        editor.a.restoreVersion(editor.login, editor.opening(), 7) {}
+        assertEquals(emptyList(), editor.api.restores, "nothing restored under the editor")
+        for (x in listOf(unlisted, readOnly, editor)) x.crashes.none()
+    }
+
+    /** Attack: the open's message following to another item's page. */
+    @Test
+    fun anOpensMessageDoesNotFollowToAnotherItem() {
+        val b = Bed()
+        b.seed()
+        b.open(b.login)
+        b.api.openAnswer = ActionResult.Failed("v9-open-refused")
+        b.a.openItemHistory(b.login, b.opening()) {}
+        assertTrue(SAID in b.ids(), "said on its page")
+        b.a.openItem(b.other)
+        assertTrue(SAID !in b.ids(), "not on another item's page")
+        b.crashes.none()
+    }
+
+    /** Attack: a state read that throws escaping the way back, the restore's question or its yes, or keeping the page. */
+    @Test
+    fun aStateReadThatThrowsOnTheVersionsRoadsIsContained() {
+        val back = Bed()
+        back.opened(listOf(NEWER))
+        back.api.stateThrows = true
+        back.a.closeItem()
+        back.api.stateThrows = false
+        assertNull(back.m.itemOnShow.value, "the way back lets the page go")
+
+        val ask = Bed()
+        ask.opened(listOf(NEWER))
+        ask.api.stateThrows = true
+        ask.a.askRestoreVersion(ask.login, 7)
+        ask.api.stateThrows = false
+        assertNull(ask.m.itemOnShow.value?.versionAsk, "nothing asked")
+
+        val yes = Bed()
+        yes.opened(listOf(NEWER))
+        yes.a.askRestoreVersion(yes.login, 7)
+        yes.api.stateThrows = true
+        yes.a.restoreVersion(yes.login, yes.opening(), 7) {}
+        yes.api.stateThrows = false
+        assertEquals(emptyList(), yes.api.restores, "nothing restored")
+        for (x in listOf(back, ask, yes)) x.crashes.none()
+    }
+
+    /** Attack: the engine's late answer to an open, after the page was left, holding the versions it read or saying something. */
+    @Test
+    fun anOpenAnsweredAfterThePageWasLeftIsClosedAndNothingIsSaid() {
+        for (how in listOf("back", "another")) {
+            val b = Bed()
+            b.seed()
+            b.open(b.login)
+            b.api.onOpen = listOf(NEWER)
+            val gate = CompletableDeferred<Unit>()
+            b.api.gate = gate
+            b.tap("$OPEN.${b.login}")
+            assertEquals(listOf(b.login), b.api.opens, "$how: the engine's open asked")
+            if (how == "back") b.a.closeItem() else b.open(b.other)
+            assertEquals(0, b.api.closes, "$how: nothing to close yet")
+            b.api.gate = null
+            gate.complete(Unit)
+            assertEquals(1, b.api.closes, "$how: the late answer is closed, once")
+            assertNull(b.api.history, "$how: the history let go")
+            assertTrue(SAID !in b.ids(), "$how: nothing said")
+            if (how == "another") assertEquals(b.other, b.m.itemOnShow.value?.itemId, "$how: the other page stays")
+            b.open(b.login)
+            assertTrue(b.ids().none { it == LABEL || it.startsWith("$ROOT.7") }, "$how: the page again: nothing of it drawn")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: the late answer of an open taken by a new page of the same item, opened after the way back. */
+    @Test
+    fun anOpenAnsweredAfterTheSameItemWasOpenedAgainBelongsToNoPage() {
+        val b = Bed()
+        b.seed()
+        b.open(b.login)
+        b.api.onOpen = listOf(NEWER)
+        val gate = CompletableDeferred<Unit>()
+        b.api.gate = gate
+        b.tap("$OPEN.${b.login}")
+        b.a.closeItem()
+        b.open(b.login)
+        b.api.gate = null
+        gate.complete(Unit)
+        assertEquals(1, b.api.closes, "the late answer is closed, once")
+        assertNull(b.api.history, "the history let go")
+        val ids = b.ids()
+        assertTrue(ids.none { it == LABEL || it.startsWith("$ROOT.7") }, "nothing of the versions drawn on the new page")
+        assertTrue(SAID !in ids, "nothing said")
+        assertEquals(b.login, b.m.itemOnShow.value?.itemId, "the new page stays")
+        b.crashes.none()
+    }
+
+    /** Attack: the late answer of an open after a lock holding a page or throwing. */
+    @Test
+    fun anOpenAnsweredAfterALockHoldsNothing() {
+        val b = Bed()
+        b.seed()
+        b.open(b.login)
+        b.api.onOpen = listOf(NEWER)
+        val gate = CompletableDeferred<Unit>()
+        b.api.gate = gate
+        b.tap("$OPEN.${b.login}")
+        b.a.lock()
+        b.api.gate = null
+        gate.complete(Unit)
+        assertNull(b.m.itemOnShow.value, "no page after the lock")
+        b.crashes.none()
+    }
+
+    /** Attack: the item on show gone from the content, the page dropped while the engine keeps its earlier versions. */
+    @Test
+    fun theItemGoneClosesTheEnginesEarlierVersions() {
+        val b = Bed()
+        b.opened(listOf(NEWER))
+        b.api.gone = b.login
+        b.ids()
+        assertNull(b.m.itemOnShow.value, "the page goes")
+        assertEquals(1, b.api.closes, "the engine's earlier versions closed")
+        assertNull(b.api.history, "the state holds no history")
+        b.crashes.none()
+    }
+
+    /** Attack: a new content handed with no lock between, the page dropped while the old content keeps its earlier versions. */
+    @Test
+    fun aNewContentClosesTheEarlierVersionsOfTheOldOne() {
+        val b = Bed()
+        b.opened(listOf(NEWER))
+        b.api.recompose()
+        b.seen()
+        assertNull(b.m.itemOnShow.value, "the page goes")
+        assertEquals(1, b.api.closes, "the old content's earlier versions closed")
+        assertNull(b.api.history, "the state holds no history")
+        b.crashes.none()
+    }
+
+    /** Attack: the model's close dropping the page while the engine keeps its earlier versions. */
+    @Test
+    fun theModelsCloseClosesTheEnginesEarlierVersions() {
+        val b = Bed()
+        b.opened(listOf(NEWER))
+        b.m.close()
+        assertNull(b.m.itemOnShow.value, "the page goes")
+        assertEquals(1, b.api.closes, "the engine's earlier versions closed")
+        assertNull(b.api.history, "the state holds no history")
+        b.crashes.none()
     }
 }

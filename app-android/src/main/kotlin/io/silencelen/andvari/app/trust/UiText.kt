@@ -103,6 +103,8 @@ sealed class UiText {
             if (result.done) return null
             result.sentence?.let { return of(it) }
             if (result == VaultActionResult.SENT_PENDING) return Plain(Approved.VAULT_CHANGE_WAITING)
+            // An accept saved whose vault waits for its read: no trouble and nothing to try again.
+            if (result == VaultActionResult.ACCEPT_WAITS) return Ph(Placeholder.INCOMING_ACCEPT_WAITS, emptyList())
             if (result == io.silencelen.andvari.core.app.ComparisonResult.NOT_SAVED) return Plain(Approved.COMPARE_MATCHED_NOT_SAVED)
             result.trouble?.let { return OutcomeWords.trouble(it, retryAfterSeconds) }
             return OutcomeWords.refusal(result) ?: Ph(Placeholder.REFUSAL, emptyList())
@@ -826,6 +828,10 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     WAIT_HOURS("a wait in whole hours, rounded up (n)", words = "{0} hours"),
     TROUBLE_UPDATE_REQUIRED("this build is too old for this server: update andvari", words = "This version of andvari is too old for this server. Update andvari."),
     TROUBLE_FAILED("that did not work: try again", words = "That didn't work. Try again."),
+    INCOMING_ACCEPT_WAITS(
+        "your accept is saved: the vault opens here once this device has read its history",
+        words = "Your answer is saved. andvari checks the vault's history with the server before it opens the vault here. You don't need to do anything.",
+    ),
     CONNECTION_NOT_MADE("your answer to this person's link did not reach them: only a new link from them helps (person, why)"),
     CONNECTION_NOT_MADE_RETRY("your answer to this person's link was not sent yet: you can send it again (person, why)"),
 

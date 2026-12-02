@@ -207,6 +207,19 @@ class IphoneSentencesTest {
         }
     }
 
+    /** An accept saved whose vault waits for its read is said by its own line, never as the refusal or a trouble. */
+    @Test
+    fun anAcceptThatWaitsIsSaidByItsOwnLineNeverAsTheRefusal() {
+        val waits = io.silencelen.andvari.core.app.VaultActionResult.ACCEPT_WAITS
+        val line = assertIs<IphoneText.Ph>(IphoneText.forResult(waits, 0))
+        // By name, so that the case also runs, red, before the line exists.
+        assertEquals("INCOMING_ACCEPT_WAITS", line.placeholder.name)
+        assertEquals(emptyList<String>(), line.args)
+        assertNull(line.ownGloss, "the entry's own line, not an outcome's")
+        assertTrue(line.placeholder != IphonePlaceholder.REFUSAL && line.placeholder != IphonePlaceholder.TROUBLE_FAILED, "never the refusal: ${line.placeholder}")
+        assertNull(waits.trouble, "the answer carries no trouble")
+    }
+
     @Test
     fun signOutAndLoseUnsentChangesAndSwitchAndLoseUnsentChanges() {
         val check = SignOutCheck(3, true, "https://home.example", "u1")

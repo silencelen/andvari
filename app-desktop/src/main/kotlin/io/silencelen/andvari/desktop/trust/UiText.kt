@@ -86,6 +86,8 @@ sealed class UiText {
             if (result === io.silencelen.andvari.core.app.SignInAnswer.CODE_NEEDED || result === io.silencelen.andvari.core.app.LinkPasswordResult.CODE_NEEDED) return null
             // Approved entry 24, first line: where the change was made.
             if (result === io.silencelen.andvari.core.app.VaultActionResult.SENT_PENDING) return approvedLine("VAULT_CHANGE_WAITING.body", 0)
+            // An accept saved whose vault waits for its read: no trouble and nothing to try again.
+            if (result === io.silencelen.andvari.core.app.VaultActionResult.ACCEPT_WAITS) return ph(Placeholder.INCOMING_ACCEPT_WAITS)
             // A match the account could not record, and a move followed to an address that did not check out: each has
             // its own approved line.
             if (result === io.silencelen.andvari.core.app.ComparisonResult.NOT_SAVED) return ph(Placeholder.COMPARE_MATCHED_NOT_SAVED)
@@ -595,6 +597,10 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     COMPARE_THEIR_CODE("the six digits they read out", words = "Their code"),
     COMPARE_LINK_FAILED("the connection could not be checked", words = "The connection couldn't be checked, so andvari didn't use it. Connect again with a new link."),
     COMPARE_MATCHED("the codes match", words = "The codes match."),
+    INCOMING_ACCEPT_WAITS(
+        "your accept is saved: the vault opens here once this device has read its history",
+        words = "Your answer is saved. andvari checks the vault's history with the server before it opens the vault here. You don't need to do anything.",
+    ),
     COMPARE_MATCHED_NOT_SAVED("the codes match, but the account could not record it; try again", words = "The codes match, but your account couldn't be updated, so your other devices still show this person as not compared. Try again."),
 
     // ---- links ----

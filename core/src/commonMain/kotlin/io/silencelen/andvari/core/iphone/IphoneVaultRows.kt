@@ -6,6 +6,9 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.ItemSummary
+import io.silencelen.andvari.core.app.ServerPolicy
+import io.silencelen.andvari.core.app.TRASH_EXPLANATION
+import io.silencelen.andvari.core.app.TrashItemView
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.ContentVault
 import io.silencelen.andvari.core.app.content.SpaceVerdict
@@ -19,7 +22,8 @@ import io.silencelen.andvari.core.app.content.VaultSyncState
  * what is not drawn yet. While the model holds an item on show ([IphoneTrustModel.itemOnShow]) and the content still has
  * it, that item's own page ([IphoneItemRows]) stands in place of the search and the items, under the same key; while a
  * new item's editor stands ([IphoneTrustModel.addingItem]), that editor ([IphoneItemNewRows]) stands there in the same
- * way. Only what the engine's summary of an item gives is drawn ([ItemSummary]), never a secret, and
+ * way; else, while the content holds its Trash open ([ContentState.trash]), the Trash's page ([trashRows]); else, while the model holds the Settings page of this content
+ * ([IphoneTrustModel.settingsOnShow]), that page ([settingsRows]). Only what the engine's summary of an item gives is drawn ([ItemSummary]), never a secret, and
  * only while the vault is open: the content the model hands goes at a lock, a sign-out or a session's end, and so does
  * everything this list drew of it. The list's key carries the number of the vault's opening ([keyMark]), so that a search
  * typed, or a press kept, in one opening is never read or acted on in the next.
@@ -55,6 +59,25 @@ internal object IphoneVaultRows {
 
     const val VAULT_IN = "vault.in"
     const val VAULT_IN_CLOSED_LINE = "vault.in.closedLine"
+    const val TRASH = "vault.trash"
+    const val TRASH_SAID = "vault.trash.said"
+    const val TRASH_BACK = "vault.trash.back"
+    const val TRASH_TITLE = "vault.trash.title"
+    const val TRASH_EXPLANATION_LINE = "vault.trash.explanation"
+    const val TRASH_EMPTY = "vault.trash.empty"
+    const val SYNC_NOW = "vault.syncNow"
+    const val SYNC_NOW_SAID = "vault.syncNow.said"
+    const val SETTINGS = "vault.settings"
+    const val SETTINGS_BACK = "vault.settings.back"
+    const val SETTINGS_TITLE = "vault.settings.title"
+    const val SETTINGS_EMAIL = "vault.settings.email"
+    const val SETTINGS_ACCOUNT_ID_TITLE = "vault.settings.accountId.title"
+    const val SETTINGS_ACCOUNT_ID_LINE = "vault.settings.accountId.line"
+    const val SETTINGS_ACCOUNT_ID_VALUE = "vault.settings.accountId.value"
+    const val SETTINGS_ASKING_LEFT_OUT = "vault.settings.askingLeftOut"
+    const val SETTINGS_POLICY = "vault.settings.policy"
+    const val SETTINGS_MORE = "vault.settings.more.notDrawn"
+    const val SETTINGS_LOCK = "vault.settings.lock"
 
     /** Every vault, for the filter by vault. */
     const val VAULT_ALL = "all"
@@ -131,6 +154,21 @@ internal object IphoneVaultRows {
             rows += lockPress(form, s, actions)
             return rows
         }
+        // The Trash the content holds open stands in place of the search, the items and the Add.
+        val trash = content?.state?.trash
+        if (content != null && trash != null) {
+            rows += above(form, model, s, actions)
+            rows += trashRows(form, model, content.state, trash, s, actions)
+            rows += lockPress(form, s, actions)
+            return rows
+        }
+        // The Settings page of this content stands in place of the search, the items and the Add.
+        val account = s.account
+        if (content != null && account != null && model.settingsOnShow()) {
+            rows += above(form, model, s, actions)
+            rows += settingsRows(form, account, s, actions)
+            return rows
+        }
         // The field is what the query is: a list built after the form was dropped (an account's screen came and went)
         // shows an empty field, and the engine's query follows it.
         search(form, model)
@@ -139,7 +177,7 @@ internal object IphoneVaultRows {
         val vault = effectiveVault(model.listVault, state?.vaults.orEmpty())
         val items = listView(searched, model.listByRecent, model.listKind, vault)
         rows += above(form, model, s, actions)
-        if (state != null) rows += stateLines(form, state, rows.any { it.id == STOPPED }, s, actions)
+        if (state != null) rows += stateLines(form, model, state, rows.any { it.id == STOPPED }, s, actions)
         rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.PLAIN, false, false, false, true, null)
         if (state != null) rows += controlRows(form, model, s, actions)
         if (state != null) rows += vaultRows(form, model, state, vault, s, actions)
@@ -155,6 +193,7 @@ internal object IphoneVaultRows {
                 ITEMS,
                 items.map { item ->
                     form.entry(ITEMS, item.itemId, IphoneText.Plain(item.name), IphoneText.Plain(detail(item)), !s.busy) { run ->
+                        model.trashSaidGoes()
                         run.setFlag(SEARCH_HELD, true)
                         actions.openItem(item.itemId)
                         run.done()
@@ -162,8 +201,11 @@ internal object IphoneVaultRows {
                 },
             )
         }
+        if (state != null) rows += syncNowPress(form, model, state, s, actions)
+        if (state != null) rows += trashPress(form, model, s, actions)
+        if (state != null) rows += settingsPress(form, model, state, s, actions)
         rows += lockPress(form, s, actions)
-        // Sharing and the settings are drawn later: one quiet line in their place.
+        // Sharing is drawn later: one quiet line in its place.
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
     }
@@ -195,34 +237,42 @@ internal object IphoneVaultRows {
      * ([IphoneTrustModel.listVaultsAsked]), in its place a quiet press for every vault, one per listed vault in the
      * content's order (a vault closed for writing followed by its closed line, as Android's menu entry carries it) and a
      * quiet cancel. Under them, the closed line of the vault in force where it is closed, as Android says it above its
-     * items. Enabled only while the engine is not busy.
+     * items. Where the content lists one vault or none there is no press and no choices, and the closed line of the vault
+     * in force still stands. Enabled only while the engine is not busy.
      */
     private fun vaultRows(form: IphoneForm, model: IphoneTrustModel, state: ContentState, vault: String, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
         val vaults = state.vaults
-        if (vaults.size < 2) return emptyList()
+        val asked = model.listVaultsAsked
+        val inForce = vaults.firstOrNull { it.vaultId == vault }
+        if (vaults.size < 2) {
+            return inForce?.closedLine?.let { listOf(IphoneRow.Line(VAULT_IN_CLOSED_LINE, IphoneText.Plain(it), IphoneLineLook.QUIET)) }.orEmpty()
+        }
         val enabled = !s.busy
         val rows = ArrayList<IphoneRow>()
-        val inForce = vaults.firstOrNull { it.vaultId == vault }
-        if (!model.listVaultsAsked) {
+        if (!asked) {
             val label = inForce?.let { IphoneText.Plain(it.name) } ?: IphoneSentences.placeholder(IphonePlaceholder.LIST_ALL_VAULTS)
             rows += form.press(VAULT_IN, label, null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                model.trashSaidGoes()
                 actions.askListVaults()
                 run.done()
             }
         } else {
             rows += form.press("$VAULT_IN.$VAULT_ALL", IphoneSentences.placeholder(IphonePlaceholder.LIST_ALL_VAULTS), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                model.trashSaidGoes()
                 actions.chooseListVault(VAULT_ALL)
                 run.done()
             }
             for (v in vaults) {
                 val id = "$VAULT_IN.${v.vaultId}"
                 rows += form.press(id, IphoneText.Plain(v.name), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                    model.trashSaidGoes()
                     actions.chooseListVault(v.vaultId)
                     run.done()
                 }
                 v.closedLine?.let { rows += IphoneRow.Line("$id.closed", IphoneText.Plain(it), IphoneLineLook.QUIET) }
             }
             rows += form.press("$VAULT_IN.cancel", IphoneSentences.placeholder(IphonePlaceholder.ITEM_CANCEL), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                model.trashSaidGoes()
                 actions.cancelListVaults()
                 run.done()
             }
@@ -241,11 +291,13 @@ internal object IphoneVaultRows {
         val rows = ArrayList<IphoneRow>()
         val sortWords = if (model.listByRecent) IphonePlaceholder.LIST_SORT_RECENT else IphonePlaceholder.LIST_SORT_NAME
         rows += form.press(SORT, IphoneSentences.placeholder(sortWords), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            model.trashSaidGoes()
             actions.toggleListSort()
             run.done()
         }
         if (!model.listKindsAsked) {
             rows += form.press(KIND, IphoneSentences.placeholder(kindFilterWords(model.listKind)), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                model.trashSaidGoes()
                 actions.askListKinds()
                 run.done()
             }
@@ -253,11 +305,13 @@ internal object IphoneVaultRows {
         }
         for (kind in KIND_CHOICES) {
             rows += form.press("$KIND.$kind", IphoneSentences.placeholder(kindFilterWords(kind)), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                model.trashSaidGoes()
                 actions.chooseListKind(kind)
                 run.done()
             }
         }
         rows += form.press(KIND_CANCEL, IphoneSentences.placeholder(IphonePlaceholder.ITEM_CANCEL), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            model.trashSaidGoes()
             actions.cancelListKinds()
             run.done()
         }
@@ -286,6 +340,7 @@ internal object IphoneVaultRows {
         if (!model.addKindsAsked) {
             return listOf(
                 form.press(ADD, IphoneSentences.placeholder(IphonePlaceholder.ITEM_ADD), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                    model.trashSaidGoes()
                     actions.askAddKinds()
                     run.done()
                 },
@@ -294,23 +349,183 @@ internal object IphoneVaultRows {
         val rows = ArrayList<IphoneRow>()
         for (kind in IphoneItemNewRows.KINDS) {
             rows += form.press("$ADD.$kind", IphoneSentences.placeholder(kindPlaceholder(kind)), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                model.trashSaidGoes()
                 run.setFlag(SEARCH_HELD, true)
                 actions.openAddingItem(kind)
                 run.done()
             }
         }
         rows += form.press(ADD_CANCEL, IphoneSentences.placeholder(IphonePlaceholder.ITEM_CANCEL), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            model.trashSaidGoes()
             actions.cancelAddKinds()
             run.done()
         }
         return rows
     }
 
-    private fun lockPress(form: IphoneForm, s: AppSnapshot, actions: IphoneActions): IphoneRow =
-        form.press(LOCK, IphoneSentences.placeholder(IphonePlaceholder.LOCK), null, IphonePressStyle.SECOND, !s.busy, false, emptyList()) { _, run ->
+    private fun lockPress(form: IphoneForm, s: AppSnapshot, actions: IphoneActions, id: String = LOCK): IphoneRow =
+        form.press(id, IphoneSentences.placeholder(IphonePlaceholder.LOCK), null, IphonePressStyle.SECOND, !s.busy, false, emptyList()) { _, run ->
             actions.lock()
             run.done()
         }
+
+    /**
+     * Settings, a quiet press on the list, enabled only while neither the engine nor the content is busy: its page stands
+     * in place of the list ([IphoneActions.openSettings]).
+     */
+    private fun settingsPress(form: IphoneForm, model: IphoneTrustModel, state: ContentState, s: AppSnapshot, actions: IphoneActions): IphoneRow =
+        form.press(SETTINGS, IphoneSentences.placeholder(IphonePlaceholder.SETTINGS), null, IphonePressStyle.QUIET, !s.busy && !state.busy, false, emptyList()) { _, run ->
+            model.trashSaidGoes()
+            // The field's text is held by the engine's query while the page stands, as for an item's page.
+            run.setFlag(SEARCH_HELD, true)
+            actions.openSettings()
+            run.done()
+        }
+
+    /**
+     * The Settings page, in Android's order: a way back to the list ([IphoneActions.closeSettings]) and its title; the
+     * account's email; the account ID with its title and line, in groups of four ([accountIdGroups]); on a copy stopped at
+     * a jump of the server's counter, the note that the settings that ask the server are left out; the server's policy
+     * ([policyLines]); one quiet line for the sections not drawn yet; and a Lock as the list's.
+     */
+    private fun settingsRows(form: IphoneForm, account: AccountSnapshot, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        // Leaving the page asks nothing of the engine: the way back is never held.
+        rows += form.back(SETTINGS_BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), true) { actions.closeSettings() }
+        rows += IphoneRow.Title(SETTINGS_TITLE, IphoneSentences.placeholder(IphonePlaceholder.SETTINGS), false, false)
+        rows += IphoneRow.Line(SETTINGS_EMAIL, IphoneText.Plain(account.email), IphoneLineLook.PLAIN)
+        rows += IphoneRow.Title(SETTINGS_ACCOUNT_ID_TITLE, IphoneSentences.placeholder(IphonePlaceholder.ACCOUNT_ID_TITLE), true, false)
+        rows += IphoneRow.Line(SETTINGS_ACCOUNT_ID_LINE, IphoneSentences.placeholder(IphonePlaceholder.ACCOUNT_ID_LINE), IphoneLineLook.QUIET)
+        rows += IphoneRow.Line(SETTINGS_ACCOUNT_ID_VALUE, IphoneText.Plain(accountIdGroups(account.accountId)), IphoneLineLook.PLAIN)
+        // As Android's: the note stands where the sections that ask the server are left out.
+        if (account.restoredStop.isNotEmpty()) {
+            rows += IphoneRow.Line(SETTINGS_ASKING_LEFT_OUT, IphoneSentences.placeholder(IphonePlaceholder.SETTINGS_ASKING_LEFT_OUT), IphoneLineLook.QUIET)
+        }
+        policyLines(account.policy).forEachIndexed { n, text -> rows += IphoneRow.Line("$SETTINGS_POLICY.$n", text, IphoneLineLook.QUIET) }
+        rows += IphoneRow.Line(SETTINGS_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        rows += lockPress(form, s, actions, SETTINGS_LOCK)
+        return rows
+    }
+
+    /** The account ID in groups of four, four groups a line, as Android writes it. */
+    internal fun accountIdGroups(id: String): String = id.chunked(4).chunked(4).joinToString("\n") { it.joinToString(" ") }
+
+    /**
+     * The server's policy as Android's Settings says it: the auto-lock and the clipboard's windows, the line that the
+     * policy was not read yet where it was not, then the shared code's line about caught logins kept sealed, as handed.
+     */
+    internal fun policyLines(p: ServerPolicy): List<IphoneText> = listOfNotNull(
+        counted(p.autoLockSeconds.toLong(), IphonePlaceholder.POLICY_AUTO_LOCK, IphonePlaceholder.POLICY_AUTO_LOCK_ONE),
+        counted(p.clipboardClearSeconds.toLong(), IphonePlaceholder.POLICY_CLIPBOARD, IphonePlaceholder.POLICY_CLIPBOARD_ONE),
+        if (!p.known) IphoneSentences.placeholder(IphonePlaceholder.POLICY_NOT_READ) else null,
+        p.capturesKeptLine?.let { IphoneSentences.line(it) },
+    )
+
+    /**
+     * Sync now, a quiet press on the list, enabled only while neither the engine nor the content is busy, no sync of the
+     * engine's own runs and no sync of the press runs ([IphoneActions.syncNow]). A done sync is said by the state's lines;
+     * where its last press was not done, the engine's message ([IphoneTrustModel.syncNowSaid]) is drawn directly above it
+     * in the error look, whatever else the list draws, until the state says another outcome of a sync.
+     */
+    private fun syncNowPress(form: IphoneForm, model: IphoneTrustModel, state: ContentState, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        model.syncNowSaid?.let { rows += IphoneRow.Line(SYNC_NOW_SAID, IphoneText.Plain(it), IphoneLineLook.ERROR) }
+        val enabled = !s.busy && !state.busy && !state.syncing && !model.syncNowRuns
+        rows += form.press(SYNC_NOW, IphoneSentences.placeholder(IphonePlaceholder.SYNC_NOW), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.syncNow { run.done() }
+        }
+        return rows
+    }
+
+    /**
+     * The Trash's quiet press on the list, enabled only while the engine is not busy: the engine reads the Trash
+     * ([IphoneActions.openTrash]). Where its last open did not open it, the engine's message is said directly after it in
+     * the error look ([IphoneTrustModel.trashSaid]).
+     */
+    private fun trashPress(form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        rows += form.press(TRASH, IphoneSentences.placeholder(IphonePlaceholder.TRASH), null, IphonePressStyle.QUIET, !s.busy, false, emptyList()) { _, run ->
+            actions.openTrash { run.done() }
+        }
+        model.trashSaid?.let { rows += IphoneRow.Line(TRASH_SAID, IphoneText.Plain(it), IphoneLineLook.ERROR) }
+        return rows
+    }
+
+    /**
+     * The Trash's page, as Android's: a way back that closes it ([IphoneActions.closeTrash]), enabled only while the engine
+     * is not busy; its title; the engine's explanation, quiet; then the entry of an empty vault where nothing is listed,
+     * else each deleted item in the state's order ([trashItemRows]). The engine's message of a restore or a delete forever
+     * that was not done stands after the explanation in the error look ([IphoneTrustModel.trashPageSaid]).
+     */
+    private fun trashRows(
+        form: IphoneForm,
+        model: IphoneTrustModel,
+        state: ContentState,
+        trash: List<TrashItemView>,
+        s: AppSnapshot,
+        actions: IphoneActions,
+    ): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        // While a restore or a delete forever of the page runs, nothing else of the page can be pressed.
+        val acting = model.trashActs
+        rows += form.back(TRASH_BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), !s.busy && !acting) { actions.closeTrash() }
+        rows += IphoneRow.Title(TRASH_TITLE, IphoneSentences.placeholder(IphonePlaceholder.TRASH), false, false)
+        rows += IphoneRow.Line(TRASH_EXPLANATION_LINE, IphoneText.Plain(TRASH_EXPLANATION), IphoneLineLook.QUIET)
+        model.trashPageSaid?.let { rows += IphoneRow.Line(TRASH_SAID, IphoneText.Plain(it), IphoneLineLook.ERROR) }
+        if (trash.isEmpty()) {
+            rows += IphoneRow.Line(TRASH_EMPTY, IphoneSentences.placeholder(IphonePlaceholder.VAULT_EMPTY), IphoneLineLook.QUIET)
+        } else {
+            val opening = model.trashOpeningOnShow()
+            val step = model.trashPurgeAsked
+            // As the list's Add: only where something can be saved, and while nothing is busy.
+            val enabled = opening != null && canAdd(state) && !state.busy && !s.busy && !acting
+            val asked = opening ?: Any()
+            for (t in trash) rows += trashItemRows(form, t, asked, step == t.itemId, enabled, actions)
+        }
+        return rows
+    }
+
+    /**
+     * One deleted item, its id in every id: its name (or that it is not read yet, or that no version of it can be read);
+     * its detail and vault, quiet, where either is known; when it was deleted; and, quiet, that it is view only where it
+     * cannot be deleted for good. Then, as Android's: Restore where its view allows it ([IphoneActions.restoreFromTrash]);
+     * Delete forever where its view allows it ([IphoneActions.askPurgeFromTrash]), or, while its second step stands
+     * ([stepping]), a quiet back ([IphoneActions.keepInTrash]) and the quiet press that deletes it forever
+     * ([IphoneActions.purgeFromTrash]). Every press of [opening], enabled only where [enabled].
+     */
+    private fun trashItemRows(form: IphoneForm, t: TrashItemView, opening: Any, stepping: Boolean, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val id = "$TRASH.${t.itemId}"
+        val rows = ArrayList<IphoneRow>()
+        val name = t.name?.let { IphoneText.Plain(it) } ?: IphoneSentences.placeholder(
+            if (t.notReadYet) IphonePlaceholder.TRASH_NOT_READ_YET else IphonePlaceholder.TRASH_UNREADABLE,
+        )
+        rows += IphoneRow.Line("$id.name", name, IphoneLineLook.PLAIN)
+        val detail = listOfNotNull(t.detail, t.vault)
+        if (detail.isNotEmpty()) rows += IphoneRow.Line("$id.detail", IphoneText.Plain(detail.joinToString(PARTS)), IphoneLineLook.QUIET)
+        rows += IphoneRow.Moment("$id.deleted", IphoneText.ph(IphonePlaceholder.TRASH_DELETED_ON, ""), t.deletedAtMs)
+        if (!t.canPurge) rows += IphoneRow.Line("$id.viewOnly", IphoneSentences.placeholder(IphonePlaceholder.ITEM_VIEW_ONLY), IphoneLineLook.QUIET)
+        if (t.canRestore) {
+            rows += form.press("$id.restore", IphoneSentences.placeholder(IphonePlaceholder.TRASH_RESTORE), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.restoreFromTrash(t.itemId, opening) { run.done() }
+            }
+        }
+        if (!t.canPurge) return rows
+        if (!stepping) {
+            rows += form.press("$id.purge", IphoneSentences.placeholder(IphonePlaceholder.TRASH_PURGE), null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
+                actions.askPurgeFromTrash(t.itemId, opening)
+                run.done()
+            }
+            return rows
+        }
+        rows += form.press("$id.purge.back", IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.keepInTrash(t.itemId)
+            run.done()
+        }
+        rows += form.press("$id.purge.confirm", IphoneSentences.placeholder(IphonePlaceholder.TRASH_PURGE_CONFIRM), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.purgeFromTrash(t.itemId, opening) { run.done() }
+        }
+        return rows
+    }
 
     /**
      * What needs the person above the search, in the phone's order: the server's card, its lines only ([cardRows]); the
@@ -334,6 +549,7 @@ internal object IphoneVaultRows {
             // The id holds a mark of this notice, so that a press read for one notice finds no row once another stands.
             val id = LINK_NOT_USED_DISMISS + "." + line.key.name + "." + line.hashCode()
             rows += form.press(id, IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, !s.busy, false, emptyList()) { _, run ->
+                model.trashSaidGoes()
                 actions.dismissLinkNotUsed(line)
                 run.done()
             }
@@ -354,7 +570,7 @@ internal object IphoneVaultRows {
      * about vaults, each with a quiet close. A close's id carries a mark of what it puts away, so that a press read for one
      * error or notice finds no row once another stands. The closes are enabled only while the engine is not busy.
      */
-    private fun stateLines(form: IphoneForm, state: ContentState, stoppedSaid: Boolean, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+    private fun stateLines(form: IphoneForm, model: IphoneTrustModel, state: ContentState, stoppedSaid: Boolean, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         val enabled = !s.busy
         syncText(state, stoppedSaid)?.let { rows += IphoneRow.Line(SYNC, it, IphoneLineLook.QUIET) }
@@ -362,6 +578,7 @@ internal object IphoneVaultRows {
             rows += IphoneRow.Line(ERROR, IphoneText.Plain(error), IphoneLineLook.ERROR)
             val id = ERROR_CLOSE + "." + error.hashCode()
             rows += form.press(id, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                model.trashSaidGoes()
                 actions.dismissContentError()
                 run.done()
             }
@@ -375,6 +592,7 @@ internal object IphoneVaultRows {
             val id = NOTICE + "." + notice.id
             rows += IphoneRow.Line(id, IphoneText.Plain(notice.text), if (notice.warning) IphoneLineLook.ERROR else IphoneLineLook.PLAIN)
             rows += form.press("$id.close", IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                model.trashSaidGoes()
                 actions.dismissVaultNotice(notice.id)
                 run.done()
             }

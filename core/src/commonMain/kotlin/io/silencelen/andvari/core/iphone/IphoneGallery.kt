@@ -110,6 +110,23 @@ internal class IphoneGallery(private val form: IphoneForm) {
         for (n in PICKS) add(form.pick("presses.pick.$n", "presses.pick", g("a choice", n), g("its second line", n), true))
         add(form.pick("presses.pick.disabled", "presses.pick", g("a choice that is not enabled"), null, false))
         add(IphoneRow.Line("presses.pick.line", g("chosen", form.chosen("presses.pick") ?: "nothing"), IphoneLineLook.PLAIN))
+        // Second to last on the page, below every row the screen tests look for, so that none of them is pushed lower.
+        // An ordinary press whose run ends at once by handing the form the file the file press makes.
+        add(form.press("presses.fileAfterRun", g("a press that returns a file after its run"), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
+            run.doneWithFile(IphoneFile(FILE_BYTES.encodeToByteArray(), FILE_NAME))
+        })
+        // Below the press above, so that nothing above it moves: it asks the phone for a file and says only the kind of
+        // answer that came and, for a file read, its length.
+        add(form.fileAskPress("presses.fileAsked", g("a press that asks for a file"), null, IphonePressStyle.SECOND, true, { ASK_ROOM }) { asked, run ->
+            form.say(
+                when (asked) {
+                    is IphoneAsked.Read -> g("a file was read", asked.bytes.size.toString())
+                    is IphoneAsked.TooLarge -> g("the file was too large")
+                    IphoneAsked.NotRead -> g("the file was not read")
+                },
+            )
+            run.done()
+        })
     }
 
     // ---- 3: inputs, ticks and the camera ----
@@ -215,6 +232,9 @@ internal class IphoneGallery(private val form: IphoneForm) {
         private const val FILE_BYTES = "a file of the gallery"
         internal const val CLIP_TEXT = "a clip of the gallery"
         internal const val CLIP_MS = 20_000L
+
+        /** The most bytes the gallery's press that asks a file lets the phone read. */
+        internal const val ASK_ROOM = 1_024L
 
         /** The text the gallery's started input starts with. */
         internal const val START_TEXT = "gallery start"

@@ -85,6 +85,14 @@ internal class IphoneForm(
     private val inFlight = HashSet<Pair<String?, String>>()
     private var saidLine: IphoneText? = null
 
+    /**
+     * The one file a run ended with that waits for a list to take it ([IphoneRun.doneWithFile]); let go when the form is
+     * dropped. [fileMark] goes up each time a file begins to wait (0 while none ever did), so that any list read after
+     * the file began to wait may take it, and only the first take of them gets it.
+     */
+    private var waitingFile: IphoneFile? = null
+    private var fileMark = 0
+
     /** How deep the taps' own calls are nested now (a press's action, a file's maker, a scan's reader); 0 outside them. */
     private var acting = 0
 
@@ -131,6 +139,7 @@ internal class IphoneForm(
         echoes.clear()
         resets.clear()
         saidLine = null
+        waitingFile = null
         echoIds = emptySet()
         tickIds = emptySet()
         offers = HashMap()
@@ -170,7 +179,9 @@ internal class IphoneForm(
         scans = walked.scans
         starts = made.filterKeys { it in walked.starts }
         echoes.keys.retainAll(walked.echo)
-        return IphoneRowList(screenKey, rows, centred, backRefused, keepAwake)
+        val of = generation
+        val mark = fileMark
+        return IphoneRowList(screenKey, rows, centred, backRefused, keepAwake, mark) { takeFile(of, screenKey, mark) }
     }
 
     /**
@@ -422,12 +433,32 @@ internal class IphoneForm(
         action: (Map<String, String>, IphoneRun) -> Unit,
     ): IphoneRow.Press {
         val shownBusy = busy || running(id)
-        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, sends, mayBeEmpty, false, false, tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null, mayBeEmpty = mayBeEmpty))
+        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, sends, mayBeEmpty, false, false, false, tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null, mayBeEmpty = mayBeEmpty))
     }
 
     /** A press whose tap makes a file to save ([IphoneTap.file]); its [IphoneTap.press] does nothing. */
     fun filePress(id: String, label: IphoneText, style: IphonePressStyle, enabled: Boolean, sends: List<String>, file: (Map<String, String>) -> IphoneFile?): IphoneRow.Press =
-        IphoneRow.Press(id, label, null, style, enabled, false, sends, emptyList(), true, false, tapOf(listOf("file", id), id, sends, enabled, null, file))
+        IphoneRow.Press(id, label, null, style, enabled, false, sends, emptyList(), true, false, false, tapOf(listOf("file", id), id, sends, enabled, null, file))
+
+    /**
+     * A press that asks the phone for one file the person chooses ([IphoneRow.Press.asksFile]). [room] is called at each
+     * ask of the tap ([IphoneTap.fileRoom]) for the most bytes the phone may read; [action] gets what the phone answered
+     * and the run, as a press's action gets the typed texts. Its [IphoneTap.press], [IphoneTap.file] and
+     * [IphoneTap.clip] do nothing. It is drawn busy while its run is in flight.
+     */
+    fun fileAskPress(
+        id: String,
+        label: IphoneText,
+        under: IphoneText?,
+        style: IphonePressStyle,
+        enabled: Boolean,
+        room: () -> Long,
+        action: (IphoneAsked, IphoneRun) -> Unit,
+    ): IphoneRow.Press {
+        val shownBusy = running(id)
+        val tap = tapOf(listOf("ask", id), id, emptyList(), enabled && !shownBusy, null, null, room = room, asked = action)
+        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, emptyList(), emptyList(), false, false, true, tap)
+    }
 
     /**
      * A press whose tap gives a text for the clipboard ([IphoneTap.clip]); its [IphoneTap.press] and [IphoneTap.file] do
@@ -447,7 +478,7 @@ internal class IphoneForm(
             val made = text()
             if (made.isNullOrEmpty()) null else IphoneClip(made, clipTime(goneAfterMs()))
         }
-        return IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), emptyList(), false, true, tapOf(listOf("clip", id), id, emptyList(), enabled, null, null, clip))
+        return IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), emptyList(), false, true, false, tapOf(listOf("clip", id), id, emptyList(), enabled, null, null, clip))
     }
 
     fun back(id: String, label: IphoneText, enabled: Boolean, action: () -> Unit): IphoneRow.Back =
@@ -534,7 +565,9 @@ internal class IphoneForm(
         file: ((Map<String, String>) -> IphoneFile?)?,
         clip: (() -> IphoneClip?)? = null,
         mayBeEmpty: List<String> = emptyList(),
-    ) = IphoneTap(this, key, generation, offer, id, sends, mayBeEmpty, live, action, file, clip)
+        room: (() -> Long)? = null,
+        asked: ((IphoneAsked, IphoneRun) -> Unit)? = null,
+    ) = IphoneTap(this, key, generation, offer, id, sends, mayBeEmpty, live, action, file, clip, room, asked)
 
     // ---- the taps ----
 
@@ -606,6 +639,62 @@ internal class IphoneForm(
     }
 
     /**
+     * The room of the same press that asks a file of the list built at the tap, read now and never below 0; 0 where
+     * [offered] says no, for any other tap, while the press's run is in flight, and where the reader throws (said as a
+     * press's fault is said).
+     */
+    fun fileRoom(tap: IphoneTap): Long {
+        val now = offered(tap) ?: return 0
+        if (now.asked == null || (now.key to now.id) in inFlight) return 0
+        return roomOf(now) ?: 0
+    }
+
+    /** [IphoneTap.fileChosen]: within the room the action gets the file, past it the bytes are zeroed and it gets their length. */
+    fun fileChosen(tap: IphoneTap, name: String, bytes: ByteArray) = answer(tap, bytes) { now ->
+        roomOf(now)?.let { room -> if (bytes.size > room) IphoneAsked.TooLarge(bytes.size.toLong()) else IphoneAsked.Read(name, bytes) }
+    }
+
+    fun fileTooLarge(tap: IphoneTap, size: Long) = answer(tap, null) { IphoneAsked.TooLarge(size) }
+
+    fun fileNotRead(tap: IphoneTap) = answer(tap, null) { IphoneAsked.NotRead }
+
+    /** The room [tap]'s reader gives now, never below 0; null where it has none or throws (said as a press's fault). */
+    private fun roomOf(tap: IphoneTap): Long? {
+        val read = tap.room ?: return null
+        var room: Long? = null
+        contained({}) { room = read().coerceAtLeast(0) }
+        return room
+    }
+
+    /**
+     * The phone's answer to a press that asks a file starts that press's run as [press] starts one: only for the same
+     * press of the list built at the tap ([offered]), one run in flight for each press of each key. [make] makes the
+     * answer from the fresh tap; null refuses it. [bytes] that start no run, or that the answer does not carry, are
+     * overwritten with zeros before this returns or throws, and the form keeps no reference to them once its action was
+     * called.
+     */
+    private fun answer(tap: IphoneTap, bytes: ByteArray?, make: (IphoneTap) -> IphoneAsked?) {
+        var handed = false
+        try {
+            val now = offered(tap) ?: return
+            val action = now.asked ?: return
+            val running = now.key to now.id
+            if (running in inFlight) return
+            val asked = make(now) ?: return
+            // [make] reads the room, which is screen code and may answer this tap itself: checked again after it.
+            if (running in inFlight) return
+            if (bytes != null && (asked as? IphoneAsked.Read)?.bytes !== bytes) bytes.fill(0)
+            inFlight += running
+            val run = IphoneRun(this, generation, now.key, now.id)
+            changed()
+            handed = true
+            contained({ run.end(emptyList(), true) }) { action(asked, run) }
+        } finally {
+            if (!handed) bytes?.fill(0)
+        }
+    }
+
+    /**
      * The text the input of [tap] starts with: the reader of [tap]'s id in the newest list read is called now and its
      * answer returned, only while the form holds [tap] ([holds]) and that list draws exactly one input of that id, with a
      * start; otherwise null, and no reader is called. Asked while the form builds, it answers null. A reader that throws
@@ -637,9 +726,11 @@ internal class IphoneForm(
     /**
      * The run of [id] on [keyOf], of form [of], ended: its press is free. Only in the form it started in does the answer
      * spend the inputs [resetIds] names; a run of a dropped form changes nothing else, and calls [changed] only when its
-     * key is on show again (its press is drawn free).
+     * key is on show again (its press is drawn free). A [file] the run ended with waits in the form only while the run
+     * may still change it ([runHolds]); it replaces a file that waits not taken, and the number of files ([fileMark]) goes
+     * up before the change is told, so that the list read then carries the new number.
      */
-    fun ended(of: Int, keyOf: String?, id: String, resetIds: List<String>) {
+    fun ended(of: Int, keyOf: String?, id: String, resetIds: List<String>, file: IphoneFile? = null) {
         inFlight -= (keyOf to id)
         if (of != generation) {
             if (keyOf == key) changed()
@@ -649,7 +740,31 @@ internal class IphoneForm(
             resets[r] = resetOf(r) + 1
             echoes -= r
         }
+        if (file != null && runHolds(of, keyOf)) {
+            waitingFile = file
+            fileMark++
+        }
         changed()
+    }
+
+    /**
+     * The file that waits, given to a list read at [of] for [keyOf] with the number [markOf] and forgotten in the same
+     * call, so that of all the lists read after it began to wait only the first to take it gets it: only while that list
+     * was built after the file began to wait, the form was not dropped since and the screen on show is still its key. A
+     * second read before the take therefore never leaves the file waiting: the list read first takes it as well as the
+     * newer one. A screen on show of another key lets the file go without giving it. Null otherwise, and while the form
+     * builds.
+     */
+    private fun takeFile(of: Int, keyOf: String?, markOf: Int): IphoneFile? {
+        if (building > 0 || of != generation || keyOf != key) return null
+        if (keyNow != null && keyNow.invoke() != keyOf) {
+            waitingFile = null
+            return null
+        }
+        if (markOf != fileMark) return null
+        val file = waitingFile
+        waitingFile = null
+        return file
     }
 
     /**
@@ -771,6 +886,13 @@ internal class IphoneRun(private val form: IphoneForm, private val generation: I
     /** The run ended with nothing to forget. */
     fun done() = end(emptyList(), false)
 
+    /**
+     * The run ended as [done] does, and hands its form [file] to wait for the next list ([IphoneRowList.takeFile]). The
+     * file is held only where this is the run's first end, its form was not dropped since it began and the screen on
+     * show is still its key; otherwise it is held nowhere.
+     */
+    fun doneWithFile(file: IphoneFile) = end(emptyList(), false, file)
+
     /*
      * What an awaited action changes of its form, after its wait as well as inside its own call: each acts only while
      * the run has not ended, its form was not dropped since it began and the screen on show is still its key; otherwise
@@ -792,10 +914,10 @@ internal class IphoneRun(private val form: IphoneForm, private val generation: I
         if (!over) form.runPick(generation, key, group, id)
     }
 
-    internal fun end(resetIds: List<String>, thrown: Boolean) {
+    internal fun end(resetIds: List<String>, thrown: Boolean, file: IphoneFile? = null) {
         if (over) return
         over = true
         // A run that threw spends nothing: the typed text stays, as on the phone after a fault that was contained.
-        form.ended(generation, key, id, if (thrown) emptyList() else resetIds)
+        form.ended(generation, key, id, if (thrown) emptyList() else resetIds, file)
     }
 }

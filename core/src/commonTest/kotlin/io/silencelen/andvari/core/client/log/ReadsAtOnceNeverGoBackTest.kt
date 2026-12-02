@@ -75,7 +75,7 @@ class ReadsAtOnceNeverGoBackTest : SentPlaceBed() {
         else -> st::class.simpleName.toString()
     }
 
-    private fun notKnown(v: String) = Adoption.AnswerNotKnown(v, accepted = true, adopted = false).toString()
+    private fun notKnown(v: String) = Adoption.AcceptWaits(v).toString()
 
     /** The hashes this device stores as verified for [v], by position. */
     private fun storedHashes(device: DeviceState, v: String): Map<Long, String> =

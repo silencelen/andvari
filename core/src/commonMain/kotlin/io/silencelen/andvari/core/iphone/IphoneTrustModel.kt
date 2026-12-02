@@ -44,9 +44,11 @@ import io.silencelen.andvari.core.app.PolicyWipeNotice
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignOutCheck
 import io.silencelen.andvari.core.app.Subscription
+import io.silencelen.andvari.core.app.TrashItemView
 import io.silencelen.andvari.core.app.Trouble
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
+import io.silencelen.andvari.core.app.content.VaultSyncState
 import io.silencelen.andvari.core.crypto.platformSha256
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -121,8 +123,12 @@ class IphoneTrustModel(
         handedEarly.removeAll(gone)
         for (g in gone) g.retire()
         if (old?.inner === now) return
-        // The item on show was of the content that goes, and so were the kinds asked and the new item's editor.
+        // The item on show was of the content that goes, and so were the kinds asked and the new item's editor. The earlier
+        // versions the old content read for its page are closed first, as the way back does ([letGoHistory]), and so is
+        // the choices of another vault, with no cancel of their unfinished move or copy ([letGoMove]).
         letGoGenerated()
+        contained { letGoMove(cancel = false) }
+        contained { letGoHistory() }
         itemFlow.value = null
         addKinds = false
         listRecent = false
@@ -130,7 +136,16 @@ class IphoneTrustModel(
         listKinds = false
         listVaultHeld = IphoneVaultRows.VAULT_ALL
         listVaults = false
+        trashSaidHeld = null
+        trashOpening = null
+        letGoTrash()
+        trashActing = null
+        closeHeldTrash(old)
+        syncNowSaidHeld = null
+        syncNowSaidOutcome = null
+        syncNowRunning = null
         adding = null
+        settingsFor = null
         // What a lock cut short is the next unlock's content's to say: the model keeps nothing of the closed content.
         // The opening goes on only where the vault was composed again with no lock between (the content never went to
         // null) for the same account: the policy's wipe of the copy, after which the account goes on from the server.
@@ -157,13 +172,34 @@ class IphoneTrustModel(
      */
     val contentState: StateFlow<ContentState?> get() = contentStateFlow
 
-    /** Follow the state of [shown], the content handed now, and let go of the one followed before. */
+    /**
+     * Follow the state of [shown], the content handed now, and let go of the one followed before. Every state it hands
+     * is taken here, whatever page stands, so a held message of sync now is let go here ([followSyncNowSaid]).
+     */
     private fun followContentState(shown: GuardedContent?) {
         contentStateFeed?.close()
         contentStateFeed = null
         contentStateFlow.value = null
         if (shown == null) return
-        contentStateFeed = shown.observe { st -> if (!shown.retired && contentFlow.value === shown) contentStateFlow.value = st }
+        contentStateFeed = shown.observe { st ->
+            if (!shown.retired && contentFlow.value === shown) {
+                followSyncNowSaid(st)
+                contentStateFlow.value = st
+            }
+        }
+    }
+
+    /**
+     * A new state [st] of the content handed now: a message of sync now that is held goes for good, with the outcome kept
+     * beside it, once the state says another outcome than the one kept. A later state that says the kept outcome again
+     * brings nothing back.
+     */
+    private fun followSyncNowSaid(st: ContentState) {
+        if (syncNowSaidHeld == null) return
+        if (st.sync != syncNowSaidOutcome) {
+            syncNowSaidHeld = null
+            syncNowSaidOutcome = null
+        }
     }
 
     /**
@@ -197,25 +233,65 @@ class IphoneTrustModel(
         val editor: ItemEditor? = null,
         /** The question whether to restore an earlier version stands on the page, for that version ([askRestoreVersion]). */
         internal val versionAsk: VersionAsk? = null,
+        /**
+         * The passwords of earlier versions shown on the page, by the version's rev, as the engine read them at the
+         * person's press ([showVersionPassword]); empty when the page opens and whenever its earlier versions are let go.
+         */
+        internal val versionShown: Map<Long, String> = emptyMap(),
         /** The engine's message of an open of the earlier versions or of a restore that was not done; null for none. */
         internal val historySaid: String? = null,
+        /**
+         * The choices of another vault to move or copy the item to stand open on the page ([openMoveChoices]): a token
+         * made for this opening of them, which their presses carry; null while they are closed.
+         */
+        internal val moveOpen: Any? = null,
+        /** A move or copy launched from the open choices has not answered yet ([moveOrCopyAnswering]). */
+        internal val moving: Boolean = false,
+        /** The engine's message of a move or copy that was not done, said above the choices; null for none. Never a secret. */
+        internal val moveSaid: String? = null,
+        /** What the page's files hold ([saveItemFileAnswering]): never a byte of a file. A page opened anew holds a new one. */
+        internal val files: PageFiles = PageFiles(Any()),
     ) {
         /** This page made anew with [shown] and the sign of a copy, its delete, its editor and its earlier versions carried over. */
         internal fun remade(shown: Map<SecretField, String>, copied: String?, copiedUntil: Long): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, historySaid)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
 
         /** This page made anew with its delete as given, everything else carried over. */
         internal fun withDelete(asked: Boolean, running: Boolean, said: String?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, asked, running, said, editor, versionAsk, historySaid)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, asked, running, said, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
 
         /** This page made anew with [editor] standing on it (null for none), everything else carried over. */
         internal fun withEditor(editor: ItemEditor?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, historySaid)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
 
         /** This page made anew with the question of a restore and the message of its earlier versions as given, everything else carried over. */
         internal fun withVersions(ask: VersionAsk?, said: String?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, ask, said)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, ask, versionShown, said, moveOpen, moving, moveSaid, files)
+
+        /** This page made anew with the earlier versions' passwords shown as given ([versionShown]), everything else carried over. */
+        internal fun withVersionShown(versionShown: Map<Long, String>): ItemOnShow =
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
+
+        /** This page made anew with its choices of another vault as given ([moveOpen], [moving], [moveSaid]), everything else carried over. */
+        internal fun withMove(open: Any?, running: Boolean, said: String?): ItemOnShow =
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, open, running, said, files)
+
+        /** This page made anew with what its files hold as given ([files]), everything else carried over. */
+        internal fun withFiles(files: PageFiles): ItemOnShow =
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
     }
+
+    /**
+     * What an item's page holds of its files: the mark of this opening of the page ([opening]), which its Save presses
+     * carry; the mark of the read its press asked, while it runs ([asked]); the engine's message of a read that gave no
+     * file ([said]) or the stopped copy's line ([stopped]), said under the label. It never holds a byte of a file.
+     */
+    class PageFiles internal constructor(
+        internal val opening: Any,
+        internal val asked: Any? = null,
+        internal val said: String? = null,
+        internal val stopped: Boolean = false,
+    )
 
     /** The earlier version a restore question asks about: its [rev] and when it was archived ([archivedAtMs]). */
     class VersionAsk internal constructor(val rev: Long, val archivedAtMs: Long)
@@ -363,25 +439,75 @@ class IphoneTrustModel(
         listKinds = false
         listVaults = false
         addKinds = false
+        trashPurgeHeld = null
+        trashPageSaidHeld = null
+        contained { letGoMove(cancel = true) }
         letGoHistory()
+        pagesOpened++
         itemFlow.value = ItemOnShow(itemId, shown.opening, emptyMap(), this)
     }
 
-    /** Leave the item's page; the earlier versions read for it go with it ([letGoHistory]). */
+    /**
+     * How many item pages this model opened ([openItem]): the number of the page on show, so that an answer the engine
+     * gives late is taken only by the very page that asked, never by a page of the same item opened again since.
+     */
+    private var pagesOpened = 0L
+
+    /**
+     * Leave the item's page; the earlier versions read for it go with it ([letGoHistory]), and so does an unfinished move
+     * or copy of its open choices ([letGoMove]).
+     */
     internal fun closeItem() {
         itemFlow.value?.editor?.generated?.text = null
+        contained { letGoMove(cancel = true) }
         letGoHistory()
         itemFlow.value = null
     }
 
     /**
      * The earlier versions the content handed now holds are closed in the engine ([VaultContent.closeItemHistory]), so
-     * that nothing read for a page stays once the page is let go; nothing is asked where the state holds none.
+     * that nothing read for a page stays once the page is let go; nothing is asked where the state holds none. The
+     * passwords of earlier versions shown on the page go first ([letGoVersionShown]). A fault while reading the state is
+     * contained and said above, as [deletable] does; the close is then asked all the same, so that nothing read stays.
      */
     private fun letGoHistory() {
+        letGoVersionShown()
         val shown = contentFlow.value as? GuardedContent ?: return
-        if (shown.retired || shown.state.history == null) return
-        shown.closeItemHistory()
+        if (shown.retired) return
+        val holds = try {
+            shown.state.history != null
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            true
+        }
+        if (holds) shown.closeItemHistory()
+    }
+
+    /**
+     * The choices of another vault open on the page on show close. Where [cancel] (the person's own ways out, and the
+     * item no more), the engine is also told once that their item's unfinished move or copy is cancelled
+     * ([VaultContent.cancelMove]), through the content handed now while it is of the page's opening. A lock, the
+     * model's close and a new content only close the choices and ask the engine nothing: a lock is not a cancel, and
+     * the engine keeps an unfinished try's plan across it so that a try again after the unlock repeats the same ids
+     * and never copies twice. Nothing is asked while the choices are closed, nor while a try of theirs runs: that try
+     * runs on and its answer belongs to no page. They close first, so that a fault of the cancel leaves nothing open
+     * and a second call asks nothing.
+     */
+    private fun letGoMove(cancel: Boolean) {
+        val held = itemFlow.value ?: return
+        if (held.moveOpen == null) return
+        itemFlow.value = held.withMove(open = null, running = false, said = null)
+        if (!cancel || held.moving) return
+        val shown = contentFlow.value as? GuardedContent ?: return
+        if (shown.retired || shown.opening !== held.opening) return
+        shown.cancelMove(held.itemId)
+    }
+
+    /** Every password of an earlier version shown on the page on show is let go: the page is made anew without them. */
+    private fun letGoVersionShown() {
+        val held = itemFlow.value ?: return
+        if (held.versionShown.isNotEmpty()) itemFlow.value = held.withVersionShown(emptyMap())
     }
 
     /** Every password a Generate press made and no ask handed out yet is let go, the editors standing or not. */
@@ -492,7 +618,9 @@ class IphoneTrustModel(
 
     /**
      * The detail of the item on show, read now from the content this model hands; null where no item is on show. Where
-     * that content is of another opening or no longer has the item, the item is let go of and null is answered.
+     * that content is of another opening or no longer has the item, the item is let go of, with the earlier versions read
+     * for it ([letGoHistory]), and null is answered. The passwords of earlier versions shown are kept only for the
+     * versions the state's history of this item lists now ([keepListedVersionsShown]).
      */
     internal fun itemOnShowDetail(): ItemDetail? {
         val held = itemFlow.value ?: return null
@@ -500,14 +628,39 @@ class IphoneTrustModel(
         val detail = if (shown != null && shown.opening === held.opening) shown.itemDetail(held.itemId) else null
         if (detail == null && itemFlow.value === held) {
             held.editor?.generated?.text = null
-            itemFlow.value = null
+            try {
+                contained { letGoMove(cancel = true) }
+                contained { letGoHistory() }
+            } finally {
+                itemFlow.value = null
+            }
         }
         // A restore question whose version the state no longer holds goes.
         val ask = held.versionAsk
         if (detail != null && shown != null && ask != null && itemFlow.value === held && heldVersion(shown, held.itemId, ask.rev) == null) {
             itemFlow.value = held.withVersions(null, held.historySaid)
         }
+        if (detail != null && shown != null) keepListedVersionsShown(shown)
         return detail
+    }
+
+    /**
+     * The passwords of earlier versions shown on the page on show are cut to the versions the state of [shown] lists now
+     * for that item, and all go where the state's history is not of it; a version listed again is then drawn masked. A
+     * fault while reading the state is contained and said above, as [deletable] does; nothing shown is kept then.
+     */
+    private fun keepListedVersionsShown(shown: GuardedContent) {
+        val held = itemFlow.value ?: return
+        if (held.versionShown.isEmpty()) return
+        val listed = try {
+            shown.state.history?.takeIf { it.itemId == held.itemId }?.versions.orEmpty().map { it.rev }.toSet()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            emptySet()
+        }
+        val kept = held.versionShown.filterKeys { it in listed }
+        if (kept.size != held.versionShown.size && itemFlow.value === held) itemFlow.value = held.withVersionShown(kept)
     }
 
     // ---- deleting the item on show, after a question on its own page ----
@@ -575,38 +728,61 @@ class IphoneTrustModel(
      * ([VaultContent.openItemHistory]), through the guarded content handed now, and the message of an earlier open or
      * restore that was not done goes. Only where that item is on show in that opening; otherwise nothing is launched and
      * null is answered. The engine's answer is handed to [after], and taken by the page as a delete's is
-     * ([historyAnswered]).
+     * ([historyAnswered]). Where the engine answers after that page was let go (the way back, another item, a lock, the
+     * same item opened again), what it read for that item is closed in the engine at once, contained, and nothing is held
+     * or said: the answer belongs to the page that asked ([pagesOpened]).
      */
     internal fun openItemHistoryAnswering(itemId: String, opening: Any, after: (ActionResult) -> Unit): Job? {
         val (held, shown) = pageIn(itemId) ?: return null
         if (held.opening !== opening) return null
+        val page = pagesOpened
         itemFlow.value = held.withVersions(held.versionAsk, null)
         return scope.launchOvertakable(onFault = { fault(null) }) {
             val r = shown.openItemHistory(itemId)
-            historyAnswered(itemId, opening, r)
+            val now = itemFlow.value
+            if (closed || now == null || now.itemId != itemId || now.opening !== opening || pagesOpened != page) {
+                // The page that asked is gone: the versions read for it are let go, never left held in the engine.
+                val read = !shown.retired && try {
+                    shown.state.history?.itemId == itemId
+                } catch (t: Throwable) {
+                    if (!Contained.isFault(t)) throw t
+                    fault(null)
+                    true
+                }
+                if (read) shown.closeItemHistory()
+            } else {
+                historyAnswered(itemId, opening, r)
+            }
             after(r)
         }
     }
 
     /**
      * Hide the earlier versions on the page of [itemId]: the engine lets go of what it read
-     * ([VaultContent.closeItemHistory]), and a restore question goes with them.
+     * ([VaultContent.closeItemHistory]), and a restore question and the passwords of earlier versions shown go with them.
      */
     internal fun closeItemHistory(itemId: String) {
         val (held, shown) = pageIn(itemId) ?: return
         if (held.versionAsk != null) itemFlow.value = held.withVersions(null, held.historySaid)
+        letGoVersionShown()
         shown.closeItemHistory()
     }
 
     /**
      * Restore on the page of [itemId], for its earlier version [rev]: the question opens on that page, for that version
      * and when it was archived, once every other question has closed. Only while that item is on show, the state's
-     * history is of it, holds that version and allows a restore. Nothing is restored.
+     * history is of it, holds that version and allows a restore. Nothing is restored. A fault while reading the state is
+     * contained and said above, as [deletable] does; nothing is asked then.
      */
     internal fun askRestoreVersion(itemId: String, rev: Long) {
         val (held, shown) = pageIn(itemId) ?: return
-        if (shown.state.history?.canRestore != true) return
-        val version = heldVersion(shown, itemId, rev) ?: return
+        val version = try {
+            if (shown.state.history?.canRestore != true) null else heldVersion(shown, itemId, rev)
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            null
+        } ?: return
         closeAsks()
         val now = itemFlow.value ?: return
         if (now.itemId != itemId || now.opening !== held.opening) return
@@ -631,19 +807,303 @@ class IphoneTrustModel(
      * the engine restores that version, once ([VaultContent.restoreItemVersion]). Only where that item is on show in that
      * opening, its question stands for that very version, the state still holds it and allows a restore, a save can be
      * made ([IphoneItemRows.canRestoreNow]) and the engine is not busy; otherwise nothing is launched and null is
-     * answered. The engine's answer is taken by the page as an open's is ([historyAnswered]).
+     * answered. The engine's answer is taken by the page as an open's is ([historyAnswered]). A fault while reading the
+     * state is contained and said above, as [deletable] does; nothing is launched then.
      */
     internal fun restoreVersionAnswering(itemId: String, opening: Any, rev: Long, after: (ActionResult) -> Unit): Job? {
         val (held, shown) = pageIn(itemId) ?: return null
         if (held.opening !== opening || held.versionAsk?.rev != rev) return null
-        val state = shown.state
-        if (state.history?.canRestore != true || heldVersion(shown, itemId, rev) == null) return null
-        if (!IphoneItemRows.canRestoreNow(state)) return null
+        val restorable = try {
+            val state = shown.state
+            state.history?.canRestore == true && heldVersion(shown, itemId, rev) != null && IphoneItemRows.canRestoreNow(state)
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            false
+        }
+        if (!restorable) return null
         itemFlow.value = held.withVersions(null, null)
         return scope.launchOvertakable(onFault = { fault(null) }) {
             val r = shown.restoreItemVersion(itemId, rev)
+            // A restore done lets go of the earlier versions' passwords shown on that page.
+            val now = itemFlow.value
+            if (r == ActionResult.Ok && now != null && now.itemId == itemId && now.opening === opening) letGoVersionShown()
             historyAnswered(itemId, opening, r)
             after(r)
+        }
+    }
+
+    /**
+     * Show on the page of [itemId] the password its earlier version [rev] held: only while that item is on show with no
+     * editor, the state's history is of it and lists that version as one with a password. The engine is asked once
+     * ([VaultContent.historyPassword]); nothing is held where it answers nothing. A version the history no longer lists
+     * is not kept; a restore question stays as it stands.
+     */
+    internal fun showVersionPassword(itemId: String, rev: Long) {
+        val (held, shown) = pageIn(itemId) ?: return
+        if (versionWithPassword(shown, itemId, rev) != true) return
+        val text = shown.historyPassword(itemId, rev)
+        if (text.isNullOrEmpty() || itemFlow.value !== held) return
+        val listed = try {
+            shown.state.history?.versions.orEmpty().map { it.rev }.toSet()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            return
+        }
+        itemFlow.value = held.withVersionShown(held.versionShown.filterKeys { it in listed } + (rev to text))
+    }
+
+    /**
+     * Whether the state of [shown] lists the earlier version [rev] of [itemId] as one with a password; null where a fault
+     * while reading the state was contained and said above, as [deletable] does.
+     */
+    private fun versionWithPassword(shown: GuardedContent, itemId: String, rev: Long): Boolean? = try {
+        heldVersion(shown, itemId, rev)?.hasPassword == true
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        fault(null)
+        null
+    }
+
+    /** Hide the password of the earlier version [rev] on the page of [itemId] again: the page is made anew without it. */
+    internal fun hideVersionPassword(itemId: String, rev: Long) {
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || rev !in held.versionShown) return
+        itemFlow.value = held.withVersionShown(held.versionShown - rev)
+    }
+
+    /**
+     * The password the earlier version [rev] of [itemId] held, for a copy, read now from the engine: only while that item
+     * is on show with no editor, of the same [opening], and the state's history is of it and lists that version as one
+     * with a password. Nothing of it is held, and the press that asks keeps only the ids and the opening; where a text is
+     * given, the page holds the sign of the copy at [mark] ([signCopy]).
+     */
+    internal fun versionPasswordToCopy(itemId: String, opening: Any, rev: Long, mark: String): String? {
+        val (held, shown) = pageIn(itemId) ?: return null
+        if (held.opening !== opening) return null
+        if (versionWithPassword(shown, itemId, rev) != true) return null
+        return signCopy(held, mark, shown.historyPassword(itemId, rev))
+    }
+
+    // ---- moving or copying the item on show to another vault, from choices open on its own page ----
+
+    /**
+     * Something can be saved through [shown] now, as Android offers a move or copy ([IphoneVaultRows.canAdd]), and the
+     * engine is not busy where [idle] asks it too. A fault while reading the state is contained and said above, as
+     * [deletable] does; nothing can be saved then.
+     */
+    private fun movable(shown: GuardedContent, idle: Boolean): Boolean = try {
+        val state = shown.state
+        IphoneVaultRows.canAdd(state) && (!idle || (!state.busy && snapshotOrNull()?.busy != true))
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        fault(null)
+        false
+    }
+
+    /**
+     * Move or copy on the page of [itemId]: its choices of another vault open there, for this opening of them only, and
+     * the message of an earlier try goes. Only while that item is on show in the content handed now with no editor, its
+     * Delete question does not stand, no delete of it runs, the choices are closed and something can be saved. Nothing
+     * is asked of the engine.
+     */
+    internal fun openMoveChoices(itemId: String) {
+        val (held, shown) = pageIn(itemId) ?: return
+        if (held.moveOpen != null || held.deleteAsked || held.deleting) return
+        if (!movable(shown, idle = false)) return
+        if (itemFlow.value !== held) return
+        itemFlow.value = held.withMove(open = Any(), running = false, said = null)
+    }
+
+    /**
+     * Back on the choices [choices] of the page of [itemId]: the engine is told once that an unfinished move or copy of
+     * the item is cancelled ([VaultContent.cancelMove]) and the choices close. Only while those very choices stand open
+     * and no try of theirs runs.
+     */
+    internal fun closeMoveChoices(itemId: String, choices: Any) {
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || held.moveOpen !== choices || held.moving) return
+        letGoMove(cancel = true)
+    }
+
+    /**
+     * Copy or, where [move], move the item [itemId] to the vault [targetVaultId], from the choices [choices] open on its
+     * page ([VaultContent.moveOrCopyItem]), once. Only where that item is on show in the content handed now with no
+     * editor, those very choices stand open, no try of theirs runs, its Delete question does not stand, no delete runs,
+     * something can be saved, neither the engine nor the app is busy, the engine offers that vault now and, for a move,
+     * allows the item to move out; otherwise nothing is launched and null is answered. The engine's answer is handed to
+     * [after], and taken by the page only while those same choices still stand with their try running ([moveAnswered]).
+     */
+    internal fun moveOrCopyAnswering(itemId: String, choices: Any, targetVaultId: String, move: Boolean, after: (ActionResult) -> Unit): Job? {
+        val (held, shown) = pageIn(itemId) ?: return null
+        if (held.moveOpen !== choices || held.moving || held.deleteAsked || held.deleting) return null
+        if (!movable(shown, idle = true)) return null
+        if (shown.moveTargets(itemId).none { it.vaultId == targetVaultId }) return null
+        if (move && !shown.canMoveOut(itemId)) return null
+        if (itemFlow.value !== held) return null
+        itemFlow.value = held.withMove(open = choices, running = true, said = null)
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = shown.moveOrCopyItem(itemId, targetVaultId, move)
+                    moveAnswered(itemId, choices, move, r)
+                    after(r)
+                } finally {
+                    moveEnded(itemId, choices)
+                }
+            }
+        } catch (t: Throwable) {
+            moveEnded(itemId, choices)
+            throw t
+        }
+    }
+
+    /**
+     * The engine's answer [r] to the move or copy asked from [choices] of the page of [itemId], taken only while those
+     * choices stand with their try running: a copy done, the choices close and the page stays; a move done, the item is
+     * no longer in this vault and the page is let go of, as a delete done lets it go ([deleteAnswered]); the model's own
+     * contained failure, its line is said ([containedLine]) and the choices stay open; a message of the engine's, it is
+     * held for the page above the choices, which stay open; no message, nothing is said.
+     */
+    private fun moveAnswered(itemId: String, choices: Any, move: Boolean, r: ActionResult) {
+        if (closed) return
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || held.moveOpen !== choices || !held.moving) return
+        val line = containedLine(r)
+        when {
+            r is ActionResult.Ok && move -> try {
+                contained { letGoHistory() }
+            } finally {
+                itemFlow.value = null
+            }
+            r is ActionResult.Ok -> itemFlow.value = held.withMove(open = null, running = false, said = null)
+            line != null -> {
+                itemFlow.value = held.withMove(open = choices, running = false, said = null)
+                say(line)
+            }
+            else -> {
+                val message = when (r) {
+                    is ActionResult.Failed -> r.message
+                    is ActionResult.NotDone -> r.message
+                    else -> null
+                }
+                itemFlow.value = held.withMove(open = choices, running = false, said = message?.takeIf { it.isNotEmpty() })
+            }
+        }
+    }
+
+    /** The mark of the one read of a file that runs ([saveItemFileAnswering]); null while none runs: one read at a time. */
+    private var fileReading: Any? = null
+
+    /** A read of a file runs now: every Save press of a page's files waits for its end. */
+    internal val fileReadRuns: Boolean get() = fileReading != null
+
+    /**
+     * Save a copy of the file [attachmentId] of the item [itemId], from the opening [opening] of its page: the message of
+     * an earlier Save goes. Only where that item is on show in the content handed now with no editor, that opening of its
+     * page stands, its detail lists that file, no read of a file runs and neither the engine nor the app is busy;
+     * otherwise nothing is launched and null is answered. A copy stopped using its server at a jump of its change counter
+     * ([io.silencelen.andvari.core.app.AccountSnapshot.restoredStop], as Android reads it) reads nothing: the page says
+     * the stopped copy's line and null is answered. Else the engine is asked once ([VaultContent.readAttachment]), and its
+     * bytes go straight to [after] as one file under the name the detail lists, only where the page may still show it
+     * ([fileAnswered]); otherwise they are zeroed and dropped. Nothing here keeps a byte of the file.
+     */
+    internal fun saveItemFileAnswering(itemId: String, opening: Any, attachmentId: String, after: (IphoneFile) -> Unit): Job? {
+        val (held, shown) = pageIn(itemId) ?: return null
+        if (held.files.opening !== opening || held.files.asked != null || fileReading != null) return null
+        // A snapshot that cannot be read is contained and said above, and nothing is asked.
+        val s = try {
+            api.snapshot
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            return null
+        }
+        if (s.busy || !fileIdle(shown)) return null
+        val file = shown.itemDetail(itemId)?.attachments?.firstOrNull { it.id == attachmentId } ?: return null
+        if (itemFlow.value !== held) return null
+        if (s.account?.restoredStop?.isNotEmpty() == true) {
+            itemFlow.value = held.withFiles(PageFiles(opening, stopped = true))
+            return null
+        }
+        val asked = Any()
+        fileReading = asked
+        itemFlow.value = held.withFiles(PageFiles(opening, asked))
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val got = shown.readAttachment(itemId, attachmentId)
+                    val bytes = got.bytes
+                    var handed = false
+                    try {
+                        if (fileAnswered(itemId, opening, asked, got) && bytes != null) {
+                            handed = true
+                            after(IphoneFile(bytes, file.name))
+                        }
+                    } finally {
+                        if (!handed) bytes?.fill(0)
+                    }
+                } finally {
+                    fileEnded(itemId, opening, asked)
+                }
+            }
+        } catch (t: Throwable) {
+            fileEnded(itemId, opening, asked)
+            throw t
+        }
+    }
+
+    /** Neither the engine nor its state is busy; a fault while reading is contained and said above, and counts as busy. */
+    private fun fileIdle(shown: GuardedContent): Boolean = try {
+        !shown.state.busy
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        fault(null)
+        false
+    }
+
+    /**
+     * The engine's answer [got] to the read [asked] from the opening [opening] of the page of [itemId], taken only while
+     * that read's page is on show with no editor in the content it was asked of: bytes, true is answered and nothing is
+     * said; the model's own contained failure, its line is said ([containedLine]) and nothing stands on the page; a
+     * message of the engine's, it is held for the page; no bytes and no message, nothing is said. False otherwise, and
+     * then nothing is held or said.
+     */
+    private fun fileAnswered(itemId: String, opening: Any, asked: Any, got: AttachmentContent): Boolean {
+        if (closed) return false
+        val held = itemFlow.value ?: return false
+        if (held.itemId != itemId || held.editor != null || held.files.opening !== opening || held.files.asked !== asked) return false
+        val shown = contentFlow.value as? GuardedContent ?: return false
+        if (shown.opening !== held.opening || shown.retired) return false
+        val line = containedLine(got)
+        val message = if (got.bytes == null && line == null) got.error?.takeIf { it.isNotEmpty() } else null
+        itemFlow.value = held.withFiles(PageFiles(opening, null, message))
+        if (line != null) say(line)
+        return got.bytes != null
+    }
+
+    /**
+     * The read [asked] ended, answered or not: one read may begin again, its mark is taken off its page where that page
+     * still stands, and the page on show is drawn again so that its Save presses are enabled.
+     */
+    private fun fileEnded(itemId: String, opening: Any, asked: Any) {
+        if (fileReading === asked) fileReading = null
+        if (closed) return
+        val held = itemFlow.value ?: return
+        val files = held.files
+        itemFlow.value = if (held.itemId == itemId && files.opening === opening && files.asked === asked) {
+            held.withFiles(PageFiles(opening, null, files.said, files.stopped))
+        } else {
+            held.withFiles(files)
+        }
+    }
+
+    /** The move or copy asked from [choices] of the page of [itemId] ended, answered or not: its mark is taken off. */
+    private fun moveEnded(itemId: String, choices: Any) {
+        val held = itemFlow.value ?: return
+        if (held.itemId == itemId && held.moveOpen === choices && held.moving) {
+            itemFlow.value = held.withMove(open = choices, running = false, said = held.moveSaid)
         }
     }
 
@@ -701,10 +1161,15 @@ class IphoneTrustModel(
         if (held.editor != null || held.deleting) return
         if (!editable(shown, itemId)) return
         closeAsks()
+        // The choices of another vault close with an unfinished move or copy of theirs ([letGoMove]).
+        contained { letGoMove(cancel = true) }
         val now = itemFlow.value ?: return
         if (now.itemId != itemId || now.opening !== held.opening || now.editor != null || now.deleting) return
+        trashPurgeHeld = null
         editorsOpened++
-        itemFlow.value = now.remade(emptyMap(), now.copied, now.copiedUntil).withEditor(ItemEditor(editorsOpened, leaveAsked = false))
+        itemFlow.value = now.remade(emptyMap(), now.copied, now.copiedUntil).withVersionShown(emptyMap()).withEditor(ItemEditor(editorsOpened, leaveAsked = false))
+        // The page's files let go of their line and of a read that runs: its answer is no longer shown.
+        itemFlow.value?.let { itemFlow.value = it.withFiles(PageFiles(it.files.opening)) }
     }
 
     /** The item on show while it is [itemId] in the content handed now and its editor of [number] stands; null otherwise. */
@@ -988,8 +1453,37 @@ class IphoneTrustModel(
     /** The vault the list is cut to, as held: [IphoneVaultRows.VAULT_ALL] or a vault's id ([IphoneVaultRows.effectiveVault]). */
     internal val listVault: String get() = listVaultHeld
 
-    /** The vault's choices are asked on the list ([askListVaults]). */
-    internal val listVaultsAsked: Boolean get() = listVaults
+    /**
+     * The vault's choices are asked on the list ([askListVaults]). They count as asked only while the open content lists
+     * more than one vault; a content that lists one or none puts the mark away, so that the press stands closed when
+     * more vaults are listed again.
+     */
+    internal val listVaultsAsked: Boolean
+        get() {
+            if (listVaults && (listedContent()?.state?.vaults?.size ?: 2) < 2) listVaults = false
+            return listVaults
+        }
+
+    /**
+     * What the engine said when the Trash did not open, said on the list after its press until the next press of the list
+     * or a successful open; it goes at a lock, a sign-out, a new opening and [close]. Whether an open runs now.
+     */
+    private var trashSaidHeld: String? = null
+    private var trashOpening: Any? = null
+
+    /** The engine's message of the last open of the Trash that did not open, while it is said on the list; null otherwise. */
+    internal val trashSaid: String? get() = trashSaidHeld
+
+    /**
+     * The opening of the Trash on show: a new mark at each open of it this model takes, gone when the Trash is left, at a
+     * lock, with a new content and at [close]. The entry that stands in the second step of its delete forever, for that
+     * opening only. The engine's message of a restore or a delete forever that was not done, said on the Trash's page.
+     * Whether a restore or a delete forever runs now.
+     */
+    private var trashOpened: Any? = null
+    private var trashPurgeHeld: String? = null
+    private var trashPageSaidHeld: String? = null
+    private var trashActing: Any? = null
 
     private var adding: AddingItem? = null
 
@@ -1095,16 +1589,414 @@ class IphoneTrustModel(
      * every vault or one the open content lists.
      */
     internal fun chooseListVault(vaultId: String) {
-        if (!listVaults) return
+        if (!listVaultsAsked) return
         val shown = listedContent() ?: return
-        if (vaultId != IphoneVaultRows.VAULT_ALL && shown.state.vaults.none { it.vaultId == vaultId }) return
+        if (vaultId !=IphoneVaultRows.VAULT_ALL && shown.state.vaults.none { it.vaultId == vaultId }) return
         listVaultHeld = vaultId
         listVaults = false
     }
 
     /** The choices' cancel: the vault's press stands again, the vault as it was. */
     internal fun cancelListVaults() {
+        if (!listVaultsAsked) return
         listVaults = false
+    }
+
+    /** A press of the list: what the Trash's open said goes. */
+    internal fun trashSaidGoes() {
+        trashSaidHeld = null
+    }
+
+    /**
+     * The Trash's press on the list: the engine reads it, once ([VaultContent.openTrash]), through the guarded content
+     * handed now. Only while the list stands (no item's page, no editor) and no open runs; otherwise nothing is launched
+     * and null is answered. What was said before goes at the press; a message of the engine's that did not open it is held
+     * ([trashSaid]) while that content is still the one handed. The engine's answer is handed to [after].
+     */
+    internal fun openTrashAnswering(after: (ActionResult) -> Unit): Job? {
+        if (trashOpening != null) return null
+        val shown = listedContent() ?: return null
+        if (itemFlow.value != null || adding != null) return null
+        trashSaidHeld = null
+        val mark = Any()
+        trashOpening = mark
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = shown.openTrash()
+                    trashAnswered(shown, r)
+                    after(r)
+                } finally {
+                    if (trashOpening === mark) trashOpening = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (trashOpening === mark) trashOpening = null
+            throw t
+        }
+    }
+
+    /**
+     * The answer [r] of the Trash's open on [shown]. Where this model no longer hands that content, or an item's page or
+     * an editor stands now, a Trash the engine opened is closed again at once and nothing is said. Otherwise the model's
+     * own contained failure is said by its line ([containedLine]) and holds none; a message of the engine's is held; no
+     * message holds nothing.
+     */
+    private fun trashAnswered(shown: GuardedContent, r: ActionResult) {
+        val current = !closed && contentFlow.value === shown && !shown.retired
+        if (!current || itemFlow.value != null || adding != null) {
+            if (r is ActionResult.Ok) closeOpenedTrash(shown)
+            return
+        }
+        // A done open is a new opening of the Trash: nothing of an earlier one stands in it.
+        if (r is ActionResult.Ok) {
+            letGoTrash()
+            trashOpened = Any()
+        }
+        val line = containedLine(r)
+        if (line != null) {
+            say(line)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }
+        trashSaidHeld = message?.takeIf { it.isNotEmpty() }
+    }
+
+    /** The Trash the engine opened for [shown] is closed again, through the content's own close or, once it is retired, the engine's. */
+    private fun closeOpenedTrash(shown: GuardedContent) {
+        if (!shown.retired) {
+            closeHeldTrash(shown)
+            return
+        }
+        try {
+            shown.inner.closeTrash()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+        }
+    }
+
+    /** [shown]'s Trash as its state lists it; null while it holds none or its state cannot be read. */
+    private fun heldTrash(shown: GuardedContent): List<TrashItemView>? = try {
+        shown.state.trash
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        null
+    }
+
+    /** What stands for one opening of the Trash goes: its mark, the second step of its delete forever and its said line. */
+    private fun letGoTrash() {
+        trashOpened = null
+        trashPurgeHeld = null
+        trashPageSaidHeld = null
+    }
+
+    /**
+     * The opening of the Trash on show: the mark this model gave the Trash at its open, or, for a Trash it had not marked,
+     * a new one given here. Null while no content is handed or it holds no Trash; a Trash that is gone takes with it
+     * what stood for its opening ([letGoTrash]).
+     */
+    internal fun trashOpeningOnShow(): Any? {
+        val shown = listedContent() ?: return null
+        if (heldTrash(shown) == null) {
+            letGoTrash()
+            return null
+        }
+        return trashOpened ?: Any().also { trashOpened = it }
+    }
+
+    /**
+     * The entry of the Trash whose delete forever stands in its second step; null for none. A step whose entry the Trash
+     * no longer lists, or whose Trash is gone, is let go here.
+     */
+    internal val trashPurgeAsked: String?
+        get() {
+            val held = trashPurgeHeld ?: return null
+            val trash = listedContent()?.let { heldTrash(it) }
+            if (trash == null || trash.none { it.itemId == held }) trashPurgeHeld = null
+            return trashPurgeHeld
+        }
+
+    /** The engine's message of the last restore or delete forever of this opening that was not done; null otherwise. */
+    internal val trashPageSaid: String? get() = trashPageSaidHeld
+
+    /**
+     * The content handed now and the entry [itemId] of its Trash, only where that Trash is of the opening [opening], no
+     * item's page and no editor stands, no restore or delete forever runs, the entry is listed, something can be saved
+     * ([IphoneVaultRows.canAdd]) and nothing is busy; null otherwise. A second step held for an entry no longer listed goes.
+     */
+    private fun trashEntryIn(itemId: String, opening: Any): Pair<GuardedContent, TrashItemView>? {
+        if (trashActing != null) return null
+        val shown = listedContent() ?: return null
+        if (itemFlow.value != null || adding != null) return null
+        val trash = heldTrash(shown) ?: return null
+        if (trashOpeningOnShow() !== opening) return null
+        val entry = trash.firstOrNull { it.itemId == itemId }
+        if (entry == null) {
+            if (trashPurgeHeld == itemId) trashPurgeHeld = null
+            return null
+        }
+        val state = shown.state
+        if (!IphoneVaultRows.canAdd(state) || state.busy || appBusy()) return null
+        return shown to entry
+    }
+
+    /** Whether the engine's snapshot says it is busy; a snapshot that cannot be read counts as busy, said above once ([fault]). */
+    private fun appBusy(): Boolean = try {
+        api.snapshot.busy
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        fault(null)
+        true
+    }
+
+    /**
+     * Delete forever on the Trash's entry [itemId] of the opening [opening]: its second step stands, in place of any other
+     * entry's; nothing is asked of the engine. Only where [trashEntryIn] allows and the entry may be deleted forever.
+     */
+    internal fun askPurgeFromTrash(itemId: String, opening: Any) {
+        val (_, entry) = trashEntryIn(itemId, opening) ?: return
+        if (!entry.canPurge) return
+        trashPageSaidHeld = null
+        trashPurgeHeld = itemId
+    }
+
+    /** The second step's back: the step of [itemId] goes and nothing is asked of the engine. */
+    internal fun keepInTrash(itemId: String) {
+        if (trashPurgeHeld == itemId) trashPurgeHeld = null
+    }
+
+    /**
+     * Restore on the Trash's entry [itemId] of the opening [opening]: the engine restores it, once
+     * ([VaultContent.restoreFromTrash]), only where [trashEntryIn] allows and the entry's view allows a restore; otherwise
+     * nothing is launched and null is answered. The answer is taken as [trashActAnswered] says and handed to [after].
+     */
+    internal fun restoreFromTrashAnswering(itemId: String, opening: Any, after: (ActionResult) -> Unit): Job? {
+        val (shown, entry) = trashEntryIn(itemId, opening) ?: return null
+        if (!entry.canRestore) return null
+        return trashAct(shown, opening, after) { it.restoreFromTrash(itemId) }
+    }
+
+    /**
+     * The second step's press for the entry [itemId] of the opening [opening]: the step goes and the engine deletes the
+     * entry forever, once ([VaultContent.purgeFromTrash]). Only where that entry's second step stands, [trashEntryIn]
+     * allows and the entry's view allows it; otherwise nothing is launched and null is answered.
+     */
+    internal fun purgeFromTrashAnswering(itemId: String, opening: Any, after: (ActionResult) -> Unit): Job? {
+        if (trashPurgeHeld != itemId) return null
+        val (shown, entry) = trashEntryIn(itemId, opening) ?: return null
+        if (!entry.canPurge) return null
+        trashPurgeHeld = null
+        return trashAct(shown, opening, after) { it.purgeFromTrash(itemId) }
+    }
+
+    /** One restore or delete forever on [shown], asked in [opening], while no other runs; its answer is handed to [after]. */
+    private fun trashAct(shown: GuardedContent, opening: Any, after: (ActionResult) -> Unit, ask: suspend (GuardedContent) -> ActionResult): Job? {
+        trashPageSaidHeld = null
+        val mark = Any()
+        trashActing = mark
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = ask(shown)
+                    trashActAnswered(shown, opening, r)
+                    after(r)
+                } finally {
+                    if (trashActing === mark) trashActing = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (trashActing === mark) trashActing = null
+            throw t
+        }
+    }
+
+    /**
+     * The answer [r] of a restore or a delete forever asked on [shown] in [opening], taken only while that content is
+     * handed, its Trash of that opening stands and no item's page and no editor stands: the model's own contained failure
+     * is said by its line ([containedLine]) and draws none; a message of the engine's is held for the Trash's page; done,
+     * or no message, holds nothing.
+     */
+    private fun trashActAnswered(shown: GuardedContent, opening: Any, r: ActionResult) {
+        if (closed || contentFlow.value !== shown || shown.retired) return
+        if (itemFlow.value != null || adding != null) return
+        if (heldTrash(shown) == null || trashOpened !== opening) return
+        val line = containedLine(r)
+        if (line != null) {
+            say(line)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }
+        trashPageSaidHeld = message?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * The engine's message of the last sync now of the list that was not done, held for the content it was asked of, with
+     * how the content's state said the last sync went when that answer came ([ContentState.sync]; the state holds no time
+     * or count of the last sync). It goes at the next press of sync now, at a lock, with a new content, at [close], and for
+     * good once a new state of the content says another outcome, whatever page stands then ([followSyncNowSaid]). Whether
+     * a sync of the press runs.
+     */
+    private var syncNowSaidHeld: String? = null
+    private var syncNowSaidOutcome: VaultSyncState? = null
+    private var syncNowRunning: Any? = null
+
+    /**
+     * The engine's message of the last sync now that was not done, while it is held and the content's state still says
+     * the outcome it said at the answer; null otherwise. Each new state of the content lets the message go once it says
+     * another outcome ([followSyncNowSaid]); the same comparison here is a second guard. A state that cannot be read
+     * draws nothing now and lets nothing go.
+     */
+    internal val syncNowSaid: String?
+        get() {
+            val held = syncNowSaidHeld ?: return null
+            val shown = listedContent() ?: return null
+            val outcome = try {
+                shown.state.sync
+            } catch (t: Throwable) {
+                if (!Contained.isFault(t)) throw t
+                return null
+            }
+            if (outcome != syncNowSaidOutcome) {
+                syncNowSaidHeld = null
+                syncNowSaidOutcome = null
+                return null
+            }
+            return held
+        }
+
+    /** Whether a sync now of the list runs now. */
+    internal val syncNowRuns: Boolean get() = syncNowRunning != null
+
+    /**
+     * Sync now on the list: the engine syncs once ([VaultContent.refresh]) through the guarded content handed now. Only
+     * while the list stands (no item's page, no editor), nothing is busy, no sync of the engine's own runs
+     * ([ContentState.syncing]) and no other sync of the press runs; otherwise nothing is launched and null is answered.
+     * What was held before goes at the press. The engine's answer is taken as [syncNowAnswered] says and handed to [after].
+     */
+    internal fun syncNowAnswering(after: (ActionResult) -> Unit): Job? {
+        if (syncNowRunning != null) return null
+        val shown = listedContent() ?: return null
+        if (itemFlow.value != null || adding != null) return null
+        val state = shown.state
+        if (state.busy || state.syncing || appBusy()) return null
+        syncNowSaidHeld = null
+        syncNowSaidOutcome = null
+        val mark = Any()
+        syncNowRunning = mark
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = shown.refresh()
+                    syncNowAnswered(shown, r)
+                    after(r)
+                } finally {
+                    if (syncNowRunning === mark) syncNowRunning = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (syncNowRunning === mark) syncNowRunning = null
+            throw t
+        }
+    }
+
+    /**
+     * The answer [r] of a sync now asked of [shown], taken only while that content is still the one handed: the model's
+     * own contained failure is said by its line ([containedLine]) and holds none; a message of the engine's is held for
+     * the list ([syncNowSaid]) with the outcome the state says now; done, or no message, holds nothing. A state that
+     * cannot be read now holds nothing.
+     */
+    private fun syncNowAnswered(shown: GuardedContent, r: ActionResult) {
+        if (closed || contentFlow.value !== shown || shown.retired) return
+        val line = containedLine(r)
+        if (line != null) {
+            say(line)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }
+        val held = message?.takeIf { it.isNotEmpty() } ?: return
+        val outcome = try {
+            shown.state.sync
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return
+        }
+        syncNowSaidHeld = held
+        syncNowSaidOutcome = outcome
+    }
+
+    /** The content the Settings page of the open vault was opened for, while that page stands; null while the list stands. */
+    private var settingsFor: GuardedContent? = null
+
+    /** Whether this model holds a Settings page at all, of whatever content. */
+    internal val settingsHeld: Boolean get() = settingsFor != null
+
+    /**
+     * Settings on the vault's list: its page stands in place of the list, for the content handed now. Only while the list
+     * stands (no item's page, no editor, no new item's editor, no Trash held or being opened) and neither the engine nor
+     * the content is busy; otherwise nothing changes. The list's open choices (the kinds, the vaults, the kinds of a new
+     * item) close. Nothing is asked of the engine.
+     */
+    internal fun openSettings() {
+        val shown = listedContent() ?: return
+        if (itemFlow.value != null || adding != null || trashOpening != null) return
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return
+        }
+        if (state.trash != null || state.busy || appBusy()) return
+        listKinds = false
+        listVaults = false
+        addKinds = false
+        settingsFor = shown
+    }
+
+    /** The Settings page's way back: the list stands again, its search, sort and filters as they were. */
+    internal fun closeSettings() {
+        settingsFor = null
+    }
+
+    /**
+     * Whether the Settings page stands: opened for the content handed now. An item's page, an editor and the Trash are
+     * drawn over it while they stand, as they are over the list.
+     */
+    internal fun settingsOnShow(): Boolean {
+        val held = settingsFor ?: return false
+        return held === listedContent()
+    }
+
+    /** Whether a restore or a delete forever of the Trash's page runs now. */
+    internal val trashActs: Boolean get() = trashActing != null
+
+    /** The Trash's way back: the engine lets go of what it read ([VaultContent.closeTrash]), only while it holds a Trash. */
+    internal fun closeTrash() {
+        letGoTrash()
+        closeHeldTrash(listedContent())
+    }
+
+    /** [shown]'s Trash is closed where its state holds one; a state that cannot be read closes nothing. */
+    private fun closeHeldTrash(shown: GuardedContent?) {
+        if (shown == null || shown.retired) return
+        val held = try {
+            shown.state.trash
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            null
+        }
+        if (held != null) shown.closeTrash()
     }
 
     /**
@@ -1120,6 +2012,8 @@ class IphoneTrustModel(
         val shown = addableContent() ?: return
         if (!addKinds || itemFlow.value != null || adding != null) return
         addKinds = false
+        trashPurgeHeld = null
+        trashPageSaidHeld = null
         editorsOpened++
         adding = AddingItem(kind, editorsOpened, shown.opening, null, false, false, null)
     }
@@ -1432,7 +2326,13 @@ class IphoneTrustModel(
         if (held.itemId != itemId || held.opening !== opening || !held.deleting) return
         val line = containedLine(r)
         when {
-            r is ActionResult.Ok -> itemFlow.value = null
+            // The item is gone: the earlier versions read for its page go with it, as the way back does ([letGoHistory]).
+            r is ActionResult.Ok -> try {
+                contained { letGoMove(cancel = true) }
+                contained { letGoHistory() }
+            } finally {
+                itemFlow.value = null
+            }
             line != null -> {
                 itemFlow.value = held.withDelete(asked = false, running = false, said = null)
                 say(line)
@@ -2385,7 +3285,9 @@ class IphoneTrustModel(
         // Every ask of the person's closes with the lock, and what it held goes, in this same call.
         closeAsks()
         kitHold.wipe()
-        // The earlier versions read for the page go before the content does.
+        // The earlier versions read for the page, and the choices of another vault, go before the content does. A lock is
+        // not a cancel: the engine keeps an unfinished move or copy's plan for a try again after the unlock ([letGoMove]).
+        contained { letGoMove(cancel = false) }
         contained { letGoHistory() }
         try {
             try {
@@ -2559,6 +3461,10 @@ class IphoneTrustModel(
         keepScreenOnFlow.value = false
         val shown = contentFlow.value as? GuardedContent
         letGoGenerated()
+        // The earlier versions read for the page on show go before the content does, as the way back does, and so do the
+        // choices of another vault, with no cancel of their unfinished move or copy ([letGoMove]).
+        contained { letGoMove(cancel = false) }
+        contained { letGoHistory() }
         itemFlow.value = null
         addKinds = false
         listRecent = false
@@ -2566,7 +3472,16 @@ class IphoneTrustModel(
         listKinds = false
         listVaultHeld = IphoneVaultRows.VAULT_ALL
         listVaults = false
+        trashSaidHeld = null
+        trashOpening = null
+        letGoTrash()
+        trashActing = null
+        closeHeldTrash(shown)
+        syncNowSaidHeld = null
+        syncNowSaidOutcome = null
+        syncNowRunning = null
         adding = null
+        settingsFor = null
         contentFlow.value = null
         followContentState(null)
         shown?.retire()

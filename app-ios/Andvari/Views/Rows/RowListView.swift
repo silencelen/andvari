@@ -35,6 +35,21 @@ struct RowListView: View {
                     )
                 }
                 .scrollDismissesKeyboard(.interactively)
+                // On the scroll view, not on the view that carries the sheet for saving a file: two system file sheets on
+                // one view can keep each other from showing.
+                .fileImporter(
+                    isPresented: Binding(get: { desk.fileAsker != nil }, set: { shown in
+                        if !shown {
+                            desk.closeAsker()
+                        }
+                    }),
+                    allowedContentTypes: [.item]
+                ) { result in
+                    // The tap is taken from the desk, so the answer reaches it whether the chooser's closing or its answer comes first.
+                    if let asker = desk.takeAsker() {
+                        RowListView.answer(asker, result)
+                    }
+                }
             }
             .background(TreasuryBackground())
             .navigationBarTitleDisplayMode(.inline)
@@ -85,6 +100,7 @@ struct RowListView: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = list.keepAwake
             desk.keep(shape)
+            desk.takeFile(list)
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -98,6 +114,49 @@ struct RowListView: View {
         }
         .onChange(of: shape.signature) { _, _ in
             desk.keep(shape)
+        }
+        .onChange(of: RowNames.fileMark(list)) { _, _ in
+            desk.takeFile(list)
+        }
+    }
+
+    /// What the chooser of a press that asks a file came to, handed to its tap: the file's size first, and too large
+    /// without reading it when it is over the press's room; else its bytes, one past the room at most, handed on once
+    /// and kept nowhere here. The security-scoped access is ended in every case. A cancelled chooser answers nothing;
+    /// any other failure answers that the file was not read.
+    static func answer(_ tap: IphoneTap, _ result: Result<URL, Error>) {
+        let url: URL
+        switch result {
+        case .success(let chosen):
+            url = chosen
+        case .failure(let error):
+            if (error as? CocoaError)?.code == .userCancelled {
+                return
+            }
+            RowNames.fileNotRead(tap)
+            return
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        let room = RowNames.fileRoom(tap)
+        do {
+            if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, Int64(size) > room {
+                RowNames.fileTooLarge(tap, size: Int64(size))
+                return
+            }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer {
+                try? handle.close()
+            }
+            var data = try handle.read(upToCount: Int(min(room, Int64(Int32.max))) + 1) ?? Data()
+            RowNames.fileChosen(tap, name: url.lastPathComponent, data: data)
+            data.resetBytes(in: 0..<data.count)
+        } catch {
+            RowNames.fileNotRead(tap)
         }
     }
 

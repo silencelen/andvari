@@ -1,6 +1,13 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.ActionResult
+import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.ItemHistoryView
+import io.silencelen.andvari.core.app.ItemVersionView
+import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.FakeVaultContent
+import io.silencelen.andvari.core.app.content.VaultContent
+import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
@@ -50,6 +57,7 @@ class IphoneItemPressesKeepNoTextTest {
             if (o == null || depth > 8 || seen.size > 5_000) return null
             if (o is String) return if (o == word) "$path (the text)" else null
             if (o is IphoneTrustModel.ItemOnShow && o.shown.isNotEmpty()) return "$path (an item on show holding ${o.shown.keys})"
+            if (o is IphoneTrustModel.ItemOnShow && o.versionShown.isNotEmpty()) return "$path (an item on show holding versions ${o.versionShown.keys})"
             if (o is IphoneForm || o is IphoneTrustModel || o is Number || o is Boolean || o is Enum<*>) return null
             if (seen.put(o, true) != null) return null
             if (o is Map<*, *>) { for ((k, v) in o) { walk(k, depth + 1, "$path[k]")?.let { return it }; walk(v, depth + 1, "$path[v]")?.let { return it } }; return null }
@@ -119,6 +127,76 @@ class IphoneItemPressesKeepNoTextTest {
             for (text in copied) assertEquals(null, keeps(held, text), "$mark: the item on show keeps no copied text")
         }
         b.crashes.none()
+    }
+
+    /** The fake with the history of the item asked open on one earlier version that held a password, giving [word] for it. */
+    private class History(val fake: FakeAppApi, val word: String) : AppApi by fake {
+        var history: ItemHistoryView? = null
+        private var handed: Content? = null
+
+        inner class Content(val inner: VaultContent) : VaultContent by inner {
+            override val state: ContentState
+                get() = inner.state.let { s ->
+                    ContentState(
+                        revision = s.revision, items = s.items, query = s.query, vaults = s.vaults, vaultNotices = s.vaultNotices,
+                        sync = s.sync, queued = s.queued, serverStopped = s.serverStopped, syncing = s.syncing, busy = s.busy,
+                        error = s.error, notice = s.notice, trash = s.trash, history = history, attachmentDraft = s.attachmentDraft,
+                        upload = s.upload, held = s.held, copying = s.copying, csvImport = s.csvImport, exporting = s.exporting,
+                        health = s.health, pendingSaves = s.pendingSaves, appliedSaves = s.appliedSaves, deletedVaults = s.deletedVaults,
+                        space = s.space, storage = s.storage, noticeKind = s.noticeKind, lockCut = s.lockCut, noticeToken = s.noticeToken,
+                        removingLine = s.removingLine,
+                    )
+                }
+
+            override suspend fun openItemHistory(itemId: String): ActionResult {
+                history = ItemHistoryView(itemId, listOf(ItemVersionView(4L, 1_600_000_000_000L, "Bank", null, true)), true)
+                return ActionResult.Ok
+            }
+
+            override fun closeItemHistory() {
+                history = null
+            }
+
+            override fun historyPassword(itemId: String, rev: Long): String? = word
+        }
+
+        override val content: VaultContent?
+            get() {
+                val c = fake.content ?: return null
+                val h = handed
+                return if (h != null && h.inner === c) h else Content(c).also { handed = it }
+            }
+    }
+
+    @Test
+    fun theShowHideAndCopyPressesOfAnEarlierVersionKeepNoText() {
+        val crashes = Crashes()
+        val api = History(fake(FakeScene.VAULTS), "held-text-9")
+        val m = model(api, crashes, HandClock().read)
+        val screens = IphoneScreens(m, crashes.scope, { })
+        val login = assertNotNull(api.fake.fakeContent).seedLogin(FakeVaultContent.PERSONAL_VAULT_ID, "Bank", "rowan-k", "held-text-7", "https://bank.example")
+        m.onSnapshot(api.snapshot)
+        screens.actions.openItem(login)
+        fun press(id: String): IphoneRow.Press =
+            assertIs(ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }.single { it.id == id }, id)
+        press("${IphoneItemRows.HISTORY}.open.$login").tap.press(emptyMap())
+        val root = "${IphoneItemRows.HISTORY}.4.password"
+        val show = press("$root.show.$login").tap
+        val copy = press("$root.copy.$login").tap
+        assertEquals(null, keeps(show.action, api.word), "the show press keeps no text")
+        assertEquals(null, keeps(copy.makeClip, api.word), "the copy press keeps no text")
+        show.press(emptyMap())
+        assertEquals(api.word, assertNotNull(m.itemOnShow.value).versionShown[4L], "the bed: the version is shown")
+        val hide = press("$root.hide.$login").tap
+        val shownCopy = press("$root.copy.$login").tap
+        assertEquals(null, keeps(hide.action, api.word), "the hide press keeps no text")
+        assertEquals(null, keeps(shownCopy.makeClip, api.word), "the copy press keeps no text while shown")
+        hide.press(emptyMap())
+        assertEquals(api.word, assertNotNull(shownCopy.clip(), "the bed: a clip").text)
+        val held = assertNotNull(m.itemOnShow.value, "the item on show")
+        assertEquals("$root.copy", held.copied, "the press's mark")
+        assertEquals(null, keeps(held, api.word), "the item on show keeps no copied text")
+        crashes.none()
     }
 
     /** The walker's own bed: it finds a text that a closure does hold. */

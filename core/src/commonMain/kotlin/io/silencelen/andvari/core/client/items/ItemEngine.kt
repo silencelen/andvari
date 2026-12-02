@@ -847,15 +847,27 @@ class ItemEngine(
                     val departure = keys.departure(id)
                     val wasOpen = before.containsKey(id)
                     if (departure != null) {
-                        if (wasOpen) {
+                        // A verified departure uses up the host's expectation of a quiet one, whether a copy is kept or
+                        // not: an expectation left behind would keep a later departure of the same vault quiet.
+                        val expected = quietDepartures.remove(id)
+                        // A vault closed before this pull (its log names this account a member again and the later add
+                        // waits for an answer) still holds the person's unsent changes and rows a held key opens: they are
+                        // kept as an open vault's are. A copy already held keeps its own record and its one notice.
+                        if (wasOpen || (store.getHeld(id) == null && holdsPersons(id))) {
+                            val name = before[id] ?: nameOf(id)
                             val parked = moveToHolding(id, departure)
-                            if (!quietDepartures.remove(id)) notices += ItemNotice(codec.freshId(), id, before.getValue(id), departure.code, parked.takeIf { it > 0 })
+                            // The host's expected departure is quiet for a vault the person was reading. A vault this device
+                            // was not reading, ended by the owner's removal, has not yet told the person of that removal.
+                            val quiet = expected && (wasOpen || departure != VaultDeparture.REMOVED)
+                            if (!quiet) notices += ItemNotice(codec.freshId(), id, name, departure.code, parked.takeIf { it > 0 })
                         } else {
-                            dropLocal(id) // never readable here: nothing to hold
+                            dropLocal(id) // nothing of the person's here: no change waiting, no row a key held here opens
                         }
                     } else if (id in lost) {
                         if (keys.access(id) == null) {
-                            dropLocal(id) // rows this device could never read, taken back
+                            // Rows taken back with no verified departure: what is the person's stays as it is (spec 02
+                            // §10.6: a server cannot make a device drop its copy); rows this device could never read go.
+                            if (!holdsPersons(id)) dropLocal(id)
                         } else {
                             store.setTakenAway(id, true)
                             if (wasOpen) notices += ItemNotice(codec.freshId(), id, before.getValue(id), ItemNotice.WITHHELD)
@@ -1021,6 +1033,18 @@ class ItemEngine(
         )
         dropLocal(vaultId)
         return parked.size
+    }
+
+    /**
+     * Whether this device holds something of the person's in [vaultId], read from the store and the keys the trust engine
+     * still offers (so a restart answers the same): a change of it not sent yet (queued, or denied and staged), or a row
+     * that a key held for it opens.
+     */
+    private fun holdsPersons(vaultId: String): Boolean {
+        if (store.pending().any { it.vaultId == vaultId } || !staged[vaultId].isNullOrEmpty()) return true
+        val rows = store.envelopes().filter { it.vaultId == vaultId && !it.deleted && it.blob != null }
+        if (rows.isEmpty()) return false
+        return withKey(vaultId) { vk -> rows.any { opened(vk, it) != null } } == true
     }
 
     /** Drop a vault from the live view: its rows and its queued writes. */

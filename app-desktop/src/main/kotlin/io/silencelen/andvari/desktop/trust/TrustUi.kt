@@ -327,11 +327,22 @@ internal fun SaidHere(model: TrustModel, s: AppSnapshot) {
         // A refusal with a way out on this computer (the kept account's sign-out, the removal of a damaged copy) offers it,
         // except while a kit this computer did not keep is on show: that would go with the sign-out unsaid.
         val way = wayOutOf(said.result, said.text, s)
-        if (way != null) KeptAccountRefusal(model, s, way, offered = !showsNotKeptKit(s)) else ErrorBar(said.text) { model.clearSaid() }
+        if (way != null) KeptAccountRefusal(model, s, way, offered = !showsNotKeptKit(s))
+        else if (saidAsTrouble(said.result)) ErrorBar(said.text) { model.clearSaid() }
+        // Nothing failed: said in the plain tone, with nothing to dismiss or try again.
+        else Text(said.text.shown(), Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
     }
     // Under the refused answer's line: "Forget the earlier account on this device", where the shared code offers it on this screen.
     EarlierAccountOffer(model, s)
 }
+
+/**
+ * Whether [SaidHere] draws the line of what an intent answered as a trouble, in the error bar. An accept saved whose
+ * vault waits for its read ([io.silencelen.andvari.core.app.VaultActionResult.ACCEPT_WAITS]) is not: nothing failed and
+ * nothing is to be tried again. Every other answer is drawn as before.
+ */
+internal fun saidAsTrouble(result: io.silencelen.andvari.core.app.IntentResult?): Boolean =
+    result != io.silencelen.andvari.core.app.VaultActionResult.ACCEPT_WAITS
 
 /**
  * The answer [SaidHere] draws: none where it is a result without wording and the shared code's offer to forget an earlier

@@ -32,7 +32,7 @@ class AcceptTakenHereStaysTakenTest : SentPlaceBed() {
         return b.adoption(v)
     }
 
-    private fun notKnown(v: String) = Adoption.AnswerNotKnown(v, accepted = true, adopted = false).toString()
+    private fun notKnown(v: String) = Adoption.AcceptWaits(v).toString()
 
     private fun unlocked(server: Server, state: SharedState, device: MemoryDeviceState) = engine(server, bob, state, mapOf(alice.userId to alice.pub), device)
 
@@ -111,7 +111,8 @@ class AcceptTakenHereStaysTakenTest : SentPlaceBed() {
     /**
      * Bob adopts the add at seq 1, leaves, and Alice adds him again (seq 3). His accept of the new add, given while reads
      * fail, waits; the server puts his old wrap into the new row; after a restart the accept still waits: the record of the
-     * earlier add does not let it through. The leave, once read, took the record.
+     * earlier add does not let it through. The leave, once read, keeps the record of the earlier add (a replay of the leave
+     * tells the same leave); the read of the new add takes it out.
      */
     @Test fun aLeaveAndANewAddWaitForTheNewAddsRead() = runBlocking<Unit> {
         val server = Server()
@@ -131,6 +132,7 @@ class AcceptTakenHereStaysTakenTest : SentPlaceBed() {
         assertIs<VaultLogStatus.Verified>(a.refresh(v, null, null, force = true))
         assertIs<AppendOutcome.Appended>(a.append(v, LogAction.Add(bob.userId, "reader")))
         assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        val recordAfterNewAdd = adoptedRecord(device)
         val ask = assertIs<Adoption.AskAccept>(b.adoption(v))
         server.logReadsDown = true
         val accepted = b.answerIncoming(ask, accept = true)
@@ -138,9 +140,10 @@ class AcceptTakenHereStaysTakenTest : SentPlaceBed() {
         val again = restarted(server, state, device)
         val down = sync(server, again, v)
         assertEquals(
-            listOf("recorded at the adoption" to true, "after the leave" to null, "the new add" to 3L, "the accept" to notKnown(v),
-                "after a restart, the old wrap in the row" to notKnown(v)).toString(),
-            listOf("recorded at the adoption" to (recordAfterAdoption != null), "after the leave" to recordAfterLeave, "the new add" to ask.addSeq,
+            listOf("recorded at the adoption" to true, "after the leave" to """{"$v":1}""", "once the new add is read" to null, "the new add" to 3L,
+                "the accept" to notKnown(v), "after a restart, the old wrap in the row" to notKnown(v)).toString(),
+            listOf("recorded at the adoption" to (recordAfterAdoption != null), "after the leave" to recordAfterLeave,
+                "once the new add is read" to recordAfterNewAdd, "the new add" to ask.addSeq,
                 "the accept" to accepted.toString(), "after a restart, the old wrap in the row" to down.toString()).toString(),
         )
     }

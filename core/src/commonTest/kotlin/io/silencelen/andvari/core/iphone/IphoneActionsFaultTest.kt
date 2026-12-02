@@ -401,6 +401,48 @@ private fun editorOf(b: FaultBed): Pair<String, Long> {
     return page?.itemId.orEmpty() to (page?.editor?.number ?: -1L)
 }
 
+/** The choices of another vault open on the page on show, where a page is on show and they are closed. */
+private val moveChoicesOpen: (FaultBed) -> Unit = { b -> b.m.itemOnShow.value?.let { if (it.moveOpen == null) b.actions.openMoveChoices(it.itemId) } }
+
+/** The item on show and its open choices; an empty id and a fresh token where none stand, so the call is made all the same. */
+private fun moveChoicesOf(b: FaultBed): Pair<String, Any> {
+    val page = b.m.itemOnShow.value
+    return page?.itemId.orEmpty() to (page?.moveOpen ?: Any())
+}
+
+/** One item with one file in the open vault, its page on show. */
+private val itemWithFileOpen: (FaultBed) -> Unit = { b ->
+    itemSeeded(b)
+    val content = assertNotNull(b.api.fake.fakeContent)
+    content.seedAttachment(assertNotNull(b.m.contentState.value).items.single().itemId, "f3.txt", "f3".encodeToByteArray())
+    b.seen()
+    b.actions.openItem(assertNotNull(b.m.contentState.value).items.single().itemId)
+    assertNotNull(b.m.itemOnShow.value, "the bed: the page is on show")
+}
+
+/** The item on show, its page's opening and its first file; empty ids and a fresh opening where none stand, so the call is made all the same. */
+private fun itemFileOf(b: FaultBed): Triple<String, Any, String> {
+    val page = b.m.itemOnShow.value
+    val file = page?.let { b.m.content.value?.itemDetail(it.itemId)?.attachments?.firstOrNull()?.id }
+    return Triple(page?.itemId.orEmpty(), page?.files?.opening ?: Any(), file.orEmpty())
+}
+
+/** One item deleted from the open vault and the Trash open. */
+private val trashOpen: (FaultBed) -> Unit = { b ->
+    itemSeeded(b)
+    b.crashes.scope.launch { assertNotNull(b.api.fake.content).deleteItem(assertNotNull(b.m.contentState.value).items.single().itemId) }
+    b.seen()
+    b.actions.openTrash {}
+    b.seen()
+}
+
+/** The first entry the Trash lists and the Trash's opening; an empty id and a new opening where none stands, so the call is made all the same. */
+private fun trashEntryOf(b: FaultBed): Pair<String, Any> =
+    b.m.contentState.value?.trash?.firstOrNull()?.itemId.orEmpty() to (b.m.trashOpeningOnShow() ?: Any())
+
+/** The second step of delete forever asked for the first entry, where the Trash lists one. */
+private val purgeAsked: (FaultBed) -> Unit = { b -> val (id, o) = trashEntryOf(b); b.actions.askPurgeFromTrash(id, o) }
+
 /** The kinds of a new item asked on the open vault's list. */
 private val addKindsAsked: (FaultBed) -> Unit = { b -> b.actions.askAddKinds() }
 
@@ -440,6 +482,17 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.askListVaults", FakeScene.VAULTS) { b -> { b.actions.askListVaults() } },
     move("actions.chooseListVault", FakeScene.VAULTS, { b -> b.actions.askListVaults() }) { b -> { b.actions.chooseListVault("all") } },
     move("actions.cancelListVaults", FakeScene.VAULTS, { b -> b.actions.askListVaults() }) { b -> { b.actions.cancelListVaults() } },
+    // A call of the content, as a delete is: its answer is the content's.
+    FaultRow("actions.openTrash", FakeScene.VAULTS) { b -> { _ -> b.actions.openTrash {} } },
+    move("actions.closeTrash", FakeScene.VAULTS, { b -> b.actions.openTrash {} }) { b -> { b.actions.closeTrash() } },
+    // Calls of the content, as a delete is: made all the same where the Trash lists nothing or went.
+    FaultRow("actions.restoreFromTrash", FakeScene.VAULTS, setUp = trashOpen) { b -> val (id, o) = trashEntryOf(b); { _ -> b.actions.restoreFromTrash(id, o) {} } },
+    move("actions.askPurgeFromTrash", FakeScene.VAULTS, trashOpen) { b -> val (id, o) = trashEntryOf(b); { b.actions.askPurgeFromTrash(id, o) } },
+    move("actions.keepInTrash", FakeScene.VAULTS, trashOpen) { b -> val (id, _) = trashEntryOf(b); { b.actions.keepInTrash(id) } },
+    FaultRow("actions.purgeFromTrash", FakeScene.VAULTS, setUp = trashOpen, arm = purgeAsked) { b -> val (id, o) = trashEntryOf(b); { _ -> b.actions.purgeFromTrash(id, o) {} } },
+    FaultRow("actions.syncNow", FakeScene.VAULTS) { b -> { _ -> b.actions.syncNow {} } },
+    move("actions.openSettings", FakeScene.VAULTS) { b -> { b.actions.openSettings() } },
+    move("actions.closeSettings", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeSettings() } },
     move("actions.openItem", FakeScene.VAULTS, itemSeeded) { b -> val id = assertNotNull(b.m.contentState.value).items.single().itemId; { b.actions.openItem(id) } },
     move("actions.closeItem", FakeScene.VAULTS, itemOpen) { b -> { b.actions.closeItem() } },
     move("actions.showSecret", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.showSecret(id, SecretField.NOTES) } },
@@ -469,6 +522,20 @@ internal val faultRows: List<FaultRow> = listOf(
         val id = page?.itemId.orEmpty()
         val opening: Any = page?.opening ?: Any()
         ({ _ -> b.actions.restoreVersion(id, opening, 1L) {} })
+    },
+    move("actions.showVersionPassword", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.showVersionPassword(id, 1L) } },
+    move("actions.hideVersionPassword", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.hideVersionPassword(id, 1L) } },
+    move("actions.openMoveChoices", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.openMoveChoices(id) } },
+    FaultRow("actions.closeMoveChoices", FakeScene.VAULTS, setUp = itemOpen, arm = moveChoicesOpen) { b -> val (id, c) = moveChoicesOf(b); { _ -> b.actions.closeMoveChoices(id, c) } },
+    // A call of the content, as a delete is: made all the same where the page or its choices went.
+    FaultRow("actions.moveOrCopyItem", FakeScene.VAULTS, setUp = itemOpen, arm = moveChoicesOpen) { b ->
+        val (id, c) = moveChoicesOf(b)
+        ({ _ -> b.actions.moveOrCopyItem(id, c, FakeVaultContent.PERSONAL_VAULT_ID, false) {} })
+    },
+    // A call of the content, as a delete is: made all the same where the page or its file went.
+    FaultRow("actions.saveItemFile", FakeScene.VAULTS, setUp = itemWithFileOpen) { b ->
+        val (id, opening, file) = itemFileOf(b)
+        ({ _ -> b.actions.saveItemFile(id, opening, file) {} })
     },
     move("actions.openItemEditor", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.openItemEditor(id) } },
     FaultRow("actions.askLeaveItemEditor", FakeScene.VAULTS, setUp = itemOpen, arm = editorOpen) { b -> val (id, n) = editorOf(b); { _ -> b.actions.askLeaveItemEditor(id, n) } },

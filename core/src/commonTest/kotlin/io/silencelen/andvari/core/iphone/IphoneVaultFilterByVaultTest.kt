@@ -12,6 +12,7 @@ import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
+import io.silencelen.andvari.core.client.items.VaultStanding
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -336,6 +337,103 @@ class IphoneVaultFilterByVaultTest {
 
         choose(b, "v2")
         assertTrue(b.ids().none { it.endsWith(".closed") || it == CLOSED_LINE }, "an open vault: ${b.ids()}")
+        b.crashes.none()
+    }
+
+    /** Attack: a new item added while a shared vault is in force going to that vault without the editor's choice. */
+    @Test
+    fun aNewItemAddedUnderAVaultInForceGoesToThePersonalVault() {
+        val b = Bed()
+        b.fakeContent().addSharedVault("k9-shared", "k9-shared-name", "owner", VaultStanding.VERIFIED)
+        b.fakeContent().seedNote("k9-shared", "Shared one", "k9-body")
+        b.fakeContent().seedNote(FakeVaultContent.PERSONAL_VAULT_ID, "Own one", "k9-body")
+        b.seen()
+        assertEquals(2, b.m.content.value!!.state.vaults.size, "the bed: two vaults")
+        choose(b, "k9-shared")
+        assertEquals("k9-shared", b.m.listVault)
+        b.tap(IphoneVaultRows.ADD)
+        b.tap("${IphoneVaultRows.ADD}.note")
+        val adding = assertNotNull(b.m.addingOnShow(), "the editor")
+        assertNull(adding.vaultId, "no vault chosen in the editor")
+        b.m.saveAddingItemAnswering(adding.opening, adding.number, "k9-new", emptyMap()) {}
+        b.seen()
+        val saved = b.fakeContent().state.items.singleOrNull { it.name == "k9-new" }
+        assertEquals(FakeVaultContent.PERSONAL_VAULT_ID, assertNotNull(saved, "saved").vaultId)
+        b.crashes.none()
+    }
+
+    /** Attack: the vault's choices asked while the new item's editor stands. */
+    @Test
+    fun noVaultChoicesAreAskedUnderTheNewItemEditor() {
+        val b = Bed()
+        b.list(listOf(V1, V2))
+        b.tap(IphoneVaultRows.ADD)
+        b.tap("${IphoneVaultRows.ADD}.note")
+        assertNotNull(b.m.addingOnShow(), "the bed: the editor stands")
+        b.screens.actions.askListVaults()
+        assertFalse(b.m.listVaultsAsked)
+        b.crashes.none()
+    }
+
+    /** Attack: a press kept from before the choices closed, pressed under an item's page and after it. */
+    @Test
+    fun aPressKeptFromBeforeAnItemOpenedChangesNothing() {
+        val b = Bed()
+        b.list(listOf(V1, V2), null)
+        val id = b.fakeContent().seedNote(FakeVaultContent.PERSONAL_VAULT_ID, "Plans", "k9-body")
+        b.seen()
+        b.tap(IN)
+        val staleChoice = b.press("$IN.v2")
+        val staleCancel = b.press("$IN.cancel")
+        b.screens.actions.openItem(id)
+        b.seen()
+        assertNotNull(b.m.itemOnShow.value)
+        staleChoice.tap.press(emptyMap())
+        b.seen()
+        assertEquals(IphoneVaultRows.VAULT_ALL, b.m.listVault, "under the page")
+        b.screens.actions.closeItem()
+        b.seen()
+        staleChoice.tap.press(emptyMap())
+        staleCancel.tap.press(emptyMap())
+        b.seen()
+        assertEquals(IphoneVaultRows.VAULT_ALL, b.m.listVault, "after the page")
+        assertFalse(b.m.listVaultsAsked)
+        b.crashes.none()
+    }
+
+    /** Attack: the asked choices outliving a drop of the content to one vault, and taking a choice there. */
+    @Test
+    fun theAskedChoicesDoNotOutliveADropToOneVault() {
+        val b = Bed()
+        b.list(listOf(V1, V2))
+        b.tap(IN)
+        assertTrue(b.m.listVaultsAsked, "the bed: asked")
+        b.list(listOf(V1))
+        b.screens.actions.chooseListVault("v1")
+        assertEquals(IphoneVaultRows.VAULT_ALL, b.m.listVault, "no choice taken with one vault")
+        b.list(listOf(V1, V2))
+        assertFalse(b.m.listVaultsAsked, "the press stands closed again")
+        assertTrue(IN in b.ids() && "$IN.cancel" !in b.ids(), "${b.ids()}")
+        b.tap(IN)
+        b.list(listOf(V1))
+        b.screens.actions.cancelListVaults()
+        b.list(listOf(V1, V2))
+        assertFalse(b.m.listVaultsAsked, "closed after a cancel too")
+        b.crashes.none()
+    }
+
+    /** Attack: the closed line of a closed vault in force missing where it alone is listed. */
+    @Test
+    fun aClosedVaultAloneInForceSaysItsClosedLine() {
+        val b = Bed()
+        b.list(listOf(V1, V3))
+        choose(b, "v3")
+        assertEquals("v3", b.m.listVault)
+        b.list(listOf(V3))
+        assertTrue(b.ids().none { it == IN }, "one vault: no press")
+        assertEquals("k9-closed-three", assertIs<IphoneText.Plain>(b.line(CLOSED_LINE).text).text)
+        b.list(listOf(V1))
+        assertTrue(CLOSED_LINE !in b.ids(), "the held vault no longer listed: every vault, no line")
         b.crashes.none()
     }
 

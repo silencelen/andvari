@@ -1149,6 +1149,138 @@ class EngineSharedVaultsTest {
         assertEquals(io.silencelen.andvari.core.app.CopyKey.SPACE_SHORT_DECLARED, space.line?.key)
     }
 
+    // ---- An accept that waits for its read is not a failure ----
+
+    /** What the front before Alice's device does to her calls: reads of a vault's log, account-state writes or log appends get no answer. */
+    private class AnswerFaults {
+        var reads = false
+        var stateWrites = false
+        var appends = false
+        /** The account-state writes that reached the front, answered or not. */
+        var stateWritesSeen = 0
+    }
+
+    /** Bob shares "Family" with Alice, and her device shows the invitation; [faults] act on Alice's calls only. */
+    private inner class Invited(val faults: AnswerFaults = AnswerFaults()) {
+        val server = VaultServer(FakeInstance(crypto)).also { it.statesByCaller = true }
+        val bob = appOn(server).second
+        val alice = appOn(server, front = { inner ->
+            object : WireClient by inner {
+                override suspend fun <T> call(route: WireRoute, pathParams: Map<String, String>, query: String?, bodyJson: String?, authenticated: Boolean, decode: (String) -> T): WireResult<T> {
+                    if (route == WireRoute.ACCOUNT_STATE_PUT) faults.stateWritesSeen++
+                    if (faults.reads && route == WireRoute.LOG_FETCH) return WireResult.NoAnswer(NoAnswerKind.TRANSPORT)
+                    if (faults.stateWrites && route == WireRoute.ACCOUNT_STATE_PUT) return WireResult.NoAnswer(NoAnswerKind.SERVER_ERROR)
+                    if (faults.appends && route == WireRoute.LOG_APPEND) return WireResult.NoAnswer(NoAnswerKind.TRANSPORT)
+                    return inner.call(route, pathParams, query, bodyJson, authenticated, decode)
+                }
+            }
+        }).second
+        lateinit var vaultId: String
+
+        suspend fun start(): Invited {
+            open(bob, "bob@example.com")
+            open(alice, "alice@example.com")
+            val (aliceId, aliceKey) = alice.me()
+            val (bobId, bobKey) = bob.me()
+            val aliceRow = knows(bob, server, aliceId, aliceKey, "Alice")
+            assertEquals(VaultActionResult.DONE, bob.vaults.createVault("Family"))
+            vaultId = bob.row().vaultId
+            assertEquals(VaultActionResult.DONE, bob.vaults.openMembers(bob.row()))
+            assertEquals(VaultActionResult.DONE, bob.vaults.addMember(bob.snapshot.account!!.members!!, aliceRow, io.silencelen.andvari.core.trust.MemberRole.READER))
+            bob.vaults.closeMembers()
+            knows(alice, server, bobId, bobKey, "Bob")
+            alice.content!!.refresh()
+            assertNotNull(prompt(), "the invitation shows: ${alice.snapshot.account!!.prompts}")
+            return this
+        }
+
+        fun prompt() = alice.snapshot.account!!.prompts.filterIsInstance<io.silencelen.andvari.core.app.AccountPrompt.IncomingVault>().singleOrNull { it.vaultId == vaultId }
+
+        /** Whether this device holds the vault's key. */
+        fun open() = alice.vault!!.logs.adoptionSettled(vaultId)
+
+        /** Whether the vault is among the vaults Alice's items are read from. */
+        fun listed() = alice.content!!.state.vaults.any { it.vaultId == vaultId }
+    }
+
+    /**
+     * An accept that is recorded for the account while the read of the vault's history it waits for gets no answer: the
+     * answer is that the accept waits for its read, never a failure; the invitation is gone and nothing of the vault is
+     * open or listed. A second press on the same invitation while it waits writes nothing and opens nothing. Once a read
+     * completes, the vault is taken as any other. Before, the answer was a failure.
+     */
+    @Test fun anAcceptThatWaitsForItsReadAnswersThatItWaitsAndTheVaultOpensAfterTheRead() = runBlocking<Unit> {
+        val c = Invited().start()
+        val prompt = assertNotNull(c.prompt())
+        c.faults.reads = true
+        // By name, so that the case also runs, red, against an engine that has no such answer.
+        assertEquals("ACCEPT_WAITS", c.alice.vaults.acceptIncoming(prompt).name, "the accept waits for its read")
+        assertNull(c.prompt(), "the invitation is gone")
+        assertFalse(c.open(), "no key is held while the accept waits")
+        assertFalse(c.listed(), "nor is the vault listed")
+        val writes = c.faults.stateWritesSeen
+        assertEquals(VaultActionResult.STALE, c.alice.vaults.acceptIncoming(prompt), "a second press: the invitation it answers is gone")
+        assertEquals(writes, c.faults.stateWritesSeen, "a second press writes nothing")
+        assertFalse(c.open(), "and opens nothing")
+        assertNull(c.prompt(), "and asks nothing")
+        c.alice.content!!.refresh()
+        assertNull(c.prompt(), "a sync whose reads fail asks nothing again")
+        assertFalse(c.open(), "and opens nothing")
+        c.faults.reads = false
+        c.alice.content!!.refresh()
+        assertTrue(c.open(), "after a completed read, the key is held")
+        c.alice.content!!.refresh()
+        assertTrue(c.listed(), "and the vault is listed")
+        assertNull(c.prompt(), "and nothing is asked")
+    }
+
+    /** An accept whose write to the account state gets no answer is not known to be saved: still a failure, never "waits". */
+    @Test fun anAcceptWhoseWriteGetsNoAnswerIsStillAFailure() = runBlocking<Unit> {
+        val c = Invited().start()
+        c.faults.stateWrites = true
+        c.faults.reads = true
+        assertEquals(VaultActionResult.FAILED, c.alice.vaults.acceptIncoming(assertNotNull(c.prompt())), "the accept, not known")
+        assertFalse(c.open(), "nothing open")
+    }
+
+    /** A decline whose write to the account state, and whose leave, get no answer: still a failure, as before. */
+    @Test fun aDeclineWhoseWriteGetsNoAnswerIsStillAFailure() = runBlocking<Unit> {
+        val c = Invited().start()
+        c.faults.stateWrites = true
+        c.faults.appends = true
+        assertEquals(VaultActionResult.FAILED, c.alice.vaults.declineIncoming(assertNotNull(c.prompt())), "the decline, not known")
+        assertFalse(c.open(), "nothing open")
+    }
+
+    /**
+     * The invitation is on show here; meanwhile the account's accept of it is recorded from another device, and the read
+     * of the vault's history that accept waits for gets no answer. A decline pressed here is a failure, never "your
+     * accept is saved": nothing is written over the accept and no leave is signed.
+     */
+    @Test fun aDeclinePressedWhileAnAcceptFromAnotherDeviceWaitsIsAFailureAndWritesNothing() = runBlocking<Unit> {
+        val c = Invited().start()
+        val prompt = assertNotNull(c.prompt())
+        val owner = c.bob.me().first
+        c.alice.vault!!.store.update { doc ->
+            doc.copy(accepted = doc.accepted + (c.vaultId to io.silencelen.andvari.core.client.state.AcceptedRecord(
+                c.vaultId, owner, prompt.addSeq, c.server.instance.now, io.silencelen.andvari.core.client.state.AcceptedRecord.ACCEPT)))
+        }
+        c.faults.reads = true
+        val writes = c.faults.stateWritesSeen
+        assertEquals(VaultActionResult.FAILED, c.alice.vaults.declineIncoming(prompt), "a decline is never answered as a waiting accept")
+        assertEquals(writes, c.faults.stateWritesSeen, "nothing is written over the accept")
+        assertTrue(c.server.stored.none { it.second is LogEntry.Leave }, "no leave is signed")
+        assertEquals(io.silencelen.andvari.core.client.state.AcceptedRecord.ACCEPT, c.alice.vault!!.store.local().accepted[c.vaultId]?.decision, "the account's accept stands")
+        assertFalse(c.open(), "nothing open")
+    }
+
+    /** An accept taken at once is done, as before. */
+    @Test fun anAcceptTakenAtOnceIsDone() = runBlocking<Unit> {
+        val c = Invited().start()
+        assertEquals(VaultActionResult.DONE, c.alice.vaults.acceptIncoming(assertNotNull(c.prompt())), "the accept")
+        assertTrue(c.open(), "taken at once")
+    }
+
     // ---- A delete the server never stored is not "deleted" ----
 
     /**

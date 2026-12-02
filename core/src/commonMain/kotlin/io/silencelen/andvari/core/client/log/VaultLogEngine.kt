@@ -118,12 +118,16 @@ sealed class Adoption {
      * and is held or waiting ([VaultLogEngine.heldChange]); once the log holds it the vault is left whatever the record
      * says, and the answer is [Declined]. The next read of the account state tells; the question comes back only where the
      * answer was not recorded.
-     * Also an accept that was recorded after this device's own decline of the same add, whose leave may be stored, while no
-     * read of the vault's history has completed since ([adopted] false): the accept is not a way back in until such a read,
-     * which takes the person in without a new answer, or shows the leave. [VaultLogEngine.adoption] answers the same
-     * until then.
      */
     data class AnswerNotKnown(override val vaultId: String, val accepted: Boolean, val adopted: Boolean) : Adoption()
+
+    /**
+     * The account's record holds the person's accept of this vault's `add`, and the vault opens on this device once a read
+     * of its log, begun after this device first saw the accept, has completed: the log may already hold a leave the accept
+     * must not pass over. Nothing was refused and nothing is unknown; no new answer is asked for. [VaultLogEngine.adoption]
+     * and [VaultLogEngine.reopenAdopted] answer the same until such a read, which takes the person in or shows the leave.
+     */
+    data class AcceptWaits(override val vaultId: String) : Adoption()
 }
 
 enum class AdoptionRefusal(val code: String) {
@@ -590,6 +594,17 @@ interface VaultLogEngine {
     suspend fun adoption(vaultId: String): Adoption
 
     /**
+     * One forced read ([refresh]) of [vaultId]'s history for the account's accept of an add, seen in the account's record
+     * as given on another device, that waits for a read begun after this engine first saw it ([adoption] answers
+     * [Adoption.AcceptWaits] for it). At most one such read for each sight (the vault and the add the accept belongs
+     * to), whatever it came to; the note of it is kept in memory only, so a start may make one more. Reads nothing where
+     * nothing waits, for an accept given on this device, or under a stopped origin. True when it made the read: the
+     * caller then asks [adoption] again, once. A read that fails, ends short or finds nothing new leaves the wait as it
+     * is, and the next sync's read ends it as before.
+     */
+    suspend fun readForAcceptSeenElsewhere(vaultId: String): Boolean = false
+
+    /**
      * Reopens a key this device already adopted, sending and writing nothing: for a cold start offline or under a forked
      * pin. Only the genesis-bound UVK wrap the cached grant row holds, checked by §3.6's wrap rules against this device's
      * verified log and the account's local records; never a grant (that needs a contact check and posts a self-wrap) and
@@ -847,4 +862,20 @@ sealed class ServerGrants {
         /** The verified head moved while the list was read: the list may predate a `remove` or `leave`. */
         const val LOG_MOVED = "log_moved"
     }
+}
+
+/**
+ * [VaultLogEngine.readForAcceptSeenElsewhere] as an app's pass over the shared vaults makes it. A lock's fault
+ * ([io.silencelen.andvari.core.crypto.KeysGoneException]) and a cancellation end the pass as they do elsewhere in it.
+ * Any other fault of the read leaves the wait as it is and answers false, so the pass keeps the answer it had and goes
+ * on: the next sync's read ends the wait as before.
+ */
+internal suspend fun VaultLogEngine.readForAcceptSeenElsewhereInPass(vaultId: String): Boolean = try {
+    readForAcceptSeenElsewhere(vaultId)
+} catch (e: io.silencelen.andvari.core.crypto.KeysGoneException) {
+    throw e
+} catch (c: kotlin.coroutines.cancellation.CancellationException) {
+    throw c
+} catch (e: Exception) {
+    false
 }

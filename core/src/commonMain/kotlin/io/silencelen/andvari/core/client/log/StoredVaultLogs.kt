@@ -229,12 +229,25 @@ class StoredVaultLogs(
     private val shortReadStart = HashMap<String, Long>()
 
     /**
-     * Per vault, the count ([Marks.tick]) when this device took an accept ([answerRules]): only a completed read whose
-     * fetch began after it takes the accept as a way back in ([acceptWaitsForRead]); a read already on its way does not.
-     * Kept in memory: after a start none is held, and a vault this account has not adopted whose accept is recorded waits
-     * for the first read of the new run that completes.
+     * The account's accept of the add at [add], first seen by this engine at the count [at] ([Marks.tick]); [here] when
+     * this device gave it ([answerIncoming]), which reads the history itself.
      */
-    private val acceptReadFrom = HashMap<String, Long>()
+    private class AcceptSeen(val add: Long, val at: Long, val here: Boolean = false)
+
+    /**
+     * Per vault, the add whose accept, seen as given on another device, had its one forced read from the app's pass
+     * ([readForAcceptSeenElsewhere]). Kept in memory: after a start none is held, so a start may make one more read.
+     */
+    private val sightRead = HashMap<String, Long>()
+
+    /**
+     * Per vault, when this engine first saw the account's accept of an add that this device has not adopted, whether the
+     * accept was given here ([answerRules]) or on another device ([noteAcceptSeen]): only a completed read whose fetch
+     * began after it takes the accept as a way back in ([acceptWaitsForRead]); a read already on its way does not. The
+     * moment belongs to its add: one kept for an earlier add of the vault says nothing of a later one. Kept in memory:
+     * after a start none is held, and the first look at a recorded accept notes it before any read of the new run begins.
+     */
+    private val acceptSeen = HashMap<String, AcceptSeen>()
 
     /** Per frame hash, the count ([Marks.tick]) at which its last request ended. */
     private val endedAt get() = marks.endedAt
@@ -281,6 +294,12 @@ class StoredVaultLogs(
 
     private val keys = HashMap<String, ByteArray>()
 
+    /**
+     * Per vault, the `seq` of the add for which the key in [keys] was adopted in this run (0: the genesis, for the
+     * creator's own vault): a key held for an earlier add ends no wait of a later add's accept ([acceptWaitsForRead]).
+     */
+    private val keyAdds = HashMap<String, Long>()
+
     /** Keys held for copy-out after a verified leave or remove ([hold]); never used for a write. */
     private val heldKeys = HashMap<String, ByteArray>()
 
@@ -323,10 +342,16 @@ class StoredVaultLogs(
         guard.whenWiped { clearKeys() }
     }
 
-    /** [vk] held as [vaultId]'s adopted key, under the guard; once the account is wiped it is zeroed and refused. */
-    private fun putKey(vaultId: String, vk: ByteArray) {
+    /**
+     * [vk] held as [vaultId]'s adopted key, adopted for the add at [add] ([keyAdds]; none: not known), under the guard;
+     * once the account is wiped it is zeroed and refused.
+     */
+    private fun putKey(vaultId: String, vk: ByteArray, add: Long?) {
         try {
-            guard.use { keys.put(vaultId, vk)?.fill(0) }
+            guard.use {
+                keys.put(vaultId, vk)?.fill(0)
+                if (add == null) keyAdds.remove(vaultId) else keyAdds[vaultId] = add
+            }
         } catch (e: KeysGoneException) {
             vk.fill(0)
             throw e
@@ -563,6 +588,9 @@ class StoredVaultLogs(
             if (held != null && held != c.hash) { setFlag(vaultId, "frozen:${c.seq}"); return status(vaultId) }
             known[c.seq] = c.hash
         }
+        // An accept of an add not adopted here that this engine has not seen yet is noted before the read takes its count:
+        // this read, begun after the first sight, counts for it ([acceptWaitsForRead]).
+        noteAcceptSeen(vaultId, account.local().accepted[vaultId])
         // Fetch every page after the verified head. The read begins here: a request that ends after this frees no place.
         val readStart = synchronized(writeLock) { ++marks.tick }
         var fetched = fetchFrom(vaultId, s?.head?.seq) ?: return status(vaultId)
@@ -599,6 +627,8 @@ class StoredVaultLogs(
         // Verify the new entries in one replay (one step per entry, design §3.9), split only after an entry that takes this
         // account out of the vault: its decline record needs the verified state right after it, not the state at the end.
         val removedBefore = s != null && me !in s.members
+        // The last exit of this account that this read verified: a removal by the owner, or the person's own leave.
+        var lastExit: LogEntry? = null
         var from = 0
         while (from < frames.size) {
             val end = cutAfterOwnExit(frames, from)
@@ -628,7 +658,10 @@ class StoredVaultLogs(
             }
             // Every frame of the chunk verified, so its last entry (when it is this account's exit) is a verified one.
             val last = VaultLog.parse(crypto, chunk.last())
-            if (last is Checked.Ok && isOwnExit(last.value.entry)) onVerifiedEntry(vaultId, last.value.entry, s!!)
+            if (last is Checked.Ok && isOwnExit(last.value.entry)) {
+                lastExit = last.value.entry
+                onVerifiedEntry(vaultId, last.value.entry, s!!)
+            }
             from = end
         }
         val verified = s ?: return status(vaultId)
@@ -645,17 +678,30 @@ class StoredVaultLogs(
         if (!saveRead(verified, hashes)) return status(vaultId)
         // A read that reached the server and verified to the head it served: what this device let go of is looked for.
         completeReads[vaultId] = (completeReads[vaultId] ?: 0) + 1
-        completeReadStart[vaultId] = readStart
+        // A read that began earlier and completes later never moves the newest completed read start backwards: a read begun
+        // after an accept was first seen, and completed meanwhile, keeps counting.
+        completeReadStart[vaultId] = maxOf(readStart, completeReadStart[vaultId] ?: readStart)
         checkWatches(vaultId, hashes, readStart)
         releaseSent(vaultId, hashes, readStart)
         checkHeld(vaultId, hashes)
         val purged = page.purged
         setFlag(vaultId, if (purged != null && verified.isDeleted && page.head.seq == verified.head.seq) "purged:${purged.purgedAt}" else "")
         noteGrace(verified, page.head, page.deleted, replace = true)
+        // The add a held key was adopted for: this device's own stored record of it (kept across a restart), else this run's
+        // note. Where this account is a member again under a later add than that one, the key answers an add the log no
+        // longer holds for it: one read that shows a removal and a later add leaves the device as two reads would. This goes
+        // by the add, never by an exit in this read, since a read from the genesis replays exits the key already outlived.
+        val heldFor = adoptedHere()[vaultId] ?: guard.locked { keyAdds[vaultId] }
+        val current = adoptedAdd(verified)
+        val addedAgain = me in verified.members && heldFor != null && current != null && heldFor != current
         // The key leaves the adopted set (no write under it), and is held for copy-out of the holding area (spec 02 §10.6).
-        if (!removedBefore && me !in verified.members) guard.locked { keys.remove(vaultId) }?.let { hold(verified, it) }
-        // A leave or a remove of this account, read and verified, takes this device's record of the add it adopted.
-        if (me !in verified.members) noteAdoptedHere(vaultId, null)
+        if ((!removedBefore && me !in verified.members) || addedAgain) {
+            guard.locked { keyAdds.remove(vaultId); keys.remove(vaultId) }?.let { hold(verified, it) }
+        }
+        // The owner's removal of this account, read and verified as its last exit, takes this device's record of the add it
+        // adopted; so does a later add of this account than the one adopted. The person's own leave keeps the record, so a
+        // read of the log again from its genesis replays that leave as the same leave.
+        if ((me !in verified.members && lastExit is LogEntry.Remove) || addedAgain) noteAdoptedHere(vaultId, null)
         // Design §3.6 (e): a record is written when this device adopts the vault or records the person's
         // answer, never because the server listed a log; once it exists it follows the verified head (batched).
         if (guard.locked { keys.containsKey(vaultId) } || account.local().vaults[vaultId] != null) writeVaultRecord(verified)
@@ -781,7 +827,15 @@ class StoredVaultLogs(
             putRecord(k(vaultId, "removedBy"), "self")
             return
         }
-        putRecord(k(vaultId, "removedBy"), if (entry is LogEntry.Remove) "owner" else "self")
+        // A leave that declines an add which followed this account's removal by the owner (no accept of that add is held)
+        // ends the wait that removal began: the owner's removal stays the reason, however the two were read. This device's
+        // own stored record of the add it adopted counts as an accept of that add: a leave made on another device that read
+        // it first has written a decline of the add into the account's record by then, and the leave is still the person's
+        // own. The record outlives the leave, so a replay of the leave tells the same; it is taken out when a read shows the
+        // owner's removal of this account or a later add of it, so a later removal brings the owner's mark back.
+        val acceptedThisAdd = (held != null && held.decision == AcceptedRecord.ACCEPT && held.addSeq == addSeq) || adoptedHere()[vaultId] == addSeq
+        val endsRemovalsWait = entry is LogEntry.Leave && !acceptedThisAdd && state.get(k(vaultId, "removedBy")) == "owner"
+        putRecord(k(vaultId, "removedBy"), if (entry is LogEntry.Remove || endsRemovalsWait) "owner" else "self")
         if (held != null && held.addSeq > addSeq) return
         checkLive()
         account.update { doc ->
@@ -816,6 +870,19 @@ class StoredVaultLogs(
     }
 
     override suspend fun adoption(vaultId: String): Adoption = adoptionRules(vaultId).also { noteVerdict(vaultId, it) }
+
+    override suspend fun readForAcceptSeenElsewhere(vaultId: String): Boolean {
+        if (client.stopped || !readable(vaultId) || !account.localReadable()) return false
+        val accepted = account.local().accepted[vaultId] ?: return false
+        if (!acceptWaitsForRead(vaultId, accepted)) return false
+        // Only an accept seen as given elsewhere: one given here read the history when it was given.
+        val seen = acceptSeen[vaultId]?.takeIf { it.add == accepted.addSeq && !it.here } ?: return false
+        if (sightRead[vaultId] == seen.add) return false
+        // Noted before the read, so a read that fails, ends short or finds nothing new is not made again for this sight.
+        sightRead[vaultId] = seen.add
+        refresh(vaultId, null, null, force = true)
+        return true
+    }
 
     /**
      * The vaults whose latest verdict this engine handed out ([adoption], [answerIncoming]) is [Adoption.AskAccept], each
@@ -885,7 +952,7 @@ class StoredVaultLogs(
         // An accept taken here, or after this device's own decline whose leave may be stored, is not a way back in before a
         // read of the history completed after it: the log may already hold a leave (decided on 26 November 2026 for this
         // device's own). Whether the accept holds is not known until then, whatever the key's source.
-        if (acceptWaitsForRead(vaultId, accepted)) return Adoption.AnswerNotKnown(vaultId, accepted = true, adopted = false)
+        if (acceptWaitsForRead(vaultId, accepted)) return Adoption.AcceptWaits(vaultId)
         val wrap = row?.wrappedVk?.takeIf { it.isNotEmpty() }
         // A record ahead of, or beside, the served chain gives the key read-only (design §3.6 (e)): the log's own status,
         // withheld or frozen, is what keeps every write out.
@@ -944,14 +1011,14 @@ class StoredVaultLogs(
         val doc = account.local()
         // An accept that still waits for a read of the history ([acceptWaitsForRead]) is not a way in at an unlock either:
         // a wrap in the server's grant row is no read, and a key put in memory here would end the wait with none.
-        if (acceptWaitsForRead(vaultId, doc.accepted[vaultId])) return Adoption.AnswerNotKnown(vaultId, accepted = true, adopted = false)
+        if (acceptWaitsForRead(vaultId, doc.accepted[vaultId])) return Adoption.AcceptWaits(vaultId)
         val wrap = host.grantRow(vaultId)?.wrappedVk?.takeIf { it.isNotEmpty() } ?: return Adoption.Refused(vaultId, AdoptionRefusal.NO_KEY)
         val hashes = loadHashes(vaultId)
         val served = (0..s.head.seq).map { hashes[it] ?: "" }
         val record = doc.vaults[vaultId]
         return when (val w = uvk.use { AdoptionRules.checkWrap(crypto, me, it, s, served, wrap, record, doc.accepted[vaultId], log) }) {
             is AdoptCheck.Adopt -> {
-                putKey(vaultId, w.vk)
+                putKey(vaultId, w.vk, adoptedAdd(s))
                 Adoption.Adopted(vaultId, w.source)
             }
             is AdoptCheck.Refuse -> refusal(vaultId, w.failed, s, served, record, log)
@@ -968,12 +1035,16 @@ class StoredVaultLogs(
             else -> AdoptionRefusal.NO_KEY
         })
 
+    /** The add of [s] that a key adopted over it answers: this account's latest add, or the genesis for the creator never added. */
+    private fun adoptedAdd(s: VaultState): Long? = s.latestAdd(me)?.seq ?: 0L.takeIf { s.creator == me }
+
     private suspend fun adopted(s: VaultState, vk: ByteArray, source: KeySource): Adoption {
+        val add = adoptedAdd(s)
         // After the self-wrap's post (a wait): a lock in it keeps nothing, and the key is zeroed.
-        putKey(s.vaultId, vk)
+        putKey(s.vaultId, vk, add)
         // This device's own record of the add it adopted: an accept of that add is taken at a later start with no read.
         // The creator, while never added, answers the genesis (addSeq 0).
-        (s.latestAdd(me)?.seq ?: 0L.takeIf { s.creator == me })?.let { noteAdoptedHere(s.vaultId, it) }
+        add?.let { noteAdoptedHere(s.vaultId, it) }
         // Adopting writes the account's vault record (design §3.6 (e)); a no-op when it is already current.
         writeVaultRecord(s)
         return Adoption.Adopted(s.vaultId, source)
@@ -1058,7 +1129,7 @@ class StoredVaultLogs(
         // decline given on another device of the account that this device has not read yet: every accept reads the log
         // once. The accept is taken only where that read completes: one that gets no answer, fails, or is skipped because
         // the origin is stopped leaves it not adopted ([acceptWaitsForRead]) until a later read completes.
-        acceptReadFrom[ask.vaultId] = synchronized(writeLock) { marks.tick }
+        acceptSeen[ask.vaultId] = AcceptSeen(fresh.addSeq, synchronized(writeLock) { marks.tick }, here = true)
         if (!client.stopped) refresh(ask.vaultId, null, null, force = true)
         // An accept whose outcome this device cannot tell opens the kept copy for this add as a decline does (decided on
         // 24 November 2026): remembered before the adoption below, whose verdict ends it if it takes the vault back.
@@ -1076,28 +1147,48 @@ class StoredVaultLogs(
         pendingRecord(vaultId)?.let { it.declines == add && !it.neverLeft } == true || placeOpen(vaultId)
 
     /**
-     * Whether [accepted], the account's answer for [vaultId], accepts an add that this device took in this run, that this
-     * device has not adopted (no key adopted in this run, and no record of this device's own that names that very add
-     * ([adoptedHere], which ends the wait also while a leave of an earlier decline may be stored: a decline after the
-     * adoption takes that record); the server's grant row decides nothing here: a server put back from a backup has lost
-     * its wrap, and a server can put an old one of the account's own there), or while
-     * this device's leave of a decline of that add may be stored ([declineLeaveOut]), and no read of the history whose
-     * fetch began after this device took the accept completed ([acceptReadFrom]; after a start, none in this run), or,
-     * where the leave may be stored, none that says anything of the leave ([readSettlesLeave]). Where no such leave may be
-     * stored, a read begun after the accept that the server answered below the account's record or with a fork counts as
-     * that read ([shortReadStart]).
+     * Notes now, as the count stands ([Marks.tick], not moved), the first sight of [accepted], the account's answer for
+     * [vaultId], where it accepts an add that this device has not adopted and none is noted for that add yet
+     * ([acceptSeen]): an earlier add's moment is replaced. Not adopted: no record of this device's own that names that very
+     * add ([adoptedHere]), and no key adopted in this run for that add ([keyAdds]) unless this device's leave of a decline
+     * of that add may be stored ([declineLeaveOut]). True when it noted one: the accept then waits for a read begun after.
+     * A record of the noted add that is no accept ends the noted moment, so that an accept of that add seen after the
+     * decline is a first sight of its own and waits for a read begun after it.
+     */
+    private fun noteAcceptSeen(vaultId: String, accepted: AcceptedRecord?): Boolean {
+        if (accepted == null) return false
+        if (accepted.decision != AcceptedRecord.ACCEPT) {
+            if (acceptSeen[vaultId]?.add == accepted.addSeq) acceptSeen.remove(vaultId)
+            return false
+        }
+        if (acceptSeen[vaultId]?.add == accepted.addSeq) return false
+        if (adoptedHere()[vaultId] == accepted.addSeq) return false
+        if (!declineLeaveOut(vaultId, accepted.addSeq) && guard.locked { keys.containsKey(vaultId) && keyAdds[vaultId] == accepted.addSeq }) return false
+        acceptSeen[vaultId] = AcceptSeen(accepted.addSeq, synchronized(writeLock) { marks.tick })
+        return true
+    }
+
+    /**
+     * Whether [accepted], the account's answer for [vaultId], accepts an add that this device has not adopted, given here
+     * or on another device, and no read of the history whose fetch began after this engine first saw that accept
+     * completed ([acceptSeen]), or, where this device's leave of a decline of that add may be stored ([declineLeaveOut]),
+     * none that says anything of the leave ([readSettlesLeave]). A read already on its way at the first sight says nothing
+     * of what came before the accept: this device's own leave, or the add itself. Not adopted is as [noteAcceptSeen] tells
+     * it; the server's grant row decides nothing here: a server put back from a backup has lost its wrap, and a server can
+     * put an old one of the account's own there. The look that first sees the accept never ends its wait: it notes the
+     * moment and waits. Where no such leave may be stored, a read begun after the moment that the server answered below
+     * the account's record or with a fork counts as that read ([shortReadStart]).
      */
     private fun acceptWaitsForRead(vaultId: String, accepted: AcceptedRecord?): Boolean {
-        if (accepted == null || accepted.decision != AcceptedRecord.ACCEPT) return false
-        val from = acceptReadFrom[vaultId]
+        // A decline of the noted add ends its moment ([noteAcceptSeen]) at a look as at a read's begin.
+        if (accepted == null || accepted.decision != AcceptedRecord.ACCEPT) return noteAcceptSeen(vaultId, accepted)
+        val from = acceptSeen[vaultId]?.takeIf { it.add == accepted.addSeq }?.at ?: return noteAcceptSeen(vaultId, accepted)
         val leaveOut = declineLeaveOut(vaultId, accepted.addSeq)
-        if (from == null && adoptedHere()[vaultId] == accepted.addSeq) return false
-        if (from == null && !leaveOut && guard.locked { keys.containsKey(vaultId) }) return false
         // Such a read never completes. Where no leave of this device may be stored, the vault is taken with its key, and
-        // its own state, withheld or frozen, keeps every write out (decided on 27 November 2026).
-        if (!leaveOut && shortReadStart[vaultId]?.let { from == null || it > from } == true) return false
+        // its own state, withheld or frozen, keeps every write out.
+        if (!leaveOut && shortReadStart[vaultId]?.let { it > from } == true) return false
         val start = completeReadStart[vaultId] ?: return true
-        if (from != null && start <= from) return true
+        if (start <= from) return true
         return leaveOut && !readSettlesLeave(vaultId)
     }
 
@@ -1411,6 +1502,7 @@ class StoredVaultLogs(
     private fun clearKeys() {
         for (vk in keys.values) vk.fill(0)
         keys.clear()
+        keyAdds.clear()
         for (vk in heldKeys.values) vk.fill(0)
         heldKeys.clear()
     }
@@ -1563,7 +1655,7 @@ class StoredVaultLogs(
             throw e
         }
         val meta = host.sealMeta(vaultId, vk, action.vaultName)
-        putKey(vaultId, vk)
+        putKey(vaultId, vk, 0L)
         // The writer rule of design §5.4: the creator's accepted record answers the genesis (addSeq 0).
         checkLive()
         // The key is this device's own from the genesis: its record names the genesis as the add adopted here.
@@ -2620,8 +2712,9 @@ class StoredVaultLogs(
 
         /**
          * [recordKey]-style part (account-wide, `ovh.log|<userId>|adopted`): per vault, the `seq` of the add whose key this
-         * device adopted ([adoptedHere]). It goes with a decline, a verified leave or remove, a sign-out ([dropAdoptions]) and
-         * "Forget this server" ([forgetAccount]).
+         * device adopted ([adoptedHere]). It goes with a decline, a verified removal, a later add once read, a sign-out
+         * ([dropAdoptions]) and "Forget this server" ([forgetAccount]); it outlives a verified leave, so that a replay of the
+         * leave tells the same leave.
          */
         internal const val ADOPTED_PART = "adopted"
 

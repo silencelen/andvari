@@ -57,7 +57,7 @@ class AcceptWaitsAcrossALockTest : SentPlaceBed() {
         else -> st::class.simpleName.toString()
     }
 
-    private fun notKnown(v: String) = Adoption.AnswerNotKnown(v, accepted = true, adopted = false).toString()
+    private fun notKnown(v: String) = Adoption.AcceptWaits(v).toString()
 
     /** A client over the bed's server whose reads of a vault's history a case can fail or hold on their way back. */
     private class Tap(val inner: WireClient) : WireClient {

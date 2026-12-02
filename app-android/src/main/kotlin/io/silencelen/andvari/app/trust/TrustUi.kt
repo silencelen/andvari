@@ -143,6 +143,14 @@ internal fun InstanceName(label: InstanceLabel, style: TextStyle = MaterialTheme
     }
 }
 
+/**
+ * Whether the line of what an intent answered is drawn as a trouble. An accept saved whose vault waits for its read
+ * ([io.silencelen.andvari.core.app.VaultActionResult.ACCEPT_WAITS]) is not: nothing failed and nothing is to be tried
+ * again. Every other answer is drawn as before.
+ */
+internal fun saidAsTrouble(result: io.silencelen.andvari.core.app.IntentResult?): Boolean =
+    result != io.silencelen.andvari.core.app.VaultActionResult.ACCEPT_WAITS
+
 /** What the last intent answered on this screen, in place (polite live region). */
 @Composable
 internal fun SaidHere(model: TrustModel, s: AppSnapshot) {
@@ -153,7 +161,7 @@ internal fun SaidHere(model: TrustModel, s: AppSnapshot) {
             said.text,
             Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
             MaterialTheme.typography.bodyMedium,
-            MaterialTheme.colorScheme.error,
+            if (saidAsTrouble(said.result)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
         // The server's keys are not this account's as this phone knows them: the way out is said under the sentence.
         if (said.result == SignInAnswer.SERVER_KEYS_NOT_KNOWN_HERE) Say(Placeholder.SIGN_IN_KEYS_WAY_OUT)
@@ -192,7 +200,7 @@ internal fun SaidIn(model: TrustModel, s: AppSnapshot, section: String) {
         said.text,
         Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
         MaterialTheme.typography.bodyMedium,
-        MaterialTheme.colorScheme.error,
+        if (saidAsTrouble(said.result)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
     )
 }
 

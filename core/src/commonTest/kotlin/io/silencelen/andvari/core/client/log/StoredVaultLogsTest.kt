@@ -1807,6 +1807,9 @@ class StoredVaultLogsTest {
         assertNull(b.keyFor(vaultId))
         // A record of the person's answer to the earlier add does not let it through either.
         bobState.doc = bobState.doc.copy(accepted = mapOf(vaultId to AcceptedRecord(vaultId, alice.userId, 1, now, AcceptedRecord.ACCEPT)))
+        // Its first sight waits for a read of the history begun after it.
+        assertEquals(Adoption.AcceptWaits(vaultId), b.adoption(vaultId))
+        assertIs<VaultLogStatus.Verified>(b.refresh(vaultId, null, null, force = true))
         assertIs<Adoption.Refused>(b.adoption(vaultId))
         assertNull(b.keyFor(vaultId))
     }

@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.client.DeviceState
 import io.silencelen.andvari.core.client.log.VaultLogEngine
 import io.silencelen.andvari.core.client.log.VaultLogStatus
 import io.silencelen.andvari.core.client.log.VerifiedVaultState
+import io.silencelen.andvari.core.client.log.readForAcceptSeenElsewhereInPass
 import io.silencelen.andvari.core.client.onboard.OpenedAccount
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.model.wire.SyncGrant
@@ -168,12 +169,25 @@ class SessionVaultKeys(
     /**
      * Run the log engine's adoption rules for every shared vault it holds no key for yet; its verdict is its own.
      * [online] false reopens only what this device already adopted ([VaultLogEngine.reopenAdopted]).
+     * Online, an accept seen as given on another device that waits for a read gets its one forced read here, and the
+     * rules run once more on what it read, so the vault is taken in this pass and not only at the next sync. A lock
+     * during that read ends the pass: nothing is asked after it.
      */
     private suspend fun adopt(online: Boolean) {
         for (id in rows.vaultIds()) {
             if (id == genesisVault || logs.adoptionSettled(id)) continue
             if (logs.status(id) is VaultLogStatus.Unknown) continue
-            if (online) logs.adoption(id) else logs.reopenAdopted(id)
+            if (!online) {
+                logs.reopenAdopted(id)
+                continue
+            }
+            logs.adoption(id)
+            // A lock during the read or after it ends the pull with the lock's own fault, as a lock ends it anywhere
+            // else in the pull: nothing is taken after it, and the fault goes on to the sync's caller.
+            if (!logs.readForAcceptSeenElsewhereInPass(id)) continue
+            account.guard.check()
+            logs.adoption(id)
+            account.guard.check()
         }
     }
 

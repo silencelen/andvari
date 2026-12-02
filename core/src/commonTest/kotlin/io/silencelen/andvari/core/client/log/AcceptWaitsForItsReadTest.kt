@@ -69,7 +69,7 @@ class AcceptWaitsForItsReadTest : SentPlaceBed() {
         c.b.resendHeld()
         val after = c.b.refresh(c.v, null, null, force = true)
         assertEquals(
-            listOf("the accept" to Adoption.AnswerNotKnown(c.v, accepted = true, adopted = false).toString(), "after" to "Removed",
+            listOf("the accept" to Adoption.AcceptWaits(c.v).toString(), "after" to "Removed",
                 "adopted then" to false, "leaves signed" to 1).toString(),
             listOf("the accept" to accepted.toString(), "after" to after::class.simpleName, "adopted then" to (c.b.adoption(c.v) is Adoption.Adopted),
                 "leaves signed" to signedAt(c.server, c.v, 2)).toString(),
@@ -91,7 +91,7 @@ class AcceptWaitsForItsReadTest : SentPlaceBed() {
         val before = c.b.adoption(c.v)
         val after = c.b.refresh(c.v, null, null, force = true)
         assertEquals(
-            listOf("the accept" to Adoption.AnswerNotKnown(c.v, accepted = true, adopted = false).toString(), "stored" to true,
+            listOf("the accept" to Adoption.AcceptWaits(c.v).toString(), "stored" to true,
                 "adopted before a read" to false, "after" to "Removed", "adopted then" to false, "leaves signed" to 1).toString(),
             listOf("the accept" to accepted.toString(), "stored" to stored, "adopted before a read" to (before is Adoption.Adopted),
                 "after" to after::class.simpleName, "adopted then" to (c.b.adoption(c.v) is Adoption.Adopted), "leaves signed" to signedAt(c.server, c.v, 2)).toString(),
@@ -113,7 +113,7 @@ class AcceptWaitsForItsReadTest : SentPlaceBed() {
         c.server.logs.getValue(c.v).add(c.server.posted.last())
         val after = c.b.refresh(c.v, null, null, force = true)
         assertEquals(
-            listOf("the accept" to Adoption.AnswerNotKnown(c.v, accepted = true, adopted = false).toString(), "after" to "Removed",
+            listOf("the accept" to Adoption.AcceptWaits(c.v).toString(), "after" to "Removed",
                 "adopted then" to false, "leaves signed" to 1).toString(),
             listOf("the accept" to accepted.toString(), "after" to after::class.simpleName, "adopted then" to (c.b.adoption(c.v) is Adoption.Adopted),
                 "leaves signed" to signedAt(c.server, c.v, 2)).toString(),
@@ -192,8 +192,8 @@ class AcceptWaitsForItsReadTest : SentPlaceBed() {
     }
 
     /**
-     * A plain accept while reads of the vault's log get no answer (the account's write works): its outcome is not known,
-     * and the vault is not opened, nor at a sync while reads still fail. At the next sync once reads work (the served head
+     * A plain accept while reads of the vault's log get no answer (the account's write works): it is recorded and waits for
+     * its read, and the vault is not opened, nor at a sync while reads still fail. At the next sync once reads work (the served head
      * unchanged), the read completes and the accept is taken with no new answer; nothing is signed, the account's answer
      * is written once, and the self-wrap is posted once.
      */
@@ -211,8 +211,8 @@ class AcceptWaitsForItsReadTest : SentPlaceBed() {
         val fetches = server.fetches
         val up = sync(server, b, v)
         assertEquals(
-            listOf("the accept" to Adoption.AnswerNotKnown(v, accepted = true, adopted = false).toString(), "the record" to AcceptedRecord.ACCEPT,
-                "sync while reads fail" to Adoption.AnswerNotKnown(v, accepted = true, adopted = false).toString(), "sync once they work" to Adoption.Adopted(v, KeySource.GRANT).toString(),
+            listOf("the accept" to Adoption.AcceptWaits(v).toString(), "the record" to AcceptedRecord.ACCEPT,
+                "sync while reads fail" to Adoption.AcceptWaits(v).toString(), "sync once they work" to Adoption.Adopted(v, KeySource.GRANT).toString(),
                 "it read" to true, "record written once" to true, "sent" to 0, "self-wraps" to 1).toString(),
             listOf("the accept" to accepted.toString(), "the record" to record?.decision, "sync while reads fail" to down.toString(), "sync once they work" to up.toString(),
                 "it read" to (server.fetches > fetches), "record written once" to (state.doc.accepted[v] == record), "sent" to (server.appends - appends),

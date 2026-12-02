@@ -1015,6 +1015,8 @@ class KeptCopyDeclineCoursesTest {
         assertTrue(c.b.logs.adoption(c.v) is Adoption.Adopted, "this device's verdict stays adopted")
         val other = c.b.otherDevice()
         other.refresh(c.v, null, null, force = true)
+        assertEquals(Adoption.AcceptWaits(c.v), other.adoption(c.v), "another device's first sight of the accept waits for a read begun after it")
+        other.refresh(c.v, null, null, force = true)
         val there = other.adoption(c.v)
         assertTrue(there is Adoption.Adopted, "another device of the account adopts the vault: $there")
     }
@@ -1937,7 +1939,7 @@ class KeptCopyDeclineCoursesTest {
             turns++
         }
         assertEquals(1, c.b.wire.appendsWaiting, "the leave's request is out")
-        assertEquals(Adoption.AnswerNotKnown(c.v, accepted = true, adopted = false), c.answer(accept = true), "the accept is not taken while the leave is out")
+        assertEquals(Adoption.AcceptWaits(c.v), c.answer(accept = true), "the accept is not taken while the leave is out")
         c.b.wire.appendGate = null
         gate.complete(Unit)
         resend.await()
@@ -2009,6 +2011,9 @@ class KeptCopyDeclineCoursesTest {
         val another = c.addSeq + 1
         c.b.answerElsewhere(c.v, another, AcceptedRecord.ACCEPT)
         c.sync()
+        val first = c.b.logs.adoption(c.v)
+        assertTrue(first is Adoption.AskAccept && first.addSeq == c.addSeq, "the pass that sees the accept makes the read itself, and the add is asked: $first")
+        c.b.logs.refresh(c.v, null, null, force = true)
         val ask = c.b.logs.adoption(c.v)
         assertTrue(ask is Adoption.AskAccept && ask.addSeq == c.addSeq, "the add is still asked: $ask")
         val now = c.b.heldAnswer(c.v)

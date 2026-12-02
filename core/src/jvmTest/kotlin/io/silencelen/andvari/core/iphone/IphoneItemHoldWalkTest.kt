@@ -61,7 +61,7 @@ class IphoneItemHoldWalkTest {
      * One walk over the fields of a root, by reflection, with bounds: the engine's side (the app, the content and its
      * state) and the running coroutines are not walked; a walk that met its bound on objects says so in [cut].
      */
-    private class Walk(val words: Set<String>) {
+    private class Walk(val words: Set<String>, val bytes: List<ByteArray> = emptyList()) {
         private val seen = IdentityHashMap<Any, Boolean>()
         val reached = HashSet<String>()
         var cut = false
@@ -78,6 +78,7 @@ class IphoneItemHoldWalkTest {
                 return null
             }
             if (o is String) return if (o in words) "$path (a text)" else null
+            if (o is ByteArray) return if (bytes.any { it.contentEquals(o) }) "$path (a file's bytes)" else null
             if (o is Number || o is Boolean || o is Enum<*> || skipped(o)) return null
             if (seen.put(o, true) != null) return null
             reached += o.javaClass.name
@@ -180,6 +181,26 @@ class IphoneItemHoldWalkTest {
             "notes" to "w9 first line\nsecond line",
         )
         const val NAME = "Walked w9"
+        val FILE = "w9 the bytes of a file".encodeToByteArray()
+    }
+
+    /** Attack: the model, the page on show or its rows keeping the bytes of a file saved from the page. */
+    @Test
+    fun aSavedFileLeavesNoBytesInTheModelOrTheRows() {
+        val b = Bed()
+        val file = assertNotNull(b.api.fake.fakeContent).seedAttachment(b.login, "w9.txt", FILE)
+        b.m.onSnapshot(b.api.snapshot)
+        assertIs<IphoneRow.Many>(b.row(IphoneVaultRows.ITEMS)).entries.single { it.id == b.login }.tap.press(emptyMap())
+        b.tap("vault.item.file.$file.save")
+        val handed = assertNotNull(b.screens.rows.takeFile(), "the bed: the file was handed")
+        assertTrue(handed.bytes.contentEquals(FILE), "the bed: its bytes")
+        val w = Walk(emptySet(), listOf(FILE))
+        assertNull(w.find(b.m), "the model")
+        assertNull(w.find(b.m.itemOnShow.value), "the page on show")
+        assertNull(w.find(b.rows()), "the rows")
+        assertFalse(w.cut, "the walk was not cut short")
+        assertTrue(w.reached.contains(IphoneTrustModel.ItemOnShow::class.java.name), "the walk reached the page")
+        b.crashes.none()
     }
 
     /** Attack: the new item's hold or the model keeping a typed text while its save runs or after its answer. */

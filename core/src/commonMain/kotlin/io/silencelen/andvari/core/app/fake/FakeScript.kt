@@ -759,6 +759,28 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
     /** The device's clock runs ahead of the server's by more than ten minutes. */
     var clockAhead: Boolean = false
 
+    /**
+     * While on, an accept of an invitation is saved and its vault waits for this device's read of its history, as the
+     * engine's: [io.silencelen.andvari.core.app.VaultActionResult.ACCEPT_WAITS], the invitation gone and nothing of the
+     * vault shown until [acceptReadCompletes].
+     */
+    var acceptWaitsForRead: Boolean = false
+
+    /**
+     * The read every waiting accept waited for has completed: each such vault that is still there (among the account's
+     * vaults, with the account still among its members) is taken and shown as any other. A vault the account was removed
+     * from meanwhile stays out of sight, as the engine's read would not take it.
+     */
+    fun acceptReadCompletes() {
+        val session = app.session ?: return
+        val me = session.account.userId
+        session.hidden -= session.acceptsWaiting.filter { id ->
+            session.account.vaults.any { v -> v.vaultId == id && v.members.any { it.userId == me } }
+        }.toSet()
+        session.acceptsWaiting.clear()
+        app.publish()
+    }
+
     // ---- the clock ----
 
     /** The fake's time, unix milliseconds. It moves only by [advance]. */
@@ -1125,9 +1147,15 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
         return vault
     }
 
-    /** The owner removed the account from [vault] and added it again: the earlier answer no longer counts (FS-R6). */
+    /**
+     * The owner removed the account from [vault] and added it again: the earlier answer no longer counts (FS-R6), and
+     * the account stands among the vault's members again.
+     */
     fun ownerAddsAgain(vault: FakeVault) {
         val session = app.session ?: return
+        if (vault.members.none { it.userId == session.account.userId }) {
+            vault.members += FakeMember(session.account.userId, "", vault.role ?: RoleInVault.WRITER, null)
+        }
         session.hidden -= vault.vaultId
         vault.log = VaultLogState.VERIFIED
         vault.incomingFrom = vault.members.firstOrNull { it.role == RoleInVault.OWNER }?.contact?.label ?: "the owner"
@@ -1309,6 +1337,9 @@ internal class FakeSession(
 
     /** Vaults declined, or removed from this device. */
     val hidden = HashSet<String>()
+
+    /** Vaults accepted while [FakeScript.acceptWaitsForRead] was on: hidden until [FakeScript.acceptReadCompletes]. */
+    val acceptsWaiting = HashSet<String>()
 
     var contactsOpen = false
     var comparing: String? = null

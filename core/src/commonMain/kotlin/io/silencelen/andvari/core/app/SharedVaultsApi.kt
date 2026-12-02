@@ -610,6 +610,14 @@ enum class VaultActionResult(override val trouble: Trouble? = null, override val
      * nothing was signed or sent; the same line as a content write refused meanwhile. Additive.
      */
     REMOVING_COPY(sentence = CopyKey.SAVE_COPY_BEING_REMOVED),
+
+    /**
+     * An accept of an invitation is saved for the account, and the vault is taken only after this device has read its
+     * history once (a read that got no answer, failed, or was skipped leaves it waiting). Not a trouble: there is nothing
+     * to try again, the invitation is gone, and nothing of the vault is open until that read completes; the vault then
+     * appears as any other. Each app says it in its own words. Additive.
+     */
+    ACCEPT_WAITS,
     STALE(Trouble.STALE),
     UNREACHABLE(Trouble.UNREACHABLE),
     RATE_LIMITED(Trouble.RATE_LIMITED),

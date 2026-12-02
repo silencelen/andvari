@@ -473,6 +473,14 @@ internal class FakeSharedVaults(private val app: FakeAppApi) : SharedVaultsApi, 
         if (app.keptCopyStoppedAtJump()) return VaultActionResult.SERVER_STOPPED
         // Recorded once for the account, for this `add` alone: a later `add` asks again (FS-R6).
         found.incomingFrom = null
+        // As the engine's accept that waits for its read of the vault's history: saved, the invitation gone, and nothing
+        // of the vault shown until [FakeScript.acceptReadCompletes].
+        if (app.script.acceptWaitsForRead) {
+            s.hidden += found.vaultId
+            s.acceptsWaiting += found.vaultId
+            app.publish()
+            return VaultActionResult.ACCEPT_WAITS
+        }
         app.publish()
         VaultActionResult.DONE
     }
