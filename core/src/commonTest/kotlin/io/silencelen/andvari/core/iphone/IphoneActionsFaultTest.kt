@@ -490,6 +490,10 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.askPurgeFromTrash", FakeScene.VAULTS, trashOpen) { b -> val (id, o) = trashEntryOf(b); { b.actions.askPurgeFromTrash(id, o) } },
     move("actions.keepInTrash", FakeScene.VAULTS, trashOpen) { b -> val (id, _) = trashEntryOf(b); { b.actions.keepInTrash(id) } },
     FaultRow("actions.purgeFromTrash", FakeScene.VAULTS, setUp = trashOpen, arm = purgeAsked) { b -> val (id, o) = trashEntryOf(b); { _ -> b.actions.purgeFromTrash(id, o) {} } },
+    move("actions.openHealth", FakeScene.VAULTS) { b -> { b.actions.openHealth() } },
+    move("actions.closeHealth", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.closeHealth() } },
+    move("actions.refreshHealth", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.refreshHealth() } },
+    move("actions.dismissHealthMessage", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.dismissHealthMessage() } },
     FaultRow("actions.syncNow", FakeScene.VAULTS) { b -> { _ -> b.actions.syncNow {} } },
     move("actions.openSettings", FakeScene.VAULTS) { b -> { b.actions.openSettings() } },
     move("actions.closeSettings", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeSettings() } },
@@ -536,6 +540,29 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.saveItemFile", FakeScene.VAULTS, setUp = itemWithFileOpen) { b ->
         val (id, opening, file) = itemFileOf(b)
         ({ _ -> b.actions.saveItemFile(id, opening, file) {} })
+    },
+    // A call of the content: made all the same where the editor or its file went.
+    FaultRow("actions.removeEditorFile", FakeScene.VAULTS, setUp = itemWithFileOpen, arm = editorOpen) { b ->
+        val file = itemFileOf(b).third
+        val (_, n) = editorOf(b)
+        ({ _ -> b.actions.removeEditorFile(n, file) })
+    },
+    FaultRow("actions.editorFilesSaid", FakeScene.VAULTS, setUp = addKindsAsked, arm = addingOpen) { b ->
+        val n = addingOf(b)
+        ({ _ -> b.actions.editorFilesSaid(n) })
+    },
+    // Calls of the content: made all the same where the editor went.
+    FaultRow("actions.addEditorFile", FakeScene.VAULTS, setUp = itemOpen, arm = editorOpen) { b ->
+        val (_, n) = editorOf(b)
+        ({ _ -> b.actions.addEditorFile(n, "e7-added.txt", byteArrayOf(1, 2, 3)) {} })
+    },
+    FaultRow("actions.editorFileTooLarge", FakeScene.VAULTS, setUp = itemOpen, arm = editorOpen) { b ->
+        val (_, n) = editorOf(b)
+        ({ _ -> b.actions.editorFileTooLarge(n, 5_000L) })
+    },
+    FaultRow("actions.editorFileNotRead", FakeScene.VAULTS, setUp = itemOpen, arm = editorOpen) { b ->
+        val (_, n) = editorOf(b)
+        ({ _ -> b.actions.editorFileNotRead(n) })
     },
     move("actions.openItemEditor", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.openItemEditor(id) } },
     FaultRow("actions.askLeaveItemEditor", FakeScene.VAULTS, setUp = itemOpen, arm = editorOpen) { b -> val (id, n) = editorOf(b); { _ -> b.actions.askLeaveItemEditor(id, n) } },

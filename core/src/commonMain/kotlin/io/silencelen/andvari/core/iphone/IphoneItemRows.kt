@@ -129,7 +129,7 @@ internal object IphoneItemRows {
         val page = actions.itemOnShow?.takeIf { it.itemId == d.itemId }
         // An editor standing on the page stands in place of all its rows.
         val editor = page?.editor
-        if (page != null && editor != null) return IphoneItemEditRows.rows(form, page, editor, d, canDelete(d, content.state), busy, actions)
+        if (page != null && editor != null) return IphoneItemEditRows.rows(form, page, editor, d, content.state, canDelete(d, content.state), busy, actions)
         val rows = ArrayList<IphoneRow>()
         rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), !busy) { actions.closeItem() }
         rows += IphoneRow.Title(NAME, IphoneText.Plain(d.name), false, false)

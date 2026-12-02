@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AttachmentContent
+import io.silencelen.andvari.core.app.AttachmentRules
 import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.CardInput
 import io.silencelen.andvari.core.app.LoginInput
@@ -129,6 +130,8 @@ class IphoneTrustModel(
         letGoGenerated()
         contained { letGoMove(cancel = false) }
         contained { letGoHistory() }
+        // The editor's draft of files is closed in the content it was opened in, before that content is retired.
+        letGoEditorDraft()
         itemFlow.value = null
         addKinds = false
         listRecent = false
@@ -145,7 +148,12 @@ class IphoneTrustModel(
         syncNowSaidOutcome = null
         syncNowRunning = null
         adding = null
-        settingsFor = null
+        if (settingsFor != null) {
+            settingsFor = null
+            shutSettingsSignOutAsk()
+        }
+        // The content that goes is asked to close the health view opened for it, before it is retired below.
+        letGoHealth()
         // What a lock cut short is the next unlock's content's to say: the model keeps nothing of the closed content.
         // The opening goes on only where the vault was composed again with no lock between (the content never went to
         // null) for the same account: the policy's wipe of the copy, after which the account goes on from the server.
@@ -442,6 +450,7 @@ class IphoneTrustModel(
         trashPurgeHeld = null
         trashPageSaidHeld = null
         contained { letGoMove(cancel = true) }
+        letGoEditorDraft()
         letGoHistory()
         pagesOpened++
         itemFlow.value = ItemOnShow(itemId, shown.opening, emptyMap(), this)
@@ -460,6 +469,7 @@ class IphoneTrustModel(
     internal fun closeItem() {
         itemFlow.value?.editor?.generated?.text = null
         contained { letGoMove(cancel = true) }
+        if (itemFlow.value?.editor != null) letGoEditorDraft()
         letGoHistory()
         itemFlow.value = null
     }
@@ -630,6 +640,7 @@ class IphoneTrustModel(
             held.editor?.generated?.text = null
             try {
                 contained { letGoMove(cancel = true) }
+                if (held.editor != null) letGoEditorDraft()
                 contained { letGoHistory() }
             } finally {
                 itemFlow.value = null
@@ -1099,6 +1110,156 @@ class IphoneTrustModel(
         }
     }
 
+    // ---- the files of an open editor ----
+
+    /**
+     * The engine's draft of files that the editor [number] opened ([VaultContent.openAttachmentDraft]), in [content], the
+     * one content that is asked to close it; [said] is the line about its files, as Android's editor holds one.
+     */
+    private class EditorDraft(val number: Long, val content: GuardedContent, val said: String?)
+
+    /** The draft of files of the editor that stands, of an item or of a new item; null while no editor holds one. */
+    private var editorDraft: EditorDraft? = null
+
+    /** The line said about the files of the editor [number], where one is held; null otherwise. */
+    internal fun editorFilesSaid(number: Long): String? = editorDraft?.takeIf { it.number == number }?.said
+
+    /**
+     * The editor [number] opened in [shown]: the engine's draft of the files of [itemId] (null: a new item) is opened, an
+     * earlier draft closed first, so that one draft at most is open.
+     */
+    private fun openEditorDraft(number: Long, shown: GuardedContent, itemId: String?) {
+        letGoEditorDraft()
+        editorDraft = EditorDraft(number, shown, null)
+        shown.openAttachmentDraft(itemId)
+    }
+
+    /**
+     * The editor that holds a draft went: the draft is closed once, in the content it was opened in, and never again. A
+     * content retired meanwhile takes the close quietly; a fault in it is contained and said above.
+     */
+    private fun letGoEditorDraft() {
+        val held = editorDraft ?: return
+        editorDraft = null
+        held.content.closeAttachmentDraft()
+    }
+
+    /**
+     * Remove of the file [attachmentId] in the editor [number] ([VaultContent.removeAttachment]): only while that editor
+     * stands with its draft open in the content handed now, no save of an editor runs and the engine is not busy.
+     */
+    internal fun removeEditorFile(number: Long, attachmentId: String) {
+        if (closed) return
+        val held = editorDraft ?: return
+        if (held.number != number) return
+        val shown = contentFlow.value as? GuardedContent ?: return
+        if (shown !== held.content || shown.retired || saveUnderWay) return
+        val item = itemFlow.value?.editor?.takeIf { it.number == number }
+        val fresh = adding?.takeIf { it.number == number }
+        if (item == null && fresh == null) return
+        if (item?.saving == true || fresh?.saving == true) return
+        if (!fileIdle(shown)) return
+        shown.removeAttachment(attachmentId)
+    }
+
+    /**
+     * The content handed now while the editor [number] stands with its draft open in it; null otherwise: no editor of
+     * that number, another content, a retired one, or the model closed.
+     */
+    private fun editorDraftIn(number: Long): GuardedContent? {
+        if (closed) return null
+        val held = editorDraft ?: return null
+        if (held.number != number) return null
+        val shown = contentFlow.value as? GuardedContent ?: return null
+        if (shown !== held.content || shown.retired) return null
+        val item = itemFlow.value?.editor?.takeIf { it.number == number }
+        val fresh = adding?.takeIf { it.number == number }
+        if (item == null && fresh == null) return null
+        return shown
+    }
+
+    /** The line about the files of the editor [number] becomes [said], while that editor still stands in [shown]. */
+    private fun editorFilesSay(number: Long, shown: GuardedContent, said: String?) {
+        if (editorDraftIn(number) !== shown) return
+        editorDraft = EditorDraft(number, shown, said)
+    }
+
+    /**
+     * Add a file read whole ([VaultContent.addAttachment]) to the editor [number], with [name] and [bytes], as Android's
+     * editor adds a picked file: only while that editor stands with its draft open in the content handed now; otherwise
+     * nothing is launched, null is answered and [bytes] are overwritten with zeros before this returns. The engine is
+     * handed that same array once, and the array holds only zeros once the add ended, whatever its end. Its answer is
+     * handed to [after], and said in place only while that editor still stands ([editorFileAdded]).
+     */
+    internal fun addEditorFileAnswering(number: Long, name: String, bytes: ByteArray, after: (ActionResult) -> Unit): Job? {
+        var handed = false
+        try {
+            val shown = editorDraftIn(number) ?: return null
+            val job = scope.launchOvertakable(onFault = { if (editorDraftIn(number) === shown) fault(null) }) {
+                try {
+                    if (editorDraftIn(number) !== shown) return@launchOvertakable
+                    val r = shown.addAttachment(name, bytes)
+                    editorFileAdded(number, shown, r)
+                    after(r)
+                } finally {
+                    bytes.fill(0)
+                }
+            }
+            handed = true
+            // A launch that never ran its block leaves the bytes too: they are zeroed when the job ends.
+            job.invokeOnCompletion { bytes.fill(0) }
+            return job
+        } finally {
+            if (!handed) bytes.fill(0)
+        }
+    }
+
+    /**
+     * The engine's answer [r] to an add of the editor [number] in [shown], as Android's editor says it: taken only while
+     * that editor stands there. The model's own contained failure, its line is said above ([containedLine]) and nothing
+     * is set; a failure or a not-done with a message, it stands in the line about the files; anything else clears it.
+     */
+    private fun editorFileAdded(number: Long, shown: GuardedContent, r: ActionResult) {
+        if (editorDraftIn(number) !== shown) return
+        val line = containedLine(r)
+        if (line != null) {
+            say(line)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }
+        editorFilesSay(number, shown, message?.takeIf { it.isNotEmpty() })
+    }
+
+    /**
+     * The phone found the chosen file [size] bytes, past the room of the editor [number]: the engine is asked nothing and
+     * the line about the files says why the draft cannot take it ([AttachmentRules.refusal]), or the not-read line where
+     * the rules give no reason; only while that editor stands with its draft. A fault while reading the draft is
+     * contained and said above.
+     */
+    internal fun editorFileTooLarge(number: Long, size: Long) {
+        val shown = editorDraftIn(number) ?: return
+        val draft = try {
+            shown.state.attachmentDraft
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            return
+        } ?: return
+        editorFilesSay(number, shown, AttachmentRules.refusal(size, draft.totalBytes, draft.limits) ?: notReadLine())
+    }
+
+    /** The phone could not read the chosen file: the not-read line about the files of the editor [number], while it stands. */
+    internal fun editorFileNotRead(number: Long) {
+        val shown = editorDraftIn(number) ?: return
+        editorFilesSay(number, shown, notReadLine())
+    }
+
+    private fun notReadLine(): String = IphoneSentences.placeholder(IphonePlaceholder.ATTACHMENT_NOT_READ).shown()
+
     /** The move or copy asked from [choices] of the page of [itemId] ended, answered or not: its mark is taken off. */
     private fun moveEnded(itemId: String, choices: Any) {
         val held = itemFlow.value ?: return
@@ -1170,6 +1331,8 @@ class IphoneTrustModel(
         itemFlow.value = now.remade(emptyMap(), now.copied, now.copiedUntil).withVersionShown(emptyMap()).withEditor(ItemEditor(editorsOpened, leaveAsked = false))
         // The page's files let go of their line and of a read that runs: its answer is no longer shown.
         itemFlow.value?.let { itemFlow.value = it.withFiles(PageFiles(it.files.opening)) }
+        // The engine's draft of the item's files, as Android's editor opens it when it appears.
+        openEditorDraft(editorsOpened, shown, itemId)
     }
 
     /** The item on show while it is [itemId] in the content handed now and its editor of [number] stands; null otherwise. */
@@ -1207,6 +1370,7 @@ class IphoneTrustModel(
         val held = editorIn(itemId, number) ?: return
         if (held.editor?.leaveAsked != true) return
         itemFlow.value = held.withEditor(null)
+        letGoEditorDraft()
     }
 
     /** The password the Generate press of the editor [number] on the page of [itemId] made is let go, at any other press of it. */
@@ -1387,7 +1551,10 @@ class IphoneTrustModel(
         if (held.itemId != itemId || held.opening !== opening || editor.number != number || !editor.saving) return
         val line = containedLine(r)
         when {
-            r is ActionResult.Ok -> itemFlow.value = held.withEditor(null)
+            r is ActionResult.Ok -> {
+                itemFlow.value = held.withEditor(null)
+                letGoEditorDraft()
+            }
             line != null -> {
                 itemFlow.value = held.withEditor(editor.withSave(running = false, message = null))
                 say(line)
@@ -1964,9 +2131,23 @@ class IphoneTrustModel(
         settingsFor = shown
     }
 
-    /** The Settings page's way back: the list stands again, its search, sort and filters as they were. */
+    /**
+     * The Settings page's way back: the list stands again, its search, sort and filters as they were. The page's sign-out
+     * question, where one is open, closes with the page, as a question drawn on a screen does when that screen goes; a
+     * switch's question, drawn elsewhere, stays.
+     */
     internal fun closeSettings() {
+        if (settingsFor == null) return
         settingsFor = null
+        shutSettingsSignOutAsk()
+    }
+
+    /**
+     * The Settings page goes, by its way back or because its content was let go: a plain sign-out question open on it
+     * closes with it, so it can never stand undrawn and come back at its second step; a switch's question stays.
+     */
+    private fun shutSettingsSignOutAsk() {
+        if (askKind == AskKind.SIGN_OUT && signOutAskOpen?.switching == false) closeAsks()
     }
 
     /**
@@ -1985,6 +2166,85 @@ class IphoneTrustModel(
     internal fun closeTrash() {
         letGoTrash()
         closeHeldTrash(listedContent())
+    }
+
+    /** The content Password health was opened for, while its page is held; null while the list stands. */
+    private var healthFor: GuardedContent? = null
+
+    /**
+     * Password health on the vault's list: its page stands in place of the list, for the content handed now, and the
+     * content opens its health view ([VaultContent.openHealth]). Only while the list stands (no item's page, no editor, no
+     * new item's editor, no Trash held or being opened, no Settings page, no Password health page already on show) and
+     * neither the engine nor the content is busy; otherwise nothing changes and nothing is asked. The list's open choices
+     * (the kinds, the vaults, the kinds of a new item) close. An opening held for this content whose page never stood is
+     * closed first, so every opening is closed once.
+     */
+    internal fun openHealth() {
+        val shown = listedContent() ?: return
+        if (itemFlow.value != null || adding != null || trashOpening != null || settingsOnShow()) return
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return
+        }
+        if (state.trash != null || state.busy || appBusy()) return
+        if (healthFor === shown && state.health != null) return
+        letGoHealth()
+        listKinds = false
+        listVaults = false
+        addKinds = false
+        healthFor = shown
+        shown.openHealth()
+    }
+
+    /** The Password health page's way back: the content lets its view go ([letGoHealth]) and the list stands again as it was. */
+    internal fun closeHealth() {
+        letGoHealth()
+    }
+
+    /**
+     * The opening of Password health goes: the content it was opened for is asked to close its view
+     * ([VaultContent.closeHealth]) once, where that content is not retired; nothing is asked where none is held.
+     */
+    private fun letGoHealth() {
+        val held = healthFor ?: return
+        healthFor = null
+        if (!held.retired) held.closeHealth()
+    }
+
+    /**
+     * Whether the Password health page stands: opened for the content handed now. An item's page, an editor and the Trash
+     * are drawn over it while they stand, as they are over the list.
+     */
+    internal fun healthOnShow(): Boolean {
+        val held = healthFor ?: return false
+        return held === listedContent()
+    }
+
+    /** The content of the Password health page on show, while neither the engine nor that content is busy; null otherwise. */
+    private fun healthFree(): GuardedContent? {
+        if (!healthOnShow()) return null
+        val shown = listedContent() ?: return null
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (state.health == null || state.busy || appBusy()) return null
+        return shown
+    }
+
+    /** Check again on the Password health page: the content builds its view again ([VaultContent.refreshHealth]), only while it stands and nothing is busy. */
+    internal fun refreshHealth() {
+        healthFree()?.refreshHealth()
+    }
+
+    /** The Close of the Password health page's message: the content lets it go ([VaultContent.dismissHealthMessage]), only while the page stands. */
+    internal fun dismissHealthMessage() {
+        if (!healthOnShow()) return
+        listedContent()?.dismissHealthMessage()
     }
 
     /** [shown]'s Trash is closed where its state holds one; a state that cannot be read closes nothing. */
@@ -2016,6 +2276,8 @@ class IphoneTrustModel(
         trashPageSaidHeld = null
         editorsOpened++
         adding = AddingItem(kind, editorsOpened, shown.opening, null, false, false, null)
+        // The engine's draft of the new item's files: its id is minted now.
+        openEditorDraft(editorsOpened, shown, null)
     }
 
     /** The new item's editor while it is [number] and the content handed now is of its opening, with that content; null otherwise. */
@@ -2070,6 +2332,7 @@ class IphoneTrustModel(
         val (held, _) = addingIn(number) ?: return
         if (!held.leaveAsked || held.saving) return
         adding = null
+        letGoEditorDraft()
     }
 
     /** The password the Generate press of the new item's editor [number] made is let go, at any other press of it. */
@@ -2195,7 +2458,10 @@ class IphoneTrustModel(
         if (held.number != number || held.opening !== opening || !held.saving) return
         val line = containedLine(r)
         when {
-            r is ActionResult.Ok -> adding = null
+            r is ActionResult.Ok -> {
+                adding = null
+                letGoEditorDraft()
+            }
             line != null -> {
                 adding = held.with(saving = false, said = null)
                 say(line)
@@ -3289,6 +3555,8 @@ class IphoneTrustModel(
         // not a cancel: the engine keeps an unfinished move or copy's plan for a try again after the unlock ([letGoMove]).
         contained { letGoMove(cancel = false) }
         contained { letGoHistory() }
+        // The editor's draft of files is closed only after the engine locked, where the content goes ([refreshContent]):
+        // closed first, it would make the engine give up a save it keeps over a lock, with the files set aside for it.
         try {
             try {
                 api.lock()
@@ -3465,6 +3733,7 @@ class IphoneTrustModel(
         // choices of another vault, with no cancel of their unfinished move or copy ([letGoMove]).
         contained { letGoMove(cancel = false) }
         contained { letGoHistory() }
+        letGoEditorDraft()
         itemFlow.value = null
         addKinds = false
         listRecent = false
@@ -3482,6 +3751,7 @@ class IphoneTrustModel(
         syncNowRunning = null
         adding = null
         settingsFor = null
+        letGoHealth()
         contentFlow.value = null
         followContentState(null)
         shown?.retire()

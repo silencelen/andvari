@@ -11,6 +11,7 @@ import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -347,6 +348,28 @@ class IphoneItemFilesTest {
         assertNull(ownSaid(n.api, n.m))
         assertNull(n.taken())
         for (bed in listOf(x, f, n)) bed.crashes.none()
+    }
+
+    @Test
+    fun aReadForAnotherPageEndingDrawsThePageOnShowAgain() {
+        val x = Bed()
+        x.open(x.first)
+        x.api.holding = true
+        x.tap(save(x.a))
+        assertEquals(1, x.api.asked.size, "the bed: the read runs")
+        x.open(x.second)
+        val file = assertNotNull(x.m.content.value?.itemDetail(x.second)).attachments.single().id
+        assertTrue(!x.press(save(file)).enabled, "the bed: disabled while the read runs")
+        var handed = 0
+        val watch = x.crashes.scope.launch { x.m.itemOnShow.collect { handed++ } }
+        assertEquals(1, handed, "the bed: the page on show, handed once")
+        x.api.release()
+        assertEquals(2, handed, "told to draw again once")
+        assertEquals(x.second, x.m.itemOnShow.value?.itemId)
+        assertTrue(x.press(save(file)).enabled, "enabled once the read ended")
+        assertNull(x.taken(), "no file handed")
+        watch.cancel()
+        x.crashes.none()
     }
 
     @Test

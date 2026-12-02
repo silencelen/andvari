@@ -22,7 +22,9 @@ import io.silencelen.andvari.core.app.content.VaultSyncState
  * what is not drawn yet. While the model holds an item on show ([IphoneTrustModel.itemOnShow]) and the content still has
  * it, that item's own page ([IphoneItemRows]) stands in place of the search and the items, under the same key; while a
  * new item's editor stands ([IphoneTrustModel.addingItem]), that editor ([IphoneItemNewRows]) stands there in the same
- * way; else, while the content holds its Trash open ([ContentState.trash]), the Trash's page ([trashRows]); else, while the model holds the Settings page of this content
+ * way; else, while the content holds its Trash open ([ContentState.trash]), the Trash's page ([trashRows]); else, while the
+ * model holds the Password health page of this content ([IphoneTrustModel.healthOnShow]) and the content its health view
+ * ([ContentState.health]), that page ([IphoneHealthRows]); else, while the model holds the Settings page of this content
  * ([IphoneTrustModel.settingsOnShow]), that page ([settingsRows]). Only what the engine's summary of an item gives is drawn ([ItemSummary]), never a secret, and
  * only while the vault is open: the content the model hands goes at a lock, a sign-out or a session's end, and so does
  * everything this list drew of it. The list's key carries the number of the vault's opening ([keyMark]), so that a search
@@ -67,6 +69,7 @@ internal object IphoneVaultRows {
     const val TRASH_EMPTY = "vault.trash.empty"
     const val SYNC_NOW = "vault.syncNow"
     const val SYNC_NOW_SAID = "vault.syncNow.said"
+    const val HEALTH = "vault.health"
     const val SETTINGS = "vault.settings"
     const val SETTINGS_BACK = "vault.settings.back"
     const val SETTINGS_TITLE = "vault.settings.title"
@@ -78,6 +81,8 @@ internal object IphoneVaultRows {
     const val SETTINGS_POLICY = "vault.settings.policy"
     const val SETTINGS_MORE = "vault.settings.more.notDrawn"
     const val SETTINGS_LOCK = "vault.settings.lock"
+    const val SETTINGS_SIGN_OUT = "vault.settings.signOut"
+    const val SETTINGS_SIGN_OUT_ASK = "vault.settings.signOutAsk"
 
     /** Every vault, for the filter by vault. */
     const val VAULT_ALL = "all"
@@ -162,11 +167,19 @@ internal object IphoneVaultRows {
             rows += lockPress(form, s, actions)
             return rows
         }
+        // The Password health page of this content stands in place of the search, the items and the Add, while the
+        // content holds its health view.
+        val health = content?.state?.health
+        if (content != null && health != null && model.healthOnShow()) {
+            rows += above(form, model, s, actions)
+            rows += IphoneHealthRows.rows(form, content.state, health, s, actions)
+            return rows
+        }
         // The Settings page of this content stands in place of the search, the items and the Add.
         val account = s.account
         if (content != null && account != null && model.settingsOnShow()) {
             rows += above(form, model, s, actions)
-            rows += settingsRows(form, account, s, actions)
+            rows += settingsRows(form, account, s, content.state.busy, actions)
             return rows
         }
         // The field is what the query is: a list built after the form was dropped (an account's screen came and went)
@@ -201,6 +214,7 @@ internal object IphoneVaultRows {
                 },
             )
         }
+        if (state != null) rows += healthPress(form, model, state, s, actions)
         if (state != null) rows += syncNowPress(form, model, state, s, actions)
         if (state != null) rows += trashPress(form, model, s, actions)
         if (state != null) rows += settingsPress(form, model, state, s, actions)
@@ -386,9 +400,11 @@ internal object IphoneVaultRows {
      * The Settings page, in Android's order: a way back to the list ([IphoneActions.closeSettings]) and its title; the
      * account's email; the account ID with its title and line, in groups of four ([accountIdGroups]); on a copy stopped at
      * a jump of the server's counter, the note that the settings that ask the server are left out; the server's policy
-     * ([policyLines]); one quiet line for the sections not drawn yet; and a Lock as the list's.
+     * ([policyLines]); one quiet line for the sections not drawn yet; a Lock as the list's; and the lock screen's sign-out
+     * ([IphoneLockRows.signOut]), its press or its question, enabled only while neither the engine nor the content
+     * ([contentBusy]) is busy.
      */
-    private fun settingsRows(form: IphoneForm, account: AccountSnapshot, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+    private fun settingsRows(form: IphoneForm, account: AccountSnapshot, s: AppSnapshot, contentBusy: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         // Leaving the page asks nothing of the engine: the way back is never held.
         rows += form.back(SETTINGS_BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), true) { actions.closeSettings() }
@@ -404,6 +420,7 @@ internal object IphoneVaultRows {
         policyLines(account.policy).forEachIndexed { n, text -> rows += IphoneRow.Line("$SETTINGS_POLICY.$n", text, IphoneLineLook.QUIET) }
         rows += IphoneRow.Line(SETTINGS_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         rows += lockPress(form, s, actions, SETTINGS_LOCK)
+        rows += IphoneLockRows.signOut(form, SETTINGS_SIGN_OUT, SETTINGS_SIGN_OUT_ASK, !s.busy && !contentBusy, actions)
         return rows
     }
 
@@ -420,6 +437,19 @@ internal object IphoneVaultRows {
         if (!p.known) IphoneSentences.placeholder(IphonePlaceholder.POLICY_NOT_READ) else null,
         p.capturesKeptLine?.let { IphoneSentences.line(it) },
     )
+
+    /**
+     * Password health, a quiet press on the list, enabled only while neither the engine nor the content is busy: its page
+     * stands in place of the list ([IphoneActions.openHealth], [IphoneHealthRows]).
+     */
+    private fun healthPress(form: IphoneForm, model: IphoneTrustModel, state: ContentState, s: AppSnapshot, actions: IphoneActions): IphoneRow =
+        form.press(HEALTH, IphoneSentences.placeholder(IphonePlaceholder.HEALTH), null, IphonePressStyle.QUIET, !s.busy && !state.busy, false, emptyList()) { _, run ->
+            model.trashSaidGoes()
+            // The field's text is held by the engine's query while the page stands, as for an item's page.
+            run.setFlag(SEARCH_HELD, true)
+            actions.openHealth()
+            run.done()
+        }
 
     /**
      * Sync now, a quiet press on the list, enabled only while neither the engine nor the content is busy, no sync of the

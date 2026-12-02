@@ -70,7 +70,7 @@ internal object IphoneLockRows {
             }
         }
         rows += IphoneRow.Gap("lock.signOutGap")
-        rows += signOut(form, enabled, actions)
+        rows += signOut(form, "lock.signOut", "lock.signOutAsk", enabled, actions)
         return rows
     }
 
@@ -95,9 +95,10 @@ internal object IphoneLockRows {
 
     /**
      * The sign-out: while its question is closed, the quiet press that opens it; while it is open, the question in the
-     * press's place ([IphoneAskRows.signOutAsk]); while a switch's question is open, nothing.
+     * press's place ([IphoneAskRows.signOutAsk]); while a switch's question is open, nothing. The press is [pressId], the
+     * question [askId] with its own rows under it; the lock screen and the open vault's Settings page draw it alike.
      */
-    private fun signOut(form: IphoneForm, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
+    internal fun signOut(form: IphoneForm, pressId: String, askId: String, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
         val label = IphoneSentences.placeholder(IphonePlaceholder.SIGN_OUT)
         val shown = actions.signOutAskShown
         if (shown.switching) return emptyList()
@@ -105,10 +106,10 @@ internal object IphoneLockRows {
             val title = IphoneSentences.placeholder(IphonePlaceholder.SIGN_OUT_CONFIRM)
             val body = IphoneSentences.placeholder(IphonePlaceholder.SIGN_OUT_BODY)
             val dismiss = IphoneSentences.placeholder(IphonePlaceholder.STAY_SIGNED_IN)
-            return listOfNotNull(IphoneAskRows.signOutAsk(form, "lock.signOutAsk", title, null, enabled, actions, body, dismiss))
+            return listOfNotNull(IphoneAskRows.signOutAsk(form, askId, title, null, enabled, actions, body, dismiss))
         }
         return listOf(
-            form.press("lock.signOut", label, null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            form.press(pressId, label, null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
                 actions.openSignOutAsk()
                 run.done()
             },

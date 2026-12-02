@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.ServerPolicy
+import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.FakeVaultContent
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.fake.FakeAppApi
@@ -26,9 +27,12 @@ class IphoneSettingsPageTest {
     private class Api(val fake: FakeAppApi) : AppApi by fake {
         var busy = false
         var other = false
+        var stateBusy = false
         private var wrapped: Wrapped? = null
 
-        class Wrapped(val inner: VaultContent) : VaultContent by inner
+        inner class Wrapped(val inner: VaultContent) : VaultContent by inner {
+            override val state: ContentState get() = if (stateBusy) busyContentState(inner.state) else inner.state
+        }
 
         override val snapshot: AppSnapshot
             get() {
@@ -39,7 +43,7 @@ class IphoneSettingsPageTest {
         override val content: VaultContent?
             get() {
                 val c = fake.content ?: return null
-                if (!other) return c
+                if (!other && !stateBusy) return c
                 val w = wrapped
                 return if (w != null && w.inner === c) w else Wrapped(c).also { wrapped = it }
             }
@@ -123,6 +127,7 @@ class IphoneSettingsPageTest {
         const val POLICY = "vault.settings.policy."
         const val MORE = "vault.settings.more.notDrawn"
         const val LOCK = "vault.settings.lock"
+        const val SIGN_OUT = "vault.settings.signOut"
 
         /** The rows of the list that never stand on the page. */
         val LIST_ONLY = listOf(
@@ -162,7 +167,7 @@ class IphoneSettingsPageTest {
         val policyIds = b.ids().filter { it.startsWith(POLICY) }
         assertEquals((0 until policyIds.size).map { "$POLICY$it" }, policyIds, "numbered in order")
         assertTrue(policyIds.isNotEmpty(), "the policy's lines")
-        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + policyIds + listOf(MORE, LOCK), page(b))
+        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + policyIds + listOf(MORE, LOCK, SIGN_OUT), page(b))
         for (id in LIST_ONLY) assertFalse(id in b.ids(), "not on the page: $id")
 
         val back = assertIs<IphoneRow.Back>(b.all().single { it.id == BACK })
@@ -321,6 +326,26 @@ class IphoneSettingsPageTest {
         b.crashes.none()
         c.crashes.none()
         d.crashes.none()
+    }
+
+    /** Attack: the page opened while only the content is busy, the engine free. */
+    @Test
+    fun anOpenIsRefusedWhileOnlyTheContentIsBusy() {
+        val b = Bed()
+        b.api.stateBusy = true
+        b.seen()
+        assertFalse(b.api.snapshot.busy, "the bed: the engine free")
+        assertTrue(assertNotNull(b.m.content.value).state.busy, "the bed: the content busy")
+        assertFalse(b.press(SETTINGS).enabled, "drawn not enabled")
+        b.screens.actions.openSettings()
+        assertFalse(b.m.settingsOnShow(), "a direct call opens nothing")
+        assertFalse(b.m.settingsHeld)
+        assertFalse(b.ids().any { it.startsWith("$SETTINGS.") }, "${b.ids()}")
+        b.api.stateBusy = false
+        b.seen()
+        b.screens.actions.openSettings()
+        assertTrue(b.m.settingsOnShow(), "free again")
+        b.crashes.none()
     }
 
     /** Attack: an open leaving the list's choices asked behind the page. */

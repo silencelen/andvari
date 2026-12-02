@@ -1,6 +1,8 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AttachmentDraftView
 import io.silencelen.andvari.core.app.ItemDetail
+import io.silencelen.andvari.core.app.content.ContentState
 
 /**
  * The rows of the editor that stands on an item's page, in place of all the page's own rows (no secret, no copy, no code,
@@ -9,7 +11,7 @@ import io.silencelen.andvari.core.app.ItemDetail
  * password with Android's Generate press under it ([generateRows]), first address and one-time key, and for a card, its cardholder, number, expiry month, expiry year, security
  * code and postal code, each starting with the item's value read at the ask only
  * ([IphoneTrustModel.editorStart]); for every kind the notes (a note's text), of many lines, starting the same way; and
- * one quiet line for what is not drawn yet; the engine's message of a save that
+ * one quiet line for what is not drawn yet; the item's files with a Remove each and the limits ([fileRows]); the engine's message of a save that
  * was not done, where one is held; and the save press, which changes what was typed alone. While the question for leaving stands, it is the editor's last row, in place; while a save
  * runs, neither the way back nor the question's answers are enabled. Every id carries the editor's number
  * ([IphoneTrustModel.ItemEditor.number]), so nothing kept from one editor (a press, a start, a typed text) is read or
@@ -27,6 +29,7 @@ internal object IphoneItemEditRows {
         page: IphoneTrustModel.ItemOnShow,
         editor: IphoneTrustModel.ItemEditor,
         d: ItemDetail,
+        state: ContentState,
         canSave: Boolean,
         busy: Boolean,
         actions: IphoneActions,
@@ -80,6 +83,7 @@ internal object IphoneItemEditRows {
             lines = true,
         ) { owner.editorStart(itemId, opening, number, IphoneTrustModel.EditField.NOTES) }
         rows += IphoneRow.Line("$id.more.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        rows += fileRows(form, state, actions.editorFilesSaid(number), !busy && !editor.saving, number, actions)
         editor.said?.let { rows += IphoneRow.Line("$id.said", IphoneText.Plain(it), IphoneLineLook.ERROR) }
         rows += savePress(form, id, itemId, opening, number, own, canSave && !busy && !editor.saving, editor.saving, actions)
         if (editor.leaveAsked) rows += leaveAsk(form, id, itemId, number, leaving, actions)
@@ -137,6 +141,71 @@ internal object IphoneItemEditRows {
         }
         if (!asked) return listOf(press)
         return listOf(press, IphoneRow.Line("$id.generate.note", IphoneSentences.placeholder(IphonePlaceholder.ITEM_GENERATE_REPLACE_NOTE), IphoneLineLook.QUIET))
+    }
+
+    /** The root of the ids of an editor's files, of an item or of a new item, which the editor's number then follows. */
+    const val EDITOR = "vault.editor"
+
+    /** What stands between a file's name and its size, as Android's editor writes it. */
+    private const val FILE_PARTS = "  ·  "
+
+    /**
+     * The most bytes a file chosen for [draft] may have, as Android reads it: the most one file may be, or what the item
+     * still has room for where that is less; never below 0.
+     */
+    internal fun fileRoom(draft: AttachmentDraftView): Long =
+        minOf(draft.limits.perFileBytes, draft.limits.perItemBytes - draft.totalBytes).coerceAtLeast(0)
+
+    /**
+     * The files of the editor [number], as Android's editor lists them, only while [state] holds the engine's draft
+     * ([ContentState.attachmentDraft]); every id holds the editor's number, so that a press kept from one editor never
+     * acts in the next. A quiet label; the line [said] about the files, in the error look, where one is held; then each
+     * file the draft keeps and then each it adds, its name and size on one plain line and a quiet Remove press, enabled
+     * only while [enabled] and the engine is not busy ([IphoneActions.removeEditorFile]); the line of the limits (what the
+     * files come to, the most one file and the most one item may be); while files go up ([ContentState.upload]), the line
+     * of how many went up of how many; and Add a file, which asks the phone for one file within [fileRoom], enabled as
+     * Remove is and only where the content can save. A file read goes to the engine ([IphoneActions.addEditorFile]); a
+     * file too large or not read is said ([IphoneActions.editorFileTooLarge], [IphoneActions.editorFileNotRead]).
+     */
+    internal fun fileRows(form: IphoneForm, state: ContentState, said: String?, enabled: Boolean, number: Long, actions: IphoneActions): List<IphoneRow> {
+        val draft = state.attachmentDraft ?: return emptyList()
+        val free = enabled && !state.busy
+        val files = "$EDITOR.$number.files"
+        val file = "$EDITOR.$number.file"
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line(files, IphoneSentences.placeholder(IphonePlaceholder.ATTACHMENTS), IphoneLineLook.QUIET)
+        said?.let { rows += IphoneRow.Line("$files.said", IphoneText.Plain(it), IphoneLineLook.ERROR) }
+        for (a in draft.kept + draft.added) {
+            val attachmentId = a.id
+            rows += IphoneRow.Line("$file.$attachmentId.name", IphoneText.Plain(a.name + FILE_PARTS + IphoneItemRows.sizeText(a.size)), IphoneLineLook.PLAIN)
+            rows += form.press("$file.$attachmentId.remove", IphoneSentences.placeholder(IphonePlaceholder.ATTACHMENT_REMOVE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.removeEditorFile(number, attachmentId)
+                run.done()
+            }
+        }
+        val limits = IphoneText.ph(
+            IphonePlaceholder.ATTACHMENT_LIMITS,
+            IphoneItemRows.sizeText(draft.totalBytes),
+            IphoneItemRows.sizeText(draft.limits.perFileBytes),
+            IphoneItemRows.sizeText(draft.limits.perItemBytes),
+        )
+        rows += IphoneRow.Line("$files.limits", limits, IphoneLineLook.QUIET)
+        state.upload?.let { rows += IphoneRow.Line("$files.sending", IphoneText.ph(IphonePlaceholder.ATTACHMENT_UPLOADING, it.done.toString(), it.total.toString()), IphoneLineLook.PLAIN) }
+        val canAdd = free && IphoneVaultRows.canAdd(state)
+        rows += form.fileAskPress("$files.add", IphoneSentences.placeholder(IphonePlaceholder.ATTACHMENT_ADD), null, IphonePressStyle.QUIET, canAdd, { fileRoom(draft) }) { asked, run ->
+            when (asked) {
+                is IphoneAsked.Read -> actions.addEditorFile(number, asked.name, asked.bytes) { run.done() }
+                is IphoneAsked.TooLarge -> {
+                    actions.editorFileTooLarge(number, asked.size)
+                    run.done()
+                }
+                IphoneAsked.NotRead -> {
+                    actions.editorFileNotRead(number)
+                    run.done()
+                }
+            }
+        }
+        return rows
     }
 
     /**

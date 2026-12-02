@@ -499,6 +499,21 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         answerOnce(answer) { after -> model.purgeFromTrashAnswering(itemId, opening, after) }
 
     /**
+     * Password health on the vault's list: its page stands in place of the list ([IphoneTrustModel.openHealth]), only
+     * while the list stands and nothing is busy; the content opens its health view ([VaultContent.openHealth]).
+     */
+    fun openHealth() = model.openHealth()
+
+    /** The Password health page's way back: the content lets its view go and the list stands again ([IphoneTrustModel.closeHealth]). */
+    fun closeHealth() = model.closeHealth()
+
+    /** Check again on the Password health page ([IphoneTrustModel.refreshHealth]): only while it stands and nothing is busy. */
+    fun refreshHealth() = model.refreshHealth()
+
+    /** The Close of the Password health page's message ([IphoneTrustModel.dismissHealthMessage]). */
+    fun dismissHealthMessage() = model.dismissHealthMessage()
+
+    /**
      * Sync now on the vault's list ([IphoneTrustModel.syncNowAnswering]): the engine syncs once ([VaultContent.refresh]),
      * only while nothing is busy and no other sync of this press runs. [answer] gets the engine's answer, or null where
      * nothing was launched.
@@ -600,6 +615,30 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun saveItemFile(itemId: String, opening: Any, attachmentId: String, answer: (IphoneFile?) -> Unit) =
         answerOnce(answer) { after -> model.saveItemFileAnswering(itemId, opening, attachmentId, after) }
+
+    /**
+     * Remove of the file [attachmentId] in the editor [editor], of an item or of a new item
+     * ([IphoneTrustModel.removeEditorFile]): asked of the engine only while that editor stands with its files open and
+     * nothing is busy.
+     */
+    fun removeEditorFile(editor: Long, attachmentId: String) = model.removeEditorFile(editor, attachmentId)
+
+    /** The line said about the files of the editor [editor], where one is held ([IphoneTrustModel.editorFilesSaid]); null otherwise. */
+    fun editorFilesSaid(editor: Long): String? = model.editorFilesSaid(editor)
+
+    /**
+     * A file read whole for the editor [editor] ([IphoneTrustModel.addEditorFileAnswering]): the engine adds it only while
+     * that editor stands with its files open; [bytes] hold only zeros once the add ended or was refused. [answer] gets the
+     * engine's answer, or null where nothing was launched.
+     */
+    fun addEditorFile(editor: Long, name: String, bytes: ByteArray, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.addEditorFileAnswering(editor, name, bytes, after) }
+
+    /** A file of [size] bytes, too large for the editor [editor]: why is said in place ([IphoneTrustModel.editorFileTooLarge]). */
+    fun editorFileTooLarge(editor: Long, size: Long) = model.editorFileTooLarge(editor, size)
+
+    /** A file that could not be read for the editor [editor]: said in place ([IphoneTrustModel.editorFileNotRead]). */
+    fun editorFileNotRead(editor: Long) = model.editorFileNotRead(editor)
 
     /**
      * Edit on the page of the item [itemId] ([IphoneTrustModel.openItemEditor]): an editor of a new number stands in
