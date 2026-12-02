@@ -297,12 +297,13 @@ class IphoneFormAskFileTest {
     fun theGalleryPressStandsLastAndEverythingAboveItStands() {
         val b = RowsBed()
         val ids = b.all(b.screens.gallery(pressesPage)).map { it.id }
-        assertEquals("presses.fileAsked", ids.last(), "the page's last row")
-        assertEquals("presses.fileAfterRun", ids[ids.size - 2], "directly under the press that returns a file after its run")
+        assertEquals("presses.fileEnd", ids.last(), "the sample of a file's end ends the page")
+        assertEquals("presses.fileAsked", ids[ids.size - 2], "directly above that sample")
+        assertEquals("presses.fileAfterRun", ids[ids.size - 3], "directly under the press that returns a file after its run")
         assertEquals(1, ids.count { it == "presses.fileAsked" })
         assertEquals(
             listOf("presses.title", "presses.main", "presses.second", "presses.quiet", "presses.danger", "presses.choice", "presses.under", "presses.disabled", "presses.busy", "presses.slow", "presses.slow.answer", "presses.file", "presses.clip", "presses.gap", "presses.pick.one", "presses.pick.two", "presses.pick.three", "presses.pick.disabled", "presses.pick.line", "presses.fileAfterRun"),
-            ids.dropLast(1),
+            ids.dropLast(2),
             "every row above it in its old order",
         )
         val row = asked(b)

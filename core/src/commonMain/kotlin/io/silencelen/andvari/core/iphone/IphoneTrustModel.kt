@@ -18,6 +18,7 @@ import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.DeletionScreen
 import io.silencelen.andvari.core.app.DeviceLinkHost
+import io.silencelen.andvari.core.app.DuplicateClusterView
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.ForgetEarlierResult
 import io.silencelen.andvari.core.app.ForgetUnknownDeletion
@@ -2143,6 +2144,82 @@ class IphoneTrustModel(
     }
 
     /**
+     * The content an ask of the import's page runs on, while one runs; null otherwise. Nothing of the import itself is
+     * held: the page follows the content's state alone.
+     */
+    private var importAsking: GuardedContent? = null
+
+    /** The content handed now with the import it holds open, while no ask of the import's page runs on it; null otherwise. */
+    private fun importOpen(): Pair<GuardedContent, io.silencelen.andvari.core.app.CsvImportView>? {
+        val shown = listedContent() ?: return null
+        if (importAsking === shown) return null
+        val view = try {
+            shown.state.csvImport
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        } ?: return null
+        return shown to view
+    }
+
+    /**
+     * A vault's choice on the import's page: the engine plans the import again for [vaultId], once
+     * ([VaultContent.setImportVault]), only where the import is open, not busy, and offers that vault; otherwise nothing
+     * is launched and null is answered. The answer sets nothing here and is handed to [after].
+     */
+    internal fun setImportVaultAnswering(vaultId: String, after: (ActionResult) -> Unit): Job? {
+        val (shown, view) = importOpen() ?: return null
+        if (view.busy || view.vaultChoices.none { it.vaultId == vaultId }) return null
+        return importAsk(shown, after) { it.setImportVault(vaultId) }
+    }
+
+    /**
+     * The import's run on its page: the engine sends the planned items, once ([VaultContent.confirmImport]), only where
+     * the page offers its run enabled ([IphoneImportRows.canRun], [IphoneImportRows.runEnabled]); otherwise nothing is
+     * launched and null is answered. The answer sets nothing here and is handed to [after].
+     */
+    internal fun confirmImportAnswering(after: (ActionResult) -> Unit): Job? {
+        val (shown, view) = importOpen() ?: return null
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (!IphoneImportRows.canRun(view) || !IphoneImportRows.runEnabled(state, view)) return null
+        return importAsk(shown, after) { it.confirmImport() }
+    }
+
+    /** One ask of the import's page on [shown], while no other runs; a contained fault is said above the screen. */
+    private fun importAsk(shown: GuardedContent, after: (ActionResult) -> Unit, ask: suspend (GuardedContent) -> ActionResult): Job? {
+        importAsking = shown
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = ask(shown)
+                    if (r === Contained.FAILED) fault(null)
+                    after(r)
+                } finally {
+                    if (importAsking === shown) importAsking = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (importAsking === shown) importAsking = null
+            throw t
+        }
+    }
+
+    /**
+     * Cancel or Close on the import's page: the engine closes the import ([VaultContent.closeImport]), only where it is
+     * open, not busy, and no ask of the page runs; otherwise nothing is asked.
+     */
+    internal fun closeImport() {
+        val (shown, view) = importOpen() ?: return
+        if (view.busy) return
+        shown.closeImport()
+    }
+
+    /**
      * The Settings page goes, by its way back or because its content was let go: a plain sign-out question open on it
      * closes with it, so it can never stand undrawn and come back at its second step; a switch's question stays.
      */
@@ -2205,9 +2282,13 @@ class IphoneTrustModel(
 
     /**
      * The opening of Password health goes: the content it was opened for is asked to close its view
-     * ([VaultContent.closeHealth]) once, where that content is not retired; nothing is asked where none is held.
+     * ([VaultContent.closeHealth]) once, where that content is not retired; nothing is asked where none is held. What its
+     * breach check said goes, and a check it still waits for is no longer its: that answer says nothing.
      */
     private fun letGoHealth() {
+        healthAsking = null
+        healthBreachesRunning = null
+        healthBreachesSaidHeld = null
         val held = healthFor ?: return
         healthFor = null
         if (!held.retired) held.closeHealth()
@@ -2238,13 +2319,217 @@ class IphoneTrustModel(
 
     /** Check again on the Password health page: the content builds its view again ([VaultContent.refreshHealth]), only while it stands and nothing is busy. */
     internal fun refreshHealth() {
+        healthAsking = null
         healthFree()?.refreshHealth()
     }
 
     /** The Close of the Password health page's message: the content lets it go ([VaultContent.dismissHealthMessage]), only while the page stands. */
     internal fun dismissHealthMessage() {
+        healthAsking = null
         if (!healthOnShow()) return
         listedContent()?.dismissHealthMessage()
+    }
+
+    /** The mark of the action the page launched (the breach check or one of the copies'), while it waits for its answer; null otherwise. */
+    private var healthBreachesRunning: Any? = null
+
+    /** The engine's message of the page's last action that was not done, held for this opening of the page; null otherwise. */
+    private var healthBreachesSaidHeld: String? = null
+
+    /** The engine's message of the page's last breach check that was not done, while the page that asked stands; null otherwise. */
+    internal val healthBreachesSaid: String? get() = healthBreachesSaidHeld?.takeIf { healthOnShow() }
+
+    /** Whether a check of the page's press waits for its answer. */
+    internal val healthBreachesRuns: Boolean get() = healthBreachesRunning != null
+
+    /**
+     * Check for breaches on the Password health page: the engine checks once ([VaultContent.checkBreaches]) through the
+     * guarded content handed now. Only while the page stands, nothing is busy, the view has no scan running and no check
+     * of this press waits for its answer; otherwise nothing is launched and null is answered. What was said before goes at
+     * the press. The engine's answer is taken as [healthBreachesAnswered] says and handed to [after].
+     */
+    internal fun checkBreachesAnswering(after: (ActionResult) -> Unit): Job? {
+        healthAsking = null
+        if (healthBreachesRunning != null) return null
+        val shown = healthFree() ?: return null
+        val scan = try {
+            shown.state.health?.scan
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (scan != null) return null
+        return healthRun(shown, after) { it.checkBreaches() }
+    }
+
+    /**
+     * The answer [r] of the action [mark] asked of [shown], taken only while that action is still the one of the page
+     * on show (the page did not go since, by its way back, a lock, a new content or the model's end) and that content is
+     * still the one handed. The model's own contained failure is said by its line ([containedLine]) and holds none; a
+     * message of the engine's, of a check that failed or was not done, is held for the page; any other answer holds none.
+     */
+    private fun healthBreachesAnswered(mark: Any, shown: GuardedContent, r: ActionResult) {
+        if (healthBreachesRunning !== mark) return
+        if (closed || contentFlow.value !== shown || shown.retired || !healthOnShow()) return
+        val line = containedLine(r)
+        if (line != null) {
+            say(line)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }
+        healthBreachesSaidHeld = message?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * One action of the Password health page asked of [shown], the page's only one at a time: what was said before goes
+     * at the press, the answer is taken as [healthBreachesAnswered] says and handed to [after], and the run ends on every
+     * road. The breach check and the four actions of the copies all go through here.
+     */
+    private fun healthRun(shown: GuardedContent, after: (ActionResult) -> Unit, ask: suspend (GuardedContent) -> ActionResult): Job? {
+        if (healthBreachesRunning != null) return null
+        healthBreachesSaidHeld = null
+        val mark = Any()
+        healthBreachesRunning = mark
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = ask(shown)
+                    healthBreachesAnswered(mark, shown, r)
+                    after(r)
+                } finally {
+                    if (healthBreachesRunning === mark) healthBreachesRunning = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (healthBreachesRunning === mark) healthBreachesRunning = null
+            throw t
+        }
+    }
+
+    /**
+     * A question of the copies the page holds open: Keep this one of [itemId] in the group [signature], or Merge of that
+     * group where [itemId] is null. [number] tells one opening from the next, so the second press of an earlier one has
+     * another id.
+     */
+    internal class DuplicateQuestion internal constructor(val signature: String, val itemId: String?, val number: Int)
+
+    /** The question of the copies open on the page; null while none is. */
+    private var healthAsking: DuplicateQuestion? = null
+
+    /** How many questions of the copies were opened: the number of the next. */
+    private var healthAskings = 0
+
+    /**
+     * The question of the copies open on the page, while the page stands and its group (and its member, for Keep this
+     * one) is still in the view where it can be asked; a question whose group or member left the view closes here.
+     */
+    internal val healthDuplicateAsked: DuplicateQuestion?
+        get() {
+            val q = healthAsking ?: return null
+            if (healthOnShow() && healthGroup(listedContent(), q.signature, q.itemId, marked = false) != null) return q
+            healthAsking = null
+            return null
+        }
+
+    /**
+     * The group [signature] of [shown]'s health view, where it is in its copies ([marked] false) or in those marked as not
+     * duplicates ([marked] true), and, for a member [itemId], where that member is in it and may be kept; for Merge (no
+     * member) where the engine gives no merge refusal. Null otherwise, and where the state cannot be read.
+     */
+    private fun healthGroup(shown: GuardedContent?, signature: String, itemId: String?, marked: Boolean): DuplicateClusterView? {
+        if (shown == null || shown.retired) return null
+        val h = try {
+            shown.state.health
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        } ?: return null
+        val d = (if (marked) h.notDuplicates else h.duplicates).firstOrNull { it.signature == signature } ?: return null
+        if (marked) return d
+        return when (itemId) {
+            null -> d.takeIf { it.mergeRefusal == null }
+            else -> d.takeIf { g -> g.members.any { it.itemId == itemId && it.keepRefusal == null } }
+        }
+    }
+
+    /** The content of the page on show while its copies can be acted on: nothing busy, nothing running, the vault can save. */
+    private fun healthWritable(): GuardedContent? {
+        if (healthBreachesRunning != null) return null
+        val shown = healthFree() ?: return null
+        val canSave = try {
+            IphoneVaultRows.canAdd(shown.state)
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        return shown.takeIf { canSave }
+    }
+
+    /**
+     * Keep this one, its first press: the engine is asked nothing; the question opens in place of any other, only while
+     * the copies can be acted on and that member of that group may be kept.
+     */
+    internal fun askKeepDuplicate(signature: String, itemId: String) {
+        healthAsking = null
+        val shown = healthWritable() ?: return
+        if (healthGroup(shown, signature, itemId, marked = false) == null) return
+        healthAsking = DuplicateQuestion(signature, itemId, ++healthAskings)
+    }
+
+    /** Merge, its first press: as [askKeepDuplicate], for a group the engine does not refuse to merge. */
+    internal fun askMergeDuplicates(signature: String) {
+        healthAsking = null
+        val shown = healthWritable() ?: return
+        if (healthGroup(shown, signature, null, marked = false) == null) return
+        healthAsking = DuplicateQuestion(signature, null, ++healthAskings)
+    }
+
+    /** The Back of the open question: it closes, and nothing is asked. */
+    internal fun closeDuplicateQuestion() {
+        healthAsking = null
+    }
+
+    /**
+     * The second press of [question]: only where it is the question open now, it closes and the engine keeps that copy
+     * ([VaultContent.keepDuplicate]) or merges the group ([VaultContent.mergeDuplicates]) once, while the copies can be
+     * acted on and the group is still in the view; otherwise nothing is asked and null is answered.
+     */
+    internal fun confirmDuplicateAnswering(question: Any, after: (ActionResult) -> Unit): Job? {
+        val q = healthAsking
+        if (q == null || q !== question) return null
+        healthAsking = null
+        val shown = healthWritable() ?: return null
+        if (healthGroup(shown, q.signature, q.itemId, marked = false) == null) return null
+        val itemId = q.itemId
+        return healthRun(shown, after) { if (itemId == null) it.mergeDuplicates(q.signature) else it.keepDuplicate(q.signature, itemId) }
+    }
+
+    /** Not duplicates: at once, the engine marks the group ([VaultContent.markNotDuplicates]), as [confirmDuplicateAnswering] allows. */
+    internal fun markNotDuplicatesAnswering(signature: String, after: (ActionResult) -> Unit): Job? {
+        healthAsking = null
+        val shown = healthWritable() ?: return null
+        if (healthGroupListed(shown, signature) == null) return null
+        return healthRun(shown, after) { it.markNotDuplicates(signature) }
+    }
+
+    /** Put back: at once, the engine puts a group marked as not duplicates back ([VaultContent.restoreDuplicates]). */
+    internal fun restoreDuplicatesAnswering(signature: String, after: (ActionResult) -> Unit): Job? {
+        healthAsking = null
+        val shown = healthWritable() ?: return null
+        if (healthGroup(shown, signature, null, marked = true) == null) return null
+        return healthRun(shown, after) { it.restoreDuplicates(signature) }
+    }
+
+    /** The group [signature] among [shown]'s copies, whether or not it may be merged. */
+    private fun healthGroupListed(shown: GuardedContent, signature: String): DuplicateClusterView? = try {
+        shown.state.health?.duplicates?.firstOrNull { it.signature == signature }
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        null
     }
 
     /** [shown]'s Trash is closed where its state holds one; a state that cannot be read closes nothing. */

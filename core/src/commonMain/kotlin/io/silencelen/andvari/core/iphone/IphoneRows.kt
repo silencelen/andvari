@@ -240,8 +240,49 @@ class IphoneEntry internal constructor(
     val tap: IphoneTap,
 )
 
-/** A file a press made, to be offered to the phone's own way of saving a file. */
-class IphoneFile internal constructor(val bytes: ByteArray, val name: String)
+/**
+ * A file a press made, to be offered to the phone's own way of saving a file. Swift calls [copied] once it holds its own
+ * copy of [bytes], and then one of [saved] and [notSaved] when the phone's sheet closed. The first of [saved] and
+ * [notSaved] tells the maker's [end] what became of the file, once; every later call of either tells nothing. Each of
+ * the three leaves only zeros in [bytes]. A fault thrown by [end] stays inside: it never reaches Swift.
+ */
+class IphoneFile internal constructor(
+    val bytes: ByteArray,
+    val name: String,
+    private val end: ((IphoneFileEnd) -> Unit)? = null,
+) {
+    private var told = false
+
+    /** Swift holds its own copy: the bytes are overwritten with zeros. A second call changes nothing. */
+    fun copied() {
+        bytes.fill(0)
+    }
+
+    /** The phone saved the file under [name]. */
+    fun saved(name: String) = tell(IphoneFileEnd.Saved(name))
+
+    /** The phone's sheet closed without saving the file, or the file was let go before it was offered. */
+    fun notSaved() = tell(IphoneFileEnd.NotSaved)
+
+    private fun tell(what: IphoneFileEnd) {
+        bytes.fill(0)
+        if (told) return
+        told = true
+        val to = end ?: return
+        try {
+            to(what)
+        } catch (_: Throwable) {
+            // The call comes from Swift, outside any tap: a fault of the maker's end has nowhere to go but here.
+        }
+    }
+}
+
+/** What became of an [IphoneFile]: saved by the phone under [Saved.name], or [NotSaved]. */
+sealed class IphoneFileEnd {
+    class Saved internal constructor(val name: String) : IphoneFileEnd()
+
+    object NotSaved : IphoneFileEnd()
+}
 
 /**
  * A text a press made at its tap for the clipboard, and the milliseconds after which the copy must be gone from it. Made

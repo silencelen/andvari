@@ -134,7 +134,8 @@ enum RowNames {
             data[index] = UInt8(bitPattern: bytes.get(index: Int32(index)))
             index += 1
         }
-        return RowFile(data: data, name: made.name)
+        made.copied()
+        return RowFile(data: data, name: made.name, made: made)
     }
 
     /// The clip a press that gives one makes at this call: its text and the seconds after which the copy must be gone;

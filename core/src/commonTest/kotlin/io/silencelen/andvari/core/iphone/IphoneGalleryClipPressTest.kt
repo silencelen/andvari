@@ -39,7 +39,7 @@ class IphoneGalleryClipPressTest {
         val b = RowsBed()
         val now = ids(b, pressesPage)
         assertEquals(now.indexOf("presses.file") + 1, now.indexOf("presses.clip"), "directly after the file press")
-        assertEquals(before[pressesPage], now.filter { it != "presses.clip" && it != "presses.fileAsked" }, "every id of before, in the same order")
+        assertEquals(before[pressesPage], now.filter { it != "presses.clip" && it != "presses.fileAsked" && it != "presses.fileEnd" }, "every id of before, in the same order")
         assertEquals(1, now.count { it == "presses.clip" })
         val row = clipRow(b)
         assertTrue(row.givesClip, "it gives a clip")

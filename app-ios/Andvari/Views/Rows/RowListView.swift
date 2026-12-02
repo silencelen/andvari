@@ -86,17 +86,27 @@ struct RowListView: View {
         .fileExporter(
             isPresented: Binding(get: { desk.fileToSave != nil }, set: { shown in
                 if !shown {
-                    desk.fileToSave = nil
+                    desk.closeSaving()
                 }
             }),
             document: desk.fileToSave.map { MemoryFile(data: $0.data) },
-            contentType: .data,
-            defaultFilename: desk.fileToSave?.name
-        ) { _ in
-            // The exporter writes the bytes to a file of its own for the system's sheet; none is left behind.
-            TemporaryFiles.clear()
-            desk.fileToSave = nil
-        }
+            contentTypes: [.data],
+            defaultFilename: desk.fileToSave?.name,
+            onCompletion: { result in
+                // The exporter writes the bytes to a file of its own for the system's sheet; none is left behind.
+                TemporaryFiles.clear()
+                switch result {
+                case .success(let url):
+                    desk.takeSaving()?.made.saved(name: url.lastPathComponent)
+                case .failure:
+                    desk.takeSaving()?.made.notSaved()
+                }
+            },
+            onCancellation: {
+                TemporaryFiles.clear()
+                desk.takeSaving()?.made.notSaved()
+            }
+        )
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = list.keepAwake
             desk.keep(shape)

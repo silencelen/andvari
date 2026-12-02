@@ -16,6 +16,9 @@ internal class IphoneGallery(private val form: IphoneForm) {
     /** How many clips the clip press has made. */
     private var clips = 0
 
+    /** What the last file of the press that hands a file with an end was told; null while none was told. */
+    private var fileEnd: IphoneFileEnd? = null
+
     fun page(page: Int): IphoneRowList {
         val p = page.coerceIn(0, PAGES - 1)
         return when (p) {
@@ -127,6 +130,12 @@ internal class IphoneGallery(private val form: IphoneForm) {
             )
             run.done()
         })
+        // Last on the page: a run that hands a file with an end, and under it, once the end came, a line that says
+        // which: yes for saved, no for not saved. The line shows at the page's next drawing.
+        add(form.press("presses.fileEnd", g("a press that returns a file after its run"), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
+            run.doneWithFile(IphoneFile(FILE_BYTES.encodeToByteArray(), FILE_NAME) { fileEnd = it })
+        })
+        fileEnd?.let { add(IphoneRow.Line("presses.fileEnd.line", if (it is IphoneFileEnd.Saved) g("yes") else g("no"), IphoneLineLook.PLAIN)) }
     }
 
     // ---- 3: inputs, ticks and the camera ----

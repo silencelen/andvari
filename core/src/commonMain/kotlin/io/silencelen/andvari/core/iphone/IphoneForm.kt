@@ -139,6 +139,7 @@ internal class IphoneForm(
         echoes.clear()
         resets.clear()
         saidLine = null
+        waitingFile?.notSaved()
         waitingFile = null
         echoIds = emptySet()
         tickIds = emptySet()
@@ -733,6 +734,7 @@ internal class IphoneForm(
     fun ended(of: Int, keyOf: String?, id: String, resetIds: List<String>, file: IphoneFile? = null) {
         inFlight -= (keyOf to id)
         if (of != generation) {
+            file?.notSaved()
             if (keyOf == key) changed()
             return
         }
@@ -741,8 +743,11 @@ internal class IphoneForm(
             echoes -= r
         }
         if (file != null && runHolds(of, keyOf)) {
+            if (waitingFile !== file) waitingFile?.notSaved()
             waitingFile = file
             fileMark++
+        } else {
+            file?.notSaved()
         }
         changed()
     }
@@ -758,6 +763,7 @@ internal class IphoneForm(
     private fun takeFile(of: Int, keyOf: String?, markOf: Int): IphoneFile? {
         if (building > 0 || of != generation || keyOf != key) return null
         if (keyNow != null && keyNow.invoke() != keyOf) {
+            waitingFile?.notSaved()
             waitingFile = null
             return null
         }
@@ -889,7 +895,8 @@ internal class IphoneRun(private val form: IphoneForm, private val generation: I
     /**
      * The run ended as [done] does, and hands its form [file] to wait for the next list ([IphoneRowList.takeFile]). The
      * file is held only where this is the run's first end, its form was not dropped since it began and the screen on
-     * show is still its key; otherwise it is held nowhere.
+     * show is still its key; otherwise it is held nowhere and is told at once that it was not saved
+     * ([IphoneFile.notSaved]), as is a waiting file the form lets go before a list took it.
      */
     fun doneWithFile(file: IphoneFile) = end(emptyList(), false, file)
 
@@ -915,7 +922,11 @@ internal class IphoneRun(private val form: IphoneForm, private val generation: I
     }
 
     internal fun end(resetIds: List<String>, thrown: Boolean, file: IphoneFile? = null) {
-        if (over) return
+        if (over) {
+            // A file handed after the run's first end is held nowhere: it is let go at once.
+            file?.notSaved()
+            return
+        }
         over = true
         // A run that threw spends nothing: the typed text stays, as on the phone after a fault that was contained.
         form.ended(generation, key, id, if (thrown) emptyList() else resetIds, file)

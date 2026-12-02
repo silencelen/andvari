@@ -6,6 +6,8 @@ import SwiftUI
 struct RowFile {
     let data: Data
     let name: String
+    /// The file of the shared code it was copied from, which is told what became of it.
+    let made: IphoneFile
 }
 
 /// One typed text, with the list's key and the input's reset number it was typed under: it counts only while both are
@@ -118,6 +120,8 @@ final class RowDesk: ObservableObject {
     @Published private(set) var revealed: Set<String> = []
     private var revealedKey = ""
     @Published var fileToSave: RowFile?
+    /// The file of a sheet that has just closed, kept until its end is told.
+    var closedSaving: RowFile?
     /// The tap of the press that asks a file whose chooser is open; nil while none is.
     @Published var fileAsker: IphoneTap?
     /// The tap of a chooser that has just closed, kept until its answer takes it or the next chooser opens.
@@ -208,6 +212,7 @@ final class RowDesk: ObservableObject {
             }
         } else if row.returnsFile {
             if let file = RowNames.file(row.tap, typed: given) {
+                takeSaving()?.made.notSaved()
                 fileToSave = file
             }
         } else {
@@ -219,8 +224,27 @@ final class RowDesk: ObservableObject {
     /// nothing where none waits for this list.
     func takeFile(_ list: IphoneRowList) {
         if let file = RowNames.takeFile(list) {
+            takeSaving()?.made.notSaved()
             fileToSave = file
         }
+    }
+
+    /// The sheet for saving a file closed: its file is kept until its end is told. A second closing changes nothing.
+    func closeSaving() {
+        if let open = fileToSave {
+            closedSaving = open
+            fileToSave = nil
+        }
+    }
+
+    /// The file whose end is to be told, whether its sheet has closed yet or not; afterwards neither place keeps it.
+    func takeSaving() -> RowFile? {
+        let saving = fileToSave ?? closedSaving
+        closedSaving = nil
+        if fileToSave != nil {
+            fileToSave = nil
+        }
+        return saving
     }
 
     /// The chooser closed: its tap is kept for its answer, and no chooser is open. A second closing changes nothing.

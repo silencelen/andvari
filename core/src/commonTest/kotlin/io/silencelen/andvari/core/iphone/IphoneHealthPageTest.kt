@@ -175,6 +175,9 @@ class IphoneHealthPageTest {
         const val TILE = "vault.health.tile."
         const val REFRESH = "vault.health.refresh"
         const val MORE = "vault.health.more.notDrawn"
+        const val CHECK = "vault.health.checkBreaches"
+        const val PASSWORDS = "vault.health.passwords.title"
+        const val DUPLICATES = "vault.health.duplicates.title"
         const val HINT = "k9-hint"
 
         val TILES = (0 until 7).map { "$TILE$it" }
@@ -236,7 +239,7 @@ class IphoneHealthPageTest {
 
         b.open()
         assertEquals(1, b.api.opens, "asked once")
-        assertEquals(listOf(BACK, TITLE) + TILES + listOf(REFRESH, MORE), page(b))
+        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES, MORE), page(b))
         for (id in LIST_ONLY) assertFalse(id in b.ids(), "not on the page: $id")
         val back = assertIs<IphoneRow.Back>(b.all().single { it.id == BACK })
         assertEquals(IphonePlaceholder.ITEM_BACK, ph(back.label, "back").placeholder)
@@ -337,7 +340,7 @@ class IphoneHealthPageTest {
 
         b.api.view = view(tiles(1, 2, 3, 4, 5, 6, 7), "k9-message")
         b.seen()
-        assertEquals(listOf(BACK, TITLE, MESSAGE, MESSAGE_CLOSE) + TILES + listOf(REFRESH, MORE), page(b))
+        assertEquals(listOf(BACK, TITLE, MESSAGE, MESSAGE_CLOSE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES, MORE), page(b))
         assertEquals("k9-message", assertIs<IphoneText.Plain>(b.line(MESSAGE).text).text)
         assertEquals(IphoneLineLook.PLAIN, b.line(MESSAGE).look)
         val close = b.press(MESSAGE_CLOSE)

@@ -514,6 +514,50 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun dismissHealthMessage() = model.dismissHealthMessage()
 
     /**
+     * Check for breaches on the Password health page ([IphoneTrustModel.checkBreachesAnswering]): the engine checks once
+     * ([VaultContent.checkBreaches]), only while the page stands, nothing is busy, no scan runs and no check of this press
+     * waits for its answer. [answer] gets the engine's answer, or null where nothing was launched.
+     */
+    fun checkBreaches(answer: (ActionResult?) -> Unit) = answerOnce(answer) { after -> model.checkBreachesAnswering(after) }
+
+    /** The engine's message of the page's last breach check that was not done, for this opening of the page; null otherwise. */
+    val healthBreachesSaid: String? get() = model.healthBreachesSaid
+
+    /** Whether a check of the page's press waits for its answer. */
+    val healthBreachesRuns: Boolean get() = model.healthBreachesRuns
+
+    /**
+     * Keep this one of a group of copies, its first press ([IphoneTrustModel.askKeepDuplicate]): it asks the engine
+     * nothing and opens its question in place, the only one of the page.
+     */
+    fun askKeepDuplicate(signature: String, itemId: String) = model.askKeepDuplicate(signature, itemId)
+
+    /** Merge of a group of copies, its first press ([IphoneTrustModel.askMergeDuplicates]): it asks nothing and opens its question in place. */
+    fun askMergeDuplicates(signature: String) = model.askMergeDuplicates(signature)
+
+    /** The Back of the open question of the copies ([IphoneTrustModel.closeDuplicateQuestion]): it closes and asks nothing. */
+    fun closeDuplicateQuestion() = model.closeDuplicateQuestion()
+
+    /**
+     * The second press of the question [question] ([IphoneTrustModel.confirmDuplicateAnswering]): the engine keeps the
+     * one copy or merges the group, only while that question is the one open. [answer] gets the engine's answer, or null
+     * where nothing was launched.
+     */
+    fun confirmDuplicateQuestion(question: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmDuplicateAnswering(question, after) }
+
+    /** Not duplicates of a group of copies ([IphoneTrustModel.markNotDuplicatesAnswering]), at once. [answer] as above. */
+    fun markNotDuplicates(signature: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.markNotDuplicatesAnswering(signature, after) }
+
+    /** Put back of a group marked as not duplicates ([IphoneTrustModel.restoreDuplicatesAnswering]), at once. [answer] as above. */
+    fun restoreDuplicates(signature: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.restoreDuplicatesAnswering(signature, after) }
+
+    /** The question of the copies open on the page, while its group and member are in the view; null otherwise. */
+    val healthDuplicateAsked: Any? get() = model.healthDuplicateAsked
+
+    /**
      * Sync now on the vault's list ([IphoneTrustModel.syncNowAnswering]): the engine syncs once ([VaultContent.refresh]),
      * only while nothing is busy and no other sync of this press runs. [answer] gets the engine's answer, or null where
      * nothing was launched.
@@ -528,6 +572,23 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /** The Settings page's way back: the list stands again as it was ([IphoneTrustModel.closeSettings]). */
     fun closeSettings() = model.closeSettings()
+
+    /**
+     * A vault's choice on the import's page ([IphoneTrustModel.setImportVaultAnswering]): the engine plans the import again
+     * for [vaultId], once, only where the import offers that vault and no other ask of the page runs; null when nothing
+     * was asked of the engine.
+     */
+    fun setImportVault(vaultId: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.setImportVaultAnswering(vaultId, after) }
+
+    /**
+     * The import's run on its page ([IphoneTrustModel.confirmImportAnswering]): the engine sends the planned items, once,
+     * only where the import can run and no other ask of the page runs; null when nothing was asked of the engine.
+     */
+    fun confirmImport(answer: (ActionResult?) -> Unit) = answerOnce(answer) { after -> model.confirmImportAnswering(after) }
+
+    /** Cancel or Close on the import's page: the engine closes the import ([IphoneTrustModel.closeImport]). */
+    fun closeImport() = model.closeImport()
 
     /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
     fun openItem(itemId: String) = model.openItem(itemId)

@@ -145,6 +145,14 @@ internal object IphoneVaultRows {
         // The item's page, read from the content at every build: an item that is gone draws the list again.
         val onShow = model.itemOnShowDetail()
         val rows = ArrayList<IphoneRow>()
+        // The import the content holds open stands first, in place of every other page of the open vault.
+        val csvImport = content?.state?.csvImport
+        if (content != null && csvImport != null) {
+            rows += above(form, model, s, actions)
+            rows += IphoneImportRows.rows(form, content.state, csvImport, actions)
+            rows += lockPress(form, s, actions)
+            return rows
+        }
         if (content != null && onShow != null) {
             rows += above(form, model, s, actions)
             rows += IphoneItemRows.rows(form, content, onShow, s.busy, actions)
