@@ -121,8 +121,8 @@ class IphoneItemRowsTest {
         assertEquals(b.login, b.m.itemOnShow.value?.itemId, "the model holds the item")
         assertEquals(
             listOf(
-                IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.USERNAME, IphoneItemRows.USERNAME + ".value",
-                IphoneItemRows.USERNAME + ".copy." + b.login, IphoneItemRows.ADDRESS + ".0", IphoneItemRows.ADDRESS + ".0.value", IphoneItemRows.MORE,
+                IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.HEALTH_STRENGTH, IphoneItemRows.HEALTH_USED,
+                IphoneItemRows.USERNAME, IphoneItemRows.USERNAME + ".value", IphoneItemRows.USERNAME + ".copy." + b.login, IphoneItemRows.ADDRESS + ".0", IphoneItemRows.ADDRESS + ".0.value", IphoneItemRows.HISTORY_OPEN + "." + b.login,
                 IphoneItemEditRows.ROOT + "." + b.login, IphoneItemRows.DELETE + "." + b.login, IphoneVaultRows.LOCK,
             ),
             pageIds(b, l),
@@ -138,8 +138,9 @@ class IphoneItemRowsTest {
         assertEquals("rowan-k", b.row<IphoneRow.Line>(IphoneItemRows.USERNAME + ".value", l).text.shown())
         assertEquals(words(IphonePlaceholder.ITEM_ADDRESS), b.row<IphoneRow.Line>(IphoneItemRows.ADDRESS + ".0", l).text.shown())
         assertEquals("https://bank.example", b.row<IphoneRow.Line>(IphoneItemRows.ADDRESS + ".0.value", l).text.shown())
-        assertEquals(words(IphonePlaceholder.SCREEN_NOT_DRAWN), b.row<IphoneRow.Line>(IphoneItemRows.MORE, l).text.shown())
-        assertEquals(IphoneLineLook.QUIET, b.row<IphoneRow.Line>(IphoneItemRows.MORE, l).look)
+        val history = b.row<IphoneRow.Press>(IphoneItemRows.HISTORY_OPEN + "." + b.login, l)
+        assertEquals(IphonePlaceholder.HISTORY, (history.label as IphoneText.Ph).placeholder)
+        assertEquals(IphonePressStyle.QUIET, history.style)
         assertEquals(words(IphonePlaceholder.LOCK), b.row<IphoneRow.Press>(IphoneVaultRows.LOCK, l).label.shown())
         b.back(l)
 
@@ -147,7 +148,7 @@ class IphoneItemRowsTest {
         assertEquals(
             listOf(
                 IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.EXPIRY, IphoneItemRows.EXPIRY + ".value",
-                IphoneItemRows.EXPIRY + ".copy." + b.card, IphoneItemRows.MORE, IphoneItemEditRows.ROOT + "." + b.card, IphoneItemRows.DELETE + "." + b.card, IphoneVaultRows.LOCK,
+                IphoneItemRows.EXPIRY + ".copy." + b.card, IphoneItemRows.HISTORY_OPEN + "." + b.card,IphoneItemEditRows.ROOT + "." + b.card, IphoneItemRows.DELETE + "." + b.card, IphoneVaultRows.LOCK,
             ),
             pageIds(b, c),
         )
@@ -162,7 +163,7 @@ class IphoneItemRowsTest {
         b.back(c)
 
         val n = b.open(b.note)
-        assertEquals(listOf(IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.MORE, IphoneItemEditRows.ROOT + "." + b.note, IphoneItemRows.DELETE + "." + b.note, IphoneVaultRows.LOCK), pageIds(b, n))
+        assertEquals(listOf(IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.HISTORY_OPEN + "." + b.note, IphoneItemEditRows.ROOT + "." + b.note, IphoneItemRows.DELETE + "." + b.note, IphoneVaultRows.LOCK), pageIds(b, n))
         assertEquals("Plans", b.row<IphoneRow.Title>(IphoneItemRows.NAME, n).text.shown())
         assertEquals(words(IphonePlaceholder.KIND_NOTE) + " · " + vault, b.row<IphoneRow.Line>(IphoneItemRows.KIND, n).text.shown())
         b.k.crashes.none()
@@ -226,12 +227,13 @@ class IphoneItemRowsTest {
         val fullIds = assertNotNull(ids[full])
         val fullCardIds = assertNotNull(ids[fullCard])
         /**
-         * The ids of [item]'s page but its secrets' and its one-time code's rows, with the item's id taken off the copy
-         * presses of its plain fields.
+         * The ids of [item]'s page but its secrets' and its one-time code's rows and its password's strength, with the
+         * item's id taken off the copy presses of its plain fields and off its Edit, Delete and earlier versions' presses.
          */
-        fun plain(item: String, of: List<String>) = of.filter { !ofASecret(it) && !it.startsWith(IphoneItemRows.CODE) }
+        fun plain(item: String, of: List<String>) = of.filter { !ofASecret(it) && !it.startsWith(IphoneItemRows.CODE) && it != IphoneItemRows.HEALTH_STRENGTH }
             .map { if (it == "${IphoneItemRows.DELETE}.$item") IphoneItemRows.DELETE else it }
             .map { if (it == "${IphoneItemEditRows.ROOT}.$item") IphoneItemEditRows.ROOT else it }
+            .map { if (it == "${IphoneItemRows.HISTORY_OPEN}.$item") IphoneItemRows.HISTORY_OPEN else it }
             .map { it.removeSuffix(".copy.$item") + if (it.endsWith(".copy.$item")) ".copy" else "" }
         assertEquals(plain(bare, assertNotNull(ids[bare])), plain(full, fullIds), "a login with every secret draws the other rows of a bare login")
         assertEquals(secrets(full, IphoneItemRows.PASSWORD_ROW, IphoneItemRows.NOTES), fullIds.filter { ofASecret(it) }, "and its secrets' rows")
@@ -491,7 +493,7 @@ class IphoneItemRowsTest {
                 IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND, IphoneItemRows.CARDHOLDER, IphoneItemRows.CARDHOLDER + ".value",
                 IphoneItemRows.CARDHOLDER + ".copy." + old, IphoneItemRows.EXPIRY, IphoneItemRows.EXPIRY + ".value", IphoneItemRows.EXPIRY + ".copy." + old,
                 IphoneItemRows.EXPIRY + ".expired", IphoneItemRows.POSTAL, IphoneItemRows.POSTAL + ".value", IphoneItemRows.POSTAL + ".copy." + old,
-                IphoneItemRows.MORE, IphoneItemEditRows.ROOT + "." + old, IphoneItemRows.DELETE + "." + old, IphoneVaultRows.LOCK,
+                IphoneItemRows.HISTORY_OPEN + "." + old, IphoneItemEditRows.ROOT + "." + old, IphoneItemRows.DELETE + "." + old, IphoneVaultRows.LOCK,
             ),
             pageIds(b, c),
         )

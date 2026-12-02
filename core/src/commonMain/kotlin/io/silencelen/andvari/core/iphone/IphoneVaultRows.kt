@@ -7,12 +7,15 @@ import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.ItemSummary
 import io.silencelen.andvari.core.app.content.ContentState
+import io.silencelen.andvari.core.app.content.ContentVault
+import io.silencelen.andvari.core.app.content.SpaceVerdict
 import io.silencelen.andvari.core.app.content.VaultSyncState
 
 /**
  * The rows of the open vault ([AppPhase.UNLOCKED], none of the account's own screens open), in the phone's order: what
- * needs the person wherever they are ([above]), the search, the Add press while something can be saved ([canAdd]), the
- * items as the engine's state gives them (or one line where it gives none), the lock, and one quiet line for
+ * needs the person wherever they are ([above]), the search, the sort and the filter by kind ([controlRows]), the Add press
+ * while something can be saved ([canAdd]), the items as the engine's state gives them, cut and ordered as those hold
+ * ([listView]) (or one line where none stands), the lock, and one quiet line for
  * what is not drawn yet. While the model holds an item on show ([IphoneTrustModel.itemOnShow]) and the content still has
  * it, that item's own page ([IphoneItemRows]) stands in place of the search and the items, under the same key; while a
  * new item's editor stands ([IphoneTrustModel.addingItem]), that editor ([IphoneItemNewRows]) stands there in the same
@@ -35,6 +38,26 @@ internal object IphoneVaultRows {
     const val ABOVE_MORE = "vault.above.notDrawn"
     const val ADD = "vault.add"
     const val ADD_CANCEL = "vault.add.cancel"
+    const val SYNC = "vault.sync"
+    const val ERROR = "vault.error"
+    const val ERROR_CLOSE = "vault.error.close"
+    const val SPACE = "vault.space"
+    const val NOTICE = "vault.notice"
+    const val SORT = "vault.sort"
+    const val KIND = "vault.kind"
+    const val KIND_CANCEL = "vault.kind.cancel"
+
+    /** Every kind, for the filter by kind. */
+    const val KIND_ALL = "all"
+
+    /** The filter's choices, in Android's order: every kind, then one of the three. */
+    val KIND_CHOICES = listOf(KIND_ALL, "login", "note", "card")
+
+    const val VAULT_IN = "vault.in"
+    const val VAULT_IN_CLOSED_LINE = "vault.in.closedLine"
+
+    /** Every vault, for the filter by vault. */
+    const val VAULT_ALL = "all"
 
     /** The form's flag of a search field whose text the engine's query holds while an item's page is drawn. */
     private const val SEARCH_HELD = "vault.search.held"
@@ -112,12 +135,19 @@ internal object IphoneVaultRows {
         // shows an empty field, and the engine's query follows it.
         search(form, model)
         val state = model.content.value?.state
-        val items = state?.items.orEmpty()
+        val searched = state?.items.orEmpty()
+        val vault = effectiveVault(model.listVault, state?.vaults.orEmpty())
+        val items = listView(searched, model.listByRecent, model.listKind, vault)
         rows += above(form, model, s, actions)
+        if (state != null) rows += stateLines(form, state, rows.any { it.id == STOPPED }, s, actions)
         rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.PLAIN, false, false, false, true, null)
+        if (state != null) rows += controlRows(form, model, s, actions)
+        if (state != null) rows += vaultRows(form, model, state, vault, s, actions)
         if (state != null && canAdd(state)) rows += addRows(form, model, s, actions)
         if (items.isEmpty()) {
-            val words = if (state?.query.orEmpty().isNotBlank()) IphonePlaceholder.VAULT_NO_MATCH else IphonePlaceholder.VAULT_EMPTY
+            // Nothing matches a search or a filter that leaves nothing of the items; else the vault holds nothing yet.
+            val filtering = searched.isNotEmpty() && (model.listKind != KIND_ALL || vault != VAULT_ALL)
+            val words = if (state?.query.orEmpty().isNotBlank() || filtering) IphonePlaceholder.VAULT_NO_MATCH else IphonePlaceholder.VAULT_EMPTY
             rows += IphoneRow.Line(EMPTY, IphoneSentences.placeholder(words), IphoneLineLook.QUIET)
         } else {
             // An entry's tap opens its item's page; the field's text is then held by the engine's query.
@@ -136,6 +166,110 @@ internal object IphoneVaultRows {
         // Sharing and the settings are drawn later: one quiet line in their place.
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
+    }
+
+    /**
+     * The items on show, as Android's list: the content's items (already searched and in name order), cut to [kind]
+     * unless it is every kind and to [vault] unless it is every vault, then by the last change, newest first, where
+     * [recent] holds; a stable sort, so items changed at the same time keep their name order. [vault] is the vault in
+     * force ([effectiveVault]).
+     */
+    internal fun listView(items: List<ItemSummary>, recent: Boolean, kind: String, vault: String = VAULT_ALL): List<ItemSummary> {
+        var out = items
+        if (kind != KIND_ALL) out = out.filter { it.type == kind }
+        if (vault != VAULT_ALL) out = out.filter { it.vaultId == vault }
+        if (recent) out = out.sortedByDescending { it.updatedAt }
+        return out
+    }
+
+    /**
+     * The vault filter in force, as Android's: [held], unless it names a vault [vaults] no longer lists, which counts as
+     * every vault ([VAULT_ALL]), never a silently empty list.
+     */
+    internal fun effectiveVault(held: String, vaults: List<ContentVault>): String =
+        if (held != VAULT_ALL && vaults.none { it.vaultId == held }) VAULT_ALL else held
+
+    /**
+     * The vault's press, only where the content lists more than one vault, with the words of the vault in force ([vault]):
+     * every vault, or that vault's name as the content gives it. While the model holds that the vault's choices are asked
+     * ([IphoneTrustModel.listVaultsAsked]), in its place a quiet press for every vault, one per listed vault in the
+     * content's order (a vault closed for writing followed by its closed line, as Android's menu entry carries it) and a
+     * quiet cancel. Under them, the closed line of the vault in force where it is closed, as Android says it above its
+     * items. Enabled only while the engine is not busy.
+     */
+    private fun vaultRows(form: IphoneForm, model: IphoneTrustModel, state: ContentState, vault: String, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val vaults = state.vaults
+        if (vaults.size < 2) return emptyList()
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        val inForce = vaults.firstOrNull { it.vaultId == vault }
+        if (!model.listVaultsAsked) {
+            val label = inForce?.let { IphoneText.Plain(it.name) } ?: IphoneSentences.placeholder(IphonePlaceholder.LIST_ALL_VAULTS)
+            rows += form.press(VAULT_IN, label, null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.askListVaults()
+                run.done()
+            }
+        } else {
+            rows += form.press("$VAULT_IN.$VAULT_ALL", IphoneSentences.placeholder(IphonePlaceholder.LIST_ALL_VAULTS), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.chooseListVault(VAULT_ALL)
+                run.done()
+            }
+            for (v in vaults) {
+                val id = "$VAULT_IN.${v.vaultId}"
+                rows += form.press(id, IphoneText.Plain(v.name), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                    actions.chooseListVault(v.vaultId)
+                    run.done()
+                }
+                v.closedLine?.let { rows += IphoneRow.Line("$id.closed", IphoneText.Plain(it), IphoneLineLook.QUIET) }
+            }
+            rows += form.press("$VAULT_IN.cancel", IphoneSentences.placeholder(IphonePlaceholder.ITEM_CANCEL), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.cancelListVaults()
+                run.done()
+            }
+        }
+        inForce?.closedLine?.let { rows += IphoneRow.Line(VAULT_IN_CLOSED_LINE, IphoneText.Plain(it), IphoneLineLook.QUIET) }
+        return rows
+    }
+
+    /**
+     * The sort's press, with the words of the sort in force, and the kind's press, with the words of the kind in force;
+     * while the model holds that the kind's choices are asked ([IphoneTrustModel.listKindsAsked]), in the kind press's
+     * place one quiet press per choice and a quiet cancel. Enabled only while the engine is not busy.
+     */
+    private fun controlRows(form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        val sortWords = if (model.listByRecent) IphonePlaceholder.LIST_SORT_RECENT else IphonePlaceholder.LIST_SORT_NAME
+        rows += form.press(SORT, IphoneSentences.placeholder(sortWords), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.toggleListSort()
+            run.done()
+        }
+        if (!model.listKindsAsked) {
+            rows += form.press(KIND, IphoneSentences.placeholder(kindFilterWords(model.listKind)), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.askListKinds()
+                run.done()
+            }
+            return rows
+        }
+        for (kind in KIND_CHOICES) {
+            rows += form.press("$KIND.$kind", IphoneSentences.placeholder(kindFilterWords(kind)), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.chooseListKind(kind)
+                run.done()
+            }
+        }
+        rows += form.press(KIND_CANCEL, IphoneSentences.placeholder(IphonePlaceholder.ITEM_CANCEL), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.cancelListKinds()
+            run.done()
+        }
+        return rows
+    }
+
+    /** The words of the filter by kind: one of the three kinds, else every kind. */
+    private fun kindFilterWords(kind: String): IphonePlaceholder = when (kind) {
+        "login" -> IphonePlaceholder.LIST_LOGINS
+        "note" -> IphonePlaceholder.LIST_NOTES
+        "card" -> IphonePlaceholder.LIST_CARDS
+        else -> IphonePlaceholder.LIST_ALL_TYPES
     }
 
     /** Anything can be saved at all, as Android offers its Add and its Save: the server is not stopped, nor the sync. */
@@ -212,6 +346,56 @@ internal object IphoneVaultRows {
             rows += IphoneRow.Line(ABOVE_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         }
         return rows
+    }
+
+    /**
+     * What the content's state says directly before the search, in the phone's order: how the last sync went ([syncText]),
+     * the content's error with a quiet close, the line of a copy that went on although it may not fit, and the notices
+     * about vaults, each with a quiet close. A close's id carries a mark of what it puts away, so that a press read for one
+     * error or notice finds no row once another stands. The closes are enabled only while the engine is not busy.
+     */
+    private fun stateLines(form: IphoneForm, state: ContentState, stoppedSaid: Boolean, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        val enabled = !s.busy
+        syncText(state, stoppedSaid)?.let { rows += IphoneRow.Line(SYNC, it, IphoneLineLook.QUIET) }
+        state.error?.let { error ->
+            rows += IphoneRow.Line(ERROR, IphoneText.Plain(error), IphoneLineLook.ERROR)
+            val id = ERROR_CLOSE + "." + error.hashCode()
+            rows += form.press(id, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.dismissContentError()
+                run.done()
+            }
+        }
+        val space = state.space
+        val spaceLine = space?.line
+        if (space != null && spaceLine != null && space.verdict == SpaceVerdict.NOT_ENOUGH_ON_DECLARED_SIZES) {
+            rows += IphoneRow.Line(SPACE, IphoneSentences.line(spaceLine), IphoneLineLook.QUIET)
+        }
+        for (notice in state.vaultNotices) {
+            val id = NOTICE + "." + notice.id
+            rows += IphoneRow.Line(id, IphoneText.Plain(notice.text), if (notice.warning) IphoneLineLook.ERROR else IphoneLineLook.PLAIN)
+            rows += form.press("$id.close", IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.dismissVaultNotice(notice.id)
+                run.done()
+            }
+        }
+        return rows
+    }
+
+    /**
+     * How the last sync went, as the phone says it: a copy being removed says its own line first; then a stop (not where
+     * the stopped line already stands on the list, [stoppedSaid]), an older vault refused, a sync refused, offline with
+     * the changes waiting, changes waiting, not synced yet; nothing when all is well.
+     */
+    private fun syncText(state: ContentState, stoppedSaid: Boolean): IphoneText? = when {
+        state.removingLine != null -> IphoneText.Plain(state.removingLine)
+        state.serverStopped || state.sync == VaultSyncState.STOPPED -> if (stoppedSaid) null else IphoneText.ph(IphonePlaceholder.SYNC_STOPPED)
+        state.sync == VaultSyncState.ROLLBACK -> IphoneText.ph(IphonePlaceholder.SYNC_ROLLBACK)
+        state.sync == VaultSyncState.REFUSED -> IphoneText.ph(IphonePlaceholder.SYNC_REFUSED)
+        state.sync == VaultSyncState.OFFLINE -> IphoneText.ph(IphonePlaceholder.SYNC_OFFLINE, state.queued.toString())
+        state.queued > 0 -> IphoneText.ph(IphonePlaceholder.SYNC_QUEUED, state.queued.toString())
+        state.sync == VaultSyncState.NOT_YET -> IphoneText.ph(IphonePlaceholder.SYNC_NOT_YET)
+        else -> null
     }
 
     /**

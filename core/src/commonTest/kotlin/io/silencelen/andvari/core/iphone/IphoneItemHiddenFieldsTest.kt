@@ -242,7 +242,7 @@ class IphoneItemHiddenFieldsTest {
     fun theSecretsRowsStandOnlyWhereTheItemHasThemAtAndroidsPlaces() {
         val b = Bed()
         val back = listOf(IphoneItemRows.BACK, IphoneItemRows.NAME, IphoneItemRows.KIND)
-        fun tail(id: String) = listOf(IphoneItemRows.MORE, IphoneItemEditRows.ROOT + "." + id, IphoneItemRows.DELETE + "." + id, IphoneVaultRows.LOCK)
+        fun tail(id: String) = listOf(IphoneItemRows.HISTORY_OPEN + "." + id, IphoneItemEditRows.ROOT + "." + id, IphoneItemRows.DELETE + "." + id, IphoneVaultRows.LOCK)
         fun page(id: String): List<String> {
             val l = b.open(id)
             val ids = b.ids(l).filter { it.startsWith("vault.") }
@@ -251,7 +251,7 @@ class IphoneItemHiddenFieldsTest {
             return ids
         }
         assertEquals(
-            back + listOf(IphoneItemRows.USERNAME, IphoneItemRows.USERNAME + ".value", "${IphoneItemRows.USERNAME}.copy.${b.login}") + secretIds(IphoneItemRows.PASSWORD_ROW, b.login) +
+            back + listOf(IphoneItemRows.HEALTH_STRENGTH, IphoneItemRows.HEALTH_USED, IphoneItemRows.USERNAME, IphoneItemRows.USERNAME + ".value", "${IphoneItemRows.USERNAME}.copy.${b.login}") + secretIds(IphoneItemRows.PASSWORD_ROW, b.login) +
                 listOf(IphoneItemRows.ADDRESS + ".0", IphoneItemRows.ADDRESS + ".0.value") + tail(b.login),
             page(b.login),
         )

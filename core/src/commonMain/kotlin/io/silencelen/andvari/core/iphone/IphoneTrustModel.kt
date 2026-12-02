@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.ActionResult
+import io.silencelen.andvari.core.app.ItemVersionView
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
@@ -20,6 +21,7 @@ import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.ForgetEarlierResult
 import io.silencelen.andvari.core.app.ForgetUnknownDeletion
 import io.silencelen.andvari.core.app.ForgetServerCheck
+import io.silencelen.andvari.core.app.GeneratorSettings
 import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
@@ -45,11 +47,13 @@ import io.silencelen.andvari.core.app.Subscription
 import io.silencelen.andvari.core.app.Trouble
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
+import io.silencelen.andvari.core.crypto.platformSha256
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 /**
  * The iPhone app's state holder: a thin layer over [AppApi], the twin of the Android app's, kept in the shared code so
@@ -118,8 +122,14 @@ class IphoneTrustModel(
         for (g in gone) g.retire()
         if (old?.inner === now) return
         // The item on show was of the content that goes, and so were the kinds asked and the new item's editor.
+        letGoGenerated()
         itemFlow.value = null
         addKinds = false
+        listRecent = false
+        listKindHeld = IphoneVaultRows.KIND_ALL
+        listKinds = false
+        listVaultHeld = IphoneVaultRows.VAULT_ALL
+        listVaults = false
         adding = null
         // What a lock cut short is the next unlock's content's to say: the model keeps nothing of the closed content.
         // The opening goes on only where the vault was composed again with no lock between (the content never went to
@@ -185,19 +195,30 @@ class IphoneTrustModel(
         internal val deleteSaid: String? = null,
         /** The editor standing on the page in place of its own rows ([openItemEditor]); null for none. */
         val editor: ItemEditor? = null,
+        /** The question whether to restore an earlier version stands on the page, for that version ([askRestoreVersion]). */
+        internal val versionAsk: VersionAsk? = null,
+        /** The engine's message of an open of the earlier versions or of a restore that was not done; null for none. */
+        internal val historySaid: String? = null,
     ) {
-        /** This page made anew with [shown] and the sign of a copy, its delete and its editor carried over. */
+        /** This page made anew with [shown] and the sign of a copy, its delete, its editor and its earlier versions carried over. */
         internal fun remade(shown: Map<SecretField, String>, copied: String?, copiedUntil: Long): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, historySaid)
 
         /** This page made anew with its delete as given, everything else carried over. */
         internal fun withDelete(asked: Boolean, running: Boolean, said: String?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, asked, running, said, editor)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, asked, running, said, editor, versionAsk, historySaid)
 
         /** This page made anew with [editor] standing on it (null for none), everything else carried over. */
         internal fun withEditor(editor: ItemEditor?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, historySaid)
+
+        /** This page made anew with the question of a restore and the message of its earlier versions as given, everything else carried over. */
+        internal fun withVersions(ask: VersionAsk?, said: String?): ItemOnShow =
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, ask, said)
     }
+
+    /** The earlier version a restore question asks about: its [rev] and when it was archived ([archivedAtMs]). */
+    class VersionAsk internal constructor(val rev: Long, val archivedAtMs: Long)
 
     /**
      * The editor standing on an item's page: its [number], never used twice in this model's life, which stands in the id
@@ -218,12 +239,57 @@ class IphoneTrustModel(
          * editor's number alone; a new editor starts with none.
          */
         internal val handedOut: MutableSet<EditField> = HashSet(),
+        /** The question of its Generate press over a typed password, where one stands: a mark of that text, never the text. */
+        internal val generateAsk: GenerateAsk? = null,
+        /** The password its Generate press made, until the password field's next ask; the same hold through every remake. */
+        internal val generated: GeneratedHold = GeneratedHold(),
     ) {
         /** This editor with its question for leaving as given, its save and its marks carried over. */
-        internal fun asking(asked: Boolean): ItemEditor = ItemEditor(number, asked, saving, said, handedOut)
+        internal fun asking(asked: Boolean): ItemEditor = ItemEditor(number, asked, saving, said, handedOut, generateAsk, generated)
 
         /** This editor with its save as given, its question and its marks carried over. */
-        internal fun withSave(running: Boolean, message: String?): ItemEditor = ItemEditor(number, leaveAsked, running, message, handedOut)
+        internal fun withSave(running: Boolean, message: String?): ItemEditor = ItemEditor(number, leaveAsked, running, message, handedOut, generateAsk, generated)
+
+        /** This editor with the Generate press's question as given (null for none), everything else carried over. */
+        internal fun withGenerateAsk(ask: GenerateAsk?): ItemEditor = ItemEditor(number, leaveAsked, saving, said, handedOut, ask, generated)
+    }
+
+    /**
+     * The question of an editor's Generate press over a password the person typed: a SHA-256 digest over a [salt] made
+     * at this ask and that text. It tells only whether a text handed later is the same one; it never holds the text.
+     */
+    internal class GenerateAsk(internal val salt: ByteArray, internal val digest: ByteArray) {
+        /** [text] is the text this question was asked over. */
+        internal fun isOver(text: String): Boolean = digest.contentEquals(markOf(salt, text))
+
+        internal companion object {
+            /** A question over [text], with a fresh salt. */
+            fun over(text: String): GenerateAsk {
+                val salt = Random.Default.nextBytes(32)
+                return GenerateAsk(salt, markOf(salt, text))
+            }
+
+            /** The digest of [salt] followed by [text]'s bytes; the joined bytes are wiped once the digest is made. */
+            private fun markOf(salt: ByteArray, text: String): ByteArray {
+                val bytes = text.encodeToByteArray()
+                val joined = salt + bytes
+                try {
+                    return platformSha256(joined)
+                } finally {
+                    bytes.fill(0)
+                    joined.fill(0)
+                }
+            }
+        }
+    }
+
+    /**
+     * The one password an editor's Generate press made, held from the press until the password field's next ask, which
+     * hands it out once and lets go of it; let go too at every other press of that editor, at its leaving and with it. A
+     * Generate press lets go of it only where it makes a password anew; one that only asks, or does nothing, keeps it.
+     */
+    internal class GeneratedHold {
+        internal var text: String? = null
     }
 
     /**
@@ -244,10 +310,22 @@ class IphoneTrustModel(
         internal val saving: Boolean,
         /** The engine's message of a save that was not done, said in the editor; null for none. */
         internal val said: String?,
+        /** The question of its Generate press over a typed password, where one stands: a mark of that text, never the text. */
+        internal val generateAsk: GenerateAsk? = null,
+        /** The password its Generate press made, until the password field's next ask; the same hold through every remake. */
+        internal val generated: GeneratedHold = GeneratedHold(),
     ) {
-        /** This editor with its vault, its question and its save as given, its kind, number and opening carried over. */
-        internal fun with(vaultId: String? = this.vaultId, leaveAsked: Boolean = this.leaveAsked, saving: Boolean = this.saving, said: String? = this.said): AddingItem =
-            AddingItem(kind, number, opening, vaultId, leaveAsked, saving, said)
+        /**
+         * This editor with its vault, its question, its save and its Generate press's question as given, its kind,
+         * number, opening and hold carried over.
+         */
+        internal fun with(
+            vaultId: String? = this.vaultId,
+            leaveAsked: Boolean = this.leaveAsked,
+            saving: Boolean = this.saving,
+            said: String? = this.said,
+            generateAsk: GenerateAsk? = this.generateAsk,
+        ): AddingItem = AddingItem(kind, number, opening, vaultId, leaveAsked, saving, said, generateAsk, generated)
     }
 
     /**
@@ -282,13 +360,34 @@ class IphoneTrustModel(
         if (closed || adding != null) return
         val shown = contentFlow.value as? GuardedContent ?: return
         if (shown.itemDetail(itemId) == null) return
+        listKinds = false
+        listVaults = false
         addKinds = false
+        letGoHistory()
         itemFlow.value = ItemOnShow(itemId, shown.opening, emptyMap(), this)
     }
 
-    /** Leave the item's page. */
+    /** Leave the item's page; the earlier versions read for it go with it ([letGoHistory]). */
     internal fun closeItem() {
+        itemFlow.value?.editor?.generated?.text = null
+        letGoHistory()
         itemFlow.value = null
+    }
+
+    /**
+     * The earlier versions the content handed now holds are closed in the engine ([VaultContent.closeItemHistory]), so
+     * that nothing read for a page stays once the page is let go; nothing is asked where the state holds none.
+     */
+    private fun letGoHistory() {
+        val shown = contentFlow.value as? GuardedContent ?: return
+        if (shown.retired || shown.state.history == null) return
+        shown.closeItemHistory()
+    }
+
+    /** Every password a Generate press made and no ask handed out yet is let go, the editors standing or not. */
+    private fun letGoGenerated() {
+        itemFlow.value?.editor?.generated?.text = null
+        adding?.generated?.text = null
     }
 
     /**
@@ -399,7 +498,15 @@ class IphoneTrustModel(
         val held = itemFlow.value ?: return null
         val shown = contentFlow.value as? GuardedContent
         val detail = if (shown != null && shown.opening === held.opening) shown.itemDetail(held.itemId) else null
-        if (detail == null && itemFlow.value === held) itemFlow.value = null
+        if (detail == null && itemFlow.value === held) {
+            held.editor?.generated?.text = null
+            itemFlow.value = null
+        }
+        // A restore question whose version the state no longer holds goes.
+        val ask = held.versionAsk
+        if (detail != null && shown != null && ask != null && itemFlow.value === held && heldVersion(shown, held.itemId, ask.rev) == null) {
+            itemFlow.value = held.withVersions(null, held.historySaid)
+        }
         return detail
     }
 
@@ -451,6 +558,117 @@ class IphoneTrustModel(
         if (held.deleteAsked) itemFlow.value = held.withDelete(asked = false, running = held.deleting, said = held.deleteSaid)
     }
 
+    // ---- the earlier versions of the item on show, and a restore after a question on its own page ----
+
+    /**
+     * The earlier version [rev] of [itemId] as the state of [shown] holds it now, while that state's history is of that
+     * item; null otherwise.
+     */
+    private fun heldVersion(shown: GuardedContent, itemId: String, rev: Long): ItemVersionView? {
+        val history = shown.state.history ?: return null
+        if (history.itemId != itemId) return null
+        return history.versions.firstOrNull { it.rev == rev }
+    }
+
+    /**
+     * The earlier versions of the page of [itemId] built in [opening]: the engine reads them, once
+     * ([VaultContent.openItemHistory]), through the guarded content handed now, and the message of an earlier open or
+     * restore that was not done goes. Only where that item is on show in that opening; otherwise nothing is launched and
+     * null is answered. The engine's answer is handed to [after], and taken by the page as a delete's is
+     * ([historyAnswered]).
+     */
+    internal fun openItemHistoryAnswering(itemId: String, opening: Any, after: (ActionResult) -> Unit): Job? {
+        val (held, shown) = pageIn(itemId) ?: return null
+        if (held.opening !== opening) return null
+        itemFlow.value = held.withVersions(held.versionAsk, null)
+        return scope.launchOvertakable(onFault = { fault(null) }) {
+            val r = shown.openItemHistory(itemId)
+            historyAnswered(itemId, opening, r)
+            after(r)
+        }
+    }
+
+    /**
+     * Hide the earlier versions on the page of [itemId]: the engine lets go of what it read
+     * ([VaultContent.closeItemHistory]), and a restore question goes with them.
+     */
+    internal fun closeItemHistory(itemId: String) {
+        val (held, shown) = pageIn(itemId) ?: return
+        if (held.versionAsk != null) itemFlow.value = held.withVersions(null, held.historySaid)
+        shown.closeItemHistory()
+    }
+
+    /**
+     * Restore on the page of [itemId], for its earlier version [rev]: the question opens on that page, for that version
+     * and when it was archived, once every other question has closed. Only while that item is on show, the state's
+     * history is of it, holds that version and allows a restore. Nothing is restored.
+     */
+    internal fun askRestoreVersion(itemId: String, rev: Long) {
+        val (held, shown) = pageIn(itemId) ?: return
+        if (shown.state.history?.canRestore != true) return
+        val version = heldVersion(shown, itemId, rev) ?: return
+        closeAsks()
+        val now = itemFlow.value ?: return
+        if (now.itemId != itemId || now.opening !== held.opening) return
+        itemFlow.value = now.withVersions(VersionAsk(version.rev, version.archivedAtMs), null)
+    }
+
+    /** The restore question's no on the page of [itemId]: it closes, and nothing is restored. */
+    internal fun keepVersion(itemId: String) {
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || held.versionAsk == null) return
+        itemFlow.value = held.withVersions(null, held.historySaid)
+    }
+
+    /** The restore question of the page on show is taken away ([closeAsks]). */
+    private fun closeVersionAsk() {
+        val held = itemFlow.value ?: return
+        if (held.versionAsk != null) itemFlow.value = held.withVersions(null, held.historySaid)
+    }
+
+    /**
+     * The restore question's yes on the page of [itemId] built in [opening], for the version [rev]: the question goes and
+     * the engine restores that version, once ([VaultContent.restoreItemVersion]). Only where that item is on show in that
+     * opening, its question stands for that very version, the state still holds it and allows a restore, a save can be
+     * made ([IphoneItemRows.canRestoreNow]) and the engine is not busy; otherwise nothing is launched and null is
+     * answered. The engine's answer is taken by the page as an open's is ([historyAnswered]).
+     */
+    internal fun restoreVersionAnswering(itemId: String, opening: Any, rev: Long, after: (ActionResult) -> Unit): Job? {
+        val (held, shown) = pageIn(itemId) ?: return null
+        if (held.opening !== opening || held.versionAsk?.rev != rev) return null
+        val state = shown.state
+        if (state.history?.canRestore != true || heldVersion(shown, itemId, rev) == null) return null
+        if (!IphoneItemRows.canRestoreNow(state)) return null
+        itemFlow.value = held.withVersions(null, null)
+        return scope.launchOvertakable(onFault = { fault(null) }) {
+            val r = shown.restoreItemVersion(itemId, rev)
+            historyAnswered(itemId, opening, r)
+            after(r)
+        }
+    }
+
+    /**
+     * The engine's answer [r] to an open of the earlier versions or a restore of [itemId] asked in [opening], taken only
+     * while that item of that opening is on show: the model's own contained failure, its line is said ([containedLine]);
+     * a message of the engine's, it is held for the page; done or no message, nothing is said.
+     */
+    private fun historyAnswered(itemId: String, opening: Any, r: ActionResult) {
+        if (closed) return
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || held.opening !== opening) return
+        val line = containedLine(r)
+        if (line != null) {
+            say(line)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }
+        itemFlow.value = held.withVersions(held.versionAsk, message?.takeIf { it.isNotEmpty() })
+    }
+
     // ---- the editor of the item on show ----
 
     /** How many editors this model opened: the number of the newest, so that no number is used twice. */
@@ -500,6 +718,7 @@ class IphoneTrustModel(
      * question has closed, and nothing closes.
      */
     internal fun askLeaveItemEditor(itemId: String, number: Long) {
+        letGoGeneratedOf(itemId, number)
         val held = editorIn(itemId, number) ?: return
         if (held.editor?.leaveAsked == true) return
         closeAsks()
@@ -510,6 +729,7 @@ class IphoneTrustModel(
 
     /** Keep editing, the question's no: the question of the editor [number] on the page of [itemId] closes. */
     internal fun keepItemEditor(itemId: String, number: Long) {
+        letGoGeneratedOf(itemId, number)
         val held = editorIn(itemId, number) ?: return
         val editor = held.editor ?: return
         if (!editor.leaveAsked) return
@@ -518,9 +738,56 @@ class IphoneTrustModel(
 
     /** The question's yes: the editor [number] on the page of [itemId] closes, while its question stands. */
     internal fun leaveItemEditor(itemId: String, number: Long) {
+        letGoGeneratedOf(itemId, number)
         val held = editorIn(itemId, number) ?: return
         if (held.editor?.leaveAsked != true) return
         itemFlow.value = held.withEditor(null)
+    }
+
+    /** The password the Generate press of the editor [number] on the page of [itemId] made is let go, at any other press of it. */
+    private fun letGoGeneratedOf(itemId: String, number: Long) {
+        editorIn(itemId, number)?.editor?.generated?.text = null
+    }
+
+    /**
+     * The Generate press of the editor [number] on the page of [itemId] built in [opening], with the password field's
+     * text as handed ([typed]): only while that editor stands there on a login, no save of it runs, and the content is
+     * of that opening. Over an empty field, or over the text its question was asked over, the engine's standard
+     * password is made ([generateFor]); over another text nothing is replaced and the question stands for that text,
+     * marked, never kept. True only where a password was made and held for the field's next ask.
+     */
+    internal fun generateInItemEditor(itemId: String, opening: Any, number: Long, typed: String): Boolean {
+        val (held, shown) = onShowIn(itemId) ?: return false
+        val editor = held.editor ?: return false
+        if (held.opening !== opening || editor.number != number || editor.saving) return false
+        if (shown.itemDetail(itemId)?.type != "login") return false
+        val ask = editor.generateAsk
+        if (typed.isNotEmpty() && (ask == null || !ask.isOver(typed))) {
+            // A press that only asks keeps a held text: a fast second tap may hand the old text before the field asked
+            // its start, and the held text is still handed out once at that ask.
+            if (itemFlow.value === held) itemFlow.value = held.withEditor(editor.withGenerateAsk(GenerateAsk.over(typed)))
+            return false
+        }
+        // Only a press that generates anew lets go of the text an earlier one made.
+        editor.generated.text = null
+        val made = generateFor(shown) ?: return false
+        val now = itemFlow.value
+        if (now !== held) return false
+        editor.generated.text = made
+        itemFlow.value = held.withEditor(editor.withGenerateAsk(null))
+        return true
+    }
+
+    /**
+     * The engine's standard password made through [shown] ([VaultContent.generatePassword]); null where it answered the
+     * empty text (a fault the content contained, or the content gone), and the model's line is then said as a save's
+     * fault is ([containedLine]).
+     */
+    private fun generateFor(shown: GuardedContent): String? {
+        val made = shown.generatePassword(GeneratorSettings.standard)
+        if (made.isNotEmpty()) return made
+        containedLine(Contained.FAILED)?.let { say(it) }
+        return null
     }
 
     /** The question for leaving the editor on show is taken away ([closeAsks]); the editor stays. */
@@ -545,6 +812,7 @@ class IphoneTrustModel(
      * still stands with its save running ([saveAnswered]).
      */
     internal fun saveItemAnswering(itemId: String, opening: Any, number: Long, name: String, typed: Map<EditField, String>, after: (ActionResult) -> Unit): Job? {
+        letGoGeneratedOf(itemId, number)
         if (saveUnderWay || name.isBlank()) return null
         val (held, shown) = onShowIn(itemId) ?: return null
         val editor = held.editor ?: return null
@@ -691,6 +959,38 @@ class IphoneTrustModel(
      */
     internal val addKindsAsked: Boolean get() = addKinds
 
+    /**
+     * The vault list's sort and its filter by kind, as Android's list holds them: by the last change or by name, every
+     * kind ([IphoneVaultRows.KIND_ALL]) or one, and whether the kind's choices are asked in place of its press. Fresh at
+     * each unlock: they go wherever the kinds of a new item go at a lock, a sign-out, a new opening or [close].
+     */
+    private var listRecent = false
+    private var listKindHeld = IphoneVaultRows.KIND_ALL
+    private var listKinds = false
+
+    /** The list is ordered by the last change, newest first; else by name. */
+    internal val listByRecent: Boolean get() = listRecent
+
+    /** The kind the list is cut to: [IphoneVaultRows.KIND_ALL] or one of [IphoneVaultRows.KIND_CHOICES]. */
+    internal val listKind: String get() = listKindHeld
+
+    /** The kind's choices are asked on the list ([askListKinds]). */
+    internal val listKindsAsked: Boolean get() = listKinds
+
+    /**
+     * The vault list's filter by vault, as Android's list holds it: every vault ([IphoneVaultRows.VAULT_ALL]) or one
+     * vault's id, and whether the vault's choices are asked in place of its press. Fresh at each unlock: they go with the
+     * sort and the kind.
+     */
+    private var listVaultHeld = IphoneVaultRows.VAULT_ALL
+    private var listVaults = false
+
+    /** The vault the list is cut to, as held: [IphoneVaultRows.VAULT_ALL] or a vault's id ([IphoneVaultRows.effectiveVault]). */
+    internal val listVault: String get() = listVaultHeld
+
+    /** The vault's choices are asked on the list ([askListVaults]). */
+    internal val listVaultsAsked: Boolean get() = listVaults
+
     private var adding: AddingItem? = null
 
     /**
@@ -730,11 +1030,81 @@ class IphoneTrustModel(
         addableContent() ?: return
         if (itemFlow.value != null || adding != null) return
         addKinds = true
+        listKinds = false
+        listVaults = false
     }
 
     /** The kinds' cancel: the Add press stands again. */
     internal fun cancelAddKinds() {
         addKinds = false
+    }
+
+    /** The content handed now, while this model is not closed; null otherwise. */
+    private fun listedContent(): GuardedContent? {
+        if (closed) return null
+        val shown = contentFlow.value as? GuardedContent ?: return null
+        return if (shown.retired) null else shown
+    }
+
+    /** The list's sort turns to the other one: by the last change, or by name. Only while a content is open. */
+    internal fun toggleListSort() {
+        listedContent() ?: return
+        listRecent = !listRecent
+    }
+
+    /**
+     * The kind's choices are asked in place of its press, only while a content is open and no item's page and no editor
+     * stands. The kinds of a new item asked on the list go: one set of choices stands at a time.
+     */
+    internal fun askListKinds() {
+        listedContent() ?: return
+        if (itemFlow.value != null || adding != null) return
+        listKinds = true
+        addKinds = false
+        listVaults = false
+    }
+
+    /** A kind's choice: the list is cut to [kind] and the choices close. Only while they are asked and [kind] is one of them. */
+    internal fun chooseListKind(kind: String) {
+        if (!listKinds || kind !in IphoneVaultRows.KIND_CHOICES) return
+        listedContent() ?: return
+        listKindHeld = kind
+        listKinds = false
+    }
+
+    /** The choices' cancel: the kind's press stands again, the kind as it was. */
+    internal fun cancelListKinds() {
+        listKinds = false
+    }
+
+    /**
+     * The vault's choices are asked in place of its press, only while a content is open that lists more than one vault and
+     * no item's page and no editor stands. The kind's choices and the kinds of a new item go: one set stands at a time.
+     */
+    internal fun askListVaults() {
+        val shown = listedContent() ?: return
+        if (itemFlow.value != null || adding != null) return
+        if (shown.state.vaults.size < 2) return
+        listVaults = true
+        listKinds = false
+        addKinds = false
+    }
+
+    /**
+     * A vault's choice: the list is cut to [vaultId] and the choices close. Only while they are asked and [vaultId] is
+     * every vault or one the open content lists.
+     */
+    internal fun chooseListVault(vaultId: String) {
+        if (!listVaults) return
+        val shown = listedContent() ?: return
+        if (vaultId != IphoneVaultRows.VAULT_ALL && shown.state.vaults.none { it.vaultId == vaultId }) return
+        listVaultHeld = vaultId
+        listVaults = false
+    }
+
+    /** The choices' cancel: the vault's press stands again, the vault as it was. */
+    internal fun cancelListVaults() {
+        listVaults = false
     }
 
     /**
@@ -767,6 +1137,7 @@ class IphoneTrustModel(
      * runs and the vault is among those the content offers for a new item at this moment.
      */
     internal fun chooseAddingVault(number: Long, vaultId: String) {
+        letGoAddingGenerated(number)
         val (held, shown) = addingIn(number) ?: return
         if (held.saving) return
         if (shown.vaultsForNewItems().none { it.vaultId == vaultId }) return
@@ -779,6 +1150,7 @@ class IphoneTrustModel(
      * Nothing while its save runs.
      */
     internal fun askLeaveAddingItem(number: Long) {
+        letGoAddingGenerated(number)
         val (held, _) = addingIn(number) ?: return
         if (held.leaveAsked || held.saving) return
         closeAsks()
@@ -789,6 +1161,7 @@ class IphoneTrustModel(
 
     /** Keep editing, the question's no: the question of the new item's editor [number] closes. */
     internal fun keepAddingItem(number: Long) {
+        letGoAddingGenerated(number)
         val (held, _) = addingIn(number) ?: return
         if (!held.leaveAsked) return
         adding = held.with(leaveAsked = false)
@@ -799,9 +1172,50 @@ class IphoneTrustModel(
      * of it runs.
      */
     internal fun leaveAddingItem(number: Long) {
+        letGoAddingGenerated(number)
         val (held, _) = addingIn(number) ?: return
         if (!held.leaveAsked || held.saving) return
         adding = null
+    }
+
+    /** The password the Generate press of the new item's editor [number] made is let go, at any other press of it. */
+    private fun letGoAddingGenerated(number: Long) {
+        adding?.takeIf { it.number == number }?.generated?.text = null
+    }
+
+    /**
+     * The Generate press of the new item's editor [number] built in [opening], with the password field's text as handed
+     * ([typed]), as [generateInItemEditor] does it for an item's editor: only while that editor of a login stands in
+     * that opening and no save of it runs. True only where a password was made and held for the field's next ask.
+     */
+    internal fun generateInAddingItem(opening: Any, number: Long, typed: String): Boolean {
+        val (held, shown) = addingIn(number) ?: return false
+        if (held.opening !== opening || held.saving || held.kind != "login") return false
+        val ask = held.generateAsk
+        if (typed.isNotEmpty() && (ask == null || !ask.isOver(typed))) {
+            // As in an item's editor: a press that only asks keeps a held text for the field's next ask.
+            if (adding === held) adding = held.with(generateAsk = GenerateAsk.over(typed))
+            return false
+        }
+        // Only a press that generates anew lets go of the text an earlier one made.
+        held.generated.text = null
+        val made = generateFor(shown) ?: return false
+        if (adding !== held) return false
+        held.generated.text = made
+        adding = held.with(generateAsk = null)
+        return true
+    }
+
+    /**
+     * The start of the password of the new item's editor [number] built in [opening]: the password its Generate press
+     * made, once, let go in the same step; null where none is held or that editor does not stand in that opening.
+     */
+    internal fun addingPasswordStart(opening: Any, number: Long): String? {
+        val (held, _) = addingIn(number) ?: return null
+        if (held.opening !== opening) return null
+        val made = held.generated.text ?: return null
+        held.generated.text = null
+        return made
     }
 
     /** The question for leaving the new item's editor is taken away ([closeAsks]); the editor stays. */
@@ -823,6 +1237,7 @@ class IphoneTrustModel(
      * editor only while that same editor still stands with its save running ([addingSaveAnswered]).
      */
     internal fun saveAddingItemAnswering(opening: Any, number: Long, name: String, typed: Map<EditField, String>, after: (ActionResult) -> Unit): Job? {
+        letGoAddingGenerated(number)
         if (saveUnderWay || name.isBlank()) return null
         val (held, shown) = addingIn(number) ?: return null
         if (held.opening !== opening || held.saving) return null
@@ -929,11 +1344,22 @@ class IphoneTrustModel(
      * and for a card's field where its detail has no card part. Where it answers a text it marks [field] as handed out by that
      * editor; where the editor does not stand it answers null; where the editor stands and the start cannot be read, it
      * answers null and takes that field's mark off, so a field handed out at an earlier ask is not saved empty then.
+     * Where the editor's Generate press made a password, the password's next ask answers that one instead, once, and lets
+     * go of it ([GeneratedHold]).
      */
     internal fun editorStart(itemId: String, opening: Any, number: Long, field: EditField): String? {
         val held = editorIn(itemId, number) ?: return null
         if (held.opening !== opening) return null
         val editor = held.editor ?: return null
+        // The password its Generate press made is handed out once, in place of the item's, and let go in the same step.
+        if (field == EditField.PASSWORD) {
+            val made = editor.generated.text
+            if (made != null) {
+                editor.generated.text = null
+                editor.handedOut += field
+                return made
+            }
+        }
         val text = startOf(itemId, field)
         if (text == null) editor.handedOut -= field else editor.handedOut += field
         return text
@@ -1959,6 +2385,8 @@ class IphoneTrustModel(
         // Every ask of the person's closes with the lock, and what it held goes, in this same call.
         closeAsks()
         kitHold.wipe()
+        // The earlier versions read for the page go before the content does.
+        contained { letGoHistory() }
         try {
             try {
                 api.lock()
@@ -2130,8 +2558,14 @@ class IphoneTrustModel(
         kitIdleWarningFlow.value = null
         keepScreenOnFlow.value = false
         val shown = contentFlow.value as? GuardedContent
+        letGoGenerated()
         itemFlow.value = null
         addKinds = false
+        listRecent = false
+        listKindHeld = IphoneVaultRows.KIND_ALL
+        listKinds = false
+        listVaultHeld = IphoneVaultRows.VAULT_ALL
+        listVaults = false
         adding = null
         contentFlow.value = null
         followContentState(null)
@@ -2233,6 +2667,7 @@ class IphoneTrustModel(
         forgetOtherAskFlow.value = null
         forgetOtherShownAtMs = null
         closeDeleteAsk()
+        closeVersionAsk()
         closeLeaveAsk()
         closeAddingLeaveAsk()
         askKind = null

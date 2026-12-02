@@ -46,9 +46,9 @@ class IphoneVaultAboveRowsTest {
         fun all(list: IphoneRowList = screens.rows): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(list.rows) { out += it } }
         fun ids(list: IphoneRowList = screens.rows): List<String> = all(list).map { it.id }.filter { !it.startsWith("frame.") }
 
-        /** The rows before the search, the frame's own left out. */
+        /** The rows before the search, the frame's own and the line of how the last sync went left out. */
         fun above(list: IphoneRowList = screens.rows): List<IphoneRow> =
-            all(list).filter { !it.id.startsWith("frame.") }.takeWhile { it.id != IphoneVaultRows.SEARCH }
+            all(list).filter { !it.id.startsWith("frame.") && it.id != IphoneVaultRows.SYNC }.takeWhile { it.id != IphoneVaultRows.SEARCH }
 
         fun unlock() {
             m.run({ unlock(assertNotNull(snapshot.locked), FakeScenes.PASSWORD) })
@@ -85,12 +85,12 @@ class IphoneVaultAboveRowsTest {
         assertTrue(b.shows(), "the bed: the list")
         val l = b.screens.rows
         assertEquals(emptyList(), b.above(l).map { it.id })
-        val ids = b.ids(l).filter { !it.startsWith(IphoneVaultRows.ITEMS + ".") }
+        val ids = b.ids(l).filter { !it.startsWith(IphoneVaultRows.ITEMS + ".") && it != IphoneVaultRows.SYNC }
         assertEquals(IphoneVaultRows.SEARCH, ids.first())
         assertEquals(listOf(IphoneVaultRows.LOCK, IphoneVaultRows.MORE), ids.takeLast(2))
-        assertEquals(IphoneVaultRows.ADD, ids[1], "$ids")
-        assertTrue(ids[2] == IphoneVaultRows.ITEMS || ids[2] == IphoneVaultRows.EMPTY, "$ids")
-        assertEquals(5, ids.size, "$ids")
+        assertEquals(listOf(IphoneVaultRows.SORT, IphoneVaultRows.KIND, IphoneVaultRows.ADD), ids.subList(1, 4), "$ids")
+        assertTrue(ids[4] == IphoneVaultRows.ITEMS || ids[4] == IphoneVaultRows.EMPTY, "$ids")
+        assertEquals(7, ids.size, "$ids")
         b.crashes.none()
     }
 

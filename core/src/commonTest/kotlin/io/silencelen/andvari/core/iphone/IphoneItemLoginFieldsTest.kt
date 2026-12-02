@@ -144,9 +144,11 @@ class IphoneItemLoginFieldsTest {
         val n = b.edit(b.login)
         val ids = b.ids()
         val at = ids.indexOf("$EDIT$n.name")
-        assertEquals(FIELDS.map { "$EDIT$n.$it" }, ids.subList(at + 1, at + 5), "the four directly after the name")
-        assertEquals("$EDIT$n.notes", ids[at + 5], "the notes after the four")
-        assertEquals("$EDIT$n.more.notDrawn", ids[at + 6])
+        // The Generate press stands directly under the password.
+        val drawn = FIELDS.flatMap { if (it == "password") listOf("$EDIT$n.$it", "$EDIT$n.generate") else listOf("$EDIT$n.$it") }
+        assertEquals(drawn, ids.subList(at + 1, at + 6), "the four directly after the name")
+        assertEquals("$EDIT$n.notes", ids[at + 6], "the notes after the four")
+        assertEquals("$EDIT$n.more.notDrawn", ids[at + 7])
         val kinds = listOf(IphoneInputKind.USERNAME, IphoneInputKind.NO_LEARN, IphoneInputKind.ADDRESS, IphoneInputKind.NO_LEARN)
         val labels = listOf(IphonePlaceholder.ITEM_USERNAME, IphonePlaceholder.ITEM_PASSWORD, IphonePlaceholder.ITEM_ADDRESS, IphonePlaceholder.ITEM_TOTP)
         for ((i, field) in FIELDS.withIndex()) {

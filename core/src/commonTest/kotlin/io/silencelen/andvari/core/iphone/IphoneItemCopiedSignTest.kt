@@ -221,11 +221,9 @@ class IphoneItemCopiedSignTest {
         val key = if (n == 1L) IphonePlaceholder.ITEM_COPIED_NOTE_ONE else IphonePlaceholder.ITEM_COPIED_NOTE
         assertEquals(key, assertIs<IphoneText.Ph>(line.text).placeholder, "$what: the line's text")
         assertEquals(counted(n, IphonePlaceholder.ITEM_COPIED_NOTE, IphonePlaceholder.ITEM_COPIED_NOTE_ONE).shown(), line.text.shown(), "$what: the clip's seconds")
-        assertEquals(
-            before.filter { it.id != press }.map { it.id to look(it) },
-            after.filter { it.id != press && it.id != said }.map { it.id to look(it) },
-            "$what: no other row differs",
-        )
+        // A copy records a use of the item, so the login's line of its last use may change with it; its place may not.
+        fun others(rows: List<IphoneRow>) = rows.filter { it.id != press && it.id != said }.map { it.id to if (it.id == IphoneItemRows.HEALTH_USED) "" else look(it) }
+        assertEquals(others(before), others(after), "$what: no other row differs")
         assertEquals(p.enabled, assertIs<IphoneRow.Press>(before.single { it.id == press }).enabled, "$what: the press as enabled as before")
     }
 

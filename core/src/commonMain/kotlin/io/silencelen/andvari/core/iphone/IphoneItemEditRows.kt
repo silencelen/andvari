@@ -6,7 +6,7 @@ import io.silencelen.andvari.core.app.ItemDetail
  * The rows of the editor that stands on an item's page, in place of all the page's own rows (no secret, no copy, no code,
  * no Delete): the way back, which asks before leaving and closes nothing; the title with the item's kind as Android
  * gives it; the name, starting with the item's name read from the content at the ask only; for a login, its user name,
- * password, first address and one-time key, and for a card, its cardholder, number, expiry month, expiry year, security
+ * password with Android's Generate press under it ([generateRows]), first address and one-time key, and for a card, its cardholder, number, expiry month, expiry year, security
  * code and postal code, each starting with the item's value read at the ask only
  * ([IphoneTrustModel.editorStart]); for every kind the notes (a note's text), of many lines, starting the same way; and
  * one quiet line for what is not drawn yet; the engine's message of a save that
@@ -60,6 +60,11 @@ internal object IphoneItemEditRows {
             val eye = kind == IphoneInputKind.NO_LEARN
             rows += form.input("$id.$name", IphoneSentences.placeholder(label), kind, false, eye, false, false, null) {
                 owner.editorStart(itemId, opening, number, field)
+            }
+            if (field == IphoneTrustModel.EditField.PASSWORD) {
+                rows += generateRows(form, id, "$id.$name", editor.generateAsk != null, leaving) { typed ->
+                    actions.generateInItemEditor(itemId, opening, number, typed)
+                }
             }
         }
         // Every kind ends with the notes (a note's text): of many lines, not learned by the keyboard, never echoed.
@@ -115,6 +120,23 @@ internal object IphoneItemEditRows {
         "login" -> LOGIN_FIELDS
         "card" -> CARD_FIELDS
         else -> emptyList()
+    }
+
+    /**
+     * Android's Generate press under a login's password, for the editor of the id root [id]: a quiet press that hands its
+     * action the password input [field] as typed, the empty text too, and sends nothing. Its label asks to replace while
+     * the editor's question stands ([asked]), with the quiet note under it. [generate] answers whether a password was made;
+     * then the run ends spending the password input, so that its start is asked again and answers that password; else it
+     * ends with the field untouched.
+     */
+    internal fun generateRows(form: IphoneForm, id: String, field: String, asked: Boolean, enabled: Boolean, generate: (String) -> Boolean): List<IphoneRow> {
+        val label = if (asked) IphonePlaceholder.ITEM_GENERATE_REPLACE else IphonePlaceholder.ITEM_GENERATE
+        val press = form.press("$id.generate", IphoneSentences.placeholder(label), null, IphonePressStyle.QUIET, enabled, false, emptyList(), listOf(field)) { typed, run ->
+            val text = typed[field]
+            if (text != null && generate(text)) run.answered(listOf(field)) else run.done()
+        }
+        if (!asked) return listOf(press)
+        return listOf(press, IphoneRow.Line("$id.generate.note", IphoneSentences.placeholder(IphonePlaceholder.ITEM_GENERATE_REPLACE_NOTE), IphoneLineLook.QUIET))
     }
 
     /**

@@ -5,12 +5,13 @@ import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.content.VaultSyncState
+import io.silencelen.andvari.core.app.content.emptyLine
 
 /**
  * The rows of an item's own page, drawn by the open vault's list in place of its search and its items
  * ([IphoneVaultRows]), in the phone's order: the way back, the name, one quiet line of the kind, the card's summary, the
- * vault and whether the item is view only, then the plain fields the engine's detail gives ([ItemDetail]), each as a
- * quiet line of its label over a line of its value, and one quiet line for what is not drawn yet. The password, the
+ * vault and whether the item is view only, a login's health lines ([healthRows]), then the plain fields the engine's detail gives ([ItemDetail]), each as a
+ * quiet line of its label over a line of its value, and the item's earlier versions ([historyRows]). The password, the
  * card's number and code and the notes stand at Android's places where the detail says the item has them, masked until
  * the person's press shows one; a secret is read from the engine only at a press, never at a build. The one-time code
  * stands after the password where the detail says the item has one: the engine's code of the moment of each build, with
@@ -33,7 +34,28 @@ internal object IphoneItemRows {
     const val CARD_CODE = "vault.item.cardCode"
     const val NOTES = "vault.item.notes"
     const val CODE = "vault.item.code"
-    const val MORE = "vault.item.more.notDrawn"
+
+    /** The root of the earlier versions' ids; a version's rows add a dot, its rev and their own mark. */
+    const val HISTORY = "vault.item.history"
+
+    /** The press that opens the earlier versions, before a dot and the item's id. */
+    const val HISTORY_OPEN = "$HISTORY.open"
+    const val HISTORY_LABEL = "$HISTORY.label"
+    const val HISTORY_EMPTY = "$HISTORY.empty"
+    const val HISTORY_HIDE = "$HISTORY.hide"
+
+    /** The line of the engine's message of an open or a restore that was not done. */
+    const val HISTORY_SAID = "$HISTORY.said"
+
+    /** The question whether to restore a version, standing at that version's Restore press. */
+    const val RESTORE_ASK = "$HISTORY.restore.ask"
+
+    /** The root of a login's health rows' ids. */
+    const val HEALTH = "vault.item.health"
+    const val HEALTH_STRENGTH = "$HEALTH.strength"
+    const val HEALTH_REUSED = "$HEALTH.reused"
+    const val HEALTH_BREACHED = "$HEALTH.breached"
+    const val HEALTH_USED = "$HEALTH.used"
 
     /** The Delete press's id, before a dot and the item's id; the root of the question's and the message's ids. */
     const val DELETE = "vault.item.delete"
@@ -83,6 +105,7 @@ internal object IphoneItemRows {
         rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), !busy) { actions.closeItem() }
         rows += IphoneRow.Title(NAME, IphoneText.Plain(d.name), false, false)
         rows += IphoneRow.Line(KIND, IphoneText.Plain(kindLine(content, d)), IphoneLineLook.QUIET)
+        if (d.type == "login") rows += healthRows(content, d.itemId)
         fun addSecret(id: String, label: IphonePlaceholder, f: SecretField) {
             if (page != null) rows += secretRows(form, page, id, label, f, busy, actions)
         }
@@ -122,13 +145,85 @@ internal object IphoneItemRows {
             }
         }
         if (d.hasNotes) addSecret(NOTES, IphonePlaceholder.ITEM_NOTES, SecretField.NOTES)
-        // The history and changing are drawn later: one quiet line.
-        rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        if (page != null) rows += historyRows(form, page, content, busy, actions)
         if (page != null && canDelete(d, content.state)) {
             if (d.type in EDIT_KINDS) rows += editPress(form, page, busy, actions)
             rows += deleteRows(form, page, d, busy, actions)
         }
         return rows
+    }
+
+    /** A restore of an earlier version can be made now: something can be saved and the engine is not busy, as on Android. */
+    fun canRestoreNow(state: ContentState): Boolean =
+        !state.serverStopped && state.sync != VaultSyncState.STOPPED && !state.busy
+
+    /**
+     * The item's earlier versions, as Android's page offers them, from the state's history ([ContentState.history]) read
+     * at this build. While the history is not of this item: the quiet press that opens it ([IphoneActions.openItemHistory]).
+     * While it is: a quiet label; the view's own line where it has no versions; else per version, in the state's order,
+     * when it was archived, its name, its detail where it has one and, where the view allows a restore, the quiet Restore
+     * press, which only asks ([IphoneActions.askRestoreVersion]); the question stands in that press's place while [page]
+     * holds it for that version; last, the quiet press that hides them ([IphoneActions.closeItemHistory]). The engine's
+     * message of an open or a restore that was not done follows, in the error look. Every id of a version carries its rev.
+     */
+    private fun historyRows(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, content: VaultContent, busy: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val itemId = page.itemId
+        val opening = page.opening
+        val state = content.state
+        val idle = !busy && !state.busy
+        val history = state.history?.takeIf { it.itemId == itemId }
+        val rows = ArrayList<IphoneRow>()
+        if (history == null) {
+            rows += form.press("$HISTORY_OPEN.$itemId", IphoneSentences.placeholder(IphonePlaceholder.HISTORY), null, IphonePressStyle.QUIET, idle, false, emptyList()) { _, run ->
+                actions.openItemHistory(itemId, opening) { run.done() }
+            }
+        } else {
+            rows += IphoneRow.Line(HISTORY_LABEL, IphoneSentences.placeholder(IphonePlaceholder.HISTORY), IphoneLineLook.QUIET)
+            history.emptyLine?.let { rows += IphoneRow.Line(HISTORY_EMPTY, IphoneText.of(it), IphoneLineLook.QUIET) }
+            for (v in history.versions) {
+                val root = "$HISTORY.${v.rev}"
+                rows += IphoneRow.Moment("$root.at", IphoneText.Plain(""), v.archivedAtMs)
+                rows += IphoneRow.Line("$root.name", IphoneText.Plain(v.name), IphoneLineLook.PLAIN)
+                v.detail?.let { rows += IphoneRow.Line("$root.detail", IphoneText.Plain(it), IphoneLineLook.QUIET) }
+                if (!history.canRestore) continue
+                val ask = page.versionAsk
+                if (ask != null && ask.rev == v.rev) {
+                    rows += restoreAsk(form, page, ask, canRestoreNow(state) && !busy, actions)
+                } else {
+                    rows += form.press("$root.restore", IphoneSentences.placeholder(IphonePlaceholder.TRASH_RESTORE), null, IphonePressStyle.QUIET, idle && canRestoreNow(state), false, emptyList()) { _, run ->
+                        actions.askRestoreVersion(itemId, v.rev)
+                        run.done()
+                    }
+                }
+            }
+            rows += form.press(HISTORY_HIDE, IphoneSentences.placeholder(IphonePlaceholder.HISTORY_HIDE), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+                actions.closeItemHistory(itemId)
+                run.done()
+            }
+        }
+        page.historySaid?.let { rows += IphoneRow.Line(HISTORY_SAID, IphoneText.Plain(it), IphoneLineLook.ERROR) }
+        return rows
+    }
+
+    /**
+     * The question whether to restore the version [ask] holds, as Android asks it: the question, the day it was archived
+     * in its sentence's slot ([daySlot]), its yes ([IphoneActions.restoreVersion], for that version and the opening of
+     * [page] only; enabled while [answering]) and its no, as the delete question's ([IphoneActions.keepVersion]). Both
+     * presses carry the version's rev.
+     */
+    private fun restoreAsk(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, ask: IphoneTrustModel.VersionAsk, answering: Boolean, actions: IphoneActions): IphoneRow {
+        val itemId = page.itemId
+        val opening = page.opening
+        val rev = ask.rev
+        val yes = form.press("$HISTORY.restore$YES$rev", IphoneSentences.placeholder(IphonePlaceholder.TRASH_RESTORE), null, IphonePressStyle.MAIN, answering, false, emptyList()) { _, run ->
+            actions.restoreVersion(itemId, opening, rev) { run.done() }
+        }
+        val no = form.press("$HISTORY.restore$KEEP$rev", IphoneSentences.placeholder(IphonePlaceholder.ITEM_KEEP), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
+            actions.keepVersion(itemId)
+            run.done()
+        }
+        val body = listOf(IphoneRow.Line(RESTORE_ASK + ASK_LINE, IphoneText.ph(IphonePlaceholder.HISTORY_RESTORE_CONFIRM_BODY, daySlot(ask.archivedAtMs)), IphoneLineLook.PLAIN))
+        return IphoneRow.Ask(RESTORE_ASK, IphoneSentences.placeholder(IphonePlaceholder.HISTORY_RESTORE_CONFIRM), body, yes, no, false)
     }
 
     /** Delete is offered only on an item this account may change, while something can be saved at all, as on Android. */
@@ -284,6 +379,43 @@ internal object IphoneItemRows {
         val said = counted(seconds, IphonePlaceholder.ITEM_COPIED_NOTE, IphonePlaceholder.ITEM_COPIED_NOTE_ONE)
         return listOf(press, IphoneRow.Line(mark + SAID, said, IphoneLineLook.QUIET))
     }
+
+    /**
+     * A login's health as Android's page draws it under the kind line, from what the device holds and with no call: its
+     * strength (in the error look when weak), how many other logins use the same password and, once known, its breaches,
+     * each bad mark in the error look; then when it was last used. A login with no password has no health entry
+     * ([VaultContent.itemHealth]) and only says when it was last used, from its age ([VaultContent.loginAges]), where it
+     * has one. Each read is asked once for the drawing, the ages only where the health has no entry for [itemId].
+     */
+    private fun healthRows(content: VaultContent, itemId: String): List<IphoneRow> {
+        val line = content.itemHealth()[itemId]
+        if (line == null) {
+            val age = content.loginAges()[itemId] ?: return emptyList()
+            return listOf(usedRow(age.lastUsedAt))
+        }
+        val rows = ArrayList<IphoneRow>()
+        val strength = IphoneText.ph(IphonePlaceholder.ITEM_HEALTH_STRENGTH, line.strength)
+        rows += IphoneRow.Line(HEALTH_STRENGTH, strength, if (line.weak) IphoneLineLook.ERROR else IphoneLineLook.QUIET)
+        // [reused] counts the other logins with this exact password.
+        if (line.reused > 0) {
+            val reused = counted(line.reused.toLong(), IphonePlaceholder.HEALTH_REUSED, IphonePlaceholder.HEALTH_REUSED_ONE)
+            rows += IphoneRow.Line(HEALTH_REUSED, reused, IphoneLineLook.ERROR)
+        }
+        line.breaches?.takeIf { it > 0 }?.let {
+            val breached = counted(it, IphonePlaceholder.HEALTH_BREACHED, IphonePlaceholder.HEALTH_BREACHED_ONE)
+            rows += IphoneRow.Line(HEALTH_BREACHED, breached, IphoneLineLook.ERROR)
+        }
+        rows += usedRow(line.lastUsedAt)
+        return rows
+    }
+
+    /**
+     * When a login was last used: a quiet line with the day inside its sentence, written the phone's way ([daySlot]), as
+     * Android says it; a quiet line where no use was recorded, which is not "never used".
+     */
+    private fun usedRow(lastUsedAt: Long?): IphoneRow =
+        if (lastUsedAt != null) IphoneRow.Line(HEALTH_USED, IphoneText.ph(IphonePlaceholder.ITEM_HEALTH_LAST_USED, daySlot(lastUsedAt)), IphoneLineLook.QUIET)
+        else IphoneRow.Line(HEALTH_USED, IphoneSentences.placeholder(IphonePlaceholder.ITEM_HEALTH_NO_USE_RECORD), IphoneLineLook.QUIET)
 
     /** A field's label as a quiet line of id [id], then its value as a plain line. */
     private fun field(id: String, label: IphonePlaceholder, value: String): List<IphoneRow> = listOf(

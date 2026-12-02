@@ -218,7 +218,9 @@ class IphoneItemNewFieldsTest {
                 val fields = fieldsOf(kind)
                 val ids = b.ids().filter { it.startsWith("$id.") }
                 val at = ids.indexOf("$id.name")
-                assertEquals(fields.map { "$id.$it" } + "$id.more.notDrawn", ids.subList(at + 1, at + 2 + fields.size), "$kind: the fields after the name, the quiet line after them")
+                // A login's Generate press stands directly under its password.
+                val drawn = fields.flatMap { if (it == "password") listOf("$id.$it", "$id.generate") else listOf("$id.$it") } + "$id.more.notDrawn"
+                assertEquals(drawn, ids.subList(at + 1, at + 1 + drawn.size), "$kind: the fields after the name, the quiet line after them")
                 for (field in fields) {
                     val input = assertIs<IphoneRow.Input>(b.row("$id.$field"), field)
                     val (label, inputKind) = LOOKS.getValue(field)
@@ -229,7 +231,10 @@ class IphoneItemNewFieldsTest {
                     assertFalse(input.echo, "$kind $field: not echoed")
                     assertFalse(input.strength, "$kind $field: no strength")
                 }
-                assertTrue(b.rows().filterIsInstance<IphoneRow.Input>().filter { it.id.startsWith("$id.") }.all { it.start == null }, "$kind: no start on any input")
+                // Only a login's password has a start: the password its Generate press made, none before.
+                for (input in b.rows().filterIsInstance<IphoneRow.Input>().filter { it.id.startsWith("$id.") }) {
+                    if (input.id == "$id.password") assertNull(assertNotNull(input.start, "$kind: the password's start").start(), "$kind: nothing to start with") else assertNull(input.start, "$kind ${input.id}: no start")
+                }
                 val save = b.press("$id.save")
                 assertEquals(listOf("$id.name"), save.sends, "$kind: the name sent")
                 assertEquals(fields.map { "$id.$it" }, save.mayBeEmpty, "$kind: the fields and the notes, as typed or empty")
@@ -388,7 +393,9 @@ class IphoneItemNewFieldsTest {
             val id = "${IphoneItemEditRows.ROOT}.$e"
             val fields = fieldsOf(kind)
             val ids = b.ids().filter { it.startsWith("$id.") }
-            assertEquals(listOf("$id.back", "$id.title", "$id.name") + fields.map { "$id.$it" } + listOf("$id.more.notDrawn", "$id.save"), ids, "$kind: its rows")
+            // A login's Generate press stands directly under its password.
+            val drawn = fields.flatMap { if (it == "password") listOf("$id.$it", "$id.generate") else listOf("$id.$it") }
+            assertEquals(listOf("$id.back", "$id.title", "$id.name") + drawn + listOf("$id.more.notDrawn", "$id.save"), ids, "$kind: its rows")
             for (field in fields) {
                 val input = assertIs<IphoneRow.Input>(b.row("$id.$field"))
                 assertNotNull(input.start, "$kind $field: its start")

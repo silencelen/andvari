@@ -433,6 +433,37 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun dismissLinkNotUsed(line: CopyLine) = model.act { if (snapshot.account?.inviteNotUsed === line) links.dismissOpened() }
 
+    /** Put away the open content's error ([VaultContent.dismissError]): only on the content the model hands now; with none, nothing. */
+    fun dismissContentError() {
+        model.content.value?.dismissError()
+    }
+
+    /** Put away the open content's notice [id] ([VaultContent.dismissVaultNotice]): only on the content the model hands now. */
+    fun dismissVaultNotice(id: String) {
+        model.content.value?.dismissVaultNotice(id)
+    }
+
+    /** The vault list's sort turns to the other one ([IphoneTrustModel.toggleListSort]). */
+    fun toggleListSort() = model.toggleListSort()
+
+    /** The kind's choices are asked in place of its press ([IphoneTrustModel.askListKinds]). */
+    fun askListKinds() = model.askListKinds()
+
+    /** The list is cut to [kind] ("all", "login", "note" or "card") and the choices close ([IphoneTrustModel.chooseListKind]). */
+    fun chooseListKind(kind: String) = model.chooseListKind(kind)
+
+    /** The kind's choices close, the kind as it was ([IphoneTrustModel.cancelListKinds]). */
+    fun cancelListKinds() = model.cancelListKinds()
+
+    /** The vault's choices are asked in place of its press ([IphoneTrustModel.askListVaults]). */
+    fun askListVaults() = model.askListVaults()
+
+    /** The list is cut to [vaultId] ("all" or a listed vault's id) and the choices close ([IphoneTrustModel.chooseListVault]). */
+    fun chooseListVault(vaultId: String) = model.chooseListVault(vaultId)
+
+    /** The vault's choices close, the vault as it was ([IphoneTrustModel.cancelListVaults]). */
+    fun cancelListVaults() = model.cancelListVaults()
+
     /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
     fun openItem(itemId: String) = model.openItem(itemId)
 
@@ -457,6 +488,33 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         answerOnce(answer) { after -> model.deleteItemAnswering(itemId, opening, after) }
 
     /**
+     * The earlier versions of the item [itemId] on the page built in [opening] ([IphoneTrustModel.openItemHistoryAnswering]):
+     * the engine reads them only where that item is on show in that opening; null when nothing was asked of the engine.
+     */
+    fun openItemHistory(itemId: String, opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openItemHistoryAnswering(itemId, opening, after) }
+
+    /** Hide the earlier versions on the page of the item [itemId] ([IphoneTrustModel.closeItemHistory]). */
+    fun closeItemHistory(itemId: String) = model.closeItemHistory(itemId)
+
+    /**
+     * Restore on the page of the item [itemId], for its earlier version [rev]: the question opens in place
+     * ([IphoneTrustModel.askRestoreVersion]), every other question closes, and nothing is restored.
+     */
+    fun askRestoreVersion(itemId: String, rev: Long) = model.askRestoreVersion(itemId, rev)
+
+    /** The restore question's no: it closes and nothing is restored ([IphoneTrustModel.keepVersion]). */
+    fun keepVersion(itemId: String) = model.keepVersion(itemId)
+
+    /**
+     * The restore question's yes, for the version [rev] of the item [itemId] on the page built in [opening]
+     * ([IphoneTrustModel.restoreVersionAnswering]): the engine restores it only where the question stands for that very
+     * version; null when nothing was asked of the engine.
+     */
+    fun restoreVersion(itemId: String, opening: Any, rev: Long, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.restoreVersionAnswering(itemId, opening, rev, after) }
+
+    /**
      * Edit on the page of the item [itemId] ([IphoneTrustModel.openItemEditor]): an editor of a new number stands in
      * place of the page's rows, every other question closes, and nothing of the item changes.
      */
@@ -479,6 +537,14 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun saveItem(itemId: String, opening: Any, editor: Long, name: String, typed: Map<IphoneTrustModel.EditField, String>, answer: (ActionResult?) -> Unit) =
         answerOnce(answer) { after -> model.saveItemAnswering(itemId, opening, editor, name, typed, after) }
+
+    /**
+     * The Generate press under a login's password in the editor of the number [editor] on the page of the item [itemId]
+     * built in [opening], with the field's text as [typed] ([IphoneTrustModel.generateInItemEditor]): true where a
+     * password was made, which the field's next ask hands out once.
+     */
+    fun generateInItemEditor(itemId: String, opening: Any, editor: Long, typed: String): Boolean =
+        model.generateInItemEditor(itemId, opening, editor, typed)
 
     /** Add on the vault's list: the kinds of a new item are asked in its place ([IphoneTrustModel.askAddKinds]). */
     fun askAddKinds() = model.askAddKinds()
@@ -520,6 +586,19 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         typed: Map<IphoneTrustModel.EditField, String>,
         answer: (ActionResult?) -> Unit,
     ) = answerOnce(answer) { after -> model.saveAddingItemAnswering(opening, editor, name, typed, after) }
+
+    /**
+     * The Generate press under the password of the new login's editor of the number [editor] built in [opening], with the
+     * field's text as [typed] ([IphoneTrustModel.generateInAddingItem]): true where a password was made, which the
+     * field's next ask hands out once ([addingPasswordStart]).
+     */
+    fun generateInAddingItem(opening: Any, editor: Long, typed: String): Boolean = model.generateInAddingItem(opening, editor, typed)
+
+    /**
+     * The start of the password of the new item's editor of the number [editor] built in [opening]
+     * ([IphoneTrustModel.addingPasswordStart]): the password its Generate press made, once; null otherwise.
+     */
+    fun addingPasswordStart(opening: Any, editor: Long): String? = model.addingPasswordStart(opening, editor)
 
     /**
      * Show the secret [field] of the item [itemId] on its page ([IphoneTrustModel.showSecret]): only while that item is on

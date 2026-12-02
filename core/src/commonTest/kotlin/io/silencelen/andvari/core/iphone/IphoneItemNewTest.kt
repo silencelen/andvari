@@ -173,14 +173,14 @@ class IphoneItemNewTest {
     fun theAddPressAndTheKinds() {
         val b = Bed()
         val ids = b.ids()
-        assertEquals(ADD, ids[ids.indexOf(IphoneVaultRows.SEARCH) + 1], "directly after the search")
+        assertEquals(ADD, ids[ids.indexOf(IphoneVaultRows.SEARCH) + 3], "directly after the search, its sort and its kind")
         assertEquals(IphonePlaceholder.ITEM_ADD, assertIs<IphoneText.Ph>(b.press(ADD).label).placeholder)
         assertFalse(b.m.addKindsAsked)
         b.tap(ADD)
         assertTrue(b.m.addKindsAsked, "the model holds the ask")
         val asked = b.ids()
         val at = asked.indexOf(IphoneVaultRows.SEARCH)
-        assertEquals(KINDS.map { "$ADD.$it" } + "$ADD.cancel", asked.subList(at + 1, at + 5), "the kinds in its place")
+        assertEquals(KINDS.map { "$ADD.$it" } + "$ADD.cancel", asked.subList(at + 3, at + 7), "the kinds in its place")
         assertFalse(ADD in asked, "the press is gone")
         for (kind in KINDS) assertEquals(KIND_WORDS.getValue(kind), assertIs<IphoneText.Ph>(b.press("$ADD.$kind").label).placeholder, kind)
         val cancel = b.press("$ADD.cancel")
@@ -188,7 +188,7 @@ class IphoneItemNewTest {
         assertEquals(IphonePressStyle.QUIET, cancel.style)
         b.tap("$ADD.cancel")
         assertFalse(b.m.addKindsAsked)
-        assertEquals(ADD, b.ids()[b.ids().indexOf(IphoneVaultRows.SEARCH) + 1], "cancel puts it back")
+        assertEquals(ADD, b.ids()[b.ids().indexOf(IphoneVaultRows.SEARCH) + 3], "cancel puts it back")
 
         // An item's page: no Add; the ask goes when it opens.
         b.tap(ADD)
@@ -245,7 +245,7 @@ class IphoneItemNewTest {
         b.actions.closeItem()
         val numbers = ArrayList<Long>()
         numbers += e
-        val above = b.ids().takeWhile { it != IphoneVaultRows.SEARCH }
+        val above = b.ids().takeWhile { it != IphoneVaultRows.SEARCH }.filter { it != IphoneVaultRows.SYNC }
         for (kind in KINDS) {
             val n = b.add(kind)
             assertTrue(numbers.none { it >= n }, "$kind: a new number")
@@ -253,7 +253,8 @@ class IphoneItemNewTest {
             val ids = b.ids()
             val id = "$NEW$n"
             val fields = when (kind) {
-                "login" -> listOf("username", "password", "address", "totp")
+                // A login's Generate press stands directly under its password.
+                "login" -> listOf("username", "password", "generate", "address", "totp")
                 "card" -> listOf("cardholder", "cardNumber", "expMonth", "expYear", "cardCode", "postalCode")
                 else -> emptyList()
             } + "notes"
