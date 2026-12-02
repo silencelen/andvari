@@ -1,11 +1,13 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.ActionResult
+import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.ItemVersionView
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AttachmentContent
+import io.silencelen.andvari.core.client.CsvImport
 import io.silencelen.andvari.core.app.AttachmentRules
 import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.CardInput
@@ -19,6 +21,7 @@ import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.DeletionScreen
 import io.silencelen.andvari.core.app.DeviceLinkHost
 import io.silencelen.andvari.core.app.DuplicateClusterView
+import io.silencelen.andvari.core.app.HealthView
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.ForgetEarlierResult
 import io.silencelen.andvari.core.app.ForgetUnknownDeletion
@@ -153,6 +156,9 @@ class IphoneTrustModel(
             settingsFor = null
             shutSettingsSignOutAsk()
         }
+        letGoBackup()
+        sharingFor = null
+        importSource = null
         // The content that goes is asked to close the health view opened for it, before it is retired below.
         letGoHealth()
         // What a lock cut short is the next unlock's content's to say: the model keeps nothing of the closed content.
@@ -2130,6 +2136,7 @@ class IphoneTrustModel(
         listVaults = false
         addKinds = false
         settingsFor = shown
+        backupPageOpens()
     }
 
     /**
@@ -2140,6 +2147,7 @@ class IphoneTrustModel(
     internal fun closeSettings() {
         if (settingsFor == null) return
         settingsFor = null
+        backupPageGoes()
         shutSettingsSignOutAsk()
     }
 
@@ -2160,6 +2168,117 @@ class IphoneTrustModel(
             return null
         } ?: return null
         return shown to view
+    }
+
+    /** The content the Sharing page of the open vault was opened for, while that page stands; null while the list stands. */
+    private var sharingFor: GuardedContent? = null
+
+    /** Whether this model holds a Sharing page at all, of whatever content. */
+    internal val sharingHeld: Boolean get() = sharingFor != null
+
+    /**
+     * Sharing on the vault's list: its page of the shared vaults, read only, stands in place of the list, for the content
+     * handed now. Only while the list stands (no item's page, no editor, no new item's editor, no Trash held or being
+     * opened, no Password health, Settings or import's page) and neither the engine nor the content is busy; otherwise
+     * nothing changes. The list's open choices close. Nothing is asked of the engine: the page draws the shared vaults the
+     * snapshot lists at each drawing.
+     */
+    internal fun openSharing() {
+        val shown = listedContent() ?: return
+        if (itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null) return
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return
+        }
+        if (state.trash != null || state.csvImport != null || state.busy || appBusy()) return
+        listKinds = false
+        listVaults = false
+        addKinds = false
+        sharingFor = shown
+    }
+
+    /** The Sharing page's way back: the list stands again, its search, sort and filters as they were. */
+    internal fun closeSharing() {
+        sharingFor = null
+        // A create still asked is answered to a page that is gone: its answer says nothing and empties nothing.
+        sharingCreate?.left = true
+    }
+
+    /** Whether the Sharing page stands: opened for the content handed now. */
+    internal fun sharingOnShow(): Boolean {
+        val held = sharingFor ?: return false
+        return held === listedContent()
+    }
+
+    /** A create of a shared vault asked on the Sharing page: the content it was asked in, and whether the page was left since. */
+    private class SharingCreate(val content: GuardedContent) {
+        var left = false
+    }
+
+    /** The create of a shared vault asked last, while its ask runs; null once it ended. */
+    private var sharingCreate: SharingCreate? = null
+
+    /**
+     * Whether a create of a shared vault runs for the content handed now: the Sharing page's press refuses meanwhile. A
+     * create asked in a content that went (a lock, a new content, the model's close) holds nothing.
+     */
+    internal fun sharingCreating(): Boolean {
+        val running = sharingCreate ?: return false
+        return running.content === listedContent()
+    }
+
+    /** Whether the Sharing page's create may be pressed: the page stands alone, nothing is busy and no create runs. */
+    internal fun sharingCreateFree(): Boolean = !sharingCreating() && sharingAlone() != null
+
+    /**
+     * The content of the Sharing page while it stands with no other page over it (no item's page, no editor, no new
+     * item's editor, no Trash held or being opened, no Password health, Settings or import's page) and neither the engine
+     * nor the content is busy; null otherwise.
+     */
+    private fun sharingAlone(): GuardedContent? {
+        if (!sharingOnShow()) return null
+        val shown = listedContent() ?: return null
+        if (itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null) return null
+        val busy = try {
+            val state = shown.state
+            state.trash != null || state.csvImport != null || state.busy || api.snapshot.busy
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            true
+        }
+        return if (busy) null else shown
+    }
+
+    /** Whether [asked] is still the create that runs, for the Sharing page that stands now as it stood when it was asked. */
+    private fun sharingCreateHolds(asked: SharingCreate): Boolean =
+        sharingCreate === asked && !asked.left && sharingFor === asked.content && asked.content === listedContent()
+
+    /**
+     * Create a shared vault on the Sharing page: the engine creates one this account owns ([SharedVaultsApi.createVault]),
+     * once, with [name] trimmed as Android trims it, by the road of every account's action ([runSaying], said as [run]
+     * says it). Only where the page stands alone and nothing is busy ([sharingAlone]), the name is not blank and no
+     * create runs for this content; otherwise nothing is launched and null is answered. The answer is said, and handed to
+     * [after], only while the page still stands as it was asked ([sharingCreateHolds]); a late one says nothing. The
+     * mark of the create is let go when its work ends, whatever the end; one asked in a content that went holds nothing.
+     */
+    internal fun createSharedVaultAnswering(name: String, after: (VaultActionResult) -> Unit): Job? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || sharingCreating()) return null
+        val shown = sharingAlone() ?: return null
+        val asked = SharingCreate(shown)
+        sharingCreate = asked
+        val job = try {
+            runSaying({ vaults.createVault(trimmed) }, { r -> if (sharingCreateHolds(asked)) wordsFor(r) else null }) { r ->
+                if (sharingCreateHolds(asked)) after(r)
+            }
+        } catch (t: Throwable) {
+            if (sharingCreate === asked) sharingCreate = null
+            throw t
+        }
+        job.invokeOnCompletion { if (sharingCreate === asked) sharingCreate = null }
+        return job
     }
 
     /**
@@ -2219,6 +2338,157 @@ class IphoneTrustModel(
         shown.closeImport()
     }
 
+    /** One opening of the import's first page, for [content]: a later opening is another one, even for the same content. */
+    private class ImportSourcePage(val content: GuardedContent) {
+        /** Whether the export steps are open; closed at every opening. */
+        var helpOpen = false
+
+        /** The page's answer line: the engine's message, or why the chosen file was not handed; null where none. */
+        var said: IphoneText? = null
+    }
+
+    /** The import's first page, while it stands for the content it was opened for; null while the list stands. */
+    private var importSource: ImportSourcePage? = null
+
+    /** The content a chosen file is handed to, while that runs; null otherwise. */
+    private var importSourceAsking: GuardedContent? = null
+
+    /**
+     * Import on the vault's list: the import's first page stands in place of the list, for the content handed now, its
+     * export steps closed and no answer line. Only while the list stands (no item's page, no editor, no new item's
+     * editor, no Trash held or being opened, no Password health or Settings page) where something can be saved
+     * ([IphoneVaultRows.canAdd]), no import is open and neither the engine nor the content is busy; otherwise nothing
+     * changes. The list's open choices close. Nothing is asked of the engine.
+     */
+    internal fun openImportSource() {
+        val shown = listedContent() ?: return
+        if (itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null) return
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return
+        }
+        if (state.trash != null || state.csvImport != null || state.busy || appBusy() || !IphoneVaultRows.canAdd(state)) return
+        listKinds = false
+        listVaults = false
+        addKinds = false
+        importSource = ImportSourcePage(shown)
+    }
+
+    /** The first page's way back, or Cancel: the list stands again as it was, and the page's answer line goes with it. */
+    internal fun closeImportSource() {
+        importSource = null
+    }
+
+    /** Whether the import's first page stands: opened for the content handed now. */
+    internal fun importSourceOnShow(): Boolean = importSourceIn() != null
+
+    /** The opening of the first page on show, while it stands for the content handed now; null otherwise. */
+    private fun importSourceIn(): ImportSourcePage? {
+        val page = importSource ?: return null
+        return if (page.content === listedContent()) page else null
+    }
+
+    /** Whether the export steps are open on the first page on show. */
+    internal val importHelpOpen: Boolean get() = importSourceIn()?.helpOpen == true
+
+    /** The answer line of the first page on show; null where none. */
+    internal val importSourceSaid: IphoneText? get() = importSourceIn()?.said
+
+    /** The press that opens and hides the export steps, only while the first page stands. */
+    internal fun toggleImportHelp() {
+        val page = importSourceIn() ?: return
+        page.helpOpen = !page.helpOpen
+    }
+
+    /**
+     * A file chosen on the import's first page, read whole: the engine reads it and plans its import, once
+     * ([VaultContent.importCsv]), only while that page stands and no other file chosen there is being handed; otherwise
+     * nothing is launched, null is answered and [bytes] are overwritten with zeros before this returns. The page's answer
+     * line goes at once. The page is looked at again where the launched work starts: gone by then, the engine is asked
+     * nothing. The array holds only zeros once the work ended, whatever its end. The answer is handed to [after], and
+     * taken only while that same opening of the page still stands ([importSourceAnswered]).
+     */
+    internal fun importCsvAnswering(bytes: ByteArray, after: (ActionResult) -> Unit): Job? {
+        var handed = false
+        try {
+            val page = importSourceIn() ?: return null
+            val shown = page.content
+            if (importSourceAsking === shown) return null
+            page.said = null
+            importSourceAsking = shown
+            val job = try {
+                scope.launchOvertakable(onFault = { if (importSourceIn() === page) fault(null) }) {
+                    try {
+                        if (importSourceIn() !== page) return@launchOvertakable
+                        val r = shown.importCsv(bytes)
+                        importSourceAnswered(page, r)
+                        after(r)
+                    } finally {
+                        bytes.fill(0)
+                        if (importSourceAsking === shown) importSourceAsking = null
+                    }
+                }
+            } catch (t: Throwable) {
+                if (importSourceAsking === shown) importSourceAsking = null
+                throw t
+            }
+            handed = true
+            // A launch that never ran its block leaves the bytes and the mark too: both go when the job ends.
+            job.invokeOnCompletion {
+                bytes.fill(0)
+                if (importSourceAsking === shown) importSourceAsking = null
+            }
+            return job
+        } finally {
+            if (!handed) bytes.fill(0)
+        }
+    }
+
+    /**
+     * The engine's answer [r] to a file of [page], as Android says it: taken only while that opening still stands. The
+     * model's own contained failure is said once above the screen; a failure or a not-done with a message stands in the
+     * page's answer line; a done lets the page go, so the import's own page follows and the list after it.
+     */
+    private fun importSourceAnswered(page: ImportSourcePage, r: ActionResult) {
+        if (importSourceIn() !== page) return
+        if (r === Contained.FAILED) {
+            fault(null)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }
+        when {
+            r is ActionResult.Ok -> importSource = null
+            !message.isNullOrEmpty() -> page.said = IphoneText.Plain(message)
+        }
+    }
+
+    /**
+     * The phone found the chosen file past the import's room ([CsvImport.MAX_BYTES]): the engine is asked nothing and the
+     * first page's answer line says the most the import takes, while that page stands and no file is being handed.
+     */
+    internal fun importTooLarge() {
+        val page = importSourceChoosing() ?: return
+        page.said = IphoneText.ph(IphonePlaceholder.IMPORT_TOO_LARGE, IphoneItemRows.sizeText(CsvImport.MAX_BYTES.toLong()))
+    }
+
+    /** The phone could not read the chosen file: the not-read line on the first page, while it stands and no file is being handed. */
+    internal fun importNotRead() {
+        val page = importSourceChoosing() ?: return
+        page.said = IphoneSentences.placeholder(IphonePlaceholder.ATTACHMENT_NOT_READ)
+    }
+
+    /** The first page on show, while no file chosen there is being handed; null otherwise. */
+    private fun importSourceChoosing(): ImportSourcePage? {
+        val page = importSourceIn() ?: return null
+        return if (importSourceAsking === page.content) null else page
+    }
+
     /**
      * The Settings page goes, by its way back or because its content was let go: a plain sign-out question open on it
      * closes with it, so it can never stand undrawn and come back at its second step; a switch's question stays.
@@ -2226,6 +2496,290 @@ class IphoneTrustModel(
     private fun shutSettingsSignOutAsk() {
         if (askKind == AskKind.SIGN_OUT && signOutAskOpen?.switching == false) closeAsks()
     }
+
+    /** One opening of the Settings page: a later opening is another one, even for the same content; null while none stands. */
+    private var backupOpening: Any? = null
+
+    /** The answer line of the section Vault backup, for [backupOpening]; null where none. */
+    private var backupSaidHeld: IphoneText? = null
+
+    /** The content an opening of an export is awaited on, from a press of the section Vault backup; null otherwise. */
+    private var exportAsking: GuardedContent? = null
+
+    /** The answer line of the section Vault backup, while the Settings page of this opening stands; null otherwise. */
+    internal val backupSaid: IphoneText? get() = if (settingsOnShow()) backupSaidHeld else null
+
+    /** A new opening of the Settings page: the section's answer line of an earlier one goes. */
+    private fun backupPageOpens() {
+        backupOpening = Any()
+        backupSaidHeld = null
+    }
+
+    /** The Settings page goes, by its way back: its answer line goes, and an answer that comes later says nothing. */
+    private fun backupPageGoes() {
+        backupOpening = null
+        backupSaidHeld = null
+    }
+
+    /** The content goes (a lock, a new content, the model's close): the page's opening, its answer line and the mark go. */
+    private fun letGoBackup() {
+        backupPageGoes()
+        exportAsking = null
+        letGoExport()
+    }
+
+    /**
+     * A press of the section Vault backup: the engine opens an export of [kind], once ([VaultContent.openExport]), only
+     * while the Settings page stands, neither the engine nor the content is busy, no export is open
+     * ([IphoneVaultRows.backupEnabled]) and no other opening is awaited; otherwise nothing is launched and null is
+     * answered. The answer is said in the section's line, as Android says it, only while the same opening of the page
+     * stands for the same content; it is handed to [after]. The mark that refuses a second ask goes when the work ends,
+     * whatever its end, and with the content.
+     */
+    internal fun openExportAnswering(kind: io.silencelen.andvari.core.app.ExportKind, after: (ActionResult) -> Unit): Job? {
+        if (exportAsking != null || !settingsOnShow()) return null
+        val shown = listedContent() ?: return null
+        val opening = backupOpening ?: return null
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (!IphoneVaultRows.backupEnabled(appBusy(), state)) return null
+        exportAsking = shown
+        val job = try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = shown.openExport(kind)
+                    backupAnswered(shown, opening, r)
+                    after(r)
+                } finally {
+                    if (exportAsking === shown) exportAsking = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (exportAsking === shown) exportAsking = null
+            throw t
+        }
+        // A launch that never ran its block leaves the mark too: it goes when the job ends.
+        job.invokeOnCompletion { if (exportAsking === shown) exportAsking = null }
+        return job
+    }
+
+    /**
+     * The engine's answer [r] to a press of the section, as Android's: the model's own contained failure is said once
+     * above the screen; else a failure's or a not-done's message stands in the section's line, and anything else clears
+     * it. Taken only while [opening] of the Settings page still stands for [shown].
+     */
+    private fun backupAnswered(shown: GuardedContent, opening: Any, r: ActionResult) {
+        if (r === Contained.FAILED) {
+            fault(null)
+            return
+        }
+        if (backupOpening !== opening || listedContent() !== shown) return
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }
+        backupSaidHeld = if (message.isNullOrEmpty()) null else IphoneText.Plain(message)
+    }
+
+    /** The export the content handed now holds open, with that content; null where none. */
+    private fun exportOpen(): Pair<GuardedContent, io.silencelen.andvari.core.app.ExportView>? {
+        val shown = listedContent() ?: return null
+        val view = try {
+            shown.state.exporting
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        } ?: return null
+        return shown to view
+    }
+
+    /**
+     * A vault's choice on the export's page: the engine includes [vaultId] or leaves it out ([VaultContent.setExportVault]),
+     * only where an export is open, not busy, and lists that vault as one that is not the personal vault; otherwise
+     * nothing is asked.
+     */
+    internal fun setExportVault(vaultId: String, included: Boolean) {
+        val (shown, view) = exportOpen() ?: return
+        if (view.busy || view.vaults.none { it.vaultId == vaultId && !it.personal }) return
+        shown.setExportVault(vaultId, included)
+    }
+
+    /**
+     * Cancel on the export's page: the engine closes the export ([VaultContent.closeExport]), only where it is open, not
+     * busy and no file of it is being made. A file of it the phone still holds is let go ([letGoExport]).
+     */
+    internal fun closeExport() {
+        val (shown, view) = exportOpen() ?: return
+        if (view.busy || exportFileMaking) return
+        shown.closeExport()
+        exportOpeningNow()
+    }
+
+    /**
+     * One opening of the export, in the content [shown], numbered [number] by the model. [file] is the mark of the one
+     * file of it that is being made or is with the phone, null while none; [handed] is that file once it was handed.
+     */
+    private class ExportOpening(val shown: GuardedContent, val number: Int) {
+        var file: Any? = null
+        var handed: IphoneFile? = null
+    }
+
+    /** The export's opening the model follows; null while no export is open. */
+    private var exportOpening: ExportOpening? = null
+
+    /** How many openings of an export the model has numbered. */
+    private var exportOpenings = 0
+
+    /**
+     * The number of the export's opening on show: the same while the same export stays open in the content handed now,
+     * a number never given before once it was seen closed or the content changed. Null while none is open. An opening
+     * that is gone is let go of here ([letGoExport]).
+     */
+    internal fun exportOpeningNow(): Int? {
+        val open = exportOpen()
+        val held = exportOpening
+        if (held != null && (open == null || held.shown !== open.first)) letGoExport()
+        if (open == null) return null
+        val now = exportOpening ?: ExportOpening(open.first, ++exportOpenings).also { exportOpening = it }
+        return now.number
+    }
+
+    /** A file of the export's opening is being made: not yet handed to the phone. */
+    internal val exportFileMaking: Boolean get() = exportOpening.let { it != null && it.file != null && it.handed == null }
+
+    /** A file of the export's opening is being made, or is with the phone and its end has not come. */
+    internal val exportFileRuns: Boolean get() = exportOpening?.file != null
+
+    /**
+     * The export's opening goes (closed, a lock, a new content, the model's close): its file, if one is with the phone, is
+     * let go as not saved ([IphoneFile.notSaved]), which leaves only zeros in its bytes. The opening goes first, so that
+     * this end tells the engine nothing.
+     */
+    private fun letGoExport() {
+        val held = exportOpening ?: return
+        exportOpening = null
+        val file = held.handed
+        held.file = null
+        held.handed = null
+        file?.notSaved()
+    }
+
+    /**
+     * The save press of a CSV export: the engine makes the file once ([VaultContent.csvFile]) with [acknowledged] as the
+     * cells' tick, only for the opening [opening] of a CSV export that stands, is not busy and has no file being made or
+     * with the phone; otherwise nothing is launched and null is answered. A null file hands nothing and tells nothing (the
+     * view says why). A file made while the same opening still stands goes to [after] once, with the engine's name; its
+     * end is told to the engine once ([exportFileEnded]). A file not handed has its bytes zeroed.
+     */
+    internal fun exportCsvAnswering(acknowledged: Boolean, opening: Int, after: (IphoneFile) -> Unit): Job? =
+        exportFileAnswering(io.silencelen.andvari.core.app.ExportKind.CSV, opening, after) { shown -> shown.csvFile(acknowledged) }
+
+    /**
+     * The file of an export of [kind], made once by [make] in the content on show, for the opening [opening] of such an
+     * export that stands, is not busy and has no file being made or with the phone; otherwise nothing is launched and
+     * null is answered. A null file hands nothing and tells nothing (the view says why). A file made while the same
+     * opening still stands goes to [after] once, with the engine's name; its end is told to the engine once
+     * ([exportFileEnded]). A file not handed has its bytes zeroed.
+     */
+    private fun exportFileAnswering(
+        kind: io.silencelen.andvari.core.app.ExportKind,
+        opening: Int,
+        after: (IphoneFile) -> Unit,
+        make: suspend (GuardedContent) -> io.silencelen.andvari.core.app.ExportFile?,
+    ): Job? {
+        if (exportOpeningNow() != opening) return null
+        val held = exportOpening ?: return null
+        val (shown, view) = exportOpen() ?: return null
+        if (held.file != null || view.kind != kind || view.busy) return null
+        val mark = Any()
+        held.file = mark
+        val job = try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                var made: io.silencelen.andvari.core.app.ExportFile? = null
+                var handed = false
+                try {
+                    if (exportStands(held, mark)) made = make(shown)
+                    val got = made
+                    if (got != null && exportStands(held, mark)) {
+                        val file = IphoneFile(got.bytes, got.fileName) { end -> exportFileEnded(held, mark, end) }
+                        held.handed = file
+                        handed = true
+                        after(file)
+                    }
+                } finally {
+                    if (!handed) {
+                        made?.bytes?.fill(0)
+                        if (held.file === mark) held.file = null
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            if (held.file === mark && held.handed == null) held.file = null
+            throw t
+        }
+        // A launch that never ran its block leaves the mark too: it goes when the job ends.
+        job.invokeOnCompletion { if (held.file === mark && held.handed == null) held.file = null }
+        return job
+    }
+
+    /** The opening [held] still stands for the content handed now, and [mark] is still its file. */
+    private fun exportStands(held: ExportOpening, mark: Any): Boolean =
+        !closed && held.file === mark && exportOpeningNow() == held.number && exportOpening === held
+
+    /**
+     * What became of the file [mark] of the opening [held], told by the file once: saved under a name tells the engine
+     * [VaultContent.exportSaved] with that name and no folder (the phone names none, as Android's picker does); not saved
+     * tells [VaultContent.exportNotSaved] with nothing written. Only while that opening still stands for the content
+     * handed now; otherwise the engine is told nothing. Either way the opening may make another file.
+     */
+    private fun exportFileEnded(held: ExportOpening, mark: Any, end: IphoneFileEnd) {
+        if (held.file !== mark) return
+        val stands = exportStands(held, mark)
+        held.file = null
+        held.handed = null
+        if (!stands) return
+        when (end) {
+            is IphoneFileEnd.Saved -> held.shown.exportSaved(end.name, "")
+            IphoneFileEnd.NotSaved -> held.shown.exportNotSaved(false)
+        }
+    }
+
+    /**
+     * A backup's tick for attached files: the engine puts them in or leaves them out ([VaultContent.setExportAttachments]),
+     * only where a backup's export is open and not busy, and the copy is not stopped at a jump of the server's counter
+     * (the tick is not drawn then, as on Android); otherwise nothing is asked. The engine holds the value.
+     */
+    internal fun setExportAttachments(include: Boolean) {
+        val (shown, view) = exportOpen() ?: return
+        if (view.busy || view.kind != io.silencelen.andvari.core.app.ExportKind.BACKUP || exportCopyStopped()) return
+        shown.setExportAttachments(include)
+    }
+
+    /** The open account's copy is stopped at a jump of the server's counter, as the engine's snapshot says. */
+    private fun exportCopyStopped(): Boolean = snapshots.value.account?.restoredStop?.isNotEmpty() == true
+
+    /**
+     * The save press of a backup: the file is made by the road of every export file ([exportFileAnswering]). The two
+     * character arrays are made from [passphrase] and [confirm] exactly as typed only once the making starts, handed to
+     * the engine once ([VaultContent.backupFileChars], which zeroes them), and zeroed here as well when the call ends,
+     * whatever happened. Neither the texts nor the arrays are kept by the model.
+     */
+    internal fun exportBackupAnswering(passphrase: String, confirm: String, opening: Int, after: (IphoneFile) -> Unit): Job? =
+        exportFileAnswering(io.silencelen.andvari.core.app.ExportKind.BACKUP, opening, after) { shown ->
+            val typed = passphrase.toCharArray()
+            val again = confirm.toCharArray()
+            try {
+                shown.backupFileChars(typed, again)
+            } finally {
+                typed.fill(Char(0))
+                again.fill(Char(0))
+            }
+        }
 
     /**
      * Whether the Settings page stands: opened for the content handed now. An item's page, an editor and the Trash are
@@ -2283,12 +2837,14 @@ class IphoneTrustModel(
     /**
      * The opening of Password health goes: the content it was opened for is asked to close its view
      * ([VaultContent.closeHealth]) once, where that content is not retired; nothing is asked where none is held. What its
-     * breach check said goes, and a check it still waits for is no longer its: that answer says nothing.
+     * breach check said goes, and a check it still waits for is no longer its: that answer says nothing. The sign of
+     * its last copy goes too.
      */
     private fun letGoHealth() {
         healthAsking = null
         healthBreachesRunning = null
         healthBreachesSaidHeld = null
+        healthCopySign = null
         val held = healthFor ?: return
         healthFor = null
         if (!held.retired) held.closeHealth()
@@ -2522,6 +3078,136 @@ class IphoneTrustModel(
         val shown = healthWritable() ?: return null
         if (healthGroup(shown, signature, null, marked = true) == null) return null
         return healthRun(shown, after) { it.restoreDuplicates(signature) }
+    }
+
+    /**
+     * The choice to list the snoozed logins too: an open question of the copies closes, and the content is told [show]
+     * ([VaultContent.setHealthShowSnoozed]) once, only while the page stands. The model keeps no state of it.
+     */
+    internal fun setHealthShowSnoozed(show: Boolean) {
+        healthAsking = null
+        if (!healthOnShow()) return
+        listedContent()?.setHealthShowSnoozed(show)
+    }
+
+    /**
+     * Stop snoozing: at once, the engine brings the login [itemId] back ([VaultContent.unsnoozeLogin]), only while nothing
+     * is busy, no action of the page runs, the vault can save and that login stands snoozed in the view; its answer goes
+     * the page's one road ([healthRun]).
+     */
+    internal fun unsnoozeLoginAnswering(itemId: String, after: (ActionResult) -> Unit): Job? {
+        healthAsking = null
+        val shown = healthWritable() ?: return null
+        val snoozed = try {
+            shown.state.health?.staleness?.any { it.itemId == itemId && it.snoozed } == true
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            false
+        }
+        if (!snoozed) return null
+        return healthRun(shown, after) { it.unsnoozeLogin(itemId) }
+    }
+
+    /**
+     * A check run's start: the content starts it over every listed login ([VaultContent.startCheckRun] with false) or
+     * over those never checked (true), once, only while the copies could be acted on ([healthWritable]), no run is on and
+     * the list holds a login (one never checked, for the second). The run is the engine's: the model keeps none of it.
+     */
+    internal fun startCheckRun(neverCheckedOnly: Boolean) {
+        healthAsking = null
+        val shown = healthWritable() ?: return
+        val h = healthViewOf(shown) ?: return
+        if (h.run != null || h.staleness.isEmpty()) return
+        if (neverCheckedOnly && h.staleness.none { it.neverChecked }) return
+        shown.startCheckRun(neverCheckedOnly)
+    }
+
+    /** Check this login: a run of the one login [itemId] ([VaultContent.checkLogin]), as [startCheckRun] allows, where it is listed. */
+    internal fun checkLogin(itemId: String) {
+        healthAsking = null
+        val shown = healthWritable() ?: return
+        val h = healthViewOf(shown) ?: return
+        if (h.run != null || h.staleness.none { it.itemId == itemId }) return
+        shown.checkLogin(itemId)
+    }
+
+    /**
+     * The password of the login [itemId] for a copy, read now through the content handed ([VaultContent.revealSecret]),
+     * only while the page stands and the view's run stands on that login at [position] and says it has a password.
+     * Nothing of it is held, and nothing is given where the page went while it was read; where a text is given, the page
+     * holds the sign of the copy at [mark] for [COPIED_LINE_MS], with the model's clipboard time of now
+     * ([clipboardClearMs]).
+     */
+    internal fun healthPasswordToCopy(itemId: String, position: Int, mark: String): String? {
+        if (closed || !healthOnShow()) return null
+        val shown = listedContent() ?: return null
+        val run = healthViewOf(shown)?.run ?: return null
+        if (run.itemId != itemId || run.position != position || !run.hasPassword) return null
+        val text = shown.revealSecret(itemId, SecretField.PASSWORD)
+        if (text.isNullOrEmpty() || closed || !healthOnShow()) return null
+        healthCopySign = HealthCopySign(mark, clipboardClearMs(), clockNow() + COPIED_LINE_MS)
+        return text
+    }
+
+    /** The sign of a copy of the Password health page: the [mark] of its press, its clipboard time, and when the sign goes. */
+    internal class HealthCopySign internal constructor(val mark: String, val clearMs: Long, val until: Long)
+
+    /** The sign of the page's last copy, while its time is not over; null otherwise. */
+    private var healthCopySign: HealthCopySign? = null
+
+    /** The sign of the check run's copy that the page shows, while the page stands; null otherwise. */
+    internal val healthCopied: HealthCopySign? get() = healthCopySign?.takeIf { healthOnShow() }
+
+    /** The sign of the page's copy taken off at the first tick at or after its time, as the item page's ([endCopySign]). */
+    private fun endHealthCopySign(now: Long) {
+        val sign = healthCopySign ?: return
+        if (now < sign.until && sign.until - now <= COPIED_LINE_MS) return
+        healthCopySign = null
+    }
+
+    /**
+     * An answer of the check run: the engine writes [result], one of the four answers, on the login [itemId]
+     * ([VaultContent.recordCheck]) once, only while the copies could be acted on ([healthWritable], so never while another
+     * action of the page runs) and the view's run stands on that login at [position] now; otherwise nothing is asked and
+     * null is answered. Its answer goes the page's one road ([healthRun]).
+     */
+    internal fun recordCheckAnswering(itemId: String, position: Int, result: String, after: (ActionResult) -> Unit): Job? {
+        healthAsking = null
+        if (result !in IphoneHealthRows.VERDICTS) return null
+        val shown = healthWritable() ?: return null
+        val run = healthViewOf(shown)?.run ?: return null
+        if (run.itemId != itemId || run.position != position) return null
+        return healthRun(shown, after) { it.recordCheck(itemId, result) }
+    }
+
+    /** Skip of the check run: the content moves on without an answer ([VaultContent.skipCheck]), only while the page stands with a run. */
+    internal fun skipCheck() {
+        healthAsking = null
+        healthWithRun()?.skipCheck()
+    }
+
+    /** Stop of the check run: the content ends it ([VaultContent.stopCheckRun]), only while the page stands with a run. */
+    internal fun stopCheckRun() {
+        healthAsking = null
+        healthWithRun()?.stopCheckRun()
+    }
+
+    /** The content of the page on show while its view has a run on; null otherwise. */
+    private fun healthWithRun(): GuardedContent? {
+        if (closed || !healthOnShow()) return null
+        val shown = listedContent() ?: return null
+        return shown.takeIf { healthViewOf(it)?.run != null }
+    }
+
+    /** [shown]'s health view, where it holds one and its state can be read; null otherwise. */
+    private fun healthViewOf(shown: GuardedContent): HealthView? {
+        if (shown.retired) return null
+        return try {
+            shown.state.health
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            null
+        }
     }
 
     /** The group [signature] among [shown]'s copies, whether or not it may be merged. */
@@ -3073,7 +3759,7 @@ class IphoneTrustModel(
                 return@launch
             }
             answering(place, section, endsLandedAtAsk) {
-                val later = saidInLaterOpening(openingAtAsk, accountAtAsk)
+                val later = saidInLaterOpening(openingAtAsk, accountAtAsk, r.done)
                 if (later != null) {
                     // Answered in a later opening: the same account's runs its screen's step, as any overtaken work does.
                     if (later) after(r)
@@ -3188,17 +3874,19 @@ class IphoneTrustModel(
      * An answer is said only in the opening of the vault it was asked in. [asked] is that opening ([followOpening] at the
      * ask; null when the intent was not asked in the open vault) and [account] its account. Null when the answer arrives
      * in that opening, or while no vault is open (then the rules before this one say it). Otherwise it arrives in a later
-     * opening, and is overtaken: of the same account, it is said as the lock that overtook it, once, where it lands, never
-     * with the result's own words, and true is answered (its screen's step runs, as for any overtaken work); of another
-     * account, nothing of it is said or shown, and false is answered (its screen's step does not run).
+     * opening, and is overtaken: of the same account, true is answered (its screen's step runs, as for any overtaken
+     * work), and what is said follows [done]: work that was done says nothing (it was made, and doing it again would make
+     * it twice), and anything else (an answer that is not done, a throw) is said as the lock that overtook it, once for
+     * the earlier opening, where it lands, never with the result's own words; work that was done does not use up that
+     * once. Of another account, nothing of it is said or shown, and false is answered (its screen's step does not run).
      */
-    private fun saidInLaterOpening(asked: Int?, account: String?): Boolean? {
+    private fun saidInLaterOpening(asked: Int?, account: String?, done: Boolean = false): Boolean? {
         if (asked == null) return null
         val now = api.snapshot
         val on = followOpening(now) ?: return null
         if (on == asked) return null
         if (accountKey(now) != account) return false
-        if (overtookSaidFor != asked) {
+        if (!done && overtookSaidFor != asked) {
             overtookSaidFor = asked
             saidFlow.value = Said(placeOf(now), null, Words.own(ModelLine.LOCK_OVERTOOK), journey = journeyOf(now))
         }
@@ -3680,14 +4368,16 @@ class IphoneTrustModel(
 
     /**
      * The item's page brought to the clock's now: the one-time code's beat ([beatCode]) and the end of a copy's sign
-     * ([endCopySign]). Not while a lock is due now over [s]: nothing of an item is read for a vault that locks. Run at
-     * each tick and at the return to the foreground, so the page is current at once, with no tick between.
+     * ([endCopySign]), that of the Password health page's copy too ([endHealthCopySign]). Not while a lock is due now
+     * over [s]: nothing of an item is read for a vault that locks. Run at each tick and at the return to the foreground,
+     * so the page is current at once, with no tick between.
      */
     private fun followItemOnShow(s: AppSnapshot) {
         if (idleLockDueInMs(s) == 0L) return
         val now = clockNow()
         beatCode(now)
         endCopySign(now)
+        endHealthCopySign(now)
     }
 
     /** A lock that is due is made now, before anything else is done or handed; true when it was. */
@@ -4036,6 +4726,9 @@ class IphoneTrustModel(
         syncNowRunning = null
         adding = null
         settingsFor = null
+        letGoBackup()
+        sharingFor = null
+        importSource = null
         letGoHealth()
         contentFlow.value = null
         followContentState(null)

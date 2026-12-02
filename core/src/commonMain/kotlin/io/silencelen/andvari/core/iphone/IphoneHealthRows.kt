@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CheckRunView
 import io.silencelen.andvari.core.app.HealthPasswordView
 import io.silencelen.andvari.core.app.HealthTilesView
 import io.silencelen.andvari.core.app.HealthView
@@ -11,12 +12,12 @@ import io.silencelen.andvari.core.app.content.ItemText
  * The Password health page of the open vault, in Android's order: a way back that lets the content's view go
  * ([IphoneActions.closeHealth]) and its title; the view's message, where it has one, with a quiet Close
  * ([IphoneActions.dismissHealthMessage]); the engine's message of the page's last breach check that was not done, in the
- * error look ([IphoneActions.healthBreachesSaid]); the seven counts, one line each ([tiles], [tileText], [tileLook]); the
+ * error look ([IphoneActions.healthBreachesSaid]); while a check run is on, the login it stands on ([runRows]); the seven counts, one line each ([tiles], [tileText], [tileLook]); the
  * breach scan's progress while one runs; Check for breaches ([IphoneActions.checkBreaches]), enabled only while nothing
  * is busy, no scan runs and no check of the press waits for its answer; Check again ([IphoneActions.refreshHealth]),
  * enabled only while nothing is busy; the logins with a password under their title, in the view's order, each its name
- * as the vault's list shows it and its line ([passwordLine]), none a press; the copies ([duplicateRows]); and one quiet
- * line for what is not drawn yet.
+ * as the vault's list shows it and its line ([passwordLine]), none a press; the copies ([duplicateRows]); the logins by
+ * when they were last checked ([checkedRows]); and one quiet line for what is not drawn yet.
  */
 internal object IphoneHealthRows {
     const val BACK = "vault.health.back"
@@ -35,6 +36,17 @@ internal object IphoneHealthRows {
     const val DUPLICATE = "vault.health.duplicate"
     const val MARKED_TITLE = "vault.health.marked.title"
     const val MARKED = "vault.health.marked"
+    const val CHECKED = "vault.health.checked"
+    const val CHECKED_TITLE = "vault.health.checked.title"
+    const val CHECKED_LINE = "vault.health.checked.line"
+    const val SHOW_SNOOZED = "vault.health.checked.showSnoozed"
+    const val ALL_SNOOZED = "vault.health.checked.allSnoozed"
+    const val RUN_ALL = "vault.health.checked.runAll"
+    const val RUN_NEVER = "vault.health.checked.runNever"
+    const val RUN = "vault.health.run"
+
+    /** The four answers of the check run, in Android's order and as the content takes them: it worked, it refused the password, gone, could not finish. */
+    internal val VERDICTS: List<String> = listOf("ok", "bad", "gone", "blocked")
 
     /** What stands between the Breached count and what qualifies it, as Android's card says it. */
     private const val HINT_PARTS = " · "
@@ -57,9 +69,11 @@ internal object IphoneHealthRows {
             }
         }
         actions.healthBreachesSaid?.let { rows += IphoneRow.Line(SAID, IphoneText.Plain(it), IphoneLineLook.ERROR) }
+        val free = !s.busy && !state.busy
+        val writable = free && IphoneVaultRows.canAdd(state) && !actions.healthBreachesRuns
+        h.run?.let { rows += runRows(form, it, free, writable, actions) }
         tiles(h.tiles).forEachIndexed { n, t -> rows += IphoneRow.Line("$TILE.$n", IphoneText.Plain(tileText(t)), tileLook(t.bad)) }
         h.scan?.let { rows += IphoneRow.Line(SCAN, IphoneText.ph(IphonePlaceholder.HEALTH_CHECKING, it.done.toString(), it.total.toString()), IphoneLineLook.PLAIN) }
-        val free = !s.busy && !state.busy
         val checkable = free && h.scan == null && !actions.healthBreachesRuns
         rows += form.press(CHECK_BREACHES, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_CHECK_BREACHES), null, IphonePressStyle.SECOND, checkable, false, emptyList()) { _, run ->
             actions.checkBreaches { run.done() }
@@ -73,7 +87,8 @@ internal object IphoneHealthRows {
             rows += IphoneRow.Line("$LOGIN.${p.itemId}", IphoneText.Plain(ItemText.label(p.name)), IphoneLineLook.PLAIN)
             rows += IphoneRow.Line("$LOGIN.${p.itemId}.line", IphoneText.Plain(passwordLine(p)), IphoneLineLook.QUIET)
         }
-        rows += duplicateRows(form, h, free && IphoneVaultRows.canAdd(state) && !actions.healthBreachesRuns, actions)
+        rows += duplicateRows(form, h, writable, actions)
+        rows += checkedRows(form, h, writable, actions)
         // The other lists and the offers are drawn later: one quiet line in their place.
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
@@ -133,7 +148,88 @@ internal object IphoneHealthRows {
         return rows
     }
 
-    /** A quiet press that opens a question: it asks the engine nothing. */
+    /**
+     * The logins by when they were last checked, as Android's Last checked tab draws them: their title and line; the
+     * choice to list the snoozed logins too, whose mark is the view's and whose press asks the opposite of it
+     * ([IphoneActions.setHealthShowSnoozed]); the line that every login is snoozed, where the view says so; while no run is
+     * on and a login is listed, Check every login and, where one was never checked, Check only those never checked
+     * ([IphoneActions.startCheckRun]); then each login in the view's order: its name and username ([nameLine]), its state
+     * (in the error look where its last check failed), its dates where it has any, Check this login
+     * ([IphoneActions.checkLogin]) while no run is on, and Stop snoozing ([IphoneActions.unsnoozeLogin]) where it is
+     * snoozed. Every press but the choice is enabled only while [writable].
+     */
+    private fun checkedRows(form: IphoneForm, h: HealthView, writable: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title(CHECKED_TITLE, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_TAB_STALENESS), true, false)
+        rows += IphoneRow.Line(CHECKED_LINE, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_STALENESS), IphoneLineLook.PLAIN)
+        val show = h.showSnoozed
+        rows += form.choice(SHOW_SNOOZED, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_SHOW_SNOOZED), null, show, true) { actions.setHealthShowSnoozed(!show) }
+        if (h.allSnoozed) rows += IphoneRow.Line(ALL_SNOOZED, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_ALL_SNOOZED), IphoneLineLook.PLAIN)
+        if (h.run == null && h.staleness.isNotEmpty()) {
+            rows += quiet(form,RUN_ALL, IphonePlaceholder.HEALTH_RUN_ALL, writable) { actions.startCheckRun(false) }
+            if (h.staleness.any { it.neverChecked }) {
+                rows += quiet(form,RUN_NEVER, IphonePlaceholder.HEALTH_RUN_NEVER_CHECKED, writable) { actions.startCheckRun(true) }
+            }
+        }
+        for (s in h.staleness) {
+            val login = "$CHECKED.${s.itemId}"
+            rows += IphoneRow.Line(login, IphoneText.Plain(nameLine(s.name, s.username)), IphoneLineLook.PLAIN)
+            rows += IphoneRow.Line("$login.state", IphoneText.Plain(s.state), if (s.failing) IphoneLineLook.ERROR else IphoneLineLook.QUIET)
+            if (s.dates.isNotEmpty()) rows += IphoneRow.Line("$login.dates", IphoneText.Plain(s.dates), IphoneLineLook.QUIET)
+            if (h.run == null) {
+                val itemId = s.itemId
+                rows += quiet(form,"$login.check", IphonePlaceholder.HEALTH_CHECK_THIS, writable) { actions.checkLogin(itemId) }
+            }
+            if (s.snoozed) {
+                val itemId = s.itemId
+                rows += form.press("$login.unsnooze", IphoneSentences.placeholder(IphonePlaceholder.HEALTH_UNSNOOZE), null, IphonePressStyle.QUIET, writable, false, emptyList()) { _, run ->
+                    actions.unsnoozeLogin(itemId) { run.done() }
+                }
+            }
+        }
+        return rows
+    }
+
+    /**
+     * The check run on the login [r] it stands on, as Android's panel draws it: its place in the run, its name and
+     * username ([nameLine]), its site as one safe line where it has one (no press: the page opens no address), where it
+     * has a password the copy of it by the item page's road ([IphoneItemRows.clipRows], read at the tap only through
+     * [IphoneActions.healthPasswordToCopy]), the four answers in Android's order ([VERDICTS]), each enabled only while
+     * [writable], then Skip and Stop, always enabled. Every id holds the run's position and the login's id, and each
+     * press carries the login it was drawn for, so a press kept from the login before asks nothing of the next.
+     */
+    private fun runRows(form: IphoneForm, r: CheckRunView, free: Boolean, writable: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        val itemId = r.itemId
+        val position = r.position
+        val at = "$RUN.$position.$itemId"
+        rows += IphoneRow.Line("$at.position", IphoneText.ph(IphonePlaceholder.HEALTH_RUN_POSITION, position.toString(), r.total.toString()), IphoneLineLook.QUIET)
+        rows += IphoneRow.Line("$at.name", IphoneText.Plain(nameLine(r.name, r.username)), IphoneLineLook.PLAIN)
+        r.site?.let { rows += IphoneRow.Line("$at.site", IphoneText.Plain(ItemText.label(it)), IphoneLineLook.QUIET) }
+        if (r.hasPassword) {
+            val mark = "$at.copy"
+            val sign = (actions.healthCopied as? IphoneTrustModel.HealthCopySign)?.takeIf { it.mark == mark }
+            // The time is read after the tap's text: the copy that gave it set its sign with the time of now.
+            val clearMs = { (actions.healthCopied as? IphoneTrustModel.HealthCopySign)?.takeIf { it.mark == mark }?.clearMs ?: sign?.clearMs ?: 0L }
+            rows += IphoneItemRows.clipRows(form, mark, "$mark.said", sign != null, !free, clearMs) {
+                actions.healthPasswordToCopy(itemId, position, mark)
+            }
+        }
+        for (result in VERDICTS) {
+            rows += form.press("$at.answer.$result", IphoneText.ph(IphonePlaceholder.HEALTH_VERDICT, result), null, IphonePressStyle.QUIET, writable, false, emptyList()) { _, run ->
+                actions.recordCheck(itemId, position, result) { run.done() }
+            }
+        }
+        rows += quiet(form,"$at.skip", IphonePlaceholder.HEALTH_SKIP, true) { actions.skipCheck() }
+        rows += quiet(form,"$at.stop", IphonePlaceholder.HEALTH_STOP, true) { actions.stopCheckRun() }
+        return rows
+    }
+
+    /** A login's name and, where it has one, its username, each as one safe line, joined as Android's Health rows join them. */
+    internal fun nameLine(name: String, username: String): String =
+        ItemText.label(name) + (if (username.isEmpty()) "" else MARK_PARTS + ItemText.label(username))
+
+    /** A quiet press that does [open] once: it opens a question, or asks one plain call of the content. */
     private fun quiet(form: IphoneForm, id: String, label: IphonePlaceholder, enabled: Boolean, open: () -> Unit): IphoneRow.Press =
         form.press(id, IphoneSentences.placeholder(label), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
             open()

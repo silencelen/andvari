@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.ItemSummary
 import io.silencelen.andvari.core.app.ServerPolicy
@@ -25,7 +26,8 @@ import io.silencelen.andvari.core.app.content.VaultSyncState
  * way; else, while the content holds its Trash open ([ContentState.trash]), the Trash's page ([trashRows]); else, while the
  * model holds the Password health page of this content ([IphoneTrustModel.healthOnShow]) and the content its health view
  * ([ContentState.health]), that page ([IphoneHealthRows]); else, while the model holds the Settings page of this content
- * ([IphoneTrustModel.settingsOnShow]), that page ([settingsRows]). Only what the engine's summary of an item gives is drawn ([ItemSummary]), never a secret, and
+ * ([IphoneTrustModel.settingsOnShow]), that page ([settingsRows]); else, while the model holds the Sharing page of this
+ * content ([IphoneTrustModel.sharingOnShow]), that page ([IphoneSharingRows]). Only what the engine's summary of an item gives is drawn ([ItemSummary]), never a secret, and
  * only while the vault is open: the content the model hands goes at a lock, a sign-out or a session's end, and so does
  * everything this list drew of it. The list's key carries the number of the vault's opening ([keyMark]), so that a search
  * typed, or a press kept, in one opening is never read or acted on in the next.
@@ -70,6 +72,7 @@ internal object IphoneVaultRows {
     const val SYNC_NOW = "vault.syncNow"
     const val SYNC_NOW_SAID = "vault.syncNow.said"
     const val HEALTH = "vault.health"
+    const val SHARING = "vault.sharing"
     const val SETTINGS = "vault.settings"
     const val SETTINGS_BACK = "vault.settings.back"
     const val SETTINGS_TITLE = "vault.settings.title"
@@ -79,6 +82,10 @@ internal object IphoneVaultRows {
     const val SETTINGS_ACCOUNT_ID_VALUE = "vault.settings.accountId.value"
     const val SETTINGS_ASKING_LEFT_OUT = "vault.settings.askingLeftOut"
     const val SETTINGS_POLICY = "vault.settings.policy"
+    const val SETTINGS_BACKUP_TITLE = "vault.settings.backup.title"
+    const val SETTINGS_BACKUP_SAID = "vault.settings.backup.said"
+    const val SETTINGS_BACKUP_BACKUP = "vault.settings.backup.backup"
+    const val SETTINGS_BACKUP_CSV = "vault.settings.backup.csv"
     const val SETTINGS_MORE = "vault.settings.more.notDrawn"
     const val SETTINGS_LOCK = "vault.settings.lock"
     const val SETTINGS_SIGN_OUT = "vault.settings.signOut"
@@ -105,8 +112,18 @@ internal object IphoneVaultRows {
             a.deletion == null && a.twoStep == null
     }
 
-    /** The mark of the vault's opening on show for a key of this list, as [model] numbers openings. */
-    fun keyMark(model: IphoneTrustModel): String = MARK + (model.openingNow()?.toString() ?: "-")
+    /**
+     * The mark of the vault's opening on show for a key of this list, as [model] numbers openings, and while an export is
+     * open the number of its opening ([IphoneTrustModel.exportOpeningNow]): what the form keeps for one export (its tick,
+     * a press kept) is never read or acted on in the next.
+     */
+    fun keyMark(model: IphoneTrustModel): String {
+        val export = model.exportOpeningNow()?.let { EXPORT_MARK + it }.orEmpty()
+        return MARK + (model.openingNow()?.toString() ?: "-") + export
+    }
+
+    /** What a key of this list carries after the vault's mark while an export is open. */
+    private const val EXPORT_MARK = "+export"
 
     /**
      * The search typed into [form] reaches the open content's query once per change: the engine is asked only when the
@@ -153,6 +170,14 @@ internal object IphoneVaultRows {
             rows += lockPress(form, s, actions)
             return rows
         }
+        // The export the content holds open stands next, in place of every other page of the open vault.
+        val exporting = content?.state?.exporting
+        if (content != null && exporting != null) {
+            rows += above(form, model, s, actions)
+            rows += IphoneExportRows.rows(form, exporting, model.exportOpeningNow(), model.exportFileMaking, model.exportFileRuns, actions)
+            rows += lockPress(form, s, actions)
+            return rows
+        }
         if (content != null && onShow != null) {
             rows += above(form, model, s, actions)
             rows += IphoneItemRows.rows(form, content, onShow, s.busy, actions)
@@ -187,7 +212,21 @@ internal object IphoneVaultRows {
         val account = s.account
         if (content != null && account != null && model.settingsOnShow()) {
             rows += above(form, model, s, actions)
-            rows += settingsRows(form, account, s, content.state.busy, actions)
+            rows += settingsRows(form, account, s, content.state, model.backupSaid, actions)
+            return rows
+        }
+        // The import's first page of this content stands in place of the search, the items and the Add.
+        if (content != null && model.importSourceOnShow()) {
+            rows += above(form, model, s, actions)
+            rows += IphoneImportRows.sourceRows(form, model.importHelpOpen, model.importSourceSaid, s.busy, actions)
+            rows += lockPress(form, s, actions)
+            return rows
+        }
+        // The Sharing page of this content stands in place of the search, the items and the Add, drawn from this snapshot.
+        if (content != null && account != null && model.sharingOnShow()) {
+            rows += above(form, model, s, actions)
+            rows += IphoneSharingRows.rows(form, account, actions)
+            rows += lockPress(form, s, actions)
             return rows
         }
         // The field is what the query is: a list built after the form was dropped (an account's screen came and went)
@@ -222,12 +261,14 @@ internal object IphoneVaultRows {
                 },
             )
         }
+        if (state != null && canAdd(state)) rows += importPress(form, model, state, s, actions)
         if (state != null) rows += healthPress(form, model, state, s, actions)
         if (state != null) rows += syncNowPress(form, model, state, s, actions)
         if (state != null) rows += trashPress(form, model, s, actions)
+        if (state != null) rows += sharingPress(form, model, state, s, actions)
         if (state != null) rows += settingsPress(form, model, state, s, actions)
         rows += lockPress(form, s, actions)
-        // Sharing is drawn later: one quiet line in its place.
+        // What is not drawn yet: one quiet line in its place.
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
     }
@@ -392,6 +433,20 @@ internal object IphoneVaultRows {
         }
 
     /**
+     * Sharing, a quiet press on the list, enabled only while neither the engine nor the content is busy: its page of the
+     * shared vaults, read only, stands in place of the list ([IphoneActions.openSharing], [IphoneSharingRows]). It asks the
+     * engine nothing.
+     */
+    private fun sharingPress(form: IphoneForm, model: IphoneTrustModel, state: ContentState, s: AppSnapshot, actions: IphoneActions): IphoneRow =
+        form.press(SHARING, IphoneSentences.placeholder(IphonePlaceholder.SHARING), null, IphonePressStyle.QUIET, !s.busy && !state.busy, false, emptyList()) { _, run ->
+            model.trashSaidGoes()
+            // The field's text is held by the engine's query while the page stands, as for an item's page.
+            run.setFlag(SEARCH_HELD, true)
+            actions.openSharing()
+            run.done()
+        }
+
+    /**
      * Settings, a quiet press on the list, enabled only while neither the engine nor the content is busy: its page stands
      * in place of the list ([IphoneActions.openSettings]).
      */
@@ -408,11 +463,13 @@ internal object IphoneVaultRows {
      * The Settings page, in Android's order: a way back to the list ([IphoneActions.closeSettings]) and its title; the
      * account's email; the account ID with its title and line, in groups of four ([accountIdGroups]); on a copy stopped at
      * a jump of the server's counter, the note that the settings that ask the server are left out; the server's policy
-     * ([policyLines]); one quiet line for the sections not drawn yet; a Lock as the list's; and the lock screen's sign-out
-     * ([IphoneLockRows.signOut]), its press or its question, enabled only while neither the engine nor the content
-     * ([contentBusy]) is busy.
+     * ([policyLines]); the section Vault backup: its title, the answer of its last press [said] where there is one, in the
+     * error look, and its two presses, enabled as [backupEnabled] says; one quiet line for the sections not drawn yet; a
+     * Lock as the list's; and the lock screen's sign-out ([IphoneLockRows.signOut]), its press or its question, enabled
+     * only while neither the engine nor the content ([state]) is busy.
      */
-    private fun settingsRows(form: IphoneForm, account: AccountSnapshot, s: AppSnapshot, contentBusy: Boolean, actions: IphoneActions): List<IphoneRow> {
+    private fun settingsRows(form: IphoneForm, account: AccountSnapshot, s: AppSnapshot, state: ContentState, said: IphoneText?, actions: IphoneActions): List<IphoneRow> {
+        val contentBusy = state.busy
         val rows = ArrayList<IphoneRow>()
         // Leaving the page asks nothing of the engine: the way back is never held.
         rows += form.back(SETTINGS_BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), true) { actions.closeSettings() }
@@ -426,11 +483,25 @@ internal object IphoneVaultRows {
             rows += IphoneRow.Line(SETTINGS_ASKING_LEFT_OUT, IphoneSentences.placeholder(IphonePlaceholder.SETTINGS_ASKING_LEFT_OUT), IphoneLineLook.QUIET)
         }
         policyLines(account.policy).forEachIndexed { n, text -> rows += IphoneRow.Line("$SETTINGS_POLICY.$n", text, IphoneLineLook.QUIET) }
+        rows += IphoneRow.Title(SETTINGS_BACKUP_TITLE, IphoneSentences.placeholder(IphonePlaceholder.VAULT_BACKUP), true, false)
+        said?.let { rows += IphoneRow.Line(SETTINGS_BACKUP_SAID, it, IphoneLineLook.ERROR) }
+        val backup = backupEnabled(s.busy, state)
+        rows += exportPress(form, SETTINGS_BACKUP_BACKUP, IphonePlaceholder.EXPORT_BACKUP, IphonePressStyle.MAIN, backup, ExportKind.BACKUP, actions)
+        rows += exportPress(form, SETTINGS_BACKUP_CSV, IphonePlaceholder.EXPORT_CSV, IphonePressStyle.SECOND, backup, ExportKind.CSV, actions)
         rows += IphoneRow.Line(SETTINGS_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         rows += lockPress(form, s, actions, SETTINGS_LOCK)
         rows += IphoneLockRows.signOut(form, SETTINGS_SIGN_OUT, SETTINGS_SIGN_OUT_ASK, !s.busy && !contentBusy, actions)
         return rows
     }
+
+    /** The section Vault backup's presses are enabled, as Android's: nothing is busy and no export is open. */
+    internal fun backupEnabled(appBusy: Boolean, state: ContentState): Boolean = !appBusy && !state.busy && state.exporting == null
+
+    /** A press of the section Vault backup: it asks the engine to open an export of [kind] ([IphoneActions.openExport]). */
+    private fun exportPress(form: IphoneForm, id: String, words: IphonePlaceholder, style: IphonePressStyle, enabled: Boolean, kind: ExportKind, actions: IphoneActions): IphoneRow =
+        form.press(id, IphoneSentences.placeholder(words), null, style, enabled, false, emptyList()) { _, run ->
+            actions.openExport(kind) { run.done() }
+        }
 
     /** The account ID in groups of four, four groups a line, as Android writes it. */
     internal fun accountIdGroups(id: String): String = id.chunked(4).chunked(4).joinToString("\n") { it.joinToString(" ") }
@@ -445,6 +516,20 @@ internal object IphoneVaultRows {
         if (!p.known) IphoneSentences.placeholder(IphonePlaceholder.POLICY_NOT_READ) else null,
         p.capturesKeptLine?.let { IphoneSentences.line(it) },
     )
+
+    /**
+     * Import, a quiet press on the list, drawn only where something can be saved ([canAdd]) and enabled only while neither
+     * the engine nor the content is busy: the import's first page stands in place of the list
+     * ([IphoneActions.openImportSource], [IphoneImportRows.sourceRows]). It asks the engine nothing.
+     */
+    private fun importPress(form: IphoneForm, model: IphoneTrustModel, state: ContentState, s: AppSnapshot, actions: IphoneActions): IphoneRow =
+        form.press(IphoneImportRows.ROOT, IphoneSentences.placeholder(IphonePlaceholder.IMPORT_CSV), null, IphonePressStyle.QUIET, !s.busy && !state.busy, false, emptyList()) { _, run ->
+            model.trashSaidGoes()
+            // The field's text is held by the engine's query while the page stands, as for an item's page.
+            run.setFlag(SEARCH_HELD, true)
+            actions.openImportSource()
+            run.done()
+        }
 
     /**
      * Password health, a quiet press on the list, enabled only while neither the engine nor the content is busy: its page

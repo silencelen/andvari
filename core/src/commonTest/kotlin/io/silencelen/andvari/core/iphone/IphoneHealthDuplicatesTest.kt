@@ -191,6 +191,7 @@ class IphoneHealthDuplicatesTest {
         const val SEP = "  ·  "
 
         val TILES = (0 until 7).map { "$TILE$it" }
+        val CHECKED = listOf("vault.health.checked.title", "vault.health.checked.line", "vault.health.checked.showSnoozed")
 
         fun tiles() = HealthTilesView(2, 0, 0, null, null, 0, 0, 0)
 
@@ -244,7 +245,7 @@ class IphoneHealthDuplicatesTest {
             "${GROUP}s2", m("s2", "c"), m("s2", "c") + ".keep", m("s2", "d"), m("s2", "d") + ".keep", "${GROUP}s2.mergeRefusal", "${GROUP}s2.notDuplicates",
             MARKED_TITLE, "${MARKED}s3", "${MARKED}s3.putBack",
         )
-        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + groups + MORE, page(b))
+        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + groups + CHECKED + MORE, page(b))
         assertEquals(IphonePlaceholder.HEALTH_TAB_DUPLICATES, ph(assertIs<IphoneRow.Title>(b.all().single { it.id == DUPLICATES }).text, "title").placeholder)
         val head = ph(b.line("${GROUP}s1").text, "group")
         assertEquals(IphonePlaceholder.HEALTH_DUPLICATES, head.placeholder)
@@ -263,7 +264,7 @@ class IphoneHealthDuplicatesTest {
         val none = Bed()
         none.api.view = view(emptyList(), emptyList())
         none.open()
-        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES, MORE), page(none))
+        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + CHECKED + MORE, page(none))
         none.crashes.none()
     }
 

@@ -536,13 +536,22 @@ internal object IphoneItemRows {
      */
     private fun copyRows(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, mark: String, busy: Boolean, give: () -> String?): List<IphoneRow> {
         val owner = page.owner
-        val signed = page.copied == mark
+        return clipRows(form, "$mark.${page.itemId}", mark + SAID, page.copied == mark, busy, { owner.clipboardClearMs() }, give)
+    }
+
+    /**
+     * The quiet press of a copy under [id], for the time [clearMs] gives, [give] read at the tap only; while [signed] (a
+     * copy of this press made, its time not yet over), the press reads that it copied and one quiet line stands under
+     * [said] directly after it: what the system does with the copy, counted over the clip's own time in whole seconds
+     * ([IphoneForm.clipTime]). The item's page and the check run of the Password health page copy by this one road.
+     */
+    internal fun clipRows(form: IphoneForm, id: String, said: String, signed: Boolean, busy: Boolean, clearMs: () -> Long, give: () -> String?): List<IphoneRow> {
         val label = IphoneSentences.placeholder(if (signed) IphonePlaceholder.ITEM_COPIED else IphonePlaceholder.ITEM_COPY)
-        val press = form.clipPress("$mark.${page.itemId}", label, null, IphonePressStyle.QUIET, !busy, { owner.clipboardClearMs() }, give)
+        val press = form.clipPress(id, label, null, IphonePressStyle.QUIET, !busy, clearMs, give)
         if (!signed) return listOf(press)
-        val seconds = IphoneForm.clipTime(owner.clipboardClearMs()) / 1_000L
-        val said = counted(seconds, IphonePlaceholder.ITEM_COPIED_NOTE, IphonePlaceholder.ITEM_COPIED_NOTE_ONE)
-        return listOf(press, IphoneRow.Line(mark + SAID, said, IphoneLineLook.QUIET))
+        val seconds = IphoneForm.clipTime(clearMs()) / 1_000L
+        val note = counted(seconds, IphonePlaceholder.ITEM_COPIED_NOTE, IphonePlaceholder.ITEM_COPIED_NOTE_ONE)
+        return listOf(press, IphoneRow.Line(said, note, IphoneLineLook.QUIET))
     }
 
     /**

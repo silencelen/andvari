@@ -171,6 +171,7 @@ class IphoneHealthBreachesTest {
         const val SEP = "  ·  "
 
         val TILES = (0 until 7).map { "$TILE$it" }
+        val CHECKED = listOf("vault.health.checked.title", "vault.health.checked.line", "vault.health.checked.showSnoozed")
 
         fun tiles() = HealthTilesView(2, 0, 0, null, null, 0, 0, 0)
 
@@ -207,7 +208,7 @@ class IphoneHealthBreachesTest {
     fun thePageDrawsItsRowsInAndroidsOrder() {
         val plain = Bed()
         plain.open()
-        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES, MORE), page(plain))
+        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + CHECKED + MORE, page(plain))
         assertEquals(IphonePlaceholder.HEALTH_TAB_PASSWORDS, ph(assertIs<IphoneRow.Title>(plain.all().single { it.id == PASSWORDS }).text, "title").placeholder)
         assertEquals(IphonePlaceholder.HEALTH_CHECK_BREACHES, ph(plain.press(CHECK).label, "press").placeholder)
         plain.crashes.none()
@@ -220,7 +221,7 @@ class IphoneHealthBreachesTest {
         b.api.view = view(listOf(login("a", "k9-one"), login("b", "k9-two")), ScanProgressView(2, 5))
         b.seen()
         val logins = listOf("${LOGIN_ROW}a", "${LOGIN_ROW}a.line", "${LOGIN_ROW}b", "${LOGIN_ROW}b.line")
-        assertEquals(listOf(BACK, TITLE, SAID) + TILES + listOf(SCAN, CHECK, REFRESH, PASSWORDS) + logins + listOf(DUPLICATES, MORE), page(b))
+        assertEquals(listOf(BACK, TITLE, SAID) + TILES + listOf(SCAN, CHECK, REFRESH, PASSWORDS) + logins + listOf(DUPLICATES) + CHECKED + MORE, page(b))
         val scan = ph(b.line(SCAN).text, "scan")
         assertEquals(IphonePlaceholder.HEALTH_CHECKING, scan.placeholder)
         assertEquals(listOf("2", "5"), scan.args)
@@ -485,6 +486,7 @@ class IphoneHealthBreachesTest {
                 is IphoneRow.Title -> row.text
                 is IphoneRow.Press -> row.label
                 is IphoneRow.Back -> row.label
+                is IphoneRow.Pick -> row.label
                 else -> null
             }
             when (text) {

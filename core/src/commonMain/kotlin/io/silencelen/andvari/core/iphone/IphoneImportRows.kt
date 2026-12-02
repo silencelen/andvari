@@ -2,9 +2,12 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CsvImportView
+import io.silencelen.andvari.core.app.ImportBucketView
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.SpaceFor
 import io.silencelen.andvari.core.app.content.SpaceVerdict
+import io.silencelen.andvari.core.client.CsvImport
+import io.silencelen.andvari.core.client.ImportHelp
 
 /**
  * The import's plan and its run, while the content holds a CSV import open ([ContentState.csvImport]), as a page of its
@@ -34,6 +37,60 @@ internal object IphoneImportRows {
     const val CANCEL = "$ROOT.cancel"
     const val CLOSE = "$ROOT.close"
 
+    const val SOURCE_PAGE = "$ROOT.source"
+    const val SOURCE_BACK = "$SOURCE_PAGE.back"
+    const val SOURCE_TITLE = "$SOURCE_PAGE.title"
+    const val SOURCE_SOURCES = "$SOURCE_PAGE.sources"
+    const val SOURCE_PLAIN_TEXT = "$SOURCE_PAGE.plainText"
+    const val SOURCE_HELP = "$SOURCE_PAGE.help"
+    const val SOURCE_SAID = "$SOURCE_PAGE.said"
+    const val SOURCE_CHOOSE = "$SOURCE_PAGE.choose"
+
+    /**
+     * The import's first page, before a file is chosen, in Android's order: a way back (Android's Cancel); the title; the
+     * apps a file may come from, quiet; the warning that the file holds everything in plain text, in the error look; the
+     * press that opens and hides the export steps and, while [helpOpen], every source of [ImportHelp.SOURCES] with its
+     * label, its steps numbered from one and its note where it has one; the answer line [said], in the error look; and
+     * the press that asks the phone for the file, its room the import's own ([CsvImport.MAX_BYTES]), enabled while the
+     * engine is not [busy].
+     */
+    fun sourceRows(form: IphoneForm, helpOpen: Boolean, said: IphoneText?, busy: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        // Leaving the page asks nothing of the engine: the way back is never held.
+        rows += form.back(SOURCE_BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), true) { actions.closeImportSource() }
+        rows += IphoneRow.Title(SOURCE_TITLE, IphoneSentences.placeholder(IphonePlaceholder.IMPORT_CSV), false, false)
+        rows += IphoneRow.Line(SOURCE_SOURCES, IphoneSentences.placeholder(IphonePlaceholder.IMPORT_SOURCES), IphoneLineLook.QUIET)
+        rows += IphoneRow.Line(SOURCE_PLAIN_TEXT, IphoneSentences.placeholder(IphonePlaceholder.IMPORT_PLAIN_TEXT), IphoneLineLook.ERROR)
+        val helpWords = if (helpOpen) IphonePlaceholder.IMPORT_HELP_HIDE else IphonePlaceholder.IMPORT_HELP
+        rows += form.press(SOURCE_HELP, IphoneSentences.placeholder(helpWords), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+            actions.toggleImportHelp()
+            run.done()
+        }
+        if (helpOpen) {
+            ImportHelp.SOURCES.forEachIndexed { n, s ->
+                rows += IphoneRow.Title("$SOURCE_HELP.$n", IphoneText.Plain(s.label), true, false)
+                s.steps.forEachIndexed { i, step -> rows += IphoneRow.Line("$SOURCE_HELP.$n.$i", IphoneText.Plain("${i + 1}. $step"), IphoneLineLook.PLAIN) }
+                s.note?.let { rows += IphoneRow.Line("$SOURCE_HELP.$n.note", IphoneText.Plain(it), IphoneLineLook.QUIET) }
+            }
+        }
+        said?.let { rows += IphoneRow.Line(SOURCE_SAID, it, IphoneLineLook.ERROR) }
+        val room = CsvImport.MAX_BYTES.toLong()
+        rows += form.fileAskPress(SOURCE_CHOOSE, IphoneSentences.placeholder(IphonePlaceholder.IMPORT_CHOOSE_FILE), null, IphonePressStyle.SECOND, !busy, { room }) { asked, run ->
+            when (asked) {
+                is IphoneAsked.Read -> actions.importCsv(asked.bytes) { run.done() }
+                is IphoneAsked.TooLarge -> {
+                    actions.importTooLarge()
+                    run.done()
+                }
+                IphoneAsked.NotRead -> {
+                    actions.importNotRead()
+                    run.done()
+                }
+            }
+        }
+        return rows
+    }
+
     /** What stands between the names of a bucket, as Android joins them. */
     private const val NAMES = ", "
 
@@ -50,10 +107,7 @@ internal object IphoneImportRows {
         if (v.vaultChoices.isEmpty()) rows += IphoneRow.Line(VAULT_NAME, IphoneText.Plain(v.vaultName), IphoneLineLook.PLAIN)
         rows += IphoneRow.Line(COUNT, IphoneText.ph(IphonePlaceholder.IMPORT_COUNT, v.toImport.toString()), IphoneLineLook.PLAIN)
         v.counts.forEachIndexed { n, c -> rows += IphoneRow.Line("$COUNTS.$n", IphoneText.Plain(c), IphoneLineLook.PLAIN) }
-        v.buckets.forEachIndexed { n, b ->
-            rows += IphoneRow.Line("$BUCKET.$n", IphoneText.Plain(b.title + " (" + b.count + ")"), IphoneLineLook.PLAIN)
-            if (b.names.isNotEmpty()) rows += IphoneRow.Line("$BUCKET.$n.names", IphoneText.Plain(b.names.joinToString(NAMES)), IphoneLineLook.QUIET)
-        }
+        rows += bucketRows(BUCKET, v.buckets)
         spaceLine(state)?.let { rows += IphoneRow.Line(SPACE, it, IphoneLineLook.ERROR) }
         v.errors.forEachIndexed { n, e -> rows += IphoneRow.Line("$ERRORS.$n", IphoneText.Plain(e), IphoneLineLook.ERROR) }
         v.progress?.let { rows += IphoneRow.Line(PROGRESS, IphoneText.ph(IphonePlaceholder.IMPORT_PROGRESS, it.done.toString(), it.total.toString()), IphoneLineLook.PLAIN) }
@@ -72,6 +126,19 @@ internal object IphoneImportRows {
                 actions.closeImport()
                 run.done()
             }
+        }
+        return rows
+    }
+
+    /**
+     * Buckets as Android draws them, for the import's plan and the export's warnings alike: per bucket its title with the
+     * count in brackets, then its names joined, quiet, where it has names. The rows' ids are [root] and the bucket's place.
+     */
+    fun bucketRows(root: String, buckets: List<ImportBucketView>): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        buckets.forEachIndexed { n, b ->
+            rows += IphoneRow.Line("$root.$n", IphoneText.Plain(b.title + " (" + b.count + ")"), IphoneLineLook.PLAIN)
+            if (b.names.isNotEmpty()) rows += IphoneRow.Line("$root.$n.names", IphoneText.Plain(b.names.joinToString(NAMES)), IphoneLineLook.QUIET)
         }
         return rows
     }
@@ -103,7 +170,7 @@ internal object IphoneImportRows {
      * A vault's id as part of a row's id: letters, digits and the dash as they are, every other character as an
      * underscore, its code in hex and an underscore, so two ids never give the same part.
      */
-    private fun idPart(id: String): String = buildString {
+    internal fun idPart(id: String): String = buildString {
         for (c in id) {
             if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-') append(c) else append('_').append(c.code.toString(16)).append('_')
         }

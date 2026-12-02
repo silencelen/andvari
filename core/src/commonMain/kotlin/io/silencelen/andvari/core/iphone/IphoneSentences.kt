@@ -280,6 +280,18 @@ internal object IphoneApproved {
     /** {0} the address that was typed or scanned, whole; {1} the address the card names. */
     const val CARD_OTHER_ADDRESS_BODY =
         "The server at {0} showed an identity card made for a different address, {1}. andvari didn't connect, and nothing of yours was sent. The address may be wrong, the server may have moved, or someone may be imitating it. Check the address with the person who runs the server."
+
+    /** {0} the sender's name as the server reports it. */
+    const val INCOMING_CONFIRM_FIRST = "{0} wants to share a vault with you. Confirm them on this device first."
+
+    /** Stands in for the vault's name, which nothing decrypted. */
+    const val VAULT_KEY_MISSING_TITLE = "A shared vault andvari can't open"
+
+    /** The mark on the vault's row until the server confirms. */
+    const val VAULT_CHANGE_WAITING_MARK = "waiting for the server"
+
+    /** {0} the member's label, {1} the vault's name, {2} the day the offer ends. The note while the offer is open. */
+    const val OWNERSHIP_OFFER_NOTE = "You asked {0} to take over “{1}”. They can accept until {2}."
 }
 
 /** A line with a count before its noun: [one], whose words carry the 1 and the noun for one, when [n] is 1; otherwise [many] with [slots] and then the count, which is its last value. */
@@ -436,6 +448,20 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     TRASH_UNREADABLE("no readable version: it can only be deleted forever", words = "No version of this item can be read, so it can only be deleted forever."),
     TRASH_PURGE("delete forever", words = "Delete forever"),
     TRASH_PURGE_CONFIRM("delete forever, now", words = "Delete it forever now"),
+    SHARING("sharing: shared vaults, people, links", words = "Sharing"),
+    SHARED_VAULTS("shared vaults", words = "Shared vaults"),
+    VAULT_YOU("you", words = "You"),
+    VAULT_OWNER("owner", words = "Owner: {0}"),
+    VAULT_REMOVED_BY_OWNER("the owner removed you from this vault", words = "The owner removed you from this vault."),
+    VAULT_DELETED_IN_GRACE("deleted; can be restored until", words = "Deleted. It can be restored until {0}."),
+    VAULT_HELD_UNTIL("this device keeps a copy until", words = "This device keeps a copy until {0}."),
+    VAULT_OFFER("ownership offered to", words = "{0} has been asked to become this vault's owner."),
+    VAULT_OFFER_TO_YOU("you were offered this vault's ownership", words = "You've been asked to become this vault's owner. As its owner you would manage its members, and only you could rename it, hand it over or delete it."),
+    VAULT_NAME_IN_LINE_NOT_KNOWN("a vault whose name this phone does not know", words = "a vault whose name this device doesn't know"),
+    VAULT_NAME_NOT_KNOWN("a shared vault whose name you will see once you accept it", words = "You'll see this vault's name once you accept it."),
+    VAULT_NAME_NOT_KNOWN_TITLE("a vault whose name this device does not know, as its name", words = "A vault whose name this device doesn't know"),
+    VAULT_NAME_FIELD("vault name", words = "Vault name"),
+    VAULT_CREATE("create a shared vault", words = "Create a shared vault"),
     SYNC_NOW("sync now", words = "Sync now"),
     SETTINGS("settings", words = "Settings"),
     ACCOUNT_ID_TITLE("your account ID", words = "Your account ID"),
@@ -445,6 +471,21 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     IMPORT_COUNT("items to import"),
     IMPORT_PROGRESS("importing"),
     IMPORT_CONFIRM("import", words = "Import"),
+    IMPORT_TOO_LARGE("this file is larger than the import takes", words = "This file is too large to import. The most andvari takes is {0}."),
+    IMPORT_CHOOSE_FILE("choose file…", words = "Choose a file"),
+    IMPORT_SOURCES("works with exports from Chrome, Edge, Brave, Opera, Firefox, Bitwarden, 1Password 8 or newer, LastPass and Safari; the file itself decides how it is read", words = "Works with exports from Chrome, Edge, Brave, Opera, Firefox, Bitwarden, 1Password 8 or newer, LastPass and Safari. andvari reads each file by what's in it."),
+    IMPORT_PLAIN_TEXT("this file holds every secret in plain text; nothing is uploaded, each item is encrypted on this device; afterwards delete the file and empty the trash", words = "This file holds every password in plain text. Nothing is uploaded: each item is encrypted on this device. When the import is done, delete the file, and empty your phone's trash if it keeps deleted files."),
+    IMPORT_HELP("how do I export from…?", words = "How to export from another app"),
+    IMPORT_HELP_HIDE("hide the export steps", words = "Hide the export steps"),
+    EXPORT_BACKUP("export an encrypted backup", words = "Export an encrypted backup"),
+    EXPORT_CSV("export a CSV", words = "Export a CSV file"),
+    EXPORT_COUNT("items in the export", words = "{0} items in this export"),
+    EXPORT_COUNT_ONE("one item in the export", words = "1 item in this export"),
+    VAULT_BACKUP("vault backup", words = "Vault backup"),
+    EXPORT_CHOOSE_PLACE("choose where to save it", words = "Choose where to save it"),
+    EXPORT_FILES("include attached files", words = "Include attached files ({0})"),
+    EXPORT_PASSPHRASE("backup passphrase", words = "Backup passphrase"),
+    EXPORT_PASSPHRASE_AGAIN("backup passphrase again", words = "Type it again"),
     POLICY_AUTO_LOCK("locks after N idle seconds (server policy)", words = "Locks after {0} seconds without use, as your server sets."),
     POLICY_AUTO_LOCK_ONE("locks after one idle second (server policy)", words = "Locks after 1 second without use, as your server sets."),
     POLICY_CLIPBOARD("clears a copied secret after N seconds (server policy)", words = "Clears a copied password after {0} seconds, as your server sets."),
@@ -519,6 +560,18 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     HEALTH_NOT_DUPLICATES("not duplicates", words = "Not duplicates"),
     HEALTH_MARKED_NOT_DUPLICATES("copies marked as not duplicates", words = "Marked as not duplicates"),
     HEALTH_PUT_BACK("put back on the list", words = "Put back on the list"),
+    HEALTH_TAB_STALENESS("tab: when last checked", words = "Last checked"),
+    HEALTH_STALENESS("logins by when they were last checked", words = "Logins by when you last checked them"),
+    HEALTH_SHOW_SNOOZED("show snoozed logins too", words = "Show snoozed logins too"),
+    HEALTH_ALL_SNOOZED("every login is snoozed for now", words = "Every login is snoozed for now."),
+    HEALTH_UNSNOOZE("unsnooze", words = "Stop snoozing"),
+    HEALTH_RUN_ALL("check every login, worst first", words = "Check every login, most urgent first"),
+    HEALTH_RUN_NEVER_CHECKED("check the never-checked only", words = "Check only those never checked"),
+    HEALTH_CHECK_THIS("check this login", words = "Check this login"),
+    HEALTH_RUN_POSITION("checking login, of"),
+    HEALTH_VERDICT("what happened"),
+    HEALTH_SKIP("skip", words = "Skip"),
+    HEALTH_STOP("stop the check", words = "Stop checking"),
     TIME_NOT_KNOWN("not known", words = "Not known"),
     HISTORY("earlier versions", words = "Earlier versions"),
     HISTORY_HIDE("hide the earlier versions", words = "Hide earlier versions"),

@@ -168,7 +168,7 @@ class IphoneTrashPageTest {
         val b = Bed()
         val ids = b.ids()
         val at = ids.indexOf(LOCK)
-        assertEquals(listOf(TRASH, IphoneVaultRows.SETTINGS), ids.subList(at - 2, at), "$ids")
+        assertEquals(listOf(TRASH, IphoneVaultRows.SHARING, IphoneVaultRows.SETTINGS), ids.subList(at - 3, at), "$ids")
         val p = b.press(TRASH)
         assertEquals(IphonePressStyle.QUIET, p.style, "quiet")
         assertEquals(IphonePlaceholder.TRASH, ph(p.label, "label").placeholder, "label")

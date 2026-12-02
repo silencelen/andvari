@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.ActionResult
+import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AskOperatorResult
 import io.silencelen.andvari.core.app.CodeResult
@@ -554,6 +555,41 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun restoreDuplicates(signature: String, answer: (ActionResult?) -> Unit) =
         answerOnce(answer) { after -> model.restoreDuplicatesAnswering(signature, after) }
 
+    /**
+     * The choice to list the snoozed logins too ([IphoneTrustModel.setHealthShowSnoozed]): the content is told [show]
+     * ([VaultContent.setHealthShowSnoozed]), only while the page stands. The choice's state is the view's alone.
+     */
+    fun setHealthShowSnoozed(show: Boolean) = model.setHealthShowSnoozed(show)
+
+    /** Stop snoozing of a snoozed login ([IphoneTrustModel.unsnoozeLoginAnswering]), at once. [answer] as above. */
+    fun unsnoozeLogin(itemId: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.unsnoozeLoginAnswering(itemId, after) }
+
+    /** A check run over every listed login, or over those never checked ([IphoneTrustModel.startCheckRun]). */
+    fun startCheckRun(neverCheckedOnly: Boolean) = model.startCheckRun(neverCheckedOnly)
+
+    /** Check this login: a run of the one login [itemId] ([IphoneTrustModel.checkLogin]). */
+    fun checkLogin(itemId: String) = model.checkLogin(itemId)
+
+    /** The password of the run's login for a copy ([IphoneTrustModel.healthPasswordToCopy]), read at the tap; null where none is given. */
+    fun healthPasswordToCopy(itemId: String, position: Int, mark: String): String? = model.healthPasswordToCopy(itemId, position, mark)
+
+    /** The sign of the run's copy that the page shows, with its mark and clipboard time; null while none is. */
+    val healthCopied: Any? get() = model.healthCopied
+
+    /**
+     * An answer of the check run on the login [itemId] at [position] ([IphoneTrustModel.recordCheckAnswering]), only while
+     * the run stands on that login. [answer] gets the engine's answer, or null where nothing was launched.
+     */
+    fun recordCheck(itemId: String, position: Int, result: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.recordCheckAnswering(itemId, position, result, after) }
+
+    /** Skip of the check run ([IphoneTrustModel.skipCheck]): it moves on and nothing is written. */
+    fun skipCheck() = model.skipCheck()
+
+    /** Stop of the check run ([IphoneTrustModel.stopCheckRun]). */
+    fun stopCheckRun() = model.stopCheckRun()
+
     /** The question of the copies open on the page, while its group and member are in the view; null otherwise. */
     val healthDuplicateAsked: Any? get() = model.healthDuplicateAsked
 
@@ -574,6 +610,30 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun closeSettings() = model.closeSettings()
 
     /**
+     * Sharing on the vault's list: its page of the shared vaults, read only, stands in place of the list
+     * ([IphoneTrustModel.openSharing]), only while the list stands and nothing is busy. Nothing is asked of the engine.
+     */
+    fun openSharing() = model.openSharing()
+
+    /** The Sharing page's way back: the list stands again as it was ([IphoneTrustModel.closeSharing]). */
+    fun closeSharing() = model.closeSharing()
+
+    /**
+     * Create a shared vault on the Sharing page ([IphoneTrustModel.createSharedVaultAnswering]): the engine creates one
+     * this account owns, once, named [name] trimmed, only while the page stands with no other page over it, nothing is
+     * busy, the name is not blank and no other create runs for this content. [answer] gets the engine's answer while the
+     * page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun createSharedVault(name: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.createSharedVaultAnswering(name, after) }
+
+    /** Whether a create of a shared vault runs for the content handed now ([IphoneTrustModel.sharingCreating]). */
+    val sharingCreating: Boolean get() = model.sharingCreating()
+
+    /** Whether the Sharing page's create may be pressed now ([IphoneTrustModel.sharingCreateFree]). */
+    val sharingCreateFree: Boolean get() = model.sharingCreateFree()
+
+    /**
      * A vault's choice on the import's page ([IphoneTrustModel.setImportVaultAnswering]): the engine plans the import again
      * for [vaultId], once, only where the import offers that vault and no other ask of the page runs; null when nothing
      * was asked of the engine.
@@ -589,6 +649,65 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /** Cancel or Close on the import's page: the engine closes the import ([IphoneTrustModel.closeImport]). */
     fun closeImport() = model.closeImport()
+
+    /**
+     * Import on the vault's list: the import's first page stands in place of the list
+     * ([IphoneTrustModel.openImportSource]), only while the list stands, something can be saved and nothing is busy.
+     * Nothing is asked of the engine.
+     */
+    fun openImportSource() = model.openImportSource()
+
+    /** The way back of the import's first page: the list stands again as it was ([IphoneTrustModel.closeImportSource]). */
+    fun closeImportSource() = model.closeImportSource()
+
+    /** Open or hide the export steps on the import's first page ([IphoneTrustModel.toggleImportHelp]). */
+    fun toggleImportHelp() = model.toggleImportHelp()
+
+    /**
+     * A file read whole on the import's first page ([IphoneTrustModel.importCsvAnswering]): the engine reads it and plans
+     * its import, once, only while that page stands and no other file is being handed; [bytes] hold only zeros once the
+     * work ended, and at once where nothing was launched. [answer] gets the engine's answer, or null where none came.
+     */
+    fun importCsv(bytes: ByteArray, answer: (ActionResult?) -> Unit) = answerOnce(answer) { after -> model.importCsvAnswering(bytes, after) }
+
+    /** A file past the import's room: said on the import's first page ([IphoneTrustModel.importTooLarge]). */
+    fun importTooLarge() = model.importTooLarge()
+
+    /** A file that could not be read: said on the import's first page ([IphoneTrustModel.importNotRead]). */
+    fun importNotRead() = model.importNotRead()
+
+    /**
+     * A press of Settings' section Vault backup ([IphoneTrustModel.openExportAnswering]): the engine opens an export of
+     * [kind], once, only while the Settings page stands, nothing is busy, no export is open and no other opening is
+     * awaited; null when nothing was asked of the engine.
+     */
+    fun openExport(kind: io.silencelen.andvari.core.app.ExportKind, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openExportAnswering(kind, after) }
+
+    /** A vault's choice on the export's page ([IphoneTrustModel.setExportVault]): [included] is whether it goes in. */
+    fun setExportVault(vaultId: String, included: Boolean) = model.setExportVault(vaultId, included)
+
+    /** Cancel on the export's page: the engine closes the export ([IphoneTrustModel.closeExport]). */
+    fun closeExport() = model.closeExport()
+
+    /**
+     * The export's save press, for a CSV ([IphoneTrustModel.exportCsvAnswering]): the engine makes the file once, with
+     * [acknowledged] as the cells' tick, for the export's opening [opening]; [answer] gets the one file to hand the phone,
+     * or null where nothing was made or nothing is to be handed. Its end is told to the engine by the file itself.
+     */
+    fun saveExportCsv(acknowledged: Boolean, opening: Int, answer: (IphoneFile?) -> Unit) =
+        answerOnce(answer) { after -> model.exportCsvAnswering(acknowledged, opening, after) }
+
+    /** A backup's tick for attached files ([IphoneTrustModel.setExportAttachments]): [include] is whether they go in. */
+    fun setExportAttachments(include: Boolean) = model.setExportAttachments(include)
+
+    /**
+     * The export's save press, for a backup ([IphoneTrustModel.exportBackupAnswering]): the engine makes the file once
+     * from [passphrase] and [confirm] as typed, for the export's opening [opening]; [answer] gets the one file to hand the
+     * phone, or null where nothing was made or nothing is to be handed. Its end is told to the engine by the file itself.
+     */
+    fun saveExportBackup(passphrase: String, confirm: String, opening: Int, answer: (IphoneFile?) -> Unit) =
+        answerOnce(answer) { after -> model.exportBackupAnswering(passphrase, confirm, opening, after) }
 
     /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
     fun openItem(itemId: String) = model.openItem(itemId)

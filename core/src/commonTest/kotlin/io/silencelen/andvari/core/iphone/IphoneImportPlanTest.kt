@@ -350,6 +350,39 @@ class IphoneImportPlanTest {
     }
 
     @Test
+    fun aDirectRunTheViewDoesNotOfferAsksNothing() {
+        val cases = listOf(
+            "done" to view(done = "done-a"),
+            "kept" to view(error = "stop-a", kept = true),
+            "stopped without retry" to view(error = "stop-a", retryable = false),
+            "empty" to view(toImport = 0),
+            "busy" to view(busy = true),
+        )
+        for ((what, v) in cases) {
+            val b = Bed()
+            b.show(v)
+            val answers = ArrayList<ActionResult?>()
+            b.actions.confirmImport { answers += it }
+            assertEquals(0, b.api.confirms, what)
+            assertEquals(listOf<ActionResult?>(null), answers, what)
+            b.crashes.none()
+        }
+    }
+
+    @Test
+    fun aDirectVaultChoiceTheViewDoesNotOfferOrWhileBusyAsksNothing() {
+        val b = Bed()
+        b.show(view(choices = listOf(first, second)))
+        val answers = ArrayList<ActionResult?>()
+        b.actions.setImportVault("v-none") { answers += it }
+        b.show(view(choices = listOf(first, second), busy = true))
+        b.actions.setImportVault(second.vaultId) { answers += it }
+        assertEquals(emptyList(), b.api.vaultsAsked)
+        assertEquals(listOf<ActionResult?>(null, null), answers)
+        b.crashes.none()
+    }
+
+    @Test
     fun aContainedFaultIsSaidOnce() {
         val b = Bed()
         b.show(view())
