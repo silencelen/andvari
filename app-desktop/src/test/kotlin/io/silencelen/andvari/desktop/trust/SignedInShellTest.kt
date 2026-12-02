@@ -91,6 +91,28 @@ class SignedInShellTest {
     }
 
     @Test
+    fun removeFromThisDeviceAsksFirstOnASharedVaultsRow() {
+        val screens = src("VaultScreens.kt")
+        assertTrue(screens.contains("if (v.canRemoveFromDevice) Quieter(UiText.of(CopyKey.REMOVE_FROM_THIS_DEVICE), enabled = !s.busy) { confirmRemove = true }"))
+        val call = "vaults.removeFromThisDevice(v)"
+        val at = ArrayList<Int>()
+        var from = 0
+        for (i in 0 until 50) {
+            val hit = screens.indexOf(call, from)
+            if (hit < 0) break
+            at.add(hit)
+            from = hit + call.length
+        }
+        assertEquals(1, at.size, "the call stands once")
+        val lineStart = screens.lastIndexOf('\n', at[0]) + 1
+        val before = screens.substring(lineStart, at[0])
+        assertTrue(before.trimStart().startsWith("confirmButton ="), before)
+        assertTrue(before.contains("confirmRemove = false;"), before)
+        assertTrue(screens.contains("text = { Say(Placeholder.HELD_REMOVE_CONFIRM) }"))
+        assertTrue(screens.contains("if (confirmRemove && v.canRemoveFromDevice) {"))
+    }
+
+    @Test
     fun anOwnerRenamesThroughTheContentAndOthersAreRefusedInItsWords() {
         val (api, m) = unlocked()
         val fake = assertNotNull(api.fakeContent)

@@ -2,17 +2,20 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.TwoStepEnrolment
+import io.silencelen.andvari.core.app.TwoStepKey
 import io.silencelen.andvari.core.app.TwoStepResult
 import io.silencelen.andvari.core.app.TwoStepScreen
 
 /**
  * Settings' card Two-step sign-in, in Android's order. Closed, it is the title and one quiet press that asks the engine
  * to open the two-step screen ([IphoneActions.openTwoStep]), with the answer said under it. Open, it is the title; the
- * line that two-step sign-in is on or off; while it is on with no setup under way, the master password, the code, Turn
- * off ([IphoneActions.turnOffTwoStepWithPassword]) and one quiet line where Android's press for a new key stands;
- * otherwise one quiet line where Android's fields and presses stand, which are not drawn yet (with an enrolment too,
- * whose key is never read here); the answer said at the card; and Close last ([IphoneActions.closeTwoStep]). Nothing
- * here turns two-step sign-in on.
+ * line that two-step sign-in is on or off; while a setup is under way, its key as text, the code and Verify
+ * ([IphoneActions.confirmTwoStep]), or the line that the key has expired once the engine dropped it; while it is on with
+ * no setup under way, the master password, the code, Turn off ([IphoneActions.turnOffTwoStepWithPassword]) and one
+ * quiet line where Android's press for a new key stands; while it is off with no setup under way, the master password
+ * and Turn on ([IphoneActions.startTwoStep]), which starts a setup; the answer said at the card; and Close last
+ * ([IphoneActions.closeTwoStep]).
  */
 internal object IphoneTwoStepRows {
     const val ROOT = "vault.settings.twoStep"
@@ -20,12 +23,19 @@ internal object IphoneTwoStepRows {
     const val OPEN = "$ROOT.open"
     const val SAID = "$ROOT.said"
     const val STATE = "$ROOT.state"
-    const val MORE = "$ROOT.more.notDrawn"
     const val CLOSE = "$ROOT.close"
     const val MASTER_FIELD = "$ROOT.password"
     const val CODE_FIELD = "$ROOT.code"
     const val TURN_OFF = "$ROOT.turnOff"
     const val NEW_KEY = "$ROOT.newKey.notDrawn"
+    const val QR = "$ROOT.qr.notDrawn"
+    const val TYPE_KEY = "$ROOT.typeKey"
+    const val KEY = "$ROOT.key"
+    const val VERIFY_FIELD = "$ROOT.verifyCode"
+    const val VERIFY = "$ROOT.verify"
+    const val KEY_GONE = "$ROOT.keyGone"
+    const val TURN_ON_FIELD = "$ROOT.turnOnPassword"
+    const val TURN_ON = "$ROOT.turnOn"
 
     /** The card is offered as Android offers it: not on a copy stopped at a jump of the server's counter. */
     fun offered(account: AccountSnapshot): Boolean = account.restoredStop.isEmpty()
@@ -36,10 +46,12 @@ internal object IphoneTwoStepRows {
     /** The card for the two-step screen [screen] of the snapshot [s], with what [model] says in the two-step section. */
     fun rows(form: IphoneForm, model: IphoneTrustModel, screen: TwoStepScreen?, s: AppSnapshot, contentBusy: Boolean, actions: IphoneActions): List<IphoneRow> {
         val said = model.saidIn(s, SaidSection.TWO_STEP)?.let { saidText(it) }
-        return card(form, screen, s.busy, contentBusy, model.twoStepOpenAwaited, said, actions)
+        // The key is read here only, for this build; the rows built are handed out and nothing here keeps them.
+        val key = screen?.enrolment?.let { model.twoStepKeyForBuild(it) }
+        return card(form, screen, s.busy, contentBusy, model.twoStepOpenAwaited, said, actions, key)
     }
 
-    fun card(form: IphoneForm, screen: TwoStepScreen?, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, said: IphoneText?, actions: IphoneActions): List<IphoneRow> {
+    fun card(form: IphoneForm, screen: TwoStepScreen?, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, said: IphoneText?, actions: IphoneActions, key: TwoStepKey? = null): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_TITLE), true, false)
         if (screen == null) {
@@ -51,12 +63,13 @@ internal object IphoneTwoStepRows {
         }
         val state = if (screen.enabled) IphonePlaceholder.TWO_STEP_ON else IphonePlaceholder.TWO_STEP_OFF
         rows += IphoneRow.Line(STATE, IphoneSentences.placeholder(state), IphoneLineLook.PLAIN)
-        if (screen.enabled && screen.enrolment == null) {
+        val enrolment = screen.enrolment
+        if (enrolment != null) {
+            rows += setUpRows(form, enrolment, key, appBusy, awaited, actions)
+        } else if (screen.enabled) {
             rows += onRows(form, appBusy, awaited, actions)
         } else {
-            // Android's fields and presses here (the enrolment's key and code, turning it on) come later: one quiet line
-            // stands in their place.
-            rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+            rows += offRows(form, appBusy, awaited, actions)
         }
         said?.let { rows += IphoneRow.Line(SAID, it, IphoneLineLook.ERROR) }
         rows += form.press(CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, !appBusy, false, emptyList()) { _, run ->
@@ -81,6 +94,47 @@ internal object IphoneTwoStepRows {
             actions.turnOffTwoStepWithPassword(texts[CODE_FIELD].orEmpty(), texts[MASTER_FIELD].orEmpty()) { run.answered(sent) }
         }
         rows += IphoneRow.Line(NEW_KEY, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        return rows
+    }
+
+    /**
+     * While two-step sign-in is off and no setup is under way, in Android's order: the master password, hidden from the
+     * list; Turn on, which sends it to start a setup, is drawn off by the form while it is empty, and is enabled while the
+     * engine is not busy and no ask of the card is awaited. The field forgets its text when the work of Turn on ends,
+     * whatever its end.
+     */
+    private fun offRows(form: IphoneForm, appBusy: Boolean, awaited: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        rows += form.input(TURN_ON_FIELD, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, TURN_ON)
+        val sent = listOf(TURN_ON_FIELD)
+        rows += form.press(TURN_ON, IphoneSentences.placeholder(IphonePlaceholder.TURN_ON), null, IphonePressStyle.SECOND, !appBusy && !awaited, false, sent) { texts, run ->
+            actions.startTwoStep(texts[TURN_ON_FIELD].orEmpty()) { run.answered(sent) }
+        }
+        return rows
+    }
+
+    /**
+     * While a set-up is under way, in Android's order. With the engine's [key] for it: one quiet line where Android's
+     * picture to scan stands; the line to type the key; the key itself in groups of four, as Android writes it; the code
+     * from the authenticator app; Verify, which sends that code with this very [enrolment], is drawn off by the form while
+     * the code is empty, and is enabled while the engine is not busy and no ask of the card is awaited. The code field
+     * forgets its text when the work of Verify ends, whatever its end. With no key (its time ran out): only the line that
+     * it has expired, and neither field nor press.
+     */
+    private fun setUpRows(form: IphoneForm, enrolment: TwoStepEnrolment, key: TwoStepKey?, appBusy: Boolean, awaited: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        if (key == null) {
+            rows += IphoneRow.Line(KEY_GONE, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_KEY_GONE), IphoneLineLook.PLAIN)
+            return rows
+        }
+        rows += IphoneRow.Line(QR, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        rows += IphoneRow.Line(TYPE_KEY, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_TYPE_KEY), IphoneLineLook.PLAIN)
+        rows += IphoneRow.Line(KEY, IphoneText.Plain(key.secret.chunked(4).joinToString(" ")), IphoneLineLook.MONO)
+        rows += form.input(VERIFY_FIELD, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_CODE_FIELD), IphoneInputKind.ONE_TIME_CODE, true, false, false, false, VERIFY)
+        val sent = listOf(VERIFY_FIELD)
+        rows += form.press(VERIFY, IphoneSentences.placeholder(IphonePlaceholder.VERIFY_CODE), null, IphonePressStyle.MAIN, !appBusy && !awaited, false, sent) { texts, run ->
+            actions.confirmTwoStep(enrolment, texts[VERIFY_FIELD].orEmpty()) { run.answered(sent) }
+        }
         return rows
     }
 

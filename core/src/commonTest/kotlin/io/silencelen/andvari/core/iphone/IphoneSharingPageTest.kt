@@ -149,10 +149,10 @@ class IphoneSharingPageTest {
             return rows.subList(at, rows.size)
         }
 
-        /** The ids of [vaultId]'s lines on the page, in their order, by what each says; the presses that end a membership are left out. */
+        /** The ids of [vaultId]'s lines on the page, in their order, by what each says; the presses that end a membership or copy its items are left out. */
         fun vaultParts(vaultId: String): List<String> {
             val start = IphoneSharingRows.vaultRowId(vaultId, "")
-            val ends = setOf(IphoneSharingRows.RESTORE, IphoneSharingRows.DELETE, IphoneSharingRows.LEAVE)
+            val ends = setOf(IphoneSharingRows.RESTORE, IphoneSharingRows.DELETE, IphoneSharingRows.LEAVE, IphoneSharingRows.COPY_ITEMS)
             return page().map { it.id }.filter { it.startsWith(start) }.map { it.removePrefix(start) }.filter { it !in ends }
         }
     }
@@ -376,16 +376,20 @@ class IphoneSharingPageTest {
         b.open()
         val pressable = b.page().filter { it !is IphoneRow.Title && it !is IphoneRow.Line }
         val ends = listOf(
+            IphoneSharingRows.vaultRowId("a", IphoneSharingRows.BECOME_OWNER) + "." + DAY_MS,
+            IphoneSharingRows.vaultRowId("a", IphoneSharingRows.COPY_ITEMS),
             IphoneSharingRows.vaultRowId("a", IphoneSharingRows.LEAVE),
+            IphoneSharingRows.vaultRowId("c", IphoneSharingRows.COPY_ITEMS),
             IphoneSharingRows.vaultRowId("c", IphoneSharingRows.LEAVE),
             IphoneSharingRows.vaultRowId("o", IphoneSharingRows.RESTORE),
+            IphoneSharingRows.vaultRowId("o", IphoneSharingRows.COPY_ITEMS),
         )
         assertEquals(listOf(BACK) + ends + listOf(IphoneSharingRows.CREATE_NAME, IphoneSharingRows.CREATE, IphoneVaultRows.LOCK), pressable.map { it.id }, "${b.page().map { it.id }}")
         assertIs<IphoneRow.Back>(pressable[0])
-        for (i in 1..3) assertIs<IphoneRow.Press>(pressable[i])
-        assertIs<IphoneRow.Input>(pressable[4])
-        assertIs<IphoneRow.Press>(pressable[5])
-        assertIs<IphoneRow.Press>(pressable[6])
+        for (i in 1..ends.size) assertIs<IphoneRow.Press>(pressable[i])
+        assertIs<IphoneRow.Input>(pressable[ends.size + 1])
+        assertIs<IphoneRow.Press>(pressable[ends.size + 2])
+        assertIs<IphoneRow.Press>(pressable[ends.size + 3])
         b.seen()
         b.ids()
         b.back()

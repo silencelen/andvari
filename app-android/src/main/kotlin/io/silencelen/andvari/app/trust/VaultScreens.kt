@@ -270,6 +270,7 @@ internal fun sharedVaultRoleLine(v: SharedVaultRow): String =
 @Composable
 private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
     var confirmCopy by remember(v.vaultId) { mutableStateOf(false) }
+    var confirmRemove by remember(v.vaultId) { mutableStateOf(false) }
     val owner = v.role == RoleInVault.OWNER
     if (v.role != null && v.log != VaultLogState.PURGED) {
         Quieter(UiText.ph(Placeholder.VAULT_MEMBERS), enabled = !s.busy) { model.run({ vaults.openMembers(v) }) }
@@ -286,7 +287,7 @@ private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
             if (mustWarnBeforeCopy(v)) confirmCopy = true else model.run({ vaults.saveItemsElsewhere(v, null) })
         }
     }
-    if (v.canRemoveFromDevice) Quieter(UiText.of(CopyKey.REMOVE_FROM_THIS_DEVICE), enabled = !s.busy) { model.act { vaults.removeFromThisDevice(v) } }
+    if (v.canRemoveFromDevice) Quieter(UiText.of(CopyKey.REMOVE_FROM_THIS_DEVICE), enabled = !s.busy) { confirmRemove = true }
     // The way out of the vault last, at the end of the row, as the current app's "Delete vault…" and "Leave".
     if (owner && !v.deleted && v.writable) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
@@ -301,6 +302,15 @@ private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
             text = { Say(CopyKey.CHECK_WHAT_YOU_COPY) },
             confirmButton = { TextButton(onClick = { confirmCopy = false; model.run({ vaults.saveItemsElsewhere(v, null) }) }) { Say(Placeholder.VAULT_SAVE_ELSEWHERE) } },
             dismissButton = { TextButton(onClick = { confirmCopy = false }) { Say(CopyKey.CANCEL) } },
+        )
+    }
+    // The copy that goes can be the only one left: the question the held copies' screen asks, before anything is dropped.
+    if (confirmRemove && v.canRemoveFromDevice) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            text = { Say(Placeholder.HELD_REMOVE_CONFIRM) },
+            confirmButton = { TextButton(onClick = { confirmRemove = false; model.act { vaults.removeFromThisDevice(v) } }) { Say(CopyKey.REMOVE_FROM_THIS_DEVICE) } },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Say(CopyKey.CANCEL) } },
         )
     }
 }

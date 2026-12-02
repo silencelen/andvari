@@ -55,7 +55,6 @@ class IphoneTwoStepCardTest {
         }
 
         override fun twoStepKey(enrolment: TwoStepEnrolment): TwoStepKey? {
-            others++
             return inner.twoStepKey(enrolment)
         }
 
@@ -209,7 +208,8 @@ class IphoneTwoStepCardTest {
         const val OPEN = "vault.settings.twoStep.open"
         const val SAID = "vault.settings.twoStep.said"
         const val STATE = "vault.settings.twoStep.state"
-        const val NOT_DRAWN = "vault.settings.twoStep.more.notDrawn"
+        const val TURN_ON_FIELD = "vault.settings.twoStep.turnOnPassword"
+        const val TURN_ON = "vault.settings.twoStep.turnOn"
         const val CLOSE = "vault.settings.twoStep.close"
     }
 
@@ -342,16 +342,16 @@ class IphoneTwoStepCardTest {
         assertIs<IphoneRow.Press>(on.single { it.id == CLOSE })
 
         val off = b.built(TwoStepScreen(false, null))
-        assertEquals(listOf(TITLE, STATE, NOT_DRAWN, CLOSE), off.map { it.id })
+        assertEquals(listOf(TITLE, STATE, TURN_ON_FIELD, TURN_ON, CLOSE), off.map { it.id })
         assertEquals(IphonePlaceholder.TWO_STEP_OFF, entry(off, STATE))
 
         for (enabled in listOf(true, false)) {
             val enrolled = b.built(TwoStepScreen(enabled, TwoStepEnrolment()))
-            assertEquals(listOf(TITLE, STATE, NOT_DRAWN, CLOSE), enrolled.map { it.id }, "with an enrolment")
+            assertEquals(listOf(TITLE, STATE, IphoneTwoStepRows.KEY_GONE, CLOSE), enrolled.map { it.id }, "with an enrolment and no key")
             assertEquals(if (enabled) IphonePlaceholder.TWO_STEP_ON else IphonePlaceholder.TWO_STEP_OFF, entry(enrolled, STATE))
         }
 
-        // An enrolment the engine holds: the page draws the same rows, and nothing of its key.
+        // An enrolment the engine holds: the page draws its key only in groups, never whole, and nothing of its address.
         b.open()
         b.tap(OPEN)
         val screen = assertNotNull(b.twoStep(), "the bed: open")
@@ -359,7 +359,7 @@ class IphoneTwoStepCardTest {
         b.seen()
         val enrolment = assertNotNull(b.twoStep()?.enrolment, "the bed: an enrolment")
         val key = assertNotNull(b.api.fake.settings.twoStepKey(enrolment), "the bed: a key")
-        assertEquals(listOf(TITLE, STATE, NOT_DRAWN, CLOSE), b.card().filter { it != SAID }, "${b.card()}")
+        assertEquals(listOf(TITLE, STATE, IphoneTwoStepRows.QR, IphoneTwoStepRows.TYPE_KEY, IphoneTwoStepRows.KEY, IphoneTwoStepRows.VERIFY_FIELD, IphoneTwoStepRows.VERIFY, CLOSE), b.card().filter { it != SAID }, "${b.card()}")
         val drawn = b.all()
         val marks = listOf(key.secret, key.secret.take(8), key.uri)
         for (r in drawn) {
@@ -409,7 +409,7 @@ class IphoneTwoStepCardTest {
         assertEquals(1, b.asks.closes, "a lock asks nothing")
         b.listDrawn()
 
-        // A lock with an enrolment the engine keeps: the list stands after the unlock.
+        // A lock with an enrolment the engine keeps: Settings stands after the unlock, as on Android.
         b.open()
         if (b.twoStep() == null) b.tap(OPEN)
         val screen = assertNotNull(b.twoStep())
@@ -418,6 +418,10 @@ class IphoneTwoStepCardTest {
         b.lock()
         b.unlock()
         assertEquals(1, b.asks.closes)
+        assertTrue(b.m.settingsOnShow(), "inside a set-up")
+        b.m.run({ b.api.fake.settings.confirmTwoStep(assertNotNull(b.twoStep()?.enrolment), b.api.fake.script.authenticatorCode) })
+        b.seen()
+        b.back()
         b.listDrawn()
 
         // A new content: the page goes, the iPhone asks nothing, and the list stands.
@@ -441,7 +445,7 @@ class IphoneTwoStepCardTest {
         assertEquals(listOf(TITLE, OPEN, SAID), built.map { it.id })
         assertEquals(IphoneLineLook.ERROR, look(built, SAID))
         val open = b.built(TwoStepScreen(false, null), said = IphoneText.Plain("said-a"))
-        assertEquals(listOf(TITLE, STATE, NOT_DRAWN, SAID, CLOSE), open.map { it.id })
+        assertEquals(listOf(TITLE, STATE, TURN_ON_FIELD, TURN_ON, SAID, CLOSE), open.map { it.id })
 
         b.open()
         b.asks.answer = PlainResult.UNREACHABLE
@@ -545,6 +549,144 @@ class IphoneTwoStepCardTest {
         assertEquals(opened.size, opened.toSet().size, "distinct on the page: $opened")
         assertTrue(CLOSE in opened, "$opened")
         b.noOtherAsked()
+        b.crashes.none()
+    }
+
+    /** The engine's account settings, counting only the open and the close of the two-step screen. */
+    private class PlainCounted(val inner: AccountSettingsApi) : AccountSettingsApi by inner {
+        var opens = 0
+        var closes = 0
+
+        override suspend fun openTwoStep(): PlainResult {
+            opens++
+            return inner.openTwoStep()
+        }
+
+        override fun closeTwoStep() {
+            closes++
+            inner.closeTwoStep()
+        }
+    }
+
+    /** The fake, whose snapshot can say busy. */
+    private class PlainApi(val fake: FakeAppApi) : AppApi by fake {
+        var busy = false
+        val counted = PlainCounted(fake.settings)
+        override val settings: AccountSettingsApi get() = counted
+        override val snapshot: AppSnapshot
+            get() {
+                val s = fake.snapshot
+                return if (busy) AppSnapshot(s.phase, s.entry, s.locked, s.account, s.instance, s.oldData, true) else s
+            }
+    }
+
+    private class PlainBed {
+        val crashes = Crashes()
+        val api = PlainApi(fake(FakeScene.VAULTS))
+        val m = model(api, crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+        val a get() = screens.actions
+
+        init {
+            seen()
+        }
+
+        fun seen() = m.onSnapshot(api.snapshot)
+        fun all(): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
+        fun ids() = all().map { it.id }
+        fun press(id: String) = assertIs<IphoneRow.Press>(all().single { it.id == id }, id)
+        fun tap(id: String) {
+            press(id).tap.press(emptyMap())
+            seen()
+        }
+
+        fun twoStepOpen() = api.snapshot.account?.twoStep != null
+    }
+
+    /** Attack: a direct open or close while the engine is busy, or an open while the card is open. */
+    @Test
+    fun directCallsWhileTheEngineIsBusyAskNothing() {
+        val b = PlainBed()
+        b.a.openSettings()
+        b.seen()
+        b.tap(OPEN)
+        assertTrue(b.twoStepOpen(), "the bed: open")
+        assertEquals(1, b.api.counted.opens)
+        b.a.openTwoStep {}
+        b.seen()
+        assertEquals(1, b.api.counted.opens, "open while open")
+        b.api.busy = true
+        b.seen()
+        b.a.closeTwoStep()
+        b.seen()
+        assertEquals(0, b.api.counted.closes, "close while busy")
+        b.api.busy = false
+        b.seen()
+        b.tap(CLOSE)
+        assertEquals(1, b.api.counted.closes)
+        b.api.busy = true
+        b.seen()
+        b.a.openTwoStep {}
+        b.seen()
+        assertEquals(1, b.api.counted.opens, "open while busy")
+        b.crashes.none()
+    }
+
+    /** Attack: a direct call under an item's page over Settings, or the card's presses dead once that page goes. */
+    @Test
+    fun anItemOverSettingsTakesNoCallAndTheCardWorksAfter() {
+        val b = PlainBed()
+        b.a.openSettings()
+        b.seen()
+        b.tap(OPEN)
+        assertTrue(b.twoStepOpen())
+        val item = assertNotNull(b.api.fake.fakeContent).seedLogin(FakeVaultContent.PERSONAL_VAULT_ID, "Bank", "rowan-k", "k9-unseen-word", "https://bank.example")
+        b.seen()
+        b.a.openItem(item)
+        b.seen()
+        assertFalse(TITLE in b.ids(), "an item over Settings: ${b.ids()}")
+        b.a.closeTwoStep()
+        b.seen()
+        assertEquals(0, b.api.counted.closes, "close under an item's page")
+        b.a.closeItem()
+        b.seen()
+        assertTrue(TITLE in b.ids(), "Settings again: ${b.ids()}")
+        assertTrue(b.press(CLOSE).enabled)
+        b.tap(CLOSE)
+        assertEquals(1, b.api.counted.closes, "Close works after the item's page")
+        assertFalse(b.twoStepOpen())
+        b.a.openItem(item)
+        b.seen()
+        b.a.openTwoStep {}
+        b.seen()
+        assertEquals(1, b.api.counted.opens, "open under an item's page")
+        b.a.closeItem()
+        b.seen()
+        b.tap(OPEN)
+        assertEquals(2, b.api.counted.opens, "open works after the item's page")
+        b.crashes.none()
+    }
+
+    /** Attack: a direct open under the Trash over Settings, or the card dead once the Trash goes. */
+    @Test
+    fun theTrashOverSettingsTakesNoOpenAndTheCardWorksAfter() {
+        val b = PlainBed()
+        b.a.openSettings()
+        b.seen()
+        b.a.openTrash {}
+        b.seen()
+        val trashUp = assertNotNull(b.m.content.value).state.trash != null
+        if (trashUp) {
+            b.a.openTwoStep {}
+            b.seen()
+            assertEquals(0, b.api.counted.opens, "open under the Trash")
+            b.a.closeTrash()
+            b.seen()
+        }
+        assertTrue(TITLE in b.ids(), "Settings: ${b.ids()}")
+        b.tap(OPEN)
+        assertEquals(1, b.api.counted.opens, "open works after the Trash")
+        assertNull(b.m.saidIn(b.api.snapshot, SaidSection.TWO_STEP))
         b.crashes.none()
     }
 }

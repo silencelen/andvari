@@ -10,8 +10,8 @@ import io.silencelen.andvari.core.app.content.ItemText
 /**
  * Settings' card Delete account, in Android's order. Closed, it is one quiet press that asks the engine to open the
  * deletion ([IphoneActions.openDeletion]) with the answer said under it. Open, it is the title; then either the line
- * that the outcome cannot be told yet with one quiet line where Android's check and its offer to forget are not drawn
- * yet, the line that the plan is being read, or the plan: what goes, each vault that goes and each shared vault left,
+ * that the outcome cannot be told yet with Android's check and its offer to forget ([unknownRows]), the line that the
+ * plan is being read, or the plan: what goes, each vault that goes and each shared vault left,
  * that it cannot be undone, each blocker with what to do first, and then, while the plan can proceed, the confirmation
  * ([confirmRows]), or the answer while a blocker stands; and Close last ([IphoneActions.closeDeletion]), held while the
  * engine is busy or the deletion is under way. A vault's name is drawn as [ItemText.label] makes it, and an id carries
@@ -23,7 +23,8 @@ internal object IphoneDeletionRows {
     const val SAID = "$ROOT.said"
     const val TITLE = "$ROOT.title"
     const val UNKNOWN = "$ROOT.unknown"
-    const val UNKNOWN_MORE = "$ROOT.unknown.more.notDrawn"
+    const val CHECK = "$ROOT.check"
+    const val FORGET = "$ROOT.forget"
     const val WORKING = "$ROOT.working"
     const val WHAT_GOES = "$ROOT.whatGoes"
     const val GOES = "$ROOT.goes"
@@ -75,11 +76,7 @@ internal object IphoneDeletionRows {
         rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.DELETE_ACCOUNT), true, false)
         val plan = screen.plan
         when {
-            screen.outcomeUnknown -> {
-                rows += IphoneRow.Line(UNKNOWN, IphoneSentences.placeholder(IphonePlaceholder.DELETION_OUTCOME_UNKNOWN), IphoneLineLook.ERROR)
-                // Android's check and its offer to forget come later: one quiet line stands in their place.
-                rows += IphoneRow.Line(UNKNOWN_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
-            }
+            screen.outcomeUnknown -> rows += unknownRows(form, appBusy, contentBusy, underWay, said, actions)
             plan == null -> rows += IphoneRow.Line(WORKING, IphoneSentences.placeholder(IphonePlaceholder.WORKING), IphoneLineLook.QUIET)
             else -> {
                 rows += IphoneRow.Line(WHAT_GOES, IphoneSentences.placeholder(IphonePlaceholder.DELETION_WHAT_GOES), IphoneLineLook.PLAIN)
@@ -101,6 +98,31 @@ internal object IphoneDeletionRows {
             actions.closeDeletion()
             run.done()
         }
+        return rows
+    }
+
+    /**
+     * After a deletion whose answer never came, in Android's order: the line that the outcome cannot be told yet; the
+     * answer said in the deletion's section; the press that checks whether the account still exists
+     * ([IphoneActions.checkDeletion]), which deletes nothing; and the engine's offer to forget the account on this phone
+     * behind its question ([IphoneAskRows.forgetUnknown]). The presses are enabled only while the engine is not busy and
+     * no ask of the card is awaited ([underWay]); the check also waits for the content.
+     */
+    private fun unknownRows(
+        form: IphoneForm,
+        appBusy: Boolean,
+        contentBusy: Boolean,
+        underWay: Boolean,
+        said: IphoneText?,
+        actions: IphoneActions,
+    ): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line(UNKNOWN, IphoneSentences.placeholder(IphonePlaceholder.DELETION_OUTCOME_UNKNOWN), IphoneLineLook.ERROR)
+        said?.let { rows += IphoneRow.Line(SAID, it, IphoneLineLook.ERROR) }
+        rows += form.press(CHECK, IphoneSentences.placeholder(IphonePlaceholder.DELETION_CHECK), null, IphonePressStyle.SECOND, !appBusy && !contentBusy && !underWay, underWay, emptyList()) { _, run ->
+            actions.checkDeletion { run.done() }
+        }
+        rows += IphoneAskRows.forgetUnknown(FORGET, !appBusy && !underWay, form, actions)
         return rows
     }
 

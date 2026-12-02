@@ -166,7 +166,7 @@ class IphoneDeletionCardTest {
         const val SAID = "vault.settings.deletion.said"
         const val TITLE = "vault.settings.deletion.title"
         const val UNKNOWN = "vault.settings.deletion.unknown"
-        const val UNKNOWN_MORE = "vault.settings.deletion.unknown.more.notDrawn"
+        const val CHECK = "vault.settings.deletion.check"
         const val WORKING = "vault.settings.deletion.working"
         const val WHAT_GOES = "vault.settings.deletion.whatGoes"
         const val CANNOT_UNDO = "vault.settings.deletion.cannotUndo"
@@ -316,7 +316,7 @@ class IphoneDeletionCardTest {
         val full = plan(listOf("vault-a"), listOf("vault-b"), listOf(operator()))
         for (p in listOf(null, full)) {
             val unknown = b.built(screen(p, unknown = true), said = IphoneText.Plain("said-a"))
-            assertEquals(listOf(TITLE, UNKNOWN, UNKNOWN_MORE, CLOSE), unknown.map { it.id })
+            assertEquals(listOf(TITLE, UNKNOWN, SAID, CHECK, CLOSE), unknown.map { it.id })
             assertEquals(IphonePlaceholder.DELETION_OUTCOME_UNKNOWN, entry(unknown, UNKNOWN).first)
             assertEquals(IphoneLineLook.ERROR, look(unknown, UNKNOWN))
         }
@@ -475,5 +475,16 @@ class IphoneDeletionCardTest {
         if (now == null) assertFalse(SAID in b.card(), "${b.card()}") else assertEquals(assertNotNull(IphoneSentences.said(now)).shown(), b.line(SAID).text.shown())
         b.noDeleteAsked()
         b.crashes.none()
+    }
+
+    /** Attack: Close enabled while the engine is busy. */
+    @Test
+    fun closeIsNotEnabledWhileTheEngineIsBusy() {
+        val crashes = Crashes()
+        val m = model(fake(FakeScene.VAULTS), crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+        val r = IphoneDeletionRows.card(IphoneForm(m, null, {}, {}), DeletionScreen(ADDRESS, null, false, false), true, false, false, null, screens.actions)
+        val close = assertIs<IphoneRow.Press>(r.single { it.id == IphoneDeletionRows.CLOSE })
+        assertFalse(close.enabled, "close while busy")
     }
 }

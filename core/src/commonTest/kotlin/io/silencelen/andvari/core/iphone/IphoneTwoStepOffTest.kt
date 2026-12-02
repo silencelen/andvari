@@ -61,7 +61,6 @@ class IphoneTwoStepOffTest {
         }
 
         override fun twoStepKey(enrolment: TwoStepEnrolment): TwoStepKey? {
-            others++
             return inner.twoStepKey(enrolment)
         }
 
@@ -238,7 +237,8 @@ class IphoneTwoStepOffTest {
         const val OPEN = "vault.settings.twoStep.open"
         const val SAID = "vault.settings.twoStep.said"
         const val STATE = "vault.settings.twoStep.state"
-        const val NOT_DRAWN = "vault.settings.twoStep.more.notDrawn"
+        const val TURN_ON_FIELD = "vault.settings.twoStep.turnOnPassword"
+        const val TURN_ON = "vault.settings.twoStep.turnOn"
         const val CLOSE = "vault.settings.twoStep.close"
         const val MASTER = "vault.settings.twoStep.password"
         const val CODE = "vault.settings.twoStep.code"
@@ -288,10 +288,10 @@ class IphoneTwoStepOffTest {
         assertFalse(assertIs<IphoneRow.Press>(busy.single { it.id == CLOSE }).enabled, "busy: Close not enabled")
         assertFalse(assertIs<IphoneRow.Press>(busy.single { it.id == TURN_OFF }).enabled, "busy: Turn off not enabled")
 
-        assertEquals(listOf(TITLE, STATE, NOT_DRAWN, CLOSE), b.built(TwoStepScreen(false, null)).map { it.id }, "off")
+        assertEquals(listOf(TITLE, STATE, TURN_ON_FIELD, TURN_ON, CLOSE), b.built(TwoStepScreen(false, null)).map { it.id }, "off")
         for (enabled in listOf(true, false)) {
             val enrolled = b.built(TwoStepScreen(enabled, TwoStepEnrolment()))
-            assertEquals(listOf(TITLE, STATE, NOT_DRAWN, CLOSE), enrolled.map { it.id }, "with an enrolment")
+            assertEquals(listOf(TITLE, STATE, IphoneTwoStepRows.KEY_GONE, CLOSE), enrolled.map { it.id }, "with an enrolment and no key")
         }
 
         // On the page, from the engine's own state.
@@ -507,6 +507,27 @@ class IphoneTwoStepOffTest {
         assertTrue(after != before || (after.first == 0 && after.second == 0), "a lock: $before $after")
 
         b.nothingHolds(WRONG_WORD, WRONG_CODE, FakeScenes.PASSWORD, b.code)
+        b.noOtherAsked()
+        b.crashes.none()
+    }
+
+    /** Attack: a Turn off refused at the press keeps what was typed in either field. */
+    @Test
+    fun aTurnOffRefusedAtThePressEmptiesBothFields() {
+        val b = Bed()
+        b.on()
+        val list = b.screens.rows
+        val before = b.input(MASTER).reset to b.input(CODE).reset
+        val asked = b.asks.offs
+        b.api.busy = true
+        b.press(TURN_OFF, list).tap.press(b.typed(WRONG_WORD, WRONG_CODE))
+        b.api.busy = false
+        b.seen()
+        assertEquals(asked, b.asks.offs, "the bed: nothing asked while busy")
+        val after = b.input(MASTER).reset to b.input(CODE).reset
+        assertTrue(after.first > before.first, "the password field: $before $after")
+        assertTrue(after.second > before.second, "the code field: $before $after")
+        b.nothingHolds(WRONG_WORD, WRONG_CODE)
         b.noOtherAsked()
         b.crashes.none()
     }

@@ -29,6 +29,7 @@ import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.SignUpStartResult
+import io.silencelen.andvari.core.app.TwoStepEnrolment
 import io.silencelen.andvari.core.app.TwoStepResult
 import io.silencelen.andvari.core.app.VaultUnlockResult
 import io.silencelen.andvari.core.app.content.ContentState
@@ -629,6 +630,22 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun turnOffTwoStepWithPassword(code: String, password: String, answer: (TwoStepResult?) -> Unit) =
         answerOnce(answer) { after -> model.turnOffTwoStepAnswering(code, password, after) }
 
+    /**
+     * Verify on Settings' card Two-step sign-in ([IphoneTrustModel.confirmTwoStepAnswering]): the engine confirms the set-up
+     * [enrolment] with the first [code] from the authenticator app, once, only while that very enrolment stands on the open
+     * card and nothing is busy or awaited. [answer] gets the engine's answer, or null where nothing was asked of the engine.
+     */
+    fun confirmTwoStep(enrolment: TwoStepEnrolment, code: String, answer: (TwoStepResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmTwoStepAnswering(enrolment, code, after) }
+
+    /**
+     * Turn on on Settings' card Two-step sign-in ([IphoneTrustModel.startTwoStepAnswering]): the engine starts a set-up
+     * with the master [password], once, only while the card stands open and off with no enrolment and nothing is busy or
+     * awaited. [answer] gets the engine's answer, or null where nothing was asked of the engine.
+     */
+    fun startTwoStep(password: String, answer: (TwoStepResult?) -> Unit) =
+        answerOnce(answer) { after -> model.startTwoStepAnswering(password, after) }
+
     /** The question of the copies open on the page, while its group and member are in the view; null otherwise. */
     val healthDuplicateAsked: Any? get() = model.healthDuplicateAsked
 
@@ -707,6 +724,62 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** Leave, on the Sharing page, the shared vault [vaultId] ([IphoneTrustModel.leaveVaultAnswering]), as [restoreVault] restores one. */
     fun leaveVault(vaultId: String, answer: (VaultActionResult?) -> Unit) =
         answerOnce(answer) { after -> model.leaveVaultAnswering(vaultId, after) }
+
+    /**
+     * Become the owner, on the Sharing page, of the shared vault [vaultId] whose ownership is offered to this account
+     * ([IphoneTrustModel.acceptOwnershipAnswering]), as [restoreVault] restores one, and only while the offer that stands
+     * ends at [expiresAtMs], the end of the offer the press was drawn for.
+     */
+    fun acceptOwnership(vaultId: String, expiresAtMs: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.acceptOwnershipAnswering(vaultId, expiresAtMs, after) }
+
+    /**
+     * Cancel, on the Sharing page, the ownership offer this account made for the shared vault [vaultId]
+     * ([IphoneTrustModel.cancelOfferAnswering]), as [acceptOwnership] accepts one.
+     */
+    fun cancelOffer(vaultId: String, expiresAtMs: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.cancelOfferAnswering(vaultId, expiresAtMs, after) }
+
+    /**
+     * Copy, on the Sharing page, the items of the shared vault [vaultId] into the personal vault
+     * ([IphoneTrustModel.saveItemsElsewhereAnswering]): with the row that stands for it now, only while that row offers the
+     * copy, the page stands with no other page over it, nothing is busy and no other ask of the page runs. Where Android
+     * asks first about that row, the question opens for the vault and nothing is asked of the engine. [answer] gets the
+     * engine's answer while the page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun saveItemsElsewhere(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.saveItemsElsewhereAnswering(vaultId, after) }
+
+    /** The yes of the question before a copy of [vaultId]'s items ([IphoneTrustModel.confirmSaveItemsElsewhereAnswering]), as [saveItemsElsewhere] copies them. */
+    fun confirmSaveItemsElsewhere(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmSaveItemsElsewhereAnswering(vaultId, after) }
+
+    /** The cancel of the question before a copy of [vaultId]'s items: it closes, and nothing is copied ([IphoneTrustModel.cancelSaveItemsElsewhere]). */
+    fun cancelSaveItemsElsewhere(vaultId: String) = model.cancelSaveItemsElsewhere(vaultId)
+
+    /** The vault whose question before a copy of its items stands on the Sharing page, or null ([IphoneTrustModel.saveElsewhereAsked]). */
+    val saveElsewhereAsked: String? get() = model.saveElsewhereAsked()
+
+    /**
+     * The press Remove from this device on the Sharing page ([IphoneTrustModel.removeFromThisDevice]): the question before
+     * the removal opens for the shared vault [vaultId], only while the row that stands for it now offers the removal, the
+     * page stands alone and no ask of the page runs. Nothing is removed yet; the engine is asked nothing.
+     */
+    fun removeFromThisDevice(vaultId: String) = model.removeFromThisDevice(vaultId)
+
+    /**
+     * The yes of the question before a removal ([IphoneTrustModel.confirmRemoveFromThisDevice]): this device's copy of
+     * [vaultId] is removed once, with the row that stands for it now, only while the question stands open for that vault,
+     * its hold is over, that row still offers the removal, the page stands alone and no ask of the page runs. A fault is
+     * contained as a plain act's is.
+     */
+    fun confirmRemoveFromThisDevice(vaultId: String) = model.confirmRemoveFromThisDevice(vaultId)
+
+    /** The cancel of the question before a removal of [vaultId]'s copy: it closes, and nothing is removed ([IphoneTrustModel.cancelRemoveFromThisDevice]). */
+    fun cancelRemoveFromThisDevice(vaultId: String) = model.cancelRemoveFromThisDevice(vaultId)
+
+    /** The vault whose question before a removal from this device stands on the Sharing page, or null ([IphoneTrustModel.removeFromThisDeviceAsked]). */
+    val removeAsked: String? get() = model.removeFromThisDeviceAsked()
 
     /**
      * A vault's choice on the import's page ([IphoneTrustModel.setImportVaultAnswering]): the engine plans the import again
@@ -802,6 +875,14 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun deleteAccount(typedEmail: String, password: String, code: String?, answer: (DeletionResult?) -> Unit) =
         answerOnce(answer) { after -> model.deleteAccountAnswering(typedEmail, password, code, after) }
+
+    /**
+     * Check on Settings' card after a deletion of unknown outcome ([IphoneTrustModel.checkDeletionAnswering]): the engine
+     * asks the server whether the account still exists, once, only while everything the model reads at the press allows
+     * it; [answer] gets the check's answer, or null when nothing was asked or the work ended without one. It deletes
+     * nothing.
+     */
+    fun checkDeletion(answer: (PlainResult?) -> Unit) = answerOnce(answer) { after -> model.checkDeletionAnswering(after) }
 
     /** Show the own page of the item [itemId] ([IphoneTrustModel.openItem]): only while the open content has that item. */
     fun openItem(itemId: String) = model.openItem(itemId)

@@ -199,7 +199,7 @@ class IphoneDeletionConfirmTest {
         const val RUNNING = "vault.settings.deletion.running"
         const val DELETE = "vault.settings.deletion.delete"
         const val UNKNOWN = "vault.settings.deletion.unknown"
-        const val UNKNOWN_MORE = "vault.settings.deletion.unknown.more.notDrawn"
+        const val CHECK = "vault.settings.deletion.check"
         const val CLOSE = "vault.settings.deletion.close"
         const val GIVEN_ADDRESS = "bo@example.org"
         const val WORD_SAMPLE = "word-sample-a"
@@ -519,22 +519,20 @@ class IphoneDeletionConfirmTest {
 
     /** Attack: an unknown outcome drawing a field or a delete press; a kept press asking there; Close enabled while busy. */
     @Test
-    fun anUnknownOutcomeDrawsItsLineOneNotDrawnLineAndCloseAndAsksNothing() {
+    fun anUnknownOutcomeDrawsItsLineTheCheckAndCloseAndAsksNothing() {
         val b = Bed()
         for (p in listOf(null, plan(), plan(code = true))) {
             val rows = b.built(screen(p, unknown = true), said = IphoneText.Plain("said-a"))
-            assertEquals(listOf(TITLE, UNKNOWN, UNKNOWN_MORE, CLOSE), rows.map { it.id })
+            assertEquals(listOf(TITLE, UNKNOWN, SAID, CHECK, CLOSE), rows.map { it.id })
             assertEquals(IphonePlaceholder.DELETION_OUTCOME_UNKNOWN, entry(rows, UNKNOWN))
             assertEquals(IphoneLineLook.ERROR, look(rows, UNKNOWN))
-            assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, entry(rows, UNKNOWN_MORE))
-            assertEquals(IphoneLineLook.QUIET, look(rows, UNKNOWN_MORE))
         }
         b.openCard()
         val kept = b.press(DELETE)
         val typed = b.typed()
         b.session().deletionUnknown = true
         b.publish()
-        assertEquals(listOf(TITLE, UNKNOWN, UNKNOWN_MORE, CLOSE).map { it }, b.card())
+        assertEquals(listOf(TITLE, UNKNOWN, CHECK, CLOSE).map { it }, b.card())
         kept.tap.press(typed)
         b.direct()
         assertEquals(0, b.asks.asked.size)

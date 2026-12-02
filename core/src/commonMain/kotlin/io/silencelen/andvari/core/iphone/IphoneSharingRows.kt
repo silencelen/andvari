@@ -16,8 +16,9 @@ import io.silencelen.andvari.core.app.content.ItemText
  * The Sharing page of the open vault, as Android's Sharing page draws its first section: a way back to the list
  * ([IphoneActions.closeSharing]), the page's title, the shared vaults offered to this account that wait for an answer
  * with Accept and Decline, the section's title, then each shared vault of the account
- * ([AccountSnapshot.vaults]) in the snapshot's order, with its name, its role line, its state lines and the presses that
- * end or bring back the membership (Restore, Delete, Leave), the name field and the press that creates a shared vault,
+ * ([AccountSnapshot.vaults]) in the snapshot's order, with its name, its role line, its state lines, the press of an open
+ * ownership offer (Become the owner, Cancel the offer) and the presses that end or bring back the membership (Restore,
+ * Delete, Leave), the name field and the press that creates a shared vault,
  * and one quiet line for what the page does not draw yet. Those presses are the only ones on it that act; the vaults'
  * other rows change nothing. Every row is made from the snapshot
  * of this drawing, so a vault that leaves the account's list leaves the page. A name a person or a server chose is shown
@@ -71,6 +72,33 @@ internal object IphoneSharingRows {
     internal fun leaveOffered(v: SharedVaultRow): Boolean =
         v.role != null && v.role != RoleInVault.OWNER && v.log != VaultLogState.REMOVED && v.log != VaultLogState.PURGED
 
+    /** The presses of an open ownership offer, each the part of its vault's row id that the offer's end follows. */
+    const val BECOME_OWNER = "becomeOwner"
+    const val CANCEL_OFFER = "cancelOffer"
+
+    /** Become the owner is offered, as on Android: the vault has an offer and it is made to this account. */
+    internal fun becomeOwnerOffered(v: SharedVaultRow): Boolean = v.offer?.toMe == true
+
+    /** Cancel the offer is offered, as on Android: the vault has an offer made to another, and this account owns it. */
+    internal fun cancelOfferOffered(v: SharedVaultRow): Boolean = v.offer?.toMe == false && v.role == RoleInVault.OWNER
+
+    /** The presses that keep what a vault holds, and the question before a copy with its two answers, each a part of a row id. */
+    const val COPY_ITEMS = "copyItems"
+    const val REMOVE_FROM_DEVICE = "removeFromDevice"
+    const val COPY_ASK = "copyAsk"
+    const val COPY_YES = "yes"
+    const val COPY_NO = "cancel"
+
+    /** The question before a removal from this device, a part of a row id; its yes and cancel end as the copy's do. */
+    const val REMOVE_ASK = "removeAsk"
+
+    /**
+     * Android asks first before a copy out of [v], as its Sharing page does: a frozen, failed or withheld history, or a
+     * vault in the holding area, whose items may have been changed.
+     */
+    internal fun warnBeforeSaving(v: SharedVaultRow): Boolean =
+        v.log == VaultLogState.FROZEN || v.log == VaultLogState.FAILED || v.log == VaultLogState.WITHHELD || v.heldUntilMs > 0
+
     /** What stands between the parts of a vault's role line, as Android joins them. */
     private const val PARTS = " · "
 
@@ -88,6 +116,7 @@ internal object IphoneSharingRows {
             rows += IphoneRow.Line(vaultRowId(v.vaultId, NAME), vaultName(v), IphoneLineLook.PLAIN)
             rows += IphoneRow.Line(vaultRowId(v.vaultId, ROLE), IphoneText.Plain(roleLine(v)), IphoneLineLook.QUIET)
             rows += stateLines(v)
+            rows += offerRows(form, v, actions)
             rows += endRows(form, v, actions)
         }
         rows += createRows(form, actions)
@@ -124,6 +153,35 @@ internal object IphoneSharingRows {
     }
 
     /**
+     * The press of [v]'s open ownership offer, after its state lines and before the presses that end the membership, as
+     * Android draws it: Become the owner in the second look where the offer is made to this account, Cancel the offer in
+     * the quieter look where this account owns the vault and made the offer to another. No question comes first, as on
+     * Android. The row's id carries the offer's end after its part, so a renewed offer's press never shares an id with an
+     * earlier one; a press acts on the row that stands then for the same vault, only while its condition still holds there
+     * and the standing offer has the same end ([IphoneActions.acceptOwnership], [IphoneActions.cancelOffer]); each is
+     * enabled while nothing is busy and no ask of the page runs.
+     */
+    private fun offerRows(form: IphoneForm, v: SharedVaultRow, actions: IphoneActions): List<IphoneRow> {
+        val offer = v.offer ?: return emptyList()
+        val vaultId = v.vaultId
+        val ends = offer.expiresAtMs
+        val free = actions.sharingCreateFree
+        return when {
+            becomeOwnerOffered(v) -> listOf(
+                form.press(vaultRowId(vaultId, BECOME_OWNER) + "." + ends, IphoneSentences.placeholder(IphonePlaceholder.VAULT_ACCEPT_OWNERSHIP), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                    actions.acceptOwnership(vaultId, ends) { run.done() }
+                },
+            )
+            cancelOfferOffered(v) -> listOf(
+                form.press(vaultRowId(vaultId, CANCEL_OFFER) + "." + ends, IphoneSentences.placeholder(IphonePlaceholder.VAULT_CANCEL_OFFER), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                    actions.cancelOffer(vaultId, ends) { run.done() }
+                },
+            )
+            else -> emptyList()
+        }
+    }
+
+    /**
      * The presses that end or bring back this account's membership of [v], after its state lines, each only under
      * Android's condition and in Android's quieter look: Restore, Delete this vault, Leave this vault. No question comes
      * first, as on Android. A press acts on the row that stands then for the same vault, and only while its condition
@@ -140,8 +198,63 @@ internal object IphoneSharingRows {
             }
         }
         if (restoreOffered(v)) end(RESTORE, IphonePlaceholder.VAULT_RESTORE, actions::restoreVault)
+        rows += keepRows(form, v, actions)
         if (deleteOffered(v)) end(DELETE, IphonePlaceholder.VAULT_DELETE, actions::deleteVault)
         if (leaveOffered(v)) end(LEAVE, IphonePlaceholder.VAULT_LEAVE, actions::leaveVault)
+        return rows
+    }
+
+    /**
+     * The presses that keep what [v] holds, between Restore and the presses that end the membership, as Android draws
+     * them, each in the quieter look: Copy its items to the personal vault, only while the row offers the copy
+     * ([IphoneActions.saveItemsElsewhere]), and Remove from this device, only while the row offers it
+     * ([IphoneActions.removeFromThisDevice]), which opens a question first, unlike Android: the copy this device keeps
+     * can be the only one left. Where the question before a copy stands for [v] ([IphoneActions.saveElsewhereAsked]), it
+     * stands in the copy press's place: the engine's line that asks, its yes ([IphoneActions.confirmSaveItemsElsewhere])
+     * and its cancel ([IphoneActions.cancelSaveItemsElsewhere]). Where the question before a removal stands for [v]
+     * ([IphoneActions.removeAsked]), it stands in the removal press's place: Android's question before a held copy is
+     * removed, its yes in the danger look ([IphoneActions.confirmRemoveFromThisDevice]) and its cancel
+     * ([IphoneActions.cancelRemoveFromThisDevice]). Each press acts on the row that stands then for the same vault; all
+     * but the cancels are enabled while nothing is busy and no ask of the page runs.
+     */
+    private fun keepRows(form: IphoneForm, v: SharedVaultRow, actions: IphoneActions): List<IphoneRow> {
+        val vaultId = v.vaultId
+        val free = actions.sharingCreateFree
+        val rows = ArrayList<IphoneRow>()
+        val copyLabel = IphoneSentences.placeholder(IphonePlaceholder.VAULT_SAVE_ELSEWHERE)
+        if (v.canSaveElsewhere && actions.saveElsewhereAsked == vaultId) {
+            val at = vaultRowId(vaultId, COPY_ASK)
+            val yes = form.press("$at.$COPY_YES", copyLabel, null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                actions.confirmSaveItemsElsewhere(vaultId) { run.done() }
+            }
+            val no = form.press("$at.$COPY_NO", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+                actions.cancelSaveItemsElsewhere(vaultId)
+                run.done()
+            }
+            rows += IphoneRow.Ask(at, IphoneText.of(CopyKey.CHECK_WHAT_YOU_COPY), emptyList(), yes, no, false)
+        } else if (v.canSaveElsewhere) {
+            rows += form.press(vaultRowId(vaultId, COPY_ITEMS), copyLabel, null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.saveItemsElsewhere(vaultId) { run.done() }
+            }
+        }
+        val removeLabel = IphoneText.of(CopyKey.REMOVE_FROM_THIS_DEVICE)
+        if (v.canRemoveFromDevice && actions.removeAsked == vaultId) {
+            val at = vaultRowId(vaultId, REMOVE_ASK)
+            val yes = form.press("$at.$COPY_YES", removeLabel, null, IphonePressStyle.DANGER, free, false, emptyList()) { _, run ->
+                actions.confirmRemoveFromThisDevice(vaultId)
+                run.done()
+            }
+            val no = form.press("$at.$COPY_NO", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+                actions.cancelRemoveFromThisDevice(vaultId)
+                run.done()
+            }
+            rows += IphoneRow.Ask(at, IphoneSentences.placeholder(IphonePlaceholder.HELD_REMOVE_CONFIRM), emptyList(), yes, no, false)
+        } else if (v.canRemoveFromDevice) {
+            rows += form.press(vaultRowId(vaultId, REMOVE_FROM_DEVICE), removeLabel, null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.removeFromThisDevice(vaultId)
+                run.done()
+            }
+        }
         return rows
     }
 

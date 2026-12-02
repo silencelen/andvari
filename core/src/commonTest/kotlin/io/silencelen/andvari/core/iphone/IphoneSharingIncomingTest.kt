@@ -628,4 +628,98 @@ class IphoneSharingIncomingTest {
         assertEquals(10, ids.count { it.startsWith("vault.sharing.incoming") }, "$ids")
         b.crashes.none()
     }
+
+    /** The fake of [aRenewalWithTheSameWordsGetsNewIdsAndAnOldObjectThatComesBackIsAskedOnlyAsItself], recording each answer to a prompt. */
+    private class RenewalApi(val fake: FakeAppApi) : AppApi by fake {
+        var prompts: List<AccountPrompt>? = null
+        val asked = ArrayList<Pair<String, Any>>()
+
+        inner class Vaults(val inner: SharedVaultsApi) : SharedVaultsApi by inner {
+            override suspend fun acceptIncoming(prompt: AccountPrompt.IncomingVault): VaultActionResult {
+                asked += "accept" to prompt
+                return VaultActionResult.DONE
+            }
+
+            override suspend fun declineIncoming(prompt: AccountPrompt.IncomingVault): VaultActionResult {
+                asked += "decline" to prompt
+                return VaultActionResult.DONE
+            }
+        }
+
+        override val vaults: SharedVaultsApi get() = Vaults(fake.vaults)
+
+        override val snapshot: AppSnapshot
+            get() {
+                val s = fake.snapshot
+                val a = s.account ?: return s
+                val p = prompts ?: return s
+                return AppSnapshot(s.phase, s.entry, s.locked, withPrompts(a, p), s.instance, s.oldData, s.busy)
+            }
+    }
+
+    private class RenewalBed {
+        val crashes = Crashes()
+        val api = RenewalApi(fake(FakeScene.VAULTS))
+        val m = model(api, crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+
+        init {
+            seen()
+        }
+
+        fun seen() = m.onSnapshot(api.snapshot)
+        fun all(): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(drawn().rows) { out += it } }
+        fun ids(): List<String> = all().map { it.id }.filter { !it.startsWith("frame.") }
+        fun press(id: String): IphoneRow.Press = assertIs<IphoneRow.Press>(all().single { it.id == id }, id)
+        fun drawn(): IphoneRowList {
+            val s = api.snapshot
+            return IphoneVaultRows.open(IphoneForm(m, null, {}, {}), m, "case", { s }, screens.actions) { it }
+        }
+
+        fun tap(id: String) {
+            press(id).tap.press(emptyMap())
+            seen()
+        }
+
+        fun offerIds() = ids().filter { it.startsWith("vault.sharing.incoming.") && it != "vault.sharing.incoming.title" }
+        fun idEnding(prefix: String, end: String) = ids().single { it.startsWith(prefix) && it.endsWith(end) }
+    }
+
+    /** Attack: a renewal that keeps an earlier drawing's ids, an old object answered by a kept tap or a direct call. */
+    @Test
+    fun aRenewalWithTheSameWordsGetsNewIdsAndAnOldObjectThatComesBackIsAskedOnlyAsItself() {
+        val b = RenewalBed()
+        b.tap("vault.sharing")
+        val p1 = incoming("v-a", 3)
+        b.api.prompts = listOf(p1)
+        b.seen()
+        val ids1 = b.offerIds()
+        val kept1 = b.press(b.idEnding("vault.sharing.incoming.v-a.3.", ".accept")).tap
+        val p2 = incoming("v-a", 3)
+        b.api.prompts = listOf(p2)
+        b.seen()
+        val ids2 = b.offerIds()
+        assertTrue(ids2.none { it in ids1 }, "$ids1 $ids2")
+        kept1.press(emptyMap())
+        b.seen()
+        var got: VaultActionResult? = VaultActionResult.DONE
+        b.screens.actions.acceptIncomingVault(p1) { got = it }
+        b.screens.actions.declineIncomingVault(p1) {}
+        assertNull(got)
+        assertEquals(emptyList(), b.api.asked, "old object")
+        // The old object stands again: it gets a new number again, and only a press drawn for it now answers it.
+        val kept2 = b.press(b.idEnding("vault.sharing.incoming.v-a.3.", ".decline")).tap
+        b.api.prompts = listOf(p1)
+        b.seen()
+        val ids3 = b.offerIds()
+        assertTrue(ids3.none { it in ids1 || it in ids2 }, "$ids1 $ids2 $ids3")
+        kept1.press(emptyMap())
+        kept2.press(emptyMap())
+        b.seen()
+        assertEquals(emptyList(), b.api.asked, "kept taps of earlier drawings")
+        b.tap(b.idEnding("vault.sharing.incoming.v-a.3.", ".accept"))
+        assertEquals(1, b.api.asked.size)
+        assertSame(p1, b.api.asked.single().second)
+        b.crashes.none()
+    }
 }

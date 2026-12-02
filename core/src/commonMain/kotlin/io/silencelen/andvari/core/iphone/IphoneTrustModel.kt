@@ -54,6 +54,8 @@ import io.silencelen.andvari.core.app.SignOutCheck
 import io.silencelen.andvari.core.app.Subscription
 import io.silencelen.andvari.core.app.TrashItemView
 import io.silencelen.andvari.core.app.Trouble
+import io.silencelen.andvari.core.app.TwoStepEnrolment
+import io.silencelen.andvari.core.app.TwoStepKey
 import io.silencelen.andvari.core.app.TwoStepResult
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
@@ -159,11 +161,15 @@ class IphoneTrustModel(
         if (settingsFor != null) {
             settingsFor = null
             shutSettingsSignOutAsk()
+            keepUnknownDeletion()
         }
         letGoBackup()
         letGoDeletionOpen()
         letGoTwoStepOpen()
         sharingFor = null
+        saveElsewhereAskFor = null
+        removeAskFor = null
+        removeAskShownAtMs = null
         importSource = null
         // The content that goes is asked to close the health view opened for it, before it is retired below.
         letGoHealth()
@@ -176,6 +182,17 @@ class IphoneTrustModel(
         contentFlow.value = now?.let { GuardedContent(it, opening, ::fault) }
         // The state's follower lets go of the old content first: retiring it can throw, and no item may stay in the flow then.
         followContentState(contentFlow.value as? GuardedContent)
+        // Inside a two-step set-up the new content opens on Settings, as Android lands there after an unlock, so that
+        // the card with its key stands where the person sees it. Nothing of the key is read for this.
+        val landing = listedContent()
+        val landingAccount = s.account
+        if (landing != null && landingAccount != null && landingAccount.twoStep?.enrolment != null && IphoneTwoStepRows.offered(landingAccount)) {
+            listKinds = false
+            listVaults = false
+            addKinds = false
+            settingsFor = landing
+            backupPageOpens()
+        }
         old?.retire()
         // A fault said about the last unlock's content is not about this one.
         if (now != null) wentWrongFlow.value = null
@@ -466,6 +483,7 @@ class IphoneTrustModel(
         letGoEditorDraft()
         letGoHistory()
         pagesOpened++
+        closeRemoveAskUnderCover()
         itemFlow.value = ItemOnShow(itemId, shown.opening, emptyMap(), this)
     }
 
@@ -627,16 +645,31 @@ class IphoneTrustModel(
     }
 
     /**
-     * The beat of the one-time code ([codeBeat]) set to the clock's second now: only while an item is on show in the
-     * content handed now, its detail says it has a code and the engine gives one for it now. Otherwise nothing is asked
-     * and the beat is left as it is.
+     * The beat of the one-time code ([codeBeat]) set to the clock's second now: while Settings' card Two-step sign-in is
+     * drawn with a set-up under way ([twoStepSetUpDrawn]), so that its key is read again and leaves the page as soon as
+     * the engine drops it; or while an item is on show in the content handed now, its detail says it has a code and the
+     * engine gives one for it now. Otherwise nothing is asked and the beat is left as it is.
      */
     private fun beatCode(now: Long) {
+        if (twoStepSetUpDrawn()) {
+            codeBeatFlow.value = now / 1000
+            return
+        }
         val itemId = itemFlow.value?.itemId ?: return
         val (_, shown) = pageIn(itemId) ?: return
         if (shown.itemDetail(itemId)?.hasTotp != true) return
         if (shown.oneTimeCode(itemId) == null) return
         codeBeatFlow.value = now / 1000
+    }
+
+    /**
+     * Settings stands with nothing over it and its card Two-step sign-in is offered and open on a screen that holds an
+     * enrolment. Nothing of the key is read here.
+     */
+    private fun twoStepSetUpDrawn(): Boolean {
+        settingsDrawn() ?: return false
+        val account = snapshotOrNull()?.account ?: return false
+        return IphoneTwoStepRows.offered(account) && account.twoStep?.enrolment != null
     }
 
     /**
@@ -1799,6 +1832,7 @@ class IphoneTrustModel(
         if (itemFlow.value != null || adding != null) return null
         trashSaidHeld = null
         val mark = Any()
+        closeRemoveAskUnderCover()
         trashOpening = mark
         return try {
             scope.launchOvertakable(onFault = { fault(null) }) {
@@ -2141,6 +2175,7 @@ class IphoneTrustModel(
         listKinds = false
         listVaults = false
         addKinds = false
+        closeRemoveAskUnderCover()
         settingsFor = shown
         backupPageOpens()
     }
@@ -2148,7 +2183,8 @@ class IphoneTrustModel(
     /**
      * The Settings page's way back: the list stands again, its search, sort and filters as they were. The page's sign-out
      * question, where one is open, closes with the page, as a question drawn on a screen does when that screen goes; a
-     * switch's question, drawn elsewhere, stays.
+     * switch's question, drawn elsewhere, stays. So does the forget question of the card Delete account
+     * ([keepUnknownDeletion]): it never stands undrawn and comes back with its hold spent.
      */
     internal fun closeSettings() {
         // The account's deletion under way holds the page in view ([deletionUnderWay]).
@@ -2156,6 +2192,7 @@ class IphoneTrustModel(
         settingsFor = null
         backupPageGoes()
         shutSettingsSignOutAsk()
+        keepUnknownDeletion()
     }
 
     /**
@@ -2209,6 +2246,9 @@ class IphoneTrustModel(
     /** The Sharing page's way back: the list stands again, its search, sort and filters as they were. */
     internal fun closeSharing() {
         sharingFor = null
+        saveElsewhereAskFor = null
+        removeAskFor = null
+        removeAskShownAtMs = null
         // An ask of the page still awaited is answered to a page that is gone: its answer says nothing and empties nothing.
         sharingAsk?.left = true
     }
@@ -2355,6 +2395,187 @@ class IphoneTrustModel(
         vaultEndAnswering(vaultId, IphoneSharingRows::leaveOffered, after) { vaults.leaveVault(it) }
 
     /**
+     * Become the owner, on the Sharing page, of the shared vault [vaultId] ([SharedVaultsApi.acceptOwnership]), as
+     * [vaultEndAnswering] asks it, only while that vault's row offers it ([IphoneSharingRows.becomeOwnerOffered]) and its
+     * offer ends at [expiresAtMs]: an offer taken back and made anew is another offer, and its earlier press asks nothing.
+     */
+    internal fun acceptOwnershipAnswering(vaultId: String, expiresAtMs: Long, after: (VaultActionResult) -> Unit): Job? =
+        vaultEndAnswering(vaultId, { IphoneSharingRows.becomeOwnerOffered(it) && it.offer?.expiresAtMs == expiresAtMs }, after) {
+            vaults.acceptOwnership(it)
+        }
+
+    /**
+     * Cancel, on the Sharing page, the ownership offer this account made for the shared vault [vaultId]
+     * ([SharedVaultsApi.cancelOffer]), as [acceptOwnershipAnswering] accepts one, only while that vault's row offers it
+     * ([IphoneSharingRows.cancelOfferOffered]) and its offer ends at [expiresAtMs].
+     */
+    internal fun cancelOfferAnswering(vaultId: String, expiresAtMs: Long, after: (VaultActionResult) -> Unit): Job? =
+        vaultEndAnswering(vaultId, { IphoneSharingRows.cancelOfferOffered(it) && it.offer?.expiresAtMs == expiresAtMs }, after) {
+            vaults.cancelOffer(it)
+        }
+
+    /**
+     * The vault whose question before a copy of its items stands on the Sharing page ([saveItemsElsewhereAnswering]),
+     * one at a time; null while none stands.
+     */
+    private var saveElsewhereAskFor: String? = null
+
+    /** The row that stands in the snapshot now for [vaultId]; null where none does or the snapshot cannot be read. */
+    private fun sharingRowNow(vaultId: String): SharedVaultRow? = try {
+        api.snapshot.account?.vaults.orEmpty().firstOrNull { it.vaultId == vaultId }
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        null
+    }
+
+    /**
+     * The vault whose question before a copy stands, while it may: the Sharing page stands with no other page over it and
+     * the row that stands for that vault still offers the copy. Otherwise the question closes here, and null is answered.
+     */
+    internal fun saveElsewhereAsked(): String? {
+        val vaultId = saveElsewhereAskFor ?: return null
+        val covered = itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null
+        if (!covered && sharingOnShow() && sharingRowNow(vaultId)?.canSaveElsewhere == true) return vaultId
+        saveElsewhereAskFor = null
+        return null
+    }
+
+    /**
+     * Copy, on the Sharing page, the items of the shared vault [vaultId] into the personal vault
+     * ([SharedVaultsApi.saveItemsElsewhere], with no destination, as Android asks it): with the row that stands in the
+     * snapshot now for that vault, that very object, once, by the road of every account's action ([sharingRun]). Only
+     * where the page stands alone and nothing is busy ([sharingAlone]), no ask of the page runs, such a row stands and it
+     * offers the copy. Where Android asks first about that row ([IphoneSharingRows.warnBeforeSaving]), the engine is asked
+     * nothing: the question opens for that vault, in place of any other one. Null is answered wherever nothing is launched.
+     */
+    internal fun saveItemsElsewhereAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? {
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val row = sharingRowNow(vaultId) ?: return null
+        if (!row.canSaveElsewhere) return null
+        if (IphoneSharingRows.warnBeforeSaving(row)) {
+            saveElsewhereAskFor = vaultId
+            removeAskFor = null
+            removeAskShownAtMs = null
+            return null
+        }
+        return sharingRun(shown, false, { vaults.saveItemsElsewhere(row, null) }, after)
+    }
+
+    /**
+     * The question's yes: the copy of [vaultId]'s items is asked as [saveItemsElsewhereAnswering] asks it, with the row
+     * that stands now, only while the question stands open for that vault ([saveElsewhereAsked]), and the question closes
+     * as the ask is launched, so a second tap of the same yes asks nothing. Null is answered wherever nothing is launched.
+     */
+    internal fun confirmSaveItemsElsewhereAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? {
+        if (saveElsewhereAsked() != vaultId) return null
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val row = sharingRowNow(vaultId) ?: return null
+        if (!row.canSaveElsewhere) return null
+        saveElsewhereAskFor = null
+        return sharingRun(shown, false, { vaults.saveItemsElsewhere(row, null) }, after)
+    }
+
+    /** The question's cancel: the question before a copy of [vaultId]'s items closes, and nothing is asked. */
+    internal fun cancelSaveItemsElsewhere(vaultId: String) {
+        if (saveElsewhereAskFor == vaultId) saveElsewhereAskFor = null
+    }
+
+    /**
+     * The press Remove from this device on the Sharing page: the engine is asked nothing. Only where the page stands alone
+     * and nothing is busy ([sharingAlone]), no ask of the page runs, a row stands for [vaultId] and it offers the removal,
+     * the question before the removal opens for that vault, in place of any question before a copy, and its hold starts
+     * anew ([removeAskHoldOver]). The copy goes only at the question's yes ([confirmRemoveFromThisDevice]): the copy this
+     * device keeps can be the only one left, so one tap never drops it.
+     */
+    internal fun removeFromThisDevice(vaultId: String) {
+        if (sharingAsking()) return
+        sharingAlone() ?: return
+        val row = sharingRowNow(vaultId) ?: return
+        if (!row.canRemoveFromDevice) return
+        saveElsewhereAskFor = null
+        removeAskFor = vaultId
+        removeAskShownAtMs = signOutHoldNow()
+    }
+
+    /** The question before a copy closes when the Sharing page is no longer alone on show or its row changed ([saveElsewhereAsked]). */
+    private fun followSaveElsewhereAsk() {
+        saveElsewhereAsked()
+    }
+
+    /** The vault whose question before a removal from this device stands on the Sharing page, one at a time; null while none stands. */
+    private var removeAskFor: String? = null
+
+    /** The model's clock as it read when [removeAskFor]'s question was opened (lowered where the clock went back since). */
+    private var removeAskShownAtMs: Long? = null
+
+    /**
+     * The vault whose question before a removal stands, while it may: the Sharing page stands with no other page over it
+     * and the row that stands for that vault still offers the removal. Otherwise the question closes here, and null is
+     * answered.
+     */
+    internal fun removeFromThisDeviceAsked(): String? {
+        val vaultId = removeAskFor ?: return null
+        val covered = itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null
+        if (!covered && sharingOnShow() && sharingRowNow(vaultId)?.canRemoveFromDevice == true) return vaultId
+        removeAskFor = null
+        removeAskShownAtMs = null
+        return null
+    }
+
+    /**
+     * The question before a removal has been on show for at least [SIGN_OUT_SECOND_YES_HOLD_MS], counted from its opening,
+     * so the second touch of a double tap on the press never says yes. A clock that reads less than the note is not over,
+     * and the hold counts again from the lower reading.
+     */
+    private fun removeAskHoldOver(): Boolean {
+        val since = removeAskShownAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            removeAskShownAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /**
+     * The question's yes: this device's copy of [vaultId] is removed ([SharedVaultsApi.removeFromThisDevice]) with the row
+     * that stands in the snapshot now for that vault, that very object, once, as a plain act ([act]: a fault is contained
+     * and said as such), and the question closes. Only while the question stands open for that vault
+     * ([removeFromThisDeviceAsked]), the page stands alone and nothing is busy ([sharingAlone]), no ask of the page runs,
+     * the row still offers the removal and the hold is over ([removeAskHoldOver]); a yes inside the hold does nothing and
+     * leaves the question open.
+     */
+    internal fun confirmRemoveFromThisDevice(vaultId: String) {
+        if (removeFromThisDeviceAsked() != vaultId) return
+        if (sharingAsking()) return
+        sharingAlone() ?: return
+        val row = sharingRowNow(vaultId) ?: return
+        if (!row.canRemoveFromDevice) return
+        if (!removeAskHoldOver()) return
+        removeAskFor = null
+        removeAskShownAtMs = null
+        act { vaults.removeFromThisDevice(row) }
+    }
+
+    /** The question's cancel: the question before a removal of [vaultId]'s copy closes, and nothing is asked. */
+    internal fun cancelRemoveFromThisDevice(vaultId: String) {
+        if (removeAskFor != vaultId) return
+        removeAskFor = null
+        removeAskShownAtMs = null
+    }
+
+    /**
+     * Another page comes to stand over the Sharing page: the question before a removal closes, whichever vault it stood
+     * for, and its hold with it, so that no hold runs out unseen under that page. Nothing else changes.
+     */
+    private fun closeRemoveAskUnderCover() {
+        removeAskFor = null
+        removeAskShownAtMs = null
+    }
+
+    /**
      * One of a shared vault's ends on the Sharing page: the engine is asked with the vault's row that stands in the
      * snapshot now for [vaultId], that very object, once, by the road of every account's action ([sharingRun]). Only
      * where the page stands alone and nothing is busy ([sharingAlone]), no ask of the page runs for this content, such a
@@ -2495,6 +2716,7 @@ class IphoneTrustModel(
         listKinds = false
         listVaults = false
         addKinds = false
+        closeRemoveAskUnderCover()
         importSource = ImportSourcePage(shown)
     }
 
@@ -2948,11 +3170,13 @@ class IphoneTrustModel(
 
     /**
      * Close on Settings' card Delete account: the engine closes the deletion, as Android's Close does, and the code
-     * field asked by an answer goes with the card. Nothing while the deletion is under way ([deletionUnderWay]).
+     * field asked by an answer goes with the card, and so does its forget question ([keepUnknownDeletion]). Nothing while
+     * the deletion is under way ([deletionUnderWay]).
      */
     internal fun closeDeletion() {
         if (deletionAsking != null) return
         deletionCodeAsked = false
+        keepUnknownDeletion()
         act { settings.closeDeletion() }
     }
 
@@ -3050,6 +3274,49 @@ class IphoneTrustModel(
     }
 
     /**
+     * The card's check after a deletion of unknown outcome: the engine asks the server whether the account still exists
+     * ([io.silencelen.andvari.core.app.AccountSettingsApi.checkDeletion]) with the screen standing now, once, by [runIn]
+     * with the deletion's section, as Android's press asks it. Only while all of this holds now, read from what stands:
+     * no ask of the card is awaited ([deletionUnderWay]) and none of the person's ends is under way; the deletion screen
+     * stands and says its outcome is unknown; the card is free ([deletionCardFree]: Settings with nothing over it, and
+     * neither the engine nor the content busy). Otherwise nothing is launched and null is answered. It never deletes.
+     *
+     * The ask holds the card's one mark, so the way back and Close are held as during a deletion; the mark goes once the
+     * answer was taken, or when the work ends without one. The answer is said with [deletionCheckWords].
+     */
+    internal fun checkDeletionAnswering(after: (PlainResult) -> Unit): Job? {
+        if (deletionAsking != null || endUnderWay) return null
+        val s = snapshotOrNull() ?: return null
+        val account = s.account ?: return null
+        val screen = account.deletion ?: return null
+        if (!screen.outcomeUnknown || !deletionCardFree(s, account)) return null
+        val mark = Any()
+        deletionAsking = mark
+        val job = try {
+            runIn(SaidSection.DELETION, { settings.checkDeletion(screen) }, { r -> deletionCheckWords(r) }) { r ->
+                if (deletionAsking === mark) deletionAsking = null
+                after(r)
+            }
+        } catch (t: Throwable) {
+            if (deletionAsking === mark) deletionAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (deletionAsking === mark) deletionAsking = null }
+        return job
+    }
+
+    /**
+     * What the check answered, as Android chooses its words: done means the account is there and nothing was deleted;
+     * [PlainResult.STALE] says nothing in the section (the session may have ended at the check, which cannot be told from
+     * another end); every other result as the phone says it ([wordsFor]).
+     */
+    private fun deletionCheckWords(r: PlainResult): Words? = when {
+        r.done -> Words.ph(IphonePlaceholder.DELETION_CHECKED_STILL_THERE)
+        r == PlainResult.STALE -> null
+        else -> wordsFor(r)
+    }
+
+    /**
      * Whether the Settings page stands: opened for the content handed now. An item's page, an editor and the Trash are
      * drawn over it while they stand, as they are over the list.
      */
@@ -3093,6 +3360,7 @@ class IphoneTrustModel(
         listKinds = false
         listVaults = false
         addKinds = false
+        closeRemoveAskUnderCover()
         healthFor = shown
         shown.openHealth()
     }
@@ -3648,6 +3916,62 @@ class IphoneTrustModel(
         return askTwoStep { runIn(SaidSection.TWO_STEP, { settings.turnOffTwoStepWithPassword(screen, code, password) }, after = after) }
     }
 
+    /**
+     * Verify on Settings' card Two-step sign-in: the engine confirms the set-up [enrolment] with the first [code] from the
+     * authenticator app ([io.silencelen.andvari.core.app.AccountSettingsApi.confirmTwoStep]), once, by [runIn] with the
+     * two-step section, as Android asks it. Only while the Settings page stands with nothing over it, the card is offered
+     * and open, the screen standing now holds that very [enrolment] (the same object, not an equal one), the engine is not
+     * busy, no ask of the card is awaited and the code is not blank; otherwise nothing is launched and null is answered.
+     * Nothing here keeps the code. The mark that refuses a second ask goes when the work ends, whatever its end, and at a
+     * lock, with a new content and at [close].
+     */
+    internal fun confirmTwoStepAnswering(enrolment: TwoStepEnrolment, code: String, after: (TwoStepResult) -> Unit): Job? {
+        if (twoStepAsking != null) return null
+        settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneTwoStepRows.offered(account)) return null
+        val screen = account.twoStep ?: return null
+        if (screen.enrolment !== enrolment) return null
+        if (appBusy()) return null
+        if (code.isBlank()) return null
+        return askTwoStep { runIn(SaidSection.TWO_STEP, { settings.confirmTwoStep(enrolment, code) }, after = after) }
+    }
+
+    /**
+     * The key for the authenticator app of the set-up [enrolment], read from the engine now, for the build of the card's
+     * rows only ([IphoneTwoStepRows.rows]): only while the Settings page stands with nothing over it, the card is offered
+     * and open, and the screen standing now holds that very [enrolment]; null otherwise, with nothing asked. Nothing here
+     * keeps the key or anything made from it.
+     */
+    internal fun twoStepKeyForBuild(enrolment: TwoStepEnrolment): TwoStepKey? {
+        settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneTwoStepRows.offered(account)) return null
+        if (account.twoStep?.enrolment !== enrolment) return null
+        return api.settings.twoStepKey(enrolment)
+    }
+
+    /**
+     * Turn on on Settings' card Two-step sign-in: the engine starts a set-up with the master [password]
+     * ([io.silencelen.andvari.core.app.AccountSettingsApi.startTwoStep]) for the two-step screen that stands now, once,
+     * by [runIn] with the two-step section, as Android asks it. Only while the Settings page stands with nothing over it,
+     * the card is offered and open, the screen says off and holds no enrolment, the engine is not busy, no ask of the card
+     * is awaited and the password is not empty; otherwise nothing is launched and null is answered. Nothing here keeps
+     * the password. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a
+     * new content and at [close].
+     */
+    internal fun startTwoStepAnswering(password: String, after: (TwoStepResult) -> Unit): Job? {
+        if (twoStepAsking != null) return null
+        settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneTwoStepRows.offered(account)) return null
+        val screen = account.twoStep ?: return null
+        if (screen.enabled || screen.enrolment != null) return null
+        if (appBusy()) return null
+        if (password.isEmpty()) return null
+        return askTwoStep { runIn(SaidSection.TWO_STEP, { settings.startTwoStep(screen, password) }, after = after) }
+    }
+
     /** Launch [ask] under the card's one mark; the mark goes when its work ends, whatever its end, or when it throws. */
     private fun askTwoStep(ask: () -> Job): Job {
         val mark = Any()
@@ -3698,6 +4022,7 @@ class IphoneTrustModel(
         trashPurgeHeld = null
         trashPageSaidHeld = null
         editorsOpened++
+        closeRemoveAskUnderCover()
         adding = AddingItem(kind, editorsOpened, shown.opening, null, false, false, null)
         // The engine's draft of the new item's files: its id is minted now.
         openEditorDraft(editorsOpened, shown, null)
@@ -5182,6 +5507,9 @@ class IphoneTrustModel(
         letGoDeletionOpen()
         letGoTwoStepOpen()
         sharingFor = null
+        saveElsewhereAskFor = null
+        removeAskFor = null
+        removeAskShownAtMs = null
         importSource = null
         letGoHealth()
         contentFlow.value = null
@@ -6296,6 +6624,8 @@ class IphoneTrustModel(
         contained { followAsks(s) }
         contained { followEarlierOnShow(s) }
         contained { followCheckAccountOnShow(s) }
+        contained { followSaveElsewhereAsk() }
+        contained { removeFromThisDeviceAsked() }
         followDeletion(s)
         // Each step reaches the shared code; a fault in one is contained and the others still run.
         contained { refreshContent(s) }
