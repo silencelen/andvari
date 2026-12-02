@@ -5,9 +5,12 @@ import io.silencelen.andvari.core.app.ItemDetail
 /**
  * The rows of the editor that stands on an item's page, in place of all the page's own rows (no secret, no copy, no code,
  * no Delete): the way back, which asks before leaving and closes nothing; the title with the item's kind as Android
- * gives it; the name, starting with the item's name read from the content at the ask only; and one quiet line for what
- * is not drawn yet; the engine's message of a save that was not done, where one is held; and the save press, which
- * changes the name alone. While the question for leaving stands, it is the editor's last row, in place; while a save
+ * gives it; the name, starting with the item's name read from the content at the ask only; for a login, its user name,
+ * password, first address and one-time key, and for a card, its cardholder, number, expiry month, expiry year, security
+ * code and postal code, each starting with the item's value read at the ask only
+ * ([IphoneTrustModel.editorStart]); for every kind the notes (a note's text), of many lines, starting the same way; and
+ * one quiet line for what is not drawn yet; the engine's message of a save that
+ * was not done, where one is held; and the save press, which changes what was typed alone. While the question for leaving stands, it is the editor's last row, in place; while a save
  * runs, neither the way back nor the question's answers are enabled. Every id carries the editor's number
  * ([IphoneTrustModel.ItemEditor.number]), so nothing kept from one editor (a press, a start, a typed text) is read or
  * acts in another.
@@ -15,6 +18,9 @@ import io.silencelen.andvari.core.app.ItemDetail
 internal object IphoneItemEditRows {
     /** The root of every id of the editor and of the page's Edit press. */
     const val ROOT = "vault.item.edit"
+
+    /** The last part of the id of the notes input, every kind's last field. */
+    private const val NOTES = "notes"
 
     fun rows(
         form: IphoneForm,
@@ -47,16 +53,71 @@ internal object IphoneItemEditRows {
             false,
             null,
         ) { owner.editorName(itemId, opening, number) }
+        val own = ownFields(d.type)
+        for ((field, look) in own) {
+            val (name, label, kind) = look
+            // A secret field is drawn hidden with the eye, of a kind the system offers no password of its own for.
+            val eye = kind == IphoneInputKind.NO_LEARN
+            rows += form.input("$id.$name", IphoneSentences.placeholder(label), kind, false, eye, false, false, null) {
+                owner.editorStart(itemId, opening, number, field)
+            }
+        }
+        // Every kind ends with the notes (a note's text): of many lines, not learned by the keyboard, never echoed.
+        rows += form.input(
+            "$id.$NOTES",
+            IphoneSentences.placeholder(IphonePlaceholder.ITEM_NOTES),
+            IphoneInputKind.NO_LEARN,
+            false,
+            false,
+            false,
+            false,
+            null,
+            lines = true,
+        ) { owner.editorStart(itemId, opening, number, IphoneTrustModel.EditField.NOTES) }
         rows += IphoneRow.Line("$id.more.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         editor.said?.let { rows += IphoneRow.Line("$id.said", IphoneText.Plain(it), IphoneLineLook.ERROR) }
-        rows += savePress(form, id, itemId, opening, number, canSave && !busy && !editor.saving, editor.saving, actions)
+        rows += savePress(form, id, itemId, opening, number, own, canSave && !busy && !editor.saving, editor.saving, actions)
         if (editor.leaveAsked) rows += leaveAsk(form, id, itemId, number, leaving, actions)
         return rows
     }
 
     /**
-     * The save press, as Android's editor offers it: it sends the name as typed, and its run ends with the engine's
-     * answer ([IphoneActions.saveItem], for the item, the opening and the editor of this list only).
+     * A login's fields after the name, in Android's order: each field with the last part of its row's id, its label and
+     * its kind.
+     */
+    private val LOGIN_FIELDS: List<Pair<IphoneTrustModel.EditField, Triple<String, IphonePlaceholder, IphoneInputKind>>> = listOf(
+        IphoneTrustModel.EditField.USERNAME to Triple("username", IphonePlaceholder.ITEM_USERNAME, IphoneInputKind.USERNAME),
+        IphoneTrustModel.EditField.PASSWORD to Triple("password", IphonePlaceholder.ITEM_PASSWORD, IphoneInputKind.NO_LEARN),
+        IphoneTrustModel.EditField.ADDRESS to Triple("address", IphonePlaceholder.ITEM_ADDRESS, IphoneInputKind.ADDRESS),
+        IphoneTrustModel.EditField.TOTP to Triple("totp", IphonePlaceholder.ITEM_TOTP, IphoneInputKind.NO_LEARN),
+    )
+
+    /**
+     * A card's fields after the name, in Android's order: each field with the last part of its row's id, its label and
+     * its kind.
+     */
+    private val CARD_FIELDS: List<Pair<IphoneTrustModel.EditField, Triple<String, IphonePlaceholder, IphoneInputKind>>> = listOf(
+        IphoneTrustModel.EditField.CARDHOLDER to Triple("cardholder", IphonePlaceholder.ITEM_CARDHOLDER, IphoneInputKind.NAME),
+        // Android's editor also names the card's brand after this label and draws a warning line under the number; both
+        // follow the typed number, which the shared code does not see, so neither is drawn here.
+        IphoneTrustModel.EditField.CARD_NUMBER to Triple("cardNumber", IphonePlaceholder.ITEM_CARD_NUMBER, IphoneInputKind.NO_LEARN),
+        IphoneTrustModel.EditField.EXP_MONTH to Triple("expMonth", IphonePlaceholder.ITEM_EXP_MONTH, IphoneInputKind.NUMBER),
+        IphoneTrustModel.EditField.EXP_YEAR to Triple("expYear", IphonePlaceholder.ITEM_EXP_YEAR, IphoneInputKind.NUMBER),
+        IphoneTrustModel.EditField.CARD_CODE to Triple("cardCode", IphonePlaceholder.ITEM_CARD_CODE, IphoneInputKind.NO_LEARN),
+        IphoneTrustModel.EditField.POSTAL_CODE to Triple("postalCode", IphonePlaceholder.ITEM_POSTAL_CODE, IphoneInputKind.PLAIN),
+    )
+
+    /** The fields of an item of [type] between the name and the notes: a login's four, a card's six, none for a note. */
+    private fun ownFields(type: String): List<Pair<IphoneTrustModel.EditField, Triple<String, IphonePlaceholder, IphoneInputKind>>> = when (type) {
+        "login" -> LOGIN_FIELDS
+        "card" -> CARD_FIELDS
+        else -> emptyList()
+    }
+
+    /**
+     * The save press, as Android's editor offers it: it sends the name as typed and the item's [own] fields (a login's
+     * four, a card's six) and for every kind the notes, as typed or empty, and its run ends with the engine's answer
+     * ([IphoneActions.saveItem], for the item, the opening and the editor of this list only).
      */
     private fun savePress(
         form: IphoneForm,
@@ -64,13 +125,17 @@ internal object IphoneItemEditRows {
         itemId: String,
         opening: Any,
         number: Long,
+        own: List<Pair<IphoneTrustModel.EditField, Triple<String, IphonePlaceholder, IphoneInputKind>>>,
         enabled: Boolean,
         saving: Boolean,
         actions: IphoneActions,
     ): IphoneRow.Press {
         val name = "$id.name"
-        return form.press("$id.save", IphoneSentences.placeholder(IphonePlaceholder.ITEM_SAVE), null, IphonePressStyle.MAIN, enabled, saving, listOf(name)) { typed, run ->
-            actions.saveItem(itemId, opening, number, typed[name].orEmpty()) { run.done() }
+        val fields = own.map { (field, look) -> field to "$id.${look.first}" } + (IphoneTrustModel.EditField.NOTES to "$id.$NOTES")
+        return form.press("$id.save", IphoneSentences.placeholder(IphonePlaceholder.ITEM_SAVE), null, IphonePressStyle.MAIN, enabled, saving, listOf(name), fields.map { it.second }) { typed, run ->
+            val given = HashMap<IphoneTrustModel.EditField, String>()
+            for ((field, rowId) in fields) typed[rowId]?.let { given[field] = it }
+            actions.saveItem(itemId, opening, number, typed[name].orEmpty(), given) { run.done() }
         }
     }
 

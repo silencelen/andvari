@@ -407,8 +407,8 @@ internal class IphoneForm(
     ): IphoneRow.Press = press(id, label, under, style, enabled, busy, sends, emptyList(), action)
 
     /**
-     * A press that also hands its action the inputs of [mayBeEmpty], each exactly as typed or the empty text where
-     * nothing was typed ([IphoneRow.Press.mayBeEmpty]).
+     * A press that also hands its action the inputs of [mayBeEmpty], each exactly as typed, the empty text too; an
+     * input with no entry stops the run ([IphoneRow.Press.mayBeEmpty]).
      */
     fun press(
         id: String,
@@ -484,7 +484,8 @@ internal class IphoneForm(
     /**
      * An input with this form's reset number for [id]; a secret [kind] is never echoed ([IphoneRow.Input.echo]). With a
      * [start], the row gets an [IphoneStartTap] and the form keeps [start] for [id] of the list being built: it is called
-     * only at an ask of that tap ([start]), never here.
+     * only at an ask of that tap ([start]), never here. With [lines] the input is of many lines ([IphoneRow.Input.lines])
+     * and is made with no eye, no strength and no return key, whatever was asked; a hidden kind is always of one line.
      */
     fun input(
         id: String,
@@ -495,11 +496,26 @@ internal class IphoneForm(
         strength: Boolean,
         echo: Boolean,
         returnKey: String?,
+        lines: Boolean = false,
         start: (() -> String?)? = null,
     ): IphoneRow.Input {
         if (start != null) startsMade[id] = start
         val startTap = if (start != null) IphoneStartTap(this, key, generation, id) else null
-        return IphoneRow.Input(id, label, kind, mono, eye, strength, echo, resetOf(id), returnKey, IphoneTextTap(this, key, generation, id), startTap)
+        val many = lines && kind != IphoneInputKind.PASSWORD && kind != IphoneInputKind.NEW_PASSWORD
+        return IphoneRow.Input(
+            id,
+            label,
+            kind,
+            mono,
+            eye && !many,
+            strength && !many,
+            echo,
+            resetOf(id),
+            if (many) null else returnKey,
+            IphoneTextTap(this, key, generation, id),
+            startTap,
+            many,
+        )
     }
 
     fun scan(id: String, label: IphoneText, enabled: Boolean, reader: (String) -> Unit): IphoneRow.Scan =
@@ -640,8 +656,8 @@ internal class IphoneForm(
      * The texts of [sends], each from [typed] exactly as typed; null when one of them is no input of [list] (the list
      * built at the tap, never what the tap says), is missing, or holds no text it takes. A secret input takes any text
      * but the empty one, spaces only too, as a password made of spaces is sent as typed; every other input takes no
-     * blank text. After them the texts of [mayBeEmpty], each from [typed] exactly as typed or the empty text where
-     * [typed] has none; null when one of them is no input of [list]. An id that stands in [sends] as well is held to
+     * blank text. After them the texts of [mayBeEmpty], each from [typed] exactly as typed, the empty text too;
+     * null when one of them is no input of [list] or has no entry in [typed] (the row pressed did not name it). An id that stands in [sends] as well is held to
      * the rule of [sends] alone.
      */
     private fun named(sends: List<String>, mayBeEmpty: List<String>, list: Walked, typed: Map<String, String>): Map<String, String>? {
@@ -655,7 +671,7 @@ internal class IphoneForm(
         for (id in mayBeEmpty) {
             if (id in out) continue
             if (id !in list.inputs) return null
-            out[id] = typed[id] ?: ""
+            out[id] = typed[id] ?: return null
         }
         return out
     }

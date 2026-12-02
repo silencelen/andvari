@@ -159,12 +159,12 @@ class IphoneItemSaveTest {
         fun savePress(n: Long): IphoneRow.Press = press("$EDIT$n.save")
 
         /** A tap of the save press of the editor [n] with [name] typed. */
-        fun tapSave(n: Long, name: String, p: IphoneRow.Press = savePress(n)) = p.tap.press(mapOf("$EDIT$n.name" to name))
+        fun tapSave(n: Long, name: String, p: IphoneRow.Press = savePress(n)) = p.tap.press(p.mayBeEmpty.associateWith { "" } + ("$EDIT$n.name" to name))
 
         /** The save made as a call, for the page on show now and the editor [n]; its answer kept. */
         fun saveNow(n: Long, name: String, answers: MutableList<ActionResult?>) {
             val page = assertNotNull(m.itemOnShow.value, "the bed: a page on show")
-            actions.saveItem(page.itemId, page.opening, n, name) { answers += it }
+            actions.saveItem(page.itemId, page.opening, n, name, emptyMap()) { answers += it }
         }
 
         fun back(n: Long): IphoneRow.Back = assertIs(row("$EDIT$n.back"))
@@ -237,20 +237,20 @@ class IphoneItemSaveTest {
         val kept = b.savePress(n1)
         b.leave(n1)
         val answers = ArrayList<ActionResult?>()
-        b.actions.saveItem(b.login, opening, n1, "After leaving") { answers += it }
+        b.actions.saveItem(b.login, opening, n1, "After leaving", emptyMap()) { answers += it }
         val n2 = b.edit(b.login)
         assertNotEquals(n1, n2, "the bed: a new number")
         b.tapSave(n1, "Earlier editor", kept)
-        b.actions.saveItem(b.login, opening, n1, "Earlier editor") { answers += it }
-        b.actions.saveItem(b.other, opening, n2, "Other item") { answers += it }
-        b.actions.saveItem(b.login, opening, n2, "") { answers += it }
-        b.actions.saveItem(b.login, opening, n2, "   ") { answers += it }
-        b.actions.saveItem(b.login, Any(), n2, "Other opening") { answers += it }
+        b.actions.saveItem(b.login, opening, n1, "Earlier editor", emptyMap()) { answers += it }
+        b.actions.saveItem(b.other, opening, n2, "Other item", emptyMap()) { answers += it }
+        b.actions.saveItem(b.login, opening, n2, "", emptyMap()) { answers += it }
+        b.actions.saveItem(b.login, opening, n2, "   ", emptyMap()) { answers += it }
+        b.actions.saveItem(b.login, Any(), n2, "Other opening", emptyMap()) { answers += it }
         assertEquals(n2, b.editor()?.number, "the editor stands")
         b.leave(n2)
         b.actions.closeItem()
         assertNull(b.m.itemOnShow.value, "the bed: the page left")
-        b.actions.saveItem(b.login, opening, n2, "Page left") { answers += it }
+        b.actions.saveItem(b.login, opening, n2, "Page left", emptyMap()) { answers += it }
         assertTrue(answers.size == 7 && answers.all { it == null }, "nothing launched: $answers")
         assertTrue(b.api.saves.isEmpty(), "the engine is not asked")
 
@@ -259,13 +259,13 @@ class IphoneItemSaveTest {
         val n3 = b.edit(b.login)
         val keptOpening = b.savePress(n3)
         b.lock()
-        b.actions.saveItem(b.login, opening, n3, "Locked") { answers += it }
+        b.actions.saveItem(b.login, opening, n3, "Locked", emptyMap()) { answers += it }
         b.unlock()
         b.open(b.login)
         val n4 = b.edit(b.login)
         b.tapSave(n3, "Earlier opening", keptOpening)
-        b.actions.saveItem(b.login, opening, n4, "Earlier opening") { answers += it }
-        b.actions.saveItem(b.login, opening, n3, "Earlier opening") { answers += it }
+        b.actions.saveItem(b.login, opening, n4, "Earlier opening", emptyMap()) { answers += it }
+        b.actions.saveItem(b.login, opening, n3, "Earlier opening", emptyMap()) { answers += it }
         assertTrue(answers.size == 10 && answers.all { it == null }, "nothing launched: $answers")
         assertTrue(b.api.saves.isEmpty(), "the engine is not asked")
         assertEquals("Bank", b.detail(b.login).name)

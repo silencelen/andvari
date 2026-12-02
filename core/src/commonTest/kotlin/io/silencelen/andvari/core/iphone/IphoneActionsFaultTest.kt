@@ -438,7 +438,7 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.saveItem", FakeScene.VAULTS, setUp = itemOpen, arm = editorOpen) { b ->
         val (id, n) = editorOf(b)
         val opening: Any = b.m.itemOnShow.value?.opening ?: Any()
-        ({ _ -> b.actions.saveItem(id, opening, n, "Renamed") {} })
+        ({ _ -> b.actions.saveItem(id, opening, n, "Renamed", emptyMap()) {} })
     },
     getter("actions.contentState") { it.contentState },
     getter("actions.itemOnShow") { it.itemOnShow },

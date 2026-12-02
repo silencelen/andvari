@@ -143,6 +143,8 @@ struct SecretTextField: UIViewRepresentable {
 struct SecretTextEditor: UIViewRepresentable {
     @Binding var text: String
     var monospaced: Bool = false
+    var identifier: String? = nil
+    var label: String? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -167,6 +169,8 @@ struct SecretTextEditor: UIViewRepresentable {
         view.font = bodyFont(monospaced: monospaced)
         view.textColor = UIColor(Palette.ink)
         view.tintColor = UIColor(Palette.gold)
+        view.accessibilityIdentifier = identifier
+        if let label = label { view.accessibilityLabel = label }
     }
 
     @MainActor

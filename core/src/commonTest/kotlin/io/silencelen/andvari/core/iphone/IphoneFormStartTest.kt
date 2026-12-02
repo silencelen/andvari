@@ -29,7 +29,7 @@ class IphoneFormStartTest {
     }
 
     private fun input(form: IphoneForm, id: String, kind: IphoneInputKind = IphoneInputKind.PLAIN, start: (() -> String?)?): IphoneRow.Input =
-        form.input(id, t(id), kind, false, false, false, !kind.secret, null, start)
+        form.input(id, t(id), kind, false, false, false, !kind.secret, null, start = start)
 
     private fun startOf(b: RowsBed, list: IphoneRowList, id: String): IphoneStartTap = assertNotNull(b.row<IphoneRow.Input>(list, id).start, "$id: a start")
 
@@ -188,7 +188,7 @@ class IphoneFormStartTest {
             listOf(
                 b.form.input("a", label, IphoneInputKind.EMAIL, true, true, true, true, "b"),
                 b.form.input("b", label, IphoneInputKind.EMAIL, true, true, true, true, "b") { "Ada" },
-                b.form.input("c", label, IphoneInputKind.EMAIL, true, true, true, true, "b", null),
+                b.form.input("c", label, IphoneInputKind.EMAIL, true, true, true, true, "b", start = null),
             )
         }
         val plain = b.row<IphoneRow.Input>(list, "a")
@@ -213,7 +213,7 @@ class IphoneFormStartTest {
         val b = RowsBed()
         for ((n, page) in b.pages().withIndex()) {
             val started = b.all(page).filterIsInstance<IphoneRow.Input>().filter { it.start != null }.map { it.id }
-            assertEquals(if (n == inputsPage) listOf("inputs.start") else emptyList(), started, "page $n: the inputs with a start")
+            assertEquals(if (n == inputsPage) listOf("inputs.start", "inputs.lines") else emptyList(), started, "page $n: the inputs with a start")
         }
         val inputs = b.screens.gallery(inputsPage)
         val ids = b.all(inputs).map { it.id }

@@ -473,11 +473,12 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /**
      * The editor's save on the page of the item [itemId] built in [opening] ([IphoneTrustModel.saveItemAnswering]): only
-     * by the editor of the number [editor] standing there, with [name] as typed; the name changes and every other value
-     * stays the item's own. [answer] gets the engine's answer, or null where nothing was launched.
+     * by the editor of the number [editor] standing there, with [name] as typed and a login's fields as [typed] gives
+     * them, by field; a login's field counts only where that editor handed out its start or its text is not empty, and
+     * every other value stays the item's own. [answer] gets the engine's answer, or null where nothing was launched.
      */
-    fun saveItem(itemId: String, opening: Any, editor: Long, name: String, answer: (ActionResult?) -> Unit) =
-        answerOnce(answer) { after -> model.saveItemAnswering(itemId, opening, editor, name, after) }
+    fun saveItem(itemId: String, opening: Any, editor: Long, name: String, typed: Map<IphoneTrustModel.EditField, String>, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.saveItemAnswering(itemId, opening, editor, name, typed, after) }
 
     /**
      * Show the secret [field] of the item [itemId] on its page ([IphoneTrustModel.showSecret]): only while that item is on

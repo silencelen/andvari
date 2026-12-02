@@ -106,8 +106,8 @@ sealed class IphoneRow(val id: String) {
      * and a press does nothing. [sends]: the ids of the [Input] rows whose typed text this press hands to [tap]; it is
      * enabled only while each of them holds text, and its tap gets no other text but that of [mayBeEmpty]. [mayBeEmpty]:
      * the ids of the [Input] rows that may be left empty; the tap gets each of them exactly as typed, the empty text
-     * where nothing was typed, and they never keep the press from being pressed (an id that is no input of the list
-     * built at the tap still stops the run). [returnsFile]: Swift calls
+     * too, and they never keep the press from being pressed (an id that is no input of the list built at the tap, or
+     * that has no entry among the typed texts, stops the run). [returnsFile]: Swift calls
      * [IphoneTap.file] in place of [IphoneTap.press] and offers the file it gets to be saved. [givesClip]: Swift calls
      * [IphoneTap.clip] in place of [IphoneTap.press], puts the text it gets on the clipboard and takes it off again once
      * the clip's time is up.
@@ -140,6 +140,11 @@ sealed class IphoneRow(val id: String) {
      * it, once, when it first stands under its screen's key and its reset number. The row itself never holds the text:
      * it holds this tap, and the tap answers only while the form still holds it and the input stands in the newest list
      * read. What it answers is from then on the person's typed text in Swift, forgotten as typed text is.
+     *
+     * [lines]: the input is of many lines (false for one line). Its text reaches a press exactly as typed, with its line
+     * breaks, and a start text with line breaks is shown with them. Swift draws it with the app's own field for a secret
+     * of several lines, which lets the keyboard learn nothing; it is never drawn hidden, has no eye and no strength
+     * lines, and its return key makes a new line.
      */
     class Input internal constructor(
         id: String,
@@ -153,6 +158,7 @@ sealed class IphoneRow(val id: String) {
         val returnKey: String?,
         tap: IphoneTextTap? = null,
         val start: IphoneStartTap? = null,
+        val lines: Boolean = false,
     ) : IphoneRow(id) {
         /** The row itself refuses an echo of a secret kind, whatever it was built with. */
         val echo: Boolean = echo && !kind.secret

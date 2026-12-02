@@ -139,7 +139,8 @@ class IphoneItemEditTest {
 
     private fun ph(t: IphoneText): IphoneText.Ph = assertIs(t)
 
-    private fun editorIds(n: Long) = listOf("$EDIT$n.back", "$EDIT$n.title", "$EDIT$n.name", "$EDIT$n.more.notDrawn", "$EDIT$n.save")
+    /** The rows of a login's editor: after the name, its four fields and the notes. */
+    private fun editorIds(n: Long) = listOf("$EDIT$n.back", "$EDIT$n.title", "$EDIT$n.name", "$EDIT$n.username", "$EDIT$n.password", "$EDIT$n.address", "$EDIT$n.totp", "$EDIT$n.notes", "$EDIT$n.more.notDrawn", "$EDIT$n.save")
 
     private fun askIds(n: Long) = listOf("$EDIT$n.leave.ask", "$EDIT$n.leave.ask.line", "$EDIT$n.leave.yes", "$EDIT$n.leave.keep")
 

@@ -64,7 +64,8 @@ struct RowKeys {
 
 /// One line of typed text under its label. The text lives in the desk only, under the input's id; an echoed input
 /// hands each change to the shared code (never a secret kind's). A hidden field shows an eye where the row says so.
-/// The return key moves to the input it names or presses the press it names.
+/// The return key moves to the input it names or presses the press it names. An input of many lines is never hidden
+/// and has no eye.
 struct RowInputView: View {
     let row: IphoneRow.Input
     let ctx: RowContext
@@ -72,12 +73,12 @@ struct RowInputView: View {
 
     var body: some View {
         let id = RowNames.id(row)
-        let hidden = (row.eye || RowKeys.isHidden(row.kind)) && !desk.isRevealed(id)
+        let hidden = !row.lines && (row.eye || RowKeys.isHidden(row.kind)) && !desk.isRevealed(id)
         VStack(alignment: .leading, spacing: 6) {
             RowWords(text: row.label, font: .subheadline, color: Palette.inkDim)
             HStack(spacing: 8) {
                 field(id: id, hidden: hidden)
-                if row.eye {
+                if row.eye && !row.lines {
                     Button {
                         desk.toggleRevealed(id)
                     } label: {
@@ -103,12 +104,17 @@ struct RowInputView: View {
         }
     }
 
+    /// The field of the input: for an input of many lines, the app's field for a secret of several lines, which lets
+    /// the keyboard learn nothing and whose return key makes a new line.
     @ViewBuilder
     private func field(id: String, hidden: Bool) -> some View {
         let keys = RowKeys(row.kind)
         let text = binding(id: id)
         let words = Text(verbatim: RowNames.words(row.label))
-        if hidden {
+        if row.lines {
+            SecretTextEditor(text: text, monospaced: row.mono, identifier: id, label: RowNames.words(row.label))
+                .frame(minHeight: 96)
+        } else if hidden {
             SecureField(text: text, prompt: nil) {
                 words
             }

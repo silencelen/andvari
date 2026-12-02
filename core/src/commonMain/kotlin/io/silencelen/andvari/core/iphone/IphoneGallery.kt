@@ -150,6 +150,8 @@ internal class IphoneGallery(private val form: IphoneForm) {
             form.say(g("the press got", typed.keys.sorted().joinToString(" ")))
             run.done()
         })
+        add(IphoneRow.Gap("inputs.gap.lines"))
+        add(form.input("inputs.lines", g("an input of many lines"), IphoneInputKind.PLAIN, false, false, false, false, null, true) { LINES_TEXT })
         add(IphoneRow.Gap("inputs.gap.tick"))
         add(form.tickRow("inputs.tick", g("a tick"), true))
         add(IphoneRow.Line("inputs.tick.line", g("the tick is", if (form.ticked("inputs.tick")) "on" else "off"), IphoneLineLook.PLAIN))
@@ -216,6 +218,9 @@ internal class IphoneGallery(private val form: IphoneForm) {
 
         /** The text the gallery's started input starts with. */
         internal const val START_TEXT = "gallery start"
+
+        /** The text the gallery's input of many lines starts with: two lines. */
+        internal const val LINES_TEXT = "first line\nsecond line"
         private val PICKS = listOf("one", "two", "three")
         private val THREE = listOf("a", "b", "c")
     }

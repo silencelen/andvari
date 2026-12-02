@@ -5,14 +5,16 @@ import XCTest
 /// code's gallery): an echoed input changes the title that follows it, a pick and a tick change the lines that follow
 /// them, a press that sends two of three inputs is enabled only once both hold text, and answers when pressed, an input
 /// that starts with a text holds the gallery's start text, a press that also takes an input that may be empty answers
-/// while that input holds nothing, and an entry of a long list, scrolled to where the lazy list
-/// has not built it yet, changes the line that names it. It reads no words but that start text: a line is held only
-/// against what it said before. When it fails, it prints what the app shows.
+/// while that input holds nothing, an input of many lines holds the gallery's text of two lines, and an entry of a long
+/// list, scrolled to where the lazy list has not built it yet, changes the line that names it. It reads no words but
+/// those two start texts: a line is held only against what it said before. When it fails, it prints what the app shows.
 final class RowGalleryUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.silencelen.andvari")
     private let wait: TimeInterval = 60
     /// The text the gallery's started input starts with: the shared code's `IphoneGallery.START_TEXT`.
     private let galleryStartText = "gallery start"
+    /// The text the gallery's input of many lines starts with: the shared code's `IphoneGallery.LINES_TEXT`.
+    private let galleryLinesText = "first line\nsecond line"
 
     override func setUp() {
         super.setUp()
@@ -83,6 +85,10 @@ final class RowGalleryUITests: XCTestCase {
         let emptyBefore = emptySaid.label
         emptySend.tap()
         changes(emptySaid, from: emptyBefore, "the line its answer says")
+
+        // An input of many lines holds the gallery's text of two lines, its line break kept.
+        let manyLines = require("inputs.lines", "the input of many lines")
+        XCTAssertTrue(holds(NSPredicate(format: "value == %@", galleryLinesText), manyLines), "the input of many lines holds another value; \(describeScreen())")
 
         // A tick changes the line that follows it.
         let tickLine = require("inputs.tick.line", "the line that follows the tick")

@@ -201,7 +201,7 @@ class IphoneTrustModel(
      * The editor standing on an item's page: its [number], never used twice in this model's life, which stands in the id
      * of each of its rows, so that nothing kept from one editor acts in another; and whether its question for leaving
      * stands ([leaveAsked]); a save of it running ([saving]) and the engine's message of a save that was not done
-     * ([said]). It holds nothing of the item.
+     * ([said]); and which fields' starts it handed out ([handedOut]). It holds nothing of the item.
      */
     class ItemEditor internal constructor(
         val number: Long,
@@ -210,13 +210,25 @@ class IphoneTrustModel(
         internal val saving: Boolean = false,
         /** The engine's message of a save that was not done, said in the editor; null for none. Never a secret. */
         internal val said: String? = null,
+        /**
+         * The fields whose start this editor handed out ([editorStart]): field names only, never a text. Not watched (a
+         * mark draws nothing), and the same set through every remake of this editor, so that it belongs to this
+         * editor's number alone; a new editor starts with none.
+         */
+        internal val handedOut: MutableSet<EditField> = HashSet(),
     ) {
-        /** This editor with its question for leaving as given, its save carried over. */
-        internal fun asking(asked: Boolean): ItemEditor = ItemEditor(number, asked, saving, said)
+        /** This editor with its question for leaving as given, its save and its marks carried over. */
+        internal fun asking(asked: Boolean): ItemEditor = ItemEditor(number, asked, saving, said, handedOut)
 
-        /** This editor with its save as given, its question carried over. */
-        internal fun withSave(running: Boolean, message: String?): ItemEditor = ItemEditor(number, leaveAsked, running, message)
+        /** This editor with its save as given, its question and its marks carried over. */
+        internal fun withSave(running: Boolean, message: String?): ItemEditor = ItemEditor(number, leaveAsked, running, message, handedOut)
     }
+
+    /**
+     * A field of the item editor after the name, as Android's editor draws them: a login's four, a card's six, and the
+     * notes, which every kind has as its last field (a note's text).
+     */
+    enum class EditField { USERNAME, PASSWORD, ADDRESS, TOTP, CARDHOLDER, CARD_NUMBER, EXP_MONTH, EXP_YEAR, CARD_CODE, POSTAL_CODE, NOTES }
 
     private val itemFlow = MutableStateFlow<ItemOnShow?>(null)
 
@@ -496,18 +508,19 @@ class IphoneTrustModel(
      * content handed now, with [name] and, for every other value, the item's own as its detail and its secrets give them
      * at this moment, into its own vault. Only where that item is on show in that opening with that editor standing, it
      * may be edited there, the name is not blank and no save runs; otherwise nothing is launched and null is answered.
-     * Where a secret the detail says the item has cannot be read, nothing is saved and the model's line is said
+     * The fields of [typed] count as [saveOf] says. Where a secret the detail says the item has cannot be read, or
+     * a field whose start this editor handed out is missing from [typed], nothing is saved and the model's line is said
      * ([containedLine]). The engine's answer is handed to [after], and taken by the editor only while that same editor
      * still stands with its save running ([saveAnswered]).
      */
-    internal fun saveItemAnswering(itemId: String, opening: Any, number: Long, name: String, after: (ActionResult) -> Unit): Job? {
+    internal fun saveItemAnswering(itemId: String, opening: Any, number: Long, name: String, typed: Map<EditField, String>, after: (ActionResult) -> Unit): Job? {
         if (saveUnderWay || name.isBlank()) return null
         val (held, shown) = onShowIn(itemId) ?: return null
         val editor = held.editor ?: return null
         if (held.opening !== opening || editor.number != number || editor.saving) return null
         if (!editable(shown, itemId)) return null
         val detail = shown.itemDetail(itemId) ?: return null
-        val save = saveOf(shown, detail, name)
+        val save = saveOf(shown, detail, name, typed, editor.handedOut)
         if (itemFlow.value !== held) return null
         if (save == null) {
             containedLine(Contained.FAILED)?.let { say(it) }
@@ -535,8 +548,14 @@ class IphoneTrustModel(
      * The engine's save of the item of [d] with [name], every other value the item's own read from [shown] now, by its
      * kind as Android builds it; null where a secret the detail says the item has cannot be read (nothing may be saved
      * then). Each secret is read only where the item has one, and is the empty text otherwise.
+     *
+     * For a login, each of its four fields, for a card, each of its six, and for every kind its notes (a note's text), is the text of [typed] where
+     * the editor handed out its start ([handedOut]) or that text is not empty; otherwise the item's present value, as
+     * above. So a field whose start the person never saw is never saved empty over a value. A field handed out with no
+     * entry in [typed] saves nothing. Where the address counts, it is the first address and the item's other addresses
+     * follow, as Android keeps them. A typed text is saved exactly as typed, its line breaks too.
      */
-    private fun saveOf(shown: GuardedContent, d: ItemDetail, name: String): (suspend () -> ActionResult)? {
+    private fun saveOf(shown: GuardedContent, d: ItemDetail, name: String, typed: Map<EditField, String>, handedOut: Set<EditField>): (suspend () -> ActionResult)? {
         var unread = false
         fun secret(field: SecretField, has: Boolean): String {
             if (!has) return ""
@@ -544,21 +563,46 @@ class IphoneTrustModel(
             if (text == null) unread = true
             return text ?: ""
         }
+        var missing = false
+        fun given(field: EditField): String? {
+            val text = typed[field]
+            if (field in handedOut) {
+                if (text == null) missing = true
+                return text
+            }
+            return text?.takeIf { it.isNotEmpty() }
+        }
         val itemId = d.itemId
         val into = d.vaultId
+        val typedNotes = given(EditField.NOTES)
+        if (missing) return null
+        fun notes(): String = typedNotes ?: secret(SecretField.NOTES, d.hasNotes)
         val save: suspend () -> ActionResult = when (d.type) {
             "login" -> {
-                val input = LoginInput(name, d.username ?: "", secret(SecretField.PASSWORD, d.hasPassword), d.uris, secret(SecretField.NOTES, d.hasNotes), secret(SecretField.TOTP_SECRET, d.hasTotp), d.favorite)
+                val username = given(EditField.USERNAME) ?: d.username ?: ""
+                val password = given(EditField.PASSWORD) ?: secret(SecretField.PASSWORD, d.hasPassword)
+                val address = given(EditField.ADDRESS)
+                val uris = if (address != null) listOf(address) + d.uris.drop(1) else d.uris
+                val totp = given(EditField.TOTP) ?: secret(SecretField.TOTP_SECRET, d.hasTotp)
+                if (missing) return null
+                val input = LoginInput(name, username, password, uris, notes(), totp, d.favorite)
                 ({ shown.saveLogin(itemId, input, into) })
             }
             "card" -> {
                 // A card whose detail gives no card fields cannot be read: nothing may be saved.
                 val c = d.card ?: return null
-                val input = CardInput(name, c.cardholder ?: "", secret(SecretField.CARD_NUMBER, c.hasNumber), c.expMonth ?: "", c.expYear ?: "", secret(SecretField.CARD_CODE, c.hasCode), c.postalCode ?: "", secret(SecretField.NOTES, d.hasNotes), d.favorite)
+                val cardholder = given(EditField.CARDHOLDER) ?: c.cardholder ?: ""
+                val number = given(EditField.CARD_NUMBER) ?: secret(SecretField.CARD_NUMBER, c.hasNumber)
+                val expMonth = given(EditField.EXP_MONTH) ?: c.expMonth ?: ""
+                val expYear = given(EditField.EXP_YEAR) ?: c.expYear ?: ""
+                val code = given(EditField.CARD_CODE) ?: secret(SecretField.CARD_CODE, c.hasCode)
+                val postalCode = given(EditField.POSTAL_CODE) ?: c.postalCode ?: ""
+                if (missing) return null
+                val input = CardInput(name, cardholder, number, expMonth, expYear, code, postalCode, notes(), d.favorite)
                 ({ shown.saveCard(itemId, input, into) })
             }
             "note" -> {
-                val input = NoteInput(name, secret(SecretField.NOTES, d.hasNotes), d.favorite)
+                val input = NoteInput(name, notes(), d.favorite)
                 ({ shown.saveNote(itemId, input, into) })
             }
             else -> return null
@@ -614,6 +658,48 @@ class IphoneTrustModel(
         if (held.opening !== opening) return null
         val shown = contentFlow.value as? GuardedContent ?: return null
         return shown.itemDetail(itemId)?.name
+    }
+
+    /**
+     * The start of [field] in the editor [number] of the item [itemId] built in [opening], read at the ask only and only
+     * while that editor stands on that item's page of that opening: a login's user name or first address as the detail
+     * gives them, its password or one-time key, a card's cardholder, stored month, stored year or postal code as its
+     * detail's card part gives them, its number or security code, or any item's notes, read from the content where the
+     * detail says the item has them, the empty text where it has none; null for a field the item's kind does not have,
+     * and for a card's field where its detail has no card part. Where it answers a text it marks [field] as handed out by that
+     * editor; where the editor does not stand it answers null; where the editor stands and the start cannot be read, it
+     * answers null and takes that field's mark off, so a field handed out at an earlier ask is not saved empty then.
+     */
+    internal fun editorStart(itemId: String, opening: Any, number: Long, field: EditField): String? {
+        val held = editorIn(itemId, number) ?: return null
+        if (held.opening !== opening) return null
+        val editor = held.editor ?: return null
+        val text = startOf(itemId, field)
+        if (text == null) editor.handedOut -= field else editor.handedOut += field
+        return text
+    }
+
+    /** The present value of [field] of the item [itemId] as [editorStart] answers it; null where it cannot be read. */
+    private fun startOf(itemId: String, field: EditField): String? {
+        val shown = contentFlow.value as? GuardedContent ?: return null
+        val d = shown.itemDetail(itemId) ?: return null
+        val login = d.type == "login"
+        // A card's fields come from its detail's card part; a card without one has none to start from.
+        val card = d.card?.takeIf { d.type == "card" }
+        return when (field) {
+            EditField.USERNAME -> if (login) d.username ?: "" else null
+            EditField.ADDRESS -> if (login) d.uris.firstOrNull() ?: "" else null
+            EditField.PASSWORD -> if (!login) null else if (d.hasPassword) shown.revealSecret(itemId, SecretField.PASSWORD) else ""
+            EditField.TOTP -> if (!login) null else if (d.hasTotp) shown.revealSecret(itemId, SecretField.TOTP_SECRET) else ""
+            EditField.CARDHOLDER -> card?.let { it.cardholder ?: "" }
+            // The month and the year as stored, never split again from the shown expiry.
+            EditField.EXP_MONTH -> card?.let { it.expMonth ?: "" }
+            EditField.EXP_YEAR -> card?.let { it.expYear ?: "" }
+            EditField.POSTAL_CODE -> card?.let { it.postalCode ?: "" }
+            EditField.CARD_NUMBER -> if (card == null) null else if (card.hasNumber) shown.revealSecret(itemId, SecretField.CARD_NUMBER) else ""
+            EditField.CARD_CODE -> if (card == null) null else if (card.hasCode) shown.revealSecret(itemId, SecretField.CARD_CODE) else ""
+            EditField.NOTES -> if (d.hasNotes) shown.revealSecret(itemId, SecretField.NOTES) else ""
+        }
     }
 
     /**

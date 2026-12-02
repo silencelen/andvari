@@ -47,12 +47,51 @@ class IphoneFormMayBeEmptyTest {
         val row = b.row<IphoneRow.Press>(list, "p")
         assertEquals(listOf("b"), row.mayBeEmpty)
         assertEquals(emptyList(), row.sends)
-        press(b, list).press(emptyMap())
         press(b, list).press(mapOf("b" to ""))
         press(b, list).press(mapOf("b" to "  x  "))
         press(b, list).press(mapOf("b" to "   "))
-        assertEquals(listOf(mapOf("b" to ""), mapOf("b" to ""), mapOf("b" to "  x  "), mapOf("b" to "   ")), got.toList())
+        assertEquals(listOf(mapOf("b" to ""), mapOf("b" to "  x  "), mapOf("b" to "   ")), got.toList())
         assertFalse(b.form.running("p"), "every run ended")
+        b.crashes.none()
+    }
+
+    @Test
+    fun anInputThatMayBeEmptyWithNoEntryAtAllStopsTheRun() {
+        val b = RowsBed()
+        val got = ArrayList<Map<String, String>>()
+        val list = read(b, listOf("b" to IphoneInputKind.PLAIN), emptyList(), listOf("b"), got)
+        press(b, list).press(emptyMap())
+        press(b, list).press(mapOf("other" to "x"))
+        assertTrue(got.isEmpty(), "the action is not called")
+        assertFalse(b.form.running("p"), "nothing in flight")
+        press(b, list).press(mapOf("b" to ""))
+        assertEquals(listOf(mapOf("b" to "")), got.toList())
+        b.crashes.none()
+    }
+
+    @Test
+    fun aTapOfAnOlderListRunsNothingWhereTheNewerListNamesAnotherInput() {
+        val b = RowsBed()
+        val got = ArrayList<Map<String, String>>()
+        var wider = false
+        val list = b.form.list("empty:wider", false, false, false) {
+            listOf(
+                b.form.input("a", t("a"), IphoneInputKind.PLAIN, false, false, false, true, null),
+                b.form.input("b", t("b"), IphoneInputKind.PLAIN, false, false, false, true, null),
+                b.form.press("p", t("p"), null, IphonePressStyle.MAIN, true, false, listOf("a"), if (wider) listOf("b") else emptyList()) { typed, run ->
+                    got += typed
+                    run.done()
+                },
+            )
+        }
+        val first = press(b, list)
+        wider = true
+        val second = press(b, list)
+        first.press(mapOf("a" to "x"))
+        assertTrue(got.isEmpty(), "the first list's row, pressed with an entry for a only, runs nothing")
+        assertFalse(b.form.running("p"), "nothing in flight")
+        second.press(mapOf("a" to "x", "b" to ""))
+        assertEquals(listOf(mapOf("a" to "x", "b" to "")), got.toList())
         b.crashes.none()
     }
 
@@ -68,7 +107,7 @@ class IphoneFormMayBeEmptyTest {
         press(b, list).press(mapOf("a" to "  ", "b" to "x"))
         assertTrue(got.isEmpty(), "a blank or missing sent input runs nothing")
         assertFalse(b.form.running("p"), "nothing in flight")
-        press(b, list).press(mapOf("a" to "1"))
+        press(b, list).press(mapOf("a" to "1", "b" to ""))
         assertEquals(listOf(mapOf("a" to "1", "b" to "")), got.toList())
     }
 
@@ -132,7 +171,7 @@ class IphoneFormMayBeEmptyTest {
         val inputs = listOf("a", "b", "c", "d").map { it to IphoneInputKind.PLAIN }
         val list = read(b, inputs, listOf("a"), listOf("b"), got)
         press(b, list).press(mapOf("a" to "1", "b" to "2", "c" to "3", "d" to "4", "z" to "5"))
-        press(b, list).press(mapOf("a" to "1", "c" to "3", "d" to "4", "z" to "5"))
+        press(b, list).press(mapOf("a" to "1", "b" to "", "c" to "3", "d" to "4", "z" to "5"))
         assertEquals(listOf(mapOf("a" to "1", "b" to "2"), mapOf("a" to "1", "b" to "")), got.toList())
         for (one in got) assertEquals(setOf("a", "b"), one.keys)
     }
@@ -145,10 +184,9 @@ class IphoneFormMayBeEmptyTest {
             val b = RowsBed()
             val got = ArrayList<Map<String, String>>()
             val list = read(b, listOf("pw" to kind), emptyList(), listOf("pw"), got)
-            press(b, list).press(emptyMap())
             press(b, list).press(mapOf("pw" to ""))
             press(b, list).press(mapOf("pw" to "   "))
-            assertEquals(listOf(mapOf("pw" to ""), mapOf("pw" to ""), mapOf("pw" to "   ")), got.toList(), "$kind")
+            assertEquals(listOf(mapOf("pw" to ""), mapOf("pw" to "   ")), got.toList(), "$kind")
             assertFalse(b.form.running("p"), "$kind: every run ended")
             b.crashes.none()
         }
@@ -209,7 +247,7 @@ class IphoneFormMayBeEmptyTest {
         val ids = b.all(b.screens.gallery(inputsPage)).map { it.id }
         assertEquals(ids.size, ids.toSet().size, "no id twice")
         val at = ids.indexOf("inputs.start")
-        assertEquals(listOf("inputs.start", "inputs.gap.empty", "inputs.empty.a", "inputs.empty.send", "inputs.gap.tick"), ids.subList(at, at + 5))
+        assertEquals(listOf("inputs.start", "inputs.gap.empty", "inputs.empty.a", "inputs.empty.send", "inputs.gap.lines"), ids.subList(at, at + 5))
         for (other in b.pages().filterIndexed { n, _ -> n != inputsPage }) {
             val there = b.all(other).map { it.id }
             assertFalse(there.any { it == "inputs.gap.empty" || it == "inputs.empty.a" || it == "inputs.empty.send" }, "only on the inputs' page")
@@ -230,7 +268,7 @@ class IphoneFormMayBeEmptyTest {
         val tap = b.row<IphoneRow.Press>(b.screens.gallery(inputsPage), "inputs.empty.send").tap
         tap.press(mapOf("inputs.empty.a" to "x"))
         assertNull(b.form.said, "nothing runs while the sent input is missing")
-        tap.press(mapOf("inputs.start" to "s", "inputs.three.a" to "y"))
+        tap.press(mapOf("inputs.start" to "s", "inputs.empty.a" to "", "inputs.three.a" to "y"))
         val said = b.row<IphoneRow.Line>(b.screens.gallery(inputsPage), "inputs.said")
         assertEquals(listOf("inputs.empty.a inputs.start"), assertIs<IphoneText.Ph>(said.text).args.drop(1))
         b.crashes.none()
