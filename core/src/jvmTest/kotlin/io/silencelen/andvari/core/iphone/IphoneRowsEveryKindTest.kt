@@ -99,6 +99,7 @@ class IphoneRowsEveryKindTest {
             val mark = when {
                 IphoneKitRows.showsInVault(m.placeOf(s), s) -> ""
                 IphoneOpenedRows.shows(m.placeOf(s), s) -> "+opened"
+                IphoneCompareRows.shows(m.placeOf(s), s) -> "+compare"
                 IphoneDeviceLinkRows.shows(m.placeOf(s), s) -> "+deviceLink"
                 else -> "@vault"
             }

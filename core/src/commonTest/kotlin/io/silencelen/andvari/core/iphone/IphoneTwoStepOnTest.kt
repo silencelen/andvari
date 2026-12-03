@@ -240,6 +240,7 @@ class IphoneTwoStepOnTest {
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
         const val NEW_KEY = "vault.settings.twoStep.newKey"
+        const val SCAN = "vault.settings.twoStep.scan"
         const val QR = "vault.settings.twoStep.qr"
         const val TYPE_KEY = "vault.settings.twoStep.typeKey"
         const val KEY = "vault.settings.twoStep.key"
@@ -309,7 +310,7 @@ class IphoneTwoStepOnTest {
         }
         assertEquals(listOf(TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY, CLOSE), b.built(TwoStepScreen(true, null)).map { it.id })
         val setUp = IphoneTwoStepRows.card(IphoneForm(b.m, null, {}, {}), TwoStepScreen(false, TwoStepEnrolment()), false, false, false, null, b.screens.actions, sample)
-        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), plain(setUp.map { it.id }))
+        assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), plain(setUp.map { it.id }))
 
         // On the page, from the engine's own state.
         b.off()
@@ -553,7 +554,7 @@ class IphoneTwoStepOnTest {
             val text = IphoneTwoStepRows.saidText(done)
             if (text == null) assertFalse(SAID in b.card()) else assertEquals(text.shown(), b.line(SAID).text.shown())
         }
-        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
+        assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
         assertEquals(fours(b.fakeKey(enrolment).secret), b.line(KEY).text.shown())
         b.noOtherAsked()
         b.crashes.none()
@@ -576,7 +577,7 @@ class IphoneTwoStepOnTest {
         assertEquals(keys, b.asks.keys, "the landing reads no key")
         assertTrue(b.m.settingsOnShow(), "Settings stands")
         val enrolment = assertNotNull(b.twoStep()?.enrolment, "the bed: the set-up stands")
-        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
+        assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
         assertEquals(fours(b.fakeKey(enrolment).secret), b.line(KEY).text.shown())
         assertEquals(opens, b.asks.opens)
 

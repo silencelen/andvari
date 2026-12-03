@@ -214,7 +214,9 @@ class IphoneSharingOfferTest {
         const val DAY = 1_900_000_000_000L
         const val LATER_DAY = 1_900_086_400_000L
 
-        fun isPress(id: String) = id.contains(".$BECOME.") || id.contains(".$CANCEL.") || id.substringAfterLast('.') in END_PARTS
+        const val RENAME = "rename"
+
+        fun isPress(id: String) = id.contains(".$BECOME.") || id.contains(".$CANCEL.") || id.substringAfterLast('.') in END_PARTS || id.substringAfterLast('.') == RENAME
         fun isOfferPress(id: String) = id.contains(".$BECOME.") || id.contains(".$CANCEL.")
         fun name(vaultId: String) = "vault.sharing.vault.$vaultId.name"
         fun become(vaultId: String, ends: Long) = IphoneSharingRows.vaultRowId(vaultId, BECOME) + "." + ends
@@ -302,13 +304,13 @@ class IphoneSharingOfferTest {
         val cases = listOf(
             vault(VAULT_A, RoleInVault.WRITER, offer(true, DAY)) to listOf(become(VAULT_A, DAY), leave(VAULT_A)),
             vault(VAULT_A, RoleInVault.READER, offer(true, DAY), writable = false) to listOf(become(VAULT_A, DAY), leave(VAULT_A)),
-            vault(VAULT_A, RoleInVault.OWNER, offer(false, DAY)) to listOf(cancel(VAULT_A, DAY), delete(VAULT_A)),
+            vault(VAULT_A, RoleInVault.OWNER, offer(false, DAY)) to listOf(cancel(VAULT_A, DAY), IphoneSharingRows.vaultRowId(VAULT_A, RENAME), delete(VAULT_A)),
             vault(VAULT_A, RoleInVault.OWNER, offer(false, DAY), deleted = true) to listOf(cancel(VAULT_A, DAY), restore(VAULT_A)),
             vault(VAULT_A, RoleInVault.OWNER, offer(false, DAY), writable = false) to listOf(cancel(VAULT_A, DAY)),
             vault(VAULT_A, RoleInVault.WRITER, offer(false, DAY)) to listOf(leave(VAULT_A)),
             vault(VAULT_A, RoleInVault.READER, offer(false, DAY)) to listOf(leave(VAULT_A)),
             vault(VAULT_A, null, offer(false, DAY)) to emptyList(),
-            vault(VAULT_A, RoleInVault.OWNER) to listOf(delete(VAULT_A)),
+            vault(VAULT_A, RoleInVault.OWNER) to listOf(IphoneSharingRows.vaultRowId(VAULT_A, RENAME), delete(VAULT_A)),
             vault(VAULT_A, RoleInVault.WRITER) to listOf(leave(VAULT_A)),
             vault(VAULT_A, null) to emptyList(),
         )

@@ -334,17 +334,17 @@ class IphoneRecoveryCardTest {
         val holding = request("r-1", OperatorHelpStage.HOLDING, true)
         val awaiting = request("r-2", OperatorHelpStage.AWAITING_OPERATOR, false)
         val cases = listOf(
-            RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, emptyList()) to listOf("title", "who", "notDrawn", "close"),
-            RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, RecoveryQuestion(l, false), null, emptyList()) to listOf("title", "who", "turnOffNote", "password", "turnOff", "notDrawn", "close"),
-            RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, null, null, emptyList()) to listOf("title", "who", "turnOffNote", "password", "turnOff", "notDrawn", "close"),
-            RecoveryScreen(WhoCanRecover.ONLY_ME, RecoveryQuestion(l, true), null, emptyList()) to listOf("title", "takeover.title", "takeover.body", "who", "choice", "notDrawn", "close"),
+            RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, emptyList()) to listOf("title", "who", "password", "kitVoids", "makeKit", "close"),
+            RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, RecoveryQuestion(l, false), null, emptyList()) to listOf("title", "who", "turnOffNote", "password", "turnOff", "kitVoids", "makeKit", "close"),
+            RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, null, null, emptyList()) to listOf("title", "who", "turnOffNote", "password", "turnOff", "kitVoids", "makeKit", "close"),
+            RecoveryScreen(WhoCanRecover.ONLY_ME, RecoveryQuestion(l, true), null, emptyList()) to listOf("title", "takeover.title", "takeover.body", "who", "choice", "password", "kitVoids", "makeKit", "close"),
             RecoveryScreen(WhoCanRecover.ONLY_ME, RecoveryQuestion(l, true), OperatorRecoveryWarning(l, true), emptyList()) to listOf("title", "who", "warning.takeover", "warning.takeoverBody", "warning.title", "warning.p", "warning.tick", "warning.password", "warning.turnOn", "warning.keepPrivate", "close"),
             RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, listOf(holding, awaiting)) to
-                listOf("title", "who", "alert", "request", "flag", "flag", "flag", "cancel", "request", "cancel", "notDrawn", "close"),
-            RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, emptyList(), unreadableRequests = 3) to listOf("title", "who", "unreadable", "notDrawn", "close"),
-            RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, emptyList(), requestsNotRead = true) to listOf("title", "who", "notRead", "notDrawn", "close"),
+                listOf("title", "who", "alert", "request", "flag", "flag", "flag", "cancel", "request", "cancel", "password", "kitVoids", "makeKit", "close"),
+            RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, emptyList(), unreadableRequests = 3) to listOf("title", "who", "unreadable", "password", "kitVoids", "makeKit", "close"),
+            RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, emptyList(), requestsNotRead = true) to listOf("title", "who", "notRead", "password", "kitVoids", "makeKit", "close"),
             RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, listOf(awaiting), unreadableRequests = 2, requestsNotRead = true) to
-                listOf("title", "who", "alert", "request", "cancel", "unreadable", "notRead", "notDrawn", "close"),
+                listOf("title", "who", "alert", "request", "cancel", "unreadable", "notRead", "password", "kitVoids", "makeKit", "close"),
         )
         for ((n, case) in cases.withIndex()) {
             val (screen, kinds) = case
@@ -353,7 +353,7 @@ class IphoneRecoveryCardTest {
             for (r in rows) {
                 assertTrue(r.id.startsWith(ROOT), r.id)
                 assertTrue(r is IphoneRow.Line || r is IphoneRow.Title || r is IphoneRow.Press || kind(r.id) in setOf("password", "warning.password", "warning.tick"), "case $n: ${r.id} is no other field or tick")
-                if (r is IphoneRow.Press) assertTrue(kind(r.id) in setOf("cancel", "turnOff", "choice", "warning.turnOn", "warning.keepPrivate") || r.id == CLOSE, "case $n: ${r.id}")
+                if (r is IphoneRow.Press) assertTrue(kind(r.id) in setOf("cancel", "turnOff", "makeKit", "choice", "warning.turnOn", "warning.keepPrivate") || r.id == CLOSE, "case $n: ${r.id}")
             }
             assertEquals(IphonePlaceholder.RECOVERY_SETTINGS, assertIs<IphoneText.Ph>(textOf(rows.first())).placeholder)
             rows.singleOrNull { it.id == NOT_DRAWN }?.let { line ->

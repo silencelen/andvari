@@ -459,7 +459,9 @@ class IphoneSharingAddSomeoneTest {
         b.seen()
         b.open()
         assertTrue(b.shows(), "the Sharing page shows")
-        assertEquals(page.filter { it != ADD }, b.ids().filter { !it.startsWith("$ADD.") }, "the Sharing page")
+        // With the contacts open, the presses that add them stand in the opening press's place, and the presses that open
+        // a comparison of codes stand at the page's end.
+        assertEquals(page.filter { it != ADD }, b.ids().filter { !it.startsWith("$ADD.") && !it.startsWith("vault.sharing.compare.") }, "the Sharing page")
 
         b.api.members = null
         b.seen()

@@ -14,8 +14,8 @@ import io.silencelen.andvari.core.app.KitStep
  * covers the kit on its reveal or confirm step, only the cover: its line and, over the background's cover, the main
  * press that shows the kit again. Otherwise, above every step: the line that an earlier kit no longer works, the
  * refusal's lines and the idle warning, each in the error look; then the step. Making: its line with a spinner.
- * Not made: the line by the kit's reason, the line that names the account and the server, the master password and the
- * main press that makes the kit again. The reveal draws the kit from the model's hold and its press on to the confirming
+ * Not made: the line by the kit's reason, with the vault open what the recovery section said of it, the line that names
+ * the account and the server, the master password and the main press that makes the kit again. The reveal draws the kit from the model's hold and its press on to the confirming
  * ([reveal]); the confirm draws the fields to type groups back and its two presses ([confirm]).
  */
 internal object IphoneKitRows {
@@ -73,7 +73,9 @@ internal object IphoneKitRows {
         IphoneSentences.kitIdleWarning(model.kitIdleWarning.value)?.let { rows += IphoneRow.Line(p + "idle", it, IphoneLineLook.ERROR) }
         when (kit.step) {
             KitStep.MAKING -> rows += IphoneRow.Waiting(p + "making", IphoneSentences.placeholder(IphonePlaceholder.KIT_MAKING), true, false, 0)
-            KitStep.NOT_MADE -> rows += notMade(form, p, s, kit, actions)
+            // With the vault open the kit's page covers Settings, so what the recovery section said (why Make a new kit
+            // made none) is said here; the journey's page has no such section.
+            KitStep.NOT_MADE -> rows += notMade(form, p, s, kit, if (p == VAULT) model.saidIn(s, SaidSection.RECOVERY)?.let { IphoneSentences.said(it) } else null, actions)
             KitStep.REVEAL -> rows += reveal(form, model, p, s, kit, actions)
             KitStep.CONFIRM -> rows += confirm(form, p, s, kit, actions)
         }
@@ -146,17 +148,20 @@ internal object IphoneKitRows {
     }
 
     /**
-     * The step on which the kit was not made: the line by its reason; the account and the server the master password is
-     * for (each a value in its slot, never in an id); the master password, hidden, its return key the press; the main
-     * press, which asks [IphoneActions.retryKit] once for [kit], the kit at the tap, with the password exactly as typed,
-     * and lets the field go at every end. An empty field asks nothing.
+     * The step on which the kit was not made: the line by its reason; directly after it, where [said] is given, why the
+     * kit was not made, in the error look the Recovery card gives its own answer; the account and the server the master
+     * password is for (each a value in its slot, never in an id); the master password, hidden, its return key the press;
+     * the main press, which asks [IphoneActions.retryKit] once for [kit], the kit at the tap, with the password exactly as
+     * typed, and lets the field go at every end. An empty field asks nothing. The press's own answer is said above the
+     * page, and asking it lets go of [said], so the two never stand together.
      */
-    private fun notMade(form: IphoneForm, p: String, s: AppSnapshot, kit: KitScreen, actions: IphoneActions): List<IphoneRow> {
+    private fun notMade(form: IphoneForm, p: String, s: AppSnapshot, kit: KitScreen, said: IphoneText?, actions: IphoneActions): List<IphoneRow> {
         val field = p + "password"
         val retry = p + "retry"
         val reason = if (kit.reason == KitReason.REPLACED_ELSEWHERE) IphonePlaceholder.KIT_REPLACED_ELSEWHERE else IphonePlaceholder.KIT_NOT_MADE
-        return listOf(
+        return listOfNotNull(
             IphoneRow.Line(p + "notMade", IphoneSentences.placeholder(reason), IphoneLineLook.PLAIN),
+            said?.let { IphoneRow.Line(p + "notMadeSaid", it, IphoneLineLook.ERROR) },
             IphoneRow.Gap(p + "notMadeGap"),
             IphoneRow.Line(p + "account", IphoneText.of(CopyKey.MASTER_PASSWORD_FOR, kit.email, kit.instance.name, kit.instance.origin), IphoneLineLook.PLAIN),
             form.input(field, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, retry),

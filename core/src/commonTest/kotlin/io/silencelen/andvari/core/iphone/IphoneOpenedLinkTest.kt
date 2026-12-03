@@ -275,7 +275,7 @@ class IphoneOpenedLinkTest {
 
     @Test
     fun theKindsNotDrawnHereHaveTheQuietLineAndTheWayOut() {
-        for (scene in listOf(FakeScene.OPENED_OTHER_INSTANCE, FakeScene.OPENED_SERVER_CHANGED)) {
+        for (scene in listOf(FakeScene.OPENED_SERVER_CHANGED)) {
             val b = Bed(scene)
             assertNotNull(b.opened(), "the bed: $scene")
             assertEquals(listOf(IphoneOpenedRows.NOT_DRAWN, IphoneOpenedRows.OUT), b.page(), "$scene")
@@ -415,7 +415,8 @@ class IphoneOpenedLinkTest {
             assertTrue(over.isEmpty(), "$scene: ${over.map { it.id }}")
         }
         val c = Bed(FakeScene.OPENED_OTHER_INSTANCE)
-        assertEquals(listOf(IphoneOpenedRows.NOT_DRAWN, IphoneOpenedRows.OUT), c.page())
+        assertFalse(IphoneOpenedRows.NOT_DRAWN in c.page(), "${c.page()}")
+        assertEquals(IphoneOpenedRows.OUT, c.page().last())
     }
 
     /** An enrol link to [server] opened while signed in, through the engine. */
@@ -501,7 +502,7 @@ class IphoneOpenedLinkTest {
         assertFalse(b.m.openedGateConfirmAwaited(opened), "no mark is left")
         // Done: nothing is said, and the page shows the next kind under a new key.
         assertIs<OpenedInvite.OtherInstance>(b.opened())
-        assertEquals(listOf(IphoneOpenedRows.NOT_DRAWN, IphoneOpenedRows.OUT), b.page())
+        assertEquals(listOf(IphoneOpenedRows.SWITCH, IphoneOpenedRows.OUT), b.page().takeLast(2))
         assertEquals(0, b.all().count { it.id == "frame.said" }, "a confirm that was done says nothing")
         assertFalse(before == b.screens.rows.screenKey, "a new key")
         assertEquals(1, b.asks.gates.size)

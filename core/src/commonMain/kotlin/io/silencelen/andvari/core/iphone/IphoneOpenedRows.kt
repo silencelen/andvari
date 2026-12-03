@@ -14,7 +14,8 @@ import io.silencelen.andvari.core.app.content.ItemText
  * person's own name first ([IphoneNameAskRows]); the line of a contact's changed key and Continue
  * ([IphoneActions.acknowledgeKeyChange]); the line that the person is connected; the Trust Gate of a server this device
  * holds no pin for and its confirm ([IphoneActions.confirmOpenedGate]), off while busy or while its confirm is awaited;
- * for the kinds this page does not draw,
+ * a link for another server with the switch that signs out here and its questions ([otherInstance]);
+ * for the kind this page does not draw,
  * one quiet line. Last in every kind, the quiet way out ([IphoneActions.dismissOpened]), Done once connected. Every press
  * acts only on the link it was drawn for, and nothing of the link is in an id.
  */
@@ -31,6 +32,21 @@ internal object IphoneOpenedRows {
     /** What the ids of the Trust Gate's title and body start with. */
     const val GATE = "$ROOT.gate"
     const val CONFIRM = "$ROOT.confirm"
+
+    /** A link for another server: its line, the quiet line that the switch signs out here, and the switch. */
+    const val OTHER = "$ROOT.other"
+    const val SIGNS_OUT = "$ROOT.signsOut"
+    const val SWITCH = "$ROOT.switch"
+
+    /** What the ids of the switch's lines about changes not sent start with. */
+    const val UNSENT = "$ROOT.unsent"
+    const val SEND_FIRST = "$ROOT.sendFirst"
+    const val TRY_AGAIN = "$ROOT.tryAgain"
+
+    /** The switch's second question, drawn in the switch's place, with its yes and its way back. */
+    const val SWITCH_ASK = "$ROOT.switchAsk"
+    const val SWITCH_YES = "$SWITCH_ASK.yes"
+    const val SWITCH_BACK = "$SWITCH_ASK.back"
     const val OUT = "$ROOT.out"
 
     /** What a key of this page carries before the number of the link on show. */
@@ -87,13 +103,72 @@ internal object IphoneOpenedRows {
                     actions.confirmOpenedGate(opened) { run.done() }
                 }
             }
-            is OpenedInvite.OtherInstance, is OpenedInvite.ServerChanged ->
+            is OpenedInvite.OtherInstance -> rows += otherInstance(form, model, opened, enabled, actions)
+            is OpenedInvite.ServerChanged ->
                 rows += IphoneRow.Line(NOT_DRAWN, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         }
         // The way out comes last: after connected there is nothing to cancel, only to close.
         val out = if (opened is OpenedInvite.Connected) IphoneSentences.placeholder(IphonePlaceholder.DONE) else IphoneSentences.key(CopyKey.CANCEL)
         rows += form.press(OUT, out, null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
             actions.dismissOpened(opened)
+            run.done()
+        }
+        return rows
+    }
+
+    /**
+     * A link for another server, in Android's order: the link's line and that server, the quiet line of what the switch
+     * signs out here, then the switch's question as the model holds it open for this very link
+     * ([IphoneTrustModel.openedSwitchShown]). On its first step: the lines about changes not sent (and what sending them
+     * first answered), sending first where the engine offers it, trying the opening again where the words have it, and
+     * the switch ([IphoneActions.switchOpened]), off while busy or while its switch is under way. On its second step the
+     * switch's own question stands in the switch's place, its yes ([IphoneActions.confirmSwitch]) and its way back
+     * ([IphoneActions.backFromSwitch]). Every value is shown as a label: a server's name is nobody's word.
+     */
+    private fun otherInstance(form: IphoneForm, model: IphoneTrustModel, opened: OpenedInvite.OtherInstance, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line(OTHER, IphoneSharingRows.line(opened.line), IphoneLineLook.PLAIN)
+        // The other server's name is drawn as one safe line, so a direction mark in it never turns what follows.
+        val other = opened.inviteInstance
+        val named = if (other.name.isEmpty()) other else io.silencelen.andvari.core.app.InstanceLabel(io.silencelen.andvari.core.app.content.ItemText.label(other.name), other.origin, other.kind, other.selfNamed)
+        rows += IphoneEntryRows.instanceRows(SERVER, named)
+        rows += IphoneRow.Line(SIGNS_OUT, IphoneSharingRows.line(opened.signOutLine), IphoneLineLook.QUIET)
+        val state = model.openedSwitchShown(opened)
+        val words = state?.let { IphoneSentences.signOutAsk(it) }
+        if (state != null && words != null && state.step == SignOutStep.SECOND) {
+            val body = words.lines.mapIndexed { i, line -> IphoneRow.Line("$SWITCH_ASK.line.$i", line, IphoneLineLook.PLAIN) }
+            val confirm = words.confirm ?: IphoneSharingRows.line(opened.switchLabel)
+            val yes = form.press(SWITCH_YES, confirm, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
+                actions.confirmSwitch(opened)
+                run.done()
+            }
+            val back = form.press(SWITCH_BACK, IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run ->
+                actions.backFromSwitch(opened)
+                run.done()
+            }
+            rows += IphoneRow.Ask(SWITCH_ASK, words.title ?: IphoneSharingRows.line(opened.switchLabel), body, yes, back, false)
+            return rows
+        }
+        if (state != null && words != null) {
+            words.lines.forEachIndexed { i, line -> rows += IphoneRow.Line("$UNSENT.line.$i", line, IphoneLineLook.PLAIN) }
+            val sendFirst = state.check?.sendFirstLabel
+            if (sendFirst != null && !state.sending && state.check?.unopenableCopy != true) {
+                rows += form.press(SEND_FIRST, IphoneText.of(sendFirst), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                    actions.sendFirstBeforeSignOut()
+                    run.done()
+                }
+            }
+            words.tryAgain?.let { tryAgain ->
+                rows += form.press(TRY_AGAIN, tryAgain, null, IphonePressStyle.SECOND, enabled && !state.trying, false, emptyList()) { _, run ->
+                    actions.tryOpeningBeforeSignOut()
+                    run.done()
+                }
+            }
+        }
+        val awaited = model.openedSwitchAwaited(opened)
+        val free = state == null || (!state.sending && !state.trying)
+        rows += form.press(SWITCH, IphoneSharingRows.line(opened.switchLabel), null, IphonePressStyle.SECOND, enabled && !awaited && free, awaited, emptyList()) { _, run ->
+            actions.switchOpened(opened)
             run.done()
         }
         return rows

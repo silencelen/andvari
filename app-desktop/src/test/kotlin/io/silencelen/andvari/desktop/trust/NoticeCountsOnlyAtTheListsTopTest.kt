@@ -244,24 +244,46 @@ class NoticeCountsOnlyAtTheListsTopTest {
     }
 
     /** A window short enough that the list scrolls whatever its rows. */
-    private fun listScene(m: TrustModel, c: VaultContent, list: LazyListState) =
+    private fun listScene(m: TrustModel, c: VaultContent, list: LazyListState, drawnScrolled: ((Boolean) -> Unit)? = null) =
         ImageComposeScene(480, 240, Density(1f)) {
+            // Tells, after each composition that is applied, whether that composition saw the list scrolled: the list's
+            // own reads sit in the same composition, so its line has been drawn as told or not told by then.
+            if (drawnScrolled != null) {
+                val scrolled = list.canScrollBackward
+                SideEffect { drawnScrolled(scrolled) }
+            }
             MaterialTheme { VaultItemsList(m, c, c.state, header = {}, onNew = {}, onOpen = {}, listState = list) }
         }
 
+    /**
+     * The scene learns of a changed list state on its own time, so one frame after a scroll may still show the line as
+     * before: frames are drawn until the scene has drawn the state as it now stands, each wait bounded.
+     */
+    private fun ImageComposeScene.renderUntil(what: String, drawn: () -> Boolean) {
+        val giveUpAt = System.nanoTime() + 30_000_000_000L
+        render()
+        var frames = 0
+        while (!drawn()) {
+            assertTrue(frames++ < 20_000 && System.nanoTime() < giveUpAt, what)
+            Thread.sleep(1)
+            render()
+        }
+    }
+
     @Test fun aListScrolledByAnyAmountWithinTenSecondsNeverReportsAndBackAtTheTopReportsAfterItsOwnTenSeconds() = withTheNoticeOnShow {
         val list = LazyListState()
-        val scene = listScene(model, content, list)
+        var drawnScrolled = false
+        val scene = listScene(model, content, list) { drawnScrolled = it }
         try {
             scene.render()
             model.seconds(6)
             list.scrollBy(1f)
-            scene.render()
+            scene.renderUntil("bed: the list is drawn as scrolled") { drawnScrolled }
             assertTrue(list.canScrollBackward, "bed: scrolled by one pixel")
             model.seconds(30)
             assertEquals(emptyList(), reports, "scrolled at all: no report however long it stands")
             list.scrollToItem(0)
-            scene.render()
+            scene.renderUntil("bed: the list is drawn at the top") { !drawnScrolled }
             assertTrue(!list.canScrollBackward, "bed: back at the top")
             model.seconds(9)
             assertEquals(emptyList(), reports, "the count starts anew at zero")
@@ -276,11 +298,12 @@ class NoticeCountsOnlyAtTheListsTopTest {
 
     @Test fun aListScrolledToItsLinesItemNeverReports() = withTheNoticeOnShow {
         val list = LazyListState()
-        val scene = listScene(model, content, list)
+        var drawnScrolled = false
+        val scene = listScene(model, content, list) { drawnScrolled = it }
         try {
             scene.render()
             list.scrollToItem(2, 5)
-            scene.render()
+            scene.renderUntil("bed: the list is drawn as scrolled") { drawnScrolled }
             val lines = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "lines" }
             assertNotNull(lines, "bed: the lines item is still laid out under the held search box")
             model.seconds(12)
@@ -370,17 +393,18 @@ class NoticeCountsOnlyAtTheListsTopTest {
      */
     @Test fun aListLeftAndComingBackToItsTopCountsFromZeroAndNeverGoesOnFromBefore() = withTheNoticeOnShow {
         val list = LazyListState()
-        val scene = listScene(model, content, list)
+        var drawnScrolled = false
+        val scene = listScene(model, content, list) { drawnScrolled = it }
         try {
             scene.render()
             model.seconds(9)
             list.scrollBy(1f)
-            scene.render()
+            scene.renderUntil("bed: the list is drawn as scrolled") { drawnScrolled }
             assertTrue(list.canScrollBackward, "bed: scrolled away")
             model.seconds(5)
             assertEquals(emptyList(), reports, "away from the top: nothing counts, nothing is reported")
             list.scrollToItem(0)
-            scene.render()
+            scene.renderUntil("bed: the list is drawn at the top") { !drawnScrolled }
             assertTrue(!list.canScrollBackward, "bed: back at the top")
             model.seconds(2)
             assertEquals(emptyList(), reports, "nine seconds before plus two now do not make ten")
@@ -399,10 +423,11 @@ class NoticeCountsOnlyAtTheListsTopTest {
      */
     @Test fun aStateThatComesBackScrolledOntoTheLinesNeverReportsOnceTwoFramesAreDrawn() = withTheNoticeOnShow {
         val list = LazyListState(2, 5)
-        val scene = listScene(model, content, list)
+        var drawnScrolled = false
+        val scene = listScene(model, content, list) { drawnScrolled = it }
         try {
             scene.render()
-            scene.render()
+            scene.renderUntil("bed: the list is drawn as scrolled") { drawnScrolled }
             assertTrue(list.canScrollBackward, "bed: the state stands scrolled after its measure")
             val lines = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "lines" }
             assertNotNull(lines, "bed: the lines item is laid out")

@@ -207,8 +207,9 @@ sealed class IphoneRow(val id: String) {
 
     /**
      * A picture to scan: a QR code in byte mode of the bytes [read] answers at the drawing; null: nothing to draw (the
-     * source was let go or may not be read now). The row keeps no copy of the bytes: [read] hands out its source's own
-     * array, which that source wipes when it lets go of it. [label] is what a screen reader says; null: the picture is
+     * source was let go or may not be read now). The row keeps no copy of the bytes. What [read] hands out depends on
+     * its source: the kit's picture is the hold's own array, which the hold wipes when it lets go of it; the device
+     * link's and the two-step set-up's are made fresh at each read. [label] is what a screen reader says; null: the picture is
      * not announced. A view that draws it calls [read] at every drawing, draws nothing where it answers null, and keeps
      * no copy of the bytes or of an image made from them.
      */

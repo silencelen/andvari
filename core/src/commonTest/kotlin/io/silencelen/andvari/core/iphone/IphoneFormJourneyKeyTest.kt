@@ -238,6 +238,7 @@ class IphoneFormJourneyKeyTest {
                     val mark = when {
                         IphoneKitRows.showsInVault(place, s) -> "@vault"
                         IphoneOpenedRows.shows(place, s) -> "+opened"
+                        IphoneCompareRows.shows(place, s) -> "+compare"
                         IphoneDeviceLinkRows.shows(place, s) -> "+deviceLink"
                         else -> "@vault"
                     }

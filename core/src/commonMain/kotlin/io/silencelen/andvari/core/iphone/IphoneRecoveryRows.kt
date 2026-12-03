@@ -16,8 +16,8 @@ import io.silencelen.andvari.core.app.WhoCanRecover
  * are live requests for the operator's help, the alert, then for each its line, its flag lines and a quiet Cancel
  * ([IphoneActions.cancelRecoveryRequest]); the lines under the list; the answer said at the card; for the choice its one
  * press ([IphoneActions.openOperatorRecoveryWarning]), for a standing warning its rows ([warningRows]); the engine's note
- * where Android draws Turn off's; with no warning standing, the master password with Turn off while the operator can
- * recover, then the quiet line for the new kit ([changeRows]); and Close last ([IphoneActions.closeRecovery]).
+ * where Android draws Turn off's; with no warning standing, the master password, Turn off while the operator can
+ * recover, and Make a new kit ([changeRows]); and Close last ([IphoneActions.closeRecovery]).
  */
 internal object IphoneRecoveryRows {
     const val ROOT = "vault.settings.recovery"
@@ -37,6 +37,8 @@ internal object IphoneRecoveryRows {
     const val TURN_OFF_NOTE = "$ROOT.turnOffNote"
     const val FIELD = "$ROOT.password"
     const val TURN_OFF = "$ROOT.turnOff"
+    const val KIT_VOIDS = "$ROOT.kitVoids"
+    const val MAKE_KIT = "$ROOT.makeKit"
     const val CLOSE = "$ROOT.close"
     const val CHOICE = "$ROOT.choice"
     const val WARNING = "$ROOT.warning"
@@ -115,23 +117,27 @@ internal object IphoneRecoveryRows {
     }
 
     /**
-     * With no warning standing: only while the operator can recover the account, the master password, hidden from the
-     * list, with Turn off ([IphoneActions.turnOffOperatorRecovery]). The press sends the field, is drawn off by the form
-     * while it is empty, and is enabled while neither the engine nor the content is busy and no ask of the card is
-     * awaited. The field has no return key, and forgets its text when the work ends, whatever its end. Where Make a new
-     * kit would stand, the card draws its quiet not-drawn line; under the choice it stands directly under the choice's press.
+     * With no warning standing, in Android's order: the master password, hidden from the list, one field for the two
+     * presses; Turn off, only while the operator can recover the account ([IphoneActions.turnOffOperatorRecovery]); the
+     * engine's line that the kit held now stops working; and Make a new kit ([IphoneActions.makeRecoveryKit]). Each press
+     * sends the field, is drawn off by the form while it is empty, and is enabled while neither the engine nor the
+     * content is busy and no ask of the card is awaited. The field has no return key, so a return presses neither; it
+     * forgets its text when the work of either press ends, whatever its end.
      */
     private fun changeRows(form: IphoneForm, screen: RecoveryScreen, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
+        val enabled = !appBusy && !contentBusy && !awaited
+        val sent = listOf(FIELD)
+        rows += form.input(FIELD, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, null)
         if (screen.whoCanRecover == WhoCanRecover.ME_OR_OPERATOR) {
-            val enabled = !appBusy && !contentBusy && !awaited
-            val sent = listOf(FIELD)
-            rows += form.input(FIELD, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, null)
             rows += form.press(TURN_OFF, IphoneSentences.placeholder(IphonePlaceholder.TURN_OFF), null, IphonePressStyle.SECOND, enabled, false, sent) { texts, run ->
                 actions.turnOffOperatorRecovery(texts[FIELD].orEmpty()) { run.answered(sent) }
             }
         }
-        rows += IphoneRow.Line(NOT_DRAWN, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        rows += IphoneRow.Line(KIT_VOIDS, IphoneSentences.line(screen.kitVoidsOldLine), IphoneLineLook.QUIET)
+        rows += form.press(MAKE_KIT, IphoneSentences.placeholder(IphonePlaceholder.KIT_AFTER_MOVE_MAKE), null, IphonePressStyle.SECOND, enabled, false, sent) { texts, run ->
+            actions.makeRecoveryKit(texts[FIELD].orEmpty()) { run.answered(sent) }
+        }
         return rows
     }
 

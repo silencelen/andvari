@@ -249,6 +249,7 @@ class IphoneTwoStepSetupTest {
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
         const val NEW_KEY = "vault.settings.twoStep.newKey"
+        const val SCAN = "vault.settings.twoStep.scan"
         const val QR = "vault.settings.twoStep.qr"
         const val TYPE_KEY = "vault.settings.twoStep.typeKey"
         const val KEY = "vault.settings.twoStep.key"
@@ -285,9 +286,11 @@ class IphoneTwoStepSetupTest {
         for (enabled in listOf(false, true)) {
             val screen = TwoStepScreen(enabled, TwoStepEnrolment())
             val rows = b.built(screen, sample, IphoneText.Plain("said-c"))
-            assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, SAID, CLOSE), plain(rows.map { it.id }), "with a key")
-            assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), plain(b.built(screen, sample).map { it.id }))
+            assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, FIELD, VERIFY, SAID, CLOSE), plain(rows.map { it.id }), "with a key")
+            assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), plain(b.built(screen, sample).map { it.id }))
             assertEquals(if (enabled) IphonePlaceholder.TWO_STEP_ON else IphonePlaceholder.TWO_STEP_OFF, entry(rows, STATE))
+            assertEquals(IphonePlaceholder.TWO_STEP_SCAN, entry(rows, SCAN))
+            assertEquals(IphoneLineLook.PLAIN, assertIs<IphoneRow.Line>(rows.single { it.id == SCAN }).look)
             assertNull(assertIs<IphoneRow.Picture>(rows.single { it.id == QR }).label, "the picture, not announced, as on Android")
             assertEquals(IphonePlaceholder.TWO_STEP_TYPE_KEY, entry(rows, TYPE_KEY))
             val key = assertIs<IphoneRow.Line>(rows.single { it.id == KEY })
@@ -312,7 +315,7 @@ class IphoneTwoStepSetupTest {
         // On the page, from the engine's own state.
         val enrolment = b.enrol()
         val fakeKey = b.fakeKey(enrolment)
-        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
+        assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
         assertEquals(fours(fakeKey.secret), b.line(KEY).text.shown())
         assertEquals(IphoneLineLook.MONO, b.line(KEY).look)
         val card = b.card()

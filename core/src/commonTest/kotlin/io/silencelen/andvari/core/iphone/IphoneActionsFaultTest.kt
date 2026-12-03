@@ -504,6 +504,14 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.closeTrash", FakeScene.VAULTS, { b -> b.actions.openTrash {} }) { b -> { b.actions.closeTrash() } },
     // Calls of the content, as a delete is: made all the same where the Trash lists nothing or went.
     FaultRow("actions.restoreFromTrash", FakeScene.VAULTS, setUp = trashOpen) { b -> val (id, o) = trashEntryOf(b); { _ -> b.actions.restoreFromTrash(id, o) {} } },
+    // Calls of the content on a captured login: made all the same where the list holds none.
+    FaultRow("actions.confirmPendingSave", FakeScene.VAULTS) { b -> val o = b.m.pendingSavesOpening() ?: Any(); { _ -> b.actions.confirmPendingSave("k9-save", o) {} } },
+    FaultRow("actions.discardPendingSave", FakeScene.VAULTS) { b -> val o = b.m.pendingSavesOpening() ?: Any(); { _ -> b.actions.discardPendingSave("k9-save", o) {} } },
+    move("actions.showPendingSavePassword", FakeScene.VAULTS) { b -> val o = b.m.pendingSavesOpening() ?: Any(); { b.actions.showPendingSavePassword("k9-save", o) } },
+    // Calls of the content on the logins autofill saved by itself: made all the same where the list holds none.
+    FaultRow("actions.undoAppliedSave", FakeScene.VAULTS) { b -> val o = b.m.pendingSavesOpening() ?: Any(); { _ -> b.actions.undoAppliedSave("k9-save", o) {} } },
+    FaultRow("actions.undoAllAppliedSaves", FakeScene.VAULTS) { b -> val o = b.m.pendingSavesOpening() ?: Any(); { _ -> b.actions.undoAllAppliedSaves(o) {} } },
+    FaultRow("actions.dismissAppliedSaves", FakeScene.VAULTS) { b -> val o = b.m.pendingSavesOpening() ?: Any(); { _ -> b.actions.dismissAppliedSaves(o) {} } },
     move("actions.askPurgeFromTrash", FakeScene.VAULTS, trashOpen) { b -> val (id, o) = trashEntryOf(b); { b.actions.askPurgeFromTrash(id, o) } },
     move("actions.keepInTrash", FakeScene.VAULTS, trashOpen) { b -> val (id, _) = trashEntryOf(b); { b.actions.keepInTrash(id) } },
     FaultRow("actions.purgeFromTrash", FakeScene.VAULTS, setUp = trashOpen, arm = purgeAsked) { b -> val (id, o) = trashEntryOf(b); { _ -> b.actions.purgeFromTrash(id, o) {} } },
@@ -548,6 +556,7 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.closeRecovery", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeRecovery() } },
     FaultRow("actions.cancelRecoveryRequest", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.cancelRecoveryRequest(1L) {} } },
     FaultRow("actions.turnOffOperatorRecovery", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.turnOffOperatorRecovery("") {} } },
+    FaultRow("actions.makeRecoveryKit", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.makeRecoveryKit("") {} } },
     move("actions.openOperatorRecoveryWarning", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.openOperatorRecoveryWarning() } },
     FaultRow("actions.recoveryWarningNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b ->
         { _ -> b.actions.recoveryWarningNumber(io.silencelen.andvari.core.app.OperatorRecoveryWarning(io.silencelen.andvari.core.app.InstanceLabel("Home", "https://home.example", io.silencelen.andvari.core.app.ServerKind.PRIVATE_SERVER, false), false)) }
@@ -615,6 +624,11 @@ internal val faultRows: List<FaultRow> = listOf(
         { _ -> b.actions.contactNumber("vault", io.silencelen.andvari.core.app.ContactRow("user", "Ann", 0L, true, true, "", false)) }
     },
     FaultRow("actions.addContact", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.addContact(1L) {} } },
+    move("actions.openRename", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.openRename("vault") } },
+    move("actions.cancelRename", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelRename("vault") } },
+    FaultRow("actions.renameVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.renameVault("vault", "Team") {} } },
+    getter("actions.renameOpen") { it.renameOpen },
+    getter("actions.renameSaid") { it.renameSaid },
     move("actions.acknowledgeKeyChange", FakeScene.OPENED_KEY_CHANGED) { b ->
         val opened = assertIs<io.silencelen.andvari.core.app.OpenedInvite.KeyChanged>(b.shown.account?.opened);
         { b.actions.acknowledgeKeyChange(opened) }
@@ -639,7 +653,29 @@ internal val faultRows: List<FaultRow> = listOf(
         val opened = assertIs<io.silencelen.andvari.core.app.OpenedInvite.TrustGate>(b.shown.account?.opened);
         { cb -> b.actions.confirmOpenedGate(opened) { cb(null) } }
     },
+    // A change waits, so that with no fault too the call stays on the page: a check read again after a fault is shown
+    // again before anything goes on.
+    move("actions.switchOpened", FakeScene.OPENED_OTHER_INSTANCE, { b -> b.api.fake.offlineSave("Bank") }) { b ->
+        val opened = assertIs<io.silencelen.andvari.core.app.OpenedInvite.OtherInstance>(b.shown.account?.opened);
+        { b.actions.switchOpened(opened) }
+    },
+    move("actions.confirmSwitch", FakeScene.OPENED_OTHER_INSTANCE) { b ->
+        val opened = assertIs<io.silencelen.andvari.core.app.OpenedInvite.OtherInstance>(b.shown.account?.opened);
+        { b.actions.confirmSwitch(opened) }
+    },
+    move("actions.backFromSwitch", FakeScene.OPENED_OTHER_INSTANCE) { b ->
+        val opened = assertIs<io.silencelen.andvari.core.app.OpenedInvite.OtherInstance>(b.shown.account?.opened);
+        { b.actions.backFromSwitch(opened) }
+    },
     move("actions.addDrawn", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.addDrawn(listOf(1L)) } },
+    FaultRow("actions.compareNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
+        { _ -> b.actions.compareNumber(io.silencelen.andvari.core.app.ContactRow("user", "Ann", 0L, false, true, "", true)) }
+    },
+    FaultRow("actions.openCompare", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
+        { _ -> b.actions.openCompare(1L) {} }
+    },
+    FaultRow("actions.verifyCompare", FakeScene.COMPARE_READY) { b -> { _ -> b.actions.verifyCompare("user", 1L, "123456") {} } },
+    move("actions.closeCompare", FakeScene.COMPARE_READY) { b -> { b.actions.closeCompare("user", 1L) } },
     FaultRow("actions.setImportVault", FakeScene.VAULTS) { b -> { _ -> b.actions.setImportVault("vault") {} } },
     FaultRow("actions.confirmImport", FakeScene.VAULTS) { b -> { _ -> b.actions.confirmImport {} } },
     move("actions.closeImport", FakeScene.VAULTS) { b -> { b.actions.closeImport() } },

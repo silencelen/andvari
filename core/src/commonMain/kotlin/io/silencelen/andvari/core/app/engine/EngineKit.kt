@@ -194,6 +194,15 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
         // The server replaced the kit: the old one is void and the new one is not confirmed until it is, whatever the
         // screen does next (a lock, a crash, the screen left).
         if (r is Reauthed.Done && userId != null) app.keeper.recoveryUnconfirmed(userId)
+        // An answer that does not say whether the server took the kit (none came, a 5xx, a piece id that does not read,
+        // a kit that cannot be composed here): the old kit may be void already. The server's own flag is read once, by
+        // the read an opening makes, before the answer: it lowers the mark only when the server says the kit is not
+        // confirmed, and changes nothing when that read gets no answer, so a kit that never reached the server never
+        // keeps the vault shut offline. Awaited inside [EngineAppApi.working], as the password change's own read is: the
+        // answer waits for it. A lock during it leaves the mark as the server said, and the kit's screen is gone after.
+        if (userId != null && unsettled(r) && app.keeper.session?.endedByServer != true) {
+            app.working { app.readAccountKeys(s.origin, userId) }
+        }
         if (showing !== s) {
             if (r is Reauthed.Done) r.value.wipe()
             return KitConfirmResult.STALE
@@ -217,6 +226,13 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
             }
         }
     }
+
+    /**
+     * A rotation's answer that leaves open whether the server took the kit: [Reauthed.Unknown], and the refusal made here
+     * when the kit cannot be composed, which comes after the request went whatever the server answered.
+     */
+    private fun unsettled(r: Reauthed<*>): Boolean =
+        r == Reauthed.Unknown || (r is Reauthed.Refused && r.code == io.silencelen.andvari.core.client.recovery.WireKitRecovery.BAD_KIT)
 
     private fun reauthedTrouble(r: Reauthed<*>): KitConfirmResult = when (r) {
         is Reauthed.Refused -> {

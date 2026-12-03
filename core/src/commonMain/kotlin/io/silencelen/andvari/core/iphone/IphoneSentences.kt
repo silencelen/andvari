@@ -220,6 +220,12 @@ internal object IphoneApproved {
     const val COMPARE_MATCHED_NOT_SAVED =
         "The codes match, but your account couldn't be updated, so your other devices still show this person as not compared. Try again."
 
+    /** {0} the contact's label. Beside this device's own code. */
+    const val COMPARE_READ_THIS = "Read this to {0}."
+
+    /** {0} the contact's label. Beside the field for the other person's six digits. */
+    const val COMPARE_TYPE_THEIRS = "Ask {0} to read the code on their device, then type it here."
+
     const val VAULT_HISTORY_FORKED =
         "This shared vault's history has two versions that can't both be true. The server may be misbehaving. The vault is read-only on this device from now on. You can still read it, copy items out, or remove it from this device."
 
@@ -474,6 +480,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     VAULT_NAME_NOT_KNOWN("a shared vault whose name you will see once you accept it", words = "You'll see this vault's name once you accept it."),
     VAULT_NAME_NOT_KNOWN_TITLE("a vault whose name this device does not know, as its name", words = "A vault whose name this device doesn't know"),
     VAULT_NAME_FIELD("vault name", words = "Vault name"),
+    VAULT_RENAME("rename this vault", words = "Rename"),
+    VAULT_RENAME_SAVE("save the new name", words = "Save name"),
+    VAULT_RENAME_NOT_DONE("the vault was not renamed", words = "The vault wasn't renamed."),
     VAULT_CREATE("create a shared vault", words = "Create a shared vault"),
     PROMPTS("waiting for your answer", words = "Waiting for your answer"),
     VAULT_RESTORE("restore", words = "Restore"),
@@ -614,6 +623,17 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     ITEM_NOTES("notes", words = "Notes"),
     ITEM_REVEAL("show", words = "Show"),
     ITEM_HIDE("hide", words = "Hide"),
+    PENDING_SAVES("logins autofill captured, to check", words = "Logins from autofill to check"),
+    PENDING_SAVE_REPLACES("would replace the password of", words = "This would replace the password of {0}."),
+    PENDING_SAVE_HTTP("captured on a plain-http page", words = "Captured on a page that isn't secure (http)."),
+    PENDING_SAVE_SAVE("save it", words = "Save it"),
+    PENDING_SAVE_DISCARD("discard it", words = "Don't save it"),
+    PENDING_SAVE_SHOW("show its password", words = "Show its password"),
+    APPLIED_SAVES("saved by itself from autofill", words = "Saved by autofill"),
+    APPLIED_SAVE_REPLACED("replaced the password of", words = "Replaced the password of {0}."),
+    APPLIED_SAVE_UNDO("take it back", words = "Undo"),
+    APPLIED_SAVES_UNDO_ALL("take them all back", words = "Undo all"),
+    APPLIED_SAVES_DISMISS("done", words = "Done"),
     ITEM_COPY("copy", words = "Copy"),
     ITEM_CODE("one-time code", words = "One-time code"),
     ITEM_COPIED("copied", words = "Copied"),
@@ -694,6 +714,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     TWO_STEP_WAIT("try again in (seconds) seconds", words = "Too many tries. Wait {0} seconds, then try again."),
     TWO_STEP_WAIT_ONE("too many tries: wait one second", words = "Too many tries. Wait 1 second, then try again."),
     TWO_STEP_TYPE_KEY("or type this key", words = "Or type this key:"),
+    TWO_STEP_SCAN("scan this with your authenticator app", words = "Scan this with your authenticator app."),
     TWO_STEP_KEY_GONE("the key's ten minutes are up: close and turn it on again for a new key", words = "This key has expired: it lasts 10 minutes. Close this, then turn two-step sign-in on again for a new key."),
     TURN_ON("turn on", words = "Turn on"),
     TWO_STEP_NEW_KEY("get a new key for the authenticator app", words = "Get a new key for your authenticator app"),
@@ -712,6 +733,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     RECOVERY_REQUEST_ROW("request (stage, asked, hold ends, platform as reported)", words = "Request for help: {0} · asked {1} · wait ends {2} · from {3}, as that device reported it"),
     RECOVERY_ROW_STAGE_HOLDING("the request is in its wait", words = "In its wait"),
     RECOVERY_ROW_STAGE_AWAITING_OPERATOR("the request's wait is over and it waits for the operator", words = "Waiting for the operator"),
+    KIT_AFTER_MOVE_MAKE("make a new kit", words = "Make a new kit"),
     QUICK_UNLOCK_TITLE("quick unlock", words = "Quick unlock"),
     QUICK_UNLOCK_OFFER("offer: unlock with fingerprint or face next time", words = "Unlock with your fingerprint or face next time?"),
     QUICK_UNLOCK_UNAVAILABLE("quick unlock: no strong fingerprint or face on this device", words = "This device has no fingerprint or face unlock that andvari can use. A screen lock code isn't enough."),
@@ -749,6 +771,11 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     CODE_FIELD("six-digit code", words = "6-digit code"),
     RESEND_CODE("send another code", words = "Send another code"),
     VERIFY_CODE("verify", words = "Verify"),
+    COMPARE_WAITING("waiting: no code exists yet", words = "Waiting for the code…"),
+    COMPARE_OWN_CODE_REFUSED("that is your own code: type the one they read out", words = "That's your own code. Type the one they read to you."),
+    COMPARE_LINK_FAILED("the connection could not be checked", words = "The connection couldn't be checked, so andvari didn't use it. Connect again with a new link."),
+    COMPARE_MATCHED("the codes match", words = "The codes match."),
+    PEOPLE("people", words = "People"),
     OPERATOR_HELP_CODE_NEEDED("type the code sent to this email address", words = "If your account uses operator recovery, an email with a 6-digit code is on its way. Enter it here."),
     OPERATOR_HELP_HOLDING("the request is waiting: your signed-in devices can cancel it until", words = "Your request is in its wait. Until it ends, your signed-in devices can cancel it."),
     OPERATOR_HELP_AWAITING_OPERATOR("the wait is over: the operator has yet to act", words = "The wait is over. The operator will contact you. Read them the code above."),

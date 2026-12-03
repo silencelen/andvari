@@ -25,7 +25,8 @@ internal object IphoneScreenRows {
      * The open vault's list ([IphoneVaultRows]) adds the number of the vault's opening [model] counts, so that nothing
      * the form keeps for one opening (a search typed, a press) is read or acts in the next; without [model] it has none.
      * The page of a device link ([IphoneDeviceLinkRows]) adds the number [model] gives that link, so that no press kept
-     * from one link acts in the next.
+     * from one link acts in the next. The page of a comparison of codes ([IphoneCompareRows]) adds the number [model]
+     * gives that opening, so that no press kept from one comparison acts in another.
      */
     fun keyOf(form: IphoneForm, place: Place, snapshot: AppSnapshot, model: IphoneTrustModel? = null): String {
         val checkEntry = snapshot.entry as? EntryScreen.CheckAccount
@@ -35,6 +36,7 @@ internal object IphoneScreenRows {
             // The kit with the vault open stands in front of the vault's other pages: it has the vault opening's mark too.
             IphoneKitRows.showsInVault(place, snapshot) -> IphoneVaultRows.keyMark(model)
             IphoneOpenedRows.shows(place, snapshot) -> IphoneOpenedRows.keyMark(model, snapshot)
+            IphoneCompareRows.shows(place, snapshot) -> IphoneCompareRows.keyMark(model, snapshot)
             IphoneVaultRows.shows(place, snapshot) -> IphoneVaultRows.keyMark(model)
             IphoneDeviceLinkRows.shows(place, snapshot) -> IphoneDeviceLinkRows.keyMark(model, snapshot)
             else -> ""
@@ -123,6 +125,8 @@ internal object IphoneScreenRows {
                 IphoneDeviceLinkRows.page(form, model, key, now, actions, frame)
             IphoneOpenedRows.shows(place, snapshot) ->
                 IphoneOpenedRows.page(form, model, key, now, actions, frame)
+            IphoneCompareRows.shows(place, snapshot) ->
+                IphoneCompareRows.page(form, model, key, now, actions, frame)
             IphoneVaultRows.shows(place, snapshot) ->
                 IphoneVaultRows.open(form, model, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)

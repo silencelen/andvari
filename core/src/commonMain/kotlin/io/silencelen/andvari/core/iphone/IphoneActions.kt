@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AskOperatorResult
 import io.silencelen.andvari.core.app.CodeResult
+import io.silencelen.andvari.core.app.ComparisonResult
 import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.CreateAccountResult
@@ -501,6 +502,39 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         answerOnce(answer) { after -> model.restoreFromTrashAnswering(itemId, opening, after) }
 
     /**
+     * Save it on the captured login [id] of the list's opening [opening] ([IphoneTrustModel.confirmPendingSaveAnswering]):
+     * the content saves it only where the list of that opening stands and still lists it; null when nothing was asked.
+     */
+    fun confirmPendingSave(id: String, opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmPendingSaveAnswering(id, opening, after) }
+
+    /**
+     * Don't save it on the captured login [id] of the list's opening [opening]
+     * ([IphoneTrustModel.discardPendingSaveAnswering]): the content drops it, under the same conditions as a save.
+     */
+    fun discardPendingSave(id: String, opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.discardPendingSaveAnswering(id, opening, after) }
+
+    /** Show its password on the captured login [id] of the list's opening [opening] ([IphoneTrustModel.showPendingSavePassword]). */
+    fun showPendingSavePassword(id: String, opening: Any) = model.showPendingSavePassword(id, opening)
+
+    /**
+     * Undo on the login [id] that autofill saved by itself, on the list's opening [opening]
+     * ([IphoneTrustModel.undoAppliedSaveAnswering]): the content takes it back only where the list of that opening stands
+     * and still lists it; null when nothing was asked.
+     */
+    fun undoAppliedSave(id: String, opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.undoAppliedSaveAnswering(id, opening, after) }
+
+    /** Undo all on the list's opening [opening] ([IphoneTrustModel.undoAllAppliedSavesAnswering]); null when nothing was asked. */
+    fun undoAllAppliedSaves(opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.undoAllAppliedSavesAnswering(opening, after) }
+
+    /** Done on the list's opening [opening] ([IphoneTrustModel.dismissAppliedSavesAnswering]); null when nothing was asked. */
+    fun dismissAppliedSaves(opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.dismissAppliedSavesAnswering(opening, after) }
+
+    /**
      * Delete forever on the Trash's entry [itemId] of the opening [opening]: its second step stands in place
      * ([IphoneTrustModel.askPurgeFromTrash]), and nothing is deleted.
      */
@@ -715,6 +749,15 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun turnOffOperatorRecovery(password: String, answer: (io.silencelen.andvari.core.app.RecoveryChangeResult?) -> Unit) =
         answerOnce(answer) { after -> model.turnOffOperatorRecoveryAnswering(password, after) }
+
+    /**
+     * Make a new kit on Settings' card Recovery ([IphoneTrustModel.makeRecoveryKitAnswering]): the engine makes a new
+     * recovery kit with the master [password], once, only while the card is the one on show with no warning and nothing
+     * is busy or awaited; the kit made is then drawn by its own page. [answer] gets the engine's answer, or null where
+     * nothing was asked of the engine or the work ended without one.
+     */
+    fun makeRecoveryKit(password: String, answer: (io.silencelen.andvari.core.app.RecoveryChangeResult?) -> Unit) =
+        answerOnce(answer) { after -> model.makeRecoveryKitAnswering(password, after) }
 
     /**
      * The choice on Settings' card Recovery ([IphoneTrustModel.openOperatorRecoveryWarning]): the engine shows the warning
@@ -1032,6 +1075,31 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         answerOnce(answer) { after -> model.addContactAnswering(number, after) }
 
     /**
+     * Rename under a shared vault on the Sharing page ([IphoneTrustModel.openRename]): the name field opens for
+     * [vaultId], in place of any other vault's, only while its row offers the rename and the page stands alone with
+     * nothing busy. Nothing is asked of the content.
+     */
+    fun openRename(vaultId: String) = model.openRename(vaultId)
+
+    /** The way out of [vaultId]'s name field: it closes with what was said under it ([IphoneTrustModel.cancelRename]). */
+    fun cancelRename(vaultId: String) = model.cancelRename(vaultId)
+
+    /**
+     * Save name under [vaultId]'s open field ([IphoneTrustModel.renameVaultAnswering]): the content renames the vault
+     * to [name] as typed, once, only while that field is open, the vault's row still offers the rename, the page stands
+     * alone with nothing busy and no other ask of the page runs. [answer] gets the content's answer while the field
+     * still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun renameVault(vaultId: String, name: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.renameVaultAnswering(vaultId, name, after) }
+
+    /** The vault whose name field stands open on the Sharing page, or null ([IphoneTrustModel.renameOpen]). */
+    val renameOpen: String? get() = model.renameOpen()
+
+    /** What the content answered the last Save name of the open field, when it was not done, or null ([IphoneTrustModel.renameSaid]). */
+    val renameSaid: ActionResult? get() = model.renameSaid()
+
+    /**
      * Continue on the page of a link opened while signed in ([IphoneTrustModel.acknowledgeOpenedKeyChange]): the engine
      * goes on past the changed key of [opened], only while that very link stands on its page and nothing is busy.
      */
@@ -1068,10 +1136,54 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun confirmOpenedGate(opened: OpenedInvite.TrustGate, done: () -> Unit) = model.confirmOpenedGateOnPage(opened, done)
 
     /**
+     * The switch on the page of a link opened for another server ([IphoneTrustModel.switchOpenedOnPage]): the first step
+     * of the switch's question held open, only while [opened] itself stands on its drawn page, unlocked, nothing is busy
+     * and no switch or other end is under way. Nothing waiting: it switches; changes waiting: the second question opens.
+     */
+    fun switchOpened(opened: OpenedInvite.OtherInstance) = model.switchOpenedOnPage(opened)
+
+    /**
+     * The yes of the switch's second question ([IphoneTrustModel.confirmSwitchOnPage]): under the same rule as
+     * [switchOpened], and only once that step has been on show for its hold.
+     */
+    fun confirmSwitch(opened: OpenedInvite.OtherInstance) = model.confirmSwitchOnPage(opened)
+
+    /** The way back from the switch's second question to its page ([IphoneTrustModel.backFromSwitchOnPage]); nothing is asked. */
+    fun backFromSwitch(opened: OpenedInvite.OtherInstance) = model.backFromSwitchOnPage(opened)
+
+    /**
      * The presses that add a contact of one drawing of the members list, by their contacts' numbers
      * ([IphoneTrustModel.addPressesDrawn]): each asks only once it has stood for its contact for the hold.
      */
     fun addDrawn(numbers: List<Long>) = model.addPressesDrawn(numbers)
+
+    /** The number of [contact] in the Sharing page's group of contacts to compare, for the id of its press ([IphoneTrustModel.compareContactNumber]). */
+    fun compareNumber(contact: ContactRow): Long = model.compareContactNumber(contact)
+
+    /**
+     * Compare codes on the Sharing page ([IphoneTrustModel.openCompareAnswering]): the engine opens the comparison with
+     * the contact of number [number] as the snapshot lists it now, once, only while the page stands with nothing over
+     * it and nothing busy, no other ask of the page runs, no warning before a share stands and that contact is still
+     * offered; a number that names nobody now opens nothing. [answer] gets the engine's answer while the page still
+     * stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun openCompare(number: Long, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openCompareAnswering(number, after) }
+
+    /**
+     * Verify on the page of a comparison of codes ([IphoneTrustModel.verifyCompareAnswering]): the engine is handed
+     * [digits] as typed with the comparison that stands now, once, only while that page is drawn, its comparison is the
+     * one of [userId] and of number [number], its codes are ready, nothing is busy, no Verify is awaited and [digits] is
+     * six ASCII digits once its spaces are taken out. [answer] gets the engine's answer, or null where nothing was asked.
+     */
+    fun verifyCompare(userId: String, number: Long, digits: String, answer: (ComparisonResult?) -> Unit) =
+        answerOnce(answer) { after -> model.verifyCompareAnswering(userId, number, digits, after) }
+
+    /**
+     * Close on the page of a comparison of codes ([IphoneTrustModel.closeCompareOnPage]): the engine closes it, only while
+     * that page is drawn and its comparison is the one of [userId] and of number [number], with nothing busy.
+     */
+    fun closeCompare(userId: String, number: Long) = model.closeCompareOnPage(userId, number)
 
     /**
      * A vault's choice on the import's page ([IphoneTrustModel.setImportVaultAnswering]): the engine plans the import again
@@ -1511,6 +1623,8 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun confirmSignOutAsk() {
         val ask = model.signOutAskOpenNow ?: return
+        // The switch to another server's invitation has its own yes on that link's page; the plain yes never switches.
+        if (ask.switching) return
         if (model.signOutAskShown.value.step == SignOutStep.SECOND && !model.signOutSecondYesHoldOver()) return
         ask.confirm()
     }

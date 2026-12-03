@@ -360,7 +360,7 @@ class IphoneTwoStepCardTest {
         b.seen()
         val enrolment = assertNotNull(b.twoStep()?.enrolment, "the bed: an enrolment")
         val key = assertNotNull(b.api.fake.settings.twoStepKey(enrolment), "the bed: a key")
-        assertEquals(listOf(TITLE, STATE, IphoneTwoStepRows.QR, IphoneTwoStepRows.TYPE_KEY, IphoneTwoStepRows.KEY, IphoneTwoStepRows.VERIFY_FIELD, IphoneTwoStepRows.VERIFY, CLOSE), b.card().filter { it != SAID }.map { if (it.startsWith("${IphoneTwoStepRows.VERIFY}.")) IphoneTwoStepRows.VERIFY else it }, "${b.card()}")
+        assertEquals(listOf(TITLE, STATE, IphoneTwoStepRows.SCAN, IphoneTwoStepRows.QR,IphoneTwoStepRows.TYPE_KEY, IphoneTwoStepRows.KEY, IphoneTwoStepRows.VERIFY_FIELD, IphoneTwoStepRows.VERIFY, CLOSE), b.card().filter { it != SAID }.map { if (it.startsWith("${IphoneTwoStepRows.VERIFY}.")) IphoneTwoStepRows.VERIFY else it }, "${b.card()}")
         val drawn = b.all()
         val marks = listOf(key.secret, key.secret.take(8), key.uri)
         for (r in drawn) {

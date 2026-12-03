@@ -278,6 +278,7 @@ class IphoneTwoStepNewKeyTest {
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
         const val NEW_KEY = "vault.settings.twoStep.newKey"
+        const val SCAN = "vault.settings.twoStep.scan"
         const val QR = "vault.settings.twoStep.qr"
         const val TYPE_KEY = "vault.settings.twoStep.typeKey"
         const val KEY = "vault.settings.twoStep.key"
@@ -553,7 +554,7 @@ class IphoneTwoStepNewKeyTest {
         val screen = assertNotNull(b.twoStep())
         assertTrue(screen.enabled, "still on")
         val enrolment = assertNotNull(screen.enrolment, "a set-up")
-        assertEquals(listOf(TITLE, STATE, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY_AT, CLOSE), plain(b.card().filter { it != SAID }))
+        assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, VERIFY_FIELD, VERIFY_AT, CLOSE), plain(b.card().filter { it != SAID }))
         assertEquals(IphonePlaceholder.TWO_STEP_ON, ph(b.line(STATE).text, "on").placeholder)
         assertIs<IphoneText.Plain>(b.line(KEY).text, "the key as text")
         b.verify().tap.press(mapOf(VERIFY_FIELD to b.code))

@@ -448,6 +448,8 @@ class IphoneWayOutRowsTest {
         val base = kb.api.snapshot
         val sw = WayOutBed(FakeScene.OPENED_OTHER_INSTANCE, kept = false)
         val opened = assertIs<OpenedInvite.OtherInstance>(sw.api.snapshot.account?.opened, "the bed: an invitation of another server")
+        // The page opened the switch's confirmation on show: closed for the bed, so that nothing is open.
+        sw.m.signOutAskOpenNow?.close()
         for (way in listOf(KeptWayOut.SIGN_OUT_KEPT_ACCOUNT, KeptWayOut.REMOVE_THIS_COPY)) {
             assertTrue(offer(sw.m, way, base).isNotEmpty(), "$way: the bed: drawn while nothing is open")
         }

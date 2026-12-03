@@ -204,19 +204,16 @@ class IphoneRecoveryTurnOnTest {
     private fun built(b: Bed, screen: RecoveryScreen): List<IphoneRow> =
         IphoneRecoveryRows.card(IphoneForm(b.m, null, {}, {}), screen, false, false, false, null, b.screens.actions)
 
-    /** Attack: the quiet line missing under the choice or drawn twice, the choice asking twice, for another screen, while awaited or busy, or where it is not offered. */
+    /** Attack: a not-drawn line under the choice, the field not under it, the choice asking twice, for another screen, while awaited or busy, or where it is not offered. */
     @Test
-    fun theChoiceDrawsOnePressWithTheQuietLineUnderItAndAsksOnce() {
+    fun theChoiceDrawsOnePressWithTheFieldUnderItAndAsksOnce() {
         val b = Bed()
         b.choice()
         val standing = assertNotNull(b.screen())
         val choice = b.press(CHOICE)
         val ids = b.card()
-        assertEquals(1, ids.count { it == NOT_DRAWN }, "one quiet line")
-        assertEquals(ids.indexOf(CHOICE) + 1, ids.indexOf(NOT_DRAWN), "the quiet line directly under the choice")
-        val quiet = assertIs<IphoneRow.Line>(b.row(NOT_DRAWN))
-        assertEquals(IphoneLineLook.QUIET, quiet.look)
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, assertIs<IphoneText.Ph>(quiet.text).placeholder)
+        assertEquals(0, ids.count { it == NOT_DRAWN }, "no quiet not-drawn line")
+        assertEquals(ids.indexOf(CHOICE) + 1, ids.indexOf(OLD_FIELD), "the master password directly under the choice, as on Android")
         assertEquals(1, ids.count { it == CHOICE })
         assertEquals(IphonePressStyle.SECOND, choice.style)
         assertEquals(IphoneSentences.line(assertNotNull(standing.question).meOrOperator).shown(), choice.label.shown())

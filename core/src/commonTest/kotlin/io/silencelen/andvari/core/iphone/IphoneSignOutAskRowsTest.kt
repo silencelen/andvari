@@ -457,7 +457,9 @@ class IphoneSignOutAskRowsTest {
         // A switch's ask opened over the row: no row, and the plain ask's kept taps never reach the switch.
         val b = Bed(FakeScene.OPENED_OTHER_INSTANCE)
         val opened = assertIs<OpenedInvite.OtherInstance>(b.api.snapshot.account?.opened)
-        b.actions.openSignOutAsk()
+        // The page opened the switch's question on show, which keeps the action from opening another: the plain one is
+        // opened through the model.
+        b.m.signOutAsk().open()
         val l = b.read()
         val kept = all(l).filterIsInstance<IphoneRow.Press>()
         assertEquals("$ID.yes.first", askOf(l).yes.id, "the bed: the plain ask's row")

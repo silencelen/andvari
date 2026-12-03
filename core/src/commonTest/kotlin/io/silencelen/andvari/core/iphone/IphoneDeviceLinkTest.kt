@@ -885,6 +885,22 @@ class IphoneDeviceLinkTest {
         b.crashes.none()
     }
 
+    /** Attack: a picture kept from a shown link that still answers the link's bytes while its page is not drawn. */
+    @Test
+    fun aKeptPictureAnswersNothingWhileTheLinksPageIsNotDrawn() {
+        val b = Bed()
+        b.start()
+        val kept = b.picture()
+        assertNotNull(kept.read(), "the bed: bytes")
+        val host = assertIs<DeviceLinkHost.Shown>(b.host())
+        assertNotNull(b.api.fake.session).contactsOpen = true
+        b.publish()
+        assertTrue(b.all().none { it is IphoneRow.Picture }, "no picture drawn: ${b.ids()}")
+        assertNotNull(b.api.fake.devices.deviceLinkToShow(host), "the bed: the link still stands in the engine")
+        assertNull(kept.read(), "nothing while the page is not drawn")
+        b.crashes.none()
+    }
+
     /** Attack: a place still drawn by the dispatcher's fallback loses the rows above every screen or the key it was given. */
     @Test
     fun theFallbackListCarriesTheFrameAndTheDispatchersKey() {

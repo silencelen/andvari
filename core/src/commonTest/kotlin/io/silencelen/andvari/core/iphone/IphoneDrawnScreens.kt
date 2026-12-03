@@ -14,7 +14,8 @@ internal const val drawnVaultPrefix = "vault."
  * the not-drawn line no longer does.
  */
 internal fun drawsOpenVault(place: Place, snapshot: AppSnapshot): Boolean =
-    IphoneVaultRows.shows(place, snapshot) || IphoneDeviceLinkRows.shows(place, snapshot) || IphoneOpenedRows.shows(place, snapshot) || IphoneKitRows.showsInVault(place, snapshot)
+    IphoneVaultRows.shows(place, snapshot) || IphoneDeviceLinkRows.shows(place, snapshot) || IphoneOpenedRows.shows(place, snapshot) ||
+        IphoneKitRows.showsInVault(place, snapshot) || IphoneCompareRows.shows(place, snapshot)
 
 /** Every row of [list] but the frame's has an id of the open vault's list, and there is at least one. */
 internal fun assertOpenVaultRows(list: IphoneRowList, scene: Any) {
@@ -34,6 +35,7 @@ internal fun keyWithVault(form: IphoneForm, place: Place, snapshot: AppSnapshot,
     val mark = when {
         kit -> "@vault"
         IphoneOpenedRows.shows(place, snapshot) -> "+opened"
+        IphoneCompareRows.shows(place, snapshot) -> "+compare"
         IphoneDeviceLinkRows.shows(place, snapshot) -> "+deviceLink"
         else -> "@vault"
     }

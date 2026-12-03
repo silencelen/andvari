@@ -1,11 +1,15 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.InstanceLabel
+import io.silencelen.andvari.core.app.KitReason
+import io.silencelen.andvari.core.app.KitStep
 import io.silencelen.andvari.core.app.OperatorHelpStage
 import io.silencelen.andvari.core.app.OperatorRecoveryWarning
 import io.silencelen.andvari.core.app.PlainResult
@@ -44,6 +48,9 @@ class IphoneRecoveryChangeTest {
         var answer: RecoveryChangeResult? = null
         var fault = false
 
+        /** As the real engine answers a refused new kit: the kit's page stands at not made, and this result is answered. */
+        var notMadeThen: RecoveryChangeResult? = null
+
         override suspend fun turnOffOperatorRecovery(screen: RecoveryScreen, password: String): RecoveryChangeResult {
             turnOffScreens += screen
             turnOffWords += password
@@ -57,6 +64,11 @@ class IphoneRecoveryChangeTest {
             kitWords += password
             gate?.await()
             if (fault) throw IllegalStateException("fault-$password")
+            notMadeThen?.let { r ->
+                fake.script.kitCommitFails = true
+                inner.makeKit(FakeScenes.PASSWORD)
+                return r
+            }
             return answer ?: inner.makeKit(password)
         }
 
@@ -197,6 +209,11 @@ class IphoneRecoveryChangeTest {
             seen()
         }
 
+        fun makeKitDirect(word: String) {
+            screens.actions.makeRecoveryKit(word) {}
+            seen()
+        }
+
         /** Every text drawn now, ids included. */
         fun texts(): List<String> = all().flatMap { r -> listOfNotNull(r.id, textOf(r)?.shown()) }
     }
@@ -214,7 +231,14 @@ class IphoneRecoveryChangeTest {
         const val NOTE = "vault.settings.recovery.turnOffNote"
         const val FIELD = "vault.settings.recovery.password"
         const val TURN_OFF = "vault.settings.recovery.turnOff"
-        val GONE_IDS = listOf("makeKit", "kitVoids")
+        const val KIT_VOIDS = "vault.settings.recovery.kitVoids"
+        const val MAKE_KIT = "vault.settings.recovery.makeKit"
+        const val KIT_PAGE = "vault.kit."
+        const val NOT_MADE = "vault.kit.notMade"
+        const val NOT_MADE_LINE = "vault.kit.notMadeSaid"
+        const val KIT_RETRY = "vault.kit.retry"
+        const val KIT_FIELD = "vault.kit.password"
+        const val FRAME_SAID = "frame.said"
         const val SAMPLE_WORD = FakeScenes.PASSWORD
         const val WRONG_WORD = " not the word 7 "
         const val DAY_MS = 86_400_000L
@@ -247,8 +271,8 @@ class IphoneRecoveryChangeTest {
         val b = Bed()
         val l = label()
         val req = request("r-1")
-        val withField = listOf("notDrawn", "close")
-        val withTurnOff = listOf("turnOffNote", "password", "turnOff", "notDrawn", "close")
+        val withField = listOf("password", "kitVoids", "makeKit", "close")
+        val withTurnOff = listOf("turnOffNote", "password", "turnOff", "kitVoids", "makeKit", "close")
         val cases = listOf(
             Triple("only you", RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, emptyList()), listOf("title", "who") + withField),
             Triple("you or the operator", RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, null, null, emptyList()), listOf("title", "who") + withTurnOff),
@@ -267,36 +291,41 @@ class IphoneRecoveryChangeTest {
             val rows = built(b, screen)
             assertEquals(kinds, rows.map { kind(it.id) }, name)
             for (r in rows) assertTrue(r.id.startsWith(ROOT), "$name: ${r.id}")
-            for (r in rows) for (gone in GONE_IDS) assertFalse(r.id.contains(gone), "$name: ${r.id}")
-            assertEquals(if (screen.warning == null) 1 else 0, rows.count { it.id == NOT_DRAWN }, "$name: the not-drawn line stands once, none under a warning")
-            rows.singleOrNull { it.id == NOT_DRAWN }?.let { line ->
-                val notDrawn = assertIs<IphoneRow.Line>(line)
-                assertEquals(IphoneLineLook.QUIET, notDrawn.look, name)
-                assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, assertIs<IphoneText.Ph>(notDrawn.text).placeholder, name)
-            }
+            assertEquals(0, rows.count { it.id == NOT_DRAWN }, "$name: no not-drawn line")
             rows.singleOrNull { it.id == NOTE }?.let { line ->
                 val note = assertIs<IphoneRow.Line>(line)
                 assertEquals(IphoneLineLook.QUIET, note.look, name)
                 assertEquals(IphoneSentences.key(CopyKey.RECOVERY_TURN_OFF_NOTE).shown(), note.text.shown(), name)
             }
-            val offered = screen.warning == null && screen.whoCanRecover == WhoCanRecover.ME_OR_OPERATOR
-            assertEquals(offered, rows.any { it.id == FIELD }, "$name: the field stands only with Turn off")
+            val changes = screen.warning == null
+            val offered = changes && screen.whoCanRecover == WhoCanRecover.ME_OR_OPERATOR
+            assertEquals(changes, rows.any { it.id == FIELD }, "$name: the field stands with no warning, as on Android")
+            assertEquals(changes, rows.any { it.id == MAKE_KIT }, name)
             assertEquals(offered, rows.any { it.id == TURN_OFF }, name)
-            if (!offered) continue
+            if (!changes) continue
             val field = assertIs<IphoneRow.Input>(rows.single { it.id == FIELD }, name)
             assertEquals(IphoneInputKind.PASSWORD, field.kind, name)
             assertFalse(field.echo, "$name: never echoed")
             assertEquals(IphonePlaceholder.PASSWORD_FIELD, assertIs<IphoneText.Ph>(field.label).placeholder, name)
             assertNull(field.returnKey, "$name: no return key")
+            val voids = assertIs<IphoneRow.Line>(rows.single { it.id == KIT_VOIDS }, name)
+            assertEquals(IphoneLineLook.QUIET, voids.look, name)
+            assertEquals(IphoneSentences.key(CopyKey.KIT_NEW_VOIDS_OLD).shown(), voids.text.shown(), name)
+            val make = assertIs<IphoneRow.Press>(rows.single { it.id == MAKE_KIT }, name)
+            assertEquals(IphonePressStyle.SECOND, make.style, name)
+            assertEquals(IphonePlaceholder.KIT_AFTER_MOVE_MAKE, assertIs<IphoneText.Ph>(make.label).placeholder, name)
+            assertEquals(listOf(FIELD), make.sends, name)
+            assertTrue(make.enabled, name)
+            for (flag in listOf(true to false, false to true)) {
+                val drawn = built(b, screen, awaited = flag.first, appBusy = flag.second)
+                for (id in listOf(TURN_OFF, MAKE_KIT)) drawn.singleOrNull { it.id == id }?.let { assertFalse(assertIs<IphoneRow.Press>(it).enabled, "$name: $id off while awaited or busy") }
+            }
+            if (!offered) continue
             val off = assertIs<IphoneRow.Press>(rows.single { it.id == TURN_OFF }, name)
             assertEquals(IphonePressStyle.SECOND, off.style, name)
             assertEquals(IphonePlaceholder.TURN_OFF, assertIs<IphoneText.Ph>(off.label).placeholder, name)
             assertEquals(listOf(FIELD), off.sends, name)
             assertTrue(off.enabled, name)
-            for (flag in listOf(true to false, false to true)) {
-                val drawn = built(b, screen, awaited = flag.first, appBusy = flag.second)
-                assertFalse(assertIs<IphoneRow.Press>(drawn.single { it.id == TURN_OFF }).enabled, "$name: off while awaited or busy")
-            }
         }
         assertEquals(0, b.asks.asked() + b.asks.forbidden)
         b.crashes.none()
@@ -327,18 +356,16 @@ class IphoneRecoveryChangeTest {
             if (road == "done") {
                 assertEquals(WhoCanRecover.ONLY_ME, x.screen()?.whoCanRecover, "the bed: turned off")
                 assertFalse(TURN_OFF in x.card(), "only you: no Turn off")
-                assertFalse(FIELD in x.card(), "only you: no field")
-            } else {
-                assertTrue(x.input().reset > before, "$road: the field is emptied")
             }
+            assertTrue(x.input().reset > before, "$road: the field is emptied")
             for (t in x.texts()) assertFalse(t.contains(word), "$road: the word in $t")
             x.crashes.none()
         }
     }
 
-    /** Attack: a typed word and a return in the field, or any press of the card, that reaches the engine's new kit. */
+    /** Attack: a typed word and a return in the field, or any other press of the card, that reaches the engine's new kit. */
     @Test
-    fun theFieldHasNoReturnKeyAndNothingFromTheCardMakesAKit() {
+    fun theFieldHasNoReturnKeyAndNoOtherPressMakesAKit() {
         val flavours = listOf<Pair<String, (Bed) -> Unit>>(
             "only you" to { x -> x.openCard() },
             "you or the operator" to { x -> x.operator() },
@@ -357,11 +384,10 @@ class IphoneRecoveryChangeTest {
         for ((name, setUp) in flavours) {
             val x = Bed()
             setUp(x)
-            for (id in x.card()) for (gone in GONE_IDS) assertFalse(id.contains(gone), "$name: $id")
             val inputs = x.all().filterIsInstance<IphoneRow.Input>().filter { it.id == FIELD }
             for (input in inputs.take(2)) assertNull(input.returnKey, "$name: no return key")
             x.asks.answer = RecoveryChangeResult.WRONG_PASSWORD
-            for (p in x.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(ROOT) && it.id != CLOSE }.take(10)) {
+            for (p in x.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(ROOT) && it.id != CLOSE && it.id != MAKE_KIT }.take(10)) {
                 p.tap.press(typed(WRONG_WORD))
                 x.seen()
             }
@@ -549,7 +575,7 @@ class IphoneRecoveryChangeTest {
             val x = Bed()
             setUp(x)
             x.asks.answer = RecoveryChangeResult.WRONG_PASSWORD
-            val presses = x.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(ROOT) && it.id != CLOSE && !it.id.startsWith(ROOT + "choice") && !it.id.startsWith(ROOT + "warning.") }
+            val presses = x.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(ROOT) && it.id != CLOSE && it.id != MAKE_KIT && !it.id.startsWith(ROOT + "choice") && !it.id.startsWith(ROOT + "warning.") }
             for (p in presses) {
                 p.tap.press(typed(WRONG_WORD))
                 x.seen()
@@ -567,12 +593,290 @@ class IphoneRecoveryChangeTest {
         b.operator()
         val page = b.ids()
         assertEquals(page.size, page.toSet().size, "distinct with fifty requests")
-        for (id in listOf(NOTE, FIELD, TURN_OFF, NOT_DRAWN)) assertEquals(1, page.count { it == id }, id)
-        for (id in page) for (gone in GONE_IDS) assertFalse(id.contains(gone), id)
+        for (id in listOf(NOTE, FIELD, TURN_OFF, KIT_VOIDS, MAKE_KIT)) assertEquals(1, page.count { it == id }, id)
+        assertEquals(0, page.count { it == NOT_DRAWN }, "no not-drawn line")
         for (id in b.card()) assertTrue(id.startsWith(ROOT), id)
         val table = faultRows.map { it.name }.toSet()
-        for (call in listOf("actions.turnOffOperatorRecovery")) assertTrue(call in table, call)
-        assertFalse("actions.makeRecoveryKit" in table, "no row for a call that is gone")
+        for (call in listOf("actions.turnOffOperatorRecovery", "actions.makeRecoveryKit")) assertTrue(call in table, call)
         b.crashes.none()
+    }
+
+    /** Attack: a second tap while the first is awaited, a tap while busy, or a press of the card still reached once the kit's page stands. */
+    @Test
+    fun makeANewKitAsksOnceAndThenTheKitsPageIsDrawn() {
+        val x = Bed()
+        x.openCard()
+        val kept = x.press(MAKE_KIT)
+        val gate = CompletableDeferred<Unit>()
+        x.asks.gate = gate
+        x.tap(MAKE_KIT, typed(SAMPLE_WORD))
+        assertEquals(listOf(SAMPLE_WORD), x.asks.kitWords, "once, as typed")
+        assertTrue(x.m.recoveryAwaited, "awaited")
+        assertFalse(x.press(MAKE_KIT).enabled, "drawn off while awaited")
+        x.tap(MAKE_KIT, typed(SAMPLE_WORD))
+        kept.tap.press(typed(SAMPLE_WORD))
+        x.seen()
+        x.makeKitDirect(SAMPLE_WORD)
+        assertEquals(1, x.asks.kitWords.size, "nothing more while awaited")
+        gate.complete(Unit)
+        x.asks.gate = null
+        x.seen()
+        assertFalse(x.m.recoveryAwaited, "answered")
+        assertNotNull(x.api.snapshot.account?.kit, "the bed: a kit made")
+        val ids = x.ids()
+        assertTrue(ids.isNotEmpty(), "something drawn")
+        for (id in ids) assertTrue(id.startsWith(KIT_PAGE), "the kit's page only: $ids")
+        assertEquals(emptyList(), x.card(), "no row of the card")
+        kept.tap.press(typed(SAMPLE_WORD))
+        x.seen()
+        x.makeKitDirect(SAMPLE_WORD)
+        assertEquals(1, x.asks.kitWords.size, "nothing reaches the card under the kit")
+        x.crashes.none()
+
+        val y = Bed()
+        y.openCard()
+        y.api.busy = true
+        y.seen()
+        assertTrue(y.api.snapshot.busy, "the bed: the snapshot is busy")
+        val busyRows = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(built(y, assertNotNull(y.screen()), appBusy = y.api.snapshot.busy)) { out += it } }
+        assertFalse(assertIs<IphoneRow.Press>(busyRows.single { it.id == MAKE_KIT }).enabled, "drawn off while busy")
+        y.press(MAKE_KIT).tap.press(typed(SAMPLE_WORD))
+        y.seen()
+        y.makeKitDirect(SAMPLE_WORD)
+        assertEquals(0, y.asks.kitWords.size, "nothing while busy")
+        y.crashes.none()
+    }
+
+    /** Attack: a press kept from the card, or the action called directly, that asks once the card is no longer the one on show. */
+    @Test
+    fun aKeptMakeANewKitAsksNothingOnceTheCardIsNotOnShow() {
+        val roads = listOf<Pair<String, (Bed) -> Unit>>(
+            "Settings closed" to { x ->
+                x.back()
+                assertFalse(x.m.settingsOnShow(), "the bed: Settings left")
+            },
+            "a lock and an unlock" to { x ->
+                x.lock()
+                x.unlock()
+            },
+            "a kit over Settings" to { x ->
+                x.m.run({ x.api.fake.recovery.makeKit(SAMPLE_WORD) })
+                x.seen()
+                assertNotNull(x.api.snapshot.account?.kit, "the bed: a kit stands")
+            },
+            "another account screen over Settings" to { x -> x.over() },
+        )
+        for ((road, change) in roads) {
+            val x = Bed()
+            x.openCard()
+            val kept = x.press(MAKE_KIT)
+            change(x)
+            kept.tap.press(typed(SAMPLE_WORD))
+            x.seen()
+            x.makeKitDirect(SAMPLE_WORD)
+            assertEquals(0, x.asks.kitWords.size, road)
+            x.crashes.none()
+        }
+    }
+
+    /** Attack: a refused password that brings a kit, changes the card's kit or is not said, or a second try that cannot ask. */
+    @Test
+    fun aWrongPasswordForANewKitIsSaidOnTheCardAndTheNextTryWorks() {
+        val x = Bed()
+        x.openCard()
+        val account = assertNotNull(x.api.fake.session).account
+        val serial = account.kitSerial
+        val saved = account.kitSaved
+        val before = x.card()
+        x.tap(MAKE_KIT, typed(WRONG_WORD))
+        assertEquals(listOf(WRONG_WORD), x.asks.kitWords)
+        val said = assertNotNull(x.m.saidIn(x.api.snapshot, SaidSection.RECOVERY), "said in the card")
+        assertEquals(RecoveryChangeResult.WRONG_PASSWORD, said.result)
+        assertEquals(assertNotNull(IphoneSentences.said(said)).shown(), assertIs<IphoneRow.Line>(x.row(SAID)).text.shown())
+        assertNull(x.api.snapshot.account?.kit, "no kit screen")
+        assertTrue(x.ids().none { it.startsWith(KIT_PAGE) }, "no kit's page")
+        assertEquals(serial, account.kitSerial, "the old kit stands")
+        assertEquals(saved, account.kitSaved, "the old kit stands")
+        assertEquals(before, x.card().filter { it != SAID }, "the card as it was")
+        x.tap(MAKE_KIT, typed(SAMPLE_WORD))
+        assertEquals(listOf(WRONG_WORD, SAMPLE_WORD), x.asks.kitWords)
+        assertNotNull(x.api.snapshot.account?.kit, "the second try made a kit")
+        x.crashes.none()
+    }
+
+    /** Attack: the typed password in an id or a said line, or a field that keeps it after done, a refusal, a fault or a lock. */
+    @Test
+    fun theTypedPasswordForANewKitStandsNowhereAndTheFieldIsEmptiedAfterEveryAnswer() {
+        val roads = listOf<Pair<String, (Bed) -> Unit>>(
+            "done" to { _ -> },
+            "a wrong word" to { x -> x.asks.answer = RecoveryChangeResult.WRONG_PASSWORD },
+            "a fault" to { x -> x.asks.fault = true },
+            "a lock" to { x -> x.asks.gate = CompletableDeferred() },
+        )
+        for ((road, setUp) in roads) {
+            val x = Bed()
+            x.openCard()
+            setUp(x)
+            val word = if (road == "done") SAMPLE_WORD else WRONG_WORD
+            val before = x.input().reset
+            x.tap(MAKE_KIT, typed(word))
+            assertEquals(listOf(word), x.asks.kitWords, road)
+            for (t in x.texts()) assertFalse(t.contains(word), "$road: the word in $t")
+            for (id in x.ids()) assertFalse(id.contains(word.trim()), "$road: the word in $id")
+            when (road) {
+                "done" -> {
+                    assertNotNull(x.api.snapshot.account?.kit, "the bed: a kit made")
+                    assertNotNull(x.api.fake.session).kit = null
+                    x.publish()
+                    assertTrue(x.m.settingsOnShow(), "Settings again")
+                }
+                "a lock" -> {
+                    x.lock()
+                    assertTrue(x.all().none { it.id == FIELD }, "$road: the field's view is gone with the page")
+                    assertNotNull(x.asks.gate).complete(Unit)
+                    x.asks.gate = null
+                    x.seen()
+                    assertTrue(x.all().none { it.id == FIELD }, "$road: no field while locked")
+                    x.unlock()
+                    x.openCard()
+                }
+                else -> Unit
+            }
+            for (t in x.texts()) assertFalse(t.contains(word), "$road: the word in $t")
+            if (road != "a lock") assertTrue(x.input().reset > before, "$road: the field is emptied")
+            x.crashes.none()
+        }
+    }
+
+    /** Attack: no answer from the server that is not said, that leaves the press off, or that changes the kit. */
+    @Test
+    fun aServerThatDoesNotAnswerIsSaidAndTheNewKitCanBeAskedAgain() {
+        val x = Bed()
+        x.openCard()
+        val account = assertNotNull(x.api.fake.session).account
+        val serial = account.kitSerial
+        x.asks.answer = RecoveryChangeResult.UNREACHABLE
+        x.tap(MAKE_KIT, typed(SAMPLE_WORD))
+        val said = assertNotNull(x.m.saidIn(x.api.snapshot, SaidSection.RECOVERY), "said in the card")
+        assertEquals(RecoveryChangeResult.UNREACHABLE, said.result)
+        assertEquals(assertNotNull(IphoneSentences.said(said)).shown(), assertIs<IphoneRow.Line>(x.row(SAID)).text.shown())
+        assertNull(x.api.snapshot.account?.kit, "no kit")
+        assertEquals(serial, account.kitSerial, "the kit unchanged")
+        assertTrue(x.press(MAKE_KIT).enabled, "the press works again")
+        x.asks.answer = null
+        x.tap(MAKE_KIT, typed(SAMPLE_WORD))
+        assertEquals(2, x.asks.kitWords.size, "asked again")
+        assertNotNull(x.api.snapshot.account?.kit, "the bed: a kit made")
+        x.crashes.none()
+    }
+
+    /** Attack: a kit made and left by a lock before it was seen, after which the next unlock opens an account with no way to its kit. */
+    @Test
+    fun aNewKitLeftBeforeItWasSeenIsAskedForAtTheNextUnlock() {
+        val x = Bed()
+        x.openCard()
+        x.tap(MAKE_KIT, typed(SAMPLE_WORD))
+        val made = assertNotNull(x.api.snapshot.account?.kit, "the bed: a kit made")
+        assertEquals(KitStep.REVEAL, made.step, "the bed: not yet seen")
+        x.lock()
+        x.unlock()
+        val s = x.api.snapshot
+        assertEquals(AppPhase.ENTRY, s.phase, "the vault stays shut")
+        val kit = assertIs<EntryScreen.Kit>(s.entry, "the kit to confirm").kit
+        assertEquals(KitReason.NEVER_SAVED, kit.reason)
+        val ids = x.ids()
+        assertTrue(ids.isNotEmpty(), "something drawn")
+        for (id in ids) assertTrue(id.startsWith(IphoneKitRows.ENTRY), "the kit's page only: $ids")
+        x.crashes.none()
+    }
+
+    /** The kit's page with the vault open stands at not made, as the real engine leaves it after a refused new kit. */
+    private fun notMadeBed(word: String = WRONG_WORD, answer: RecoveryChangeResult = RecoveryChangeResult.WRONG_PASSWORD): Bed {
+        val x = Bed()
+        x.openCard()
+        x.asks.notMadeThen = answer
+        x.tap(MAKE_KIT, typed(word))
+        x.asks.notMadeThen = null
+        assertEquals(KitStep.NOT_MADE, x.api.snapshot.account?.kit?.step, "the bed: the kit's page at not made")
+        assertTrue(NOT_MADE in x.ids(), "the bed: the not-made sentence: ${x.ids()}")
+        return x
+    }
+
+    /** How many rows, the frame's included, draw [text]. */
+    private fun drawn(x: Bed, text: String): Int = x.all().count { r -> textOf(r)?.shown() == text }
+
+    /** Attack: the journey's kit page drawing a refusal held for the recovery section. */
+    @Test
+    fun theJourneysKitPageNeverDrawsTheLine() {
+        val crashes = Crashes()
+        val api = fake(FakeScene.KIT_NOT_MADE)
+        val m = model(api, crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+        m.onSnapshot(api.snapshot)
+        val kit = assertIs<EntryScreen.Kit>(api.snapshot.entry, "the bed: the journey's kit").kit
+        assertEquals(KitStep.NOT_MADE, kit.step, "the bed: not made")
+        m.runIn(SaidSection.RECOVERY, { RecoveryChangeResult.WRONG_PASSWORD })
+        m.onSnapshot(api.snapshot)
+        val said = assertNotNull(m.saidIn(api.snapshot, SaidSection.RECOVERY), "the bed: a refusal held for the recovery section")
+        val text = assertNotNull(IphoneSentences.said(said)).shown()
+        val rows = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
+        assertTrue(rows.any { it.id == IphoneKitRows.ENTRY + "notMade" }, "the bed: the journey's page: ${rows.map { it.id }}")
+        assertTrue(rows.none { it.id.endsWith("notMadeSaid") }, "no line: ${rows.map { it.id }}")
+        assertTrue(rows.none { r -> textOf(r)?.shown() == text }, "the refusal drawn nowhere")
+        crashes.none()
+    }
+
+    /** Attack: what another section said, drawn on the kit's page as if it were why the kit was not made. */
+    @Test
+    fun whatAnotherSectionSaidIsNeverDrawnOnTheKitsPage() {
+        val x = Bed()
+        x.openCard()
+        x.api.fake.script.kitCommitFails = true
+        x.tap(MAKE_KIT, typed(SAMPLE_WORD))
+        assertEquals(KitStep.NOT_MADE, x.api.snapshot.account?.kit?.step, "the bed: the kit's page at not made")
+        x.m.runIn(SaidSection.TWO_STEP, { RecoveryChangeResult.WRONG_PASSWORD })
+        x.seen()
+        val said = assertNotNull(x.m.saidIn(x.api.snapshot, SaidSection.TWO_STEP), "the bed: said in the two-step section")
+        assertNull(x.m.saidIn(x.api.snapshot, SaidSection.RECOVERY))
+        assertTrue(x.all().none { it.id == NOT_MADE_LINE }, "no line: ${x.ids()}")
+        assertEquals(0, drawn(x, assertNotNull(IphoneSentences.said(said)).shown()), "drawn nowhere on the kit's page")
+        x.crashes.none()
+    }
+
+    /** Attack: a refusal of the page's own press said twice, by the frame's line and by the line under the sentence. */
+    @Test
+    fun aRefusalOfThePagesOwnPressIsSaidOnce() {
+        val x = notMadeBed()
+        val first = assertNotNull(x.m.saidIn(x.api.snapshot, SaidSection.RECOVERY), "the bed: held for the recovery section")
+        val firstText = assertNotNull(IphoneSentences.said(first)).shown()
+        assertTrue(x.all().none { it.id == FRAME_SAID }, "the frame says nothing of it")
+        assertEquals(1, drawn(x, firstText), "said once: ${x.texts()}")
+        x.tap(KIT_RETRY, mapOf(KIT_FIELD to WRONG_WORD))
+        assertEquals(KitStep.NOT_MADE, x.api.snapshot.account?.kit?.step, "the bed: still not made")
+        val own = assertNotNull(x.m.saidOn(x.api.snapshot), "the bed: the press's refusal is said")
+        assertNull(own.section, "the bed: said by the frame")
+        val ownText = assertNotNull(IphoneSentences.said(own)).shown()
+        assertTrue(x.all().none { it.id == NOT_MADE_LINE }, "the card's refusal went at the press: ${x.ids()}")
+        assertEquals(1, x.all().count { it.id == FRAME_SAID }, "the frame says it")
+        assertEquals(1, drawn(x, ownText), "said once: ${x.texts()}")
+        x.tap(KIT_RETRY, mapOf(KIT_FIELD to SAMPLE_WORD))
+        assertEquals(KitStep.REVEAL, x.api.snapshot.account?.kit?.step, "the kit is made")
+        assertTrue(x.all().none { it.id == NOT_MADE_LINE || it.id == FRAME_SAID }, "nothing said of a refusal at the reveal: ${x.ids()}")
+        x.crashes.none()
+    }
+
+    /** Attack: the typed password copied into the line, its id or any other row of the kit's page. */
+    @Test
+    fun theLineHoldsNoTypedPasswordAndItsIdNoValue() {
+        val marker = "marker word 41"
+        val x = notMadeBed(marker)
+        assertEquals(listOf(marker), x.asks.kitWords, "the bed: asked as typed")
+        assertTrue(x.all().any { it.id == NOT_MADE_LINE }, "the bed: the line stands")
+        val ids = x.all().map { it.id }
+        assertEquals(ids.size, ids.toSet().size, "every id once: $ids")
+        for (t in x.texts()) assertFalse(t.contains(marker.trim()), "the word in $t")
+        x.tap(KIT_RETRY, mapOf(KIT_FIELD to marker))
+        for (t in x.texts()) assertFalse(t.contains(marker.trim()), "after the press: the word in $t")
+        x.crashes.none()
     }
 }

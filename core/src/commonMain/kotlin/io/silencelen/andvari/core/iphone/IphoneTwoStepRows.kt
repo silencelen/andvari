@@ -28,6 +28,7 @@ internal object IphoneTwoStepRows {
     const val CODE_FIELD = "$ROOT.code"
     const val TURN_OFF = "$ROOT.turnOff"
     const val NEW_KEY = "$ROOT.newKey"
+    const val SCAN = "$ROOT.scan"
     const val QR = "$ROOT.qr"
     const val TYPE_KEY = "$ROOT.typeKey"
     const val KEY = "$ROOT.key"
@@ -131,7 +132,8 @@ internal object IphoneTwoStepRows {
     }
 
     /**
-     * While a set-up is under way, in Android's order. With the engine's [key] for it: the picture to scan, which keeps
+     * While a set-up is under way, in Android's order. With the engine's [key] for it: the line to scan the picture
+     * with the authenticator app; the picture to scan, which keeps
      * only this very [enrolment] and asks [uriNow] for it at each drawing, so that it draws nothing once another key,
      * another set-up or none stands; the line to type the key; the key itself in groups of four, as Android writes it; the code
      * from the authenticator app; Verify, which sends that code with this very [enrolment], is drawn off by the form while
@@ -147,6 +149,7 @@ internal object IphoneTwoStepRows {
             rows += IphoneRow.Line(KEY_GONE, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_KEY_GONE), IphoneLineLook.PLAIN)
             return rows
         }
+        rows += IphoneRow.Line(SCAN, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_SCAN), IphoneLineLook.PLAIN)
         // Android does not announce this picture.
         rows += IphoneRow.Picture(QR, null) { uriNow(enrolment) }
         rows += IphoneRow.Line(TYPE_KEY, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_TYPE_KEY), IphoneLineLook.PLAIN)

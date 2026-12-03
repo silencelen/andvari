@@ -12,6 +12,7 @@ import io.silencelen.andvari.core.app.TRASH_EXPLANATION
 import io.silencelen.andvari.core.app.TrashItemView
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.ContentVault
+import io.silencelen.andvari.core.app.content.ItemText
 import io.silencelen.andvari.core.app.content.SpaceVerdict
 import io.silencelen.andvari.core.app.content.VaultSyncState
 
@@ -69,6 +70,11 @@ internal object IphoneVaultRows {
     const val TRASH_TITLE = "vault.trash.title"
     const val TRASH_EXPLANATION_LINE = "vault.trash.explanation"
     const val TRASH_EMPTY = "vault.trash.empty"
+    const val PENDING = "vault.saves.pending"
+    const val PENDING_TITLE = "vault.saves.pending.title"
+    const val PENDING_SAID = "vault.saves.pending.said"
+    const val APPLIED = "vault.saves.applied"
+    const val APPLIED_TITLE = "vault.saves.applied.title"
     const val SYNC_NOW = "vault.syncNow"
     const val SYNC_NOW_SAID = "vault.syncNow.said"
     const val HEALTH = "vault.health"
@@ -134,10 +140,12 @@ internal object IphoneVaultRows {
      * One of the account's own screens that hide the vault's pages stands in [account]: the recovery kit, an opened
      * invitation or link, comparing codes, the contacts where no members screen stands, the links, a move of a vault, and
      * where [deviceLink] the device link. The one rule both [shows] and [showsButForDeviceLink] read. Without [deviceLink],
-     * an opened link does not count while a device link stands: that link is drawn in front of it, as on Android.
+     * an opened link and a comparison of codes do not count while a device link stands: that link is drawn in front of
+     * them, as on Android.
      */
     internal fun accountScreenStands(account: AccountSnapshot, deviceLink: Boolean = true): Boolean =
-        account.kit != null || (account.opened != null && (deviceLink || account.deviceLink == null)) || account.comparing != null ||
+        account.kit != null || (account.opened != null && (deviceLink || account.deviceLink == null)) ||
+            (account.comparing != null && (deviceLink || account.deviceLink == null)) ||
             (account.contacts != null && account.members == null) || account.links != null || account.moving != null ||
             (deviceLink && account.deviceLink != null)
 
@@ -190,6 +198,8 @@ internal object IphoneVaultRows {
         val content = model.content.value
         // The item's page, read from the content at every build: an item that is gone draws the list again.
         val onShow = model.itemOnShowDetail()
+        // The list's opening while the list is the page on show; on any other page what its captured logins showed goes.
+        val pendingOpening = model.pendingSavesOpening()
         val rows = ArrayList<IphoneRow>()
         // The import the content holds open stands first, in place of every other page of the open vault.
         val csvImport = content?.state?.csvImport
@@ -290,6 +300,9 @@ internal object IphoneVaultRows {
                 },
             )
         }
+        if (state != null) rows += savesSaidRows(model, state, pendingOpening)
+        if (state != null) rows += appliedSaveRows(form, model, state, pendingOpening, s, actions)
+        if (state != null) rows += pendingSaveRows(form, model, state, pendingOpening, s, actions)
         if (state != null && canAdd(state)) rows += importPress(form, model, state, s, actions)
         if (state != null) rows += healthPress(form, model, state, s, actions)
         if (state != null) rows += syncNowPress(form, model, state, s, actions)
@@ -687,6 +700,123 @@ internal object IphoneVaultRows {
         }
         return rows
     }
+
+    /**
+     * The logins autofill captured and could not save by themselves ([ContentState.pendingSaves]), after the items and the
+     * logins saved by themselves ([appliedSaveRows]) as Android places them; nothing while none is listed or the list is
+     * not on show ([opening] null). The group's title; then per login, the list's mark
+     * ([IphoneTrustModel.pendingListMark], taken at every build, also while the group stands empty or hidden) and its
+     * position in every id, so that a press kept from an older list finds no press of any login: the host and the
+     * username as labels ([loginName]); the
+     * detail, quiet; the login it would replace; that the page was not secure, in the error look; the reason; the shown
+     * password ([IphoneTrustModel.pendingSaveShown], by the login's id); Show its password while it is not shown
+     * ([IphoneActions.showPendingSavePassword]), enabled while no save or discard runs, busy or not, since it only reads;
+     * Save it ([IphoneActions.confirmPendingSave]), enabled only where something can be saved ([canAdd]); and Don't save
+     * it ([IphoneActions.discardPendingSave]). Every press is of [opening]; Save it and Don't save it are enabled only
+     * while neither the engine nor the content is busy and no save or discard runs.
+     */
+    private fun pendingSaveRows(
+        form: IphoneForm,
+        model: IphoneTrustModel,
+        state: ContentState,
+        opening: Any?,
+        s: AppSnapshot,
+        actions: IphoneActions,
+    ): List<IphoneRow> {
+        val pending = state.pendingSaves
+        val mark = model.pendingListMark(pending.map { it.id })
+        if (pending.isEmpty() || opening == null) return emptyList()
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title(PENDING_TITLE, IphoneSentences.placeholder(IphonePlaceholder.PENDING_SAVES), true, false)
+        val reads = !model.pendingSaveActs
+        val free = !s.busy && !state.busy && reads
+        pending.forEachIndexed { i, p ->
+            val id = "$PENDING.$mark.$i"
+            rows += IphoneRow.Line("$id.name", IphoneText.Plain(loginName(p.host, p.username)), IphoneLineLook.PLAIN)
+            rows += IphoneRow.Line("$id.detail", IphoneText.Plain(p.detail), IphoneLineLook.QUIET)
+            p.replaces?.let {
+                rows += IphoneRow.Line("$id.replaces", IphoneText.ph(IphonePlaceholder.PENDING_SAVE_REPLACES, ItemText.label(it)), IphoneLineLook.QUIET)
+            }
+            if (p.plainHttp) rows += IphoneRow.Line("$id.http", IphoneSentences.placeholder(IphonePlaceholder.PENDING_SAVE_HTTP), IphoneLineLook.ERROR)
+            p.reason?.let { rows += IphoneRow.Line("$id.reason", IphoneText.Plain(it), IphoneLineLook.QUIET) }
+            val shownWord = model.pendingSaveShown(p.id, opening)
+            if (shownWord != null) {
+                rows += IphoneRow.Line("$id.shown", IphoneText.Plain(shownWord), IphoneLineLook.MONO)
+            } else {
+                rows += form.press("$id.show", IphoneSentences.placeholder(IphonePlaceholder.PENDING_SAVE_SHOW), null, IphonePressStyle.QUIET, reads, false, emptyList()) { _, run ->
+                    actions.showPendingSavePassword(p.id, opening)
+                    run.done()
+                }
+            }
+            rows += form.press("$id.save", IphoneSentences.placeholder(IphonePlaceholder.PENDING_SAVE_SAVE), null, IphonePressStyle.QUIET, free && canAdd(state), false, emptyList()) { _, run ->
+                actions.confirmPendingSave(p.id, opening) { run.done() }
+            }
+            rows += form.press("$id.discard", IphoneSentences.placeholder(IphonePlaceholder.PENDING_SAVE_DISCARD), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.discardPendingSave(p.id, opening) { run.done() }
+            }
+        }
+        return rows
+    }
+
+    /**
+     * The logins autofill saved by themselves at unlock ([ContentState.appliedSaves]), before the logins to check as
+     * Android places them; nothing while none is listed or the list is not on show ([opening] null). The group's title;
+     * then per login, the list's mark ([IphoneTrustModel.appliedListMark], taken at every build, also while the group
+     * stands empty or hidden) and its position in every id, so that a press kept from an older list finds no press of
+     * any login: the host and the username as labels ([loginName]); the login whose
+     * password it replaced, quiet; that the page was not secure, quiet as on Android; and Undo
+     * ([IphoneActions.undoAppliedSave]); after the last login, Undo all ([IphoneActions.undoAllAppliedSaves]) and Done
+     * ([IphoneActions.dismissAppliedSaves]). Every press is of [opening] and enabled only while neither the engine nor the
+     * content is busy and no save, discard or undo of the list runs.
+     */
+    private fun appliedSaveRows(
+        form: IphoneForm,
+        model: IphoneTrustModel,
+        state: ContentState,
+        opening: Any?,
+        s: AppSnapshot,
+        actions: IphoneActions,
+    ): List<IphoneRow> {
+        val applied = state.appliedSaves
+        val mark = model.appliedListMark(applied.map { it.id })
+        if (applied.isEmpty() || opening == null) return emptyList()
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title(APPLIED_TITLE, IphoneSentences.placeholder(IphonePlaceholder.APPLIED_SAVES), true, false)
+        val free = !s.busy && !state.busy && !model.pendingSaveActs
+        applied.forEachIndexed { i, a ->
+            val id = "$APPLIED.$mark.$i"
+            rows += IphoneRow.Line("$id.name", IphoneText.Plain(loginName(a.host, a.username)), IphoneLineLook.PLAIN)
+            a.replaced?.let {
+                rows += IphoneRow.Line("$id.replaced", IphoneText.ph(IphonePlaceholder.APPLIED_SAVE_REPLACED, ItemText.label(it)), IphoneLineLook.QUIET)
+            }
+            if (a.plainHttp) rows += IphoneRow.Line("$id.http", IphoneSentences.placeholder(IphonePlaceholder.PENDING_SAVE_HTTP), IphoneLineLook.QUIET)
+            rows += form.press("$id.undo", IphoneSentences.placeholder(IphonePlaceholder.APPLIED_SAVE_UNDO), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.undoAppliedSave(a.id, opening) { run.done() }
+            }
+        }
+        rows += form.press("$APPLIED.$mark.undoAll", IphoneSentences.placeholder(IphonePlaceholder.APPLIED_SAVES_UNDO_ALL), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+            actions.undoAllAppliedSaves(opening) { run.done() }
+        }
+        rows += form.press("$APPLIED.$mark.done", IphoneSentences.placeholder(IphonePlaceholder.APPLIED_SAVES_DISMISS), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+            actions.dismissAppliedSaves(opening) { run.done() }
+        }
+        return rows
+    }
+
+    /**
+     * The one line that says the engine's message of a save, a discard or an undo of the list that was not done, in the
+     * error look ([IphoneTrustModel.pendingSaid]), above both groups of autofill's logins as Android says it; nothing
+     * while neither group is drawn.
+     */
+    private fun savesSaidRows(model: IphoneTrustModel, state: ContentState, opening: Any?): List<IphoneRow> {
+        if (opening == null || (state.appliedSaves.isEmpty() && state.pendingSaves.isEmpty())) return emptyList()
+        val said = model.pendingSaid(opening) ?: return emptyList()
+        return listOf(IphoneRow.Line(PENDING_SAID, IphoneText.Plain(said), IphoneLineLook.ERROR))
+    }
+
+    /** A login's host and, with a username, the username, both as labels, joined as Android joins them. */
+    private fun loginName(host: String, username: String): String =
+        ItemText.label(host) + (if (username.isEmpty()) "" else "  ·  " + ItemText.label(username))
 
     /**
      * What needs the person above the search, in the phone's order: the server's card, its lines only ([cardRows]); the

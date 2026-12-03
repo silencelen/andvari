@@ -45,6 +45,8 @@ import io.silencelen.andvari.core.app.KitScreen
 import io.silencelen.andvari.core.app.KitStep
 import io.silencelen.andvari.core.app.KitWipedNotice
 import io.silencelen.andvari.core.app.LinkCreateResult
+import io.silencelen.andvari.core.app.CompareScreen
+import io.silencelen.andvari.core.app.ComparisonResult
 import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.MembersScreen
@@ -54,6 +56,7 @@ import io.silencelen.andvari.core.app.NewAccountRememberedNotice
 import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.OwnNameResult
 import io.silencelen.andvari.core.app.PasswordChangeResult
+import io.silencelen.andvari.core.app.PendingSaveView
 import io.silencelen.andvari.core.app.PersonName
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.RecoveryChangeResult
@@ -244,6 +247,7 @@ class IphoneTrustModel(
         contentStateFeed = shown.observe { st ->
             if (!shown.retired && contentFlow.value === shown) {
                 followSyncNowSaid(st)
+                followPendingShown(st)
                 contentStateFlow.value = st
             }
         }
@@ -535,6 +539,7 @@ class IphoneTrustModel(
      * contained and said above, as [deletable] does; the close is then asked all the same, so that nothing read stays.
      */
     private fun letGoHistory() {
+        letGoPendingSaves()
         letGoVersionShown()
         val shown = contentFlow.value as? GuardedContent ?: return
         if (shown.retired) return
@@ -1962,13 +1967,14 @@ class IphoneTrustModel(
 
     /**
      * The content handed now and the entry [itemId] of its Trash, only where that Trash is of the opening [opening], no
-     * item's page and no editor stands, no restore or delete forever runs, the entry is listed, something can be saved
-     * ([IphoneVaultRows.canAdd]) and nothing is busy; null otherwise. A second step held for an entry no longer listed goes.
+     * item's page, no editor and none of the account's own pages that hide the vault ([vaultPagesHidden]) stands, no
+     * restore or delete forever runs, the entry is listed, something can be saved ([IphoneVaultRows.canAdd]) and nothing
+     * is busy; null otherwise. A second step held for an entry no longer listed goes.
      */
     private fun trashEntryIn(itemId: String, opening: Any): Pair<GuardedContent, TrashItemView>? {
         if (trashActing != null) return null
         val shown = listedContent() ?: return null
-        if (itemFlow.value != null || adding != null) return null
+        if (itemFlow.value != null || adding != null || vaultPagesHidden()) return null
         val trash = heldTrash(shown) ?: return null
         if (trashOpeningOnShow() !== opening) return null
         val entry = trash.firstOrNull { it.itemId == itemId }
@@ -2015,6 +2021,276 @@ class IphoneTrustModel(
         val (shown, entry) = trashEntryIn(itemId, opening) ?: return null
         if (!entry.canRestore) return null
         return trashAct(shown, opening, after) { it.restoreFromTrash(itemId) }
+    }
+
+    /**
+     * The passwords of captured logins shown on the vault's list, by the login's id, and the opening they were read in;
+     * held here only, never in an id, a key or a said line. They go with [letGoPendingSaves], which runs wherever the
+     * item's shown secrets go ([letGoHistory]), and whenever the list is found not on show or a login no longer listed
+     * ([pendingSavesOpening]). The engine's message of the last save or discard of the list that was not done, with its
+     * opening. The content a save or a discard runs for now.
+     */
+    private var pendingShownHeld: Map<String, String> = emptyMap()
+    private var pendingShownOpening: Any? = null
+    private var pendingSaidHeld: String? = null
+    private var pendingSaidOpening: Any? = null
+    private var pendingActing: GuardedContent? = null
+
+    /** How many passwords of captured logins the model holds now; never one of them. */
+    internal val pendingShownCount: Int get() = pendingShownHeld.size
+
+    /** Every shown password of a captured login goes, and so does the list's said line of a save or a discard. */
+    private fun letGoPendingSaves() {
+        pendingShownHeld = emptyMap()
+        pendingShownOpening = null
+        pendingSaidHeld = null
+        pendingSaidOpening = null
+    }
+
+    /**
+     * The content handed now while the vault's list is the page on show there: no item's page, no editor, no import or
+     * export, no Trash, no Password health, Settings, import or Sharing page stands, and none of the account's own pages
+     * that hide the vault (a recovery kit, a device link: [vaultPagesHidden]). A state that cannot be read counts as no
+     * list.
+     */
+    private fun pendingListIn(): GuardedContent? {
+        val shown = listedContent() ?: return null
+        if (itemFlow.value != null || addingOnShow() != null) return null
+        if (vaultPagesHidden()) return null
+        val st = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (st.csvImport != null || st.exporting != null || st.trash != null) return null
+        if (st.health != null && healthOnShow()) return null
+        if (settingsOnShow() || importSourceOnShow() || sharingOnShow()) return null
+        return shown
+    }
+
+    /**
+     * The opening of the vault's list while it is the page on show ([pendingListIn]); null otherwise, and then whatever
+     * was shown or said for its captured logins goes ([letGoPendingSaves]). A shown password of another opening, or of
+     * a login the content no longer lists, goes here too.
+     */
+    internal fun pendingSavesOpening(): Any? {
+        val shown = pendingListIn()
+        if (shown == null) {
+            letGoPendingSaves()
+            return null
+        }
+        if (pendingShownOpening != null && pendingShownOpening !== shown.opening) {
+            pendingShownHeld = emptyMap()
+            pendingShownOpening = null
+        }
+        if (pendingSaidOpening != null && pendingSaidOpening !== shown.opening) {
+            pendingSaidHeld = null
+            pendingSaidOpening = null
+        }
+        if (pendingShownHeld.isNotEmpty()) {
+            val listed = shown.state.pendingSaves.map { it.id }.toSet()
+            pendingShownHeld = pendingShownHeld.filterKeys { it in listed }
+        }
+        return shown.opening
+    }
+
+    /**
+     * A new state [st] of the content handed now: the shown password of a login it no longer lists goes, and so does
+     * the said line when neither group of autofill's logins has a login left.
+     */
+    private fun followPendingShown(st: ContentState) {
+        if (st.pendingSaves.isEmpty() && st.appliedSaves.isEmpty()) {
+            pendingSaidHeld = null
+            pendingSaidOpening = null
+        }
+        if (pendingShownHeld.isEmpty()) return
+        val listed = st.pendingSaves.map { it.id }.toSet()
+        pendingShownHeld = pendingShownHeld.filterKeys { it in listed }
+    }
+
+    /** The shown password of the captured login [id] of the list on show in [opening]; null otherwise. */
+    internal fun pendingSaveShown(id: String, opening: Any): String? =
+        if (pendingShownOpening === opening) pendingShownHeld[id] else null
+
+    /** The engine's message of the last save or discard of the list on show in [opening] that was not done; null otherwise. */
+    internal fun pendingSaid(opening: Any): String? = if (pendingSaidOpening === opening) pendingSaidHeld else null
+
+    /** Whether a save or a discard of a captured login runs now for the content handed. */
+    internal val pendingSaveActs: Boolean get() = pendingActing != null && pendingActing === contentFlow.value
+
+    /**
+     * The content handed now and its captured login [id], only where the vault's list of the opening [opening] is the
+     * page on show, the content lists that login, no save or discard of the list runs, and, where [idle], neither the
+     * content nor the engine is busy; null otherwise.
+     */
+    private fun pendingSaveIn(id: String, opening: Any, idle: Boolean = true): Pair<GuardedContent, PendingSaveView>? {
+        if (pendingSaveActs) return null
+        if (pendingSavesOpening() !== opening) return null
+        val shown = pendingListIn() ?: return null
+        val state = shown.state
+        val entry = state.pendingSaves.firstOrNull { it.id == id } ?: return null
+        if (idle && (state.busy || appBusy())) return null
+        return shown to entry
+    }
+
+    /**
+     * Show its password on the captured login [id] of the opening [opening]: the content is asked once
+     * ([VaultContent.pendingSavePassword]), only where [pendingSaveIn] allows and it is not shown already; nothing is
+     * held where it answers nothing. A busy content or engine does not hold it back, as on Android: the read sends
+     * nothing and asks for no idle content.
+     */
+    internal fun showPendingSavePassword(id: String, opening: Any) {
+        val (shown, _) = pendingSaveIn(id, opening, idle = false) ?: return
+        if (pendingSaveShown(id, opening) != null) return
+        val text = shown.pendingSavePassword(id)
+        if (text.isNullOrEmpty() || contentFlow.value !== shown) return
+        pendingShownHeld = pendingShownHeld + (id to text)
+        pendingShownOpening = opening
+    }
+
+    /**
+     * Save it on the captured login [id] of the opening [opening]: its shown password goes and the content saves it, once
+     * ([VaultContent.confirmPendingSave]), only where [pendingSaveIn] allows and something can be saved
+     * ([IphoneVaultRows.canAdd]); otherwise nothing is launched and null is answered.
+     */
+    internal fun confirmPendingSaveAnswering(id: String, opening: Any, after: (ActionResult) -> Unit): Job? {
+        val (shown, _) = pendingSaveIn(id, opening) ?: return null
+        if (!IphoneVaultRows.canAdd(shown.state)) return null
+        return pendingAct(shown, id, opening, after) { it.confirmPendingSave(id) }
+    }
+
+    /**
+     * Don't save it on the captured login [id] of the opening [opening]: its shown password goes and the content drops
+     * it, once ([VaultContent.discardPendingSave]), only where [pendingSaveIn] allows; otherwise nothing is launched and
+     * null is answered.
+     */
+    internal fun discardPendingSaveAnswering(id: String, opening: Any, after: (ActionResult) -> Unit): Job? {
+        val (shown, _) = pendingSaveIn(id, opening) ?: return null
+        return pendingAct(shown, id, opening, after) { it.discardPendingSave(id) }
+    }
+
+    /**
+     * One group of autofill's logins as it was last drawn, by the logins' ids, and a count that grows each time they
+     * differ: ids, never a host, a name or a password. The count never goes back and never starts again while the model
+     * lives, and says nothing of a login.
+     */
+    private class ListMark {
+        private var drawn: List<String>? = null
+        private var mark = 0
+
+        /** The mark of the group whose ids are [ids], in order: a new one whenever they differ from the last drawn. */
+        fun of(ids: List<String>): Int {
+            if (ids != drawn) {
+                drawn = ids
+                mark++
+            }
+            return mark
+        }
+    }
+
+    private val appliedMark = ListMark()
+    private val pendingMark = ListMark()
+
+    /**
+     * The mark of the list of logins saved by themselves whose ids are [ids], in order: the same while they stay the
+     * same, a new one as soon as a login leaves, comes or moves, and as soon as the list stood empty. A press of that
+     * list carries it in its id beside the login's position, so that a press kept from before acts on no login now.
+     */
+    internal fun appliedListMark(ids: List<String>): Int = appliedMark.of(ids)
+
+    /** As [appliedListMark], for the logins autofill captured to check, whose ids are [ids]. */
+    internal fun pendingListMark(ids: List<String>): Int = pendingMark.of(ids)
+
+    /**
+     * The content handed now, only where the vault's list of the opening [opening] is the page on show, it lists a login
+     * autofill saved by itself (that of [id], where [id] is given), no save, discard or undo of the list runs, and neither
+     * the content nor the engine is busy; null otherwise.
+     */
+    private fun appliedSaveIn(id: String?, opening: Any): GuardedContent? {
+        if (pendingSaveActs) return null
+        if (pendingSavesOpening() !== opening) return null
+        val shown = pendingListIn() ?: return null
+        val state = shown.state
+        if (state.appliedSaves.isEmpty()) return null
+        if (id != null && state.appliedSaves.none { it.id == id }) return null
+        if (state.busy || appBusy()) return null
+        return shown
+    }
+
+    /**
+     * Undo on the login [id] autofill saved by itself, of the opening [opening]: the content takes it back, once
+     * ([VaultContent.undoAppliedSave]), only where [appliedSaveIn] allows; otherwise nothing is launched and null is answered.
+     */
+    internal fun undoAppliedSaveAnswering(id: String, opening: Any, after: (ActionResult) -> Unit): Job? {
+        val shown = appliedSaveIn(id, opening) ?: return null
+        return pendingAct(shown, null, opening, after) { it.undoAppliedSave(id) }
+    }
+
+    /**
+     * Undo all on the list of the opening [opening]: the content takes back every login it saved by itself, once
+     * ([VaultContent.undoAllAppliedSaves]), only where [appliedSaveIn] allows; otherwise nothing is launched and null is answered.
+     */
+    internal fun undoAllAppliedSavesAnswering(opening: Any, after: (ActionResult) -> Unit): Job? {
+        val shown = appliedSaveIn(null, opening) ?: return null
+        return pendingAct(shown, null, opening, after) { it.undoAllAppliedSaves() }
+    }
+
+    /**
+     * Done on the list of the opening [opening]: the content lets the list go, and its undo with it, once
+     * ([VaultContent.dismissAppliedSaves]), only where [appliedSaveIn] allows; otherwise nothing is launched and null is answered.
+     */
+    internal fun dismissAppliedSavesAnswering(opening: Any, after: (ActionResult) -> Unit): Job? {
+        val shown = appliedSaveIn(null, opening) ?: return null
+        return pendingAct(shown, null, opening, after) { it.dismissAppliedSaves() }
+    }
+
+    /**
+     * One save, discard or undo on [shown], asked in [opening], while no other runs; the shown password of the captured
+     * login [id] goes, where one is named; its answer is handed to [after].
+     */
+    private fun pendingAct(shown: GuardedContent, id: String?, opening: Any, after: (ActionResult) -> Unit, ask: suspend (GuardedContent) -> ActionResult): Job? {
+        if (id != null) pendingShownHeld = pendingShownHeld - id
+        pendingSaidHeld = null
+        pendingSaidOpening = null
+        pendingActing = shown
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = ask(shown)
+                    pendingActAnswered(shown, opening, r)
+                    after(r)
+                } finally {
+                    if (pendingActing === shown) pendingActing = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (pendingActing === shown) pendingActing = null
+            throw t
+        }
+    }
+
+    /**
+     * The answer [r] of a save, a discard or an undo asked on [shown] in [opening], taken only while that content is
+     * handed and its list of that opening is on show: the model's own contained failure is said by its line
+     * ([containedLine]); a message of the engine's is held for the list, said once above both of its groups; done, or no
+     * message, holds nothing.
+     */
+    private fun pendingActAnswered(shown: GuardedContent, opening: Any, r: ActionResult) {
+        if (closed || contentFlow.value !== shown || shown.retired) return
+        if (pendingListIn() !== shown || shown.opening !== opening) return
+        val line = containedLine(r)
+        if (line != null) {
+            say(line)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }?.takeIf { it.isNotEmpty() } ?: return
+        pendingSaidHeld = message
+        pendingSaidOpening = opening
     }
 
     /**
@@ -2739,7 +3015,7 @@ class IphoneTrustModel(
         val screen = membersScreenNow()
         val m = memberRowNow(number)
         if (next != null && !covered && sharingOnShow() && screen != null && m != null && roleChangeOffered(screen, m)) return number to next
-        letGoRoleAsk()
+        letGoRoleAsk(read = true)
         return null
     }
 
@@ -2789,14 +3065,16 @@ class IphoneTrustModel(
 
     /**
      * The question before a role change closes, whichever member it stood for, and its hold with it; so does the
-     * question before a member's removal ([letGoMemberRemoveAsk]), as only one question stands on the page.
+     * question before a member's removal ([letGoMemberRemoveAsk]), as only one question stands on the page; where the
+     * question merely closes as it is [read], a comparison of codes keeps its number and its awaited Verify.
      */
-    private fun letGoRoleAsk() {
+    private fun letGoRoleAsk(read: Boolean = false) {
         roleAskFor = null
         roleAskNext = null
         roleAskFrom = null
         roleAskShownAtMs = null
-        letGoMemberRemoveAsk()
+        letGoMemberRemoveAsk(read)
+        letGoRename()
     }
 
     /** The number of the member whose question before a removal stands on the Sharing page, one at a time; null while none stands. */
@@ -2837,7 +3115,7 @@ class IphoneTrustModel(
         val screen = membersScreenNow()
         val m = memberRowNow(number)
         if (!covered && sharingOnShow() && screen != null && m != null && roleChangeOffered(screen, m)) return number
-        letGoMemberRemoveAsk()
+        letGoMemberRemoveAsk(read = true)
         return null
     }
 
@@ -2882,12 +3160,13 @@ class IphoneTrustModel(
      * The question before a member's removal closes, whichever member it stood for, and its hold with it; so does the
      * question before an offer of the ownership ([letGoOwnershipOfferAsk]), as only one question stands on the page,
      * and every hold of Remove from the list starts anew ([letGoUnlistDrawn]), as does the hold of Share now under the
-     * engine's warning before a share ([letGoWarningHold]); the warning itself stays.
+     * engine's warning before a share ([letGoWarningHold]); the warning itself stays. Where the question merely closes
+     * as it is [read], a comparison of codes keeps its number and its awaited Verify.
      */
-    private fun letGoMemberRemoveAsk() {
+    private fun letGoMemberRemoveAsk(read: Boolean = false) {
         memberRemoveAskFor = null
         memberRemoveAskShownAtMs = null
-        letGoUnlistDrawn()
+        letGoUnlistDrawn(read)
         letGoOwnershipOfferAsk()
         letGoWarningHold()
     }
@@ -2946,12 +3225,15 @@ class IphoneTrustModel(
 
     /**
      * Every note of a drawn Remove from the list goes, so that each hold starts anew at the press's next drawing; so do
-     * the notes of the presses that add a contact ([letGoAddDrawn]), and the number of an opened link ([letGoOpened]).
+     * the notes of the presses that add a contact ([letGoAddDrawn]), the number of an opened link ([letGoOpened]) and,
+     * unless a question merely closed as it was [read], that of a comparison of codes with the mark of its Verify
+     * ([letGoCompare]).
      */
-    private fun letGoUnlistDrawn() {
+    private fun letGoUnlistDrawn(read: Boolean = false) {
         unlistDrawnAtMs.clear()
         letGoAddDrawn()
         letGoOpened()
+        if (!read) letGoCompare()
     }
 
     /** The number of the member whose question before an offer of the ownership stands on the Sharing page, one at a time; null while none stands. */
@@ -3074,6 +3356,174 @@ class IphoneTrustModel(
             if (warningNumbers.none { it.first === w }) warningNumbers += w to ++warningsCounted
         }
         return warningNumbers.first { it.first === warning }.second
+    }
+
+    /** The comparison the number was given to, that very object, held only while its page may stand; null while none has one. */
+    private var compareNumberedScreen: CompareScreen? = null
+
+    /** The number of the comparison on show; null while none has one. */
+    private var compareNumberHeld: Long? = null
+
+    /** The last number given to a comparison; never given twice in this model's life. */
+    private var compareCounted = 0L
+
+    /** The mark of the Verify that is awaited now; null while none is. */
+    private var compareVerifying: Any? = null
+
+    /** The number of the comparison on show now, as last given; null for none. */
+    internal val compareNumberNow: Long? get() = compareNumberHeld
+
+    /**
+     * The number of the comparison [screen] for the key of its page and its presses: every comparison the engine
+     * publishes as another object than the one numbered last gets the next number, and that very object keeps it, so
+     * that no press kept from one comparison acts in another, even of the same contact (the engine publishes a new one
+     * when the code or the key it replaces changes), and the page's key changes with it, which empties the typed text.
+     * An opening or a close asked here, a lock and a real close of a question of the Sharing page let the number go
+     * ([letGoCompare]).
+     */
+    internal fun compareNumber(screen: CompareScreen): Long {
+        val held = compareNumberHeld
+        if (held != null && compareNumberedScreen === screen) return held
+        letGoCompare()
+        compareNumberedScreen = screen
+        return (++compareCounted).also { compareNumberHeld = it }
+    }
+
+    /** Whether a Verify of the comparison on show is awaited. */
+    internal fun compareVerifyAwaited(): Boolean = compareVerifying != null
+
+    /** The snapshot of now where the page of a comparison is drawn and nothing is busy; null otherwise. */
+    private fun comparePageNow(): AppSnapshot? {
+        val s = snapshotOrNull() ?: return null
+        if (s.busy || !IphoneCompareRows.shows(placeOf(s), s)) return null
+        return s
+    }
+
+    /**
+     * The comparison of [userId] of number [number] stands in [s] now: that very contact's, and of the opening the
+     * number was given to; null otherwise.
+     */
+    private fun comparisonOf(s: AppSnapshot, userId: String, number: Long): CompareScreen? {
+        val c = s.account?.comparing ?: return null
+        if (c.userId != userId || compareNumber(c) != number) return null
+        return c
+    }
+
+    /** Six ASCII digits once every ASCII space is taken out: the only text Verify hands the engine, as Android's rule. */
+    private fun compareDigitsReady(typed: String): Boolean {
+        val digits = typed.filter { it != ' ' }
+        return digits.length == 6 && digits.all { it in '0'..'9' }
+    }
+
+    /**
+     * Compare codes on the Sharing page: the engine opens the comparison with the contact of number [number]
+     * ([compareContactNumber], [ContactsApi.openCompare]) with the contact row that stands in the snapshot now, that very
+     * object, once, by the road of the page's asks ([sharingPlainRun]), only while the page stands alone and nothing is
+     * busy ([sharingAlone]), no ask of the page runs, no warning before a share stands, no comparison stands, and that
+     * contact is listed with its comparison to open and its codes not compared. A number that names nobody now opens
+     * nothing. The numbers are let go as it is asked, so that the page it opens gets a new one and no press kept from
+     * before acts after it.
+     * Null is answered wherever nothing is launched.
+     */
+    internal fun openCompareAnswering(number: Long, after: (PlainResult) -> Unit): Job? {
+        val account = snapshotOrNull()?.account ?: return null
+        if (account.shareWarning != null || account.comparing != null) return null
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val userId = compareContactNumbers.firstOrNull { it.second == number }?.first ?: return null
+        val contact = account.contacts?.contacts?.firstOrNull { it.userId == userId } ?: return null
+        if (!contact.canCompare || contact.compared) return null
+        letGoCompare()
+        return sharingPlainRun(shown, { contacts.openCompare(contact) }, {}, after)
+    }
+
+    /**
+     * Verify on the page of a comparison of codes: the engine is handed [digits] exactly as typed with the comparison that
+     * stands in the snapshot now, that very object ([ContactsApi.submitComparison]), once, as the page's own ask, only
+     * while the page is drawn now with nothing busy ([comparePageNow]), its comparison is the one of [userId] and of number
+     * [number] ([comparisonOf]) with its codes ready, no Verify is awaited, and [digits] is six ASCII digits once its
+     * spaces are taken out ([compareDigitsReady]); otherwise nothing is launched and null is answered. A mismatch whose
+     * digits are this device's own code says so, as Android says it; every other answer as the app says it anywhere. The
+     * mark of the Verify goes when the work ends, whatever its end, and with [letGoCompare].
+     */
+    internal fun verifyCompareAnswering(userId: String, number: Long, digits: String, after: (ComparisonResult) -> Unit): Job? {
+        if (compareVerifying != null) return null
+        val s = comparePageNow() ?: return null
+        val ready = comparisonOf(s, userId, number) as? CompareScreen.Ready ?: return null
+        if (!compareDigitsReady(digits)) return null
+        val mark = Any()
+        compareVerifying = mark
+        val own = digits.filter { it in '0'..'9' } == ready.code.filter { it in '0'..'9' }
+        val job = try {
+            runSaying({ contacts.submitComparison(ready, digits) }, { r ->
+                if (r == ComparisonResult.MISMATCH && own) Words.ph(IphonePlaceholder.COMPARE_OWN_CODE_REFUSED) else wordsFor(r)
+            }, after)
+        } catch (t: Throwable) {
+            if (compareVerifying === mark) compareVerifying = null
+            throw t
+        }
+        job.invokeOnCompletion { if (compareVerifying === mark) compareVerifying = null }
+        return job
+    }
+
+    /**
+     * Close on the page of a comparison of codes: the engine closes it ([ContactsApi.closeCompare]) as a plain act ([act]),
+     * only while the page is drawn now with nothing busy and its comparison is the one of [userId] and of number [number];
+     * the number goes with it.
+     */
+    internal fun closeCompareOnPage(userId: String, number: Long) {
+        val s = comparePageNow() ?: return
+        comparisonOf(s, userId, number) ?: return
+        letGoCompare()
+        act { contacts.closeCompare() }
+    }
+
+    /**
+     * The comparison's number, the comparison it was given to and the mark of an awaited Verify go, so that the model
+     * holds nothing of a code; so do the numbers of the Sharing page's Compare codes presses, so that no press kept from
+     * before acts after.
+     */
+    private fun letGoCompare() {
+        compareNumberedScreen = null
+        compareNumberHeld = null
+        compareVerifying = null
+        compareContactNumbers.clear()
+    }
+
+    /** The number of each contact the Sharing page offered Compare codes for, as the contact's user id and the number, in the order first seen. */
+    private val compareContactNumbers = ArrayList<Pair<String, Long>>()
+
+    /** The last number given to a contact offered Compare codes; never given twice in this model's life. */
+    private var compareContactsCounted = 0L
+
+    /**
+     * The contacts the Sharing page offers Compare codes for now (the comparison can be opened and the codes were not
+     * compared), in the contacts' order; null where the contacts are not open or the snapshot cannot be read.
+     */
+    private fun contactsToCompareNow(): List<ContactRow>? {
+        val account = try {
+            api.snapshot.account
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        val open = account?.contacts ?: return null
+        return open.contacts.filter { it.canCompare && !it.compared }
+    }
+
+    /**
+     * The number of [contact] for the id of its Compare codes press on the Sharing page: every contact offered now who
+     * has none gets the next number, in the contacts' order, and [contact] too where it was drawn from a list that no
+     * longer stands; one who is no longer offered is forgotten. A press keeps meaning the person it was drawn for,
+     * whatever place that person takes in a later list, and a number never names another person.
+     */
+    internal fun compareContactNumber(contact: ContactRow): Long {
+        val now = contactsToCompareNow().orEmpty().map { it.userId }
+        compareContactNumbers.removeAll { n -> n.first != contact.userId && n.first !in now }
+        for (u in now + contact.userId) {
+            if (compareContactNumbers.none { it.first == u }) compareContactNumbers += u to ++compareContactsCounted
+        }
+        return compareContactNumbers.first { it.first == contact.userId }.second
     }
 
     /** The warning that stands in the snapshot now, that very object, with its number; null where none stands or it has no number yet. */
@@ -3311,12 +3761,17 @@ class IphoneTrustModel(
         return (++openedCounted).also { openedNumberHeld = it }
     }
 
-    /** The number of the opened link and the link it was given to go. */
+    /**
+     * The number of the opened link and the link it was given to go, with every mark of the page: a connect, a confirm or
+     * a switch awaited, and the switch's question held open for a link no longer on show.
+     */
     private fun letGoOpened() {
         openedNumberHeld = null
         openedNumberedFor = null
         openedConnecting = null
         openedGateConfirming = null
+        openedSwitching = null
+        switchAskHeld()?.let { ask -> if (snapshotOrNull()?.account?.opened !== ask.opened) closeAsks() }
     }
 
     /** The snapshot of now where the page of an opened link stands and nothing is busy; null otherwise. */
@@ -3339,6 +3794,8 @@ class IphoneTrustModel(
         if (s.account?.opened !== opened) return
         // The question for the name that this link's Connect opened ends with the page, its act not done.
         if (nameAskFlow.value?.act?.opened === opened) dropNameAsk()
+        // So does the switch's question this link's page held open: nothing is signed out.
+        signOutAskOpen?.takeIf { it.switching && it.opened === opened }?.close()
         act { links.dismissOpened() }
     }
 
@@ -3421,6 +3878,114 @@ class IphoneTrustModel(
         job.invokeOnCompletion { end() }
     }
 
+    /** The opened link whose switch, asked from its page, is under way; null while none is. */
+    private var openedSwitching: OpenedInvite.OtherInstance? = null
+
+    /** Whether a switch to the server of [opened], asked from its page, is under way. */
+    internal fun openedSwitchAwaited(opened: OpenedInvite.OtherInstance): Boolean = openedSwitching === opened && endUnderWay
+
+    /** The switch's question held open for [opened] itself, as it stands; null while none is held open for that link. */
+    internal fun openedSwitchShown(opened: OpenedInvite.OtherInstance): SignOutAskState? {
+        val ask = signOutAskOpen ?: return null
+        if (!ask.switching || ask.opened !== opened) return null
+        return signOutAskShownFlow.value.takeIf { it.step != SignOutStep.CLOSED }
+    }
+
+    /** The switch's question held open now, whichever link it was opened for; null while none is. */
+    private fun switchAskHeld(): SignOutAsk? = signOutAskOpen?.takeIf { it.switching }
+
+    /**
+     * A press kept from the page of [opened] may act: [opened] itself is the link on show, its page is the one drawn
+     * (unlocked, no recovery kit's page or device link's page in front, nothing busy), and no switch or other end of the
+     * person's is under way.
+     */
+    private fun openedSwitchMayAct(opened: OpenedInvite.OtherInstance): Boolean {
+        val s = openedPageNow() ?: return false
+        return s.account?.opened === opened && !endUnderWay
+    }
+
+    /**
+     * The page of a link for another server is on show ([onSnapshot]): the switch's question opens for that link, so that
+     * what it says about changes not sent stands on the page before any tap. Only while no other question is open,
+     * nothing is busy and no end is under way; one closed by its own answer (a refusal) opens again on the next snapshot.
+     * The check is read again on every snapshot while it is open ([followAsks]).
+     */
+    private fun followSwitchOnShow(s: AppSnapshot) {
+        val opened = s.account?.opened as? OpenedInvite.OtherInstance ?: return
+        if (s.busy || endUnderWay || askKind != null || !IphoneOpenedRows.shows(placeOf(s), s)) return
+        switchAsk(opened).open()
+    }
+
+    /**
+     * The switch on the page of [opened], only while a press kept from it may act ([openedSwitchMayAct]). On the first
+     * step of the switch's question: its yes ([SignOutAsk.confirm]), which switches where nothing waits and otherwise
+     * opens the second step; nothing is sent to the other server before that. With no question open, it opens for
+     * [opened] and goes on at this tap only where its check was read and has nothing to say (no change waits, no backup
+     * question, a copy that opens), so that whatever it says is read before a tap can sign out. On the second step nothing: only
+     * that step's own yes goes on.
+     */
+    internal fun switchOpenedOnPage(opened: OpenedInvite.OtherInstance) {
+        if (!openedSwitchMayAct(opened)) return
+        val ask = switchAskHeld()
+        if (ask == null) {
+            val fresh = switchAsk(opened)
+            fresh.open()
+            if (signOutAskOpen !== fresh) return
+            val c = signOutAskShownFlow.value.check ?: return
+            if (c.line != null || c.restoredLine != null || c.unopenableCopy) return
+            goOnWithSwitch(opened, fresh)
+            return
+        }
+        if (signOutAskShownFlow.value.step != SignOutStep.FIRST) return
+        goOnWithSwitch(opened, ask)
+    }
+
+    /**
+     * The yes of the switch's second question on the page of [opened]: only while a press kept from it may act
+     * ([openedSwitchMayAct]), on the second step, once that step has been on show for its hold
+     * ([signOutSecondYesHoldOver]). The confirmed switch goes on with the check that step shows.
+     */
+    internal fun confirmSwitchOnPage(opened: OpenedInvite.OtherInstance) {
+        if (!openedSwitchMayAct(opened)) return
+        val ask = switchAskHeld() ?: return
+        if (signOutAskShownFlow.value.step != SignOutStep.SECOND || !signOutSecondYesHoldOver()) return
+        goOnWithSwitch(opened, ask)
+    }
+
+    /** The way back from the switch's second question for [opened] itself: its first step again, nothing asked. */
+    internal fun backFromSwitchOnPage(opened: OpenedInvite.OtherInstance) {
+        if (snapshotOrNull()?.account?.opened !== opened) return
+        val ask = switchAskHeld()?.takeIf { it.opened === opened } ?: return
+        if (signOutAskShownFlow.value.step == SignOutStep.SECOND) ask.back()
+    }
+
+    /** [ask] goes on; a switch it started is marked as under way for [opened] until the end it started is over. */
+    private fun goOnWithSwitch(opened: OpenedInvite.OtherInstance, ask: SignOutAsk) {
+        ask.confirm()
+        if (endUnderWay) openedSwitching = opened
+    }
+
+    /**
+     * The act the question for the name waited for, once the name is kept: a connect of an opened link is marked as
+     * awaited ([openedConnectAwaited]) as one asked from its page is, so that no Connect tap asks again meanwhile.
+     */
+    private fun linkActAfterName(act: LinkAct, after: (IntentResult) -> Unit) {
+        val opened = act.opened?.takeIf { act.kind == LinkActKind.CONNECT && openedConnecting == null }
+        if (opened == null) {
+            linkAct(act, after)
+            return
+        }
+        openedConnecting = opened
+        val clear = { if (openedConnecting === opened) openedConnecting = null }
+        val job = try {
+            startLinkAct(act, after)
+        } catch (t: Throwable) {
+            clear()
+            throw t
+        }
+        if (job == null) clear() else job.invokeOnCompletion { clear() }
+    }
+
     /** The model's clock as it read when the press that adds a contact was first drawn, by the contact's number (lowered where the clock went back since). */
     private val addDrawnAtMs = HashMap<Long, Long>()
 
@@ -3482,6 +4047,92 @@ class IphoneTrustModel(
         if (!screen.canManage || screen.vault.vaultId != n.first) return null
         val contact = open.firstOrNull { it.userId == n.second } ?: return null
         return sharingRun(shown, false, { vaults.addMember(screen, contact, MemberRole.READER) }, after)
+    }
+
+    /** The shared vault whose name field stands open on the Sharing page, one at a time; null while none stands. */
+    private var renameFor: String? = null
+
+    /** What the content answered the open field's last Save name, when it was not done; null while nothing is said. */
+    private var renameSaidHeld: ActionResult? = null
+
+    /**
+     * The vault whose name field stands open, while it may: the Sharing page stands and the row that stands for that
+     * vault still offers the rename ([IphoneSharingRows.renameOffered]). Otherwise the field closes here with what was
+     * said under it, and null is answered.
+     */
+    internal fun renameOpen(): String? {
+        val vaultId = renameFor ?: return null
+        val row = if (sharingOnShow()) sharingRowNow(vaultId) else null
+        if (row != null && IphoneSharingRows.renameOffered(row)) return vaultId
+        letGoRename()
+        return null
+    }
+
+    /** What is said under the open name field ([renameSaidHeld]), only while a field stands open ([renameOpen]). */
+    internal fun renameSaid(): ActionResult? = if (renameOpen() != null) renameSaidHeld else null
+
+    /**
+     * Rename on the Sharing page: the name field opens for [vaultId], in place of any other vault's, with nothing said
+     * under it. Only where the page stands alone and nothing is busy ([sharingAlone]), the members list does not stand,
+     * no ask of the page runs, and the row that stands for that vault offers the rename, as Android offers it to the
+     * vault's owner while it is writable and not deleted. Nothing is asked of the content.
+     */
+    internal fun openRename(vaultId: String) {
+        if (sharingAsking() || membersStand()) return
+        sharingAlone() ?: return
+        val row = sharingRowNow(vaultId) ?: return
+        if (!IphoneSharingRows.renameOffered(row)) return
+        renameFor = vaultId
+        renameSaidHeld = null
+    }
+
+    /** The way out of [vaultId]'s name field: it closes, and what was said under it goes with it. */
+    internal fun cancelRename(vaultId: String) {
+        if (renameFor == vaultId) letGoRename()
+    }
+
+    /**
+     * Save name under the open field: the content renames [vaultId] to [name] ([VaultContent.renameSharedVault]), handed
+     * as typed, as Android hands it, once, marked as the page's one ask. Only where [name] is not blank, the field open
+     * is that vault's ([renameOpen], so its row still offers the rename), the members list does not stand, the page
+     * stands alone and nothing is busy ([sharingAlone]), and no ask of the page runs; otherwise nothing is launched and
+     * null is answered. The answer is taken, and handed to [after], only while the page and that field still stand as
+     * they were asked: done closes the field and says nothing; not done and failed stay under the field, as Android's
+     * rename says them. A contained fault is said above the screen, and the field stays.
+     */
+    internal fun renameVaultAnswering(vaultId: String, name: String, after: (ActionResult) -> Unit): Job? {
+        if (name.isBlank()) return null
+        if (renameOpen() != vaultId) return null
+        if (sharingAsking() || membersStand()) return null
+        val shown = sharingAlone() ?: return null
+        val asked = SharingAsk(shown, false)
+        sharingAsk = asked
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = shown.renameSharedVault(vaultId, name)
+                    if (sharingAskHolds(asked) && renameFor == vaultId) {
+                        when {
+                            r === Contained.FAILED -> fault(null)
+                            r is ActionResult.Failed || r is ActionResult.NotDone -> renameSaidHeld = r
+                            else -> letGoRename()
+                        }
+                        after(r)
+                    }
+                } finally {
+                    if (sharingAsk === asked) sharingAsk = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (sharingAsk === asked) sharingAsk = null
+            throw t
+        }
+    }
+
+    /** The name field closes, whichever vault it stood for, and what was said under it with it. */
+    private fun letGoRename() {
+        renameFor = null
+        renameSaidHeld = null
     }
 
     /**
@@ -5577,6 +6228,27 @@ class IphoneTrustModel(
         if (screen.whoCanRecover != WhoCanRecover.ME_OR_OPERATOR) return null
         if (appBusy() || state.busy || password.isEmpty()) return null
         return askRecovery { runIn(SaidSection.RECOVERY, { recovery.turnOffOperatorRecovery(screen, password) }, after = after) }
+    }
+
+    /**
+     * Make a new kit on Settings' card Recovery: the engine makes a new recovery kit
+     * ([io.silencelen.andvari.core.app.RecoveryApi.makeKit]) with [password] as typed, once, by [runIn] with the recovery
+     * section, at one tap, as Android asks it. The old kit stops working once the server holds the new one; the new kit
+     * then stands in the snapshot ([io.silencelen.andvari.core.app.AccountSnapshot.kit]) and its own page is drawn over
+     * Settings, and a lock before it is confirmed leaves the next unlock on the kit to confirm. Only while no ask of the
+     * card is awaited, the Settings page stands with nothing over it, the card is offered and open, its screen holds no
+     * warning, neither the engine nor the content is busy and [password] is not empty; otherwise nothing is launched and
+     * null is answered. [password] is kept nowhere: only the engine's call gets it.
+     */
+    internal fun makeRecoveryKitAnswering(password: String, after: (RecoveryChangeResult) -> Unit): Job? {
+        if (recoveryAsking != null) return null
+        val (_, state) = settingsDrawn() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneRecoveryRows.offered(account)) return null
+        val screen = account.recovery ?: return null
+        if (screen.warning != null) return null
+        if (appBusy() || state.busy || password.isEmpty()) return null
+        return askRecovery { runIn(SaidSection.RECOVERY, { recovery.makeKit(password) }, after = after) }
     }
 
     /** The warning on Settings' card Recovery that holds [recoveryWarningHeldNumber]; null when none is held. */
@@ -8457,7 +9129,7 @@ class IphoneTrustModel(
             r == OwnNameResult.DONE -> {
                 closeAsks()
                 val act = current(ask.act, api.snapshot)
-                if (act != null) linkAct(act, after)
+                if (act != null) linkActAfterName(act, after)
             }
             r == OwnNameResult.NOT_A_NAME -> nameAskFlow.value = NameAsk(ask.act, CopyKey.LINK_NAME_NOT_A_NAME, name)
             else -> {
@@ -8533,12 +9205,14 @@ class IphoneTrustModel(
         kitHold.follow(if (kitCoverFlow.value) null else kitUnderClock(s))
         if ((s.entry as? EntryScreen.SignIn)?.codeNeeded != true) codeSpentFlow.value = false
         contained { followAsks(s) }
+        contained { followSwitchOnShow(s) }
         contained { followEarlierOnShow(s) }
         contained { followCheckAccountOnShow(s) }
         contained { followSaveElsewhereAsk() }
         contained { removeFromThisDeviceAsked() }
         contained { roleChangeAsked() }
         contained { memberRemoveAsked() }
+        contained { renameOpen() }
         contained { ownershipOfferAsked() }
         contained { followContactsUnderMembers() }
         followDeletion(s)

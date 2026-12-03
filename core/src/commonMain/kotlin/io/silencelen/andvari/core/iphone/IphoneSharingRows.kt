@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AccountSnapshot
+import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.MemberRow
@@ -22,7 +23,8 @@ import io.silencelen.andvari.core.trust.MemberRole
  * with Accept and Decline, the section's title, then each shared vault of the account
  * ([AccountSnapshot.vaults]) in the snapshot's order, with its name, its role line, its state lines, the press of an open
  * ownership offer (Become the owner, Cancel the offer) and the presses that end or bring back the membership (Restore,
- * Delete, Leave), the name field and the press that creates a shared vault,
+ * Delete, Leave), the name field and the press that creates a shared vault, while the contacts are open the press
+ * Compare codes of each contact whose codes can be compared ([compareRows]),
  * and one quiet line for what the page does not draw yet. Those presses are the only ones on it that act; the vaults'
  * other rows change nothing. Every row is made from the snapshot
  * of this drawing, so a vault that leaves the account's list leaves the page. A name a person or a server chose is shown
@@ -85,6 +87,16 @@ internal object IphoneSharingRows {
 
     /** Cancel the offer is offered, as on Android: the vault has an offer made to another, and this account owns it. */
     internal fun cancelOfferOffered(v: SharedVaultRow): Boolean = v.offer?.toMe == false && v.role == RoleInVault.OWNER
+
+    /** The press Rename, and the name field with its said line, Save name and the way out, each the last part of its vault's row id. */
+    const val RENAME = "rename"
+    const val RENAME_FIELD = "rename.field"
+    const val RENAME_SAID = "rename.said"
+    const val RENAME_SAVE = "rename.save"
+    const val RENAME_CANCEL = "rename.cancel"
+
+    /** Rename is offered, as on Android: this account owns the vault, it may be written, and it is not deleted. */
+    internal fun renameOffered(v: SharedVaultRow): Boolean = v.role == RoleInVault.OWNER && v.writable && !v.deleted
 
     /** The presses that keep what a vault holds, and the question before a copy with its two answers, each a part of a row id. */
     const val COPY_ITEMS = "copyItems"
@@ -161,9 +173,11 @@ internal object IphoneSharingRows {
             rows += stateLines(v)
             rows += membersPress(form, v, actions)
             rows += offerRows(form, v, actions)
+            rows += renameRows(form, v, actions)
             rows += endRows(form, v, actions)
         }
         rows += createRows(form, actions)
+        rows += compareRows(form, account, actions)
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
     }
@@ -195,6 +209,37 @@ internal object IphoneSharingRows {
                 actions.confirmUncomparedShare(number) { run.done() }
             },
         )
+    }
+
+    /** The title over the contacts whose codes can be compared, and what a row of one carries before its place. */
+    const val COMPARE_TITLE = "vault.sharing.compare.title"
+    private const val COMPARE_AT = "vault.sharing.compare"
+    const val COMPARE_WHO = "who"
+
+    /**
+     * While the account's contacts are open, the contacts Android offers Compare codes for (the comparison can be opened
+     * and the codes were not compared yet), under Android's title of its section of people: each contact's label as one
+     * safe line and the press that opens the comparison with them ([IphoneActions.openCompare]), enabled while nothing is
+     * busy, no ask of the page runs and no warning before a share stands. The ids carry the contact's own number
+     * ([IphoneActions.compareNumber]), never a place in the group, a person's id or name, so that a kept press opens only
+     * the contact it was drawn for. Nothing is drawn where no contact is offered.
+     */
+    private fun compareRows(form: IphoneForm, account: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val open = account.contacts ?: return emptyList()
+        val seen = HashSet<String>()
+        val offered = open.contacts.filter { it.canCompare && !it.compared && seen.add(it.userId) }
+        if (offered.isEmpty()) return emptyList()
+        val free = actions.sharingCreateFree && account.shareWarning == null
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title(COMPARE_TITLE, IphoneSentences.placeholder(IphonePlaceholder.PEOPLE), true, false)
+        for (c in offered) {
+            val n = actions.compareNumber(c)
+            rows += IphoneRow.Line("$COMPARE_AT.$n.$COMPARE_WHO", IphoneText.Plain(label(c.label)), IphoneLineLook.PLAIN)
+            rows += form.press("$COMPARE_AT.$n", IphoneText.of(CopyKey.COMPARE_CODES), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                actions.openCompare(n) { run.done() }
+            }
+        }
+        return rows
     }
 
     /**
@@ -473,6 +518,49 @@ internal object IphoneSharingRows {
             )
             else -> emptyList()
         }
+    }
+
+    /**
+     * The rename of [v], as Android offers it to the vault's owner ([renameOffered]; the page stands only for an open
+     * content). Closed: Rename in the quieter look ([IphoneActions.openRename]). Open for [v]
+     * ([IphoneActions.renameOpen]): the name field, starting with the vault's present name; what the content said to the
+     * last Save name, under the field, a name a person or the server chose as one safe line; Save name, which sends the
+     * field's text ([IphoneActions.renameVault]), so a blank name asks nothing; and the way out
+     * ([IphoneActions.cancelRename]). Rename and Save name are enabled while nothing is busy and no ask of the page runs;
+     * a done answer closes the field and empties it.
+     */
+    private fun renameRows(form: IphoneForm, v: SharedVaultRow, actions: IphoneActions): List<IphoneRow> {
+        if (!renameOffered(v)) return emptyList()
+        val vaultId = v.vaultId
+        val free = actions.sharingCreateFree
+        if (actions.renameOpen != vaultId) {
+            return listOf(
+                form.press(vaultRowId(vaultId, RENAME), IphoneSentences.placeholder(IphonePlaceholder.VAULT_RENAME), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                    actions.openRename(vaultId)
+                    run.done()
+                },
+            )
+        }
+        val field = vaultRowId(vaultId, RENAME_FIELD)
+        val present = v.name.orEmpty()
+        val rows = ArrayList<IphoneRow>()
+        rows += form.input(field, IphoneSentences.placeholder(IphonePlaceholder.VAULT_NAME_FIELD), IphoneInputKind.NAME, false, false, false, false, null, start = { present })
+        when (val said = actions.renameSaid) {
+            is ActionResult.Failed -> rows += IphoneRow.Line(vaultRowId(vaultId, RENAME_SAID), IphoneText.Plain(label(said.message)), IphoneLineLook.ERROR)
+            is ActionResult.NotDone -> {
+                val text = said.message?.let { IphoneText.Plain(label(it)) } ?: IphoneSentences.placeholder(IphonePlaceholder.VAULT_RENAME_NOT_DONE)
+                rows += IphoneRow.Line(vaultRowId(vaultId, RENAME_SAID), text, IphoneLineLook.ERROR)
+            }
+            else -> {}
+        }
+        rows += form.press(vaultRowId(vaultId, RENAME_SAVE), IphoneSentences.placeholder(IphonePlaceholder.VAULT_RENAME_SAVE), null, IphonePressStyle.QUIET, free, false, listOf(field)) { typed, run ->
+            actions.renameVault(vaultId, typed[field].orEmpty()) { r -> if (r == ActionResult.Ok) run.answered(listOf(field)) else run.done() }
+        }
+        rows += form.press(vaultRowId(vaultId, RENAME_CANCEL), IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+            actions.cancelRename(vaultId)
+            run.done()
+        }
+        return rows
     }
 
     /**
