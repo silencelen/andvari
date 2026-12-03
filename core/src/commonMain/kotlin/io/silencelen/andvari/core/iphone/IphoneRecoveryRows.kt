@@ -60,10 +60,14 @@ internal object IphoneRecoveryRows {
     /** The card for the recovery screen [screen] of the snapshot [s], with what [model] says in the recovery section. */
     fun rows(form: IphoneForm, model: IphoneTrustModel, screen: RecoveryScreen?, s: AppSnapshot, contentBusy: Boolean, actions: IphoneActions): List<IphoneRow> {
         val said = model.saidIn(s, SaidSection.RECOVERY)?.let { IphoneSentences.said(it) }
-        return card(form, screen, s.busy, contentBusy, model.recoveryAwaited, said, actions)
+        return card(form, screen, s.busy, contentBusy, model.recoveryAwaited, said, actions, model.promptAsking())
     }
 
-    fun card(form: IphoneForm, screen: RecoveryScreen?, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, said: IphoneText?, actions: IphoneActions): List<IphoneRow> {
+    /**
+     * The card for [screen]. [promptAsking]: an answer of the section of prompts above the vault's pages runs
+     * ([IphoneTrustModel.promptAsking]), so each request's Cancel is drawn off, as its act refuses meanwhile.
+     */
+    fun card(form: IphoneForm, screen: RecoveryScreen?, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, said: IphoneText?, actions: IphoneActions, promptAsking: Boolean = false): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         if (screen == null) {
             rows += form.press(OPEN, IphoneSentences.placeholder(IphonePlaceholder.RECOVERY_SETTINGS), null, IphonePressStyle.QUIET, openEnabled(appBusy, contentBusy, awaited), false, emptyList()) { _, run ->
@@ -82,7 +86,7 @@ internal object IphoneRecoveryRows {
         rows += IphoneRow.Line(WHO, whoCanRecover(screen), IphoneLineLook.PLAIN)
         if (screen.requests.isNotEmpty()) {
             rows += IphoneRow.Line(ALERT, IphoneSentences.key(CopyKey.RECOVERY_REQUEST_ALERT), IphoneLineLook.ERROR)
-            for (r in screen.requests) rows += requestRows(form, r, appBusy, awaited, actions)
+            for (r in screen.requests) rows += requestRows(form, r, appBusy, awaited || promptAsking, actions)
         }
         screen.unreadableLine?.let { rows += IphoneRow.Line(UNREADABLE, IphoneSentences.line(it), IphoneLineLook.ERROR) }
         screen.notReadLine?.let { rows += IphoneRow.Line(NOT_READ, IphoneSentences.key(it), IphoneLineLook.ERROR) }
@@ -200,13 +204,13 @@ internal object IphoneRecoveryRows {
     }
 
     /** A request's line: each time as the iPhone writes a date and time of day in a sentence ([dayTimeSlot]), the platform as reported. */
-    private fun requestLine(r: RecoveryRequestRow): IphoneText {
+    internal fun requestLine(r: RecoveryRequestRow): IphoneText {
         val stage = if (r.stage == OperatorHelpStage.HOLDING) IphonePlaceholder.RECOVERY_ROW_STAGE_HOLDING else IphonePlaceholder.RECOVERY_ROW_STAGE_AWAITING_OPERATOR
         return IphoneText.ph(IphonePlaceholder.RECOVERY_REQUEST_ROW, IphoneText.ph(stage).shown(), dayTimeSlot(r.askedAtMs), dayTimeSlot(r.holdEndsAtMs), r.reportedPlatform.wireName)
     }
 
     /** What a request's flags say, in Android's order: answered, a wait cut short, a cancel not taken. */
-    private fun flagKeys(r: RecoveryRequestRow): List<CopyKey> = listOfNotNull(
+    internal fun flagKeys(r: RecoveryRequestRow): List<CopyKey> = listOfNotNull(
         if (r.answered) CopyKey.RECOVERY_REQUEST_ANSWERED else null,
         if (r.holdCutShort) CopyKey.RECOVERY_REQUEST_HOLD_CUT_SHORT else null,
         if (r.cancelNotTaken) CopyKey.RECOVERY_REQUEST_CANCEL_NOT_TAKEN else null,

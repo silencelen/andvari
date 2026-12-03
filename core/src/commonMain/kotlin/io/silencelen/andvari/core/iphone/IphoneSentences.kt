@@ -531,6 +531,8 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     VAULT_CANCEL_OFFER("cancel the offer", words = "Cancel the offer"),
     VAULT_SAVE_ELSEWHERE("save its items in my own vault", words = "Copy its items to your personal vault"),
     HELD_REMOVE_CONFIRM("remove this device's copy? the server is not told", words = "Remove this vault's copy from this device? Nothing is sent to the server."),
+    HELD_REMOVE_CONFIRM_WAITING_ONE("remove this device's copy? one change made on this device has not reached the server and is lost with the copy; nothing is sent to the server"),
+    HELD_REMOVE_CONFIRM_WAITING("remove this device's copy? this many changes made on this device have not reached the server and are lost with the copy; nothing is sent to the server (count)"),
     RECENTLY_REMOVED("recently removed", words = "No longer shared with you"),
     COPYING("copying items"),
     HELD_ITEM_COUNT("items"),

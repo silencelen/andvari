@@ -468,14 +468,14 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // Another account opens here: what a lock kept of any other account's uses goes.
         dropOtherKeptUses(open.origin to open.userId)
         // What a lock or a followed move kept of a copy in memory only goes into this composition of the same account (and
-        // only that one); it stays kept where the composition throws.
+        // only that one); it stays kept where the composition throws, and wherever the composition does not take it.
         val across = waitingAcrossLock?.takeIf { it.origin == open.origin && it.userId == open.userId }
         val mine = carry?.takeIf { it.origin == open.origin && it.userId == open.userId }
         // A composition that throws (the copy's mark cannot be read, or it says stopped and the file then cannot be opened
         // or read again) is remembered for the sign-out's check ([failedOpening]) and thrown on; a cancellation is only
         // thrown on.
         val v = try {
-            EngineVault.compose(this, open, mine ?: across, haltForUpdate, inMemory)
+            EngineVault.compose(this, open, joined(across, mine), haltForUpdate, inMemory)
         } catch (c: kotlin.coroutines.cancellation.CancellationException) {
             throw c
         } catch (t: Throwable) {
@@ -484,9 +484,11 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         }
         // The copy opened: what was remembered of a failed opening goes.
         failedOpening = null
-        // A composition at rest keeps its file's queue by itself: what the lock kept in memory is added to it.
-        if (across != null && mine == null && v.keptAtRest) v.takeCarry(across)
-        if (across != null) waitingAcrossLock = null
+        // A composition at rest keeps its file's queue by itself: what the lock kept in memory is added to it. One in memory
+        // starts with what it was given, unless it owes the policy's wipe: that one is halted for the wipe's run and
+        // starts empty, so what the lock kept stays kept, for the next opening of the account, which sends it.
+        if (across != null && v.keptAtRest) v.takeCarry(across)
+        if (across != null && (v.keptAtRest || !v.wipeOwed)) waitingAcrossLock = null
         // What waits in a copy a followed move could not rename, read from that copy (it outlasts a restart).
         takeLeftBehind(v)
         vault = v
@@ -1447,6 +1449,25 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
     /** The same waiting changes, kept for the same account at [origin]. */
     private fun QueuedCarry.at(origin: String): QueuedCarry = QueuedCarry(origin, userId, pending, staged, held, heldDeleted)
+
+    /**
+     * [first] and then [then], of the same account at the same address, as one: a change or a held vault already in
+     * [first] is not added again. Either one alone where the other is null.
+     */
+    private fun joined(first: QueuedCarry?, then: QueuedCarry?): QueuedCarry? {
+        if (first == null) return then
+        if (then == null) return first
+        val ids = (first.pending + first.staged).mapTo(HashSet()) { it.mutationId }
+        val heldIds = first.held.mapTo(HashSet()) { it.vault.vaultId }
+        val held = then.held.filter { it.vault.vaultId !in heldIds }
+        return QueuedCarry(
+            first.origin, first.userId,
+            first.pending + then.pending.filter { it.mutationId !in ids },
+            first.staged + then.staged.filter { it.mutationId !in ids },
+            first.held + held,
+            first.heldDeleted + then.heldDeleted.filterKeys { id -> held.any { it.vault.vaultId == id } },
+        )
+    }
 
     /** [first], with [second] kept as suppressed by it; [second] where there is no [first]. */
     private fun firstOf(first: Throwable?, second: Throwable?): Throwable? {

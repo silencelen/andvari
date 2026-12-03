@@ -1,8 +1,12 @@
 package io.silencelen.andvari.desktop.trust
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.Surface
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
@@ -23,12 +27,16 @@ import io.silencelen.andvari.core.app.fake.FakeScenes
 import io.silencelen.andvari.core.client.JsonDeviceState
 import io.silencelen.andvari.core.client.session.WireTransport
 import io.silencelen.andvari.core.crypto.createCryptoProvider
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -136,30 +144,73 @@ class KitNoticeAndCornersTest {
     private class WindowFocus(override val isWindowFocused: Boolean) : WindowInfo
 
     /**
-     * The words of each marked control the focus reached while [frames] were drawn, the warning line on show in a frame
-     * where its entry is true; the window has the focus or not ([windowFocused]).
+     * The scene's coroutines (its recomposer and its effects, the line's focus request among them) held until the test
+     * runs them, on the test's own thread. With the scene's default dispatcher they run on whichever thread resumes them:
+     * the toolkit applies every change of state on the window system's event thread, so on a busy machine part of a
+     * frame's work could run there, beside the frame the test draws, in an order no test chooses.
      */
-    private fun focusWhile(windowFocused: Boolean, line: UiText, frames: List<Boolean>): List<String> {
+    private class HeldDispatcher : CoroutineDispatcher() {
+        private val held = ConcurrentLinkedQueue<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            held.add(block)
+        }
+
+        /** Runs what is held, and what that schedules in turn, up to a bound; true when anything ran. */
+        fun runHeld(): Boolean {
+            var ran = 0
+            while (ran < 10_000) {
+                val next = held.poll() ?: break
+                next.run()
+                ran++
+            }
+            check(held.isEmpty()) { "the scene's work did not come to rest" }
+            return ran > 0
+        }
+    }
+
+    /** What one drawing of the line saw: the words the focus mark noted, and how often focus came into the line's place. */
+    private class FocusSeen(val noted: List<String>, val gains: Int)
+
+    /**
+     * The words of each marked control the focus reached while [frames] were drawn, the warning line on show in a frame
+     * where its entry is true; the window has the focus or not ([windowFocused]). Each frame is drawn, and the scene's
+     * own work run, until nothing more is waiting, all on this thread; and around the line, the focus is watched from
+     * outside it too, so a focus that left and came back would show there even if the line's mark missed it.
+     */
+    private fun focusWhile(windowFocused: Boolean, line: UiText, frames: List<Boolean>): FocusSeen {
         val log = ArrayList<String>()
+        var gains = 0
+        var inside = false
         val shown = androidx.compose.runtime.mutableStateOf(false)
-        val scene = ImageComposeScene(480, 400, Density(1f)) {
+        val held = HeldDispatcher()
+        val scene = ImageComposeScene(480, 400, Density(1f), held) {
             CompositionLocalProvider(LocalFocusLog provides log, LocalWindowInfo provides WindowFocus(windowFocused)) {
-                MaterialTheme { Surface { if (shown.value) KitIdleWarningLine(line) } }
+                MaterialTheme {
+                    Surface {
+                        Box(Modifier.onFocusChanged { f -> if (f.hasFocus && !inside) gains++; inside = f.hasFocus }) {
+                            if (shown.value) KitIdleWarningLine(line)
+                        }
+                    }
+                }
             }
         }
         try {
             var t = 0L
             for (on in frames) {
                 shown.value = on
-                repeat(2) {
+                // At least two frames for each entry; more while the scene still has work, up to a bound.
+                for (frame in 0 until 20) {
                     t += 50_000_000L
                     scene.render(t)
+                    val ran = held.runHeld()
+                    if (frame >= 1 && !ran && !scene.hasInvalidations()) break
                 }
             }
         } finally {
             scene.close()
+            held.runHeld()
         }
-        return log
+        return FocusSeen(log, gains)
     }
 
     /**
@@ -173,12 +224,43 @@ class KitNoticeAndCornersTest {
     fun theKitsIdleWarningLineTakesTheFocusOnceEachTimeItComesWhereTheWindowHasIt() {
         val line = UiText.of(CopyKey.KIT_IDLE_WARNING)
         val words = line.shown()
-        assertEquals(listOf(words), focusWhile(true, line, listOf(true, true, true)), "once, while it stays")
-        assertEquals(listOf(words, words), focusWhile(true, line, listOf(true, true, false, true, true)), "again when it comes again")
-        assertTrue(focusWhile(false, line, listOf(true, true)).isEmpty(), "never taken from another window")
+        assertFocusTakenOnceEachComing(line, words)
         // No mark is set in the place of the focus any more: the line carries no live region.
         val drawn = body("TrustUi.kt", "internal fun KitIdleWarningLine(")
         assertFalse(drawn.contains("liveRegion"))
+    }
+
+    private fun assertFocusTakenOnceEachComing(line: UiText, words: String, round: Int = 0) {
+        val stays = focusWhile(true, line, listOf(true, true, true))
+        assertEquals(listOf(words), stays.noted, "once, while it stays (round $round)")
+        assertEquals(1, stays.gains, "the focus never left the line and came back (round $round)")
+        val again = focusWhile(true, line, listOf(true, true, false, true, true))
+        assertEquals(listOf(words, words), again.noted, "again when it comes again (round $round)")
+        assertEquals(2, again.gains, "once for each coming (round $round)")
+        val elsewhere = focusWhile(false, line, listOf(true, true))
+        assertTrue(elsewhere.noted.isEmpty() && elsewhere.gains == 0, "never taken from another window (round $round)")
+    }
+
+    /**
+     * The same walk, many times over, while other threads keep changing and applying state as the other test runs of a
+     * shared build machine do: the count is the same every time, as nothing of a frame runs off this thread.
+     */
+    @Test
+    fun theIdleWarningLineTakesTheFocusOnceEachComingAlsoWhileOtherThreadsChangeState() {
+        val line = UiText.of(CopyKey.KIT_IDLE_WARNING)
+        val words = line.shown()
+        val noise = androidx.compose.runtime.mutableStateOf(0)
+        val stop = AtomicBoolean(false)
+        val writer = Thread { var i = 0; while (!stop.get() && i < 100_000_000) noise.value = i++ }
+        val applier = Thread { var i = 0; while (!stop.get() && i < 100_000_000) { Snapshot.sendApplyNotifications(); i++ } }
+        listOf(writer, applier).forEach { it.isDaemon = true; it.start() }
+        try {
+            for (round in 1..100) assertFocusTakenOnceEachComing(line, words, round)
+        } finally {
+            stop.set(true)
+            writer.join(10_000)
+            applier.join(10_000)
+        }
     }
 
     // ---- three corners ----

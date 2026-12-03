@@ -2,7 +2,7 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
-import io.silencelen.andvari.core.app.AppPlatform
+import io.silencelen.andvari.core.app.WhoCanRecover
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.KitReason
 import io.silencelen.andvari.core.app.KitStep
@@ -536,11 +536,18 @@ class IphoneAboveMoveNoticesTest {
         val noted = ids.indexOfFirst { it.startsWith("vault.above.moveNote.") }
         assertTrue(stored in 0 until noted && noted < ids.indexOf(IphoneVaultRows.SEARCH), "stored, then notes, above the search: $ids")
 
-        assertNotNull(b.fake.script.someoneAsksOperator(AppPlatform.ANDROID), "the bed: a prompt")
+        // A prompt the section draws: the recovery key changed with no statement the old key signed.
+        val server = assertNotNull(b.fake.sessionServer)
+        server.kind = io.silencelen.andvari.core.app.ServerKind.PRIVATE_SERVER
+        server.recoveryKey = true
+        assertNotNull(b.fake.session).account.whoCanRecover = WhoCanRecover.ME_OR_OPERATOR
+        b.fake.script.recoveryKeyChangesUnsigned()
         b.seen()
+        assertTrue(b.account().prompts.any { it is io.silencelen.andvari.core.app.AccountPrompt.RecoveryKeyChanged }, "the bed: a prompt")
         val withPrompt = b.ids()
-        assertEquals(1, withPrompt.count { it == IphoneVaultRows.ABOVE_MORE }, "$withPrompt")
-        assertTrue(withPrompt.indexOfLast { it.startsWith("vault.above.move") }.let { it >= 0 && it < withPrompt.indexOf(IphoneVaultRows.ABOVE_MORE) }, "the notices before the quiet line")
+        assertEquals(0, withPrompt.count { it == IphoneVaultRows.ABOVE_MORE }, "$withPrompt")
+        val section = withPrompt.indexOfFirst { it.startsWith(IphoneVaultRows.RECOVERY_KEY_PROMPT) }
+        assertTrue(withPrompt.indexOfLast { it.startsWith("vault.above.move") }.let { it >= 0 && it < section }, "the notices before the section: $withPrompt")
         assertNull(withPrompt.firstOrNull { it.startsWith("vault.above.moveStored.") && it.endsWith(".said") })
         b.crashes.none()
     }

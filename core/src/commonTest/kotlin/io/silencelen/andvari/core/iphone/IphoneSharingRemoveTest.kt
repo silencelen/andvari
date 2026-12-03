@@ -196,6 +196,7 @@ class IphoneSharingRemoveTest {
             save: Boolean = true,
             remove: Boolean = true,
             offer: OwnershipOfferRow? = null,
+            lost: Int = 0,
         ) = SharedVaultRow(
             vaultId = vaultId,
             name = "Team",
@@ -215,6 +216,7 @@ class IphoneSharingRemoveTest {
             canSaveElsewhere = save,
             canRemoveFromDevice = remove,
             deleted = false,
+            lostWithCopy = lost,
         )
 
         /** A vault whose copy Android asks about first: its history frozen. */
@@ -690,4 +692,165 @@ class IphoneSharingRemoveTest {
         assertEquals(emptyList(), b.api.asked)
         b.crashes.none()
     }
+
+    /** Attack: the plain question where changes would be lost, the counted one where none would, or a count off by one. */
+    @Test
+    fun theQuestionBeforeARemovalNamesTheChangesLostWithTheCopy() {
+        for (lost in listOf(-1, 0, 1, 3)) {
+            val b = Bed()
+            b.open()
+            b.stand(vault(VAULT_A, lost = lost))
+            b.tap(remove(VAULT_A))
+            assertRemoveQuestion(b.question(VAULT_A).question, lost, "lost $lost")
+            assertEquals(emptyList(), b.api.asked, "lost $lost: asks first")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: the count of another copy, or a question drawn for a copy whose question is not open. */
+    @Test
+    fun eachQuestionNamesItsOwnCopysCount() {
+        val b = Bed()
+        b.open()
+        b.stand(vault(VAULT_A, lost = 1), vault(VAULT_B, lost = 3))
+        b.tap(remove(VAULT_A))
+        assertRemoveQuestion(b.question(VAULT_A).question, 1, "the first copy")
+        assertTrue(removeAsk(VAULT_B) !in b.ids(), "no question for the other copy")
+        assertEquals(1, countedTexts(b.all()).size, "one count on the page")
+        b.no(VAULT_A)
+        b.tap(remove(VAULT_B))
+        assertRemoveQuestion(b.question(VAULT_B).question, 3, "the second copy")
+        assertTrue(removeAsk(VAULT_A) !in b.ids(), "the first question closed")
+        assertEquals(listOf(listOf("3")), countedTexts(b.all()).map { it.args }, "only the open question's count")
+        assertEquals(emptyList(), b.api.asked)
+        b.crashes.none()
+    }
+
+    /** Attack: a count kept from the picture the question opened on, a yes that acts twice, on the old row or on another copy. */
+    @Test
+    fun theQuestionFollowsTheRowThatStandsAndItsYesActsOnceOnThatCopy() {
+        val b = Bed()
+        b.open()
+        val other = vault(VAULT_B, save = false, lost = 5)
+        b.stand(vault(VAULT_A, save = false, lost = 2), other)
+        b.now = 10_000
+        b.screens.actions.removeFromThisDevice(VAULT_A)
+        assertEquals(VAULT_A, b.screens.actions.removeAsked, "the model's own act opens it")
+        assertRemoveQuestion(b.question(VAULT_A).question, 2, "as opened")
+        b.stand(vault(VAULT_A, save = false, lost = 0), other)
+        assertRemoveQuestion(b.question(VAULT_A).question, 0, "the changes were sent")
+        val standing = vault(VAULT_A, save = false, lost = 2)
+        b.stand(standing, other)
+        assertRemoveQuestion(b.question(VAULT_A).question, 2, "new changes wait")
+        assertEquals(VAULT_A, b.screens.actions.removeAsked, "still open")
+        assertEquals(emptyList(), b.api.asked, "no picture acts")
+
+        b.now = 10_000 + HOLD
+        val yes = b.question(VAULT_A).yes.tap
+        yes.press(emptyMap())
+        yes.press(emptyMap())
+        b.confirm(VAULT_A)
+        assertEquals(listOf(REMOVE), b.api.asked.map { it.first }, "once")
+        assertSame(standing, b.api.asked[0].second, "the row that stands, on that copy")
+        assertTrue(remove(VAULT_B) in b.ids(), "the other copy keeps its press")
+        b.crashes.none()
+    }
+
+    /** Attack: a counted question that drops the hold, opens a second ask, or lets a kept yes act once the ask closed. */
+    @Test
+    fun theCountedQuestionKeepsEveryGuardOfTheRemoval() {
+        val b = Bed()
+        b.open()
+        b.stand(vault(VAULT_A, save = false, lost = 3), vault(VAULT_B, save = false, lost = 1))
+        b.now = 50_000
+        b.tap(remove(VAULT_A))
+        assertRemoveQuestion(b.question(VAULT_A).question, 3, "open")
+        b.yes(VAULT_A)
+        b.now = 50_000 + HOLD - 1
+        b.yes(VAULT_A)
+        b.confirm(VAULT_A)
+        assertEquals(emptyList(), b.api.asked, "inside the hold")
+        assertEquals(VAULT_A, b.screens.actions.removeAsked)
+
+        val kept = b.question(VAULT_A).yes.tap
+        b.screens.actions.removeFromThisDevice(VAULT_B)
+        b.seen()
+        assertEquals(VAULT_B, b.screens.actions.removeAsked, "one ask at a time: the newer one stands")
+        assertTrue(removeAsk(VAULT_A) !in b.ids(), "the first question closed")
+        assertRemoveQuestion(b.question(VAULT_B).question, 1, "its own count")
+        assertEquals(1, countedTexts(b.all()).size, "one count on the page")
+
+        b.now = 50_000 + 2 * HOLD
+        kept.press(emptyMap())
+        b.seen()
+        b.confirm(VAULT_A)
+        assertEquals(emptyList(), b.api.asked, "a kept yes after the ask closed")
+        assertEquals(VAULT_B, b.screens.actions.removeAsked, "the other question still stands")
+        b.no(VAULT_B)
+        b.pressBack(VAULT_B, "after cancel")
+        kept.press(emptyMap())
+        b.seen()
+        assertEquals(emptyList(), b.api.asked, "a kept yes with no question open")
+
+        b.tap(remove(VAULT_A))
+        b.now = 50_000 + 4 * HOLD
+        b.yes(VAULT_A)
+        assertEquals(listOf(REMOVE), b.api.asked.map { it.first }, "the yes after its hold acts")
+        assertEquals(VAULT_A, b.api.asked[0].second.vaultId)
+        b.crashes.none()
+    }
+
+    /** Attack: a count on a copy that cannot be removed, or on the question before a copy of the items. */
+    @Test
+    fun noOtherQuestionAndNoCopyThatCannotBeRemovedNamesACount() {
+        val b = Bed()
+        b.open()
+        b.stand(vault(VAULT_A, remove = false, lost = 3), vault(VAULT_B, log = VaultLogState.FROZEN, lost = 4))
+        assertTrue(remove(VAULT_A) !in b.ids() && removeAsk(VAULT_A) !in b.ids(), "no removal offered")
+        b.screens.actions.removeFromThisDevice(VAULT_A)
+        b.seen()
+        assertNull(b.screens.actions.removeAsked, "no question opens")
+        assertEquals(emptyList(), countedTexts(b.all()), "no count drawn")
+
+        b.tap(copy(VAULT_B))
+        assertEquals(IphoneText.of(CopyKey.CHECK_WHAT_YOU_COPY).shown(), b.copyQuestion(VAULT_B).question.shown(), "its own words")
+        assertEquals(emptyList(), countedTexts(b.all()), "no count on the copy's question")
+        b.screens.actions.cancelSaveItemsElsewhere(VAULT_B)
+        b.seen()
+
+        b.tap(remove(VAULT_B))
+        assertRemoveQuestion(b.question(VAULT_B).question, 4, "the removal names it")
+        assertEquals(1, countedTexts(b.all()).size)
+        assertEquals(emptyList(), b.api.asked)
+        b.crashes.none()
+    }
+}
+
+/** The key of the question before a held copy's removal that names one change lost with it, by its name. */
+internal fun oneChangeLost(): IphonePlaceholder = IphonePlaceholder.valueOf("HELD_REMOVE_CONFIRM_WAITING_ONE")
+
+/** The key of the question before a held copy's removal that names how many changes are lost with it, by its name. */
+internal fun changesLost(): IphonePlaceholder = IphonePlaceholder.valueOf("HELD_REMOVE_CONFIRM_WAITING")
+
+/** Every line and question of [rows] that names changes lost with a copy. */
+internal fun countedTexts(rows: List<IphoneRow>): List<IphoneText.Ph> = rows.flatMap {
+    when (it) {
+        is IphoneRow.Ask -> listOf(it.question)
+        is IphoneRow.Line -> listOf(it.text)
+        else -> emptyList()
+    }
+}.filterIsInstance<IphoneText.Ph>().filter { it.placeholder.name.startsWith("HELD_REMOVE_CONFIRM_WAITING") }
+
+/** [text] is the question before a held copy's removal for [lost] changes lost with it, by Android's rule. */
+internal fun assertRemoveQuestion(text: IphoneText, lost: Int, what: String) {
+    val ph = assertIs<IphoneText.Ph>(text, what)
+    val want = when {
+        lost <= 0 -> IphoneSentences.placeholder(IphonePlaceholder.HELD_REMOVE_CONFIRM)
+        lost == 1 -> IphoneText.ph(oneChangeLost())
+        else -> IphoneText.ph(changesLost(), lost.toString())
+    }
+    val wantPh = assertIs<IphoneText.Ph>(want, what)
+    assertEquals(wantPh.placeholder, ph.placeholder, "$what: the key")
+    assertEquals(wantPh.args, ph.args, "$what: the count")
+    assertEquals(want.shown(), text.shown(), what)
 }

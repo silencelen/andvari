@@ -69,6 +69,9 @@ internal object IphoneVaultRows {
     const val WAITING = "vault.above.waiting"
     const val PROMPTS_TITLE = "vault.above.prompts.title"
     const val KEY_CHANGED = "vault.above.prompts.key"
+    const val RECOVERY_PROMPT = "vault.above.prompts.recovery"
+    const val RECOVERY_KEY_PROMPT = "vault.above.prompts.recoveryKey"
+    const val KEEP_OPERATOR_PROMPT = "vault.above.prompts.keepOperator"
     const val ADD = "vault.add"
     const val ADD_CANCEL = "vault.add.cancel"
     const val SYNC = "vault.sync"
@@ -914,7 +917,7 @@ internal object IphoneVaultRows {
             rows += IphoneRow.Line("$at.count", IphoneText.ph(IphonePlaceholder.HELD_ITEM_COUNT, h.itemCount.toString()), IphoneLineLook.QUIET)
             val asked = model.heldAsked(vaultId)
             if (asked != null) {
-                val ask = if (asked) IphoneText.of(CopyKey.CHECK_WHAT_YOU_COPY) else IphoneSentences.placeholder(IphonePlaceholder.HELD_REMOVE_CONFIRM)
+                val ask = if (asked) IphoneText.of(CopyKey.CHECK_WHAT_YOU_COPY) else IphoneSharingRows.removeQuestion(h.lostWithCopy)
                 rows += IphoneRow.Line("$at.ask.line", ask, IphoneLineLook.PLAIN)
                 rows += form.press("$at.ask.back", IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
                     actions.backFromHeldVaultAsk(vaultId)
@@ -1004,13 +1007,20 @@ internal object IphoneVaultRows {
         return rows
     }
 
-    /** Whether the section of prompts draws [p]: a shared vault offered to the account, or a contact's changed key. */
-    private fun promptDrawn(p: AccountPrompt): Boolean = p is AccountPrompt.IncomingVault || p is AccountPrompt.KeyChanged
+    /**
+     * Whether the section of prompts draws [p]: a shared vault offered to the account, a contact's changed key, a recovery
+     * request, a changed recovery key of the server, or the question whether the operator keeps the power to restore it.
+     */
+    private fun promptDrawn(p: AccountPrompt): Boolean =
+        p is AccountPrompt.IncomingVault || p is AccountPrompt.KeyChanged || p is AccountPrompt.RecoveryRequest ||
+            p is AccountPrompt.RecoveryKeyChanged || p is AccountPrompt.KeepOperatorRecovery
 
     /**
      * The prompts that wait for the person's answer, as Android draws them on its account page: only while one of the
      * kinds drawn here stands ([promptDrawn]), one title, then each such prompt in the snapshot's order, an offered vault
-     * as [IphoneSharingRows.incomingRows] draws it and a changed key as [keyChangedRows] draws it. Built in [above], so
+     * as [IphoneSharingRows.incomingRows] draws it, a changed key as [keyChangedRows] draws it, a recovery request as
+     * [recoveryRequestRows] draws it, and a changed recovery key and Keep that as [recoveryKeyChangedRows] and
+     * [keepOperatorRows] draw them. Built in [above], so
      * the section stands on the vault's list and on every page of the open vault, the Sharing page among them, and on no
      * page of the account that hides those pages. Every press is enabled by the look its act takes at the tap: an
      * offered vault's by the one look of the section's answers ([IphoneTrustModel.promptsFree]), a changed key's by that
@@ -1027,7 +1037,123 @@ internal object IphoneVaultRows {
             when (p) {
                 is AccountPrompt.IncomingVault -> rows += IphoneSharingRows.incomingRows(form, p, free, actions)
                 is AccountPrompt.KeyChanged -> rows += keyChangedRows(form, model, p, keyFree, actions)
+                is AccountPrompt.RecoveryRequest -> rows += recoveryRequestRows(form, model, p, actions)
+                is AccountPrompt.RecoveryKeyChanged -> rows += recoveryKeyChangedRows(form, model, p, actions)
+                is AccountPrompt.KeepOperatorRecovery -> rows += keepOperatorRows(form, model, p, actions)
                 else -> {}
+            }
+        }
+        return rows
+    }
+
+    /**
+     * The server's recovery key changed with nothing signed by the old key to cover it, as Android draws this prompt: its
+     * title and its body; on a stopped copy the stopped line; the refusal of the last answer to this very object in the
+     * error look ([IphoneTrustModel.operatorPromptSaid]); then, only where the copy is not stopped, the master password
+     * field (Settings' card Recovery puts nothing above its own), Turn off in the main look and Keep
+     * ([IphoneActions.answerRecoveryKeyChanged], keep false and true), each sending that field and drawn off by the form
+     * while it is empty; and Later, quiet, which sends nothing ([IphoneActions.recoveryKeyChangedLater]). The field is
+     * emptied when the work of either press ends, whatever its end. The ids carry the object's own number
+     * ([IphoneActions.operatorPromptNumber]) and never the server's name or address, so a text typed under one object
+     * never counts under another.
+     */
+    private fun recoveryKeyChangedRows(form: IphoneForm, model: IphoneTrustModel, p: AccountPrompt.RecoveryKeyChanged, actions: IphoneActions): List<IphoneRow> {
+        val at = "$RECOVERY_KEY_PROMPT.${actions.operatorPromptNumber(p)}"
+        val free = model.recoveryPromptFree()
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("$at.title", IphoneSentences.line(p.title), true, false)
+        rows += IphoneRow.Line("$at.body", IphoneSentences.key(p.body), IphoneLineLook.PLAIN)
+        p.stoppedLine?.let { rows += IphoneRow.Line("$at.stopped", IphoneSentences.key(it), IphoneLineLook.PLAIN) }
+        model.operatorPromptSaid(p)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
+        if (p.stoppedLine == null) {
+            val field = "$at.field"
+            val sent = listOf(field)
+            rows += operatorField(form, field)
+            rows += form.press("$at.turnOff", IphoneSentences.key(CopyKey.RECOVERY_KEY_CHANGED_TURN_OFF), null, IphonePressStyle.MAIN, free, false, sent) { texts, run ->
+                actions.answerRecoveryKeyChanged(p, false, texts[field].orEmpty()) { run.answered(sent) }
+            }
+            rows += form.press("$at.keep", IphoneSentences.key(CopyKey.RECOVERY_KEY_CHANGED_KEEP), null, IphonePressStyle.SECOND, free, false, sent) { texts, run ->
+                actions.answerRecoveryKeyChanged(p, true, texts[field].orEmpty()) { run.answered(sent) }
+            }
+        }
+        rows += form.press("$at.later", IphoneSentences.key(CopyKey.RECOVERY_KEY_CHANGED_LATER), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+            actions.recoveryKeyChangedLater(p) { run.done() }
+        }
+        return rows
+    }
+
+    /**
+     * The account's record lets the operator restore it and this device has no record that the person chose that here,
+     * as Android draws this question: the question; on a stopped copy the stopped line; the refusal of the last answer
+     * to this very object in the error look ([IphoneTrustModel.operatorPromptSaid]); Not now in the main look, which
+     * sends nothing ([IphoneActions.keepOperatorRecoveryNotNow]); then, only where the copy is not stopped, the master
+     * password field, Keep and a quiet Turn off ([IphoneActions.answerKeepOperatorRecovery], keep true and false), each
+     * sending that field, drawn off by the form while it is empty and emptying it when its work ends. The ids carry the
+     * object's own number ([IphoneActions.operatorPromptNumber]).
+     */
+    private fun keepOperatorRows(form: IphoneForm, model: IphoneTrustModel, p: AccountPrompt.KeepOperatorRecovery, actions: IphoneActions): List<IphoneRow> {
+        val at = "$KEEP_OPERATOR_PROMPT.${actions.operatorPromptNumber(p)}"
+        val free = model.recoveryPromptFree()
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("$at.question", IphoneSentences.line(p.question), IphoneLineLook.PLAIN)
+        p.stoppedLine?.let { rows += IphoneRow.Line("$at.stopped", IphoneSentences.key(it), IphoneLineLook.PLAIN) }
+        model.operatorPromptSaid(p)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
+        rows += form.press("$at.notNow", IphoneSentences.key(CopyKey.KEEP_OPERATOR_NOT_NOW), null, IphonePressStyle.MAIN, free, false, emptyList()) { _, run ->
+            actions.keepOperatorRecoveryNotNow(p) { run.done() }
+        }
+        if (p.stoppedLine == null) {
+            val field = "$at.field"
+            val sent = listOf(field)
+            rows += operatorField(form, field)
+            rows += form.press("$at.keep", IphoneSentences.key(CopyKey.KEEP_OPERATOR_KEEP), null, IphonePressStyle.SECOND, free, false, sent) { texts, run ->
+                actions.answerKeepOperatorRecovery(p, true, texts[field].orEmpty()) { run.answered(sent) }
+            }
+            rows += form.press("$at.turnOff", IphoneSentences.key(CopyKey.KEEP_OPERATOR_TURN_OFF), null, IphonePressStyle.QUIET, free, false, sent) { texts, run ->
+                actions.answerKeepOperatorRecovery(p, false, texts[field].orEmpty()) { run.answered(sent) }
+            }
+        }
+        return rows
+    }
+
+    /** The master password field of one of the two operator prompts, as Settings' card Recovery draws its own: hidden, no return key. */
+    private fun operatorField(form: IphoneForm, id: String): IphoneRow =
+        form.input(id, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, null)
+
+    /**
+     * Somebody asked the server to recover this account, as Android draws this prompt: the alert's line in the error
+     * look; on a stopped copy, the line that Cancel still goes; where a request could not be read, that line in the
+     * error look; per request its line (as Settings' card Recovery writes it, [IphoneRecoveryRows.requestLine]), its
+     * flag lines in the error look ([IphoneRecoveryRows.flagKeys]) and Cancel
+     * ([IphoneActions.cancelPromptedRecoveryRequest]); then, once, where there are requests, This was me
+     * ([IphoneActions.recoveryRequestWasMe]). The refusal of a Cancel is said under the alert's lines in the error look
+     * ([IphoneTrustModel.recoveryPromptSaid]). The alert's line, the stopped line, the unreadable line and This was me
+     * are the prompt's own and are drawn whether or not Settings' card Recovery is open; only a request the card draws
+     * itself with its own Cancel ([IphoneTrustModel.recoveryCardRequestIds]) is left to the card, so that no request is
+     * drawn with two Cancels on one page. Every press is enabled by the look its act takes at the tap
+     * ([IphoneTrustModel.recoveryPromptFree]). The ids carry the numbers of the prompt object and of each row object
+     * ([IphoneActions.recoveryPromptNumber], [IphoneActions.recoveryPromptRowNumber]) and never a request's id.
+     */
+    private fun recoveryRequestRows(form: IphoneForm, model: IphoneTrustModel, p: AccountPrompt.RecoveryRequest, actions: IphoneActions): List<IphoneRow> {
+        val at = "$RECOVERY_PROMPT.${actions.recoveryPromptNumber(p)}"
+        val free = model.recoveryPromptFree()
+        val onCard = model.recoveryCardRequestIds()
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("$at.alert", IphoneSentences.key(p.line), IphoneLineLook.ERROR)
+        p.stoppedLine?.let { rows += IphoneRow.Line("$at.stopped", IphoneSentences.key(it), IphoneLineLook.PLAIN) }
+        p.unreadableLine?.let { rows += IphoneRow.Line("$at.unreadable", IphoneSentences.key(it), IphoneLineLook.ERROR) }
+        model.recoveryPromptSaid(p)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
+        for (r in p.requests) {
+            if (r.requestId in onCard) continue
+            val row = "$at.${actions.recoveryPromptRowNumber(r)}"
+            rows += IphoneRow.Line("$row.line", IphoneRecoveryRows.requestLine(r), IphoneLineLook.QUIET)
+            IphoneRecoveryRows.flagKeys(r).forEachIndexed { i, key -> rows += IphoneRow.Line("$row.flag.$i", IphoneSentences.key(key), IphoneLineLook.ERROR) }
+            rows += form.press("$row.cancel", IphoneSentences.key(CopyKey.CANCEL), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                actions.cancelPromptedRecoveryRequest(p, r) { run.done() }
+            }
+        }
+        if (p.requests.isNotEmpty()) {
+            rows += form.press("$at.wasMe", IphoneSentences.key(p.wasMe), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.recoveryRequestWasMe(p) { run.done() }
             }
         }
         return rows

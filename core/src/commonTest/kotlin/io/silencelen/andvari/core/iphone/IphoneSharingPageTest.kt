@@ -191,10 +191,11 @@ class IphoneSharingPageTest {
             readOnlyLine: CopyLine? = null,
             deleted: Boolean = false,
             waiting: WaitingChange? = null,
+            heldKeepsUnsaved: Boolean = false,
         ) = SharedVaultRow(
             id, name, role, log, owner, sharedBy, null, historyHint, ownerOutOfSpace, purgeAtMs, heldUntilMs, removedByOwner, offer,
             changeWaiting, true, true, false, unfinishedMove = unfinishedMove, readOnlyLine = readOnlyLine, deleted = deleted,
-            waiting = waiting,
+            waiting = waiting, heldKeepsUnsaved = heldKeepsUnsaved,
         )
 
         fun waitingOf(vaultId: String) = WaitingChange(
@@ -355,6 +356,41 @@ class IphoneSharingPageTest {
             line("ownerOffer", p.OFFER).text.shown(),
         )
         assertEquals(IphoneSentences.vaultLogState(VaultLogState.NOT_CHECKED_YET)?.shown(), line("unchecked", p.LOG).text.shown())
+        b.crashes.none()
+    }
+
+    /** Attack: a day drawn for a copy kept for its unsent changes, no day for one that keeps none, the other lines moved. */
+    @Test
+    fun aCopyKeptForItsUnsentChangesNamesNoDay() {
+        val b = Bed()
+        val move = CopyLine.of(CopyKey.MOVE_UNFINISHED)
+        fun full(id: String, keeps: Boolean) = row(
+            id, owner = PersonName.Contact("Kim"), log = VaultLogState.FAILED, historyHint = true, ownerOutOfSpace = true,
+            deleted = true, purgeAtMs = DAY_MS, heldUntilMs = DAY_MS, changeWaiting = true,
+            offer = OwnershipOfferRow(PersonName.Contact("Lee"), toMe = false, expiresAtMs = DAY_MS), unfinishedMove = move,
+            heldKeepsUnsaved = keeps,
+        )
+        b.api.shared = listOf(
+            row("keeps", log = VaultLogState.REMOVED, removedByOwner = true, heldUntilMs = DAY_MS, heldKeepsUnsaved = true),
+            row("dated", log = VaultLogState.REMOVED, removedByOwner = true, heldUntilMs = DAY_MS),
+            full("allKeeps", true),
+            full("allDated", false),
+        )
+        b.seen()
+        b.open()
+        val p = IphoneSharingRows
+        assertEquals(listOf(p.NAME, p.ROLE, p.LOG), b.vaultParts("keeps"), "no day")
+        assertEquals(listOf(p.NAME, p.ROLE, p.LOG, p.HELD_UNTIL), b.vaultParts("dated"), "the day")
+        val dated = ph(b.line(p.vaultRowId("dated", p.HELD_UNTIL)).text, "held")
+        assertEquals(IphonePlaceholder.VAULT_HELD_UNTIL, dated.placeholder)
+        assertEquals(listOf(daySlot(DAY_MS)), dated.args)
+        val all = b.vaultParts("allDated")
+        assertEquals(
+            listOf(p.NAME, p.ROLE, p.OWNER, p.LOG, p.HISTORY_HINT, p.OUT_OF_SPACE, p.OUT_OF_SPACE_WHOSE, p.DELETED, p.HELD_UNTIL, p.CHANGE_WAITING, p.OFFER, p.UNFINISHED_MOVE),
+            all,
+        )
+        assertEquals(all.filter { it != p.HELD_UNTIL }, b.vaultParts("allKeeps"), "only the day goes")
+        assertTrue(b.ids().none { it == p.vaultRowId("keeps", p.HELD_UNTIL) || it == p.vaultRowId("allKeeps", p.HELD_UNTIL) })
         b.crashes.none()
     }
 

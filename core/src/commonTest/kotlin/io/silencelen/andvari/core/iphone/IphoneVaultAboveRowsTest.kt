@@ -309,13 +309,20 @@ class IphoneVaultAboveRowsTest {
     /** Attack: what is drawn later is said more than once, a row outlives a lock, an id stands twice, or a scene builds no list. */
     @Test
     fun theRestIsSaidOnceAndNothingOutlivesALock() {
-        for (scene in listOf(FakeScene.PROMPTS, FakeScene.PROMPT_RECOVERY_KEY_CHANGED, FakeScene.PROMPT_KEEP_OPERATOR_RECOVERY)) {
+        for (scene in listOf(FakeScene.PROMPTS)) {
             val b = Bed(scene)
             if (!b.shows()) continue
             assertTrue(assertNotNull(b.snapshot().account).prompts.isNotEmpty(), "$scene: the bed: a prompt")
             val above = b.above()
             assertEquals(1, above.count { it.id == "vault.above.notDrawn" }, "$scene")
             notDrawn(line(above, "vault.above.notDrawn"))
+        }
+        // A changed recovery key and Keep that are drawn in the section of prompts: no quiet line for them.
+        for (scene in listOf(FakeScene.PROMPT_RECOVERY_KEY_CHANGED, FakeScene.PROMPT_KEEP_OPERATOR_RECOVERY)) {
+            val b = Bed(scene)
+            if (!b.shows()) continue
+            assertTrue(assertNotNull(b.snapshot().account).prompts.isNotEmpty(), "$scene: the bed: a prompt")
+            assertEquals(0, b.above().count { it.id == "vault.above.notDrawn" }, "$scene")
         }
         val b = Bed()
         b.linkNotUsed()
@@ -339,9 +346,12 @@ class IphoneVaultAboveRowsTest {
             shown++
             val a = assertNotNull(c.snapshot().account)
             // The notices of a move stored outside it, a move's notes, the notices of changes that waited, the offered
-            // vaults and the changed keys are drawn: they hold no quiet line.
+            // vaults, the changed keys, a changed recovery key and Keep that are drawn: they hold no quiet line.
             val rest = a.kitAfterMove != null || a.unfinishedMoves.isNotEmpty() ||
-                a.prompts.any { it !is AccountPrompt.IncomingVault && it !is AccountPrompt.KeyChanged }
+                a.prompts.any {
+                    it !is AccountPrompt.IncomingVault && it !is AccountPrompt.KeyChanged &&
+                        it !is AccountPrompt.RecoveryKeyChanged && it !is AccountPrompt.KeepOperatorRecovery
+                }
             assertEquals(if (rest) 1 else 0, c.above(l).count { it.id == "vault.above.notDrawn" }, "$scene")
         }
         assertTrue(shown > 0, "some scene opens the vault")

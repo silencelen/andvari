@@ -398,6 +398,14 @@ private val waitingNotice = io.silencelen.andvari.core.app.WaitingNotice(
     io.silencelen.andvari.core.app.WaitingUndo.RESTORE_VAULT, null, null,
 )
 
+/** A recovery request prompt with one request that no snapshot of the bed holds. */
+private val recoveryPrompt = AccountPrompt.RecoveryRequest(listOf(RecoveryRequestRow("request-1", OperatorHelpStage.HOLDING, 1L, 1L, 1L, AppPlatform.IOS)))
+
+/** A changed recovery key and a Keep that prompt that no snapshot of the bed holds. */
+private val operatorServer = io.silencelen.andvari.core.app.InstanceLabel("Home", "https://home.example", ServerKind.PRIVATE_SERVER, false)
+private val recoveryKeyPrompt = AccountPrompt.RecoveryKeyChanged(operatorServer)
+private val keepOperatorPrompt = AccountPrompt.KeepOperatorRecovery(operatorServer)
+
 /** A link of the open account's own server opened while signed in: the engine says it was not used. */
 private val linkNotUsed: (FaultBed) -> Unit = { b ->
     val link = b.api.fake.script.enrolLink(b.api.fake.script.publicInstance, null)
@@ -616,6 +624,15 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.incomingNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.incomingNumber(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) } },
     FaultRow("actions.compareNewKey", FakeScene.VAULTS) { b -> { _ -> b.actions.compareNewKey(AccountPrompt.KeyChanged("user", "Kim")) {} } },
     FaultRow("actions.keyChangedNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.keyChangedNumber(AccountPrompt.KeyChanged("user", "Kim")) } },
+    FaultRow("actions.cancelPromptedRecoveryRequest", FakeScene.VAULTS) { b -> { _ -> b.actions.cancelPromptedRecoveryRequest(recoveryPrompt, recoveryPrompt.requests.single()) {} } },
+    FaultRow("actions.recoveryRequestWasMe", FakeScene.VAULTS) { b -> { _ -> b.actions.recoveryRequestWasMe(recoveryPrompt) {} } },
+    FaultRow("actions.recoveryPromptNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.recoveryPromptNumber(recoveryPrompt) } },
+    FaultRow("actions.recoveryPromptRowNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.recoveryPromptRowNumber(recoveryPrompt.requests.single()) } },
+    FaultRow("actions.answerRecoveryKeyChanged", FakeScene.VAULTS) { b -> { _ -> b.actions.answerRecoveryKeyChanged(recoveryKeyPrompt, false, "k1") {} } },
+    FaultRow("actions.recoveryKeyChangedLater", FakeScene.VAULTS) { b -> { _ -> b.actions.recoveryKeyChangedLater(recoveryKeyPrompt) {} } },
+    FaultRow("actions.answerKeepOperatorRecovery", FakeScene.VAULTS) { b -> { _ -> b.actions.answerKeepOperatorRecovery(keepOperatorPrompt, true, "k1") {} } },
+    FaultRow("actions.keepOperatorRecoveryNotNow", FakeScene.VAULTS) { b -> { _ -> b.actions.keepOperatorRecoveryNotNow(keepOperatorPrompt) {} } },
+    FaultRow("actions.operatorPromptNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.operatorPromptNumber(recoveryKeyPrompt) } },
     FaultRow("actions.moveStoredNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.moveStoredNumber(storedNotice) } },
     FaultRow("actions.moveNoteNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.moveNoteNumber(moveNote) } },
     FaultRow("actions.waitingNoticeNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.waitingNoticeNumber(waitingNotice) } },

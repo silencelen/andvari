@@ -969,6 +969,70 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** The number of [prompt] for its rows' ids above the vault's pages ([IphoneTrustModel.keyChangedNumber]). */
     fun keyChangedNumber(prompt: AccountPrompt.KeyChanged): Long = model.keyChangedNumber(prompt)
 
+    /**
+     * Cancel, above the vault's pages, the request [row] of the recovery request [prompt], the very objects the press
+     * was drawn from ([IphoneTrustModel.cancelPromptedRecoveryRequestAnswering]): once, only while that prompt stands
+     * with that row in it, a page that draws the prompts stands, nothing is busy and no other ask of those prompts, of
+     * the Sharing page or of Settings' card Recovery runs. [answer] gets the engine's answer, or null where nothing was
+     * asked or the answer came late.
+     */
+    fun cancelPromptedRecoveryRequest(prompt: AccountPrompt.RecoveryRequest, row: RecoveryRequestRow, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.cancelPromptedRecoveryRequestAnswering(prompt, row, after) }
+
+    /**
+     * This was me on the recovery request [prompt], the very prompt object the press was drawn from
+     * ([IphoneTrustModel.recoveryRequestWasMeAnswering]): once, by the same rule as [cancelPromptedRecoveryRequest].
+     * [answer] gets DONE once the engine took it, or null where nothing was asked.
+     */
+    fun recoveryRequestWasMe(prompt: AccountPrompt.RecoveryRequest, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.recoveryRequestWasMeAnswering(prompt, after) }
+
+    /** The number of [prompt] for its rows' ids above the vault's pages ([IphoneTrustModel.recoveryPromptNumber]). */
+    fun recoveryPromptNumber(prompt: AccountPrompt.RecoveryRequest): Long = model.recoveryPromptNumber(prompt)
+
+    /** The number of the request [row] for its rows' ids under its prompt ([IphoneTrustModel.recoveryPromptRowNumber]). */
+    fun recoveryPromptRowNumber(row: RecoveryRequestRow): Long = model.recoveryPromptRowNumber(row)
+
+    /**
+     * Turn off ([keep] false) or Keep ([keep] true) on the changed recovery key [prompt] above the vault's pages, the very
+     * prompt object the press was drawn from, with the master [password] typed in that prompt's own field
+     * ([IphoneTrustModel.answerRecoveryKeyChangedAnswering]): once, only while that object stands on a copy that is not
+     * stopped, [password] is not empty, a page that draws the prompts stands, nothing is busy and no other ask of those
+     * prompts, of the Sharing page or of Settings' card Recovery runs. [answer] gets the engine's answer, or null where
+     * nothing was asked or the answer came late.
+     */
+    fun answerRecoveryKeyChanged(prompt: AccountPrompt.RecoveryKeyChanged, keep: Boolean, password: String, answer: (io.silencelen.andvari.core.app.RecoveryChangeResult?) -> Unit) =
+        answerOnce(answer) { after -> model.answerRecoveryKeyChangedAnswering(prompt, keep, password, after) }
+
+    /**
+     * Later on the changed recovery key [prompt] ([IphoneTrustModel.recoveryKeyChangedLaterAnswering]): it sends nothing;
+     * once, by the same rule as [answerRecoveryKeyChanged] but for the field, also on a stopped copy. [answer] gets DONE
+     * once the engine took it, or null where nothing was asked.
+     */
+    fun recoveryKeyChangedLater(prompt: AccountPrompt.RecoveryKeyChanged, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.recoveryKeyChangedLaterAnswering(prompt, after) }
+
+    /**
+     * Keep ([keep] true) or Turn off ([keep] false) on Keep that [prompt] above the vault's pages, with the master
+     * [password] typed in that prompt's own field ([IphoneTrustModel.answerKeepOperatorRecoveryAnswering]): once, by the
+     * same rule as [answerRecoveryKeyChanged].
+     */
+    fun answerKeepOperatorRecovery(prompt: AccountPrompt.KeepOperatorRecovery, keep: Boolean, password: String, answer: (io.silencelen.andvari.core.app.RecoveryChangeResult?) -> Unit) =
+        answerOnce(answer) { after -> model.answerKeepOperatorRecoveryAnswering(prompt, keep, password, after) }
+
+    /**
+     * Not now on Keep that [prompt] ([IphoneTrustModel.keepOperatorRecoveryNotNowAnswering]): it sends nothing; once, by
+     * the same rule as [recoveryKeyChangedLater].
+     */
+    fun keepOperatorRecoveryNotNow(prompt: AccountPrompt.KeepOperatorRecovery, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.keepOperatorRecoveryNotNowAnswering(prompt, after) }
+
+    /**
+     * The number of a changed recovery key or of a Keep that [prompt] for its rows' ids above the vault's pages
+     * ([IphoneTrustModel.operatorPromptNumber]).
+     */
+    fun operatorPromptNumber(prompt: AccountPrompt): Long = model.operatorPromptNumber(prompt)
+
     /** The number of [notice] for its rows' ids above the vault's list ([IphoneTrustModel.moveStoredNumber]). */
     fun moveStoredNumber(notice: io.silencelen.andvari.core.app.MoveStoredNotice): Long = model.moveStoredNumber(notice)
 

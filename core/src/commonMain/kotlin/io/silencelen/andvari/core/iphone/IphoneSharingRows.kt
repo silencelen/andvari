@@ -725,7 +725,7 @@ internal object IphoneSharingRows {
                 actions.cancelRemoveFromThisDevice(vaultId)
                 run.done()
             }
-            rows += IphoneRow.Ask(at, IphoneSentences.placeholder(IphonePlaceholder.HELD_REMOVE_CONFIRM), emptyList(), yes, no, false)
+            rows += IphoneRow.Ask(at, removeQuestion(v.lostWithCopy), emptyList(), yes, no, false)
         } else if (v.canRemoveFromDevice) {
             rows += form.press(vaultRowId(vaultId, REMOVE_FROM_DEVICE), removeLabel, null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
                 actions.removeFromThisDevice(vaultId)
@@ -734,6 +734,15 @@ internal object IphoneSharingRows {
         }
         return rows
     }
+
+    /**
+     * The question before a held copy is removed from this device, by Android's rule: the plain question where no change
+     * made on this device would be lost with the copy ([lost] 0 or less), else the one that names the one change or how
+     * many. Every question before such a removal is made by it.
+     */
+    internal fun removeQuestion(lost: Int): IphoneText =
+        if (lost <= 0) IphoneSentences.placeholder(IphonePlaceholder.HELD_REMOVE_CONFIRM)
+        else counted(lost.toLong(), IphonePlaceholder.HELD_REMOVE_CONFIRM_WAITING, IphonePlaceholder.HELD_REMOVE_CONFIRM_WAITING_ONE)
 
     /**
      * Android's name field and its press that creates a shared vault. The press sends the field's text
@@ -840,7 +849,8 @@ internal object IphoneSharingRows {
             v.purgeAtMs > 0 -> add(DELETED, IphoneText.ph(IphonePlaceholder.VAULT_DELETED_IN_GRACE, daySlot(v.purgeAtMs)))
             else -> v.deletedNoDayLine?.let { add(DELETED, line(it)) }
         }
-        if (v.heldUntilMs > 0) add(HELD_UNTIL, IphoneText.ph(IphonePlaceholder.VAULT_HELD_UNTIL, daySlot(v.heldUntilMs)))
+        // A copy kept for changes not sent anywhere else has no end date: Android names no day for it.
+        if (v.heldUntilMs > 0 && !v.heldKeepsUnsaved) add(HELD_UNTIL, IphoneText.ph(IphonePlaceholder.VAULT_HELD_UNTIL, daySlot(v.heldUntilMs)))
         // The plain mark only where the shared code hands no line of the change that waits.
         if (v.changeWaiting && v.waiting == null) add(CHANGE_WAITING, IphoneText.Plain(IphoneApproved.VAULT_CHANGE_WAITING_MARK))
         v.readOnlyLine?.let { add(READ_ONLY, line(it), IphoneLineLook.PLAIN) }

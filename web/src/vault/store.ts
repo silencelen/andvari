@@ -764,6 +764,11 @@ interface HeldVault {
   /** Items set aside only: the ids the server sent again in their vault with other content than the copy kept; each told once. */
   otherContentTold?: string[];
   /**
+   * Items set aside only: the marks ({@link setAsideCopyMark}) of the copies kept here that the person copied into their
+   * personal vault, so saved elsewhere. Absent where there is none.
+   */
+  savedElsewhere?: string[];
+  /**
    * The ids of items of this copy whose deletion a pull applied while the copy was held (the vault's own row, after the
    * log named the account again), each taken out again when a live row of the item is applied. The copy keeps these
    * items; putting the vault back leaves them out. Absent where there is none, and on records made before it was kept.
@@ -783,11 +788,30 @@ function deletedServedOf(held: HeldVault): string[] {
  * Whether something of the person's waits unsaved in a held record (a removed vault's copy, or items set aside): its
  * `parked` list, the changes made here that the server never took, re-sent when the vault comes back. Such a record is
  * not removed at its date; it stays until the list is empty or the person removes it. The record's `items` are copies
- * of what the server held, not changes. A value at rest that is no list (a damaged record) reads as none, as the count
- * of waiting changes reads it.
+ * of what the server held, not changes (items set aside are asked more: {@link setAsideKeepsUnsaved}). A value at rest
+ * that is no list (a damaged record) reads as none, as the count of waiting changes reads it.
  */
 function keepsUnsaved(held: HeldVault): boolean {
   return Array.isArray(held.parked) && held.parked.length > 0;
+}
+
+/** The mark of one copy set aside: its vault, its id and its sealed content, so two copies of one id differ. */
+function setAsideCopyMark(w: WireItem): string {
+  return toHexLower(sha256Sync(utf8(`${w.vaultId}|${w.itemId}|${w.formatVersion}|${w.blob ?? ""}`)));
+}
+
+/**
+ * Whether a record of items set aside holds something of the person's that may exist nowhere else: a change waiting
+ * unsaved ({@link keepsUnsaved}), or a copy it set aside. Its copies are what a full list left out of the vault, and one
+ * the server serves again with the same content leaves the record ({@link VaultStore.setAsideVerdict}), so each copy
+ * still in it may be the only one; it counts as saved once the person copied it into their personal vault
+ * ([savedElsewhere]). Such a record is not removed at its date; it stays until that holds no more, or until the person
+ * removes it. A marks value at rest that is no list (a damaged record) reads as none.
+ */
+function setAsideKeepsUnsaved(rec: HeldVault): boolean {
+  if (keepsUnsaved(rec)) return true;
+  const saved = new Set(Array.isArray(rec.savedElsewhere) ? rec.savedElsewhere : []);
+  return rec.items.some((w) => !saved.has(setAsideCopyMark(w)));
 }
 
 /** A newly attached file awaiting upload: plaintext bytes + the id its doc entry carries. */
@@ -2111,6 +2135,8 @@ export class VaultStore {
         ...(ownWrap !== undefined ? { ownWrap } : {}),
         // What the person was told once stays told: the items already said to have come back with other content.
         ...(prev?.otherContentTold !== undefined ? { otherContentTold: prev.otherContentTold } : {}),
+        // The copies already saved elsewhere stay so; a copy added now is not.
+        ...(prev?.savedElsewhere !== undefined ? { savedElsewhere: prev.savedElsewhere } : {}),
         setAside: true,
       };
       this.setAside.set(vaultId, record);
@@ -2172,8 +2198,11 @@ export class VaultStore {
     }
     const kept = new Set(items.map((w) => w.itemId));
     const told = [...toldBefore.filter((id) => kept.has(id)), ...newlyOther];
-    const { otherContentTold: _old, ...rest } = rec;
-    const record: HeldVault = { ...rest, items, ...(told.length > 0 ? { otherContentTold: told } : {}) };
+    // A mark of a copy that left the record goes with it: the same content set aside again later is not taken as saved.
+    const marks = new Set(items.map(setAsideCopyMark));
+    const saved = (Array.isArray(rec.savedElsewhere) ? rec.savedElsewhere : []).filter((m) => marks.has(m));
+    const { otherContentTold: _old, savedElsewhere: _saved, ...rest } = rec;
+    const record: HeldVault = { ...rest, items, ...(told.length > 0 ? { otherContentTold: told } : {}), ...(saved.length > 0 ? { savedElsewhere: saved } : {}) };
     return { record, changed: items.length !== rec.items.length || newlyOther.length > 0, newlyOther };
   }
 
@@ -2494,8 +2523,9 @@ export class VaultStore {
         this.holding.set(vaultId, h); // still on disk: kept in view until the removal goes through
       }
     }
+    // Items set aside also stay while a copy in them may exist nowhere else ({@link setAsideKeepsUnsaved}).
     for (const [vaultId, h] of [...this.setAside]) {
-      if (h.expungeAt > now || keepsUnsaved(h)) continue;
+      if (h.expungeAt > now || setAsideKeepsUnsaved(h)) continue;
       try {
         await this.cache.removeHeld(heldRowKey(vaultId, true));
         if (this.setAside.get(vaultId) === h) this.setAside.delete(vaultId);
@@ -5560,7 +5590,8 @@ export class VaultStore {
 
   /**
    * Each of [items] (sealed copies of [vaultId]'s items) opened with [open] and written into the personal vault under a
-   * fresh id, the same one again on a retry. Items that cannot be opened are counted, not copied.
+   * fresh id, the same one again on a retry. Items that cannot be opened are counted, not copied. [onCopied]: each item
+   * whose copy the server took.
    */
   private async copyItemsToPersonal(
     vaultId: string,
@@ -5568,6 +5599,7 @@ export class VaultStore {
     open: (w: WireItem) => ItemDoc,
     personal: string,
     onProgress?: (done: number, total: number) => void,
+    onCopied?: (w: WireItem) => void,
   ): Promise<{ copied: number; attachmentsLeftOut: number; unreadable: number }> {
     let copied = 0;
     let attachmentsLeftOut = 0;
@@ -5587,6 +5619,7 @@ export class VaultStore {
       const g = this.heldGestures.get(gKey) ?? { newItemId: crypto.randomUUID(), gestureId: crypto.randomUUID() };
       this.heldGestures.set(gKey, g);
       attachmentsLeftOut += await this.putHeldCopy(doc, g, personal, 0);
+      onCopied?.(w); // the server took the copy
       copied++;
       onProgress?.(copied + unreadable, items.length);
     }
@@ -5597,8 +5630,8 @@ export class VaultStore {
    * The items set aside, one entry per vault ({@link setAside}): items of the personal vault, or of a shared vault still
    * listed, that a full list neither carried nor marked as deleted. [name]: the vault's name as this browser reads it
    * now, else as it read it when they were set aside ("" when it cannot); [personal]: the personal vault's;
-   * [keepsUnsaved]: a change of the person's waits unsaved in the record, so it is not removed at [expungeAt] and has no
-   * end date ({@link keepsUnsaved}).
+   * [keepsUnsaved]: a change of the person's waits unsaved in the record, or a copy in it may exist nowhere else, so it
+   * is not removed at [expungeAt] and has no end date ({@link setAsideKeepsUnsaved}).
    */
   itemsSetAside(): { vaultId: string; name: string; personal: boolean; itemCount: number; expungeAt: number; keepsUnsaved: boolean; canCopyOut: boolean }[] {
     const personal = this.account.personalVaultId;
@@ -5619,7 +5652,7 @@ export class VaultStore {
         personal: vaultId === personal,
         itemCount: h.items.length,
         expungeAt: h.expungeAt,
-        keepsUnsaved: keepsUnsaved(h),
+        keepsUnsaved: setAsideKeepsUnsaved(h),
         canCopyOut: h.items.length > 0 && (this.account.hasVault(vaultId) || (h.ownWrap !== undefined && this.shared !== null && this.shared.logs.verifiedState(vaultId) !== null)),
       };
     });
@@ -5628,7 +5661,9 @@ export class VaultStore {
   /**
    * Copy the items set aside from [vaultId] into the personal vault, each under a fresh id, as from a held copy. The key
    * is the vault's own while this browser holds it, else this account's own wrap kept with them. They stay set aside
-   * until their date or until the person removes them: copying sends nothing else and removes nothing.
+   * until their date or until the person removes them: copying sends nothing else and removes nothing. Each copy the
+   * server took is marked saved elsewhere in the record ([savedElsewhere]), on the disk too, also when the copy stops
+   * part way: a record whose copies are all saved so (and with nothing parked) goes at its date again.
    */
   async copySetAsideToPersonal(vaultId: string, onProgress?: (done: number, total: number) => void): Promise<{ copied: number; attachmentsLeftOut: number; unreadable: number }> {
     this.assertWritable();
@@ -5643,11 +5678,13 @@ export class VaultStore {
       if (vk === null) throw new HeldKeyGoneError();
     }
     const key = vk;
+    const saved: string[] = [];
     let out: { copied: number; attachmentsLeftOut: number; unreadable: number };
     try {
-      out = await this.copyItemsToPersonal(vaultId, rec.items, (w) => (key === null ? this.account.decryptItem(w) : this.account.decryptHeldItem(w, key)), personal, onProgress);
+      out = await this.copyItemsToPersonal(vaultId, rec.items, (w) => (key === null ? this.account.decryptItem(w) : this.account.decryptHeldItem(w, key)), personal, onProgress, (w) => saved.push(setAsideCopyMark(w)));
     } finally {
       key?.fill(0);
+      await this.markSetAsideSaved(vaultId, saved);
     }
     try {
       await this.sync();
@@ -5655,6 +5692,29 @@ export class VaultStore {
       console.warn("items set aside copied; reconcile failed", e);
     }
     return out;
+  }
+
+  /**
+   * The copies set aside from [vaultId] whose marks are [saved] are saved elsewhere now (copied into the personal vault):
+   * the record says so, on the disk first, then in memory.
+   */
+  private async markSetAsideSaved(vaultId: string, saved: readonly string[]): Promise<void> {
+    const cur = this.setAside.get(vaultId);
+    if (cur === undefined || saved.length === 0) return;
+    // Only the marks of copies the record still holds (a pull meanwhile may have taken some out as back in the vault).
+    const held = new Set(cur.items.map(setAsideCopyMark));
+    const before = Array.isArray(cur.savedElsewhere) ? cur.savedElsewhere : [];
+    const marks = [...new Set([...before, ...saved.filter((m) => held.has(m))])];
+    if (marks.length === before.length) return;
+    const record: HeldVault = { ...cur, savedElsewhere: marks };
+    try {
+      await this.cache.putHeld(record);
+    } catch (e) {
+      // Not marked on the disk: the record stays past its date until a later copy marks it, which keeps rather than loses.
+      console.warn(`the items set aside from ${vaultId} were copied, but not marked saved on this device`, e);
+      return;
+    }
+    if (this.setAside.get(vaultId) === cur) this.setAside.set(vaultId, record);
   }
 
   /**

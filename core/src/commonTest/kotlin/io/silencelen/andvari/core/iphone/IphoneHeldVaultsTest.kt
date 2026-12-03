@@ -44,6 +44,9 @@ class IphoneHeldVaultsTest {
         var copying: CopyProgressView? = null
         var extra: List<HeldVaultRow> = emptyList()
 
+        /** Per copy, how many changes its row says are lost with it; none where it is not named. */
+        var lost: Map<String, Int> = emptyMap()
+
         /** While set, the Trash is refused; the opens asked are counted. */
         var trashRefused = false
         var trashOpens = 0
@@ -78,7 +81,7 @@ class IphoneHeldVaultsTest {
 
         /** Every state hands new row objects, in the order this bed chooses. */
         fun ContentState.shaped(): ContentState {
-            val rows = (held + extra).map { HeldVaultRow(it.vaultId, it.name, it.line, it.itemCount, it.readable, it.expungeAtMs) }
+            val rows = (held + extra).map { HeldVaultRow(it.vaultId, it.name, it.line, it.itemCount, it.readable, it.expungeAtMs, lost[it.vaultId] ?: 0) }
             return ContentState(
                 revision = revision, items = items, query = query, vaults = vaults, vaultNotices = vaultNotices, sync = sync,
                 queued = queued, serverStopped = serverStopped || stopped, syncing = syncing, busy = busy || stateBusy, error = error,
@@ -627,5 +630,85 @@ class IphoneHeldVaultsTest {
             b.nothingCalled("$kind: a kept yes")
             b.crashes.none()
         }
+    }
+
+    /** Attack: the plain question where changes would be lost, the counted one where none would, or a count off by one. */
+    @Test
+    fun theRemovalsQuestionNamesTheChangesLostWithTheCopy() {
+        for (lost in listOf(-1, 0, 1, 3)) {
+            val b = Bed()
+            b.api.lost = mapOf(A to lost)
+            b.seen()
+            b.tap(at(A, "remove"))
+            assertRemoveQuestion(b.line(at(A, "ask.line")).text, lost, "lost $lost")
+            b.nothingCalled("lost $lost")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: the count of another copy, a question drawn for a copy whose question is not open, a kept yes acting. */
+    @Test
+    fun eachRemovalsQuestionNamesItsOwnCopysCount() {
+        val b = Bed()
+        b.api.lost = mapOf(A to 1, B to 3)
+        b.seen()
+        b.tap(at(A, "remove"))
+        assertRemoveQuestion(b.line(at(A, "ask.line")).text, 1, "the first copy")
+        assertTrue(at(B, "ask.line") !in b.heldIds(), "no question for the other copy")
+        assertEquals(1, countedTexts(b.all()).size, "one count on the page")
+        val kept = b.press(at(A, "ask.yes"))
+        b.tap(at(A, "ask.back"))
+        b.tap(at(B, "remove"))
+        assertRemoveQuestion(b.line(at(B, "ask.line")).text, 3, "the second copy")
+        assertTrue(at(A, "ask.line") !in b.heldIds(), "the first question closed")
+        assertEquals(listOf(listOf("3")), countedTexts(b.all()).map { it.args }, "only the open question's count")
+        kept.tap.press(emptyMap())
+        b.seen()
+        b.nothingCalled("a kept yes of the closed question")
+        b.crashes.none()
+    }
+
+    /** Attack: a count kept from the picture the question opened on, a yes that acts twice or on another copy. */
+    @Test
+    fun theRemovalsQuestionFollowsTheRowThatStandsAndItsYesActsOnceOnThatCopy() {
+        val b = Bed()
+        b.api.lost = mapOf(A to 2, B to 5)
+        b.seen()
+        b.actions.askHeldVaultRemove(A)
+        b.seen()
+        assertRemoveQuestion(b.line(at(A, "ask.line")).text, 2, "as opened")
+        b.api.lost = mapOf(A to 0, B to 5)
+        b.seen()
+        assertRemoveQuestion(b.line(at(A, "ask.line")).text, 0, "the changes were sent")
+        b.api.lost = mapOf(A to 2, B to 5)
+        b.seen()
+        assertRemoveQuestion(b.line(at(A, "ask.line")).text, 2, "new changes wait")
+        b.nothingCalled("no picture acts")
+
+        val yes = b.press(at(A, "ask.yes"))
+        yes.tap.press(emptyMap())
+        yes.tap.press(emptyMap())
+        b.seen()
+        b.actions.removeHeldVaultCopy(A)
+        b.seen()
+        assertEquals(listOf(A), b.api.removes, "that copy, once")
+        assertTrue(at(B, "remove") in b.heldIds(), "the other copy keeps its press")
+        b.crashes.none()
+    }
+
+    /** Attack: a count on the question before a copy of the items. */
+    @Test
+    fun theQuestionBeforeACopyNamesNoCount() {
+        val b = Bed()
+        b.api.lost = mapOf(A to 3)
+        b.seen()
+        b.tap(at(A, "copy"))
+        assertEquals(IphoneText.of(CopyKey.CHECK_WHAT_YOU_COPY).shown(), b.line(at(A, "ask.line")).text.shown(), "its own words")
+        assertEquals(emptyList(), countedTexts(b.all()), "no count on the copy's question")
+        b.tap(at(A, "ask.back"))
+        b.tap(at(A, "remove"))
+        assertRemoveQuestion(b.line(at(A, "ask.line")).text, 3, "the removal names it")
+        b.nothingCalled("asks only")
+        b.crashes.none()
     }
 }

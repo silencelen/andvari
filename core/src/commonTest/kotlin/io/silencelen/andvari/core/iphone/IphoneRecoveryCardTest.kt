@@ -657,7 +657,9 @@ class IphoneRecoveryCardTest {
         val page = b.ids()
         assertEquals(page.size, page.toSet().size, "distinct with fifty requests")
         assertEquals(50, b.card().count { kind(it) == "cancel" })
-        assertEquals(closedPage.filter { !it.startsWith(ROOT) }, page.filter { !it.startsWith(ROOT) }, "the other rows unchanged")
+        // The recovery request above the page draws only its alert's line while the open card lists its requests.
+        fun others(ids: List<String>) = ids.filter { !it.startsWith(ROOT) && !it.startsWith(IphoneVaultRows.RECOVERY_PROMPT) }
+        assertEquals(others(closedPage), others(page), "the other rows unchanged")
         for (id in b.card()) assertTrue(id.startsWith(ROOT), id)
         val table = faultRows.map { it.name }.toSet()
         for (call in listOf("actions.openRecovery", "actions.closeRecovery", "actions.cancelRecoveryRequest", "actions.recoveryRequestNumber")) assertTrue(call in table, call)

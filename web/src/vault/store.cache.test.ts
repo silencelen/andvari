@@ -16,6 +16,11 @@ import { type ClientStateStore, memoryClientState } from "./accountstatesync";
 import { type FakeRole, FakeSharedLogs } from "./fakesharedlogs.testkit";
 import { heldRowKey, IdbVaultCache, openVaultCache, type VaultCache, vaultDbName } from "./idbcache";
 import { type ItemWire, SyncIntegrityError, VaultStore } from "./store";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { HELD_KEPT_UNSAVED } from "../ui/copy";
+import { fmtDay } from "../ui/format";
+import { ItemsSetAside } from "../ui/Sharing";
 
 /**
  * S2 unit suite (design 2026-07-13-web-offline-cache §D): VaultStore driving a REAL
@@ -936,8 +941,11 @@ describe("a held copy with unsaved changes is not removed at its date", () => {
     expect(await parkedAtRest(second.s, second.s.vaultId)).toBeNull();
   });
 
-  /** Items set aside from the still-listed shared vault, at rest, with one change parked in them or none. */
-  const setAsideAtRest = async (withChange: boolean) => {
+  /**
+   * Items set aside from the still-listed shared vault, at rest, with one change parked in them or none. The item set
+   * aside ([withItem]) is on no server (the fake's ledger never holds it) and in no other record of this browser.
+   */
+  const setAsideAtRest = async (withChange: boolean, withItem = true) => {
     const { s, api, cache } = await seeded();
     vi.useFakeTimers({ toFake: ["Date"] });
     const t0 = Date.now();
@@ -947,7 +955,7 @@ describe("a held copy with unsaved changes is not removed at its date", () => {
     await cache.putHeld({
       vault: s.vault,
       grant: null,
-      items: [item],
+      items: withItem ? [item] : [],
       reason: "removed",
       verified: false,
       parked: withChange ? [change("m-set-aside", otherId, s.vaultId, blob)] : [],
@@ -957,7 +965,8 @@ describe("a held copy with unsaved changes is not removed at its date", () => {
     const fresh = await relock(s.member);
     const { store } = memberStore(s, api.asClient(), fresh, (await openVaultCache(fresh.userId)) as IdbVaultCache);
     await store.hydrate();
-    expect(store.itemsSetAside().map((x) => x.vaultId)).toEqual([s.vaultId]);
+    // A record with no item and nothing parked holds nothing to show: a reload leaves it out at once.
+    expect(store.itemsSetAside().map((x) => x.vaultId)).toEqual(withChange || withItem ? [s.vaultId] : []);
     return { s, api, store, t0 };
   };
 
@@ -980,17 +989,66 @@ describe("a held copy with unsaved changes is not removed at its date", () => {
     expect(again.itemsSetAside()[0]?.keepsUnsaved).toBe(true);
   });
 
-  it("items set aside with nothing parked go at their date, as before, after a sync and at a reload", async () => {
+  it("items set aside that exist nowhere else stay past their date, after a sync and after a reload", async () => {
+    const { s, api, store, t0 } = await setAsideAtRest(false);
+    vi.setSystemTime(t0 + 31 * DAY);
+    await store.sync();
+    expect(store.itemsSetAside().map((x) => [x.vaultId, x.itemCount, x.keepsUnsaved])).toEqual([[s.vaultId, 1, true]]);
+    expect(await parkedAtRest(s, heldRowKey(s.vaultId, true)), "the record is still on the disk").toEqual([]);
+    const again = await reopenListed(s, api);
+    await again.sync();
+    expect(again.itemsSetAside().map((x) => [x.vaultId, x.itemCount, x.keepsUnsaved])).toEqual([[s.vaultId, 1, true]]);
+  });
+
+  it("items set aside that exist nowhere else are still kept with the clock a year ahead", async () => {
+    const { s, api, store, t0 } = await setAsideAtRest(false);
+    vi.setSystemTime(t0 + 365 * DAY);
+    await store.sync();
+    expect(store.itemsSetAside().map((x) => x.vaultId)).toEqual([s.vaultId]);
+    const again = await reopenListed(s, api);
+    await again.sync();
+    expect(again.itemsSetAside().map((x) => x.vaultId)).toEqual([s.vaultId]);
+    expect(await parkedAtRest(s, heldRowKey(s.vaultId, true))).toEqual([]);
+  });
+
+  it("a set-aside record with no item and nothing parked is not kept past its date", async () => {
+    const { s, api, store, t0 } = await setAsideAtRest(false, false);
+    vi.setSystemTime(t0 + 31 * DAY);
+    await store.sync();
+    expect(store.itemsSetAside()).toEqual([]);
+    const again = await reopenListed(s, api);
+    await again.sync();
+    expect(again.itemsSetAside()).toEqual([]);
+  });
+
+  it("items set aside go at their date once they are copied into the personal vault, after a sync and at a reload", async () => {
     const { s, store, t0 } = await setAsideAtRest(false);
-    expect(store.itemsSetAside()[0]?.keepsUnsaved === true, "nothing waits unsaved").toBe(false);
+    expect(store.itemsSetAside()[0]?.keepsUnsaved, "the item exists nowhere else yet").toBe(true);
+    expect(await store.copySetAsideToPersonal(s.vaultId)).toEqual({ copied: 1, attachmentsLeftOut: 0, unreadable: 0 });
+    expect(store.itemsSetAside().map((x) => [x.vaultId, x.keepsUnsaved])).toEqual([[s.vaultId, false]]);
+    await store.sync();
+    expect(store.itemsSetAside().map((x) => x.vaultId), "kept until its date").toEqual([s.vaultId]);
     vi.setSystemTime(t0 + 31 * DAY);
     await store.sync();
     expect(store.itemsSetAside()).toEqual([]);
     expect(await parkedAtRest(s, heldRowKey(s.vaultId, true))).toBeNull();
 
     const late = await setAsideAtRest(false);
+    await late.store.copySetAsideToPersonal(late.s.vaultId);
     vi.setSystemTime(late.t0 + 31 * DAY);
     const again = await reopenListed(late.s, late.api);
     expect(again.itemsSetAside()).toEqual([]);
+    expect(await parkedAtRest(late.s, heldRowKey(late.s.vaultId, true))).toBeNull();
+  });
+
+  it("the row of items set aside that exist nowhere else names no date and draws HELD_KEPT_UNSAVED", async () => {
+    const { s, store, t0 } = await setAsideAtRest(false);
+    vi.setSystemTime(t0 + 31 * DAY);
+    await store.sync();
+    const html = renderToStaticMarkup(createElement(ItemsSetAside, { store }));
+    const asText = (x: string): string => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+    expect(html).toContain(asText(HELD_KEPT_UNSAVED));
+    expect(html).not.toContain(fmtDay(t0 + 30 * DAY));
+    expect(store.itemsSetAside().map((x) => x.vaultId)).toEqual([s.vaultId]);
   });
 });

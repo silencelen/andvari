@@ -2,7 +2,7 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
-import io.silencelen.andvari.core.app.AppPlatform
+import io.silencelen.andvari.core.app.WhoCanRecover
 import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.ExportKind
@@ -607,11 +607,18 @@ class IphoneAboveWaitingNoticesTest {
         val waiting = ids.indexOfFirst { it.startsWith("vault.above.waiting.") }
         assertTrue(stored in 0 until noted && noted < waiting && waiting < ids.indexOf(IphoneVaultRows.SEARCH), "stored, notes, then waiting, above the search: $ids")
 
-        assertNotNull(b.fake.script.someoneAsksOperator(AppPlatform.ANDROID), "the bed: a prompt")
+        // A prompt the section draws: the recovery key changed with no statement the old key signed.
+        val server = assertNotNull(b.fake.sessionServer)
+        server.kind = io.silencelen.andvari.core.app.ServerKind.PRIVATE_SERVER
+        server.recoveryKey = true
+        assertNotNull(b.fake.session).account.whoCanRecover = WhoCanRecover.ME_OR_OPERATOR
+        b.fake.script.recoveryKeyChangesUnsigned()
         b.seen()
+        assertTrue(b.account().prompts.any { it is io.silencelen.andvari.core.app.AccountPrompt.RecoveryKeyChanged }, "the bed: a prompt")
         val withPrompt = b.ids()
-        assertEquals(1, withPrompt.count { it == IphoneVaultRows.ABOVE_MORE }, "$withPrompt")
-        assertTrue(withPrompt.indexOfLast { it.startsWith("vault.above.waiting.") }.let { it >= 0 && it < withPrompt.indexOf(IphoneVaultRows.ABOVE_MORE) }, "the notices before the quiet line")
+        assertEquals(0, withPrompt.count { it == IphoneVaultRows.ABOVE_MORE }, "$withPrompt")
+        val section = withPrompt.indexOfFirst { it.startsWith(IphoneVaultRows.RECOVERY_KEY_PROMPT) }
+        assertTrue(withPrompt.indexOfLast { it.startsWith("vault.above.waiting.") }.let { it >= 0 && it < section }, "the notices before the section: $withPrompt")
         b.crashes.none()
     }
 

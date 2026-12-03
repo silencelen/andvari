@@ -2844,9 +2844,10 @@ class IphoneTrustModel(
     /**
      * An ask of the Sharing page (a create of a shared vault, among others) or an answer of the section of prompts above
      * the vault's pages ([promptRun]): the content it was asked in, whether it is a create, and whether the Sharing page
-     * was left since, which an answer of the section does not read.
+     * was left since, which an answer of the section does not read; [operator]: an answer to a changed recovery key or
+     * to Keep that, which holds the asks of Settings' card Recovery off ([operatorPromptAsking]).
      */
-    private class SharingAsk(val content: GuardedContent, val create: Boolean) {
+    private class SharingAsk(val content: GuardedContent, val create: Boolean, val prompt: Boolean = false, val operator: Boolean = false) {
         var left = false
     }
 
@@ -2864,6 +2865,20 @@ class IphoneTrustModel(
 
     /** Whether the ask of the Sharing page that runs for the content handed now is a create of a shared vault. */
     internal fun sharingCreating(): Boolean = sharingAsking() && sharingAsk?.create == true
+
+    /**
+     * Whether the ask that runs for the content handed now is an answer of the section of prompts above the vault's
+     * pages ([promptRun]): Cancel on Settings' card Recovery refuses meanwhile, so that one request is never cancelled
+     * twice at once from the section and from the card.
+     */
+    internal fun promptAsking(): Boolean = sharingAsking() && sharingAsk?.prompt == true
+
+    /**
+     * Whether the ask that runs for the content handed now is an answer to a changed recovery key or to Keep that
+     * ([operatorAnswerRun]): every ask of Settings' card Recovery refuses meanwhile ([recoveryAwaited]), so that the
+     * operator's power to restore the account is never changed from the section and from the card at once.
+     */
+    internal fun operatorPromptAsking(): Boolean = sharingAsking() && sharingAsk?.operator == true
 
     /**
      * Whether the Sharing page's presses that ask the engine (the create among them) may be pressed: the page stands
@@ -3004,8 +3019,11 @@ class IphoneTrustModel(
      * every account's action ([runSaying]). [words] is said, and the answer handed to [after], only while the content it
      * was asked in is still the one handed and the model is open; the mark goes when the work ends, whatever the end.
      */
-    private fun <R : IntentResult> promptRun(shown: GuardedContent, intent: suspend AppApi.() -> R, words: (R) -> Words?, after: (R) -> Unit): Job {
-        val asked = SharingAsk(shown, false)
+    private fun <R : IntentResult> promptRun(shown: GuardedContent, intent: suspend AppApi.() -> R, words: (R) -> Words?, after: (R) -> Unit): Job =
+        promptRun(SharingAsk(shown, false, true), intent, words, after)
+
+    /** As [promptRun], under the mark [asked], made for this one ask. */
+    private fun <R : IntentResult> promptRun(asked: SharingAsk, intent: suspend AppApi.() -> R, words: (R) -> Words?, after: (R) -> Unit): Job {
         sharingAsk = asked
         val holds = { sharingAsk === asked && !closed && asked.content === listedContent() }
         val job = try {
@@ -3076,6 +3094,316 @@ class IphoneTrustModel(
         incomingNumbers.removeAll { n -> standing.none { it === n.first } }
         keyChangedNumbers.removeAll { n -> standing.none { it === n.first } }
         keyChangedSaid.removeAll { n -> standing.none { it === n.prompt } }
+        recoveryPromptNumbers.removeAll { n -> standing.none { it === n.first } }
+        val rows = standing.filterIsInstance<AccountPrompt.RecoveryRequest>().flatMap { it.requests }
+        recoveryPromptRowNumbers.removeAll { n -> rows.none { it === n.first } }
+        recoveryPromptSaid.removeAll { n -> standing.none { it === n.prompt } }
+        operatorPromptNumbers.removeAll { n -> standing.none { it === n.first } }
+        operatorPromptSaid.removeAll { n -> standing.none { it === n.prompt } }
+        // The fields of a changed recovery key and of Keep that are new once the section stands again: a text typed
+        // before the section went never counts after it.
+        contained { if (aboveNoticesOnShow() == null) letGoOperatorPrompts() }
+    }
+
+    /**
+     * Cancel, above the vault's pages, the request [row] of the recovery request [prompt]
+     * ([io.silencelen.andvari.core.app.RecoveryApi.cancelRecoveryRequest]), that very row object, once, by the road of
+     * the section's answers ([promptRun]), with no question first, as Android asks it. Only while the presses of this
+     * prompt may be pressed ([recoveryPromptAlone]), that very prompt object stands in the snapshot's prompts with that
+     * very row object in it, and Settings' card Recovery does not draw that request itself ([recoveryCardRequestIds]);
+     * otherwise nothing is launched and null is answered, so a press kept from an earlier picture never cancels a
+     * request of a prompt the engine renewed or a row that went. A refusal is said under that very prompt object
+     * ([recoveryPromptSaid]), only while the content it was asked in is still handed and the object still stands.
+     */
+    internal fun cancelPromptedRecoveryRequestAnswering(prompt: AccountPrompt.RecoveryRequest, row: RecoveryRequestRow, after: (PlainResult) -> Unit): Job? {
+        val shown = recoveryPromptAlone() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (account.prompts.none { it === prompt }) return null
+        if (prompt.requests.none { it === row }) return null
+        if (row.requestId in recoveryCardRequestIds()) return null
+        recoveryPromptSaid.removeAll { it.prompt === prompt }
+        return promptRun(shown, { recovery.cancelRecoveryRequest(row) }, { null }) { r ->
+            if (!r.done) {
+                snapshotOrNull()?.takeIf { s -> s.account?.prompts.orEmpty().any { it === prompt } }?.let { s ->
+                    recoveryPromptSaid.removeAll { it.prompt === prompt }
+                    recoveryPromptSaid += RecoveryPromptSaid(prompt, shown, Said(placeOf(s), r, wordsFor(r) ?: Words.ofResult()))
+                }
+            }
+            after(r)
+        }
+    }
+
+    /**
+     * This was me on the recovery request [prompt] ([io.silencelen.andvari.core.app.RecoveryApi.recoveryRequestWasMe]),
+     * that very prompt object, once, by the road of the section's answers ([promptRun]). Only while the presses of this
+     * prompt may be pressed ([recoveryPromptAlone]: no ask of Settings' card Recovery runs), that very object stands
+     * and it holds a request; otherwise nothing is asked and null is answered. Settings' card Recovery open or not, This
+     * was me is the prompt's own: the card has no such press.
+     */
+    internal fun recoveryRequestWasMeAnswering(prompt: AccountPrompt.RecoveryRequest, after: (PlainResult) -> Unit): Job? {
+        val shown = recoveryPromptAlone() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (account.prompts.none { it === prompt }) return null
+        if (prompt.requests.isEmpty()) return null
+        return promptRun(shown, {
+            recovery.recoveryRequestWasMe(prompt)
+            PlainResult.DONE
+        }, { null }, after)
+    }
+
+    /**
+     * The content handed now while the presses of a recovery request above the vault's pages may be pressed: the
+     * section's answers may be given ([promptsAlone]) and no ask of Settings' card Recovery runs ([recoveryAsking]);
+     * null otherwise. The one gate of those presses: the acts take it at the tap and the rows draw them by it
+     * ([recoveryPromptFree]).
+     */
+    private fun recoveryPromptAlone(): GuardedContent? {
+        if (recoveryAsking != null) return null
+        return promptsAlone()
+    }
+
+    /** Whether the presses of a recovery request above the vault's pages may be pressed now ([recoveryPromptAlone]). */
+    internal fun recoveryPromptFree(): Boolean = recoveryPromptAlone() != null
+
+    /**
+     * Whether Settings' card Recovery is drawn open now, by the very look by which the vault's pages draw the Settings
+     * page ([IphoneVaultRows.open]): the vault's pages are on show, Settings stands for the content handed now, that
+     * content holds no import, export or Trash of its own and no Password health page on show, no item's page and no
+     * new item's editor of its opening stands over Settings, and the card is offered with a recovery screen standing.
+     * A Trash or an item still being opened hides nothing until its page stands, as on the page.
+     */
+    internal fun recoveryCardOpen(): Boolean {
+        val shown = listedContent() ?: return false
+        if (!settingsOnShow()) return false
+        val s = snapshotOrNull() ?: return false
+        if (!IphoneVaultRows.shows(placeOf(s), s)) return false
+        val account = s.account ?: return false
+        if (account.recovery == null || !IphoneRecoveryRows.offered(account)) return false
+        val item = itemFlow.value
+        val add = adding
+        try {
+            val state = shown.state
+            if (state.csvImport != null || state.exporting != null || state.trash != null) return false
+            if (state.health != null && healthOnShow()) return false
+            if (item != null && shown.opening === item.opening && shown.itemDetail(item.itemId) != null) return false
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return false
+        }
+        return add == null || shown.opening !== add.opening
+    }
+
+    /**
+     * The ids of the requests that Settings' card Recovery draws now, each with its own Cancel; empty while the card is
+     * not drawn open ([recoveryCardOpen]). The one look of the section of prompts at what the card draws: the section
+     * draws no row and no Cancel of these, and its Cancel asks nothing for one of these, so that no request is drawn
+     * with two Cancels on one page.
+     */
+    internal fun recoveryCardRequestIds(): Set<String> {
+        if (!recoveryCardOpen()) return emptySet()
+        return snapshotOrNull()?.account?.recovery?.requests.orEmpty().map { it.requestId }.toSet()
+    }
+
+    /** A refusal of a Cancel of a recovery request above the vault's pages: the prompt object it was asked for, its content, what is said. */
+    private class RecoveryPromptSaid(val prompt: AccountPrompt.RecoveryRequest, val content: GuardedContent, val said: Said)
+
+    /**
+     * What is said under each recovery request prompt, by the prompt object itself, as under a changed key
+     * ([keyChangedSaid]): let go once its object no longer stands ([followPromptsStanding]), at a new ask for that
+     * object, at the model's lock, and on a read once its content is no longer handed.
+     */
+    private val recoveryPromptSaid = ArrayList<RecoveryPromptSaid>()
+
+    /** What is said under [prompt], that very object, for a Cancel that was refused; null where nothing is. */
+    internal fun recoveryPromptSaid(prompt: AccountPrompt.RecoveryRequest): Said? {
+        val held = recoveryPromptSaid.firstOrNull { it.prompt === prompt } ?: return null
+        val standing = snapshotOrNull()?.account?.prompts.orEmpty().any { it === prompt }
+        if (held.content !== listedContent() || !standing) {
+            recoveryPromptSaid.remove(held)
+            return null
+        }
+        return held.said
+    }
+
+    /** The number of each recovery request prompt object, and of each of its row objects, for their rows' ids. */
+    private val recoveryPromptNumbers = ArrayList<Pair<AccountPrompt.RecoveryRequest, Long>>()
+    private val recoveryPromptRowNumbers = ArrayList<Pair<RecoveryRequestRow, Long>>()
+
+    /** The last number given to such a prompt or row object; never given twice in this model's life. */
+    private var recoveryPromptCounted = 0L
+
+    /** The recovery request prompts standing in the snapshot now; empty where it cannot be read. */
+    private fun recoveryPromptsStanding(): List<AccountPrompt.RecoveryRequest> = try {
+        api.snapshot.account?.prompts.orEmpty().filterIsInstance<AccountPrompt.RecoveryRequest>()
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        emptyList()
+    }
+
+    /**
+     * The number of [prompt] for its rows' ids above the vault's pages, as [keyChangedNumber] numbers a changed key: by
+     * the object itself, from a counter never used twice, let go once the object no longer stands. A renewed prompt is
+     * a new object, so its rows get new ids even where it holds the same requests.
+     */
+    internal fun recoveryPromptNumber(prompt: AccountPrompt.RecoveryRequest): Long {
+        val standing = recoveryPromptsStanding()
+        recoveryPromptNumbers.removeAll { n -> n.first !== prompt && standing.none { it === n.first } }
+        for (p in standing + prompt) {
+            if (recoveryPromptNumbers.none { it.first === p }) recoveryPromptNumbers += p to ++recoveryPromptCounted
+        }
+        return recoveryPromptNumbers.first { it.first === prompt }.second
+    }
+
+    /**
+     * The number of the request [row] for its rows' ids under its prompt: by the row object itself, from the same
+     * counter, let go once no standing prompt holds it. The ids carry this number and never the request's id.
+     */
+    internal fun recoveryPromptRowNumber(row: RecoveryRequestRow): Long {
+        val rows = recoveryPromptsStanding().flatMap { it.requests }
+        recoveryPromptRowNumbers.removeAll { n -> n.first !== row && rows.none { it === n.first } }
+        for (r in rows + row) {
+            if (recoveryPromptRowNumbers.none { it.first === r }) recoveryPromptRowNumbers += r to ++recoveryPromptCounted
+        }
+        return recoveryPromptRowNumbers.first { it.first === row }.second
+    }
+
+    /**
+     * Turn off ([keep] false) or Keep ([keep] true) on the changed recovery key [prompt] above the vault's pages
+     * ([io.silencelen.andvari.core.app.RecoveryApi.answerRecoveryKeyChanged]), that very prompt object, with [password]
+     * as typed in its own field, once, by the road of the section's answers ([operatorAnswerRun]). Only where the copy
+     * is not stopped and [password] is not empty, and as [operatorAnswerRun] allows; otherwise nothing is launched and
+     * null is answered. [password] is kept nowhere: only the engine's call gets it.
+     */
+    internal fun answerRecoveryKeyChangedAnswering(prompt: AccountPrompt.RecoveryKeyChanged, keep: Boolean, password: String, after: (RecoveryChangeResult) -> Unit): Job? {
+        if (password.isEmpty() || prompt.stoppedLine != null) return null
+        return operatorAnswerRun(prompt, { recovery.answerRecoveryKeyChanged(prompt, keep, password) }, after)
+    }
+
+    /**
+     * Keep ([keep] true) or Turn off ([keep] false) on Keep that [prompt] above the vault's pages
+     * ([io.silencelen.andvari.core.app.RecoveryApi.answerKeepOperatorRecovery]), by the same rule as
+     * [answerRecoveryKeyChangedAnswering]. [password] is kept nowhere.
+     */
+    internal fun answerKeepOperatorRecoveryAnswering(prompt: AccountPrompt.KeepOperatorRecovery, keep: Boolean, password: String, after: (RecoveryChangeResult) -> Unit): Job? {
+        if (password.isEmpty() || prompt.stoppedLine != null) return null
+        return operatorAnswerRun(prompt, { recovery.answerKeepOperatorRecovery(prompt, keep, password) }, after)
+    }
+
+    /**
+     * Later on the changed recovery key [prompt] ([io.silencelen.andvari.core.app.RecoveryApi.recoveryKeyChangedLater]):
+     * nothing is sent; once, as [operatorQuietRun] allows, also on a stopped copy.
+     */
+    internal fun recoveryKeyChangedLaterAnswering(prompt: AccountPrompt.RecoveryKeyChanged, after: (PlainResult) -> Unit): Job? =
+        operatorQuietRun(prompt, { recovery.recoveryKeyChangedLater(prompt) }, after)
+
+    /**
+     * Not now on Keep that [prompt] ([io.silencelen.andvari.core.app.RecoveryApi.keepOperatorRecoveryNotNow]): nothing is
+     * sent; once, as [operatorQuietRun] allows, also on a stopped copy.
+     */
+    internal fun keepOperatorRecoveryNotNowAnswering(prompt: AccountPrompt.KeepOperatorRecovery, after: (PlainResult) -> Unit): Job? =
+        operatorQuietRun(prompt, { recovery.keepOperatorRecoveryNotNow(prompt) }, after)
+
+    /**
+     * The content handed now while [prompt], that very object, stands in the snapshot's prompts and the presses of the
+     * section that touch recovery may be pressed ([recoveryPromptAlone]: the section may be answered, no ask of the
+     * section or of the Sharing page runs, and no ask of Settings' card Recovery runs); null otherwise.
+     */
+    private fun operatorPromptAlone(prompt: AccountPrompt): GuardedContent? {
+        val shown = recoveryPromptAlone() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        return if (account.prompts.any { it === prompt }) shown else null
+    }
+
+    /**
+     * Run an answer that changes who may restore the account, for [prompt], by the road of the section's answers
+     * ([promptRun]) under a mark that also holds the asks of Settings' card Recovery off ([operatorPromptAsking]), with
+     * nothing said above the page. Only while [operatorPromptAlone] reads; otherwise null. A refusal is said under that
+     * very prompt object ([operatorPromptSaid]), only while the content it was asked in is still handed and the object
+     * still stands, in the words Settings' card Recovery uses for the same result ([wordsFor]).
+     */
+    private fun operatorAnswerRun(prompt: AccountPrompt, intent: suspend AppApi.() -> RecoveryChangeResult, after: (RecoveryChangeResult) -> Unit): Job? {
+        val shown = operatorPromptAlone(prompt) ?: return null
+        operatorPromptSaid.removeAll { it.prompt === prompt }
+        return promptRun(SharingAsk(shown, false, true, true), intent, { null }) { r ->
+            if (!r.done) {
+                snapshotOrNull()?.takeIf { s -> s.account?.prompts.orEmpty().any { it === prompt } }?.let { s ->
+                    operatorPromptSaid.removeAll { it.prompt === prompt }
+                    operatorPromptSaid += OperatorPromptSaid(prompt, shown, Said(placeOf(s), r, wordsFor(r) ?: Words.ofResult()))
+                }
+            }
+            after(r)
+        }
+    }
+
+    /** Run [act], an answer for [prompt] that sends nothing, as [operatorAnswerRun] runs its answers; DONE once the engine took it. */
+    private fun operatorQuietRun(prompt: AccountPrompt, quiet: AppApi.() -> Unit, after: (PlainResult) -> Unit): Job? {
+        val shown = operatorPromptAlone(prompt) ?: return null
+        return promptRun(SharingAsk(shown, false, true, true), {
+            quiet(this)
+            PlainResult.DONE
+        }, { null }, after)
+    }
+
+    /** A refusal of an answer to a changed recovery key or to Keep that: the prompt object it was asked for, its content, what is said. */
+    private class OperatorPromptSaid(val prompt: AccountPrompt, val content: GuardedContent, val said: Said)
+
+    /**
+     * What is said under each changed recovery key and each Keep that, by the prompt object itself, as under a recovery
+     * request ([recoveryPromptSaid]): let go once its object no longer stands ([followPromptsStanding]), at a new answer
+     * for that object, at the model's lock, and on a read once its content is no longer handed.
+     */
+    private val operatorPromptSaid = ArrayList<OperatorPromptSaid>()
+
+    /** What is said under [prompt], that very object, for an answer that was refused; null where nothing is. */
+    internal fun operatorPromptSaid(prompt: AccountPrompt): Said? {
+        val held = operatorPromptSaid.firstOrNull { it.prompt === prompt } ?: return null
+        val standing = snapshotOrNull()?.account?.prompts.orEmpty().any { it === prompt }
+        if (held.content !== listedContent() || !standing) {
+            operatorPromptSaid.remove(held)
+            return null
+        }
+        return held.said
+    }
+
+    /** The number of each changed recovery key and each Keep that prompt object, for its rows' ids, given in [operatorPromptsIn]. */
+    private val operatorPromptNumbers = ArrayList<Pair<AccountPrompt, Long>>()
+
+    /** The content the numbers of [operatorPromptNumbers] were given in; they go when another content is handed. */
+    private var operatorPromptsIn: GuardedContent? = null
+
+    /** The last number given to such a prompt object; never given twice in this model's life. */
+    private var operatorPromptCounted = 0L
+
+    /** The numbers of the two operator prompts go, so that every field and press of theirs is new at the next drawing. */
+    private fun letGoOperatorPrompts() {
+        operatorPromptNumbers.clear()
+        operatorPromptsIn = null
+    }
+
+    /**
+     * The number of [prompt], a changed recovery key or a Keep that, for its rows' ids above the vault's pages, as
+     * [recoveryPromptNumber] numbers a recovery request: by the object itself, from a counter never used twice, let go
+     * once the object no longer stands, at the model's lock, when another content is handed and while the section does
+     * not stand ([followPromptsStanding]). Its field's id carries this number, so a text typed under one object, before
+     * a lock or before the section went never counts under another or after it. The ids never carry the server's name.
+     */
+    internal fun operatorPromptNumber(prompt: AccountPrompt): Long {
+        val shown = listedContent()
+        if (shown !== operatorPromptsIn) {
+            operatorPromptNumbers.clear()
+            operatorPromptsIn = shown
+        }
+        val standing = try {
+            api.snapshot.account?.prompts.orEmpty().filter { it is AccountPrompt.RecoveryKeyChanged || it is AccountPrompt.KeepOperatorRecovery }
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            emptyList()
+        }
+        operatorPromptNumbers.removeAll { n -> n.first !== prompt && standing.none { it === n.first } }
+        for (p in standing + prompt) {
+            if (operatorPromptNumbers.none { it.first === p }) operatorPromptNumbers += p to ++operatorPromptCounted
+        }
+        return operatorPromptNumbers.first { it.first === prompt }.second
     }
 
     /** A copy of a stored move's late items that runs: the content it was asked in and the notice it was asked for. */
@@ -7983,8 +8311,12 @@ class IphoneTrustModel(
     /** The one mark of every ask of Settings' card Recovery (its open and Cancel), while that ask is awaited; null otherwise. */
     private var recoveryAsking: Any? = null
 
-    /** Whether an ask of Settings' card Recovery (its open or a Cancel) is awaited. */
-    internal val recoveryAwaited: Boolean get() = recoveryAsking != null
+    /**
+     * Whether an ask of Settings' card Recovery (its open or a Cancel) is awaited, or an answer to a changed recovery key
+     * or to Keep that runs above the vault's pages ([operatorPromptAsking]): every ask of the card refuses meanwhile and
+     * the card draws its presses off by it.
+     */
+    internal val recoveryAwaited: Boolean get() = recoveryAsking != null || operatorPromptAsking()
 
     /** The number given to each live request's id on Settings' card Recovery, while it is held. */
     private val recoveryRequestNumbers = HashMap<String, Long>()
@@ -8001,7 +8333,7 @@ class IphoneTrustModel(
      * content and at [close].
      */
     internal fun openRecoveryAnswering(after: (PlainResult) -> Unit): Job? {
-        if (recoveryAsking != null) return null
+        if (recoveryAwaited) return null
         val (_, state) = settingsDrawn() ?: return null
         val account = snapshotOrNull()?.account ?: return null
         if (account.recovery != null || !IphoneRecoveryRows.offered(account)) return null
@@ -8015,7 +8347,7 @@ class IphoneTrustModel(
      * is awaited, as the press is enabled; otherwise nothing is asked.
      */
     internal fun closeRecovery() {
-        if (recoveryAsking != null) return
+        if (recoveryAwaited) return
         settingsDrawn() ?: return
         if (snapshotOrNull()?.account?.recovery == null || appBusy()) return
         act { recovery.closeRecovery() }
@@ -8030,7 +8362,7 @@ class IphoneTrustModel(
      * refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new content and at [close].
      */
     internal fun cancelRecoveryRequestAnswering(number: Long, after: (PlainResult) -> Unit): Job? {
-        if (recoveryAsking != null) return null
+        if (recoveryAwaited || promptAsking()) return null
         settingsDrawn() ?: return null
         val account = snapshotOrNull()?.account ?: return null
         if (!IphoneRecoveryRows.offered(account)) return null
@@ -8094,7 +8426,7 @@ class IphoneTrustModel(
      * answered. [password] is kept nowhere: only the engine's call gets it.
      */
     internal fun turnOffOperatorRecoveryAnswering(password: String, after: (RecoveryChangeResult) -> Unit): Job? {
-        if (recoveryAsking != null) return null
+        if (recoveryAwaited) return null
         val (_, state) = settingsDrawn() ?: return null
         val account = snapshotOrNull()?.account ?: return null
         if (!IphoneRecoveryRows.offered(account)) return null
@@ -8116,7 +8448,7 @@ class IphoneTrustModel(
      * null is answered. [password] is kept nowhere: only the engine's call gets it.
      */
     internal fun makeRecoveryKitAnswering(password: String, after: (RecoveryChangeResult) -> Unit): Job? {
-        if (recoveryAsking != null) return null
+        if (recoveryAwaited) return null
         val (_, state) = settingsDrawn() ?: return null
         val account = snapshotOrNull()?.account ?: return null
         if (!IphoneRecoveryRows.offered(account)) return null
@@ -8140,7 +8472,7 @@ class IphoneTrustModel(
      * is busy; otherwise nothing is asked.
      */
     internal fun openOperatorRecoveryWarning() {
-        if (recoveryAsking != null) return
+        if (recoveryAwaited) return
         val (_, state) = settingsDrawn() ?: return
         val account = snapshotOrNull()?.account ?: return
         if (!IphoneRecoveryRows.offered(account)) return
@@ -8173,7 +8505,7 @@ class IphoneTrustModel(
      * the content is busy; null otherwise.
      */
     private fun standingRecoveryWarning(number: Long): io.silencelen.andvari.core.app.OperatorRecoveryWarning? {
-        if (recoveryAsking != null) return null
+        if (recoveryAwaited) return null
         val (_, state) = settingsDrawn() ?: return null
         val account = snapshotOrNull()?.account ?: return null
         if (!IphoneRecoveryRows.offered(account)) return null
@@ -9811,6 +10143,11 @@ class IphoneTrustModel(
         // And so does a refusal said under a notice of a change that waited, and under a contact's changed key.
         waitingNoticeSaid.clear()
         keyChangedSaid.clear()
+        recoveryPromptSaid.clear()
+        // And so does a refusal said under a changed recovery key or Keep that, with their numbers: their fields are new
+        // after the unlock, so a text typed before the lock never counts after it.
+        operatorPromptSaid.clear()
+        letGoOperatorPrompts()
         // The marks of a kit's retry awaited and of a kit moved on go too: an engine call of a kit from before the lock
         // never holds the press of a kit made after it.
         kitRetrying = null
