@@ -890,7 +890,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
     }
 
     override fun heldVaults(): List<HeldVaultView> = held.map { (id, h) ->
-        HeldVaultView(id, h.name.takeIf { h.readable }, h.reason, h.items.size, h.parked.size, h.expungeAt, h.readable, ownedHere = h.owned)
+        HeldVaultView(id, h.name.takeIf { h.readable }, h.reason, h.items.size, h.parked.size, h.expungeAt, h.readable, ownedHere = h.owned, lostWithCopy = h.parked.size)
     }
 
     override fun heldItems(vaultId: String): List<VaultItem> = held[vaultId]?.takeIf { it.readable }?.items.orEmpty()

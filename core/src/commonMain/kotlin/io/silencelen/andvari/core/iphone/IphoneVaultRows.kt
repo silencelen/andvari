@@ -47,8 +47,17 @@ internal object IphoneVaultRows {
     const val MORE = "vault.more.notDrawn"
     const val CARD = "vault.card"
 
-    /** "Forget this server" on the card of a stopped or damaged server, every id of it under this one. */
+    /**
+     * "Forget this server" on the card of a stopped or damaged server, and of a server moved to an address this device
+     * already holds, every id of it under this one.
+     */
     const val CARD_FORGET = "vault.card.forget"
+
+    /** "Forget the server at the new address" on the card of a server moved to an address this device already holds. */
+    const val CARD_FORGET_OTHER = "vault.card.forgetOther"
+
+    /** The press that follows a move on the card of a moved server, its id this one, a dot and the move's mark ([moveMark]). */
+    const val CARD_FOLLOW = "vault.card.follow"
     const val STOPPED = "vault.stopped"
     const val RESTORED = "vault.restored"
     const val LINK_NOT_USED = "vault.linkNotUsed"
@@ -200,8 +209,13 @@ internal object IphoneVaultRows {
         if (content.state.query != typed) content.setQuery(typed)
     }
 
+    /**
+     * The list, built over [form] under [key]. The server's card is read once here, at the list read: the card's presses
+     * act only while the card on show at a tap is that very object ([cardRows]).
+     */
     fun open(form: IphoneForm, model: IphoneTrustModel, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow>): IphoneRowList {
-        val list = form.list(key, false, false, false) { frame(rows(form, model, now, actions)) }
+        val read = now().instance?.card
+        val list = form.list(key, false, false, false) { frame(rows(form, model, now, actions, read)) }
         searchBack(form, model)
         return list
     }
@@ -219,7 +233,7 @@ internal object IphoneVaultRows {
         if (query.isNotEmpty()) form.typed(SEARCH, query)
     }
 
-    private fun rows(form: IphoneForm, model: IphoneTrustModel, now: () -> AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+    private fun rows(form: IphoneForm, model: IphoneTrustModel, now: () -> AppSnapshot, actions: IphoneActions, read: InstanceCardState?): List<IphoneRow> {
         val s = now()
         val content = model.content.value
         // The item's page, read from the content at every build: an item that is gone draws the list again.
@@ -301,7 +315,7 @@ internal object IphoneVaultRows {
         val searched = state?.items.orEmpty()
         val vault = effectiveVault(model.listVault, state?.vaults.orEmpty())
         val items = listView(searched, model.listByRecent, model.listKind, vault)
-        rows += above(form, model, s, actions, bare = true, handed = state)
+        rows += above(form, model, s, actions, bare = true, handed = state, read = read)
         if (state != null) rows += stateLines(form, model, state, rows.any { it.id == STOPPED }, s, actions)
         rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.PLAIN, false, false, false, true, null)
         if (state != null) rows += controlRows(form, model, s, actions)
@@ -534,7 +548,7 @@ internal object IphoneVaultRows {
      * show, its section ([serverRows]); on a copy stopped at
      * a jump of the server's counter, the note that the settings that ask the server are left out; the server's policy
      * ([policyLines]); the section Vault backup: its title, the answer of its last press [said] where there is one, in the
-     * error look, and its two presses, enabled as [backupEnabled] says; one quiet line for the sections not drawn yet; a
+     * error look, and its two presses, enabled as [backupEnabled] says; the card AutoFill ([IphoneAutofillRows]); one quiet line for the sections not drawn yet; a
      * Lock as the list's; and the lock screen's sign-out ([IphoneLockRows.signOut]), its press or its question, enabled
      * only while neither the engine nor the content ([state]) is busy.
      */
@@ -562,6 +576,7 @@ internal object IphoneVaultRows {
         val backup = backupEnabled(s.busy, state)
         rows += exportPress(form, SETTINGS_BACKUP_BACKUP, IphonePlaceholder.EXPORT_BACKUP, IphonePressStyle.MAIN, backup, ExportKind.BACKUP, actions)
         rows += exportPress(form, SETTINGS_BACKUP_CSV, IphonePlaceholder.EXPORT_CSV, IphonePressStyle.SECOND, backup, ExportKind.CSV, actions)
+        rows += IphoneAutofillRows.rows(form, model, s.busy, contentBusy, actions)
         rows += IphoneQuickUnlockRows.rows(form, model, account.quickUnlock, s, contentBusy, actions)
         if (IphoneTwoStepRows.offered(account)) rows += IphoneTwoStepRows.rows(form, model, account.twoStep, s, contentBusy, actions)
         if (IphoneDevicesRows.offered(account)) rows += IphoneDevicesRows.rows(form, model, account.devices, s, contentBusy, actions)
@@ -935,7 +950,8 @@ internal object IphoneVaultRows {
 
     /**
      * What needs the person above the search, in the phone's order: the server's card ([cardRows]; [bare] where the vault's
-     * own page is drawn with nothing over it, for the content's state [handed]); the line of a stopped server ([stoppedLine]); the lines of a copy stopped at a jump of the server's change counter, where
+     * own page is drawn with nothing over it, for the content's state [handed] and the card [read] at the list read, whose
+     * presses act only on that card); the line of a stopped server ([stoppedLine]); the lines of a copy stopped at a jump of the server's change counter, where
      * [restoredStopSaid] holds; the line of a link this account could not use, with the quiet press that puts it away
      * ([IphoneActions.dismissLinkNotUsed]), enabled only while the engine is not busy; the notices of moves stored outside
      * them ([moveStoredRows]), the notes of moves ([moveNoteRows]) and the notices of changes that waited
@@ -948,12 +964,13 @@ internal object IphoneVaultRows {
         actions: IphoneActions,
         bare: Boolean = false,
         handed: ContentState? = null,
+        read: InstanceCardState? = null,
     ): List<IphoneRow> {
         val a = s.account ?: return emptyList()
         val instance = s.instance
         val card = instance?.card
         val rows = ArrayList<IphoneRow>()
-        if (instance != null) rows += cardRows(form, model, instance, s, actions, bare, handed)
+        if (instance != null) rows += cardRows(form, model, instance, s, actions, bare, handed, read)
         stoppedLine(model, s, a)?.let { rows += IphoneRow.Line(STOPPED, it, IphoneLineLook.ERROR) }
         if (restoredStopSaid(a.serverStopped, a.signedOutByServer, card)) {
             a.restoredStop.forEachIndexed { i, line -> rows += IphoneRow.Line("$RESTORED.$i", IphoneSentences.line(line), IphoneLineLook.ERROR) }
@@ -1178,11 +1195,20 @@ internal object IphoneVaultRows {
 
     /**
      * The server's card as the changed server's screen draws it, its titles, bodies and lines, with the same texts and
-     * looks. For a card that is stopped or damaged, where the vault's own page is drawn with nothing over it ([bare]):
+     * looks. Where the vault's own page is drawn with nothing over it ([bare]): for a card that is stopped or damaged,
      * "Forget this server" with its question ([IphoneAskRows.forgetServer], over the content's state [handed]), its press
-     * enabled only where the question would open ([IphoneTrustModel.forgetServerOpens]). Anywhere else, and for the other
-     * presses of that screen (follow a move or forget the other server, the gate of a changed kind), one quiet line stands
-     * in the press's place; the gate's own question is not drawn here.
+     * enabled only where the question would open ([IphoneTrustModel.forgetServerOpens]); for a move to an address this
+     * device already holds, after its title and body, "Forget the server at the new address"
+     * ([IphoneAskRows.forgetOtherServer]) and "Forget this server" as the changed server's screen draws them, each
+     * enabled only where its question would open ([IphoneTrustModel.forgetOtherOpens],
+     * [IphoneTrustModel.forgetServerOpens]) and, like their questions' presses, only while neither the engine nor the
+     * content is busy; for a move this device can follow, the main press that follows it ([IphoneActions.followMove]),
+     * its id carrying the move's mark ([moveMark]) so that a tap kept from a list that showed another address finds no
+     * row, enabled only while neither the engine nor the content is busy and drawn busy while the engine is; for a
+     * change of kind, the gate as that screen draws it ([IphoneServerRows.kindChangeRows]), its "answer now" held for one
+     * round of put-off cards ([IphoneTrustModel.putOffRound]). These presses act only while the card on show is the very
+     * object [read] at the list read: a tap made after the engine put another card in its place asks nothing, and the
+     * list is read again. Anywhere else one quiet line stands in the presses' place.
      */
     private fun cardRows(
         form: IphoneForm,
@@ -1192,9 +1218,11 @@ internal object IphoneVaultRows {
         actions: IphoneActions,
         bare: Boolean,
         handed: ContentState?,
+        read: InstanceCardState?,
     ): List<IphoneRow> {
         val card = instance.card
         val origin = instance.label.origin
+        val round = model.putOffRound(s)
         val rows = ArrayList<IphoneRow>()
         when (card) {
             is InstanceCardState.Withheld -> rows += cardLine(IphoneText.of(CopyKey.CARD_WITHHELD))
@@ -1205,9 +1233,23 @@ internal object IphoneVaultRows {
                 if (card.alreadyPinnedThere) {
                     rows += IphoneRow.Title("$CARD.title", IphoneText.Plain(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_TITLE), false, false)
                     rows += IphoneRow.Line("$CARD.body", IphoneText.approved(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_BODY, card.toOrigin), IphoneLineLook.PLAIN)
+                    if (bare) {
+                        val same = card === read
+                        rows += IphoneAskRows.forgetOtherServer(card, s, CARD_FORGET_OTHER, form, actions, content = handed, opens = same && model.forgetOtherOpens(card))
+                        rows += IphoneAskRows.forgetServer(instance, s, CARD_FORGET, form, actions, quiet = false, settings = handed, opens = same && model.forgetServerOpens(instance))
+                        return rows
+                    }
+                } else if (bare) {
+                    val enabled = !s.busy && handed?.busy != true && card === read
+                    rows += form.press("$CARD_FOLLOW.${moveMark(card)}", IphoneSentences.placeholder(IphonePlaceholder.FOLLOW_MOVE), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
+                        actions.followMove(card) { run.done() }
+                    }
+                    return rows
                 }
             }
-            is InstanceCardState.KindChanged -> if (card.putOff) {
+            is InstanceCardState.KindChanged -> if (bare) {
+                return rows + IphoneServerRows.kindChangeRows(form, actions, card, card === read, s.busy, CARD, ".$round")
+            } else if (card.putOff) {
                 rows += IphoneRow.Line("$CARD.putOff", IphoneSentences.placeholder(IphonePlaceholder.KIND_CHANGE_PUT_OFF), IphoneLineLook.PLAIN)
             }
             is InstanceCardState.Stopped -> rows += IphoneRow.Line("$CARD.line", IphoneText.of(CopyKey.CARD_FORK), IphoneLineLook.ERROR)
@@ -1228,6 +1270,18 @@ internal object IphoneVaultRows {
     }
 
     private fun cardLine(text: IphoneText): IphoneRow = IphoneRow.Line("$CARD.line", text, IphoneLineLook.PLAIN)
+
+    /**
+     * A short mark of the move [card]: its old origin and its new one, 64-bit FNV-1a over the characters (each part, then
+     * a line break), written in base 36, as the gate's mark is made ([IphoneEntryRows.gateMark]).
+     */
+    internal fun moveMark(card: InstanceCardState.Moved): String {
+        var hash = 0xcbf29ce484222325uL
+        for (text in listOf(card.from.origin, card.toOrigin)) {
+            for (c in text + "\n") hash = (hash xor c.code.toULong()) * 0x100000001b3uL
+        }
+        return hash.toString(36)
+    }
 
     /**
      * The line of a server stopped on this device: a session the server ended says so, with the account's own end line

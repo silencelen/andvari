@@ -83,31 +83,40 @@ internal object IphoneServerRows {
      * read showed ([same]); the two presses of the gate carry the gate's mark ([IphoneEntryRows.gateMark]) in their ids,
      * so that a tap kept from a list that showed another gate finds no row.
      *
-     * "Opened again" is a flag of the form named by that mark: the form forgets it when the screen is left, and the
-     * "not now" clears it. Two cards with the same gate share it, so it can open the gate of a newer card of the same
-     * question; it never presses anything.
+     * "Opened again" is a flag of the form named by that mark and by [round]: the form forgets it when the screen is
+     * left, and the "not now" clears it. Two cards with the same gate share it, so it can open the gate of a newer card
+     * of the same question; it never presses anything. Every id stands under [prefix], so that the open vault's card
+     * draws the same gate under its own ids.
      */
-    private fun kindChangeRows(form: IphoneForm, actions: IphoneActions, card: InstanceCardState.KindChanged, same: Boolean, busy: Boolean): List<IphoneRow> {
+    internal fun kindChangeRows(
+        form: IphoneForm,
+        actions: IphoneActions,
+        card: InstanceCardState.KindChanged,
+        same: Boolean,
+        busy: Boolean,
+        prefix: String = "serverChanged",
+        round: String = "",
+    ): List<IphoneRow> {
         val enabled = !busy && same
-        val body = IphoneEntryRows.trustGateBody("serverChanged.gate", card.gate)
+        val body = IphoneEntryRows.trustGateBody("$prefix.gate", card.gate)
         val mark = IphoneEntryRows.gateMark(card.gate, body)
-        val opened = "serverChanged.opened.$mark"
+        val opened = "$prefix.opened.$mark$round"
         val rows = ArrayList<IphoneRow>()
         if (card.putOff && !form.flag(opened)) {
-            rows += IphoneRow.Line("serverChanged.putOff", IphoneSentences.placeholder(IphonePlaceholder.KIND_CHANGE_PUT_OFF), IphoneLineLook.PLAIN)
-            rows += form.press("serverChanged.answerNow", IphoneSentences.placeholder(IphonePlaceholder.KIND_CHANGE_ANSWER_NOW), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            rows += IphoneRow.Line("$prefix.putOff", IphoneSentences.placeholder(IphonePlaceholder.KIND_CHANGE_PUT_OFF), IphoneLineLook.PLAIN)
+            rows += form.press("$prefix.answerNow", IphoneSentences.placeholder(IphonePlaceholder.KIND_CHANGE_ANSWER_NOW), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
                 form.setFlag(opened, true)
                 run.done()
             }
             return rows
         }
         rows += body
-        rows += form.press("serverChanged.notNow.$mark", IphoneText.Plain(IphoneApproved.GATE_KIND_CHANGE_NOT_NOW), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+        rows += form.press("$prefix.notNow.$mark", IphoneText.Plain(IphoneApproved.GATE_KIND_CHANGE_NOT_NOW), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
             form.setFlag(opened, false)
             actions.kindChangeNotNow(card)
             run.done()
         }
-        rows += form.press("serverChanged.accept.$mark", IphoneEntryRows.trustGateConfirmLabel(card.gate), null, IphonePressStyle.MAIN, enabled, busy, emptyList()) { _, run ->
+        rows += form.press("$prefix.accept.$mark",IphoneEntryRows.trustGateConfirmLabel(card.gate), null, IphonePressStyle.MAIN, enabled, busy, emptyList()) { _, run ->
             actions.acceptKindChange(card) { run.done() }
         }
         return rows

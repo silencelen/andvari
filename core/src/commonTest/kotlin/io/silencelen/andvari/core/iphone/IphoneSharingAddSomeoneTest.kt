@@ -435,6 +435,8 @@ class IphoneSharingAddSomeoneTest {
         b.ready(person("ann", "Ann"))
         val screen = assertNotNull(b.api.members)
         val page = b.ids()
+        assertEquals(page.indexOf(IphoneSharingRows.PEOPLE_OPEN) + 1, page.indexOf(IphoneSharingRows.LINKS), "the people's press, then the links' press: $page")
+        assertEquals(page.indexOf(IphoneSharingRows.MORE) - 1, page.indexOf(IphoneSharingRows.LINKS), "then the page's last line: $page")
         b.actions.closeSharing()
         b.seen()
         b.api.members = screen
@@ -460,8 +462,8 @@ class IphoneSharingAddSomeoneTest {
         b.open()
         assertTrue(b.shows(), "the Sharing page shows")
         // With the contacts open, the presses that add them stand in the opening press's place, and the presses that open
-        // a comparison of codes stand at the page's end.
-        assertEquals(page.filter { it != ADD }, b.ids().filter { !it.startsWith("$ADD.") && !it.startsWith("vault.sharing.compare.") }, "the Sharing page")
+        // a comparison of codes stand at the page's end, in place of the press that opens the people.
+        assertEquals(page.filter { it != ADD && it != IphoneSharingRows.PEOPLE_OPEN }, b.ids().filter { !it.startsWith("$ADD.") && !it.startsWith("vault.sharing.compare.") }, "the Sharing page")
 
         b.api.members = null
         b.seen()

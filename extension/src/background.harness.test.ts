@@ -692,3 +692,37 @@ test("a stored pin whose origin is not its namespace's is damaged and blocks the
   const info = await w2.popup({ type: "serverInfo" });
   assert.deepEqual(info.block, { kind: "pin_damaged", origin: A });
 });
+
+// ---- the update check on a self-hosted server ----
+
+test("a self-hosted server's origin is sent no update request, and no offer is shown", async () => {
+  const { world, server, w } = await signedInWorld();
+  await w.alarm("updatecheck");
+  await w.popup({ type: "serverInfo" });
+  const downloads = world.log.filter((l) => l.path.startsWith("/downloads"));
+  assert.equal(downloads.length, 0, "no request for the manifest or its signature left");
+  const st = await w.popup({ type: "updateStatus" });
+  assert.equal(st.latest, null);
+  assert.equal(st.chromeUrl, null);
+  assert.equal(st.firefoxUrl, null);
+  assert.equal(st.quietReason, null, "and no quiet line either");
+  assert.ok(world.dialed(server.origin).length > 0, "the session itself did talk to its server");
+});
+
+// ---- the server out of reach ----
+
+test("an unlocked session with every request failing still fills a login it already holds", async () => {
+  const { world, server, w } = await signedInWorld({ setup: ({ acct }) => void acct.addItem(acct.personalVaultId, login("site")) });
+  world.servers.delete(server.origin); // from here every fetch throws "fetch failed"
+  const before = world.log.length;
+  await w.alarm("resync");
+  assert.ok(world.log.length > before, "a request was tried and failed");
+  assert.equal((await w.popup({ type: "status" })).unlocked, true, "the session stays unlocked");
+  const m = await w.page({ type: "matches", host: "site.example" }, 3, SITE);
+  assert.equal(m.matches.length, 1, "the held login is offered");
+  const r = await w.page({ type: "reveal", itemId: m.matches[0].itemId, host: "site.example" }, 3, SITE);
+  assert.equal(r.secret?.password, "site-pw", "and it fills");
+  // The server is served again, so the worker's own retry of the failed pull ends and the run can finish.
+  world.servers.set(server.origin, server);
+  await w.alarm("resync");
+});

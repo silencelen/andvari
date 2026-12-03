@@ -316,6 +316,9 @@ class FakeVault internal constructor(val vaultId: String, var name: String) {
     /** A change this device signed for it waits for the server's acknowledgement. */
     var changeWaiting: Boolean = false
 
+    /** How many changes made here that never reached the server a removal from this device drops ([io.silencelen.andvari.core.app.SharedVaultRow.lostWithCopy]). */
+    var lostWithCopy: Int = 0
+
     /** The change this device signed for it and keeps to send again, as the engine describes it ([SharedVaultRow.waiting]). */
     internal var waiting: FakeWaiting? = null
 

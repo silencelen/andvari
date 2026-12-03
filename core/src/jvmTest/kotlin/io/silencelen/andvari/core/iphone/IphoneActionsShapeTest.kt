@@ -75,6 +75,7 @@ class IphoneActionsShapeTest {
     private val modelCalls = listOf(
         "start", "openedAsTheApp", "returnedToForeground", "networkReturned", "touched", "tick", "backgrounded",
         "wentAway", "lock", "uncoverKit", "openLink", "isAppLink", "onSnapshot", "dismissWentWrong", "clearSaid",
+        "autofillProviderIs", "takeAutofillSettingsAsk", "autofillSettingsAnswered",
     )
 
     /** The steps of a sign-out's confirmation, by the name Swift sees. */

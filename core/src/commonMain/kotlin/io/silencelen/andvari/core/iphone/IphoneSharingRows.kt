@@ -26,7 +26,8 @@ import io.silencelen.andvari.core.trust.MemberRole
  * ownership offer (Become the owner, Cancel the offer) and the presses that end or bring back the membership (Restore,
  * Delete, Leave), the name field and the press that creates a shared vault, the shared vaults this account deleted
  * recently with Restore, while the contacts are open the press Compare codes of each contact whose codes can be
- * compared ([compareRows]),
+ * compared ([compareRows]), while the contacts are not open the press that opens the page of the account's people
+ * ([peopleRows]), the press that opens the account's links ([linksPress]),
  * and one quiet line for what the page does not draw yet. Those presses are the only ones on it that act; the vaults'
  * other rows change nothing. Every row is made from the snapshot
  * of this drawing, so a vault that leaves the account's list leaves the page. A name a person or a server chose is shown
@@ -149,10 +150,12 @@ internal object IphoneSharingRows {
     const val MEMBER_ROLE = "vault.sharing.members.role"
     const val ROLE_ALLOWS = "allows"
 
-    /** A member's press Remove and its question, and Remove from the list, by the model's number of the member; the quiet line where moving everything stands. */
+    /**
+     * A member's press Remove and its question, and Remove from the list, by the model's number of the member; the
+     * question's press Move everything ends in [MOVE_EVERYTHING].
+     */
     const val MEMBER_REMOVE = "vault.sharing.members.remove"
     const val MEMBER_UNLIST = "vault.sharing.members.unlist"
-    const val MOVE_EVERYTHING_NOT_DRAWN = "moveEverything.notDrawn"
 
     /** A member's press Make owner and its question, by the model's number of the member; the question's body line. */
     const val MEMBER_OFFER = "vault.sharing.members.offer"
@@ -202,6 +205,8 @@ internal object IphoneSharingRows {
         rows += createRows(form, actions)
         rows += deletedRows(form, actions)
         rows += compareRows(form, account, actions)
+        rows += peopleRows(form, account, actions)
+        rows += linksPress(form, actions)
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
     }
@@ -235,6 +240,18 @@ internal object IphoneSharingRows {
         )
     }
 
+    /** The press that opens the account's links, whose page ([IphoneLinksRows]) stands in this page's place while they stand. */
+    const val LINKS = "vault.sharing.links"
+
+    /**
+     * Android's quiet press that opens the engine's links screen ([IphoneActions.openLinks]), enabled while nothing is
+     * busy and no ask of the page runs. While the links stand the rows draw their own page in place of this one.
+     */
+    private fun linksPress(form: IphoneForm, actions: IphoneActions): IphoneRow =
+        form.press(LINKS, IphoneSentences.placeholder(IphonePlaceholder.LINKS), null, IphonePressStyle.QUIET, actions.sharingCreateFree, false, emptyList()) { _, run ->
+            actions.openLinks { run.done() }
+        }
+
     /** The title over the contacts whose codes can be compared, and what a row of one carries before its place. */
     const val COMPARE_TITLE = "vault.sharing.compare.title"
     private const val COMPARE_AT = "vault.sharing.compare"
@@ -258,12 +275,41 @@ internal object IphoneSharingRows {
         rows += IphoneRow.Title(COMPARE_TITLE, IphoneSentences.placeholder(IphonePlaceholder.PEOPLE), true, false)
         for (c in offered) {
             val n = actions.compareNumber(c)
-            rows += IphoneRow.Line("$COMPARE_AT.$n.$COMPARE_WHO", IphoneText.Plain(label(c.label)), IphoneLineLook.PLAIN)
-            rows += form.press("$COMPARE_AT.$n", IphoneText.of(CopyKey.COMPARE_CODES), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
-                actions.openCompare(n) { run.done() }
-            }
+            rows += IphoneRow.Line("${compareRowId(n)}.$COMPARE_WHO", IphoneText.Plain(label(c.label)), IphoneLineLook.PLAIN)
+            rows += comparePress(form, n, free, actions)
         }
         return rows
+    }
+
+    /** The id of the press Compare codes of the contact of number [number] ([IphoneActions.compareNumber]). */
+    internal fun compareRowId(number: Long): String = "$COMPARE_AT.$number"
+
+    /**
+     * The press Compare codes of the contact of number [number], enabled where [enabled], which opens the comparison with
+     * that contact ([IphoneActions.openCompare]); the Sharing page and the page of the people draw the same press.
+     */
+    internal fun comparePress(form: IphoneForm, number: Long, enabled: Boolean, actions: IphoneActions): IphoneRow =
+        form.press(compareRowId(number), IphoneText.of(CopyKey.COMPARE_CODES), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.openCompare(number) { run.done() }
+        }
+
+    /** The quiet press that opens the page of the account's people. */
+    const val PEOPLE_OPEN = "vault.sharing.people"
+
+    /**
+     * Where the contacts are not open, the quiet press that opens the account's people as a page of their own
+     * ([IphoneActions.openPeople], [IphonePeopleRows]), as Android opens its section of people by one press. It is
+     * enabled while nothing is busy, no ask of the page runs and no vault's members are open: contacts opened under a
+     * vault's members are drawn there instead ([addRows], [compareRows]).
+     */
+    private fun peopleRows(form: IphoneForm, account: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
+        if (account.contacts != null) return emptyList()
+        val enabled = actions.sharingCreateFree && account.members == null
+        return listOf(
+            form.press(PEOPLE_OPEN, IphoneSentences.placeholder(IphonePlaceholder.PEOPLE), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.openPeople { run.done() }
+            },
+        )
     }
 
     /**
@@ -416,8 +462,9 @@ internal object IphoneSharingRows {
      * The press Remove of [m], directly after its press Change role and under the same condition, in Android's quieter
      * look; it is enabled while nothing is busy and no ask of the page runs, an owner too, as on Android, and it only
      * opens the question ([IphoneActions.removeMember]). Where that question stands for [m]
-     * ([IphoneActions.memberRemoveAsked]), it stands in the press's place: the engine's warning, then, quiet, one line
-     * where Android offers to move everything to a new vault, as that is not drawn; its yes
+     * ([IphoneActions.memberRemoveAsked]), it stands in the press's place: the engine's warning, then the press Move
+     * everything, quiet as Android draws it beside Cancel and enabled as the yes is, which closes the question and opens
+     * the move's page for [m], the row it was drawn with ([IphoneActions.moveEverythingRemoving]); its yes
      * ([IphoneActions.confirmRemoveMember]) and its cancel ([IphoneActions.cancelRemoveMember]).
      */
     private fun removeRows(form: IphoneForm, screen: MembersScreen, m: MemberRow, actions: IphoneActions): List<IphoneRow> {
@@ -433,7 +480,9 @@ internal object IphoneSharingRows {
                 actions.cancelRemoveMember(number)
                 run.done()
             }
-            val more = IphoneRow.Line("$at.$MOVE_EVERYTHING_NOT_DRAWN", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+            val more = form.press("$at.$MOVE_EVERYTHING", IphoneText.of(CopyKey.MOVE_EVERYTHING), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.moveEverythingRemoving(number, m) { run.done() }
+            }
             return listOf(IphoneRow.Ask(at, memberRemoveQuestion(), listOf(more), yes, no, false))
         }
         return listOf(

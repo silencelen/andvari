@@ -303,6 +303,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     HELD_ITEM_COUNT("items", words = "Items: {0}"),
     HELD_COPY_TO_PERSONAL("copy its items to your personal vault", words = "Copy its items to your personal vault"),
     HELD_REMOVE_CONFIRM("remove this computer's copy? the server is not told", words = "Remove this vault's copy from this device? Nothing is sent to the server."),
+    HELD_REMOVE_CONFIRM_WAITING_ONE("remove this computer's copy? one change made on this computer has not reached the server and is lost with the copy; nothing is sent to the server"),
+    HELD_REMOVE_CONFIRM_WAITING("remove this computer's copy? this many changes made on this computer have not reached the server and are lost with the copy; nothing is sent to the server (count)"),
     MOVE_OR_COPY("move or copy to another vault", words = "Move or copy to another vault"),
     COPY_TO_ANOTHER_VAULT("copy to another vault (an item that may only be viewed is copied, never moved)", words = "Copy to another vault"),
     MOVE_NO_TARGETS("no other vault can take it", words = "There's no other vault this item can go to."),

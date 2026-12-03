@@ -295,6 +295,13 @@ class OptInCacheFiles(private val dir: File, private val within: File, private v
      */
     override fun rename(from: String, to: String): Boolean = files.rename(from, to)
 
+    /**
+     * The rename above is expected to carry the copy where its database is a plain file and no file of the copy's is at
+     * the new names: read from the folder, without opening the copy, so its files go as they were left.
+     */
+    override fun renameExpected(from: String, to: String): Boolean =
+        SafeDelete.isRealFile(File(dir, from)) && (listOf("") + BESIDE_DATABASE).none { there(File(dir, to + it)) }
+
     override fun open(fileName: String, userId: String): VaultCache {
         val keep = keep()
         // A copy whose mark says it stopped is opened as it is, whatever the switch says: it goes only by its person, so

@@ -14,7 +14,7 @@ import { initSodium } from "../crypto/sodium";
 import { Account } from "./account";
 import { type ClientStateStore, memoryClientState } from "./accountstatesync";
 import { type FakeRole, FakeSharedLogs } from "./fakesharedlogs.testkit";
-import { IdbVaultCache, openVaultCache, type VaultCache } from "./idbcache";
+import { IdbVaultCache, openVaultCache, type VaultCache, vaultDbName } from "./idbcache";
 import { type ItemWire, SyncIntegrityError, VaultStore } from "./store";
 
 /**
@@ -654,17 +654,72 @@ describe("VaultStore durable offline cache (S2, design §D)", () => {
       expect(store.cacheDemoted).toBe(true);
       expect(store.cacheDurable).toBe(false); // swapped to NullCache
 
-      // The wipe landed: reopening the account's DB sees a FRESH, empty cache…
+      // Demoted, not deleted: reopening the account's DB sees the copy as it was left…
       const reopened = (await openVaultCache(s.member.account.userId)) as IdbVaultCache;
-      expect(await reopened.cursor()).toBe(0);
-      expect(await reopened.envelopes()).toEqual([]);
+      expect(await reopened.cursor()).toBe(5);
+      expect((await reopened.envelopes()).map((r) => r.itemId)).toEqual([s.itemId]);
       // …and later pulls run cache-less but fine, writing nothing.
       api.queue.push(emptySync(10));
       await expect(store.sync()).resolves.toBeUndefined();
-      expect(await reopened.cursor()).toBe(0);
+      expect(await reopened.cursor()).toBe(5);
     } finally {
       warn.mockRestore();
     }
+  });
+
+  for (const queued of [1, 0]) {
+    it(`3 pull commits that do not land with ${queued} unsent change(s) queued: demoted, and the database and its queue stay`, async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const { s, api, cache, store } = await seeded(); // memory + disk at 5
+        const userId = s.member.account.userId;
+        for (let i = 0; i < queued; i++) {
+          await cache.enqueue({ mutationId: `waiting-${i}`, op: "delete", itemId: s.itemId, vaultId: s.vaultId, baseItemRev: 1 });
+        }
+        // The row stays queued through the flushes: the store sees an empty queue, the disk keeps it.
+        vi.spyOn(cache, "pending").mockResolvedValue([]);
+        vi.spyOn(cache, "cursor").mockRejectedValue(new Error("quota reached"));
+        for (const rev of [6, 7, 8]) {
+          api.queue.push(emptySync(rev));
+          await store.sync();
+        }
+        expect(store.cacheDemoted).toBe(true);
+        expect(store.cacheDurable).toBe(false);
+        expect(api.pushes).toEqual([]);
+        // What waits is counted from the copy as it is, never as nothing.
+        expect(await store.unsentChangeCount()).toBe(queued);
+
+        const reopened = (await openVaultCache(userId)) as IdbVaultCache;
+        expect(reopened).toBeInstanceOf(IdbVaultCache);
+        expect(await reopened.cursor()).toBe(5);
+        expect((await reopened.pending()).map((m) => m.mutationId)).toEqual(queued === 1 ? ["waiting-0"] : []);
+        reopened.close();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  }
+
+  it("a session whose copy did not open runs without it, says so, and does not count its unsent changes as none", async () => {
+    const s = await scenario();
+    const userId = s.member.account.userId;
+    const first = (await openVaultCache(userId)) as IdbVaultCache;
+    await first.enqueue({ mutationId: "waiting", op: "delete", itemId: s.itemId, vaultId: s.vaultId, baseItemRev: 1 });
+    first.close();
+    await new Promise<void>((resolve, reject) => {
+      const r = g.indexedDB!.open(vaultDbName(userId), 2); // a later build's schema
+      r.onsuccess = () => {
+        r.result.close();
+        resolve();
+      };
+      r.onerror = () => reject(r.error);
+    });
+
+    const cache = await openVaultCache(userId);
+    expect(cache.durable).toBe(false);
+    const { store } = memberStore(s, new FakeApi().asClient(), s.member.account, cache);
+    expect(store.cacheDemoted).toBe(true);
+    await expect(store.unsentChangeCount()).rejects.toThrow(); // cannot be read: never "nothing waits"
   });
 
   it("a browser-forced close — reads fall back, writes silently no-op, nothing throws — still reaches demotion after 3 non-landing pulls (§D.1)", async () => {

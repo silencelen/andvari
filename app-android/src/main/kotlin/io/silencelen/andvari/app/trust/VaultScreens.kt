@@ -308,12 +308,20 @@ private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
     if (confirmRemove && v.canRemoveFromDevice) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
-            text = { Say(Placeholder.HELD_REMOVE_CONFIRM) },
+            text = { Say(removeQuestion(v.lostWithCopy)) },
             confirmButton = { TextButton(onClick = { confirmRemove = false; model.act { vaults.removeFromThisDevice(v) } }) { Say(CopyKey.REMOVE_FROM_THIS_DEVICE) } },
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Say(CopyKey.CANCEL) } },
         )
     }
 }
+
+/**
+ * The question before "Remove from this device", on a shared vault's row and on a held copy's: with [lost] changes made
+ * on this device that have not reached the server and go with the copy, it names them (one, or how many); with none, it
+ * is the plain question.
+ */
+internal fun removeQuestion(lost: Int): UiText =
+    if (lost <= 0) UiText.ph(Placeholder.HELD_REMOVE_CONFIRM) else counted(lost.toLong(), Placeholder.HELD_REMOVE_CONFIRM_WAITING, Placeholder.HELD_REMOVE_CONFIRM_WAITING_ONE)
 
 /**
  * The vault page's head, as the current app's: the vault's name as the card's title, with Rename beside it for a shared

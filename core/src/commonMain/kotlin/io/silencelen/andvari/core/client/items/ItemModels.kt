@@ -206,6 +206,8 @@ data class HeldVaultView(
      * accepted the same invitation ([VaultKeySource.declinedAfterAccept]). Nothing in this version sets it.
      */
     val declinedAfterAccept: Boolean = false,
+    /** How many of the person's changes "Remove from this device" drops with this copy ([ItemEngine.lostWithCopy]). */
+    val lostWithCopy: Int = 0,
 )
 
 /**

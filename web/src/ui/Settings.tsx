@@ -8,7 +8,7 @@ import { qrModules } from "../vendor/qrcode-generator";
 import { Account, ReauthFailedError, ReauthStaleSessionError } from "../vault/account";
 import { PasswordRuleRefused } from "../vault/kitflow";
 import { SERVER_REFUSED_PROOF, TWO_STEP_CHECK_FAILED, TWO_STEP_QR_LABEL, TWO_STEP_REQUIRED_HERE, TWO_STEP_SECRET_CLEARS, TWO_STEP_TITLE, TWO_STEP_TURN_ON, TWO_STEP_TURNED_ON } from "./copy";
-import { fill, kdfRefusalText, OFFLINE_COPY_ABOUT, passwordRuleText, OFFLINE_COPY_LIMIT, OFFLINE_SETTINGS_WAIT, SERVER_KEYS_NOT_KNOWN_SETTINGS, TOTP_OFF_PASSWORD_LABEL, TOTP_WRONG_CODE, TOTP_WRONG_PASSWORD } from "./copy";
+import { fill, kdfRefusalText, OFFLINE_COPY_ABOUT, OFFLINE_COPY_KEPT_NOT_USED, passwordRuleText, OFFLINE_COPY_LIMIT, OFFLINE_SETTINGS_WAIT, SERVER_KEYS_NOT_KNOWN_SETTINGS, TOTP_OFF_PASSWORD_LABEL, TOTP_WRONG_CODE, TOTP_WRONG_PASSWORD } from "./copy";
 import { UNSENT_ALL_SENT, UNSENT_SEND_FIRST, UNSENT_SEND_FIRST_FAILED, unsentLine } from "./copy";
 import { unsentArmStep } from "./SignOutLink";
 import type { VaultStore } from "../vault/store";
@@ -362,10 +362,7 @@ export function OfflineCopyBody({
             </div>
           )}
           {model.demoted && (
-            <Msg kind="err">
-              Offline copy unavailable — storage error. This browser couldn't keep the copy up to
-              date, so it was removed for this session; it will be re-created at your next unlock.
-            </Msg>
+            <Msg kind="err">{OFFLINE_COPY_KEPT_NOT_USED}</Msg>
           )}
           {model.enabled && !model.demoted && !model.durable && (
             <p className="muted">

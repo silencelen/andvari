@@ -523,3 +523,77 @@ test("an older pull that opened V's rows before a newer pull dropped V's key, fi
   assert.ok(!offered.includes("shared") && !offered.includes("shared 2"), "none of V's items is offered for filling on a page");
   assert.ok(!restored.includes("shared") && !restored.includes("shared 2"), "none of V's items is in the snapshot that a restored worker reads");
 });
+
+// ---- the one-time code add: the answers the popup's paste-add can get ----
+
+const KEY_ONE = "JBSWY3DPEHPK3PXP";
+
+/** An unlocked session with one personal login (with or without a one-time code already) and its item id. */
+async function totpWorld(totp?: string) {
+  const made = await signedInWorld({
+    setup: ({ acct }: { acct: Acct }) => void acct.addItem(acct.personalVaultId, { type: "login", name: "own", login: { username: "own", password: "own-pw", uris: [SITE], ...(totp === undefined ? {} : { totp }) } }),
+  });
+  const w = made.w as W;
+  const itemId = ((await w.popup({ type: "allItems" })).items as { itemId: string }[])[0]!.itemId;
+  return { ...made, w, itemId };
+}
+
+test("a one-time code added to a login that already has one is refused as exists, and nothing is sent", async () => {
+  const { server, w, itemId } = await totpWorld(`otpauth://totp/andvari?secret=${KEY_ONE}`);
+  const r = await w.popup({ type: "setTotp", itemId, totp: "GEZDGNBVGY3TQOJQ" });
+  assert.equal(r.ok, false);
+  assert.equal(r.code, "exists");
+  assert.equal(server.pushes.length, 0, "no write left the browser");
+});
+
+test("a one-time code that is not a valid key is refused as invalid, and nothing is sent", async () => {
+  const { server, w, itemId } = await totpWorld();
+  for (const bad of ["not a key!", "otpauth://totp/x", "   "]) {
+    const r = await w.popup({ type: "setTotp", itemId, totp: bad });
+    assert.equal(r.ok, false, bad);
+    assert.equal(r.code, "invalid", bad);
+  }
+  assert.equal(server.pushes.length, 0, "no write left the browser");
+  const ok = await w.popup({ type: "setTotp", itemId, totp: KEY_ONE });
+  assert.equal(ok.ok, true, "the same item still takes a valid key afterwards");
+});
+
+test("a one-time code whose put the server answers as a conflict has landed: it answers ok and the key is kept", async () => {
+  const { server, w, itemId } = await totpWorld();
+  // The server applied the write over a newer revision (a conflict is a write that landed, never a refusal).
+  let sent = 0;
+  (server as unknown as Overridable).override = (m, p, body) => {
+    if (m !== "POST" || p !== "/api/v1/sync/push") return null;
+    sent++;
+    return json(200, { rev: 9, results: body.mutations.map((x: { mutationId: string }) => ({ mutationId: x.mutationId, status: "conflict" })) });
+  };
+  const r = await w.popup({ type: "setTotp", itemId, totp: KEY_ONE });
+  assert.deepEqual(r, { ok: true });
+  assert.equal(sent, 1, "one write was sent");
+  // The added key is now there, so a second add is refused as exists.
+  assert.equal((await w.popup({ type: "setTotp", itemId, totp: "GEZDGNBVGY3TQOJQ" })).code, "exists");
+});
+
+// ---- a shared vault that came back: its items open for a fill, and none is written ----
+
+test("a shared vault served again after a removal: its item fills, and a one-time code added to it is refused with nothing sent", async () => {
+  const { server, acct, w, v } = await sharedWorld();
+  const held = withdraw(acct, v);
+  await w.alarm("resync");
+  acct.grants.push(...held.grants);
+  acct.items.push(...held.rows);
+  await w.alarm("resync");
+  await w.popup({ type: "lock" });
+  assert.equal((await w.popup({ type: "unlock", email: acct.email, password: acct.password })).ok, true);
+  const host = new URL(SITE).host;
+  const found = (await w.page({ type: "matches", host }, 3, SITE)).matches as { itemId: string; name: string }[];
+  const shared = found.find((m) => m.name === "shared");
+  assert.ok(shared, "the shared vault's login is offered for the page");
+  const r = await w.page({ type: "reveal", itemId: shared.itemId, host }, 3, SITE);
+  assert.equal(r.secret?.password, "shared-pw", "and it fills");
+  const before = server.pushes.length;
+  const refused = await w.popup({ type: "setTotp", itemId: shared.itemId, totp: KEY_ONE });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, "read_only");
+  assert.equal(server.pushes.length, before, "nothing was written for the shared vault's item");
+});

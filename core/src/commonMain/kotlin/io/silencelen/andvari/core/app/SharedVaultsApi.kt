@@ -110,6 +110,13 @@ class SharedVaultRow internal constructor(
      * [WaitingChanges.closeFrozenMove]. Null otherwise. Additive.
      */
     val frozenMoveClose: CopyLine? = null,
+    /**
+     * Where [canRemoveFromDevice]: how many changes made on this device that have not reached the server
+     * [SharedVaultsApi.removeFromThisDevice] drops with the copy (queued, refused and kept, or parked with a held copy),
+     * read when the row was drawn; the question before the removal names them. 0 when none, and on every row that
+     * offers no removal. Additive.
+     */
+    val lostWithCopy: Int = 0,
 ) {
     /**
      * [CopyKey.VAULT_DELETED_NO_DAY] for a [deleted] vault whose grace end the server did not serve ([purgeAtMs] 0): the

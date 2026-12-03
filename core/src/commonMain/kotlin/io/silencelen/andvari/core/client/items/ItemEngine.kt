@@ -1070,21 +1070,42 @@ class ItemEngine(
     }
 
     /** The vaults in the holding area ("Recently removed"). */
-    fun heldVaults(): List<HeldVaultView> = store.heldVaults().map { h ->
-        val id = h.vault.vaultId
-        val name = withKey(id) { codec.vaultName(it, id, h.vault.metaBlob) }
-        val readable = keys.withKey(id) { true } == true
-        // The items a copy into the personal vault would still make ([heldToCopy]); the served rows not yet copied when
-        // they cannot be read.
-        val count = (if (readable) (guard { heldToCopy(id) } as? ItemResult.Ok)?.value?.count { !it.deleted } else null)
-            ?: heldSaved(id).let { done -> h.items.count { it.itemId !in done } }
-        HeldVaultView(
-            id, name, h.reason, count, h.parked.size, h.expungeAt, readable = readable,
-            ownedHere = h.grant?.let { it.userId == userId && it.role == VaultAccess.ROLE_OWNER } == true,
-            addedAgain = keys.heldClosedAsMemberAgain(id),
-            declinedAfterAccept = keys.declinedAfterAccept(id),
-        )
+    fun heldVaults(): List<HeldVaultView> {
+        val queued = store.queueInOrder().mapTo(HashSet()) { it.first.mutationId }
+        return store.heldVaults().map { h ->
+            val id = h.vault.vaultId
+            val name = withKey(id) { codec.vaultName(it, id, h.vault.metaBlob) }
+            val readable = keys.withKey(id) { true } == true
+            // The items a copy into the personal vault would still make ([heldToCopy]); the served rows not yet copied
+            // when they cannot be read.
+            val count = (if (readable) (guard { heldToCopy(id) } as? ItemResult.Ok)?.value?.count { !it.deleted } else null)
+                ?: heldSaved(id).let { done -> h.items.count { it.itemId !in done } }
+            HeldVaultView(
+                id, name, h.reason, count, h.parked.size, h.expungeAt, readable = readable,
+                ownedHere = h.grant?.let { it.userId == userId && it.role == VaultAccess.ROLE_OWNER } == true,
+                addedAgain = keys.heldClosedAsMemberAgain(id),
+                declinedAfterAccept = keys.declinedAfterAccept(id),
+                lostWithCopy = parkedLost(h, queued),
+            )
+        }
     }
+
+    /**
+     * How many of the person's changes [removeFromDevice] would drop with [vaultId]'s copy, read now: for a held copy,
+     * the changes parked with it; otherwise the vault's changes not sent yet, queued or refused and kept, each once. 0 for
+     * a vault whose removal is refused (the personal vault, a verified one). A change can be in one place only here: the
+     * queue keeps a refused change as its own row, marked, so the two are never added up twice.
+     */
+    fun lostWithCopy(vaultId: String): Int {
+        val queue = store.queueInOrder()
+        store.getHeld(vaultId)?.let { h -> return parkedLost(h, queue.mapTo(HashSet()) { it.first.mutationId }) }
+        if (vaultId == keys.personalVaultId || keys.access(vaultId)?.standing == VaultStanding.VERIFIED) return 0
+        return queue.filter { it.first.vaultId == vaultId }.distinctBy { it.first.mutationId }.size
+    }
+
+    /** A held copy's parked changes that its removal drops: each once, and none that is still queued (the queue keeps it). */
+    private fun parkedLost(h: HeldVault, queued: Set<String>): Int =
+        h.parked.distinctBy { it.mutationId }.count { it.mutationId !in queued }
 
     /**
      * The held items of [vaultId], decrypted for reading and copying out. Empty when the trust engine no longer offers
@@ -1242,6 +1263,19 @@ class ItemEngine(
      */
     fun outbound(): Outbound? = kotlinx.atomicfu.locks.synchronized(outboundLock) { outboundNow }
 
+    /** Told how rows leave the queue: for good by the server's answer, or folded into a later row of the same item. */
+    interface QueueWatch {
+        /** The server answered [mutationId] for good (it took it, or refused it for good): it is never sent again. */
+        fun answered(mutationId: String)
+
+        /** [rows] left the queue folded into the row [into], which goes in their place; null: dropped with their item. */
+        fun folded(rows: List<String>, into: String?)
+    }
+
+    /** The watch of this engine's queue, told after each such change is in the store; null: nobody watches. */
+    @kotlin.concurrent.Volatile
+    var queueWatch: QueueWatch? = null
+
     private suspend fun settleBatch(chunk: List<Mutation>, answer: WireResult<io.silencelen.andvari.core.model.wire.PushResponse>, displaced: MutableList<Displaced>): Boolean {
         val resp = when (val r = answer) {
             is WireResult.Ok -> r.value
@@ -1294,6 +1328,7 @@ class ItemEngine(
                         store.dequeue(m.mutationId)
                     }
                     pendingDocCache.remove(m.mutationId)
+                    queueWatch?.answered(m.mutationId)
                 }
             }
             progressed = true
@@ -1411,6 +1446,7 @@ class ItemEngine(
         store.atomically { keepRefused(listOf(m)) }
         replayedMutationIds.remove(m.mutationId)
         pendingDocCache.remove(m.mutationId)
+        queueWatch?.answered(m.mutationId)
         val refusal = ItemFailure.Refused(reason, if (reason == WireErrors.ITEM_ATTACHMENT_QUOTA || reason == WireErrors.BODY_TOO_LARGE) 413 else 400)
         kotlinx.atomicfu.locks.synchronized(refusalLock) { refusedForGood[m.itemId] = refusal }
         rejectedMutationIds[m.mutationId] = reason
@@ -1692,7 +1728,7 @@ class ItemEngine(
             // dropped row's base rev under a fresh mutationId. The rows are dequeued only once the seal succeeded.
             val folded = if (baseItemRev != null) null else queuedPutsToFold(id)
             val m = putMutation(provenance, id, doc, folded?.base ?: baseItemRev ?: existing?.rev ?: 0)
-            if (folded != null) dequeueFolded(folded)
+            if (folded != null) dequeueFolded(folded, m.mutationId)
             // Sealed; push queues it before its first wait.
             queued()
             sendOrQueue(m, folded)?.also { waits = m } ?: reconcileAfterWrite(m).also { sent = m.item?.blob }
@@ -1728,11 +1764,13 @@ class ItemEngine(
         return FoldedPuts(rows.first().baseItemRev, rows)
     }
 
-    private fun dequeueFolded(folded: FoldedPuts) {
+    /** The rows of [folded] leave the queue: [into] is the row that goes in their place, null where none does. */
+    private fun dequeueFolded(folded: FoldedPuts, into: String?) {
         for (id in folded.mutationIds) {
             store.dequeue(id)
             pendingDocCache.remove(id)
         }
+        queueWatch?.folded(folded.mutationIds, into)
     }
 
     /**
@@ -1799,7 +1837,7 @@ class ItemEngine(
         val existing = store.getItem(itemId)
         if (existing == null) {
             // A queued, never-sent new item: dropping its queued puts is the whole removal.
-            if (item(itemId) != null) syncMutex.withLock { queuedPutsToFold(itemId)?.let { dequeueFolded(it) } }
+            if (item(itemId) != null) syncMutex.withLock { queuedPutsToFold(itemId)?.let { dequeueFolded(it, null) } }
             return@guard Written.APPLIED
         }
         requireWritable(existing.vaultId)
@@ -1809,7 +1847,7 @@ class ItemEngine(
             // item's revision past the delete's base and the server would keep the item over the delete.
             val folded = queuedPutsToFold(itemId)
             val m = Mutation(codec.freshId(), MutationOp.DELETE, itemId, existing.vaultId, folded?.base ?: existing.rev, null)
-            if (folded != null) dequeueFolded(folded)
+            if (folded != null) dequeueFolded(folded, m.mutationId)
             sendOrQueue(m, folded) ?: reconcileAfterWrite(m)
         }
     }

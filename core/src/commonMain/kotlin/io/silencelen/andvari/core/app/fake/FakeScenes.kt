@@ -497,6 +497,9 @@ private class Stage(val app: FakeAppApi) {
                     it.heldUntilMs = script.nowMs + 30 * FakeScript.DAY
                     it.removedByOwner = true
                 }
+                // Changes made here that never reached the server, which a removal from this device would drop.
+                me.vaults.first { it.log == VaultLogState.FROZEN }.lostWithCopy = 2
+                me.vaults.first { it.log == VaultLogState.WITHHELD }.lostWithCopy = 1
                 me.vaults.first { it.name == "Family" }.also {
                     it.historyHint = true
                     it.ownerOutOfSpace = true

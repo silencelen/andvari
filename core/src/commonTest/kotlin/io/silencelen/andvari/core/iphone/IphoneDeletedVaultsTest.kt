@@ -152,10 +152,10 @@ class IphoneDeletedVaultsTest {
             assertEquals(AppPhase.UNLOCKED, api.snapshot.phase, "the bed: opened")
         }
 
-        /** The rows between the create's press and the page's last line. */
+        /** The rows between the create's press and the page's last line, but the presses that open the people and the links. */
         fun between(): List<String> {
             val ids = ids()
-            return ids.subList(ids.indexOf(IphoneSharingRows.CREATE) + 1, ids.indexOf(IphoneSharingRows.MORE))
+            return ids.subList(ids.indexOf(IphoneSharingRows.CREATE) + 1, ids.indexOf(IphoneSharingRows.MORE)).filter { it != IphoneSharingRows.PEOPLE_OPEN && it != IphoneSharingRows.LINKS }
         }
 
         /** A shared vault of the fake world this account owns and may rename. */

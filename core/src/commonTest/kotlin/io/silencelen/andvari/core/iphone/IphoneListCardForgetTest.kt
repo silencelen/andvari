@@ -398,15 +398,17 @@ class IphoneListCardForgetTest {
         }
     }
 
-    /** Attack: a moved card or a changed kind gains a press here before its own is drawn. */
+    /**
+     * Attack: a move free to follow or a changed kind gains "Forget this server" here. A move to an address this device
+     * already holds draws it ([IphoneListCardMovedHeldTest]).
+     */
     @Test
     fun aMovedOrKindChangedCardKeepsItsQuietLine() {
-        for (scene in listOf(FakeScene.CARD_MOVED, FakeScene.CARD_MOVE_ALREADY_PINNED, FakeScene.CARD_KIND_CHANGED, FakeScene.CARD_KIND_CHANGE_PUT_OFF)) {
+        for (scene in listOf(FakeScene.CARD_MOVED, FakeScene.CARD_KIND_CHANGED, FakeScene.CARD_KIND_CHANGE_PUT_OFF)) {
             val b = ListBed(scene)
             assertTrue(b.bare(), "$scene: the bed: the vault open")
             val card = b.instance().card
             assertTrue(card is InstanceCardState.Moved || card is InstanceCardState.KindChanged, "$scene: the bed: the card")
-            assertEquals(ListBed.CARD_NOT_DRAWN, b.cardIds().last(), "$scene: the quiet line")
             assertTrue(b.forgetIds().isEmpty(), "$scene: no press")
             b.actions.askToForgetServer(b.instance())
             assertNull(b.actions.forgetServerAsked, "$scene: a direct call opens nothing")

@@ -870,6 +870,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             (log == VaultLogState.VERIFIED || log == VaultLogState.FROZEN || log == VaultLogState.FAILED) &&
             (!deleted || runFor(v, id)?.let { it.deleteSent && !it.storedOutside } == true) && v.logs.copyOutAllowed(id) && verifiedState(st) != null
         val waiting = moveDeleteWaiting(v, id)
+        val canRemove = held != null || log == VaultLogState.FROZEN || log == VaultLogState.FAILED || log == VaultLogState.WITHHELD
         return SharedVaultRow(
             vaultId = id,
             name = name,
@@ -889,7 +890,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             // whether or not the server sent a day for its end; a restore makes it writable again at once.
             writable = v.logs.writeAllowed(id) && !deleted && !app.content.isNullOrStopped() && !waiting,
             canSaveElsewhere = v.logs.copyOutAllowed(id),
-            canRemoveFromDevice = held != null || log == VaultLogState.FROZEN || log == VaultLogState.FAILED || log == VaultLogState.WITHHELD,
+            canRemoveFromDevice = canRemove,
             unfinishedMove = unfinishedLine(v, id, name),
             canMoveEverything = canMove,
             readOnlyLine = if (waiting && v.logs.writeAllowed(id)) {
@@ -898,6 +899,8 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             deleted = deleted,
             waiting = waitingOf(v, id, s, name),
             frozenMoveClose = frozenMoveLine(v, id, name),
+            // What the removal would drop, counted by the item engine's own rule of what it drops.
+            lostWithCopy = if (canRemove) v.items.lostWithCopy(id) else 0,
         )
     }
 

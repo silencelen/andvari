@@ -44,6 +44,15 @@ enum class IphoneScreenPart {
     /** Whether a move asked from the move's page runs ([IphoneTrustModel.moveRunOut]): its end redraws the presses it drew off. */
     MOVE_RUN,
 
+    /** Whether andvari is the phone's AutoFill provider, as the phone last said it ([IphoneTrustModel.autofillProvider]). */
+    AUTOFILL_PROVIDER,
+
+    /**
+     * An ask of the phone's own AutoFill settings stands ([IphoneTrustModel.autofillSettingsAsked]): Swift takes it from
+     * the model ([IphoneTrustModel.takeAutofillSettingsAsk]) and makes the phone's call.
+     */
+    AUTOFILL_SETTINGS_ASK,
+
     /**
      * The question before forgetting the server on show ([IphoneTrustModel.forgetServerAsked]): opened, closed, or its
      * check replaced at a drawing, so that the lines a new hold counts for are drawn as it starts.
@@ -52,6 +61,9 @@ enum class IphoneScreenPart {
 
     /** The question before forgetting the server at a move's new address ([IphoneTrustModel.forgetOtherServerAsked]), as [FORGET_SERVER_ASK]. */
     FORGET_OTHER_SERVER_ASK,
+
+    /** The second of the Links page ([IphoneTrustModel.linksBeat]): the time each link still lives is read again. */
+    LINKS_BEAT,
 
     /**
      * The form of the list on show changed (a tick, a pick, an echoed text, a reset number, a press that became busy or
@@ -83,8 +95,11 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
     IphoneScreenPart.NAME_ASK to model.nameAsk,
     IphoneScreenPart.DEVICE_LINK_BEAT to model.deviceLinkBeat,
     IphoneScreenPart.MOVE_RUN to model.moveRunOut,
+    IphoneScreenPart.AUTOFILL_PROVIDER to model.autofillProvider,
+    IphoneScreenPart.AUTOFILL_SETTINGS_ASK to model.autofillSettingsAsked,
     IphoneScreenPart.FORGET_SERVER_ASK to model.forgetServerAsked,
     IphoneScreenPart.FORGET_OTHER_SERVER_ASK to model.forgetOtherServerAsked,
+    IphoneScreenPart.LINKS_BEAT to model.linksBeat,
 )
 
 /**

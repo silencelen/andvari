@@ -479,7 +479,7 @@ private fun RecentlyRemovedSection(c: VaultContent, state: ContentState) {
             Say(Placeholder.HELD_ITEM_COUNT, h.itemCount.toString(), style = MaterialTheme.typography.bodySmall)
             val ask = asking
             if (ask != null && ask.first == h.vaultId) {
-                if (ask.second) Say(CopyKey.CHECK_WHAT_YOU_COPY) else Say(Placeholder.HELD_REMOVE_CONFIRM)
+                if (ask.second) Say(CopyKey.CHECK_WHAT_YOU_COPY) else Say(removeQuestion(h.lostWithCopy))
                 ButtonRow {
                     Quieter(UiText.ph(Placeholder.ITEM_BACK)) { asking = null }
                     if (ask.second) {

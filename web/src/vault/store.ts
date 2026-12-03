@@ -1235,9 +1235,10 @@ export class VaultStore {
   /** The held vaults whose record of served deletions the in-flight pull changed: each one's record is written once, as it
    *  stands at the end of the pull, in the pull's commit (one write per vault, however many rows the answer serves). */
   private heldNotedInPull = new Set<string>();
-  /** §D.1 stuck-cache breaker fired this session: 3 consecutive failed commit txs →
-   *  wipe + demote to NullCache. The S5 settings row reads [cacheDemoted] to show
-   *  "offline copy unavailable — storage error". */
+  /** §D.1 stuck-cache breaker fired this session (3 consecutive failed commit txs →
+   *  demote to NullCache, the copy kept on disk), or the copy did not open at all
+   *  (idbcache `unopened`, the copy kept as it is). The S5 settings row reads
+   *  [cacheDemoted] to show "offline copy unavailable — storage error". */
   private _cacheDemoted = false;
   /** §D.1 stuck-cache tally (store-local): consecutive pull commits that did NOT land
    *  on disk — a thrown commit tx, a rejecting cursor read, or a silent no-op (a
@@ -1320,7 +1321,8 @@ export class VaultStore {
     return this.cache.durable;
   }
 
-  /** §D.1: the stuck-cache breaker fired this session (cache wiped + demoted). */
+  /** §D.1: this session runs without its copy for a storage error: the stuck-cache breaker fired, or the copy did not
+   *  open. Either way the copy is kept on disk, not deleted. */
   get cacheDemoted(): boolean {
     return this._cacheDemoted;
   }
@@ -1463,6 +1465,12 @@ export class VaultStore {
       if (this.cache.durable) this.closedUnderStore = true;
       this.demoteCache();
     };
+    // The account's copy did not open (idbcache openVaultCache) and was kept as it is: this session runs without it, says
+    // so as the stuck-cache breaker does, and counts what waits from the copy itself (unsentChangeCount), never as none.
+    if (this.cache.unopened === true) {
+      this._cacheDemoted = true;
+      this.closedUnderStore = true;
+    }
   }
 
   /** The database closed under this store ([VaultCache.onClosed]) and the store let go of it: see {@link unsentChangeCount}. */
@@ -3849,14 +3857,19 @@ export class VaultStore {
     if (outcome === "failed") this.cacheFailStreak++;
     else if (outcome !== "refused") this.cacheFailStreak = 0; // landed/skipped — demonstrably live
     // §D.1 stuck cache (breaker #6): a PERSISTENTLY non-landing cache must not silently
-    // freeze disk at an old cursor forever — treat 3 straight non-landings as a §B.4
-    // coherence failure: attempt the wipe, run cache-less for the rest of the session.
+    // freeze disk at an old cursor — after 3 straight non-landings the session stops using
+    // it and runs cache-less (the settings row reads cacheDemoted). The copy itself is
+    // closed, not deleted: a full disk is the ordinary cause, and its queue may hold changes
+    // not yet sent, which a stuck cache cannot be trusted to have counted. They stay in the
+    // copy, are counted from it (unsentChangeCount), and are sent by the next session that
+    // opens it; the next session also pulls on from the copy's own older cursor.
     if (this.cacheFailStreak >= 3 && !this._cacheDemoted) {
       this._cacheDemoted = true;
       const stuck = this.cache;
+      if (stuck.durable) this.closedUnderStore = true;
       this.cache = new NullCache(); // ONE code shape — everything below keeps working
-      console.warn("offline cache demoted after 3 consecutive non-landing commits — wiping (§D.1); offline copy unavailable this session");
-      await stuck.wipe(); // an ATTEMPT — wipe() never rejects (idbcache contract)
+      console.warn("offline cache demoted after 3 consecutive non-landing commits — kept on disk, not used this session (§D.1)");
+      stuck.close(); // programmatic close never fires onClosed; a sibling's later deletion is not blocked by it
     }
   }
 

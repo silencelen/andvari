@@ -255,7 +255,7 @@ class IphoneSharingPageTest {
         val sharedVault = IphoneText.ph(IphonePlaceholder.LIST_SHARED_VAULT).shown()
         assertEquals("$sharedVault · reader", role.text.shown())
         assertEquals(sharedVault, b.line(IphoneSharingRows.vaultRowId("v-1", IphoneSharingRows.ROLE)).text.shown(), "no role")
-        assertEquals(listOf(MORE, IphoneVaultRows.LOCK), page.takeLast(2), "the line last, then the list's Lock: $page")
+        assertEquals(listOf(IphoneSharingRows.PEOPLE_OPEN, IphoneSharingRows.LINKS, MORE, IphoneVaultRows.LOCK), page.takeLast(4), "the people's press, the links' press, the line last, then the list's Lock: $page")
         assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, ph(b.line(MORE).text, "more").placeholder)
         b.crashes.none()
     }
@@ -267,7 +267,7 @@ class IphoneSharingPageTest {
         b.api.shared = emptyList()
         b.seen()
         b.open()
-        assertEquals(listOf(BACK, TITLE, VAULTS_TITLE, IphoneSharingRows.CREATE_NAME, IphoneSharingRows.CREATE, IphoneSharingRows.DELETED_OPEN, MORE), b.page().map { it.id }.filter { it != IphoneVaultRows.LOCK })
+        assertEquals(listOf(BACK, TITLE, VAULTS_TITLE, IphoneSharingRows.CREATE_NAME, IphoneSharingRows.CREATE, IphoneSharingRows.DELETED_OPEN, IphoneSharingRows.PEOPLE_OPEN, IphoneSharingRows.LINKS, MORE), b.page().map { it.id }.filter { it != IphoneVaultRows.LOCK })
         b.crashes.none()
     }
 
@@ -387,7 +387,7 @@ class IphoneSharingPageTest {
             IphoneSharingRows.vaultRowId("o", IphoneSharingRows.RESTORE),
             IphoneSharingRows.vaultRowId("o", IphoneSharingRows.COPY_ITEMS),
         )
-        assertEquals(listOf(BACK) + ends + listOf(IphoneSharingRows.CREATE_NAME, IphoneSharingRows.CREATE, IphoneSharingRows.DELETED_OPEN, IphoneVaultRows.LOCK), pressable.map { it.id }, "${b.page().map { it.id }}")
+        assertEquals(listOf(BACK) + ends + listOf(IphoneSharingRows.CREATE_NAME, IphoneSharingRows.CREATE, IphoneSharingRows.DELETED_OPEN, IphoneSharingRows.PEOPLE_OPEN, IphoneSharingRows.LINKS, IphoneVaultRows.LOCK), pressable.map { it.id }, "${b.page().map { it.id }}")
         assertIs<IphoneRow.Back>(pressable[0])
         for (i in 1..ends.size) assertIs<IphoneRow.Press>(pressable[i])
         assertIs<IphoneRow.Input>(pressable[ends.size + 1])

@@ -681,6 +681,11 @@ class HeldVaultRow internal constructor(
     val readable: Boolean,
     /** When this device drops its copy (unix milliseconds). */
     val expungeAtMs: Long,
+    /**
+     * How many changes made on this device that have not reached the server [VaultContent.removeFromDevice] drops with
+     * this copy, read when the row was drawn: the question before the removal names them. 0 when none. Additive.
+     */
+    val lostWithCopy: Int = 0,
 )
 
 /** One login's health on its row or in its view ([VaultContent.itemHealth]): what the Health screen says of it. */

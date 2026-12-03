@@ -263,7 +263,7 @@ class MoveEverythingTest {
         val before = screens.substring(lineStart, at[0])
         assertTrue(before.trimStart().startsWith("confirmButton ="), before)
         assertTrue(before.contains("confirmRemove = false;"), before)
-        assertTrue(screens.contains("text = { Say(Placeholder.HELD_REMOVE_CONFIRM) }"))
+        assertTrue(screens.contains("text = { Say(removeQuestion(v.lostWithCopy)) }"))
         assertTrue(screens.contains("if (confirmRemove && v.canRemoveFromDevice) {"))
     }
 }

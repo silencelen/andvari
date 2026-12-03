@@ -59,6 +59,15 @@ interface VaultCacheFiles {
     fun rename(from: String, to: String): Boolean = false
 
     /**
+     * Whether a followed move's rename of the copy whose database is [from] to the database name [to] ([rename], for
+     * the database and each file beside it) is expected to carry the whole copy, told without opening any file: the
+     * platform renames, the database is at [from], and no file of the copy's is at the new names. A followed move then
+     * reads nothing of the copy before its rename, since an opening and its close would write the write-ahead file into
+     * the database and remove the files beside it. False where it cannot tell (the default).
+     */
+    fun renameExpected(from: String, to: String): Boolean = false
+
+    /**
      * Whether the cache file [fileName] of [userId] carries the mark of a stop at a jump of the server's change counter
      * ([io.silencelen.andvari.core.client.items.ItemStore.RESTORED_STOP]): false where it carries none, or where there is
      * no such file; null where that cannot be read (it may be a stop: the sign-out's question counts it as one, and no
@@ -112,6 +121,13 @@ class SqliteVaultCacheFiles(
 
     override fun rename(from: String, to: String): Boolean = move?.invoke(path(from), path(to)) ?: false
 
+    /** Told by the platform's existence check, where both it and the rename were given; false otherwise. */
+    override fun renameExpected(from: String, to: String): Boolean {
+        val there = exists ?: return false
+        if (move == null || !there(path(from))) return false
+        return SQLITE_BESIDE.none { there(path(to) + it) }
+    }
+
     override fun open(fileName: String, userId: String): VaultCache = sqliteVaultCache(path(fileName), userId)
 
     /** The mark read straight from the database ([stopMarkedAt]): no account is checked and no table is made. */
@@ -132,7 +148,12 @@ class SqliteVaultCacheFiles(
     override fun delete(fileName: String): Boolean {
         val p = path(fileName)
         // The journal files go too: they can hold rows of the database.
-        return listOf(p, "$p-wal", "$p-shm", "$p-journal").map(remove).all { it }
+        return SQLITE_BESIDE.map { remove(p + it) }.all { it }
+    }
+
+    private companion object {
+        /** The database's own name, then the names SQLite gives the files beside it: each one follows the database's name. */
+        val SQLITE_BESIDE = listOf("", "-wal", "-shm", "-journal")
     }
 }
 
@@ -250,6 +271,14 @@ internal class EngineVault private constructor(
 
     /** [carry] (what a lock kept of a copy held in memory) joins this opening's cache, before anything runs in it. */
     fun takeCarry(carry: QueuedCarry) = carry.into(cache)
+
+    /** From now on [onAnswered] and [onFolded] are told how rows leave this opening's queue ([ItemEngine.QueueWatch]). */
+    fun watchQueue(onAnswered: (String) -> Unit, onFolded: (List<String>, String?) -> Unit) {
+        items.queueWatch = object : ItemEngine.QueueWatch {
+            override fun answered(mutationId: String) = onAnswered(mutationId)
+            override fun folded(rows: List<String>, into: String?) = onFolded(rows, into)
+        }
+    }
 
     /**
      * The running work of this opening and [closed] are read and changed under [workLock] only: by [launch] (from the

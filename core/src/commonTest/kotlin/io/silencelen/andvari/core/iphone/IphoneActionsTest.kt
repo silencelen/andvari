@@ -375,7 +375,12 @@ class IphoneActionsTest {
         val modelParts = IphoneScreenPart.entries.filter { it != IphoneScreenPart.FORM }.toSet()
         assertEquals(modelParts, watched.map { it.first }.toSet(), "every part of the model's is watched")
         // The one-time code's beat, a device link's and the move run's flag are parts only to build the page again; a screen reads no value of them here.
-        val redrawOnly = setOf(IphoneScreenPart.CODE_BEAT, IphoneScreenPart.DEVICE_LINK_BEAT, IphoneScreenPart.MOVE_RUN)
+        // So is whether andvari is the phone's AutoFill provider (the rows read it), and the ask of the phone's own
+        // AutoFill settings, which Swift takes from the model ([IphoneTrustModel.takeAutofillSettingsAsk]), never reads.
+        val redrawOnly = setOf(
+            IphoneScreenPart.CODE_BEAT, IphoneScreenPart.DEVICE_LINK_BEAT, IphoneScreenPart.MOVE_RUN,
+            IphoneScreenPart.AUTOFILL_PROVIDER, IphoneScreenPart.AUTOFILL_SETTINGS_ASK, IphoneScreenPart.LINKS_BEAT,
+        )
         assertEquals(modelParts - redrawOnly, parts.keys, "every other part of the model's has a getter")
         for ((part, flow) in watched.filter { it.first !in redrawOnly }) {
             val v = flow.value

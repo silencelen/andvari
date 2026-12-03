@@ -1834,7 +1834,9 @@ open class FakeAppApi(
             "${offer?.toUserId}:${offer?.expiresAtMs}:${v.sharedByServerName}:${v.changeWaiting}:${ownerMember?.userId}:${ownerCurrent?.label}:${ownerMember?.serverName}:$stopped:" +
             "${v.moveUnfinishedInto}:${v.moveDeleteWaiting}:${script.servesGraceDay}:" +
             v.waiting?.let { w -> "${w.kind}:${w.memberId}:${w.role}:${w.known}:${w.firstOut}:${w.looked}:${nowMs - w.sinceMs < FakeScript.DAY}" } +
-            ":${s.moving?.running}:${s.movesStopped[v.vaultId]?.copied}"
+            ":${s.moving?.running}:${s.movesStopped[v.vaultId]?.copied}:${v.lostWithCopy}"
+        val canRemove = v.log == VaultLogState.FAILED || v.log == VaultLogState.WITHHELD || v.log == VaultLogState.FROZEN ||
+            v.log == VaultLogState.PURGED || v.log == VaultLogState.REMOVED
         return keepOf("vault:${v.vaultId}", listOf(toConfirm), sig) {
             SharedVaultRow(
                 vaultId = v.vaultId,
@@ -1867,8 +1869,7 @@ open class FakeAppApi(
                     io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_WAITING_READ_ONLY, v.name, v.moveUnfinishedInto.orEmpty())
                 } else null,
                 canSaveElsewhere = !closed,
-                canRemoveFromDevice = v.log == VaultLogState.FAILED || v.log == VaultLogState.WITHHELD || v.log == VaultLogState.FROZEN ||
-                    v.log == VaultLogState.PURGED || v.log == VaultLogState.REMOVED,
+                canRemoveFromDevice = canRemove,
                 unfinishedMove = v.moveUnfinishedInto?.let { into ->
                     io.silencelen.andvari.core.app.CopyLine.of(if (v.moveDeleteWaiting) CopyKey.MOVE_DELETE_WAITING else CopyKey.MOVE_UNFINISHED, v.name, into)
                 },
@@ -1877,6 +1878,7 @@ open class FakeAppApi(
                     (v.log == VaultLogState.VERIFIED || v.log == VaultLogState.FROZEN || v.log == VaultLogState.FAILED),
                 waiting = shared.waitingRow(s, v),
                 frozenMoveClose = shared.frozenMoveLine(s, v),
+                lostWithCopy = if (canRemove) v.lostWithCopy else 0,
             )
         }
     }

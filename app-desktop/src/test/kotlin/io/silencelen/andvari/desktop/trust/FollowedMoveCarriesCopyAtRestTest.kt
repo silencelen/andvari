@@ -142,16 +142,29 @@ class FollowedMoveCarriesCopyAtRestTest {
         }
     }
 
-    /** The real cache files, with the last file opened (its name and account) and every rename with its answer. */
+    /**
+     * The real cache files, with the last file opened (its name and account), every rename with its answer, and in
+     * order each file opened, each mark read and each rename asked, as (what, file name).
+     */
     private class Recording(private val inner: VaultCacheFiles) : VaultCacheFiles by inner {
         var last: Pair<String, String>? = null
         val renames = ArrayList<Triple<String, String, Boolean>>()
+        val events = ArrayList<Pair<String, String>>()
         override fun open(fileName: String, userId: String): VaultCache {
             last = fileName to userId
+            events += "open" to fileName
             return inner.open(fileName, userId)
         }
 
-        override fun rename(from: String, to: String): Boolean = inner.rename(from, to).also { renames += Triple(from, to, it) }
+        override fun stopMarked(fileName: String, userId: String): Boolean? {
+            events += "mark" to fileName
+            return inner.stopMarked(fileName, userId)
+        }
+
+        override fun rename(from: String, to: String): Boolean {
+            events += "rename" to from
+            return inner.rename(from, to).also { renames += Triple(from, to, it) }
+        }
     }
 
     private class Run(val home: DesktopHome, val api: EngineDesktopAppApi, val m: TrustModel, val files: Recording, val server: ItemServer)
@@ -220,9 +233,10 @@ class FollowedMoveCarriesCopyAtRestTest {
 
     /**
      * Signed up with the sign-in kept on this computer (a copy at rest), one login saved and sent; then a second saved while
-     * the server takes no change, so one change waits in the copy; open. Answers the copy's file name and its account.
+     * the server takes no change, so one change waits in the copy; open. [beforeTheChange] runs just before the second
+     * login is saved. Answers the copy's file name and its account.
      */
-    private suspend fun Run.changeWaitingAtRest(): Pair<String, String> {
+    private suspend fun Run.changeWaitingAtRest(beforeTheChange: () -> Unit = {}): Pair<String, String> {
         signUp()
         m.setKeepSignIn(true)
         m.answerNoKeyStore(true)
@@ -236,6 +250,7 @@ class FollowedMoveCarriesCopyAtRestTest {
         assertEquals(ActionResult.Ok, c.syncQuietly())
         assertEquals(1, server.items.size, "bed: the first change reached the server")
         server.answers[WireRoute.PUSH] = WireResult.NoAnswer(NoAnswerKind.TRANSPORT)
+        beforeTheChange()
         assertEquals(ActionResult.Ok, assertNotNull(api.content).saveLogin(null, login("Shop"), null))
         assertEquals(1, server.items.size, "bed: the second change did not reach the server")
         assertEquals(1, api.signOutCheck()?.unsentChanges, "bed: one change waits")
@@ -386,6 +401,42 @@ class FollowedMoveCarriesCopyAtRestTest {
             val before = r.server.applied.size
             assertEquals(ActionResult.Ok, assertNotNull(r.api.content).syncQuietly())
             assertEquals(listOf(MOVED), r.server.applied.drop(before).map { it.first }, "the change is sent once, at the new address")
+        }
+    }
+
+    /**
+     * A change that lives only in the copy's write-ahead file, as a stop part way leaves it (the database file is as it
+     * was before the change): the move, followed while locked, opens nothing of the copy before its rename; after the
+     * unlock the change is sent once, at the new address.
+     */
+    @Test
+    fun aChangeOnlyInTheWriteAheadFileIsSentOnceAfterALockedFollow() = runBlocking<Unit> {
+        withTimeout(120_000) {
+            val r = newRun("write-ahead-only")
+            var database: ByteArray? = null
+            val (oldName, user) = r.changeWaitingAtRest { database = r.bytesOf(assertNotNull(r.files.last).first)[""] }
+            val newName = ItemCacheNames.fileName(crypto, MOVED, user)
+            r.serverMoves()
+            val open = r.bytesOf(oldName)
+            assertTrue(BESIDE.first() in open, "bed: the open copy keeps its write-ahead file: ${open.keys}")
+            assertContentEquals(assertNotNull(database, "bed: the database read before the change"), open[""], "bed: the change is only in the write-ahead file")
+            r.lock()
+            open.forEach { (k, v) -> File(r.home.cacheDir, oldName + k).writeBytes(v) }
+            assertEquals(open.keys.map { oldName + it }.sorted(), r.named(oldName), "bed: the files as the stop left them")
+            r.files.events.clear()
+
+            r.follow(r.movedCard())
+            val atTheFollow = r.files.events.filter { it.second.startsWith(oldName) }
+
+            r.unlock()
+            assertEquals(newName, r.files.last?.first, "the copy opens at the new name")
+            assertEquals(1, r.api.signOutCheck()?.unsentChanges, "the change still waits")
+            r.server.answers.remove(WireRoute.PUSH)
+            val before = r.server.applied.size
+            assertEquals(ActionResult.Ok, assertNotNull(r.api.content).syncQuietly())
+            assertEquals(listOf(MOVED), r.server.applied.drop(before).map { it.first }, "the change is sent once, at the new address")
+            assertEquals(2, r.server.items.size, "the server holds both changes")
+            assertEquals("rename", atTheFollow.firstOrNull()?.first, "nothing of the copy is opened before its rename: $atTheFollow")
         }
     }
 

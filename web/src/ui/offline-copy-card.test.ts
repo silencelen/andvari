@@ -10,6 +10,7 @@ import { browser, ALICE, FakeSyncServer, person } from "../vault/fakesyncserver.
 import { openVaultCache, type VaultCache } from "../vault/idbcache";
 import { login } from "./restorestop.testkit";
 import { wipeVaultCache } from "./session";
+import { OFFLINE_COPY_KEPT_NOT_USED } from "./copy";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 import { OfflineCopyBody, offlineCopyModel, queueLossQuestion, type OfflineCopyModel } from "./Settings";
@@ -95,7 +96,11 @@ describe("OfflineCopyBody — state rendering", () => {
 
   it("demoted shows the §D.1 storage-error state", () => {
     const html = render(model({ demoted: true, durable: false }));
-    expect(html).toContain("Offline copy unavailable — storage error");
+    // Named by its constant, never by its words (the line awaits the owner's words): the drawn page holds the whole
+    // constant, escaped as the server renderer escapes text.
+    const escaped = OFFLINE_COPY_KEPT_NOT_USED.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+    expect(html).toContain(escaped);
   });
 
   it("enabled + durable shows last-synced, eviction protection, size, and wipe-now", () => {

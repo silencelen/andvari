@@ -690,14 +690,14 @@ async function copyHolds(userId: string): Promise<{ keys: boolean; mark: boolean
 }
 
 /**
- * The store's own open of [userId]'s copy over [factory], the localStorage mark taken away first (an account not known
- * here to be stopped): it deletes the copy on an open-time failure.
+ * The store's open of [userId]'s copy made to delete it, over [factory], the localStorage mark taken away first (an
+ * account not known here to be stopped): it deletes the copy on an open-time failure.
  */
 async function storeOpenOver(factory: IDBFactory, userId: string): Promise<void> {
   localStorage.removeItem(RESTORE_STOP_PREFIX + userId);
   const real = (globalThis as { indexedDB: IDBFactory }).indexedDB;
   (globalThis as { indexedDB: IDBFactory }).indexedDB = factory;
-  (await openVaultCache(userId)).close();
+  (await openVaultCache(userId, { forDeletion: true })).close();
   (globalThis as { indexedDB: IDBFactory }).indexedDB = real;
 }
 

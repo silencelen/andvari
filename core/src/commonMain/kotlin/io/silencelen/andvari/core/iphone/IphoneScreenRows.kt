@@ -40,7 +40,11 @@ internal object IphoneScreenRows {
             IphoneOpenedRows.shows(place, snapshot) -> IphoneOpenedRows.keyMark(model, snapshot)
             IphoneCompareRows.shows(place, snapshot) -> IphoneCompareRows.keyMark(model, snapshot)
             IphoneMoveRows.shows(place, snapshot) -> IphoneMoveRows.keyMark(model)
+            // The links' page keeps the vault opening's mark: no press kept from one opening acts in the next.
+            IphoneLinksRows.shows(place, snapshot) -> IphoneVaultRows.keyMark(model)
             IphoneVaultRows.shows(place, snapshot) -> IphoneVaultRows.keyMark(model)
+            // The page of the people stands over the Sharing page of the same opening: it keeps the opening's mark.
+            IphonePeopleRows.shows(place, snapshot, model) -> IphoneVaultRows.keyMark(model)
             IphoneDeviceLinkRows.shows(place, snapshot) -> IphoneDeviceLinkRows.keyMark(model, snapshot)
             else -> ""
         }
@@ -132,8 +136,12 @@ internal object IphoneScreenRows {
                 IphoneCompareRows.page(form, model, key, now, actions, frame)
             IphoneMoveRows.shows(place, snapshot) ->
                 IphoneMoveRows.page(form, model, key, now, actions, frame)
+            IphoneLinksRows.shows(place, snapshot) ->
+                IphoneLinksRows.page(form, model, key, now, actions, frame)
             IphoneVaultRows.shows(place, snapshot) ->
                 IphoneVaultRows.open(form, model, key, now, actions, frame)
+            IphonePeopleRows.shows(place, snapshot, model) ->
+                IphonePeopleRows.page(form, key, now, actions, frame)
             else -> notDrawn(form, place, frame, key)
         }
     }

@@ -243,6 +243,9 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
             else -> return MoveResult.STALE
         }
         return app.working {
+            // A copy at rest that cannot be read now could not carry its waiting changes if its rename failed: nothing
+            // moves, the session stays, and nothing is deleted.
+            if (!app.copyReadableForMove(origin, moved.newest.origin)) return@working MoveResult.FAILED
             val r = app.trust.followMove(moved)
             val to = moved.newest.origin
             when {

@@ -487,6 +487,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // A composition at rest keeps its file's queue by itself: what the lock kept in memory is added to it.
         if (across != null && mine == null && v.keptAtRest) v.takeCarry(across)
         if (across != null) waitingAcrossLock = null
+        // What waits in a copy a followed move could not rename, read from that copy (it outlasts a restart).
+        takeLeftBehind(v)
         vault = v
         // Before anything runs in it: an old vault whose move deletion is signed and waiting is closed for writing.
         vaultsPart.composed(v)
@@ -640,6 +642,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * counted whatever [byIdToo] says. A part that cannot be read now makes the whole "cannot tell", never a smaller number.
      */
     internal fun unsentForForgetting(origin: String, userId: String, byIdToo: Boolean = true): Int? {
+        // A copy a followed move could not rename, held at a former address and deleted with this end, may still hold
+        // changes the server does not have: what it holds cannot be told apart from what the move carried.
+        if (leftBehindAt(origin, userId)) return null
         val v = vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId }
         val items: Int = when {
             v != null -> {
@@ -768,7 +773,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val gone = all.filter { it.second == userId && heldAtOriginOnly(origin, it.first) }
         // The held list lets go first: a copy whose deletion is refused is held again by the deletion itself.
         setHeld(all - gone.toSet())
-        val each = (gone + (origin to userId)).distinct().map { (o, u) -> dropData(o, u, road) }
+        val each = (gone + (origin to userId)).distinct().map { (o, u) -> dropData(o, u, road).also { if (it == true) engine.state.set(leftKey(o, u), null) } }
         // False where a copy stayed at rest (refused, or its file could not be deleted); null where one waits behind a run.
         return if (false in each) false else if (null in each) null else true
     }
@@ -788,7 +793,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val there = all.filter { it.first == origin }
         // The held list lets go first: a copy whose deletion is refused is held again by the deletion itself.
         setHeld(all - there.toSet())
-        for ((o, u) in there) dropData(o, u, road)
+        for ((o, u) in there) if (dropData(o, u, road) == true) engine.state.set(leftKey(o, u), null)
         // What a lock overtook of an account that signed out before (it is no longer held here) goes too.
         for (name in unsavedKept.namesAt(origin)) stores.dropUnsaved(name)
         // Nothing of the server stays: the notice of a policy's wipe there neither, whoever's it was.
@@ -1148,15 +1153,28 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * changes not yet sent). The cache file and the kept records are carried to the new names; what cannot be carried
      * now stays under the old names (still listed as held, so the person's own end deletes it), and the new address
      * starts from the server.
+     *
+     * Where the cache file cannot be renamed (the new name is taken, or the platform refuses), what waits in it to be
+     * sent is not left behind ([leaveBehind]): the old copy is marked as owed to [to], and every opening of the account
+     * at [to] takes what it holds ([takeLeftBehind]), after a restart too.
      */
     private fun carryData(from: String, to: String, userId: String) {
         if (from == to) return
         val files = engine.cacheFiles
+        // A copy left behind at an earlier move and owed to [from] is owed to [to] now.
+        for ((o, u) in held()) {
+            if (u != userId) continue
+            val mark = engine.state.get(leftKey(o, u))?.split('\n') ?: continue
+            if (mark.first() == from) engine.state.set(leftKey(o, u), (listOf(to) + mark.drop(1)).joinToString("\n"))
+        }
+        // Read before the policy's mark follows the copy: a copy whose wipe is owed sends what waits by its own run.
+        val owed = files != null && (policyWipe.owed(from, userId) || policyWipe.counted(from, userId))
         val filesCarried = if (files != null) {
             ItemCacheNames.carry(crypto, from, to, userId) { a, b -> files.rename(a, b) }
         } else {
             true
         }
+        if (files != null && !filesCarried) leaveBehind(files, from, to, userId, owed)
         val keptCarried = stores.carry(from, to, userId)
         // The uses a lock kept go with the account to its new address (the record is sealed to the account, not the address).
         engine.state.get(EngineVault.keptUsesKey(from, userId))?.let {
@@ -1167,6 +1185,216 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // (and stays at the old one too while part of the copy is still there).
         policyWipe.moved(from, to, userId, partly = !(filesCarried && keptCarried))
         noteHeld(to, userId)
+    }
+
+    /**
+     * The copy of [userId] at [from] stayed under its old name at a followed move to [to]. The old copy stays: no road of
+     * the move deletes it. While it may still hold changes the server does not have, it is marked ([leftKey]) as owed to
+     * [to]: the mark is kept on the device, so every opening of the account at [to] reads what waits in it and takes it
+     * ([takeLeftBehind]), after a restart too; and a count of the account's changes before an end that deletes it says
+     * it cannot tell ([leftBehindAt]), so the person is asked first. A copy whose wipe is owed ([owed]: its own run sends
+     * what waits) is only marked ([LEFT_KEPT_ONLY]), so nothing of it is sent twice; one that cannot be read now, or a
+     * stopped one, is read again at each opening and taken only once it can be read and is not stopped. Nothing waiting:
+     * nothing is marked.
+     */
+    private fun leaveBehind(files: VaultCacheFiles, from: String, to: String, userId: String, owed: Boolean) {
+        val q = if (owed) null else leftQueue(files, from, userId)
+        if (q != null && unsentOf(q) == 0) return
+        engine.state.set(leftKey(from, userId), if (owed) LEFT_KEPT_ONLY else to)
+        noteHeld(from, userId)
+    }
+
+    /** What waits in the cache file of [userId] at [origin], read with no vault over it; null where it cannot be read, or the copy is stopped. */
+    private fun leftQueue(files: VaultCacheFiles, origin: String, userId: String): QueuedCarry? = runCatching {
+        val cache = files.open(EngineVault.cacheName(this, origin, userId), userId)
+        try {
+            if (cache.clientState(io.silencelen.andvari.core.client.items.ItemStore.RESTORED_STOP) != null) {
+                null
+            } else {
+                val held = cache.heldVaults()
+                val deleted = held.associate { h -> h.vault.vaultId to cache.clientState(io.silencelen.andvari.core.client.items.ItemStore.HELD_DELETED_PREFIX + h.vault.vaultId) }
+                QueuedCarry(origin, userId, cache.pending(), cache.stagedDenied(), held, deleted)
+            }
+        } finally {
+            cache.close()
+        }
+    }.getOrNull()
+
+    /**
+     * An opening of [v] for its account at its address: every copy of the same account left behind by a followed move
+     * and marked as owed to this address ([leaveBehind]) gives what still waits in it, read from the copy itself, so a
+     * restart loses nothing. A row is taken only while it is still in the old copy and not yet taken ([leftKey] lists the
+     * rows taken already), and it leaves the old copy only once a copy at rest at this address holds it: the copy at rest
+     * takes the rows, the mark records them, then they are taken out of the old copy ([emptyLeft]), which loses its mark
+     * once it holds nothing to send. A copy that cannot be read, or a stopped one, stays marked as it is. Into a copy in
+     * memory the rows are taken too, and the old copy (the only one at rest that holds them) stays marked as owed: every
+     * later opening, after a restart too, reads it again and takes what this run does not hold yet, by mutation id; a
+     * row leaves it once the server has taken it ([leftSent]). Until then the count says "cannot tell". Another
+     * account's copies are not touched.
+     */
+    private fun takeLeftBehind(v: EngineVault) {
+        val files = engine.cacheFiles ?: return
+        // A stopped copy sends nothing: what waits in the old copy stays there, marked, until a copy that sends opens.
+        if (v.items.stoppedAtJump) return
+        val memory = !v.keptAtRest
+        // A copy in memory tells which rows the server has taken, so the old copies let them go then ([leftSent]).
+        if (memory) v.watchQueue({ leftAnswered(v, it) }, { rows, into -> leftFolded(v, rows, into) })
+        for ((o, u) in held()) {
+            if (u != v.userId || o == v.origin) continue
+            val mark = engine.state.get(leftKey(o, u))?.split('\n') ?: continue
+            if (mark.first() != v.origin) continue
+            val taken = LinkedHashSet(mark.drop(1))
+            // A copy that cannot be read now stays marked as it was, for the next opening and for the count.
+            runCatching {
+                val q = leftQueue(files, o, u) ?: return@runCatching
+                // Into a copy in memory: what this run of the app took already and that copy still holds (the row
+                // itself, or the later row it was folded into) is not taken again.
+                val inQueue = if (memory) v.queued().let { (it.pending + it.staged).mapTo(HashSet()) { m -> m.mutationId } } else emptySet()
+                val tookAlready: (String) -> Boolean = { id ->
+                    memory && kotlinx.atomicfu.locks.synchronized(leftLock) {
+                        leftInMemory[id]?.let { it.origin == o && it.userId == u && it.carrier.let { c -> c == null || c in inQueue } } == true
+                    }
+                }
+                val heldLeft = q.held.filter { (LEFT_HELD + it.vault.vaultId).let { id -> id !in taken && !tookAlready(id) } }
+                val carry = QueuedCarry(
+                    v.origin, u,
+                    q.pending.filter { it.mutationId !in taken && !tookAlready(it.mutationId) },
+                    q.staged.filter { it.mutationId !in taken && !tookAlready(it.mutationId) },
+                    heldLeft,
+                    q.heldDeleted.filterKeys { id -> heldLeft.any { it.vault.vaultId == id } },
+                )
+                if (carry.pending.isNotEmpty() || carry.staged.isNotEmpty() || carry.held.isNotEmpty()) {
+                    v.takeCarry(carry)
+                    if (memory) {
+                        // The old copy stays the only one at rest that holds them, and stays marked as owed: a restart
+                        // reads it again. Each row leaves it once the server has taken it.
+                        kotlinx.atomicfu.locks.synchronized(leftLock) {
+                            for (m in carry.pending + carry.staged) leftInMemory[m.mutationId] = LeftInMemory(o, u, m.mutationId)
+                            for (h in carry.held) leftInMemory[LEFT_HELD + h.vault.vaultId] = LeftInMemory(o, u, null)
+                        }
+                    } else {
+                        taken += (carry.pending + carry.staged).map { it.mutationId }
+                        taken += carry.held.map { LEFT_HELD + it.vault.vaultId }
+                        engine.state.set(leftKey(o, u), (listOf(v.origin) + taken).joinToString("\n"))
+                    }
+                }
+                emptyLeft(files, o, u, taken)
+            }
+        }
+    }
+
+    /**
+     * A row of a copy left behind by a followed move that an opening in memory took ([takeLeftBehind]): the copy it was
+     * left in, and the row of the queue that carries it now (itself, or the later row of the same item it was folded
+     * into; null for a held vault). Known for this run of the app only: after a restart the old copy is read again.
+     */
+    private class LeftInMemory(val origin: String, val userId: String, var carrier: String?)
+
+    private val leftLock = kotlinx.atomicfu.locks.SynchronizedObject()
+
+    /** [LeftInMemory] by the row's mutation id, or by [LEFT_HELD] and the vault id for a held vault. Under [leftLock]. */
+    private val leftInMemory = HashMap<String, LeftInMemory>()
+
+    /** The server answered [mutationId] of [v], a copy in memory, for good: the rows left behind it carried go ([leftSent]). */
+    private fun leftAnswered(v: EngineVault, mutationId: String) {
+        val gone = kotlinx.atomicfu.locks.synchronized(leftLock) {
+            leftInMemory.filter { (id, l) -> l.userId == v.userId && (id == mutationId || l.carrier == mutationId) }.keys.toList()
+        }
+        if (gone.isNotEmpty()) leftSent(gone)
+    }
+
+    /** [rows] of [v], a copy in memory, folded into [into]: the rows left behind they carried follow it, or go with their item. */
+    private fun leftFolded(v: EngineVault, rows: List<String>, into: String?) {
+        val dropped = kotlinx.atomicfu.locks.synchronized(leftLock) {
+            val hit = leftInMemory.filter { (id, l) -> l.userId == v.userId && (id in rows || l.carrier?.let { c -> c in rows } == true) }
+            if (into != null) {
+                hit.values.forEach { it.carrier = into }
+                emptyList()
+            } else {
+                hit.keys.toList()
+            }
+        }
+        if (dropped.isNotEmpty()) leftSent(dropped)
+    }
+
+    /**
+     * The rows [ids] an opening in memory took from copies left behind are with the server now (or went with their item,
+     * which the person removed): each old copy's mark records them, then they go from that copy ([emptyLeft]), which loses
+     * its mark once it holds nothing to send. A copy that cannot be opened now keeps them; the mark's record keeps them
+     * from being taken again, and the next opening takes them out.
+     */
+    private fun leftSent(ids: List<String>) {
+        val files = engine.cacheFiles ?: return
+        val rows = kotlinx.atomicfu.locks.synchronized(leftLock) { ids.mapNotNull { id -> leftInMemory.remove(id)?.let { id to it } } }
+        for ((copy, of) in rows.groupBy({ it.second.origin to it.second.userId }, { it.first })) {
+            val (o, u) = copy
+            val mark = engine.state.get(leftKey(o, u))?.split('\n') ?: continue
+            if (mark.first() == LEFT_KEPT_ONLY) continue
+            val taken = LinkedHashSet(mark.drop(1)).apply { addAll(of.filter { !it.startsWith(LEFT_HELD) }) }
+            engine.state.set(leftKey(o, u), (listOf(mark.first()) + taken).joinToString("\n"))
+            runCatching { emptyLeft(files, o, u, taken) }
+        }
+    }
+
+    /**
+     * The rows [taken] of the copy of [userId] left at [origin] are held by a copy at rest at the address it is owed to:
+     * they go from the old copy, and once it holds nothing to send its mark goes. A failure leaves both as they are.
+     */
+    private fun emptyLeft(files: VaultCacheFiles, origin: String, userId: String, taken: Set<String>) {
+        val cache = files.open(EngineVault.cacheName(this, origin, userId), userId)
+        try {
+            cache.atomically {
+                for (id in taken) {
+                    if (id.startsWith(LEFT_HELD)) {
+                        val vaultId = id.removePrefix(LEFT_HELD)
+                        cache.removeHeld(vaultId)
+                        cache.setClientState(io.silencelen.andvari.core.client.items.ItemStore.HELD_DELETED_PREFIX + vaultId, null)
+                    } else {
+                        cache.dequeue(id)
+                    }
+                }
+            }
+            val rest = QueuedCarry(origin, userId, cache.pending(), cache.stagedDenied(), cache.heldVaults())
+            if (unsentOf(rest) == 0) engine.state.set(leftKey(origin, userId), null)
+        } finally {
+            cache.close()
+        }
+    }
+
+    /**
+     * The mark of a copy left under its old name by a followed move while it may hold changes not sent ([leaveBehind]):
+     * the address its changes are owed to, then the rows held elsewhere already (a copy at rest there took them, or the
+     * server took them from a copy in memory there), one a line; or
+     * [LEFT_KEPT_ONLY].
+     */
+    private fun leftKey(origin: String, userId: String) = "ovh.moveLeft|$origin|$userId"
+
+    /**
+     * A copy of [userId] held at a former address of [origin] that a followed move left marked ([leaveBehind]): an end at
+     * [origin] deletes it ([dropHeld]), and what it holds cannot be told apart from what was carried.
+     */
+    private fun leftBehindAt(origin: String, userId: String): Boolean =
+        held().any { (o, u) -> u == userId && o != origin && heldAtOriginOnly(origin, o) && engine.state.get(leftKey(o, u)) != null }
+
+    /**
+     * Before a followed move from [from]: false where the session's account holds a copy at rest there whose file cannot
+     * be read now. Its waiting changes could not be carried if its rename then failed, so the follow is refused, the
+     * session stays, and nothing is deleted.
+     *
+     * A copy whose rename to the name at [to] is expected to carry it whole ([VaultCacheFiles.renameExpected]) is not
+     * read here: an opening before the rename would write its write-ahead file into the database and remove the files
+     * beside it, so the copy would not go as it was left. Should its rename still be refused, the copy that stays is
+     * read after the refusal ([leaveBehind]), and one that cannot be read then is marked and read at later openings.
+     */
+    internal fun copyReadableForMove(from: String, to: String): Boolean {
+        if (!keeperReady) return true
+        val s = keeper.session?.takeIf { it.origin == from } ?: return true
+        val files = engine.cacheFiles ?: return true
+        if ((from to s.userId) !in held()) return true
+        if (vault?.takeIf { !it.closed && it.origin == from && it.userId == s.userId && !it.keptAtRest } != null) return true
+        val name = EngineVault.cacheName(this, from, s.userId)
+        if (to != from && runCatching { files.renameExpected(name, EngineVault.cacheName(this, to, s.userId)) }.getOrDefault(false)) return true
+        return runCatching { files.stopMarked(name, s.userId) }.getOrNull() != null
     }
 
     /**
@@ -1186,7 +1414,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             keeper.session?.let { carryName(from, it.origin, it.userId) }
             lastKept = keeper.session
             // The taken queue is kept as a lock keeps it, and the opening at the new address takes it from there: an opening
-            // that fails or does not compose leaves it for the next one, and a copy at rest opened there gets it too.
+            // that fails or does not compose leaves it for the next one, and a copy at rest opened there gets it too. What
+            // waits in a copy at rest that could not be renamed is read from that copy by the opening ([takeLeftBehind]).
             carryWaiting(from, taken.getOrNull())
             if (phase == AppPhase.UNLOCKED) openVault()
         }
@@ -3727,6 +3956,15 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
         /** The accounts whose cache file or kept records may be on this device, one `origin|userId` per line. */
         const val HELD_KEY = "ovh.content.held"
+
+        /**
+         * A copy left behind by a followed move whose wipe is owed, so its own run sends what waits: it is only marked,
+         * never read again to be sent ([leaveBehind]).
+         */
+        const val LEFT_KEPT_ONLY = "1"
+
+        /** A held vault a copy at rest took out of a copy left behind, as its mark lists it, before the vault's id. */
+        const val LEFT_HELD = "held:"
 
         /**
          * A line of [HELD_KEY] as (origin, user id); null for a line that is not `origin|userId` with an account's id. The

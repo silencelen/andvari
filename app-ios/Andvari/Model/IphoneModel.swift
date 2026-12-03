@@ -1,5 +1,6 @@
 #if DEBUG
 import AndvariCore
+import AuthenticationServices
 import Foundation
 import Network
 import SwiftUI
@@ -77,7 +78,7 @@ final class IphoneModel: ObservableObject {
                 presence = .inFront
                 screens?.model.returnedToForeground()
                 // The person may have turned andvari on or off as a provider in Settings while away.
-                CredentialIdentities.publishProviderState(group: Self.systemLoginsGroup)
+                readAutofillProvider()
             }
             if screens == nil {
                 connect()
@@ -155,6 +156,7 @@ final class IphoneModel: ObservableObject {
     private func begin(_ model: IphoneTrustModel) {
         model.start()
         model.openedAsTheApp()
+        readAutofillProvider()
         switch presence {
         case .inFront:
             startTicking()
@@ -252,6 +254,28 @@ final class IphoneModel: ObservableObject {
         undrawn = snapshot
         revision += 1
         followSystemLogins(screens.model)
+        followAutofillSettingsAsk(screens.model)
+    }
+
+    /// Whether andvari is the phone's AutoFill provider: published for the Safari extension as before, and handed to the
+    /// model on the main actor, which draws it on Settings.
+    private func readAutofillProvider() {
+        CredentialIdentities.publishProviderState(group: Self.systemLoginsGroup) { enabled in
+            Task { @MainActor in
+                IphoneModel.shared.screens?.model.autofillProviderIs(on: enabled)
+            }
+        }
+    }
+
+    /// A press asked for the phone's own AutoFill settings: the ask is taken once and the phone opens them; the model hears
+    /// when the phone answered, and a new press may then ask again.
+    private func followAutofillSettingsAsk(_ model: IphoneTrustModel) {
+        guard model.takeAutofillSettingsAsk() else { return }
+        ASSettingsHelper.openCredentialProviderAppSettings { _ in
+            Task { @MainActor in
+                IphoneModel.shared.screens?.model.autofillSettingsAnswered()
+            }
+        }
     }
 
     /// The new storage group, named after the new app id; the shared code's own constant is not visible from Swift.

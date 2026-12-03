@@ -598,6 +598,7 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.turnOnQuickUnlock", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.turnOnQuickUnlock {} } },
     move("actions.quickUnlockNotNow", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.quickUnlockNotNow() } },
     move("actions.turnOffQuickUnlock", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.turnOffQuickUnlock() } },
+    move("actions.openAutofillSettings", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.openAutofillSettings() } },
     FaultRow("actions.recoveryRequestNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b ->
         { _ -> b.actions.recoveryRequestNumber(RecoveryRequestRow("request-0", OperatorHelpStage.HOLDING, 1L, 1L, 1L, AppPlatform.IOS)) }
     },
@@ -641,6 +642,9 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.removeMember", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.removeMember(1L) } },
     FaultRow("actions.confirmRemoveMember", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.confirmRemoveMember(1L) {} } },
     move("actions.cancelRemoveMember", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelRemoveMember(1L) } },
+    FaultRow("actions.moveEverythingRemoving", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
+        val row = MemberRow("vault", "uid-member", PersonName.Contact("Member"), RoleInVault.READER, false); { _ -> b.actions.moveEverythingRemoving(1L, row) {} }
+    },
     getter("actions.memberRemoveAsked") { it.memberRemoveAsked },
     FaultRow("actions.unlistMember", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.unlistMember(1L) {} } },
     move("actions.unlistDrawn", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.unlistDrawn(listOf(1L)) } },
@@ -719,6 +723,16 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.openCompare", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
         { _ -> b.actions.openCompare(1L) {} }
     },
+    getter("actions.peopleFree") { it.peopleFree },
+    FaultRow("actions.openPeople", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.openPeople {} } },
+    move("actions.closePeople", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.closePeople() } },
+    FaultRow("actions.confirmOnThisDevice", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
+        { _ -> b.actions.confirmOnThisDevice("user") {} }
+    },
+    FaultRow("actions.removeContact", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
+        { _ -> b.actions.removeContact("user") {} }
+    },
+    move("actions.reviewPeople", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.reviewPeople() } },
     FaultRow("actions.verifyCompare", FakeScene.COMPARE_READY) { b -> { _ -> b.actions.verifyCompare("user", 1L, "123456") {} } },
     move("actions.closeCompare", FakeScene.COMPARE_READY) { b -> { b.actions.closeCompare("user", 1L) } },
     FaultRow("actions.setImportVault", FakeScene.VAULTS) { b -> { _ -> b.actions.setImportVault("vault") {} } },
@@ -1081,6 +1095,15 @@ internal val faultRows: List<FaultRow> = listOf(
     plain("model.onSnapshot", FakeScene.VAULTS) { it.m.onSnapshot(it.shown) },
     plain("model.dismissWentWrong", FakeScene.FIRST_RUN) { it.m.dismissWentWrong() },
     plain("model.clearSaid", FakeScene.FIRST_RUN) { it.m.clearSaid() },
+    plain("model.autofillProviderIs", FakeScene.VAULTS) { it.m.autofillProviderIs(false) },
+    plain("model.takeAutofillSettingsAsk", FakeScene.VAULTS, setUp = { b ->
+        b.actions.openSettings()
+        b.seen()
+    }, arm = { b ->
+        b.m.autofillProviderIs(false)
+        b.actions.openAutofillSettings()
+    }) { it.m.takeAutofillSettingsAsk() },
+    plain("model.autofillSettingsAnswered", FakeScene.VAULTS) { it.m.autofillSettingsAnswered() },
     plain("screens.close", FakeScene.FIRST_RUN) { it.screens.close() },
     signOut("open", open = false) { it.open() },
     signOut("refresh") { it.refresh() },
@@ -1090,6 +1113,14 @@ internal val faultRows: List<FaultRow> = listOf(
     signOut("sendFirst") { it.sendFirst() },
     signOut("tryAgain") { it.tryAgain() },
     signOut("asksTwice") { it.asksTwice },
+    FaultRow("actions.openLinks", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.openLinks {} } },
+    getter("actions.linksFree") { it.linksFree },
+    FaultRow("actions.revokeLink", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.revokeLink("link") {} } },
+    FaultRow("actions.linksShareNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b ->
+        { _ -> b.actions.linksShareNumber(io.silencelen.andvari.core.app.PendingShareRow("vault", "Team", io.silencelen.andvari.core.trust.MemberRole.READER, "user", "Ann")) }
+    },
+    FaultRow("actions.releaseShare", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.releaseShare(1L) {} } },
+    move("actions.closeLinks", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.closeLinks() } },
 )
 
 /**

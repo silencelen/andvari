@@ -176,7 +176,7 @@ class IphoneSharingRemoveMemberTest {
         fun rem(who: MemberRow): String = M + "remove." + actions.memberNumber(who)
         fun yes(who: MemberRow): String = rem(who) + ".yes"
         fun cancel(who: MemberRow): String = rem(who) + ".cancel"
-        fun notDrawn(who: MemberRow): String = rem(who) + ".moveEverything.notDrawn"
+        fun moveAll(who: MemberRow): String = rem(who) + ".moveEverything"
         fun unlist(who: MemberRow): String = M + "unlist." + actions.memberNumber(who)
 
         /** The page with vault A open and its members [who] listed, manageable unless [manage] says otherwise. */
@@ -335,14 +335,14 @@ class IphoneSharingRemoveMemberTest {
         assertEquals(emptyList(), b.api.removed)
         assertEquals(emptyList(), b.api.asked())
         assertEquals(
-            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.notDrawn(ann), b.yes(ann), b.cancel(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M + "add", M_CLOSE),
+            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.moveAll(ann), b.yes(ann), b.cancel(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M + "add", M_CLOSE),
             b.mine(),
         )
         val q = b.ask(b.rem(ann))
         assertEquals(IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING).shown(), q.question.shown())
-        val line = assertIs<IphoneRow.Line>(q.body.single())
-        assertEquals(IphoneLineLook.QUIET, line.look)
-        assertEquals(IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN).shown(), line.text.shown())
+        val more = assertIs<IphoneRow.Press>(q.body.single())
+        assertEquals(IphonePressStyle.QUIET, more.style)
+        assertEquals(IphoneText.of(CopyKey.MOVE_EVERYTHING).shown(), more.label.shown())
         assertEquals(b.yes(ann), q.yes.id)
         assertEquals(b.cancel(ann), q.no.id)
         assertEquals(IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER).shown(), q.yes.label.shown())

@@ -92,9 +92,9 @@ describe("the read of a copy as it is", () => {
     g.indexedDB = real;
     expect(await held()).toEqual({ keys: true, mark: true });
 
-    // Control: the store's open over the same failing opens deletes the copy.
+    // Control: an open made to delete the copy, over the same failing opens, deletes it.
     g.indexedDB = failing.factory;
-    (await openVaultCache(U)).close();
+    (await openVaultCache(U, { forDeletion: true })).close();
     g.indexedDB = real;
     expect(await held()).toEqual({ keys: false, mark: false });
   });
@@ -136,17 +136,17 @@ describe("where the stop is known, an open-time failure of the copy deletes noth
     markRestoreStop(U, markAt(10));
     const failing = failingOpens(real);
     g.indexedDB = failing.factory;
-    const c = await openVaultCache(U);
+    const c = await openVaultCache(U, { forDeletion: true });
     expect(c.durable).toBe(false);
     c.close();
     expect(failing.opens()).toBeGreaterThan(0);
     g.indexedDB = real;
     expect(await held()).toEqual({ keys: true, mark: true });
 
-    // Control: the same open of an account that is not stopped deletes the copy (as an open-time error always has).
+    // Control: the same open of an account that is not stopped deletes the copy (an open made to delete it).
     localStorage.clear();
     g.indexedDB = failing.factory;
-    (await openVaultCache(U)).close();
+    (await openVaultCache(U, { forDeletion: true })).close();
     g.indexedDB = real;
     expect(await held()).toEqual({ keys: false, mark: false });
   });

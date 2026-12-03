@@ -15,10 +15,12 @@ enum CredentialIdentities {
     private static let providerEnabledKey = "autofillProviderEnabled"
 
     /// Publish whether andvari is the enabled AutoFill provider, without touching the suggestions (on every return
-    /// to the app: the person changes this in Settings).
-    static func publishProviderState(group: String = appGroup) {
+    /// to the app: the person changes this in Settings). `read`, where given, is handed the same state, on the store's
+    /// own queue.
+    static func publishProviderState(group: String = appGroup, read: (@Sendable (Bool) -> Void)? = nil) {
         ASCredentialIdentityStore.shared.getState { state in
             UserDefaults(suiteName: group)?.set(state.isEnabled, forKey: providerEnabledKey)
+            read?(state.isEnabled)
         }
     }
 

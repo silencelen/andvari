@@ -33,6 +33,7 @@ import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.PasswordChangeResult
 import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.PendingShareRow
 import io.silencelen.andvari.core.app.ProofResult
 import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
@@ -888,6 +889,12 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun turnOffQuickUnlock() = model.turnOffQuickUnlock()
 
+    /**
+     * Open AutoFill settings on Settings' card AutoFill ([IphoneTrustModel.openAutofillSettings]): an ask of the phone, not
+     * of the engine, which the phone takes from the model and answers ([IphoneTrustModel.takeAutofillSettingsAsk]).
+     */
+    fun openAutofillSettings() = model.openAutofillSettings()
+
     /** The question of the copies open on the page, while its group and member are in the view; null otherwise. */
     val healthDuplicateAsked: Any? get() = model.healthDuplicateAsked
 
@@ -1085,6 +1092,16 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /** The question's cancel: the question before a removal closes, and nothing is asked ([IphoneTrustModel.cancelRemoveMember]). */
     fun cancelRemoveMember(number: Long) = model.cancelRemoveMember(number)
+
+    /**
+     * Move everything, in the question before the removal of the member whose number is [number]
+     * ([IphoneTrustModel.moveEverythingRemovingAnswering]): the question closes and the engine opens the move's page for
+     * that member, once, only while [drawn] (the member row the press was drawn with) is still the row that stands now and
+     * nothing is busy. Nobody is removed until the move runs. [answer] gets the engine's answer while the page still
+     * stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun moveEverythingRemoving(number: Long, drawn: MemberRow, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.moveEverythingRemovingAnswering(number, drawn, after) }
 
     /** The number of the member whose question before a removal stands, or null ([IphoneTrustModel.memberRemoveAsked]). */
     val memberRemoveAsked: Long? get() = model.memberRemoveAsked()
@@ -1314,6 +1331,52 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun openCompare(number: Long, answer: (PlainResult?) -> Unit) =
         answerOnce(answer) { after -> model.openCompareAnswering(number, after) }
+
+    /**
+     * Whether the presses of the page of the account's people may be pressed now ([IphoneTrustModel.peopleFree]): that
+     * page stands with nothing over it, nothing is busy and no ask of the page runs.
+     */
+    val peopleFree: Boolean get() = model.peopleFree()
+
+    /**
+     * The Sharing page's press People ([IphoneTrustModel.openPeopleAnswering]): the engine opens the account's contacts,
+     * once, only while the page stands alone with nothing busy, no ask of the page runs and neither the contacts nor a
+     * vault's members are open; they are drawn as a page of their own ([IphonePeopleRows]). [answer] gets the engine's
+     * answer while the page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun openPeople(answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openPeopleAnswering(after) }
+
+    /**
+     * Close on the page of the people ([IphoneTrustModel.closePeopleOnPage]): the engine closes the contacts and the
+     * Sharing page stands again, only while that page may be pressed ([peopleFree]). Nothing is answered.
+     */
+    fun closePeople() = model.closePeopleOnPage()
+
+    /**
+     * Confirm on this device, on the page of the people ([IphoneTrustModel.confirmContactAnswering]): the engine makes the
+     * person [userId] current on this device, with the row the contacts list for that person at the tap, once, only
+     * while that person is listed and not current here and the page may be pressed ([peopleFree]). [answer] gets the
+     * engine's answer while the page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun confirmOnThisDevice(userId: String, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmContactAnswering(userId, after) }
+
+    /**
+     * Remove this person, on the page of the people ([IphoneTrustModel.removeContactAnswering]): the engine removes the
+     * person [userId] from the account, with the row the contacts list for that person at the tap, once, at the tap, as
+     * on Android, only while that person is listed and the page may be pressed ([peopleFree]). Vaults already shared with
+     * them are not touched. [answer] is handed as [confirmOnThisDevice] hands it.
+     */
+    fun removeContact(userId: String, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.removeContactAnswering(userId, after) }
+
+    /**
+     * Review the list, on the page of the people ([IphoneTrustModel.reviewPeopleOnPage]): the engine raises the list of
+     * people again, as a plain act, only while the contacts that stand say they were not reviewed and the page may be
+     * pressed ([peopleFree]). Nothing is answered.
+     */
+    fun reviewPeople() = model.reviewPeopleOnPage()
 
     /**
      * Verify on the page of a comparison of codes ([IphoneTrustModel.verifyCompareAnswering]): the engine is handed
@@ -1835,6 +1898,33 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun forgetUnknownDeletion(ask: ForgetUnknownAsk, answer: (PlainResult?) -> Unit) =
         answerOnce(answer) { after -> model.forgetUnknownAnswering(ask, after) }
+
+    // ---- the Links page ----
+
+    /**
+     * The Sharing page's press that opens the account's links ([IphoneTrustModel.openLinksAnswering]): the engine opens
+     * them once, only while the page stands alone, nothing is busy and no ask of the page runs. [answer] gets the engine's
+     * answer while the page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun openLinks(answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openLinksAnswering(after) }
+
+    /** Whether the Links page's presses may be pressed ([IphoneTrustModel.linksFree]). */
+    val linksFree: Boolean get() = model.linksFree()
+
+    /** Revoke of the open link of id [linkId] as the snapshot lists it at the tap ([IphoneTrustModel.revokeLinkAnswering]). */
+    fun revokeLink(linkId: String, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.revokeLinkAnswering(linkId, after) }
+
+    /** The model's number of the waiting share [share], for its rows' ids ([IphoneTrustModel.linksShareNumber]). */
+    fun linksShareNumber(share: PendingShareRow): Long = model.linksShareNumber(share)
+
+    /** Share now of the waiting share of number [number] as the snapshot lists it at the tap ([IphoneTrustModel.releaseShareAnswering]). */
+    fun releaseShare(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.releaseShareAnswering(number, after) }
+
+    /** Close on the Links page: the engine's links screen closes ([IphoneTrustModel.closeLinksOnPage]). */
+    fun closeLinks() = model.closeLinksOnPage()
 
     // ---- what a screen draws: each the model's value as it stands ----
 

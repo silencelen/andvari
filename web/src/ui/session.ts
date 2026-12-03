@@ -491,7 +491,7 @@ export async function wipeVaultCache(userId: string): Promise<void> {
   // lost". Every wipe of a copy takes the lock the policy's run takes, so it waits for that run, and the run for it.
   let gone = false;
   await exclusiveForCopy(userId, async () => {
-    const cache = await openVaultCache(userId);
+    const cache = await openVaultCache(userId, { forDeletion: true });
     await cache.wipe();
     // The deletion never fails loudly (idbcache's deleteDb): a deletion the browser refused, or a copy that could not be
     // opened to be wiped (a stopped one is never deleted for that), leaves the copy where it was. The wipe then stays owed,

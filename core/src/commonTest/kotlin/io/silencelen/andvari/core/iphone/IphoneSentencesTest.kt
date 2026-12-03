@@ -254,4 +254,30 @@ class IphoneSentencesTest {
     fun somethingWentWrongSoAndvariHidYourKitAndClosedIt() {
         assertEquals("Something went wrong, so andvari hid your kit and closed it.", assertNotNull(IphoneSentences.kitCovered(covered = true, byFault = true)).shown())
     }
+
+    /**
+     * Attack: a line of the camera that the Android app's scanner has is missing on the iPhone, says other words or
+     * another gloss than the Android app's entry of the same name, or waits for words where that entry has them. Each
+     * entry is looked up by its name, so that the case also runs, red, before the entries exist.
+     */
+    @Test
+    fun theCamerasLinesAreTheAndroidScannersEntriesCharacterForCharacter() {
+        val android = listOf(
+            Triple("SCAN_STOP", "stop scanning", "Stop scanning"),
+            Triple("SCAN_POINT", "point the camera at the QR code", "Point the camera at the QR code."),
+            Triple(
+                "SCAN_NOT_ALLOWED",
+                "the camera is not allowed: use the field below instead",
+                "andvari isn't allowed to use the camera. Use the field below, or allow the camera for andvari in your phone's settings.",
+            ),
+            Triple("SCAN_NO_CAMERA", "this phone has no camera: use the field below instead", "This phone has no camera andvari can use. Use the field below."),
+            Triple("SCAN_CAMERA_FAILED", "the camera did not start: use the field below instead", "The camera didn't start. Use the field below, or try again."),
+        )
+        for ((name, gloss, words) in android) {
+            val entry = assertNotNull(IphonePlaceholder.entries.firstOrNull { it.name == name }, "$name is missing")
+            assertEquals(gloss, entry.gloss, name)
+            assertEquals(words, entry.words, name)
+            assertEquals(words, IphoneSentences.placeholder(entry).shown(), "$name is shown as its words")
+        }
+    }
 }

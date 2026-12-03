@@ -308,6 +308,75 @@ class ItemEngineLifecycleTest {
     }
 
     @Test
+    fun aQueuedChangeInAWithheldVault_isCountedAsLostWithTheCopy_andNoOtherVaultsChangeIs() = runBlocking<Unit> {
+        val r = ItemRig(DurableCache())
+        val id = r.id()
+        r.openShared(items = listOf(r.itemRow(id, r.shared, r.sharedKey)))
+        val access = r.keys.open.getValue(r.shared)
+        access.standing = VaultStanding.WITHHELD
+        assertEquals(0, r.engine.lostWithCopy(r.shared), "nothing of the person's waits: nothing is lost")
+        access.standing = VaultStanding.VERIFIED
+        r.server.offline = true
+        r.engine.save(id, r.doc.copy(name = "offline edit"), r.shared).ok()
+        r.engine.save(null, r.doc.copy(name = "personal, offline")).ok()
+        assertEquals(2, r.cache.pending().size)
+        // A verified vault offers no removal: it counts nothing, and the removal is still refused.
+        assertEquals(0, r.engine.lostWithCopy(r.shared))
+        assertEquals(ItemFailure.NotAllowed(ItemRefusal.VAULT_READ_ONLY), r.engine.removeFromDevice(r.shared).failure())
+        assertEquals(0, r.engine.lostWithCopy(r.personal), "the personal vault is never removed from the device")
+
+        access.standing = VaultStanding.WITHHELD
+        assertEquals(1, r.engine.lostWithCopy(r.shared), "the shared vault's queued change, not the personal vault's")
+        r.engine.removeFromDevice(r.shared).ok()
+        assertEquals(0, r.engine.lostWithCopy(r.shared))
+        assertEquals(listOf(r.personal), r.cache.pending().map { it.vaultId }, "the other vault's change is kept")
+    }
+
+    @Test
+    fun aRefusedChangeKeptInAWithheldVault_isCountedOnce() = runBlocking<Unit> {
+        val r = ItemRig(DurableCache())
+        val id = r.id()
+        r.openShared(items = listOf(r.itemRow(id, r.shared, r.sharedKey)))
+        r.server.offline = true
+        r.engine.save(id, r.doc.copy(name = "offline edit"), r.shared).ok()
+        r.server.offline = false
+        r.keys.onServed = { report -> if (r.shared in report.lostAccess) r.keys.open.getValue(r.shared).standing = VaultStanding.WITHHELD }
+        r.server.denyVaults.add(r.shared)
+        r.server.queue.add(r.response(r.server.rev + 5, removed = listOf(r.shared)))
+        r.engine.sync().ok()
+        assertEquals(VaultStanding.WITHHELD, r.engine.vaults().single { it.vaultId == r.shared }.standing)
+        assertTrue(r.cache.pending().isEmpty())
+        assertEquals(1, r.cache.stagedDenied().size, "the refused change is kept, not sent again")
+        assertEquals(1, r.engine.lostWithCopy(r.shared))
+        r.engine.removeFromDevice(r.shared).ok()
+        assertEquals(0, r.engine.lostWithCopy(r.shared))
+        assertTrue(r.cache.stagedDenied().isEmpty())
+    }
+
+    @Test
+    fun aHeldCopyWithTwoParkedChanges_countsTwo_onTheEngineAndOnItsHeldView() = runBlocking<Unit> {
+        val r = ItemRig(DurableCache())
+        val a = r.id()
+        val b = r.id()
+        r.openShared(items = listOf(r.itemRow(a, r.shared, r.sharedKey), r.itemRow(b, r.shared, r.sharedKey)))
+        r.server.offline = true
+        r.engine.save(a, r.doc.copy(name = "edit a"), r.shared).ok()
+        r.engine.save(b, r.doc.copy(name = "edit b"), r.shared).ok()
+        r.server.offline = false
+        r.keys.onServed = { report -> if (r.shared in report.lostAccess) r.keys.depart(r.shared, VaultDeparture.REMOVED) }
+        r.server.denyVaults.add(r.shared)
+        r.server.queue.add(r.response(r.server.rev + 5, removed = listOf(r.shared)))
+        r.engine.sync().ok()
+        val held = r.engine.heldVaults().single()
+        assertEquals(2, held.parkedCount)
+        assertEquals(2, held.lostWithCopy)
+        assertEquals(2, r.engine.lostWithCopy(r.shared))
+        r.engine.removeFromDevice(r.shared).ok()
+        assertTrue(r.engine.heldVaults().isEmpty())
+        assertEquals(0, r.engine.lostWithCopy(r.shared))
+    }
+
+    @Test
     fun aVaultMissingFromAResyncSnapshot_isKept_untilTheTrustEngineSaysWhy() = runBlocking<Unit> {
         val r = ItemRig(DurableCache())
         val id = r.id()

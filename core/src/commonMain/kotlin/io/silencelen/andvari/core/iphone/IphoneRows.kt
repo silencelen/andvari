@@ -371,7 +371,8 @@ class IphoneTap internal constructor(
 }
 
 /**
- * Where a [IphoneRow.Scan] hands a code it read. It never throws into Swift. A scan that is not drawn enabled by exactly
+ * Where a [IphoneRow.Scan] hands a code it read. It never throws into Swift, except a cancellation thrown by the row's
+ * reader or by the list's build at the read, which passes through as it is. A scan that is not drawn enabled by exactly
  * one row of the newest list of its screen at the same place, and of that list built again at the read, whose screen has moved on or was left and read again
  * since, or that was never read in a list, hands the code to nobody.
  */

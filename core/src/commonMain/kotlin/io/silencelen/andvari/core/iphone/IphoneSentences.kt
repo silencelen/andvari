@@ -311,6 +311,12 @@ internal object IphoneApproved {
 
     /** Under a vault's members while the list may be incomplete. */
     const val MEMBERS_MAY_BE_INCOMPLETE_WHY = "An item in this vault mentions history the server hasn't shown, so there may be members this device can't see."
+
+    /** Under the people while this device put their list off; its press raises the list again. */
+    const val PEOPLE_NOT_REVIEWED = "You haven't said which of these people to use on this device. Vaults they share with you wait until you do."
+
+    /** The press under [PEOPLE_NOT_REVIEWED]. */
+    const val PEOPLE_REVIEW_THE_LIST = "Review the list"
 }
 
 /**
@@ -436,6 +442,11 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     CONTINUE("continue", words = "Continue"),
     LINK_FIELD("paste a link here", words = "Paste the link here"),
     SCAN_OPEN("scan the QR code with the camera", words = "Scan with the camera"),
+    SCAN_STOP("stop scanning", words = "Stop scanning"),
+    SCAN_POINT("point the camera at the QR code", words = "Point the camera at the QR code."),
+    SCAN_NOT_ALLOWED("the camera is not allowed: use the field below instead", words = "andvari isn't allowed to use the camera. Use the field below, or allow the camera for andvari in your phone's settings."),
+    SCAN_NO_CAMERA("this phone has no camera: use the field below instead", words = "This phone has no camera andvari can use. Use the field below."),
+    SCAN_CAMERA_FAILED("the camera did not start: use the field below instead", words = "The camera didn't start. Use the field below, or try again."),
 
     // ---- a recovery kit ----
     KIT_TEXT_FIELD("recovery kit text", words = "Your kit's text"),
@@ -538,6 +549,16 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     VAULT_ADD_THIS_PERSON("add (person) as a reader", words = "Add {0} as a reader"),
     LINK_CONNECTED("connected with (person)", words = "You're connected with {0}."),
     LINK_NAME_FIELD("the name your links carry, as the other person will see it"),
+    LINKS("links", words = "Links"),
+    LINK_KIND_CONNECT("connect link (vaults to share)"),
+    LINK_KIND_CONNECT_ONE("connect link sharing one vault", words = "Connect link, sharing 1 vault"),
+    LINK_KIND_INVITATION("invitation (vaults to share)"),
+    LINK_KIND_INVITATION_ONE("invitation sharing one vault", words = "Invitation, sharing 1 vault"),
+    LINK_COPY("copy", words = "Copy"),
+    LINK_TIME_LEFT("a link's time left (minutes:seconds)"),
+    LINK_REVOKE("revoke", words = "Cancel this link"),
+    LINK_ANSWERED("answered by (person)"),
+    LINK_ANSWERED_KEY_CHANGED("answered by (person), whose key changed"),
     SYNC_NOW("sync now", words = "Sync now"),
     SETTINGS("settings", words = "Settings"),
     ACCOUNT_ID_TITLE("your account ID", words = "Your account ID"),
@@ -767,6 +788,11 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     RECOVERY_ROW_STAGE_HOLDING("the request is in its wait", words = "In its wait"),
     RECOVERY_ROW_STAGE_AWAITING_OPERATOR("the request's wait is over and it waits for the operator", words = "Waiting for the operator"),
     KIT_AFTER_MOVE_MAKE("make a new kit", words = "Make a new kit"),
+    AUTOFILL_TITLE("Settings: the card of the phone's AutoFill", words = "AutoFill and Safari"),
+    AUTOFILL_ON("andvari is the phone's AutoFill provider", words = "On"),
+    AUTOFILL_OFF("andvari is not the phone's AutoFill provider", words = "Off"),
+    AUTOFILL_NOT_KNOWN("the phone has not said yet whether andvari is its AutoFill provider", words = "–"),
+    AUTOFILL_OPEN_SETTINGS("open the phone's own AutoFill settings", words = "Open AutoFill settings"),
     QUICK_UNLOCK_TITLE("quick unlock", words = "Quick unlock"),
     QUICK_UNLOCK_OFFER("offer: unlock with fingerprint or face next time", words = "Unlock with your fingerprint or face next time?"),
     QUICK_UNLOCK_UNAVAILABLE("quick unlock: no strong fingerprint or face on this device", words = "This device has no fingerprint or face unlock that andvari can use. A screen lock code isn't enough."),
@@ -809,6 +835,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     COMPARE_LINK_FAILED("the connection could not be checked", words = "The connection couldn't be checked, so andvari didn't use it. Connect again with a new link."),
     COMPARE_MATCHED("the codes match", words = "The codes match."),
     PEOPLE("people", words = "People"),
+    CONTACT_COMPARED("(person): codes compared"),
+    CONTACT_NOT_COMPARED("(person): codes not compared yet"),
+    CONTACT_REMOVE("remove this person", words = "Remove this person"),
     OPERATOR_HELP_CODE_NEEDED("type the code sent to this email address", words = "If your account uses operator recovery, an email with a 6-digit code is on its way. Enter it here."),
     OPERATOR_HELP_HOLDING("the request is waiting: your signed-in devices can cancel it until", words = "Your request is in its wait. Until it ends, your signed-in devices can cancel it."),
     OPERATOR_HELP_AWAITING_OPERATOR("the wait is over: the operator has yet to act", words = "The wait is over. The operator will contact you. Read them the code above."),

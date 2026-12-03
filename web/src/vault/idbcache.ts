@@ -21,10 +21,12 @@ import { type RestoreStopMark, restoreStopped } from "./restorestop";
  *    lands later — no onupgradeneeded dance mid-rollout).
  *  - §B.4 open-time coherence — (i) kv.userId exists and equals the session
  *    userId, else wipe EVERYTHING including the queue (`SqliteVaultCache.init`
- *    parity); (ii) every expected store exists, else wipe + recreate fresh;
- *    (iii) ANY open/quota/corruption error ⇒ deleteDatabase + signal
- *    cache-less (`openVaultCache` returns `NullCache`). Doubt ⇒ discard ⇒
- *    since=0 resync — never partial trust (invariant A1).
+ *    parity); (ii) every expected store exists, else wipe + recreate fresh,
+ *    unless a queue or holding row waits in the copy; (iii) ANY
+ *    open/quota/corruption error ⇒ signal cache-less (`openVaultCache` returns
+ *    an `unopened` `NullCache`) and leave the copy as it is: it may hold
+ *    changes not yet sent. Doubt ⇒ no trust ⇒ a session without its copy —
+ *    never partial trust (invariant A1), never a copy deleted unasked.
  *  - §D.1 clear() — the ENUMERATED 410-resync contract (breaker #2): deletes
  *    items/grants/vaults and resets `kv:cursor` ONLY. It MUST NOT touch
  *    queue/held/consumedDeleteIds/transferSeq (spec 03 §4 safety state) NOR
@@ -243,6 +245,9 @@ export interface VaultLogRecord {
 export interface VaultCache {
   /** false on NullCache — the §B.5 "signal cache-less" bit for the caller/UI. */
   readonly durable: boolean;
+  /** true only on the NullCache that {@link openVaultCache} answers where the account's copy did not open: the copy is
+   *  kept as it is (it may hold unsent changes), and the session that runs on this one runs without it. */
+  readonly unopened?: boolean;
 
   cursor(): Promise<number>;
   setCursor(rev: number): Promise<void>;
@@ -729,6 +734,19 @@ function hasAllStores(db: IDBDatabase): boolean {
   return ALL_STORES.every((name) => db.objectStoreNames.contains(name));
 }
 
+/** Whether [db] may hold changes not yet sent: a row in its queue or its holding area, or a count that failed. */
+async function holdsWaiting(db: IDBDatabase): Promise<boolean> {
+  const stores = [STORE_QUEUE, STORE_HELD].filter((s) => db.objectStoreNames.contains(s));
+  if (stores.length === 0) return false;
+  try {
+    const tx = db.transaction(stores, "readonly");
+    const counts = await Promise.all(stores.map((s) => req(tx.objectStore(s).count())));
+    return counts.some((n) => n !== 0);
+  } catch {
+    return true; // cannot be counted: kept
+  }
+}
+
 const kvValue = (row: unknown): unknown => (row && typeof row === "object" ? (row as KvRow).value : undefined);
 
 const KV_ACCOUNT_KEYS_V2 = "accountKeys.v2";
@@ -917,16 +935,21 @@ export class IdbVaultCache implements VaultCache {
 
   /**
    * Open + §B.4 coherence. Throws on unrecoverable open-time errors — the
-   * public `openVaultCache` wrapper translates that into deleteDatabase +
-   * NullCache (§B.4 iii). Missing stores get ONE wipe-and-recreate attempt
-   * (§B.4 ii); a foreign/absent kv:userId wipes every store in-place, queue
-   * included (§B.4 i, SqliteVaultCache.init parity).
+   * public `openVaultCache` wrapper translates that into a NullCache and leaves
+   * the copy as it is (§B.4 iii). Missing stores get ONE wipe-and-recreate
+   * attempt (§B.4 ii), only where no queue or holding row waits in the copy; a
+   * foreign/absent kv:userId wipes every store in-place, queue included (§B.4 i,
+   * SqliteVaultCache.init parity).
    */
   static async open(f: IDBFactory, userId: string): Promise<IdbVaultCache> {
     const name = vaultDbName(userId);
     let db = await openDb(f, name, userId);
     if (!hasAllStores(db)) {
+      // A copy that may hold changes not yet sent (rows in its queue or its holding area, or rows that cannot be
+      // counted) is never deleted for its shape: the open fails and the copy stays as it is.
+      const waiting = await holdsWaiting(db);
       db.close();
+      if (waiting) throw new Error("andvari cache: stores missing in a copy that may hold unsent changes");
       // A copy stopped after a jump of the server's counter (vault/restorestop.ts) is never deleted for its shape: the
       // open fails, and the wrapper answers the cache-less session without a deletion either.
       if (restoreStopped(userId)) throw new Error("andvari cache: stores missing in a stopped copy");
@@ -1523,6 +1546,9 @@ const NOOP_BATCH: PullBatch = {
 export class NullCache implements VaultCache {
   readonly durable = false;
 
+  /** [unopened]: this stands in for a copy that exists or was asked for and did not open ({@link VaultCache.unopened}). */
+  constructor(readonly unopened: boolean = false) {}
+
   async cursor(): Promise<number> {
     return 0;
   }
@@ -1649,24 +1675,28 @@ export class NullCache implements VaultCache {
 
 /**
  * Public factory. Feature-detects IndexedDB (§B.5) and runs the §B.4 open-time
- * coherence story; on ANY open-time failure it attempts deleteDatabase and
- * returns NullCache — the cache-less cold start (the server is truth; a
- * discarded cache costs one since=0 resync, never integrity). A copy known to
- * be stopped after a jump of the server's counter is the exception: it is
- * never deleted here (see the catch below).
+ * coherence story. On ANY open-time failure (a copy written by a newer build, a
+ * passing error of the browser's store, a full disk) the copy is left as it is,
+ * since it may hold changes not yet sent, and the answer is a NullCache marked
+ * `unopened`: the session runs without its copy and says so (VaultStore
+ * cacheDemoted). Only an open made to delete the copy ([forDeletion]: the
+ * person's own sign-out or removal of the copy, wipeVaultCache) still deletes
+ * one that does not open; a copy known to be stopped after a jump of the
+ * server's counter is not deleted even then.
  */
-export async function openVaultCache(userId: string): Promise<VaultCache> {
+export async function openVaultCache(userId: string, opts: { readonly forDeletion?: boolean } = {}): Promise<VaultCache> {
   const f = factory();
   if (!f) return new NullCache();
   try {
     return await IdbVaultCache.open(f, userId);
   } catch {
+    if (!opts.forDeletion) return new NullCache(true);
     // Where this account's copy is known to have stopped after a jump of the server's counter (the localStorage mark,
     // read synchronously: vault/restorestop.ts), a failure of the browser's own store deletes nothing of it: no copy goes
     // without its person (decided on 23 November 2026). Where the browser refused that mark this cannot be known before
     // the copy opens.
     if (!restoreStopped(userId)) await deleteDb(f, vaultDbName(userId)); // never rejects
-    return new NullCache();
+    return new NullCache(true);
   }
 }
 

@@ -222,14 +222,25 @@ internal object IphoneAskRows {
      * [io.silencelen.andvari.core.app.ForgetServerCheck.countLine]) in the error look, as "Forget this server" draws its
      * own; the yes, for the very state drawn ([IphoneActions.forgetOtherServer]); and cancel
      * ([IphoneActions.cancelForgetOtherServer]). No backup press stands here: a backup is made of the copy open in the
-     * session, never of a copy held at the other server. Every press is enabled only while [s] is not busy.
+     * session, never of a copy held at the other server. Every press is enabled only while [s] is not busy, and, drawn
+     * with the vault open ([content], the state of the content the vault's own page is drawn for), while that content is
+     * not busy either. Where not [opens] (the model would not open the question now), the press that opens it is drawn
+     * off.
      */
-    fun forgetOtherServer(card: InstanceCardState.Moved, s: AppSnapshot, id: String, form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
-        val enabled = !s.busy
+    fun forgetOtherServer(
+        card: InstanceCardState.Moved,
+        s: AppSnapshot,
+        id: String,
+        form: IphoneForm,
+        actions: IphoneActions,
+        content: ContentState? = null,
+        opens: Boolean = true,
+    ): List<IphoneRow> {
+        val enabled = !s.busy && content?.busy != true
         val what = IphoneSentences.placeholder(IphonePlaceholder.FORGET_OTHER_SERVER)
         val asked = actions.forgetOtherServerAsked?.takeIf { it.card === card }
             ?: return listOf(
-                form.press("$id.forget", what, null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                form.press("$id.forget", what, null, IphonePressStyle.SECOND, enabled && opens, false, emptyList()) { _, run ->
                     actions.askToForgetOtherServer(card)
                     run.done()
                 },

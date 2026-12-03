@@ -1321,6 +1321,12 @@ export const OFFLINE_COPY_OFFER = "Keep an encrypted offline copy of your vault 
 export const OFFLINE_OPENED = "You opened this browser's offline copy, because the server can't be reached. Items you save wait here and are sent when it can be. Sharing, Settings, the trash and earlier versions need the server, and say so if you try them now.";
 /** Approved wording (decided on 2026-11-17): the top bar's retry while the vault is the offline copy (in place of "Sync now"). */
 export const OFFLINE_TRY_SERVER = "Try the server again";
+/**
+ * Settings → Offline copy, when this browser could not open or keep its offline copy up to date this session: the copy
+ * is kept in the browser as it was, with any changes in it that have not reached the server, and is not used until it
+ * can be opened again. Awaiting the owner's words.
+ */
+export const OFFLINE_COPY_KEPT_NOT_USED = "⟦Settings, offline copy: this browser couldn't open or update its offline copy, so this session doesn't use it; the copy and any changes in it that haven't reached the server are kept in this browser, and it is used again once it can be opened⟧";
 /** Approved wording (decided on 2026-11-17): Settings → Offline copy, what the copy is. */
 export const OFFLINE_COPY_ABOUT = "An encrypted copy of your vault kept in this browser, so you can open it in a tab you already have open, even when the server can't be reached. Only your master password can open it, and your password itself is never stored.";
 /** Approved wording (decided on 2026-11-17): Settings → Offline copy, what it cannot do (no offline app shell; stated by mechanism, as the web app can be installed to a home screen). */

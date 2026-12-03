@@ -412,7 +412,128 @@ describe("idbcache: open-time coherence (§B.4) — cold start, never partial tr
     const c = await openVaultCache("u");
     expect(c).toBeInstanceOf(NullCache);
     expect(c.durable).toBe(false);
-    expect(deletes).toBe(1);
+    expect(deletes).toBe(0); // the copy may hold unsent changes: an open that fails deletes nothing
+  });
+
+  // ---- an open that fails keeps the copy, and its queue, as it is ----
+
+  /** The rows of [name]'s queue store as they are on disk, read without the cache's own open; null where there is none. */
+  async function rawQueueCount(name: string): Promise<number | null> {
+    const db = await rawOpen(name);
+    try {
+      if (!db.objectStoreNames.contains("queue")) return null;
+      return await rawReq(db.transaction("queue", "readonly").objectStore("queue").count());
+    } finally {
+      db.close();
+    }
+  }
+
+  /** A factory that passes every call to [real], counting deletions, and whose first [failures] opens throw. */
+  function flakyFactory(real: IDBFactory, failures: number): { f: IDBFactory; deletes: () => number } {
+    let left = failures;
+    let deletes = 0;
+    const f = {
+      open(name: string, version?: number) {
+        if (left > 0) {
+          left--;
+          throw new DOMException("backing store", "UnknownError");
+        }
+        return version === undefined ? real.open(name) : real.open(name, version);
+      },
+      deleteDatabase(name: string) {
+        deletes++;
+        return real.deleteDatabase(name);
+      },
+      cmp: (a: unknown, b: unknown) => real.cmp(a, b),
+      databases: () => real.databases(),
+    } as unknown as IDBFactory;
+    return { f, deletes: () => deletes };
+  }
+
+  it("a copy written by a newer version with one unsent change: cannot open, and the database and its row stay", async () => {
+    const c = await open("u");
+    await c.enqueue(mut("q"));
+    c.close();
+    const newer = await rawOpen(vaultDbName("u"), 2); // a later build's schema
+    newer.close();
+    const real = g.indexedDB!;
+    const spy = flakyFactory(real, 0);
+    g.indexedDB = spy.f;
+
+    const again = await openVaultCache("u");
+    expect(again).toBeInstanceOf(NullCache);
+    expect(again.durable).toBe(false);
+    expect((again as NullCache).unopened).toBe(true); // the session says it runs without its copy
+    expect(spy.deletes()).toBe(0);
+    g.indexedDB = real;
+    expect(await rawQueueCount(vaultDbName("u"))).toBe(1);
+  });
+
+  it("an open that fails once deletes nothing, and the next open finds the unsent change", async () => {
+    const c = await open("u");
+    await c.enqueue(mut("q"));
+    c.close();
+    const spy = flakyFactory(g.indexedDB!, 1);
+    g.indexedDB = spy.f;
+
+    const first = await openVaultCache("u");
+    expect(first).toBeInstanceOf(NullCache);
+    expect(spy.deletes()).toBe(0);
+
+    const second = await openVaultCache("u");
+    expect(second).toBeInstanceOf(IdbVaultCache);
+    expect((await second.pending()).map((m) => m.mutationId)).toEqual(["q"]);
+    second.close();
+    expect(spy.deletes()).toBe(0);
+  });
+
+  it("a copy whose item store is missing but whose queue holds a row is not deleted or rebuilt", async () => {
+    const name = vaultDbName("half");
+    const db = await rawOpen(name, 1, (d) => {
+      d.createObjectStore("kv", { keyPath: "key" });
+      d.createObjectStore("queue", { keyPath: "seq", autoIncrement: true });
+    });
+    const tx = db.transaction(["kv", "queue"], "readwrite");
+    tx.objectStore("kv").put({ key: "userId", value: "half" });
+    tx.objectStore("queue").put({ mutationId: "q", mutation: mut("q"), staged: 0 });
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve();
+    });
+    db.close();
+    const real = g.indexedDB!;
+    const spy = flakyFactory(real, 0);
+    g.indexedDB = spy.f;
+
+    const c = await openVaultCache("half");
+    expect(c).toBeInstanceOf(NullCache);
+    expect((c as NullCache).unopened).toBe(true);
+    expect(spy.deletes()).toBe(0);
+    g.indexedDB = real;
+    expect(await rawQueueCount(name)).toBe(1);
+  });
+
+  it("an ordinary open is the cache itself, not a copy kept unopened", async () => {
+    const c = await openVaultCache("u");
+    expect(c).toBeInstanceOf(IdbVaultCache);
+    expect(new NullCache().unopened).toBe(false);
+    c.close();
+  });
+
+  it("a copy that cannot be opened is still deleted when it is opened to be wiped at the person's own sign-out", async () => {
+    const c = await open("u");
+    await c.enqueue(mut("q"));
+    c.close();
+    const newer = await rawOpen(vaultDbName("u"), 2);
+    newer.close();
+    const real = g.indexedDB!;
+    const spy = flakyFactory(real, 0);
+    g.indexedDB = spy.f;
+
+    const doomed = await openVaultCache("u", { forDeletion: true });
+    expect(doomed).toBeInstanceOf(NullCache);
+    expect(spy.deletes()).toBe(1);
+    g.indexedDB = real;
+    expect(await rawQueueCount(vaultDbName("u"))).toBeNull(); // gone: a fresh, empty database answered the probe
   });
 
   it("feature-detect: absent indexedDB ⇒ NullCache", async () => {
