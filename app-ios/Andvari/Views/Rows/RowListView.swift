@@ -1,4 +1,3 @@
-#if DEBUG
 import AndvariCore
 import SwiftUI
 import UIKit
@@ -8,7 +7,7 @@ import UniformTypeIdentifiers
 /// row shows, its words, whether a press is enabled. This view keeps only what a person types, the focus, and a file
 /// waiting to be saved, and obeys the list's own properties: centred rows on a first screen, a refused way back, and a
 /// screen that does not dim. A new screen key forgets every typed text and tells a screen reader that the screen
-/// changed. Debug builds only, behind `NewEngineSwitch`.
+/// changed.
 struct RowListView: View {
     let list: IphoneRowList
     let screens: IphoneScreens
@@ -246,4 +245,3 @@ struct RowView: View {
         }
     }
 }
-#endif

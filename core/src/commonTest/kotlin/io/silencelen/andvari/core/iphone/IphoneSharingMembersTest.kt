@@ -205,7 +205,7 @@ class IphoneSharingMembersTest {
         const val SHARING = "vault.sharing"
         const val BACK = "vault.sharing.back"
         const val VAULTS_TITLE = "vault.sharing.vaults.title"
-        const val INCOMING_TITLE = "vault.sharing.incoming.title"
+        const val INCOMING_TITLE = "vault.above.prompts.title"
         const val M = "vault.sharing.members."
         const val M_TITLE = "vault.sharing.members.title"
         const val M_MORE = "vault.sharing.members.more.notDrawn"
@@ -369,7 +369,7 @@ class IphoneSharingMembersTest {
 
     /** Attack: the list under the vaults, a member lost or reordered, a person named by another word, presses that act. */
     @Test
-    fun theOpenListDrawsWhoIsInTheVaultAboveTheOffersAndNothingElse() {
+    fun theOpenListDrawsWhoIsInTheVaultUnderTheOffersAndNothingElse() {
         val b = Bed()
         b.open()
         b.api.prompts = listOf(AccountPrompt.IncomingVault("vault-in", "Ann", "Team", 1L))
@@ -388,7 +388,7 @@ class IphoneSharingMembersTest {
         assertEquals(listOf(M_TITLE, who(0), who(1), who(2), who(3), M_CLOSE), mine)
         val first = ids.indexOf(M_TITLE)
         assertEquals(mine, ids.subList(first, first + mine.size), "one block")
-        assertTrue(first < ids.indexOf(INCOMING_TITLE) && first < ids.indexOf(VAULTS_TITLE), "above the offers and the vaults: $ids")
+        assertTrue(ids.indexOf(INCOMING_TITLE) in 0 until first && first < ids.indexOf(VAULTS_TITLE), "under the offers drawn above the page, above the vaults: $ids")
 
         val title = assertIs<IphoneRow.Title>(b.row(M_TITLE, drawn))
         val heading = assertIs<IphoneText.Ph>(title.text)

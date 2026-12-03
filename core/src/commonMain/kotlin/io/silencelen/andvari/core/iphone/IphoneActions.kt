@@ -942,20 +942,32 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     val sharingCreateFree: Boolean get() = model.sharingCreateFree()
 
     /**
-     * Accept, on the Sharing page, the shared vault offered by [prompt], the very prompt object the press was drawn from
-     * ([IphoneTrustModel.answerIncomingVaultAnswering]): once, only while that object stands, the page stands with no
-     * other page over it, nothing is busy and no other ask of the page runs. [answer] gets the engine's answer while the
-     * page still stands as it was asked, or null where nothing was asked or the answer came late.
+     * Accept, above the vault's pages, the shared vault offered by [prompt], the very prompt object the press was drawn
+     * from ([IphoneTrustModel.answerIncomingVaultAnswering]): once, only while that object stands, a page that draws the
+     * prompts stands, nothing is busy and no other ask of those prompts or of the Sharing page runs. [answer] gets the
+     * engine's answer while the content it was asked in is still handed, or null where nothing was asked or the answer
+     * came late.
      */
     fun acceptIncomingVault(prompt: AccountPrompt.IncomingVault, answer: (VaultActionResult?) -> Unit) =
         answerOnce(answer) { after -> model.answerIncomingVaultAnswering(prompt, true, after) }
 
-    /** Decline, on the Sharing page, the shared vault offered by [prompt], as [acceptIncomingVault] accepts it. */
+    /** Decline, above the vault's pages, the shared vault offered by [prompt], as [acceptIncomingVault] accepts it. */
     fun declineIncomingVault(prompt: AccountPrompt.IncomingVault, answer: (VaultActionResult?) -> Unit) =
         answerOnce(answer) { after -> model.answerIncomingVaultAnswering(prompt, false, after) }
 
-    /** The number of [prompt] for its rows' ids on the Sharing page ([IphoneTrustModel.incomingNumber]). */
+    /** The number of [prompt] for its rows' ids above the vault's pages ([IphoneTrustModel.incomingNumber]). */
     fun incomingNumber(prompt: AccountPrompt.IncomingVault): Long = model.incomingNumber(prompt)
+
+    /**
+     * Compare codes for the new key that [prompt] names, the very prompt object the press was drawn from
+     * ([IphoneTrustModel.openCompareForNewKeyAnswering]): once, by the same rule as [acceptIncomingVault]. [answer] gets
+     * the engine's answer, or null where nothing was asked or the answer came late.
+     */
+    fun compareNewKey(prompt: AccountPrompt.KeyChanged, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openCompareForNewKeyAnswering(prompt, after) }
+
+    /** The number of [prompt] for its rows' ids above the vault's pages ([IphoneTrustModel.keyChangedNumber]). */
+    fun keyChangedNumber(prompt: AccountPrompt.KeyChanged): Long = model.keyChangedNumber(prompt)
 
     /** The number of [notice] for its rows' ids above the vault's list ([IphoneTrustModel.moveStoredNumber]). */
     fun moveStoredNumber(notice: io.silencelen.andvari.core.app.MoveStoredNotice): Long = model.moveStoredNumber(notice)

@@ -435,18 +435,22 @@ object ContentCopy {
      * the kept-until sentence. The day is named in [zone], this device's time zone as the content hands it in.
      * [declinedAfterAccept]: the account left by its own decline's leave, which reached the server after the person
      * accepted; that line stands in place of "You left" or "Your access was removed".
+     * [keepsUnsaved]: the copy holds changes not saved elsewhere, so it has no end date and the line names no day
+     * ([CopyKey.HELD_KEPT_UNSAVED] in place of [CopyKey.HELD_KEPT_UNTIL], [CopyKey.HELD_ADDED_AGAIN_UNSAVED] in place of
+     * [CopyKey.HELD_ADDED_AGAIN]); [expungeAtMs] is then not read.
      */
     fun heldLine(
         reason: String, expungeAtMs: Long, ownedHere: Boolean = false, addedAgain: Boolean = false, vaultName: String = "",
-        zone: TimeZone = TimeZone.UTC, declinedAfterAccept: Boolean = false,
+        zone: TimeZone = TimeZone.UTC, declinedAfterAccept: Boolean = false, keepsUnsaved: Boolean = false,
     ): String {
         if (addedAgain) {
             // The name comes from the server's invitation: one safe line, whatever a caller hands in (ItemText.label).
             val name = ItemText.label(vaultName)
             val vault = if (name.isEmpty()) Slot("a vault", named = false) else said(name)
+            if (keepsUnsaved) return fillNames(CopyKey.HELD_ADDED_AGAIN_UNSAVED, vault)
             return fillNames(CopyKey.HELD_ADDED_AGAIN, vault, said(day(expungeAtMs, zone)))
         }
-        val kept = said(fillNames(CopyKey.HELD_KEPT_UNTIL, said(day(expungeAtMs, zone))))
+        val kept = said(if (keepsUnsaved) fillNames(CopyKey.HELD_KEPT_UNSAVED) else fillNames(CopyKey.HELD_KEPT_UNTIL, said(day(expungeAtMs, zone))))
         val key = when (reason) {
             // The account's own delete is never "its owner's": it is the owner.
             ItemNotice.DELETED -> if (ownedHere) CopyKey.HELD_DELETED_BY_YOU else CopyKey.HELD_DELETED_BY_OWNER

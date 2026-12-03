@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -153,3 +154,4 @@ struct RecoverView: View {
         }
     }
 }
+#endif

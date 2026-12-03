@@ -1,4 +1,3 @@
-#if DEBUG
 import AndvariCore
 import AuthenticationServices
 import Foundation
@@ -6,8 +5,8 @@ import Network
 import SwiftUI
 
 /// What the new engine's root draws, read from the iPhone's screen model in the shared code (`IphoneApp`), and the
-/// app's own events told to that model. Debug builds only, behind `NewEngineSwitch`: no Release build compiles this
-/// file's body.
+/// app's own events told to that model. Every build compiles it: a Release build always draws the new engine's
+/// screens, and a Debug build draws them when `NewEngineSwitch` is on.
 ///
 /// The shared code runs on the main queue and calls the change handler there, so everything here is main-actor work.
 /// Swift decides nothing: it mirrors the snapshot, takes every sentence from the shared code, tells the model of each
@@ -29,8 +28,13 @@ final class IphoneModel: ObservableObject {
     @Published private(set) var firstRunTitle: String?
     /// A kit on show was covered when the app went away: the model's answer, drawn over everything in the same pass.
     @Published private(set) var kitCovered = false
-    /// Why there is no screen model: the entry handed none yet, or it threw. A diagnostic of the Debug build, never copy.
+    /// The shared code's one line for a screen model that could not be built (the entry handed none yet, or it threw);
+    /// nil while there is a model. It never holds the fault's own text.
     @Published private(set) var notBuilt: String?
+    #if DEBUG
+    /// Why there is no screen model, in the code's own terms: a diagnostic of a Debug build, drawn under the line.
+    @Published private(set) var notBuiltReason: String?
+    #endif
     /// Grows with every snapshot read, so the view can tell the model after it drew one.
     @Published private(set) var revision = 0
 
@@ -63,7 +67,14 @@ final class IphoneModel: ObservableObject {
     /// A link the app was opened with before the model was built: handed to the model once it is.
     private var heldLink: String?
 
+    /// Whether the snapshot read last showed an open vault: a change from open to anything else is a lock or a sign-out.
+    private var wasOpen = false
+
     private init() {
+        // At launch, before anything can be staged: what is created in the temporary folder is readable only while the
+        // device is unlocked, and whatever an export left when the app was stopped during it goes.
+        TemporaryFiles.protect()
+        TemporaryFiles.clear()
         watchPaths()
         connect()
     }
@@ -91,6 +102,8 @@ final class IphoneModel: ObservableObject {
                 leave(.wentAway)
             }
         case .background:
+            // Nothing an export staged stays behind the app, and no sheet for saving a file stays open over it.
+            endExports()
             leave(.backgrounded)
         @unknown default:
             // A phase this build does not know is taken as away: a kit on show is covered rather than left on show.
@@ -105,9 +118,31 @@ final class IphoneModel: ObservableObject {
         }
     }
 
-    /// A touch anywhere in the new root.
+    /// A touch anywhere in the window, on the main thread: the idle window starts again.
     func touched() {
         screens?.model.touched()
+    }
+
+    /// The app is about to end: the shared code's model and its watcher end with it (`IphoneApp.close`), and nothing of
+    /// them is called afterwards.
+    func close() {
+        stopTicking()
+        guard screens != nil else { return }
+        screens = nil
+        do {
+            try IphoneApp.shared.close()
+        } catch {
+            // The process is ending and nothing can be drawn any more; a Debug build stops here so the fault is seen.
+            assertionFailure("IphoneApp.close threw: \(error)")
+        }
+    }
+
+    /// Every open sheet for saving a file ends first (its file is told it was not saved and its bytes are let go), and
+    /// only then is the temporary folder emptied, whether a sheet was open or not: no sheet is left offering to save a
+    /// file that is gone.
+    private func endExports() {
+        RowDesk.endEverySaving()
+        TemporaryFiles.clear()
     }
 
     /// The app was opened with a link: only the app's own link reaches the model, and the model opens it or keeps it.
@@ -138,17 +173,29 @@ final class IphoneModel: ObservableObject {
                 }
             })
             guard let built else {
-                notBuilt = "IphoneApp.screens returned nil: the app's seam is not built yet"
+                couldNotBuild("IphoneApp.screens returned nil: the app's seam is not built yet")
                 return
             }
             screens = built
             notBuilt = nil
+            #if DEBUG
+            notBuiltReason = nil
+            #endif
             begin(built.model)
             changed()
         } catch {
             screens = nil
-            notBuilt = "IphoneApp.screens threw: \(String(describing: error))"
+            couldNotBuild("IphoneApp.screens threw: \(String(describing: error))")
         }
+    }
+
+    /// There is no screen model: the person sees the shared code's one line for it, which needs no model (a static of
+    /// the sentences object). The reason is read in a Debug build only, and never shown in a Release build.
+    private func couldNotBuild(_ reason: @autoclosure () -> String) {
+        notBuilt = IphoneSentences.shared.placeholder(placeholder: IphonePlaceholder.appNotStarted).shown()
+        #if DEBUG
+        notBuiltReason = reason()
+        #endif
     }
 
     /// The model was just built, which happens once in the process: it is started, told that the app's own window is on
@@ -240,6 +287,13 @@ final class IphoneModel: ObservableObject {
     private func changed() {
         guard let screens else { return }
         let snapshot = screens.model.api.snapshot
+        // The vault locked or its person signed out: an export that was not finished ends, and nothing it staged
+        // stays behind.
+        let open = snapshot.phase == AppPhase.unlocked
+        if wasOpen && !open {
+            endExports()
+        }
+        wasOpen = open
         phaseName = snapshot.phase.name
         if snapshot.phase == AppPhase.entry {
             entryScreen = snapshot.entry
@@ -306,4 +360,3 @@ final class IphoneModel: ObservableObject {
         }
     }
 }
-#endif

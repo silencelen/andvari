@@ -325,7 +325,8 @@ class LockOvertakesWorkTest {
         val model = File("src/main/kotlin/io/silencelen/andvari/desktop/trust/TrustModel.kt").readText()
         assertEquals(1, Regex("scope\\.launch \\{").findAll(model).count(), "only launchIntent launches plainly, and it catches the lock itself")
         val items = File("src/main/kotlin/io/silencelen/andvari/desktop/trust/VaultItemsScreens.kt").readText()
-        val otp = items.substringAfter("private fun OneTimeCodeRow(").substringBefore("\n}\n")
+        val otp = items.substringAfter("internal fun OneTimeCodeRow(").substringBefore("\n}\n")
+        assertTrue(otp.length < items.length, "the one-time code row is found in the file")
         assertTrue(otp.contains("Overtaken.orLocked(overtook)") && otp.contains("Overtaken.handle(t, overtook, fault, null)"))
         // Said on a screen already drawn (the lock screen, once a lock overtook work) shows at once: the place that says it
         // reads the state itself, so a screen whose own inputs did not change is not skipped (found in a run against a local server).

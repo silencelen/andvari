@@ -779,6 +779,17 @@ function deletedServedOf(held: HeldVault): string[] {
   return Array.isArray(held.deletedServed) ? held.deletedServed : [];
 }
 
+/**
+ * Whether something of the person's waits unsaved in a held record (a removed vault's copy, or items set aside): its
+ * `parked` list, the changes made here that the server never took, re-sent when the vault comes back. Such a record is
+ * not removed at its date; it stays until the list is empty or the person removes it. The record's `items` are copies
+ * of what the server held, not changes. A value at rest that is no list (a damaged record) reads as none, as the count
+ * of waiting changes reads it.
+ */
+function keepsUnsaved(held: HeldVault): boolean {
+  return Array.isArray(held.parked) && held.parked.length > 0;
+}
+
 /** A newly attached file awaiting upload: plaintext bytes + the id its doc entry carries. */
 export interface PendingUpload {
   id: string;
@@ -2199,9 +2210,12 @@ export class VaultStore {
     }
   }
 
-  /** Inside a pull: a set-aside record replaced (or, with no item left, removed), in memory and in the pull's commit. */
+  /**
+   * Inside a pull: a set-aside record replaced (or, with no item left and no change of the person's waiting in it,
+   * removed), in memory and in the pull's commit.
+   */
   private putSetAside(vaultId: string, record: HeldVault): void {
-    if (record.items.length === 0) {
+    if (record.items.length === 0 && !keepsUnsaved(record)) {
       this.setAside.delete(vaultId);
       this.recordPullOp((b) => b.removeHeld(heldRowKey(vaultId, true)));
       return;
@@ -2462,13 +2476,15 @@ export class VaultStore {
 
   /**
    * Design §3.8, §3.12; core SyncEngine and ItemEngine: a held copy is kept until its date
-   * (`expungeAt`, the "kept until" the screen shows) and no longer. At hydrate and after each sync, every held record
-   * past its date goes, from memory and from IndexedDB: its re-sealed items, its parked changes, the retained grant and
-   * the kept wrap of its key are all in the record. A failed removal from IndexedDB is tried again at the next sync.
+   * (`expungeAt`, the "kept until" the screen shows). At hydrate and after each sync, every held record past its date
+   * goes, from memory and from IndexedDB: its re-sealed items, the retained grant and the kept wrap of its key are all in
+   * the record. A record in which a change of the person's still waits unsaved ({@link keepsUnsaved}) is never removed
+   * here, whatever the clock says: it stays until nothing waits in it, or until the person removes it. A failed removal
+   * from IndexedDB is tried again at the next sync.
    */
   private async dropExpiredHeld(now: number = Date.now()): Promise<void> {
     for (const [vaultId, h] of [...this.holding]) {
-      if (h.expungeAt > now) continue;
+      if (h.expungeAt > now || keepsUnsaved(h)) continue;
       this.holding.delete(vaultId);
       for (const k of [...this.heldGestures.keys()]) if (k.startsWith(`${vaultId}|`)) this.heldGestures.delete(k);
       try {
@@ -2479,7 +2495,7 @@ export class VaultStore {
       }
     }
     for (const [vaultId, h] of [...this.setAside]) {
-      if (h.expungeAt > now) continue;
+      if (h.expungeAt > now || keepsUnsaved(h)) continue;
       try {
         await this.cache.removeHeld(heldRowKey(vaultId, true));
         if (this.setAside.get(vaultId) === h) this.setAside.delete(vaultId);
@@ -3652,15 +3668,17 @@ export class VaultStore {
         const settled = this.settleSetAsideRecord({ ...rec, cachedName: "" }, (id) => atRest.get(id));
         const record = settled.record;
         if (settled.newlyOther.length > 0) this.tellSetAsideOther(rec.vault.vaultId, record, settled.newlyOther.length);
+        // A record with no item left goes, unless a change of the person's still waits in it ({@link keepsUnsaved}).
+        const empty = record.items.length === 0 && !keepsUnsaved(record);
         if (settled.changed) {
           try {
-            if (record.items.length === 0) await this.cache.removeHeld(heldRowKey(rec.vault.vaultId, true));
+            if (empty) await this.cache.removeHeld(heldRowKey(rec.vault.vaultId, true));
             else await this.cache.putHeld(record);
           } catch (err) {
             console.warn(`hydrate: the items set aside from ${rec.vault.vaultId} were not brought up to date on disk (kept in memory)`, err);
           }
         }
-        if (record.items.length > 0) this.setAside.set(rec.vault.vaultId, record);
+        if (!empty) this.setAside.set(rec.vault.vaultId, record);
         continue;
       }
       let held: HeldVault = { ...rec, cachedName: "(vault)" };
@@ -5451,8 +5469,10 @@ export class VaultStore {
    *  end the log answers carried (spec 03 §10.6) when there was one, else the one the pull's removal hint carried.
    *  `addedAgain`: this browser shows an invitation to the vault that its person can answer, so the copy is closed until
    *  it is answered (decided on 23 November 2026; {@link SharedLogSession.heldClosedByAsk}). `invitationName`: while
-   *  closed, the vault's name as that invitation names it (the row's own name is "(vault)" after a reload); else absent. */
-  heldVaults(): { vaultId: string; name: string; reason: RemovedReason; verified: boolean; byMe: boolean; purgeAt?: number; expungeAt: number; itemCount: number; canCopyOut: boolean; addedAgain: boolean; invitationName?: string }[] {
+   *  closed, the vault's name as that invitation names it (the row's own name is "(vault)" after a reload); else absent.
+   *  `keepsUnsaved`: a change of the person's waits unsaved in the copy, so it is not removed at `expungeAt` and has no
+   *  end date ({@link keepsUnsaved}). */
+  heldVaults(): { vaultId: string; name: string; reason: RemovedReason; verified: boolean; byMe: boolean; purgeAt?: number; expungeAt: number; keepsUnsaved: boolean; itemCount: number; canCopyOut: boolean; addedAgain: boolean; invitationName?: string }[] {
     return [...this.holding.entries()].map(([vaultId, h]) => {
       const closed = this.heldClosed(vaultId);
       const asked = closed ? this.shared?.outcome(vaultId) : undefined;
@@ -5464,6 +5484,7 @@ export class VaultStore {
         byMe: h.byMe === true,
         purgeAt: this.shared?.logs.serverGraceEnd(vaultId)?.purgeAt ?? h.purgeAt,
         expungeAt: h.expungeAt,
+        keepsUnsaved: keepsUnsaved(h),
         itemCount: h.items.length,
         addedAgain: closed,
         invitationName: asked?.kind === "ask" ? asked.vaultName : undefined,
@@ -5575,9 +5596,11 @@ export class VaultStore {
   /**
    * The items set aside, one entry per vault ({@link setAside}): items of the personal vault, or of a shared vault still
    * listed, that a full list neither carried nor marked as deleted. [name]: the vault's name as this browser reads it
-   * now, else as it read it when they were set aside ("" when it cannot); [personal]: the personal vault's.
+   * now, else as it read it when they were set aside ("" when it cannot); [personal]: the personal vault's;
+   * [keepsUnsaved]: a change of the person's waits unsaved in the record, so it is not removed at [expungeAt] and has no
+   * end date ({@link keepsUnsaved}).
    */
-  itemsSetAside(): { vaultId: string; name: string; personal: boolean; itemCount: number; expungeAt: number; canCopyOut: boolean }[] {
+  itemsSetAside(): { vaultId: string; name: string; personal: boolean; itemCount: number; expungeAt: number; keepsUnsaved: boolean; canCopyOut: boolean }[] {
     const personal = this.account.personalVaultId;
     return [...this.setAside.entries()].map(([vaultId, h]) => {
       const row = this.vaultsById.get(vaultId);
@@ -5596,6 +5619,7 @@ export class VaultStore {
         personal: vaultId === personal,
         itemCount: h.items.length,
         expungeAt: h.expungeAt,
+        keepsUnsaved: keepsUnsaved(h),
         canCopyOut: h.items.length > 0 && (this.account.hasVault(vaultId) || (h.ownWrap !== undefined && this.shared !== null && this.shared.logs.verifiedState(vaultId) !== null)),
       };
     });

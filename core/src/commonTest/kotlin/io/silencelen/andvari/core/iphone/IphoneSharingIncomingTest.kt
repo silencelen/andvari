@@ -174,7 +174,7 @@ class IphoneSharingIncomingTest {
         const val BACK = "vault.sharing.back"
         const val NAME = "vault.sharing.create.name"
         const val CREATE = "vault.sharing.create"
-        const val INCOMING_TITLE = "vault.sharing.incoming.title"
+        const val INCOMING_TITLE = "vault.above.prompts.title"
         const val ACCEPTED = "accept"
         const val DECLINED = "decline"
         const val VAULT_A = "vault-a"
@@ -240,7 +240,8 @@ class IphoneSharingIncomingTest {
     fun theOffersStandAtTheTopInTheSnapshotsOrderAndNothingElseIsDrawn() {
         val b = Bed()
         b.open()
-        // The page's own rows: the vault's list keeps its own line for prompts above the page, which is not the page's.
+        // The page's rows and the offers' rows, drawn in the section of prompts above the page; the section's title and its
+        // other kinds are not the page's.
         fun page() = b.ids().filter { it.startsWith(SHARING) }.map { plain(it) }
         val before = page()
         assertTrue(before.none { it.startsWith("vault.sharing.incoming") }, "$before")
@@ -257,14 +258,16 @@ class IphoneSharingIncomingTest {
         val incomingIds = ids.filter { it.startsWith("vault.sharing.incoming") }
         assertEquals(
             listOf(
-                INCOMING_TITLE,
                 line(VAULT_B, 7), accept(VAULT_B, 7), decline(VAULT_B, 7),
                 line(VAULT_A, 3), accept(VAULT_A, 3), decline(VAULT_A, 3),
             ),
             incomingIds,
         )
-        val start = ids.indexOf(INCOMING_TITLE)
+        val start = ids.indexOf(incomingIds.first())
         assertEquals(incomingIds, ids.subList(start, start + incomingIds.size), "together: $ids")
+        val all = b.ids()
+        assertEquals(1, all.count { it == INCOMING_TITLE }, "one title: $all")
+        assertTrue(all.indexOf(INCOMING_TITLE) < all.indexOfFirst { it.startsWith("vault.sharing.incoming") }, "the title first: $all")
         assertTrue(start + incomingIds.size <= ids.indexOf(IphoneSharingRows.VAULTS_TITLE), "before the vaults: $ids")
         val firstVault = ids.indexOfFirst { it.startsWith("vault.sharing.vault.") }
         assertTrue(start + incomingIds.size <= firstVault, "before the first vault: $ids")
@@ -444,9 +447,9 @@ class IphoneSharingIncomingTest {
         for (bed in listOf(b, c, d)) bed.crashes.none()
     }
 
-    /** Attack: an answer said in other words or in another place, a done answer said, a direct call where the page is not alone. */
+    /** Attack: an answer said in other words or in another place, a done answer said, an offer refused on a page that draws it. */
     @Test
-    fun eachAnswerIsSaidAsTheIphoneSaysItAndADirectCallAsksNothingElsewhere() {
+    fun eachAnswerIsSaidAsTheIphoneSaysItAndIsAnsweredOnEveryPageThatDrawsIt() {
         val b = Bed()
         b.open()
         val offer = incoming(VAULT_A, 3)
@@ -476,17 +479,21 @@ class IphoneSharingIncomingTest {
         b.seen()
         assertEquals(VaultActionResult.DONE, given, "the caller gets the answer")
 
-        // The list, before the page and after its way back.
+        // The list, before the page and after its way back: the offers stand above it too, and are answered there.
         val c = Bed()
         val offerC = incoming(VAULT_A, 3)
         c.offer(offerC)
         c.screens.actions.acceptIncomingVault(offerC) {}
+        assertEquals(1, c.api.asked.size, "the list")
         c.open()
         c.back()
         c.screens.actions.declineIncomingVault(offerC) {}
-        assertEquals(emptyList(), c.api.asked, "the list")
+        assertEquals(2, c.api.asked.size, "the list after the way back")
+        c.api.answer = VaultActionResult.NOT_ALLOWED
+        c.tap(accept(VAULT_A, 3))
+        c.saidAs(VaultActionResult.NOT_ALLOWED)
 
-        // The item's page over the Sharing page.
+        // The item's page over the Sharing page draws them too, and they are answered there.
         val e = Bed()
         e.fakeContent().seedNote(FakeVaultContent.PERSONAL_VAULT_ID, "Plans", "k9-body")
         e.seen()
@@ -497,12 +504,11 @@ class IphoneSharingIncomingTest {
         e.screens.actions.openItem(id)
         e.seen()
         assertTrue(e.m.sharingOnShow(), "the bed: held under the item's page")
-        assertFalse(e.ids().any { plain(it) == accept(VAULT_A, 3) }, "the bed: the item's page on show: ${e.ids()}")
-        e.api.vaultsReached = 0
-        e.screens.actions.acceptIncomingVault(offerE) {}
+        assertTrue(e.ids().none { it == SHARING || it == CREATE }, "the bed: the item's page on show: ${e.ids()}")
+        assertEquals(1, e.ids().count { plain(it) == accept(VAULT_A, 3) }, "drawn once: ${e.ids()}")
         e.screens.actions.declineIncomingVault(offerE) {}
-        assertEquals(emptyList(), e.api.asked, "the item's page")
-        assertEquals(0, e.api.vaultsReached)
+        assertEquals(1, e.api.asked.size, "the item's page")
+        assertSame(offerE, e.api.asked.single().second)
         for (bed in listOf(b, c, e)) bed.crashes.none()
     }
 
@@ -523,7 +529,7 @@ class IphoneSharingIncomingTest {
         assertFalse(turn in shown, "no turn of the reading direction")
         assertFalse('\n' in shown || '\r' in shown, "one line")
         val ids = b.ids().filter { it.startsWith("vault.sharing.incoming") }
-        assertEquals(4, ids.size, "$ids")
+        assertEquals(3, ids.size, "the line and the two presses; the title is the section's: $ids")
         for (i in ids) {
             assertFalse(turn in i || '\n' in i, i)
             assertFalse("Ann" in i || "Te" in i, i)
@@ -625,7 +631,8 @@ class IphoneSharingIncomingTest {
         assertTrue(ids.any { it.startsWith("vault.sharing.vault.") }, "the bed: the vaults are drawn: $ids")
         assertEquals(ids.size, ids.toSet().size, "none twice: $ids")
         assertTrue(ids.all { it.startsWith("vault.") }, "$ids")
-        assertEquals(10, ids.count { it.startsWith("vault.sharing.incoming") }, "$ids")
+        assertEquals(9, ids.count { it.startsWith("vault.sharing.incoming") }, "$ids")
+        assertEquals(1, ids.count { it == INCOMING_TITLE }, "$ids")
         b.crashes.none()
     }
 

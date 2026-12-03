@@ -207,6 +207,8 @@ class IphoneTrustModel(
         removeAskShownAtMs = null
         letGoRoleAsk()
         memberNumbers.clear()
+        // The numbers of the Links page's waiting shares were given in an opening of the content that goes.
+        letGoLinksShareNumbers()
         importSource = null
         // The content that goes is asked to close the health view opened for it, before it is retired below.
         letGoHealth()
@@ -2840,8 +2842,9 @@ class IphoneTrustModel(
     }
 
     /**
-     * An ask of the Sharing page (a create of a shared vault, or an answer to a shared vault offered to this account):
-     * the content it was asked in, whether it is a create, and whether the page was left since.
+     * An ask of the Sharing page (a create of a shared vault, among others) or an answer of the section of prompts above
+     * the vault's pages ([promptRun]): the content it was asked in, whether it is a create, and whether the Sharing page
+     * was left since, which an answer of the section does not read.
      */
     private class SharingAsk(val content: GuardedContent, val create: Boolean) {
         var left = false
@@ -2863,8 +2866,8 @@ class IphoneTrustModel(
     internal fun sharingCreating(): Boolean = sharingAsking() && sharingAsk?.create == true
 
     /**
-     * Whether the Sharing page's presses that ask the engine (the create, the answers to an offered vault) may be
-     * pressed: the page stands alone, nothing is busy and no ask of the page runs.
+     * Whether the Sharing page's presses that ask the engine (the create among them) may be pressed: the page stands
+     * alone, nothing is busy and no ask of the page or of the prompts above it runs.
      */
     internal fun sharingCreateFree(): Boolean = !sharingAsking() && sharingAlone() != null
 
@@ -2906,17 +2909,16 @@ class IphoneTrustModel(
     }
 
     /**
-     * Answer, on the Sharing page, the shared vault offered to this account by [prompt], the very prompt object a press
-     * was drawn from: the engine accepts ([SharedVaultsApi.acceptIncoming], [accept] true) or declines
-     * ([SharedVaultsApi.declineIncoming]) that object, once, by the road of every account's action ([sharingRun]). Only
-     * where the page stands alone and nothing is busy ([sharingAlone]), no ask of the page runs for this content, and
+     * Answer, in the section of prompts above the vault's pages, the shared vault offered to this account by [prompt],
+     * the very prompt object a press was drawn from: the engine accepts ([SharedVaultsApi.acceptIncoming], [accept] true)
+     * or declines ([SharedVaultsApi.declineIncoming]) that object, once, by the road of the section's answers
+     * ([promptRun]), said as every account's action is said. Only while the section may be answered ([promptsAlone]) and
      * that very object still stands in the snapshot's prompts; where it was answered meanwhile, taken back, asked anew,
      * or renewed by the engine with another line (a new object for the same asking), nothing is launched and null is
      * answered, so an answer always answers the line that was shown. No question comes before a decline, as on Android.
      */
     internal fun answerIncomingVaultAnswering(prompt: AccountPrompt.IncomingVault, accept: Boolean, after: (VaultActionResult) -> Unit): Job? {
-        if (sharingAsking()) return null
-        val shown = sharingAlone() ?: return null
+        val shown = promptsAlone() ?: return null
         val prompts = try {
             api.snapshot.account?.prompts.orEmpty()
         } catch (t: Throwable) {
@@ -2924,7 +2926,156 @@ class IphoneTrustModel(
             return null
         }
         if (prompts.none { it === prompt }) return null
-        return sharingRun(shown, false, { if (accept) vaults.acceptIncoming(prompt) else vaults.declineIncoming(prompt) }, after)
+        return promptRun(shown, { if (accept) vaults.acceptIncoming(prompt) else vaults.declineIncoming(prompt) }, { r -> wordsFor(r) }, after)
+    }
+
+    /**
+     * Open, from the section of prompts above the vault's pages, the comparison of codes that would accept the new key
+     * that [prompt] names ([ContactsApi.openCompareForNewKey]), with that very prompt object, once, by the road of the
+     * section's answers ([promptRun]). Only while the press may be pressed ([keyChangedAlone]: the section may be answered
+     * and no warning before a share stands), no comparison stands, and that very object still stands in the snapshot's
+     * prompts; otherwise nothing is launched and null is answered, so a press kept from an earlier picture never opens a
+     * comparison for a prompt the engine answered or renewed. The numbers of comparisons go as it is asked
+     * ([letGoCompare]), so that the page it opens gets a new one. A refusal is said under that very prompt object
+     * ([keyChangedSaid]), as the notices above the list say theirs, and only while the content it was asked in is still
+     * handed; an answer that arrives once its object no longer stands is kept nowhere.
+     */
+    internal fun openCompareForNewKeyAnswering(prompt: AccountPrompt.KeyChanged, after: (PlainResult) -> Unit): Job? {
+        val shown = keyChangedAlone() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (account.comparing != null) return null
+        if (account.prompts.none { it === prompt }) return null
+        keyChangedSaid.removeAll { it.prompt === prompt }
+        letGoCompare()
+        return promptRun(shown, { contacts.openCompareForNewKey(prompt) }, { null }) { r ->
+            if (!r.done) {
+                snapshotOrNull()?.takeIf { s -> s.account?.prompts.orEmpty().any { it === prompt } }?.let { s ->
+                    keyChangedSaid.removeAll { it.prompt === prompt }
+                    keyChangedSaid += KeyChangedSaid(prompt, shown, Said(placeOf(s), r, wordsFor(r) ?: Words.ofResult()))
+                }
+            }
+            after(r)
+        }
+    }
+
+    /**
+     * The content handed now while Compare codes of a contact's changed key may be pressed: the section's answers may be
+     * given ([promptsAlone]), the snapshot reads, and no warning before a share stands, as the Sharing page's own
+     * opening of a comparison asks ([openCompareAnswering]); null otherwise. The one gate of that press: the act takes it
+     * at the tap and the rows draw the press by it ([keyChangedFree]). The offered vault's presses keep [promptsAlone].
+     */
+    private fun keyChangedAlone(): GuardedContent? {
+        val shown = promptsAlone() ?: return null
+        val account = snapshotOrNull()?.account ?: return null
+        return if (account.shareWarning != null) null else shown
+    }
+
+    /** Whether Compare codes of a contact's changed key may be pressed now ([keyChangedAlone]). */
+    internal fun keyChangedFree(): Boolean = keyChangedAlone() != null
+
+    /**
+     * The content handed now while the prompts above the vault's pages may be answered: the pages that build that section
+     * stand ([aboveNoticesOnShow]: the vault's list and every page of the open vault drawn in its place, the Sharing page
+     * among them, and never a page of the account that hides them, such as a comparison of codes, the people, the links,
+     * a move, an opened link or a kit), neither the engine nor the content is busy, and no ask of the Sharing page or of
+     * the section runs for this content ([sharingAsking]); null otherwise. The one gate of every answer of the section
+     * (a changed key's Compare codes also waits for no warning before a share: [keyChangedAlone]); the rows draw its
+     * presses off by the same look ([promptsFree], [keyChangedFree]).
+     */
+    private fun promptsAlone(): GuardedContent? {
+        if (sharingAsking()) return null
+        val shown = aboveNoticesOnShow() ?: return null
+        if (appBusy()) return null
+        val busy = try {
+            shown.state.busy
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            true
+        }
+        return if (busy) null else shown
+    }
+
+    /** Whether the presses of the section of prompts above the vault's pages may be pressed now ([promptsAlone]). */
+    internal fun promptsFree(): Boolean = promptsAlone() != null
+
+    /**
+     * Run an answer of the section of prompts asked in [shown], marked as the one ask of the Sharing page and of the
+     * section ([sharingAsk]), so that no other answer and no ask of the Sharing page is taken meanwhile: by the road of
+     * every account's action ([runSaying]). [words] is said, and the answer handed to [after], only while the content it
+     * was asked in is still the one handed and the model is open; the mark goes when the work ends, whatever the end.
+     */
+    private fun <R : IntentResult> promptRun(shown: GuardedContent, intent: suspend AppApi.() -> R, words: (R) -> Words?, after: (R) -> Unit): Job {
+        val asked = SharingAsk(shown, false)
+        sharingAsk = asked
+        val holds = { sharingAsk === asked && !closed && asked.content === listedContent() }
+        val job = try {
+            runSaying(intent, { r -> if (holds()) words(r) else null }) { r -> if (holds()) after(r) }
+        } catch (t: Throwable) {
+            if (sharingAsk === asked) sharingAsk = null
+            throw t
+        }
+        job.invokeOnCompletion { if (sharingAsk === asked) sharingAsk = null }
+        return job
+    }
+
+    /** A refusal of the opening of a changed key's comparison: the prompt object it was asked for, its content, what is said. */
+    private class KeyChangedSaid(val prompt: AccountPrompt.KeyChanged, val content: GuardedContent, val said: Said)
+
+    /**
+     * What is said under each contact's changed key, by the prompt object itself. A new object the engine hands for the
+     * same person was never asked, so nothing is said under it. Let go once its object no longer stands in a snapshot
+     * ([followPromptsStanding]), also while nothing of the section is drawn; at a new ask for that object; at the model's
+     * lock; and on a read once its content is no longer handed.
+     */
+    private val keyChangedSaid = ArrayList<KeyChangedSaid>()
+
+    /** What is said under [prompt], that very object, for an opening of its comparison that was refused; null where nothing is. */
+    internal fun keyChangedSaid(prompt: AccountPrompt.KeyChanged): Said? {
+        val held = keyChangedSaid.firstOrNull { it.prompt === prompt } ?: return null
+        val standing = snapshotOrNull()?.account?.prompts.orEmpty().any { it === prompt }
+        if (held.content !== listedContent() || !standing) {
+            keyChangedSaid.remove(held)
+            return null
+        }
+        return held.said
+    }
+
+    /** The number of each changed key's prompt object, in the order the model first saw them stand. */
+    private val keyChangedNumbers = ArrayList<Pair<AccountPrompt.KeyChanged, Long>>()
+
+    /** The last number given to such a prompt object; never given twice in this model's life. */
+    private var keyChangedCounted = 0L
+
+    /**
+     * The number of [prompt] for its rows' ids above the vault's pages, as [incomingNumber] numbers an offered vault: by
+     * the object itself, from a counter never used twice, let go once the object no longer stands in the snapshot. A
+     * renewed prompt for the same person is a new object, so it gets a new number and its rows new ids. The ids carry
+     * this number and never the person's id.
+     */
+    internal fun keyChangedNumber(prompt: AccountPrompt.KeyChanged): Long {
+        val standing = try {
+            api.snapshot.account?.prompts.orEmpty().filterIsInstance<AccountPrompt.KeyChanged>()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            emptyList()
+        }
+        keyChangedNumbers.removeAll { n -> n.first !== prompt && standing.none { it === n.first } }
+        for (p in standing + prompt) {
+            if (keyChangedNumbers.none { it.first === p }) keyChangedNumbers += p to ++keyChangedCounted
+        }
+        return keyChangedNumbers.first { it.first === prompt }.second
+    }
+
+    /**
+     * The numbers of the prompts drawn above the vault's pages that no longer stand in [s] go, also where nothing of the
+     * section is drawn, so that an object that went and came back is numbered anew and no press kept from before it went
+     * finds its row; and so does what is said under such an object ([keyChangedSaid]), so that it is never said again.
+     */
+    private fun followPromptsStanding(s: AppSnapshot) {
+        val standing = s.account?.prompts.orEmpty()
+        incomingNumbers.removeAll { n -> standing.none { it === n.first } }
+        keyChangedNumbers.removeAll { n -> standing.none { it === n.first } }
+        keyChangedSaid.removeAll { n -> standing.none { it === n.prompt } }
     }
 
     /** A copy of a stored move's late items that runs: the content it was asked in and the notice it was asked for. */
@@ -2985,7 +3136,7 @@ class IphoneTrustModel(
     private var incomingCounted = 0L
 
     /**
-     * The number of [prompt] for its rows' ids on the Sharing page: every offered vault's prompt object that stands in
+     * The number of [prompt] for its rows' ids above the vault's pages: every offered vault's prompt object that stands in
      * the snapshot now and has none gets the next number, in the snapshot's order, and [prompt] too where it was drawn
      * from a snapshot that no longer stands; an object that no longer stands is forgotten. A renewed prompt of the same
      * vault and asking is a new object, so it gets a new number and its rows new ids: a press drawn for the earlier one
@@ -3904,6 +4055,8 @@ class IphoneTrustModel(
     internal fun openLinksAnswering(after: (PlainResult) -> Unit): Job? {
         val shown = sharingAlone() ?: return null
         if (sharingAsking() || linksStand()) return null
+        // A new opening: no number of an earlier one stands in it.
+        letGoLinksShareNumbers()
         return sharingPlainRun(shown, { links.openLinks() }, {}, after)
     }
 
@@ -3940,10 +4093,25 @@ class IphoneTrustModel(
 
     /**
      * The numbers given to waiting shares, each by the share as a whole: its vault, its person and its role, for one
-     * person can wait for two shares of one vault in two roles. A number is never given twice in this model's life.
+     * person can wait for two shares of one vault in two roles. A number binds to one opening of the Links page: they all
+     * go whenever the page stops standing ([letGoLinksShareNumbers]), so that a press kept from an earlier opening shares
+     * nothing. A number is never given twice in this model's life: the count is never reset.
      */
     private val linksShareNumbers = ArrayList<Pair<Triple<String, String, MemberRole>, Long>>()
     private var linksSharesCounted = 0L
+
+    /** Every number of the waiting shares goes: the opening of the Links page they were given in ended. */
+    private fun letGoLinksShareNumbers() {
+        linksShareNumbers.clear()
+    }
+
+    /**
+     * On every snapshot: while the Links page is not drawn (the links closed, another screen over them, a lock, a sign-out,
+     * no vault open) the numbers of its waiting shares go.
+     */
+    private fun followLinksOnShow(s: AppSnapshot) {
+        if (!IphoneLinksRows.shows(placeOf(s), s)) letGoLinksShareNumbers()
+    }
 
     /** What tells waiting share [share] from every other: its vault, its person and its role. */
     private fun linksShareKey(share: PendingShareRow): Triple<String, String, MemberRole> = Triple(share.vaultId, share.userId, share.role)
@@ -3975,6 +4143,7 @@ class IphoneTrustModel(
         val share = snapshotOrNull()?.account?.links?.waitingShares?.firstOrNull { linksShareKey(it) == key } ?: return null
         return linksRun(shown, { links.releaseShare(share) }) { r ->
             if (snapshotOrNull()?.account?.shareWarning != null && linksStand()) {
+                letGoLinksShareNumbers()
                 act { links.closeLinks() }
                 if (!sharingOnShow()) openSharing()
             }
@@ -3985,6 +4154,7 @@ class IphoneTrustModel(
     /** Close on the Links page: the engine's links screen closes ([LinksApi.closeLinks]) as a plain act, only while the page's presses may be pressed. */
     internal fun closeLinksOnPage() {
         if (!linksFree()) return
+        letGoLinksShareNumbers()
         act { links.closeLinks() }
     }
 
@@ -4029,6 +4199,7 @@ class IphoneTrustModel(
     /** At the model's own lock the links close with the page, so that they never stand unseen behind the lock; the beat goes. */
     private fun closeLinksAtLock() {
         linksBeatFlow.value = 0L
+        letGoLinksShareNumbers()
         if (linksStand()) api.links.closeLinks()
     }
 
@@ -9637,8 +9808,9 @@ class IphoneTrustModel(
         kitHold.wipe()
         // A refusal said under a notice of a move stored outside it goes with the list it was said on.
         moveStoredSaid.clear()
-        // And so does a refusal said under a notice of a change that waited.
+        // And so does a refusal said under a notice of a change that waited, and under a contact's changed key.
         waitingNoticeSaid.clear()
+        keyChangedSaid.clear()
         // The marks of a kit's retry awaited and of a kit moved on go too: an engine call of a kit from before the lock
         // never holds the press of a kit made after it.
         kitRetrying = null
@@ -9934,6 +10106,8 @@ class IphoneTrustModel(
         removeAskShownAtMs = null
         letGoRoleAsk()
         memberNumbers.clear()
+        // The numbers of the Links page's waiting shares were given in an opening of the content that goes.
+        letGoLinksShareNumbers()
         importSource = null
         letGoHealth()
         contentFlow.value = null
@@ -11238,6 +11412,7 @@ class IphoneTrustModel(
         contained { followAsks(s) }
         contained { followSettingsCovered(s) }
         followCompareEnded(s)
+        followPromptsStanding(s)
         putOffRound(s)
         contained { followSwitchOnShow(s) }
         contained { followEarlierOnShow(s) }
@@ -11253,6 +11428,7 @@ class IphoneTrustModel(
         contained { followContactsUnderMembers() }
         contained { followPeopleAway() }
         contained { closePeopleUnderLinks() }
+        contained { followLinksOnShow(s) }
         contained { followKeptMembers() }
         followDeletion(s)
         // Each step reaches the shared code; a fault in one is contained and the others still run.

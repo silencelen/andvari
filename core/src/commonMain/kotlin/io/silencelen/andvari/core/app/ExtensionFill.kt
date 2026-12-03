@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.client.session.QuickUnlockRules
 import io.silencelen.andvari.core.client.session.quickUnlockAad
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoProvider
+import io.silencelen.andvari.core.ios.IosHostChoices
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlin.coroutines.cancellation.CancellationException
@@ -148,14 +149,31 @@ class ExtensionFill(
      * path; nothing is destroyed on any.
      */
     @Throws(CancellationException::class)
-    suspend fun unlock(): ExtensionUnlock {
+    suspend fun unlock(): ExtensionUnlock = unlocked(reason = null)
+
+    /**
+     * As [unlock], for a release that names its login: the prompt asks the person to confirm the use of [name]
+     * ([PlatformKeyWrap.openToConfirm], with [IosHostChoices.namedUnlockReason]), so a prompt for one login on another
+     * site can be refused. [name] comes from the caller: it is cut before it reaches the prompt
+     * ([IosHostChoices.promptName]), and the caller checks it against the item once the fill is open. A name with nothing
+     * left to show is refused before any prompt, as nothing to fill ([ExtensionGate.NOTHING_TO_FILL]).
+     */
+    @Throws(CancellationException::class)
+    suspend fun unlockNaming(name: String): ExtensionUnlock {
+        val reason = IosHostChoices.namedUnlockReason(name) ?: return ExtensionUnlock.Refused(ExtensionGate.NOTHING_TO_FILL)
+        return unlocked(reason)
+    }
+
+    /** [unlock]'s body: the prompt is the plain unlock with no [reason], and a confirmation that says [reason] with one. */
+    private suspend fun unlocked(reason: String?): ExtensionUnlock {
         close()
         val mine = synchronized(lock) { generation }
         val r = read() ?: return ExtensionUnlock.Refused(ExtensionGate.NOTHING_TO_FILL)
         val aad = quickUnlockAad(r.origin, r.userId) ?: return ExtensionUnlock.Refused(ExtensionGate.NOTHING_TO_FILL)
         refusal(r)?.let { return ExtensionUnlock.Refused(it) }
         val sealed = runCatching { Bytes.fromB64(r.sealed) }.getOrNull() ?: return ExtensionUnlock.KeyGone
-        val secret = when (val opened = wrap.open(r.slot, sealed, aad)) {
+        val opened = if (reason == null) wrap.open(r.slot, sealed, aad) else wrap.openToConfirm(r.slot, sealed, aad, reason)
+        val secret = when (opened) {
             is KeyWrapOpen.Opened -> opened.secret
             KeyWrapOpen.Cancelled -> return if (current(mine)) ExtensionUnlock.Cancelled else ExtensionUnlock.Closed
             KeyWrapOpen.Refused -> return if (current(mine)) ExtensionUnlock.UseApp else ExtensionUnlock.Closed

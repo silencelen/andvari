@@ -54,7 +54,6 @@ internal object IphoneSharingRows {
     private const val VAULT = "vault.sharing.vault"
 
     /** The title over the shared vaults offered to this account, and what a row of one offer carries before its vault's id. */
-    const val INCOMING_TITLE = "vault.sharing.incoming.title"
     private const val INCOMING = "vault.sharing.incoming"
     const val INCOMING_LINE = "line"
     const val INCOMING_ACCEPT = "accept"
@@ -190,7 +189,7 @@ internal object IphoneSharingRows {
         rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.SHARING), false, false)
         rows += warningRows(form, account, actions)
         rows += membersRows(form, account, actions)
-        rows += incomingRows(form, account, actions)
+        // The offered vaults are drawn once, in the section of prompts above this page.
         rows += IphoneRow.Title(VAULTS_TITLE, IphoneSentences.placeholder(IphonePlaceholder.SHARED_VAULTS), true, false)
         for (v in account.vaults) {
             rows += IphoneRow.Line(vaultRowId(v.vaultId, NAME), vaultName(v), IphoneLineLook.PLAIN)
@@ -313,29 +312,23 @@ internal object IphoneSharingRows {
     }
 
     /**
-     * The shared vaults offered to this account that wait for the person's answer, as Android draws these prompts: only
-     * while one stands, a title, then for each offer in the snapshot's order its line (the person's label and the vault's
-     * name each as one safe line), Accept and Decline. A press answers the very prompt object it was drawn from, only while
+     * A shared vault offered to this account that waits for the person's answer, as Android draws this prompt, in the
+     * section of prompts above the vault's pages ([IphoneVaultRows]): its line (the person's label and the vault's name
+     * each as one safe line), Accept and Decline. A press answers the very prompt object it was drawn from, only while
      * that object stands ([IphoneActions.acceptIncomingVault], [IphoneActions.declineIncomingVault]); the rows' ids carry
-     * the object's own number ([IphoneActions.incomingNumber]) after its asking; both are enabled while
-     * nothing is busy and no ask of the page runs. No other kind of prompt is drawn here.
+     * the object's own number ([IphoneActions.incomingNumber]) after its asking; both are enabled by [free], the look of
+     * that section's answers.
      */
-    private fun incomingRows(form: IphoneForm, account: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
-        val offers = account.prompts.filterIsInstance<AccountPrompt.IncomingVault>()
-        if (offers.isEmpty()) return emptyList()
-        val free = actions.sharingCreateFree
+    internal fun incomingRows(form: IphoneForm, p: AccountPrompt.IncomingVault, free: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
-        rows += IphoneRow.Title(INCOMING_TITLE, IphoneSentences.placeholder(IphonePlaceholder.PROMPTS), true, false)
-        for (p in offers) {
-            // The prompt object's own number follows its asking: a renewed prompt of the same asking gets new ids.
-            val at = "$INCOMING.${idPart(p.vaultId)}.${p.addSeq}.${actions.incomingNumber(p)}"
-            rows += IphoneRow.Line("$at.$INCOMING_LINE", line(p.line), IphoneLineLook.PLAIN)
-            rows += form.press("$at.$INCOMING_ACCEPT", IphoneText.of(CopyKey.INCOMING_ACCEPT), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
-                actions.acceptIncomingVault(p) { run.done() }
-            }
-            rows += form.press("$at.$INCOMING_DECLINE", IphoneText.of(CopyKey.INCOMING_DECLINE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
-                actions.declineIncomingVault(p) { run.done() }
-            }
+        // The prompt object's own number follows its asking: a renewed prompt of the same asking gets new ids.
+        val at = "$INCOMING.${idPart(p.vaultId)}.${p.addSeq}.${actions.incomingNumber(p)}"
+        rows += IphoneRow.Line("$at.$INCOMING_LINE", line(p.line), IphoneLineLook.PLAIN)
+        rows += form.press("$at.$INCOMING_ACCEPT", IphoneText.of(CopyKey.INCOMING_ACCEPT), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+            actions.acceptIncomingVault(p) { run.done() }
+        }
+        rows += form.press("$at.$INCOMING_DECLINE", IphoneText.of(CopyKey.INCOMING_DECLINE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+            actions.declineIncomingVault(p) { run.done() }
         }
         return rows
     }

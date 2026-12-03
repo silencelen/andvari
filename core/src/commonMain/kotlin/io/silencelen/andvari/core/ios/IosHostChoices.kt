@@ -45,6 +45,64 @@ internal object IosHostChoices {
     private const val UNLOCK_TITLE = "Unlock andvari"
     private const val NEGATIVE = "Use master password"
     private const val CONFIRM_TITLE = "Approve adding a device"
+
+    /**
+     * The prompt of an unlock that releases one login, card field or code named by its caller (the Safari extension's
+     * release without an open vault): the earlier iPhone app's line, word for word, with [NAME_SLOT] as the one place for
+     * the name, cut by [promptName].
+     */
+    const val NAMED_UNLOCK_REASON = "Unlock andvari to use “{name}”"
+
+    /** Where the name goes in [NAMED_UNLOCK_REASON]. */
+    const val NAME_SLOT = "{name}"
+
+    /** The most characters of a name a prompt shows; a pair of surrogates counts as one. */
+    const val PROMPT_NAME_MAX = 60
+
+    /** [NAMED_UNLOCK_REASON] for [name] as [promptName] cuts it; null when nothing of the name is left to show. */
+    fun namedUnlockReason(name: String): String? = promptName(name)?.let { NAMED_UNLOCK_REASON.replace(NAME_SLOT, it) }
+
+    /**
+     * [name] cut to one short line a prompt can show: control characters, line and paragraph separators, format
+     * characters (direction marks, overrides and isolates, the zero-width ones, the tag characters) and halves of a pair
+     * are taken out, and the first [PROMPT_NAME_MAX] characters of what is left are kept, a pair never split. Null when
+     * what is left is empty or blank: such a name gives the person nothing to refuse by.
+     */
+    fun promptName(name: String): String? {
+        val kept = StringBuilder()
+        var count = 0
+        var i = 0
+        while (i < name.length && count < PROMPT_NAME_MAX) {
+            val ch = name[i]
+            if (ch.isHighSurrogate() && i + 1 < name.length && name[i + 1].isLowSurrogate()) {
+                val code = 0x10000 + ((ch.code - 0xD800) shl 10) + (name[i + 1].code - 0xDC00)
+                if (!isHiddenAbove(code)) {
+                    kept.append(ch).append(name[i + 1])
+                    count++
+                }
+                i += 2
+                continue
+            }
+            i++
+            if (ch.isSurrogate()) continue
+            when (ch.category) {
+                CharCategory.CONTROL, CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR -> continue
+                else -> {
+                    kept.append(ch)
+                    count++
+                }
+            }
+        }
+        return kept.toString().takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * The format characters above the first plane, which a [Char]'s category does not reach: Unicode's Cf there, and the
+     * whole plane-14 block of tags and variation selectors (none of it shows).
+     */
+    private fun isHiddenAbove(code: Int): Boolean =
+        code == 0x110BD || code == 0x110CD || code in 0x13430..0x1343F || code in 0x1BCA0..0x1BCA3 ||
+            code in 0x1D173..0x1D17A || code in 0xE0000..0xE0FFF
 }
 
 /**

@@ -2171,10 +2171,14 @@ class SyncEngine(
         }
     }
 
-    /** Expunge holding-area entries past their deadline (purgeAt / +30d, design §6). */
+    /**
+     * Expunge holding-area entries past their deadline (purgeAt / +30d, design §6), but only those with nothing of the
+     * person's parked in them: a copy that holds changes not saved elsewhere stays, past the date and through any jump of
+     * the clock, until they are replayed or saved elsewhere or the person removes it (as the item engine's own expiry).
+     */
     private fun pruneHolding() {
         val now = nowMs()
-        for (h in cache.heldVaults()) if (h.expungeAt <= now) cache.removeHeld(h.vault.vaultId)
+        for (h in cache.heldVaults()) if (h.expungeAt <= now && h.parked.isEmpty()) cache.removeHeld(h.vault.vaultId)
     }
 
     /**

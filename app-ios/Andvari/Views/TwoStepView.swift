@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import CoreImage.CIFilterBuiltins
 import SwiftUI
@@ -183,3 +184,4 @@ struct TwoStepView: View {
         return UIImage(cgImage: cg)
     }
 }
+#endif

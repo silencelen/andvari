@@ -91,6 +91,7 @@ class TrustModel(
         quietly { operator.onSnapshot(s) }
         quietly { kitResultFollows(s) }
         quietly { forgetFollows(s) }
+        quietly { followMembersWarning() }
         // A print of a kit lasts only as long as a kit is on show: once none is, nothing of it is held for a print.
         // A kit that went with a lock of another road (the lock screen now on show) is the lock's too.
         if (!showsAKit(s)) dropKitPrints(byLock = s.phase == AppPhase.LOCKED)
@@ -681,6 +682,100 @@ class TrustModel(
 
     internal fun note(place: Place, r: IntentResult, text: UiText? = UiText.forResult(r, api.retryAfterSeconds())) {
         saidFlow.value = text?.let { Said(place, r, it) }
+    }
+
+    // ---- the uncompared warning raised by Add on a vault's members page ----
+
+    /**
+     * The warning ([io.silencelen.andvari.core.app.AccountSnapshot.shareWarning]) that Add on the members page of the
+     * vault [vaultId] raised for the contact [userId]. Held from the add's own answer, so the page shows it even when no
+     * new snapshot follows; only that vault's members page answers it ([membersWarningOn]).
+     */
+    class MembersWarning internal constructor(
+        val vaultId: String,
+        val userId: String,
+        val warning: io.silencelen.andvari.core.app.UncomparedShareWarning,
+    )
+
+    private val membersWarningFlow = MutableStateFlow<MembersWarning?>(null)
+    val membersWarning: StateFlow<MembersWarning?> get() = membersWarningFlow
+
+    /**
+     * Add on a members page: [contact] as [role] to the vault of [screen]. Where the engine answers that the contact's
+     * codes were never compared, the page holds the warning raised for exactly this add.
+     */
+    fun addMember(
+        screen: io.silencelen.andvari.core.app.MembersScreen,
+        contact: io.silencelen.andvari.core.app.ContactRow,
+        role: io.silencelen.andvari.core.trust.MemberRole,
+    ): Job {
+        dropMembersWarning()
+        val vaultId = screen.vault.vaultId
+        val userId = contact.userId
+        return run({ vaults.addMember(screen, contact, role) }) { r ->
+            if (r == io.silencelen.andvari.core.app.VaultActionResult.NEEDS_UNCOMPARED_WARNING) holdMembersWarning(vaultId, userId, role)
+        }
+    }
+
+    /** The warning this add raised, read from the engine now: never another add's, another vault's or another person's. */
+    private fun holdMembersWarning(vaultId: String, userId: String, role: io.silencelen.andvari.core.trust.MemberRole) {
+        val account = api.snapshot.account ?: return
+        val w = account.shareWarning ?: return
+        if (w.vaultId != vaultId || w.userId != userId || w.role != role) return
+        // The person left the page (or it shows another vault) before the answer came: withdrawn, never shown.
+        if (account.members?.vault?.vaultId != vaultId) {
+            Overtaken.act(::lockOvertook, fault) { api.vaults.cancelUncomparedShare(w) }
+            return
+        }
+        membersWarningFlow.value = MembersWarning(vaultId, userId, w)
+    }
+
+    /** The held warning where [screen] is the members page of its vault and its contact is not a member yet; else null. */
+    fun membersWarningOn(screen: io.silencelen.andvari.core.app.MembersScreen): MembersWarning? =
+        membersWarningFlow.value?.takeIf { held -> held.vaultId == screen.vault.vaultId && screen.members.none { it.userId == held.userId } }
+
+    /**
+     * Share now on the members page: the engine's own confirmation of exactly the warning [held], once. A warning that
+     * no longer stands (another warning raised, the page left) is dropped and answers nothing.
+     */
+    fun shareMembersWarning(held: MembersWarning): Job? {
+        if (membersWarningFlow.value !== held) return null
+        if (!membersWarningStands(held)) {
+            dropMembersWarning()
+            return null
+        }
+        membersWarningFlow.value = null
+        return run({ vaults.confirmUncomparedShare(held.warning) })
+    }
+
+    /** Cancel on the members page: nothing is shared, and the warning goes. */
+    fun cancelMembersWarning(held: MembersWarning) {
+        if (membersWarningFlow.value !== held) return
+        membersWarningFlow.value = null
+        act { vaults.cancelUncomparedShare(held.warning) }
+    }
+
+    /** The engine still holds [held]'s warning, its vault's members page is open, and the contact is still uncompared. */
+    private fun membersWarningStands(held: MembersWarning): Boolean {
+        val account = api.snapshot.account ?: return false
+        if (account.shareWarning !== held.warning) return false
+        if (account.members?.vault?.vaultId != held.vaultId) return false
+        return account.contacts?.contacts?.none { it.userId == held.userId && it.compared } ?: true
+    }
+
+    /** At every snapshot: read against the engine now, not the picture, which may be older than the add's answer. */
+    private fun followMembersWarning() {
+        val held = membersWarningFlow.value ?: return
+        if (!membersWarningStands(held)) dropMembersWarning()
+    }
+
+    /** Puts the held warning away; where the engine still holds it, it is withdrawn, so no later press can share by it. */
+    private fun dropMembersWarning() {
+        val held = membersWarningFlow.value ?: return
+        membersWarningFlow.value = null
+        if (api.snapshot.account?.shareWarning === held.warning) {
+            Overtaken.act(::lockOvertook, fault) { api.vaults.cancelUncomparedShare(held.warning) }
+        }
     }
 
     // ---- a change to a shared vault that waits ----

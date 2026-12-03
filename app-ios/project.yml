@@ -36,7 +36,10 @@ targets:
   Andvari:
     type: application
     platform: iOS
-    sources: [Andvari]
+    sources:
+      # The two entitlements files are only named by CODE_SIGN_ENTITLEMENTS below: never a resource of the app.
+      - path: Andvari
+        excludes: ["Andvari.entitlements", "Andvari-Debug.entitlements"]
     dependencies:
       - target: AndvariSafari
         embed: true
@@ -53,21 +56,6 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSFaceIDUsageDescription: andvari uses Face ID to unlock your vault.
         NSCameraUsageDescription: andvari uses the camera to scan documents into an item, and to scan a household member's code when you check who they are.
-    entitlements:
-      path: Andvari/Andvari.entitlements
-      properties:
-        com.apple.developer.authentication-services.autofill-credential-provider: true
-        # Shared with both extensions: the non-secret session state, the quick-unlock key, the AutoFill snapshot
-        # and the save queue (IosStorageConfig). The session's tokens are never there.
-        # The second group is the one the old screens' storage code still names; it leaves this file together with that code.
-        com.apple.security.application-groups: [group.com.andvaripass.app, group.com.silencelen.andvari]
-        # Every file the app creates is readable only while the device is unlocked (owner decision 2026-11-14), except
-        # those it must read or write while the device may be locked, which set their own class: core's iosMain
-        # IosStorage.kt, DeviceState.ios.kt and SqlBox.ios.kt.
-        com.apple.developer.default-data-protection: NSFileProtectionComplete
-        # The app may open the site's addresses under /l, as the site's own file lists them; a tap on any other
-        # address of the site stays in the browser.
-        com.apple.developer.associated-domains: [applinks:andvaripass.com]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andvaripass.app
@@ -75,6 +63,22 @@ targets:
         CODE_SIGN_IDENTITY: "Apple Distribution"
         TARGETED_DEVICE_FAMILY: "1"
         PROVISIONING_PROFILE_SPECIFIER: "com.andvaripass.app AppStore 2026-12-02"
+      # The entitlements are two files kept by hand, one per configuration; they differ only in the App Groups.
+      # The application groups are shared with both extensions: the non-secret session state, the quick-unlock key,
+      # the AutoFill snapshot and the save queue (IosStorageConfig). The session's tokens are never there.
+      # A Release build is granted the app's group only. A Debug build is also granted the old group, the one the
+      # old screens' storage code still names (those screens are built into a Debug build only); it leaves the Debug
+      # file together with that code.
+      # Every file the app creates is readable only while the device is unlocked, except
+      # those it must read or write while the device may be locked, which set their own class: core's iosMain
+      # IosStorage.kt, DeviceState.ios.kt and SqlBox.ios.kt.
+      # The app may open the site's addresses under /l (associated domains), as the site's own file lists them; a tap
+      # on any other address of the site stays in the browser.
+      configs:
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: Andvari/Andvari-Debug.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Andvari/Andvari.entitlements
   AndvariSafari:
     type: app-extension
     platform: iOS
@@ -99,13 +103,6 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.Safari.web-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
-    entitlements:
-      path: AndvariSafari/AndvariSafari.entitlements
-      properties:
-        # The handler reads the app's server origin from here and answers the extension's native message.
-        com.apple.security.application-groups: [group.com.andvaripass.app, group.com.silencelen.andvari]
-        # The handler's one file, a captured login for the save queue, sets its own class (SafariWebExtensionHandler.swift).
-        com.apple.developer.default-data-protection: NSFileProtectionComplete
     postBuildScripts:
       # The extension's UI-test build (extension/build.mjs, UITEST=1) lists the test site's stand-in payment provider,
       # and its DEBUG=1 build the payment providers' test hosts. A Release build, which is what an archive is, must
@@ -130,10 +127,23 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: "com.andvaripass.app.safari AppStore 2026-12-02"
         # The native handler opens the app's snapshot through the Kotlin core (the same read-only vault as AutoFill),
         # so this target links it, as the base settings say.
+      # The entitlements are two files kept by hand, one per configuration; neither lies in the sources above.
+      # The handler reads the app's server origin from the App Group and answers the extension's native message.
+      # A Release build is granted the app's group only; a Debug build also the old group, which leaves the Debug
+      # file together with the old screens' storage code.
+      # The handler's one file, a captured login for the save queue, sets its own class (SafariWebExtensionHandler.swift).
+      configs:
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: AndvariSafari/AndvariSafari-Debug.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: AndvariSafari/AndvariSafari.entitlements
   AndvariAutoFill:
     type: app-extension
     platform: iOS
-    sources: [AndvariAutoFill]
+    sources:
+      # The two entitlements files are only named by CODE_SIGN_ENTITLEMENTS below: never a resource of the extension.
+      - path: AndvariAutoFill
+        excludes: ["AndvariAutoFill.entitlements", "AndvariAutoFill-Debug.entitlements"]
     info:
       path: AndvariAutoFill/Info.plist
       properties:
@@ -151,19 +161,21 @@ targets:
               ProvidesOneTimeCodes: true
               # iOS 26.2: the system offers to save new logins to andvari (queued for the app to confirm).
               SupportsSavePasswordCredentials: true
-    entitlements:
-      path: AndvariAutoFill/AndvariAutoFill.entitlements
-      properties:
-        com.apple.developer.authentication-services.autofill-credential-provider: true
-        com.apple.security.application-groups: [group.com.andvaripass.app, group.com.silencelen.andvari]
-        # The extension's files (a save for the queue) set their own class (core's iosMain IosStorage.kt).
-        com.apple.developer.default-data-protection: NSFileProtectionComplete
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andvaripass.app.autofill
         CODE_SIGN_IDENTITY: "Apple Distribution"
         TARGETED_DEVICE_FAMILY: "1"
         PROVISIONING_PROFILE_SPECIFIER: "com.andvaripass.app.autofill AppStore 2026-12-02"
+      # The entitlements are two files kept by hand, one per configuration. A Release build is granted the app's
+      # group only; a Debug build also the old group, which leaves the Debug file together with the old screens'
+      # storage code.
+      # The extension's files (a save for the queue) set their own class (core's iosMain IosStorage.kt).
+      configs:
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: AndvariAutoFill/AndvariAutoFill-Debug.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: AndvariAutoFill/AndvariAutoFill.entitlements
   # UI tests for the iOS Simulator only (.github/workflows/ios-uitest.yml). Never part of an archive: the
   # Andvari scheme does not build it.
   AndvariUITests:

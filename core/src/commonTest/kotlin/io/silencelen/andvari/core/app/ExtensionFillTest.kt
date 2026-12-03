@@ -14,6 +14,7 @@ import io.silencelen.andvari.core.client.session.TestClocks
 import io.silencelen.andvari.core.client.session.TestKeyWrap
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.createCryptoProvider
+import io.silencelen.andvari.core.ios.IosHostChoices
 import io.silencelen.andvari.core.model.wire.WireRoute
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -470,5 +471,154 @@ class ExtensionFillTest {
         while (b.queue.entries().size < SaveQueue.MAX_ENTRIES) assertEquals(SaveQueued.QUEUED, ext.queueSave("https://shop.test", "ana", "pw", "safari"))
         assertEquals(SaveQueued.REFUSED, ext.queueSave("https://shop.test", "ana", "pw", "autofill"), "a full queue")
         assertEquals(0, b.wrap.prompts, "no unlock was needed")
+    }
+
+    // ---- a release that names its login: the prompt says which login is about to be used ----
+
+    /** The reason the prompt shows for a name that is already clean. */
+    private fun reasonFor(line: String): String = assertNotNull(IosHostChoices.namedUnlockReason(line), line)
+
+    private fun c(code: Int): String = Char(code).toString()
+
+    private fun ExtensionUnlock.shape(): String = if (this is ExtensionUnlock.Refused) "Refused($gate)" else toString()
+
+    /** An unlock that names its login asks the key wrap to confirm, with a reason that holds the name; the plain unlock asks as before. */
+    @Test fun anUnlockThatNamesItsLoginAsksForAConfirmationThatHoldsTheName() = runBlocking<Unit> {
+        val b = Bed()
+        val ext = b.extension()
+        assertIs<ExtensionAvailability.Ready>(ext.availability())
+        assertEquals(ExtensionUnlock.Unlocked, ext.unlockNaming("Bank"))
+        assertEquals(1, b.wrap.prompts, "one prompt")
+        assertEquals(1, b.wrap.confirmPrompts, "the prompt is a confirmation")
+        val reason = assertNotNull(b.wrap.reasons.single(), "a reason was handed over")
+        assertTrue("“Bank”" in reason, reason)
+        assertEquals(reasonFor("Bank"), reason)
+        assertTrue(b.wrap.released.single().all { it == 0.toByte() }, "the released key was zeroed")
+        ext.fillsTheBed("opened by the naming unlock")
+        ext.close()
+        ext.fillsNothing("closed")
+
+        b.opensWithOnePrompt("the plain unlock")
+        assertEquals(1, b.wrap.confirmPrompts, "the plain unlock asks no confirmation")
+        assertEquals(1, b.wrap.reasons.size, "the plain unlock hands no reason")
+    }
+
+    /** The reason is one constant with one place for the name, and the name goes into that place as it is given. */
+    @Test fun theNamingReasonIsOneConstantWithOnePlaceForTheName() {
+        assertEquals("Unlock andvari to use “Bank”", IosHostChoices.namedUnlockReason("Bank"))
+        assertEquals(2, IosHostChoices.NAMED_UNLOCK_REASON.split(IosHostChoices.NAME_SLOT).size, "one place for the name")
+        val asSlot = IosHostChoices.NAME_SLOT
+        assertEquals(IosHostChoices.NAMED_UNLOCK_REASON, IosHostChoices.namedUnlockReason(asSlot), "a name that reads as the place is shown as it is")
+    }
+
+    /**
+     * The name is cut before it reaches the prompt: control characters, line and paragraph separators, format characters
+     * (direction marks, overrides and isolates, the zero-width ones, the tag characters) and halves of a pair are taken out,
+     * and what is left is at most 60 characters, a pair counted as one and never split. A name of nothing else, or blank,
+     * is refused before any prompt.
+     */
+    @Test fun theNameIsCutBeforeItReachesThePrompt() = runBlocking<Unit> {
+        val b = Bed()
+        val hidden = listOf(
+            0x00, 0x09, 0x0A, 0x0D, 0x1B, 0x7F, 0x85, 0x9B, 0x2028, 0x2029, 0x00AD, 0x061C, 0x200B, 0x200C, 0x200D,
+            0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2060, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF,
+        )
+        val tag = charArrayOf(Char(0xDB40), Char(0xDC41)).concatToString()
+        val face = charArrayOf(Char(0xD83D), Char(0xDE00)).concatToString()
+        val cut = hidden.map { "Ba" + c(it) + "nk" to "Bank" } + listOf(
+            "B" + hidden.joinToString("") { c(it) } + "ank" to "Bank",
+            "Ba" + tag + "nk" to "Bank",
+            "Ba" + c(0xD800) + "nk" to "Bank",
+            "Bank" + c(0xDC00) to "Bank",
+            c(0x202E) + "knaB" to "knaB",
+            "x".repeat(100) to "x".repeat(60),
+            "x".repeat(30) + c(0x200B).repeat(40) + "y".repeat(40) to "x".repeat(30) + "y".repeat(30),
+            "x".repeat(59) + face + face to "x".repeat(59) + face,
+            face.repeat(61) to face.repeat(60),
+        )
+        for ((name, shown) in cut) {
+            val ext = b.extension()
+            val confirms = b.wrap.confirmPrompts
+            assertEquals(ExtensionUnlock.Unlocked, ext.unlockNaming(name), shown)
+            assertEquals(confirms + 1, b.wrap.confirmPrompts, shown)
+            assertEquals(reasonFor(shown), b.wrap.reasons.last(), shown)
+            ext.close()
+        }
+
+        val prompts = b.wrap.prompts
+        val confirms = b.wrap.confirmPrompts
+        val refused = listOf("", hidden.joinToString("") { c(it) }, c(0x200E) + c(0x200B) + c(0x0A) + c(0x2028) + c(0xFEFF), tag, c(0xD800), "   ", " " + c(0x202E) + " ")
+        for (name in refused) {
+            val ext = b.extension()
+            assertEquals(ExtensionGate.NOTHING_TO_FILL, assertIs<ExtensionUnlock.Refused>(ext.unlockNaming(name), "length ${name.length}").gate)
+            assertNull(IosHostChoices.namedUnlockReason(name), "length ${name.length}")
+            ext.fillsNothing("refused, length ${name.length}")
+        }
+        assertEquals(prompts, b.wrap.prompts, "no prompt for a name with nothing to show")
+        assertEquals(confirms, b.wrap.confirmPrompts)
+    }
+
+    /**
+     * Every gate and every answer of the plain unlock is the same on the naming road: the same answer, the same prompts
+     * (each one a confirmation), and every released key zeroed; a close while the prompt is up keeps nothing.
+     */
+    @Test fun theNamingRoadAnswersAsThePlainUnlockAtEveryGate() = runBlocking<Unit> {
+        val b = Bed()
+        val wall = b.clocks.wall
+        fun reset() {
+            b.clocks.boot = "boot-1"
+            b.wrap.biometric = true
+            b.wrap.next = TestKeyWrap.Next.OK
+            b.put(b.record())
+            b.fill.write(b.snapshot(origin, userId))
+        }
+        suspend fun same(why: String, expected: String, setUp: () -> Unit) {
+            reset()
+            setUp()
+            val before = b.wrap.prompts
+            val plainExt = b.extension()
+            val plain = plainExt.unlock()
+            plainExt.close()
+            val plainPrompts = b.wrap.prompts - before
+            assertEquals(0, b.wrap.confirmPrompts, "$why: the plain unlock asks no confirmation")
+            reset()
+            setUp()
+            val namedBefore = b.wrap.prompts
+            val namedExt = b.extension()
+            val confirms = b.wrap.confirmPrompts
+            val named = namedExt.unlockNaming("Bank")
+            assertEquals(expected, plain.shape(), "$why: the plain unlock")
+            assertEquals(plain.shape(), named.shape(), "$why: the same answer")
+            assertEquals(plainPrompts, b.wrap.prompts - namedBefore, "$why: the same prompts")
+            assertEquals(plainPrompts, b.wrap.confirmPrompts - confirms, "$why: each one a confirmation")
+            assertTrue(b.wrap.released.all { k -> k.all { it == 0.toByte() } }, "$why: every released key was zeroed")
+            if (named != ExtensionUnlock.Unlocked) namedExt.fillsNothing(why)
+            namedExt.close()
+            b.wrap.confirmPrompts = 0
+        }
+        same("nothing to fill", "Refused(NOTHING_TO_FILL)") { b.record.plant(null) }
+        same("no strong biometric", "Refused(NO_BIOMETRIC)") { b.wrap.biometric = false }
+        same("a policy that forbids", "Refused(POLICY_FORBIDS)") { b.put(b.record(offlineCacheAllowed = false)) }
+        same("a policy older than its age", "Refused(POLICY_STALE)") { b.put(b.record(policyFetchedAtMs = wall - 8 * day)) }
+        same("a restart with no attested time", "Refused(PASSWORD_DUE)") { b.clocks.boot = "boot-2" }
+        same("a cancelled prompt", "Cancelled") { b.wrap.next = TestKeyWrap.Next.CANCEL }
+        same("a refused prompt", "UseApp") { b.wrap.next = TestKeyWrap.Next.REFUSE }
+        same("an invalidated key", "KeyGone") { b.wrap.next = TestKeyWrap.Next.INVALIDATED }
+        same("no fill snapshot", "FillCopyAbsent") { b.fill.bytes = null }
+        same("a snapshot of another origin", "FillCopyUnreadable") { b.fill.write(b.snapshot("https://other.example.com", userId)) }
+        same("within its gates", "Unlocked") {}
+
+        reset()
+        val late = b.extension()
+        val up = CompletableDeferred<Unit>()
+        b.wrap.openUp = up
+        val released = b.wrap.released.size
+        val answer = async(start = CoroutineStart.UNDISPATCHED) { late.unlockNaming("Bank") }
+        late.close()
+        up.complete(Unit)
+        assertEquals(ExtensionUnlock.Closed, answer.await())
+        assertEquals(released + 1, b.wrap.released.size, "the key was released late")
+        assertTrue(b.wrap.released.last().all { it == 0.toByte() }, "the late release was zeroed")
+        late.fillsNothing("closed while the prompt was up")
     }
 }

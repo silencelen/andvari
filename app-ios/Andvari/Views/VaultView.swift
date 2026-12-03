@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -14,7 +15,7 @@ struct VaultView: View {
     @State private var copies = 0
     @State private var undoAllFailure: String?
     /// The two-step setup the person left the app in the middle of (to add the key to an authenticator), back on its
-    /// confirm step after the unlock (round-6 review L4).
+    /// confirm step after the unlock.
     @State private var resumeTwoStep = false
 
     var body: some View {
@@ -723,4 +724,5 @@ private struct VaultNoticeRow: View {
         .padding(.vertical, 2)
     }
 }
+#endif
 

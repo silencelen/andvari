@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -664,3 +665,4 @@ private struct PreviousPasswordRow: View {
         .padding(.vertical, 2)
     }
 }
+#endif

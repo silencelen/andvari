@@ -208,6 +208,12 @@ data class HeldVaultView(
     val declinedAfterAccept: Boolean = false,
     /** How many of the person's changes "Remove from this device" drops with this copy ([ItemEngine.lostWithCopy]). */
     val lostWithCopy: Int = 0,
+    /**
+     * The copy holds changes of the person's not saved elsewhere ([parkedCount] above 0): it has no end date. The expiry
+     * keeps it until they are saved elsewhere or the person removes it, so [expungeAt] is not a day it goes and is never
+     * shown as one while this is true.
+     */
+    val keepsUnsaved: Boolean = false,
 )
 
 /**

@@ -1,4 +1,3 @@
-#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -7,7 +6,7 @@ import SwiftUI
 /// is one, its detail under it; an entry that is not enabled is drawn faded and cannot be tapped. An entry is told apart
 /// by its row's id and its own id, never by where it stands: that is its identity in the stack and its accessibility
 /// identifier, `<row id>.<entry id>`, so a list built again with entries added, taken away or moved keeps each entry's
-/// identity and its tap. Debug builds only, behind `NewEngineSwitch`.
+/// identity and its tap.
 struct RowManyView: View {
     let row: IphoneRow.Many
 
@@ -64,4 +63,3 @@ struct RowEntryView: View {
         .accessibilityIdentifier(identifier)
     }
 }
-#endif

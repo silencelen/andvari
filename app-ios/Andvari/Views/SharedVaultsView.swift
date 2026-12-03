@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -367,3 +368,4 @@ struct SharedVaultDetailView: View {
         }
     }
 }
+#endif

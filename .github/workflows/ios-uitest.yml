@@ -6,10 +6,9 @@ name: iOS UI tests
 
 on:
   push:
-    # ios-ui, the iOS branch the suite was merged into, runs it on every push (the newest push only: the concurrency
-    # group below is per ref, and a push's inputs.ref is empty, so a newer push cancels an older run).
-    # A push to any other branch but main runs only the tests of the new screens (see the step that runs the
-    # tests), because the whole suite is too long for every push. A push of a tag runs nothing.
+    # A push to any branch but main runs the tests of the new screens (see the step that runs the tests); the
+    # newest push only: the concurrency group below is per ref, and a push's inputs.ref is empty, so a newer push
+    # cancels an older run. A push of a tag runs nothing.
     branches-ignore: [main]
   workflow_dispatch:
     inputs:
@@ -18,7 +17,7 @@ on:
         required: false
         default: ""
       only:
-        description: "Run only these tests, space separated, as Class or Class/test (for example: T5CardFillTests/test01_MerchantPagesRefuseWithCopyFromApp). Empty runs the whole suite."
+        description: "Run only these tests, space separated, as Class or Class/test (for example: T5CardFillTests/test01_MerchantPagesRefuseWithCopyFromApp). Empty runs the tests of the new screens only (the classes in Tests/N*Tests.swift); a class of the old screens runs only when named here."
         required: false
         default: ""
 
@@ -68,7 +67,9 @@ jobs:
             app-ios/AndvariSafari/web
             server/build/libs/andvari-server.jar
             tools/uitest-seed/build/libs/andvari-uitest-seed.jar
-          key: uitest-built-cardfill-uitestprovider-${{ runner.os }}-${{ hashFiles('core/**', 'server/**', 'tools/uitest-seed/**', 'extension/**', 'spec/**', 'gradle/**', '*.gradle.kts', 'gradle.properties', 'docs/self-hosting.md', 'deploy/**', 'scripts/ci/build-libsodium-ios.sh', 'app-ios/scripts/prepare.sh') }}
+            tools/andvari-cli/build/install/andvari-cli/bin
+            tools/andvari-cli/build/install/andvari-cli/lib
+          key: uitest-built-setup-cli-${{ runner.os }}-${{ hashFiles('core/**', 'server/**', 'tools/uitest-seed/**', 'tools/andvari-cli/**', 'extension/**', 'spec/**', 'gradle/**', '*.gradle.kts', 'gradle.properties', 'docs/self-hosting.md', 'deploy/**', 'scripts/ci/build-libsodium-ios.sh', 'app-ios/scripts/prepare.sh') }}
 
       - name: Restore libsodium
         if: steps.built.outputs.cache-hit != 'true'
@@ -92,9 +93,10 @@ jobs:
         if: steps.built.outputs.cache-hit != 'true'
         run: UITEST=1 CARDFILL=1 app-ios/scripts/prepare.sh iosSimulatorArm64
 
-      - name: Server and seeding tool
+      # start-backend.sh sets the server up with `andvari setup --test`, which runs andvari-cli's installed start script.
+      - name: Server, seeding tool and command-line tool
         if: steps.built.outputs.cache-hit != 'true'
-        run: ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx3g :server:shadowJar :tools:uitest-seed:shadowJar
+        run: ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx3g :server:shadowJar :tools:uitest-seed:shadowJar :tools:andvari-cli:installDist
 
       - name: Keep the built core, Safari files and server
         if: steps.built.outputs.cache-hit != 'true'
@@ -105,6 +107,8 @@ jobs:
             app-ios/AndvariSafari/web
             server/build/libs/andvari-server.jar
             tools/uitest-seed/build/libs/andvari-uitest-seed.jar
+            tools/andvari-cli/build/install/andvari-cli/bin
+            tools/andvari-cli/build/install/andvari-cli/lib
           key: ${{ steps.built.outputs.cache-primary-key }}
 
       # The stand-in quick-unlock key is compiled for the simulator only (core/src/iosSimulatorArm64Main); the
@@ -147,6 +151,8 @@ jobs:
         run: |
           brew install xcodegen
           (cd app-ios && xcodegen generate)
+          # xcodebuild's own list of simulators can lag behind simctl: wait until it lists this one.
+          app-ios/uitest/wait-destination.sh "$UITEST_UDID" out/destinations.txt
           set +e
           # Signed ad hoc, so the simulator sees the entitlements (App Group, credential provider). No team, no profile.
           xcodebuild build-for-testing -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
@@ -175,11 +181,10 @@ jobs:
             only+=("-only-testing:AndvariUITests/$t")
           done
           set +f
-          # A push to a branch other than the two that run the whole suite runs only the tests of the new
-          # screens: the classes in the files Tests/N*Tests.swift, each named as its file. The whole suite is
-          # too long for every push.
-          if [ "${#only[@]}" -eq 0 ] && [ "$GITHUB_EVENT_NAME" = push ] \
-            && [ "$GITHUB_REF_NAME" != ios-uitest ] && [ "$GITHUB_REF_NAME" != ios-ui ]; then
+          # Unless a run names its tests, it runs the tests of the new screens: the classes in the files
+          # Tests/N*Tests.swift, each named as its file. The T classes drive the old screens, whose client cannot
+          # sign in to this server, so they stay in the tree and run only when a run names them.
+          if [ "${#only[@]}" -eq 0 ]; then
             for f in app-ios/AndvariUITests/Tests/N*Tests.swift; do
               [ -e "$f" ] || { echo "::error::no test of the new screens found"; exit 2; }
               only+=("-only-testing:AndvariUITests/$(basename "$f" .swift)")

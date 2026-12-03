@@ -66,7 +66,7 @@ class SignedInShellTest {
             "vaults.createVault(n)", "vaults.openMembers(v)", "vaults.restoreVault(v)", "vaults.deleteVault(v)", "vaults.openMoveEverything(v)", "vaults.openMoveEverythingRemoving(m)",
             "vaults.leaveVault(v)", "vaults.saveItemsElsewhere(v, null)", "vaults.removeFromThisDevice(v)", "vaults.acceptOwnership(v)",
             "vaults.cancelOffer(v)", "contacts.confirmOnThisDevice(c)", "vaults.changeRole(m, next)", "vaults.removeMember(m)",
-            "vaults.offerOwnership(m)", "vaults.addMember(screen, c, MemberRole.READER)", "vaults.tickMember(screen, m, it)",
+            "vaults.offerOwnership(m)", "model.addMember(screen, c, MemberRole.READER)", "vaults.tickMember(screen, m, it)",
             "vaults.moveEverything(screen, n)", "vaults.closeMoveEverything()",
         )) {
             assertTrue(screens.contains(call), call)

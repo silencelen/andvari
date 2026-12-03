@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -445,3 +446,4 @@ struct EnrollFormView: View {
         }
     }
 }
+#endif

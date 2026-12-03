@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import Foundation
 import SwiftUI
@@ -364,3 +365,4 @@ enum ExportFolder {
         return candidate
     }
 }
+#endif

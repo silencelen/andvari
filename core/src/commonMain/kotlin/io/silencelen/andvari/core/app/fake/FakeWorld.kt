@@ -299,6 +299,9 @@ class FakeVault internal constructor(val vaultId: String, var name: String) {
     /** Above 0: the owner deleted it, and it is purged then. */
     var purgeAtMs: Long = 0L
     var heldUntilMs: Long = 0L
+
+    /** A held copy ([heldUntilMs] above 0) that holds changes not saved elsewhere: it has no end date. */
+    var heldKeepsUnsaved: Boolean = false
     var removedByOwner: Boolean = false
     var itemCount: Int = 3
 

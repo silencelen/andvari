@@ -1,11 +1,11 @@
-#if DEBUG
 import AndvariCore
 import Combine
 import SwiftUI
 import UIKit
 
-/// Whether this process draws the new engine's screens: a Debug build started with `-AndvariNewEngine` only. A Release
-/// build compiles none of this, so nothing there can reach the new path.
+#if DEBUG
+/// Whether a Debug build draws the new engine's screens: only when it is started with `-AndvariNewEngine`. A Release
+/// build compiles none of this: it always draws them and reads no launch argument.
 enum NewEngineSwitch {
     static let argument = "-AndvariNewEngine"
 
@@ -13,21 +13,27 @@ enum NewEngineSwitch {
         ProcessInfo.processInfo.arguments.contains(argument)
     }
 }
+#endif
 
-/// The new engine's root: what the iPhone's screen model in the shared code hands, drawn as it is. It shows the engine's
-/// phase and, on every screen, the rows of the screen on show, drawn by `RowListView`. The rows are read from the shared
-/// code again on every pass of this view, so every change the model reports (its `revision` grows) draws them anew;
-/// no list is kept here. Where the model could not be built, one plain line says why; that line is a diagnostic of the
-/// Debug build. The app's events (its scene's phases, a touch, a link it is opened with, its protected data becoming
-/// readable) go to the model as they come. A symbol control opens the gallery of rows in its place (and a start with
-/// `-AndvariRowGallery` opens on it).
+/// The new engine's root: what the iPhone's screen model in the shared code hands, drawn as it is. On every screen it
+/// shows the rows of the screen on show, drawn by `RowListView`. The rows are read from the shared code again on every
+/// pass of this view, so every change the model reports (its `revision` grows) draws them anew; no list is kept here.
+/// Where the model could not be built, the shared code's one line for that is shown. The app's events (its scene's
+/// phases, every touch in the window, a link it is opened with, its protected data becoming readable, its end) go to
+/// the model as they come. Whenever the scene is not active, the privacy cover hides everything drawn here, in every
+/// build, so the app switcher never shows the vault. A Debug build also shows the engine's phase and, under the line
+/// for a model that could not be built, why; a symbol control opens the gallery of rows in its place (and a start with
+/// `-AndvariRowGallery` opens on it). A Release build has none of these.
 struct NewRootView: View {
     @StateObject private var model = IphoneModel.shared
     @Environment(\.scenePhase) private var scenePhase
+    #if DEBUG
     @State private var showingRows = RowGallerySwitch.isOn
+    #endif
 
     var body: some View {
         Group {
+            #if DEBUG
             if showingRows {
                 RowGalleryView(model: model) {
                     showingRows = false
@@ -35,6 +41,9 @@ struct NewRootView: View {
             } else {
                 root
             }
+            #else
+            root
+            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityHidden(model.kitCovered)
@@ -45,10 +54,12 @@ struct NewRootView: View {
                     .accessibilityIdentifier("new-root-kit-cover")
             }
         }
-        .contentShape(Rectangle())
-        .simultaneousGesture(TapGesture().onEnded {
-            model.touched()
-        })
+        // Over the kit's cover and everything else, whenever the scene is not active, as the earlier root did.
+        .privacyShield()
+        .background {
+            // Every touch in the window, in sheets too, counts as use; the watcher takes part in none of them.
+            ActivityWatcher(onActivity: { model.touched() })
+        }
         .onAppear {
             model.drawn()
         }
@@ -68,28 +79,42 @@ struct NewRootView: View {
         ) { _ in
             model.protectedDataBecameAvailable()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+            model.close()
+        }
     }
 
     private var root: some View {
         VStack(spacing: 0) {
-            if let reason = model.notBuilt {
-                Text(verbatim: reason)
-                    .font(.footnote.monospaced())
-                    .accessibilityIdentifier("new-root-not-built")
-                    .padding()
+            if let line = model.notBuilt {
+                VStack(spacing: 8) {
+                    Text(verbatim: line)
+                        .accessibilityIdentifier("new-root-not-built-line")
+                    #if DEBUG
+                    if let reason = model.notBuiltReason {
+                        Text(verbatim: reason)
+                            .font(.footnote.monospaced())
+                            .accessibilityIdentifier("new-root-not-built")
+                    }
+                    #endif
+                }
+                .padding()
             } else {
+                #if DEBUG
                 if let phase = model.phaseName {
                     Text(verbatim: phase)
                         .font(.footnote.monospaced())
                         .accessibilityIdentifier("new-root-phase")
                         .padding(.vertical, 8)
                 }
+                #endif
                 if let screens = model.rowScreens {
                     // Read on this pass, never kept: the list's own view forgets typed texts under a new screen key.
                     RowListView(list: RowNames.rows(screens), screens: screens)
                 } else {
                     Spacer()
                 }
+                #if DEBUG
                 Button {
                     showingRows = true
                 } label: {
@@ -97,8 +122,8 @@ struct NewRootView: View {
                 }
                 .accessibilityIdentifier("new-root-rows-gallery")
                 .padding(.vertical, 12)
+                #endif
             }
         }
     }
 }
-#endif

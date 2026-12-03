@@ -1830,7 +1830,7 @@ open class FakeAppApi(
         val ownerCurrent = ownerMember?.contact?.takeIf { it.userId in s.currentContacts }
         val toConfirm = if (v.log == VaultLogState.CONFIRM_FIRST) v.sharedByContact?.takeIf { it in a.contacts }?.let { contactRow(s, it) } else null
         val waiting = v.log == VaultLogState.CONNECT_FIRST || v.log == VaultLogState.CONFIRM_FIRST
-        val sig = "${v.name}:${v.role}:${v.log}:${v.historyHint}:${v.ownerOutOfSpace}:${v.purgeAtMs}:${v.heldUntilMs}:${v.removedByOwner}:" +
+        val sig = "${v.name}:${v.role}:${v.log}:${v.historyHint}:${v.ownerOutOfSpace}:${v.purgeAtMs}:${v.heldUntilMs}:${v.heldKeepsUnsaved}:${v.removedByOwner}:" +
             "${offer?.toUserId}:${offer?.expiresAtMs}:${v.sharedByServerName}:${v.changeWaiting}:${ownerMember?.userId}:${ownerCurrent?.label}:${ownerMember?.serverName}:$stopped:" +
             "${v.moveUnfinishedInto}:${v.moveDeleteWaiting}:${script.servesGraceDay}:" +
             v.waiting?.let { w -> "${w.kind}:${w.memberId}:${w.role}:${w.known}:${w.firstOut}:${w.looked}:${nowMs - w.sinceMs < FakeScript.DAY}" } +
@@ -1879,6 +1879,7 @@ open class FakeAppApi(
                 waiting = shared.waitingRow(s, v),
                 frozenMoveClose = shared.frozenMoveLine(s, v),
                 lostWithCopy = if (canRemove) v.lostWithCopy else 0,
+                heldKeepsUnsaved = v.heldUntilMs > 0L && v.heldKeepsUnsaved,
             )
         }
     }

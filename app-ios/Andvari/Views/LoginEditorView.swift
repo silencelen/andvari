@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -135,7 +136,7 @@ struct LoginEditorView: View {
             load()
         }
         // The form is not emptied when the editor leaves the screen: a sheet over it (a picker, the document camera) is
-        // not its end, and a Save after it must not write empty fields (round-9 review 4). Its state goes with its sheet,
+        // not its end, and a Save after it must not write empty fields. Its state goes with its sheet,
         // whose dismissal closes the files' draft (ItemDetailView, VaultView).
         .onChange(of: draft) {
             // Typing happens outside the window the touch watcher sees.
@@ -376,3 +377,4 @@ struct GeneratorOptionsView: View {
         .padding(.vertical, 4)
     }
 }
+#endif

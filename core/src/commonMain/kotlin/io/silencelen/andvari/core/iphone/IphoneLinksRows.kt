@@ -4,13 +4,16 @@ import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.OwnLinkKind
 import io.silencelen.andvari.core.app.OwnLinkRow
+import io.silencelen.andvari.core.app.RoleInVault
 import io.silencelen.andvari.core.app.content.ItemText
+import io.silencelen.andvari.core.trust.MemberRole
 
 /**
  * The page of the engine's links screen ([io.silencelen.andvari.core.app.AccountSnapshot.links]), drawn in place of the
  * vault's pages while it stands, as Android draws its Links section: the title; each open link of this device in the
  * engine's order with its kind, the picture of the link to scan, Copy, the time it still lives and Revoke; the links
- * that were answered, each as one line; the vaults that wait to be shared with a press that shares one now; and Close,
+ * that were answered, each as one line; the vaults that wait to be shared, each with the role it gives and a press that
+ * shares it now; and Close,
  * which closes the screen so that the page it was opened from stands again. Making a link, the share sheet and the
  * camera are not on this page.
  *
@@ -33,9 +36,10 @@ internal object IphoneLinksRows {
     /** What the line of an answered link carries before its link's id. */
     const val ANSWERED = "vault.links.answered"
 
-    /** What the rows of a waiting share carry before its number; the part of its line. */
+    /** What the rows of a waiting share carry before its number; the part of its line; the part of the line of its role. */
     const val SHARE = "vault.links.share"
     const val SHARE_LINE = "line"
+    const val SHARE_ROLE = "role"
 
     /** The id of the row of link [linkId] that says [part]. */
     internal fun linkRowId(linkId: String, part: String): String = "$LINK.${IphoneSharingRows.idPart(linkId)}.$part"
@@ -103,6 +107,10 @@ internal object IphoneLinksRows {
             val n = actions.linksShareNumber(w)
             if (!shares.add(n)) continue
             rows += IphoneRow.Line("$SHARE.$n.$SHARE_LINE", IphoneSharingRows.line(w.line), IphoneLineLook.PLAIN)
+            // The role, read from the same share as the number, by the words the warning before a share uses: two shares of
+            // one vault for one person in two roles never draw alike.
+            val role = if (w.role == MemberRole.WRITER) RoleInVault.WRITER else RoleInVault.READER
+            rows += IphoneRow.Line("$SHARE.$n.$SHARE_ROLE", IphoneText.Plain(IphoneSharingRows.roleWord(role)), IphoneLineLook.QUIET)
             rows += form.press("$SHARE.$n", IphoneSentences.placeholder(IphonePlaceholder.LINK_RELEASE_SHARE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
                 actions.releaseShare(n) { run.done() }
             }

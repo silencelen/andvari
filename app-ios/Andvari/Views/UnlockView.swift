@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -200,3 +201,4 @@ struct UpgradeRequiredView: View {
         }
     }
 }
+#endif

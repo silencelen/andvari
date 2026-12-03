@@ -1,4 +1,3 @@
-#if DEBUG
 import AndvariCore
 import AVFoundation
 import SwiftUI
@@ -340,4 +339,3 @@ final class RowScanFrame: UIView {
         host?.placed(inWindow: window != nil)
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -126,6 +125,21 @@ final class RowDesk: ObservableObject {
     @Published var fileAsker: IphoneTap?
     /// The tap of a chooser that has just closed, kept until its answer takes it or the next chooser opens.
     var closedAsker: IphoneTap?
+
+    /// Every list's desk that is alive now, held weakly: a desk goes from here when its list's view lets go of it.
+    private static let alive = NSHashTable<RowDesk>.weakObjects()
+
+    init() {
+        RowDesk.alive.add(self)
+    }
+
+    /// The vault locked, its person signed out or the app went to the background: the sheet for saving a file of every
+    /// list ends, its file is told it was not saved, and no desk keeps the file's bytes any more.
+    static func endEverySaving() {
+        for desk in alive.allObjects {
+            desk.takeSaving()?.made.notSaved()
+        }
+    }
 
     /// The text of input `id`, or nothing where it was typed under another key or another reset number.
     func text(_ id: String, shape: RowShape) -> String {
@@ -265,4 +279,3 @@ final class RowDesk: ObservableObject {
         return asker
     }
 }
-#endif

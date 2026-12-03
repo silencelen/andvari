@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -229,3 +230,4 @@ struct ImportView: View {
         }
     }
 }
+#endif

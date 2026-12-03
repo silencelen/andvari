@@ -1,4 +1,3 @@
-#if DEBUG
 import AndvariCore
 import CoreImage.CIFilterBuiltins
 import SwiftUI
@@ -277,4 +276,3 @@ struct RowAskView: View {
         .accessibilityIdentifier(RowNames.id(row))
     }
 }
-#endif

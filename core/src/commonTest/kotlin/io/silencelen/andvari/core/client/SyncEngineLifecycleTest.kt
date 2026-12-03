@@ -434,6 +434,49 @@ class SyncEngineLifecycleTest {
         assertTrue(s.engine.notices().any { it.vaultId == s.vaultId && it.kind == "restored" })
     }
 
+    /**
+     * The day a held copy is kept until ends it only when nothing of the person's waits in it: a copy with an edit parked
+     * stays past its day (a device clock that runs ahead included), at a sync and at a read of the list alike; a copy
+     * with nothing parked ends on its day as before.
+     */
+    @Test
+    fun aHeldCopyWithAParkedEdit_staysPastItsDay_andOneWithNothingParkedEnds() = runBlocking<Unit> {
+        val s = seededMember("writer")
+        val deleteId = uuid()
+        val purgeAt = testNowMs() + 7L * 86_400_000
+        s.server.denyVaults.add(s.vaultId)
+        s.server.queue.add(
+            SyncResponse(
+                6, false, emptyList(), emptyList(), emptyList(), listOf(s.vaultId),
+                listOf(RemovedGrantInfo(s.vaultId, "deleted", purgeAt = purgeAt, deleteId = deleteId, deleteProof = LifecycleProof.delete(crypto, s.key(), s.vaultId, deleteId))),
+            ),
+        )
+        s.engine.save(s.itemId, doc.copy(name = "edited in-flight"), s.vaultId)
+        val held = assertNotNull(s.cache.getHeld(s.vaultId))
+        assertEquals(1, held.parked.size)
+        s.cache.putHeld(held.copy(expungeAt = testNowMs() - 1))
+        assertNotNull(s.engine.heldVaultInfos().find { it.vaultId == s.vaultId }, "kept past its day: an edit waits in it")
+        s.engine.sync()
+        assertEquals(1, s.cache.getHeld(s.vaultId)?.parked?.size, "the parked edit is still here after a sync")
+        assertNotNull(s.engine.heldVaultInfos().find { it.vaultId == s.vaultId })
+
+        val quiet = seededMember()
+        val otherDelete = uuid()
+        quiet.server.queue.add(
+            SyncResponse(
+                6, false, emptyList(), emptyList(), emptyList(), listOf(quiet.vaultId),
+                listOf(RemovedGrantInfo(quiet.vaultId, "deleted", purgeAt = purgeAt, deleteId = otherDelete, deleteProof = LifecycleProof.delete(crypto, quiet.key(), quiet.vaultId, otherDelete))),
+            ),
+        )
+        quiet.engine.sync()
+        val nothingParked = assertNotNull(quiet.cache.getHeld(quiet.vaultId))
+        assertTrue(nothingParked.parked.isEmpty())
+        assertNotNull(quiet.engine.heldVaultInfos().find { it.vaultId == quiet.vaultId }, "kept until its day")
+        quiet.cache.putHeld(nothingParked.copy(expungeAt = testNowMs() - 1))
+        assertTrue(quiet.engine.heldVaultInfos().none { it.vaultId == quiet.vaultId }, "nothing waits: its day ends it")
+        assertEquals(null, quiet.cache.getHeld(quiet.vaultId))
+    }
+
     @Test
     fun readerDeniedEditOnLiveVault_rethrows() = runBlocking<Unit> {
         val s = seededMember("reader")

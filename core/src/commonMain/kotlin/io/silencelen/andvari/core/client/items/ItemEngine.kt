@@ -1016,7 +1016,8 @@ class ItemEngine(
     // ==== the holding area (spec 02 §10.6) ====
 
     /**
-     * Move a departed vault's rows to the ciphertext-only holding area for 30 days, then drop it from the live view.
+     * Move a departed vault's rows to the ciphertext-only holding area for 30 days (longer while a change of the
+     * person's stays parked with it, [pruneHolding]), then drop it from the live view.
      * Parked with it: writes the server denied, writes not sent yet, and anything parked before. Answers how many.
      */
     private fun moveToHolding(vaultId: String, departure: VaultDeparture): Int {
@@ -1064,9 +1065,18 @@ class ItemEngine(
         readable.remove(vaultId)
     }
 
+    /**
+     * End the held copies whose 30 days are over, by this device's clock. A held copy that still holds a change of the
+     * person's not saved anywhere else (parked with it: one never sent, or one refused for good and kept, [keepRefused])
+     * is not ended by the date: it stays, past the date and through any jump of the clock, until the person removes it
+     * from this device ([removeFromDevice]) or saves its items elsewhere ([rescueHeldToPersonal]), after which nothing is
+     * parked and the date ends it.
+     */
     private fun pruneHolding() {
         val now = clock()
-        for (h in store.heldVaults()) if (h.expungeAt <= now) store.atomically { store.removeHeld(h.vault.vaultId) }
+        for (h in store.heldVaults()) {
+            if (h.expungeAt <= now && h.parked.isEmpty()) store.atomically { store.removeHeld(h.vault.vaultId) }
+        }
     }
 
     /** The vaults in the holding area ("Recently removed"). */
@@ -1086,6 +1096,8 @@ class ItemEngine(
                 addedAgain = keys.heldClosedAsMemberAgain(id),
                 declinedAfterAccept = keys.declinedAfterAccept(id),
                 lostWithCopy = parkedLost(h, queued),
+                // The same test as pruneHolding's: what it never ends has no end date.
+                keepsUnsaved = h.parked.isNotEmpty(),
             )
         }
     }

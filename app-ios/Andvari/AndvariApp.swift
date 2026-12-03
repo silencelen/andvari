@@ -4,14 +4,16 @@ import UIKit
 @main
 struct AndvariApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #if DEBUG
     @StateObject private var shipping = ShippingBox()
+    #endif
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system.rawValue
 
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            // A Debug build started with -AndvariNewEngine draws the new engine's screens instead. A Release build has
-            // no such test: it always draws the shipping app.
+            // A Debug build started with -AndvariNewEngine draws the new engine's screens; started without it, it draws
+            // the earlier screens, which only a Debug build compiles.
             if let model = shipping.model {
                 RootView()
                     .environmentObject(model)
@@ -20,19 +22,18 @@ struct AndvariApp: App {
                 NewRootView()
             }
             #else
-            RootView()
-                .environmentObject(shipping.model)
-                .preferredColorScheme((Appearance(rawValue: appearance) ?? .system).scheme)
+            // A Release build always draws the new engine's screens: it reads no launch argument and has no other root.
+            NewRootView()
             #endif
         }
     }
 }
 
-/// Holds the shipping session model for as long as the app runs, so that a scene built again gets the same one.
-/// Where a Debug build draws the new engine's screens instead, the shipping model is never built.
+#if DEBUG
+/// Holds the earlier screens' session model for as long as the app runs, so that a scene built again gets the same one.
+/// Only a Debug build has it; where that build draws the new engine's screens, the model is never built.
 @MainActor
 final class ShippingBox: ObservableObject {
-    #if DEBUG
     let model: AppModel?
 
     init() {
@@ -42,10 +43,8 @@ final class ShippingBox: ObservableObject {
             model = AppModel()
         }
     }
-    #else
-    let model = AppModel()
-    #endif
 }
+#endif
 
 /// UIKit's application delegate, for what SwiftUI has no hook for: keeping other apps' keyboards out. Only Apple's
 /// keyboards type into andvari unless the person allows others in Settings; the setting is read every time UIKit asks.

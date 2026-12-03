@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -150,3 +151,4 @@ struct TrashView: View {
         }
     }
 }
+#endif

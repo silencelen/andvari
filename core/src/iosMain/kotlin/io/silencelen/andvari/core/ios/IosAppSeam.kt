@@ -3,11 +3,14 @@
 package io.silencelen.andvari.core.ios
 
 import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppPlatform
+import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.FillSnapshotStore
 import io.silencelen.andvari.core.app.FillUnlockStore
 import io.silencelen.andvari.core.app.PreCutoverStores
 import io.silencelen.andvari.core.app.SaveQueueStore
+import io.silencelen.andvari.core.app.ServerShare
 import io.silencelen.andvari.core.app.content.ContentStores
 import io.silencelen.andvari.core.app.engine.AppEngine
 import io.silencelen.andvari.core.app.engine.EngineAppApi
@@ -24,7 +27,15 @@ import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlin.coroutines.CoroutineContext
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSBundle
 import platform.Foundation.NSFileManager
@@ -50,11 +61,15 @@ import platform.UIKit.UIDevice
  *   extensions' fill snapshot, save queue and the record they unlock with for filling, and nothing else.
  * - [keychainService]: the session-grade store's Keychain service ([IosHostChoices.KEYCHAIN_SERVICE]); the old app's
  *   are `io.silencelen.andvari` (and `.quickunlock`), matched exactly by the Keychain, so no delete here reaches them.
+ * - [groupSuite]: the App Group's own defaults suite ([IosHostChoices.APP_GROUP]), or null with no group folder: the
+ *   server the app uses ([SERVER_KEY], written by [GroupServerShare]) and whether andvari is the AutoFill provider
+ *   ([PROVIDER_FLAG_KEY], written by the app's Swift), for the Safari extension's native handler.
  */
 class IosAppLayout internal constructor(
     val root: String,
     val groupDir: String?,
     val keychainService: String,
+    internal val groupSuite: String? = null,
 ) {
     internal val deviceStateDir: String get() = root
     internal val installMarker: String get() = "$root/.installed"
@@ -83,19 +98,70 @@ class IosAppLayout internal constructor(
         /** The account of the one item that holds the session-grade store. */
         internal const val SECURE_ACCOUNT: String = "secure-state"
 
+        /** The key in [groupSuite] that holds the origin of the server the app uses. */
+        internal const val SERVER_KEY: String = "appServer"
+
+        /** The key in [groupSuite] under which the app's Swift writes whether andvari is the enabled AutoFill provider. */
+        internal const val PROVIDER_FLAG_KEY: String = "autofillProviderEnabled"
+
         /**
          * The shipping layout. The App Group is the new app's ([IosHostChoices.APP_GROUP]); until the app is entitled to
-         * it the system answers no container, and then nothing is shared.
+         * it the system answers no container, and then nothing is shared: no group folder and no group suite.
          */
         fun shipping(): IosAppLayout {
             val support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).firstOrNull() as? String
                 ?: error("no Application Support directory")
             val group = NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(IosHostChoices.APP_GROUP)?.path
-            return IosAppLayout("$support/andvari-ovh", group?.let { "$it/ovh" }, KEYCHAIN_SERVICE)
+            return IosAppLayout("$support/andvari-ovh", group?.let { "$it/ovh" }, KEYCHAIN_SERVICE, group?.let { IosHostChoices.APP_GROUP })
         }
 
-        /** A layout under [root] with no App Group, for tests (the Keychain service is the caller's). */
-        internal fun under(root: String, groupDir: String?, keychainService: String): IosAppLayout = IosAppLayout(root, groupDir, keychainService)
+        /** A layout under [root], for tests (the Keychain service and the group's suite are the caller's; no suite by default). */
+        internal fun under(root: String, groupDir: String?, keychainService: String, groupSuite: String? = null): IosAppLayout =
+            IosAppLayout(root, groupDir, keychainService, groupSuite)
+    }
+}
+
+/**
+ * The origin of the server the app uses, in the App Group's own defaults suite [suite] under [IosAppLayout.SERVER_KEY],
+ * where the Safari extension's native handler reads it ([IosExtensionFill.appServer]). Only the origin is written: it is
+ * not a secret, and nothing else is. Null removes it, and the extension then asks the person to choose a server in the
+ * app. With no [suite] (no App Group) nothing is written anywhere.
+ *
+ * The suite, not a file in the group folder: the system's preferences service hands every process a key's whole value,
+ * so a read never meets a half-written file or a file the device's lock keeps closed, and the handler finds it without
+ * asking for the group's container. The app's Swift writes the AutoFill provider flag into the same suite.
+ */
+internal class GroupServerShare(private val suite: String?) : ServerShare {
+    override fun publish(origin: String?) {
+        val name = suite ?: return
+        UserDefaultsPrefs(name).putString(IosAppLayout.SERVER_KEY, origin)
+    }
+
+    companion object {
+        /**
+         * The server to publish for [snapshot]: the server on show ([AppSnapshot.instance]), which with a session, locked
+         * or unlocked, is the session's server, and signed out is the server the screen on show belongs to once this
+         * device holds a pin for it. Null where no screen names a pinned server (the first screens, a forgotten server, a
+         * Trust Gate before the first pin), and while a move to the server's address is unfinished, since the app itself
+         * sends nothing there until it is.
+         */
+        internal fun serverOf(snapshot: AppSnapshot): String? {
+            val instance = snapshot.instance ?: return null
+            if (instance.unfinishedMove != null) return null
+            return instance.label.origin
+        }
+
+        /**
+         * Publish [serverOf] the snapshots of [api] through [share], now and at every change, from [scope]; nothing while
+         * the app is still starting. A write that fails is dropped: the next change writes again.
+         */
+        internal fun follow(api: AppApi, share: ServerShare, scope: CoroutineScope): Job = scope.launch {
+            api.snapshots
+                .filter { it.phase != AppPhase.STARTING }
+                .map { serverOf(it) }
+                .distinctUntilChanged()
+                .collect { origin -> runCatching { share.publish(origin) } }
+        }
     }
 }
 
@@ -142,6 +208,9 @@ class IosAppSeam internal constructor(
          * old store gone and touches nothing, since the iPhone app installs under a new app id and starts empty (as
          * Android's `NoOldStores`); the old app's stores belong to the old app. [bakedSpec] is the text of
          * `public-instance.json` from the app bundle (null: nothing baked).
+         *
+         * The server the app uses is published into [IosAppLayout.groupSuite] as the snapshots change
+         * ([GroupServerShare.follow]), on [shareContext] (the main thread in the app).
          */
         fun build(
             layout: IosAppLayout,
@@ -150,6 +219,7 @@ class IosAppSeam internal constructor(
             bakedSpec: String?,
             protectedDataAvailable: () -> Boolean = ::protectedDataReadableNow,
             deviceName: String = UIDevice.currentDevice.model,
+            shareContext: CoroutineContext = Dispatchers.Main.immediate,
         ): IosAppSeam? {
             IosFiles.dir(layout.root, FileClasses.OPEN_OR_NEW)
             val secureFile = KeychainStateFile(layout.keychainService, IosAppLayout.SECURE_ACCOUNT)
@@ -247,6 +317,8 @@ class IosAppSeam internal constructor(
             // and calls returnedToForeground(); the iPhone app does the same from Swift (NWPathMonitor) or leaves it to
             // the bell's own ladder (at most 60 s). Nothing here watches the network.
             api.start()
+            // For the lifetime of the process, as the API itself: the Safari extension's native handler reads it.
+            GroupServerShare.follow(api, GroupServerShare(layout.groupSuite), CoroutineScope(SupervisorJob() + shareContext))
             return IosAppSeam(api, spec?.joinBase, spec?.placeholders.orEmpty(), secureFile, crypto)
         }
 

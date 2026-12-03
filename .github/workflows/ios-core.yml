@@ -182,6 +182,8 @@ jobs:
           UDID="$(xcrun simctl create "$NAME" "$DEVICE_TYPE" "$RUNTIME")"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
+          # xcodebuild's own list of simulators can lag behind simctl: wait until it lists this one.
+          app-ios/uitest/wait-destination.sh "$UDID" out/destinations.txt
           set +e
           xcodebuild build-for-testing -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
             -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \

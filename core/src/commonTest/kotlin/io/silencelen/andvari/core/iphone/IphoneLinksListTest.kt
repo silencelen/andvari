@@ -13,15 +13,18 @@ import io.silencelen.andvari.core.app.OwnLinkKind
 import io.silencelen.andvari.core.app.OwnLinkRow
 import io.silencelen.andvari.core.app.PendingShareRow
 import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.RoleInVault
 import io.silencelen.andvari.core.app.ShareChoice
 import io.silencelen.andvari.core.app.UncomparedShareWarning
 import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
+import io.silencelen.andvari.core.app.fake.FakeScenes
 import io.silencelen.andvari.core.trust.MemberRole
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -137,6 +140,27 @@ class IphoneLinksListTest {
         fun sharePresses(): List<IphoneRow.Press> = all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(IphoneLinksRows.SHARE + ".") }
         fun shareLines(): List<IphoneRow.Line> = all().filterIsInstance<IphoneRow.Line>().filter { it.id.startsWith(IphoneLinksRows.SHARE + ".") }
 
+        /** The first line of each waiting share. */
+        fun shareFirstLines(): List<IphoneRow.Line> = shareLines().filter { it.id.endsWith("." + IphoneLinksRows.SHARE_LINE) }
+
+        /** Every other line of a waiting share: the line that says its role. */
+        fun roleLines(): List<IphoneRow.Line> = shareLines().filter { !it.id.endsWith("." + IphoneLinksRows.SHARE_LINE) }
+
+        /** The Share now press of the share whose role line says [role]. */
+        fun pressBeside(role: RoleInVault): IphoneRow.Press {
+            val line = roleLines().single { plain(it.text) == IphoneSharingRows.roleWord(role) }
+            return press(line.id.substringBeforeLast('.'))
+        }
+
+        /** The page closed by its Close and opened again by the Sharing page's press. */
+        fun reopen() {
+            tap(IphoneLinksRows.CLOSE)
+            assertTrue(IphoneSharingRows.TITLE in ids() && IphoneLinksRows.TITLE !in ids(), "the bed: closed: ${ids()}")
+            tap(IphoneSharingRows.LINKS)
+            assertTrue(IphoneLinksRows.TITLE in ids(), "the bed: open again: ${ids()}")
+            api.calls.clear()
+        }
+
         fun tap(id: String) {
             press(id).tap.press(emptyMap())
             seen()
@@ -177,6 +201,10 @@ class IphoneLinksListTest {
         )
 
         fun ph(text: IphoneText, what: String): IphoneText.Ph = assertIs<IphoneText.Ph>(text, what)
+
+        fun plain(text: IphoneText): String? = (text as? IphoneText.Plain)?.text
+
+        fun share(vault: String, role: MemberRole, user: String) = PendingShareRow(vault, "Team", role, user, "Ann")
 
         fun at(linkId: String, part: String) = IphoneLinksRows.linkRowId(linkId, part)
     }
@@ -306,7 +334,7 @@ class IphoneLinksListTest {
         assertTrue(b.all().filterIsInstance<IphoneRow.Press>().none { it.id.startsWith(IphoneLinksRows.ANSWERED) }, "no press")
         val shares = b.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(IphoneLinksRows.SHARE) }
         assertEquals(2, shares.size, "${b.ids()}")
-        assertTrue(b.all().filterIsInstance<IphoneRow.Line>().count { it.id.startsWith(IphoneLinksRows.SHARE) } == 2, "a line each")
+        assertEquals(2, b.shareFirstLines().size, "a line each: ${b.ids()}")
         for (p in shares) {
             assertEquals(IphonePlaceholder.LINK_RELEASE_SHARE, ph(p.label, "share").placeholder)
             assertFalse(p.id.contains("uid-") || p.id.contains("v-"), "no person or vault in an id: ${p.id}")
@@ -394,9 +422,8 @@ class IphoneLinksListTest {
         val writer = PendingShareRow("v-1", "Team", MemberRole.WRITER, "uid-ann", "Ann")
         b.linksPage(waiting = listOf(reader, writer))
         val drawn = b.sharePresses()
-        assertEquals(2, drawn.size, "a press each: ${b.ids()}")
-        assertEquals(2, b.shareLines().size, "a line each: ${b.ids()}")
-        assertEquals(2, drawn.map { it.id }.toSet().size, "ids of their own")
+        // The counts are asserted after the kept press, so that a number given to the share without its role fails there.
+        val lines = b.shareFirstLines().size
         val first = drawn[0]
         first.tap.press(emptyMap())
         b.seen()
@@ -411,19 +438,22 @@ class IphoneLinksListTest {
         b.sharePresses().single().tap.press(emptyMap())
         b.seen()
         assertEquals(listOf("release/v-1/uid-ann/READER", "release/v-1/uid-ann/WRITER"), b.api.calls)
+        assertEquals(2, drawn.size, "a press each")
+        assertEquals(2, lines, "a line each")
+        assertEquals(2, drawn.map { it.id }.toSet().size, "ids of their own")
         b.crashes.none()
     }
 
-    /** Attack: the same two shares the other way round, the second's kept press sharing the first after it went. */
+    /** Attack: the same two shares the other way round, the writer's kept press sharing the reader's after it went. */
     @Test
     fun theSecondRolesKeptPressSharesNothingOnceItsShareWent() {
         val b = Bed()
         val reader = PendingShareRow("v-1", "Team", MemberRole.READER, "uid-ann", "Ann")
         val writer = PendingShareRow("v-1", "Team", MemberRole.WRITER, "uid-ann", "Ann")
-        b.linksPage(waiting = listOf(reader, writer))
+        b.linksPage(waiting = listOf(writer, reader))
         val drawn = b.sharePresses()
-        assertEquals(2, drawn.size, "a press each: ${b.ids()}")
-        val second = drawn[1]
+        // Drawn first, so that a number given to the share without its role fails at the kept press, not at a count.
+        val second = drawn[0]
         second.tap.press(emptyMap())
         b.seen()
         assertEquals(listOf("release/v-1/uid-ann/WRITER"), b.api.calls)
@@ -434,6 +464,144 @@ class IphoneLinksListTest {
         second.tap.press(emptyMap())
         b.seen()
         assertEquals(listOf("release/v-1/uid-ann/WRITER"), b.api.calls, "the kept press shared nothing more")
+        assertEquals(2, drawn.size, "a press each")
+        b.crashes.none()
+    }
+
+    /** Attack: a press kept from one opening of the page sharing after Close and a new opening, or the share keeping its number. */
+    @Test
+    fun aKeptShareNowOfAClosedOpeningSharesNothingAndTheShareGetsANewNumber() {
+        val b = Bed()
+        b.linksPage(waiting = listOf(share("v-1", MemberRole.READER, "uid-ann")))
+        val kept = b.sharePresses().single()
+        b.reopen()
+        kept.tap.press(emptyMap())
+        b.seen()
+        assertEquals(emptyList(), b.api.calls, "the kept press shared nothing")
+        val now = b.sharePresses().single()
+        assertTrue(now.id != kept.id, "a number of this opening: ${now.id}")
+        now.tap.press(emptyMap())
+        b.seen()
+        assertEquals(listOf("release/v-1/uid-ann/READER"), b.api.calls)
+        b.crashes.none()
+    }
+
+    /** Attack: a press kept from before a lock sharing in the page opened after the unlock. */
+    @Test
+    fun aKeptShareNowFromBeforeALockSharesNothingAfterTheUnlock() {
+        val b = Bed()
+        b.linksPage(waiting = listOf(share("v-1", MemberRole.READER, "uid-ann")))
+        val kept = b.sharePresses().single()
+        b.m.lock()
+        b.seen()
+        assertTrue(IphoneLinksRows.TITLE !in b.ids(), "the bed: locked: ${b.ids()}")
+        runBlocking { b.api.fake.unlock(assertNotNull(b.api.fake.snapshot.locked), FakeScenes.PASSWORD) }
+        b.seen()
+        b.tap(SHARING)
+        b.tap(IphoneSharingRows.LINKS)
+        assertTrue(IphoneLinksRows.TITLE in b.ids(), "the bed: open again: ${b.ids()}")
+        b.api.calls.clear()
+        kept.tap.press(emptyMap())
+        b.seen()
+        assertEquals(emptyList(), b.api.calls, "the kept press shared nothing")
+        val now = b.sharePresses().single()
+        assertTrue(now.id != kept.id, "a number of this opening: ${now.id}")
+        now.tap.press(emptyMap())
+        b.seen()
+        assertEquals(listOf("release/v-1/uid-ann/READER"), b.api.calls)
+        b.crashes.none()
+    }
+
+    /** Attack: a single share drawn without its role, its role line under another share's number, or an id of a person or a vault. */
+    @Test
+    fun aSingleWaitingShareSaysItsRoleUnderItsLine() {
+        val b = Bed()
+        b.linksPage(waiting = listOf(share("v-2", MemberRole.WRITER, "uid-bob")))
+        for ((role, word) in listOf(MemberRole.WRITER to RoleInVault.WRITER, MemberRole.READER to RoleInVault.READER)) {
+            if (role == MemberRole.READER) {
+                b.api.screen = LinksScreen(emptyList(), emptyList(), listOf(share("v-1", role, "uid-ann")), false)
+                b.reopen()
+            }
+            val press = b.sharePresses().single()
+            val line = b.shareFirstLines().single()
+            val roles = b.roleLines()
+            assertEquals(1, roles.size, "$role: ${b.ids()}")
+            assertEquals(IphoneSharingRows.roleWord(word), plain(roles.single().text), "$role")
+            assertTrue(roles.single().id.startsWith(press.id + "."), "$role: of its own number: ${roles.single().id}")
+            assertTrue(line.id.startsWith(press.id + "."), "$role: ${line.id}")
+            val ids = b.ids()
+            assertEquals(ids.indexOf(line.id) + 1, ids.indexOf(roles.single().id), "$role: under its line: $ids")
+            assertTrue(ids.none { it.contains("uid-") || it.contains("v-1") || it.contains("v-2") }, "$role: no person or vault in an id: $ids")
+        }
+        b.crashes.none()
+    }
+
+    /** Attack: two roles of one vault for one person drawn alike, a role line of the other share after a new order, or Share now beside the writer sharing the reader. */
+    @Test
+    fun twoRolesOfOneVaultSayTheirRolesAndShareNowBesideTheWriterSharesTheWriter() {
+        val b = Bed()
+        val reader = share("v-1", MemberRole.READER, "uid-ann")
+        val writer = share("v-1", MemberRole.WRITER, "uid-ann")
+        b.linksPage(waiting = listOf(reader, writer))
+        val words = b.roleLines().map { plain(it.text) }
+        assertEquals(listOf(IphoneSharingRows.roleWord(RoleInVault.READER), IphoneSharingRows.roleWord(RoleInVault.WRITER)), words, "${b.ids()}")
+        val before = b.pressBeside(RoleInVault.WRITER).id
+        b.api.screen = LinksScreen(emptyList(), emptyList(), listOf(writer, reader), false)
+        b.seen()
+        assertEquals(listOf(IphoneSharingRows.roleWord(RoleInVault.WRITER), IphoneSharingRows.roleWord(RoleInVault.READER)), b.roleLines().map { plain(it.text) }, "${b.ids()}")
+        val writers = b.pressBeside(RoleInVault.WRITER)
+        assertEquals(before, writers.id, "the same number in a new order")
+        writers.tap.press(emptyMap())
+        b.seen()
+        assertEquals(listOf("release/v-1/uid-ann/WRITER"), b.api.calls)
+        b.crashes.none()
+    }
+
+    /** Attack: a role line gone while busy, or a press of a share on. */
+    @Test
+    fun busyKeepsTheRoleLinesAndEveryPressOff() {
+        val b = Bed()
+        b.linksPage(waiting = listOf(share("v-1", MemberRole.READER, "uid-ann"), share("v-1", MemberRole.WRITER, "uid-ann")))
+        b.api.busy = true
+        b.seen()
+        assertEquals(listOf(IphoneSharingRows.roleWord(RoleInVault.READER), IphoneSharingRows.roleWord(RoleInVault.WRITER)), b.roleLines().map { plain(it.text) }, "${b.ids()}")
+        val presses = b.sharePresses() + b.press(IphoneLinksRows.CLOSE)
+        assertTrue(presses.size in 3..BOUND, "${b.ids()}")
+        assertTrue(presses.none { it.enabled }, "every press off: ${presses.filter { it.enabled }.map { it.id }}")
+        for (i in 0 until minOf(presses.size, BOUND)) {
+            presses[i].tap.press(emptyMap())
+            b.seen()
+        }
+        assertEquals(emptyList(), b.api.calls, "a tap calls nothing")
+        b.crashes.none()
+    }
+
+    /** Attack: a number of an earlier opening given again to any share. */
+    @Test
+    fun aNumberOfAnEarlierOpeningNeverComesBack() {
+        val b = Bed()
+        val ann = share("v-1", MemberRole.READER, "uid-ann")
+        val bob = share("v-2", MemberRole.WRITER, "uid-bob")
+        val cy = share("v-3", MemberRole.READER, "uid-cy")
+        b.linksPage(waiting = listOf(ann, bob))
+        val given = HashSet<String>()
+        val first = b.sharePresses().map { it.id }
+        assertEquals(2, first.toSet().size, "${b.ids()}")
+        given += first
+        b.api.screen = LinksScreen(emptyList(), emptyList(), listOf(cy, ann, bob), false)
+        b.reopen()
+        val second = b.sharePresses().map { it.id }
+        assertEquals(3, second.toSet().size, "${b.ids()}")
+        assertTrue(second.none { it in given }, "no number of the first opening: $first, $second")
+        given += second
+        b.api.screen = LinksScreen(emptyList(), emptyList(), emptyList(), false)
+        b.reopen()
+        assertEquals(emptyList(), b.sharePresses(), "${b.ids()}")
+        b.api.screen = LinksScreen(emptyList(), emptyList(), listOf(bob, ann), false)
+        b.reopen()
+        val third = b.sharePresses().map { it.id }
+        assertEquals(2, third.toSet().size, "${b.ids()}")
+        assertTrue(third.none { it in given }, "no number of an earlier opening: $given, $third")
         b.crashes.none()
     }
 

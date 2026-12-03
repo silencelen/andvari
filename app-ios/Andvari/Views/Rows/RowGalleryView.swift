@@ -3,7 +3,7 @@ import AndvariCore
 import SwiftUI
 
 /// Whether the new root opens on the gallery of rows: a Debug build started with `-AndvariRowGallery` beside
-/// `-AndvariNewEngine`. A Release build compiles none of this.
+/// `-AndvariNewEngine`. A Release build compiles none of this: it draws the new engine's screens with no gallery.
 enum RowGallerySwitch {
     static let argument = "-AndvariRowGallery"
 

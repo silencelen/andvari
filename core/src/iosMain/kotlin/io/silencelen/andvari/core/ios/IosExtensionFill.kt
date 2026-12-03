@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.app.FillLogin
 import io.silencelen.andvari.core.app.SaveQueued
 import io.silencelen.andvari.core.client.session.IosClocks
 import io.silencelen.andvari.core.crypto.createCryptoProvider
+import platform.Foundation.NSUserDefaults
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -28,6 +29,14 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
     /** The gates, then the Face ID prompt over the record's key, then the fill snapshot opened in memory ([ExtensionFill.unlock]). */
     @Throws(CancellationException::class)
     suspend fun unlock(): ExtensionUnlock = fill.unlock()
+
+    /**
+     * As [unlock], for a release that names its login: the Face ID prompt names [name], cut to one short line, and a name
+     * with nothing left to show is refused before any prompt ([ExtensionFill.unlockNaming]). [name] is passed as the
+     * caller gave it; the caller checks it against the item once the fill is open.
+     */
+    @Throws(CancellationException::class)
+    suspend fun unlockNaming(name: String): ExtensionUnlock = fill.unlockNaming(name)
 
     /** The sentence to say for a refused [gate] ([IosExtensionWords]). */
     fun wordsForGate(gate: ExtensionGate): String = IosExtensionWords.of(gate)
@@ -75,6 +84,42 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
          * database, takes no transport and reads no token.
          */
         fun shipping(): IosExtensionFill? = runCatching { over(IosAppLayout.shipping()) }.getOrNull()
+
+        /**
+         * The origin of the server the app uses, as the app published it in its App Group's suite ([GroupServerShare]);
+         * null with no group, when none is published, or on any fault. For the Safari extension's native handler.
+         */
+        fun appServer(): String? = serverOver { IosAppLayout.shipping() }
+
+        /**
+         * Whether andvari is the enabled AutoFill provider, as the app last wrote it into its App Group's suite; false with
+         * no group, when never written, or on any fault.
+         */
+        fun providerEnabled(): Boolean = providerFlagOver { IosAppLayout.shipping() }
+
+        /**
+         * The folder of the save queue the app reads ([IosAppLayout.saveQueueDir]: its published key `key.json` and the
+         * entries `q-<id>.json`), as a path; null with no group folder or on any fault. The folder may not exist yet.
+         */
+        fun savesFolder(): String? = savesFolderOver { IosAppLayout.shipping() }
+
+        internal fun serverOver(layout: () -> IosAppLayout): String? = runCatching { serverIn(layout()) }.getOrNull()
+
+        internal fun providerFlagOver(layout: () -> IosAppLayout): Boolean = runCatching { providerFlagIn(layout()) }.getOrDefault(false)
+
+        internal fun savesFolderOver(layout: () -> IosAppLayout): String? = runCatching { savesFolderIn(layout()) }.getOrNull()
+
+        internal fun serverIn(layout: IosAppLayout): String? {
+            val suite = layout.groupSuite ?: return null
+            return UserDefaultsPrefs(suite).getString(IosAppLayout.SERVER_KEY)
+        }
+
+        internal fun providerFlagIn(layout: IosAppLayout): Boolean {
+            val suite = layout.groupSuite ?: return false
+            return NSUserDefaults(suiteName = suite).boolForKey(IosAppLayout.PROVIDER_FLAG_KEY)
+        }
+
+        internal fun savesFolderIn(layout: IosAppLayout): String? = layout.saveQueueDir
 
         /**
          * The entry over [layout]'s group folder: the record, the fill snapshot and the save queue with the protection

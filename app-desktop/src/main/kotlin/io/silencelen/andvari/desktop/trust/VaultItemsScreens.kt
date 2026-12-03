@@ -1042,7 +1042,7 @@ private fun SecretRow(
 }
 
 @Composable
-private fun OneTimeCodeRow(c: VaultContent, itemId: String, copy: (String) -> Unit) {
+internal fun OneTimeCodeRow(c: VaultContent, itemId: String, copy: (String) -> Unit) {
     val fault = LocalFault.current
     var code by remember(c, itemId) { mutableStateOf<OneTimeCode?>(Overtaken.read(fault, null, null) { c.oneTimeCode(itemId) }) }
     // The code is read again each second while the item is on show; a lock overtaking a read ends the loop (the screen

@@ -901,6 +901,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             frozenMoveClose = frozenMoveLine(v, id, name),
             // What the removal would drop, counted by the item engine's own rule of what it drops.
             lostWithCopy = if (canRemove) v.items.lostWithCopy(id) else 0,
+            heldKeepsUnsaved = (log == VaultLogState.PURGED || log == VaultLogState.REMOVED) && held?.keepsUnsaved == true,
         )
     }
 

@@ -1,4 +1,3 @@
-#if DEBUG
 import AndvariCore
 import SwiftUI
 import UIKit
@@ -132,9 +131,12 @@ struct RowInputView: View {
         let row = self.row
         let echo = row.echo && !RowNames.isSecret(row.kind)
         let hub = self.desk
+        let screens = ctx.screens
         return Binding(
             get: { hub.text(id, shape: shape) },
             set: { new in
+                // Typing happens in the keyboard, outside the window the touch watcher sees: count it as use here.
+                screens.model.touched()
                 hub.setText(new, id: id, shape: shape)
                 if echo {
                     RowNames.typed(row, text: new)
@@ -183,4 +185,3 @@ struct RowFieldLook: ViewModifier {
         }
     }
 }
-#endif

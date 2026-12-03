@@ -250,6 +250,24 @@ class IphoneSentencesTest {
         assertEquals("Forget it on this phone", assertNotNull(IphoneSentences.forgetUnknownAsk(ask)?.confirm).shown())
     }
 
+    /**
+     * Attack: where the iPhone's screen model could not be built, the app shows the fault's own text (a type's name, a
+     * path) to the person. The shared code keeps one line of its own for that case, shown bare with no part to fill,
+     * which the app can reach without a model.
+     */
+    @Test
+    fun aScreenModelThatCouldNotBeBuiltHasALineOfItsOwn() {
+        // By name, so that the case also runs, red, before the line exists.
+        val entry = IphonePlaceholder.entries.firstOrNull { it.name == "APP_NOT_STARTED" }
+        assertNotNull(entry, "the shared code keeps a line for a model that could not be built")
+        val line = assertIs<IphoneText.Ph>(IphoneSentences.placeholder(entry))
+        assertEquals(entry, line.placeholder)
+        assertEquals(emptyList<String>(), line.args, "no part to fill")
+        assertNull(line.ownGloss, "the entry's own line")
+        assertFalse('{' in (entry.words ?: ""), "shown bare: its words take no part")
+        assertTrue(line.shown().isNotBlank())
+    }
+
     @Test
     fun somethingWentWrongSoAndvariHidYourKitAndClosedIt() {
         assertEquals("Something went wrong, so andvari hid your kit and closed it.", assertNotNull(IphoneSentences.kitCovered(covered = true, byFault = true)).shown())

@@ -1481,6 +1481,19 @@ enum class CopyKey(
      */
     HELD_ADDED_AGAIN("You were added to “{0}” again. Until you answer, this device can't open the copy it kept. Accept before {1} to get it back, or decline to open the copy again. On that day it goes from this device."),
 
+    /**
+     * The sentence a held vault's line ends with, in place of [HELD_KEPT_UNTIL], while its copy holds changes not saved
+     * elsewhere (parked with it, a change the server refused for good and this device kept among them): such a copy has
+     * no end date (decided on 3 December 2026).
+     */
+    HELD_KEPT_UNSAVED("⟦After a held vault's reason: this device keeps the copy while it holds changes not saved anywhere else; it goes once they are saved elsewhere or you remove it from this device; names no day⟧", awaitingOwner = true),
+
+    /**
+     * [HELD_ADDED_AGAIN] while the copy holds changes not saved elsewhere, so it has no end date (decided on
+     * 3 December 2026): {0} the vault.
+     */
+    HELD_ADDED_AGAIN_UNSAVED("⟦A held vault's whole line: you were added to {0} again; until you answer, this device can't open the copy it kept; accept to get it back, or decline to open the copy again; the copy holds changes not saved anywhere else and stays on this device until they are saved elsewhere or you remove it; names no day⟧", awaitingOwner = true),
+
     /** {0} the vault. A notice: its owner deleted it, and its items left this device. */
     NOTICE_VAULT_DELETED("“{0}” was deleted by its owner. Its items were moved off this device."),
 

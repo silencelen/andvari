@@ -1,11 +1,10 @@
-#if DEBUG
 import AndvariCore
 import Foundation
 
 /// Every name of the shared code's rows that the row views use and whose Swift spelling is not certain, behind one
 /// accessor each: the views name the shared code's rows through here, so that where Kotlin/Native exports a name in
 /// another spelling, one line here is corrected and nothing else. Beside each accessor, a comment gives the other
-/// likely spelling. Debug builds only, behind `NewEngineSwitch`.
+/// likely spelling.
 enum RowNames {
     // MARK: - A row's identity
 
@@ -201,4 +200,3 @@ enum RowNames {
         screens.gallery(page: Int32(page))
     }
 }
-#endif

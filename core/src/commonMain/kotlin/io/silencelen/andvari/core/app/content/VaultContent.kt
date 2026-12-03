@@ -679,13 +679,18 @@ class HeldVaultRow internal constructor(
     val itemCount: Int,
     /** Its items can still be read and copied out on this device ([VaultContent.heldItems], [VaultContent.saveVaultItemsToPersonal]). */
     val readable: Boolean,
-    /** When this device drops its copy (unix milliseconds). */
+    /** When this device drops its copy (unix milliseconds); not a day it goes while [keepsUnsaved]. */
     val expungeAtMs: Long,
     /**
      * How many changes made on this device that have not reached the server [VaultContent.removeFromDevice] drops with
      * this copy, read when the row was drawn: the question before the removal names them. 0 when none. Additive.
      */
     val lostWithCopy: Int = 0,
+    /**
+     * The copy holds changes not saved elsewhere, so it has no end date: [line] names none, and [expungeAtMs] is never
+     * shown as one. It stays until they are saved elsewhere or the person removes it.
+     */
+    val keepsUnsaved: Boolean = false,
 )
 
 /** One login's health on its row or in its view ([VaultContent.itemHealth]): what the Health screen says of it. */

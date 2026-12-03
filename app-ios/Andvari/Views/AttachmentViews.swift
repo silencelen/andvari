@@ -7,6 +7,9 @@ import UIKit
 import UniformTypeIdentifiers
 import VisionKit
 
+// The views and helpers of the earlier screens are compiled in a Debug build only; the file exporter's bytes and the
+// temporary folder, which the new engine's screens use too, are compiled in every build.
+#if DEBUG
 // MARK: - Rows
 
 /// One file: what kind it is, its name and its size.
@@ -174,6 +177,7 @@ struct AttachmentPreview: View {
         }
     }
 }
+#endif
 
 /// Bytes the file exporter writes where the person chooses.
 struct MemoryFile: FileDocument {
@@ -194,14 +198,18 @@ struct MemoryFile: FileDocument {
     }
 }
 
-/// The app's temporary folder: the file exporter stages what it writes there, and the document camera may leave its
-/// pages there. It is emptied at launch, when an export ends, after a scan, when the app leaves the foreground and when
-/// the vault locks; and what is created there is protected until the device is next unlocked (round-9 review 5).
+/// The app's temporary folder: the file exporter stages what it writes there, and in a Debug build the document camera
+/// may leave its pages there. In every build, the model behind the screens on show (`IphoneModel`, or in a Debug build
+/// that draws the earlier screens `AppModel`) protects it at launch, so that what is created there is readable only
+/// while the device is unlocked, and empties it at launch, when the app goes to the background and when the vault
+/// locks or its person signs out, whether or not a sheet for saving a file is open: before it empties the folder, the
+/// new engine's model ends every such sheet of its screens (`RowDesk.endEverySaving`), so that no sheet still offers
+/// to save a file that is gone. The views empty it when an export ends, and in a Debug build the earlier screens after
+/// a scan.
 enum TemporaryFiles {
-    /// Empties the temporary folder and Caches (round-10 review 8): whatever an export, a scan or the system's pickers
-    /// staged there goes, at launch, on leaving the app, on a lock, and after each export and scan. The system's own
-    /// app-switcher snapshots stay (the privacy cover is what they show); the app keeps nothing of its own in either
-    /// folder, and its HTTP client writes no cache.
+    /// Empties the temporary folder and Caches: whatever an export, a scan or the system's pickers staged there goes,
+    /// at the moments the folder's own comment names. The system's own app-switcher snapshots stay (the privacy cover
+    /// is what they show); the app keeps nothing of its own in either folder, and its HTTP client writes no cache.
     static func clear() {
         let fm = FileManager.default
         for dir in folders(fm) {
@@ -229,6 +237,7 @@ enum TemporaryFiles {
     }
 }
 
+#if DEBUG
 // MARK: - Showing a file
 
 /// What a file can be shown as.
@@ -456,7 +465,7 @@ final class FileAdding: ObservableObject {
 
     /// A scan's pages, made into one PDF in memory and added as it is; none: the scan was cancelled.
     func addScan(_ pages: [Data], model: AppModel) {
-        // Whatever the document camera left in the app's temporary folder goes (round-9 review 5).
+        // Whatever the document camera left in the app's temporary folder goes.
         TemporaryFiles.clear()
         guard !pages.isEmpty else {
             working = false
@@ -605,7 +614,7 @@ struct FilePickers: ViewModifier {
                 adding.addPhotos(items, model: model)
             }
             // A sheet, never a full-screen cover: a cover takes the editor off screen, and the editor's form must stay as
-            // it is while the scan is made (round-9 review 4).
+            // it is while the scan is made.
             .sheet(isPresented: $adding.scanning) {
                 DocumentScanner(
                     preparing: {
@@ -767,3 +776,4 @@ enum ScanPages {
         return page.jpegData(compressionQuality: 0.7)
     }
 }
+#endif

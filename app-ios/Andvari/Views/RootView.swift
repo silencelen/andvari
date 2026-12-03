@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 import UIKit
@@ -131,3 +132,4 @@ struct LoadingView: View {
         .accessibilityLabel("Loading")
     }
 }
+#endif

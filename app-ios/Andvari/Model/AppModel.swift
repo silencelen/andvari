@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 import UIKit
@@ -108,7 +109,7 @@ final class AppModel: ObservableObject {
         if Screen(next.screen) != .trustGate {
             gateForInvite = false
         }
-        // The vault locked: nothing an export or a scan staged stays behind (round-9 review 5).
+        // The vault locked: nothing an export or a scan staged stays behind.
         if Screen(state.screen) == .vault && Screen(next.screen) != .vault {
             TemporaryFiles.clear()
         }
@@ -181,7 +182,7 @@ final class AppModel: ObservableObject {
                 self?.endGrace()
             }
         }
-        // No time was given (round-9 review 6): the app may be suspended at once, so the vault locks now.
+        // No time was given: the app may be suspended at once, so the vault locks now.
         if grace == .invalid {
             controller.backgroundTimeEnded()
         }
@@ -922,3 +923,4 @@ final class AppModel: ObservableObject {
         }
     }
 }
+#endif

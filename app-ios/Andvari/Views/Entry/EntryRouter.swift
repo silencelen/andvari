@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The entry's screen, drawn by its own view: one case for each screen of the shared code's `EntryScreen`, each in its
 /// own file named after the screen. A screen this build does not know shows its class name, so it is seen at once.
-/// Debug builds only, behind `NewEngineSwitch`.
+/// Nothing draws it yet, so only a Debug build compiles it and the entry views beside it.
 struct EntryRouter: View {
     let screen: EntryScreen
     @ObservedObject var model: IphoneModel
@@ -80,8 +80,8 @@ struct EntryRouter: View {
     }
 }
 
-/// What an entry screen's view shows until it is drawn for real: the screen's class name, a diagnostic of the Debug
-/// build, under the view's accessibility identifier.
+/// What an entry screen's view shows until it is drawn for real: the screen's class name, a diagnostic, under the
+/// view's accessibility identifier.
 struct EntryPlaceholder: View {
     let screen: EntryScreen
     let identifier: String

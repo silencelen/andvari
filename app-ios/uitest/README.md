@@ -19,16 +19,19 @@ That downloads the run's artifact and prints one line per test. The directory th
 
 | Piece | Where | Notes |
 |---|---|---|
-| andvari server | `http://127.0.0.1:8087` | `:server:shadowJar` from the checkout, throwaway data directory. `127.0.0.1` because it is the only host the app dials over plain http. |
-| Account and items | made by `tools/uitest-seed` | An ordinary client: it enrolls with the server's bootstrap invite (which designates its personal vault, as any registering device does), confirms the recovery phrase and saves five logins, a note and a card through the sync engine. The server has no test-only door. The simulator is a second device of that account, so it is asked once to confirm the personal vault. That account, an admin, then invites a second, empty one the same way, for the account-deletion test to delete (`T5`). |
+| andvari server | `http://127.0.0.1:8087` | `:server:shadowJar` from the checkout, throwaway data directory, set up by `andvari setup --test` (which enrols its test operator with `andvari-cli`, from `:tools:andvari-cli:installDist`, and mints two enrol links). `127.0.0.1` because it is the only host the app dials over plain http. |
+| Account and items | made by `tools/uitest-seed` | An ordinary client: it runs `andvari-cli`'s own commands to enrol the test account with the first enrol link and save five logins, a note and a card, and to enrol a second, empty account with the other link, for the account-deletion test to delete (`T5`). The server has no test-only door. `start-backend.sh` then signs in to both accounts as new devices (`uitest-seed verify`, `sign-in`) and fails unless all seven items are there. |
 | Test site | `https://site.andvari-uitest.test:8443` | Static pages with a sign-in form, a sign-up form and a one-time-code field. A hosts-file name for loopback; its certificate comes from a CA made in the job, trusted only by the job's simulator. |
 | Test site, another site | `https://other-uitest.test:8443` | The same pages under another registrable domain and the same certificate, for a fill that crosses sites. |
 | Test site, plain http | `http://plainhttp-uitest.test:8081` | The same pages under another registrable domain, for the rule that an http page is only offered a login saved as http. |
 | Simulator | newest installed iOS, a new device per run | `boot-simulator.sh` |
-| Another device, a second account | `POST /control/…` on the test site | `vault-create`, `vault-delete` and `vault-restore` (`?name=`) sign in as another device of the account and change one of its shared vaults (`tools/uitest-seed vault`). `share-read-only` (`?name=&item=`) has a second account, enrolled with an invite the test account mints as the server's admin, share a vault holding one login read-only with the account, and another device of the account accept it by typing the sharer's identity code (`tools/uitest-seed share`). The app learns of either at its next sync. |
+| Another device, a second account | `POST /control/…` on the test site | `vault-create`, `vault-delete` and `vault-restore` (`?name=`) sign in as another device of the account and change one of its shared vaults (`tools/uitest-seed vault`). `share-read-only` (`?name=&item=`) has a second account, enrolled with an invite the test account mints as the server's admin, share a vault holding one login read-only with the account, and another device of the account accept it by typing the sharer's identity code (`tools/uitest-seed share`). The app learns of either at its next sync. Not rebuilt for the current server yet: both commands exit 3, and the request fails. |
 | Page event log | `<page>.html?uitest-events` | The test site adds a passive log after the page's content: presses, focus moves with the page's user activation and focus, and window focus. The card tests read it to say what the page saw. |
 
 The account's email and master password are in `env.sh`. They are fixtures for a server that lives for one job.
+
+Unless a run names its tests, the workflow runs the classes of the new screens (`Tests/N*Tests.swift`). The `T`
+classes drive the old screens, whose client cannot sign in to the current server; they run only when named.
 
 A card is filled only into a payment provider's card form (owner decision 2026-11-14), so the test site has a
 stand-in provider: `https://pay.andvari-uitest.test:8443` (`UITEST_PROVIDER_ORIGIN` in `env.sh`), the same server

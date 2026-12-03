@@ -353,7 +353,9 @@ internal class ContentController(
                 // A copy closed because its person was added again cannot read its own name: the open invitation's is used.
                 // Either name passes the server or a co-member: shown as one safe line, in the entry and in its line alike.
                 val name = ItemText.label((if (h.addedAgain) host.openInvitationName(h.vaultId) else null) ?: h.name.orEmpty())
-                HeldVaultRow(h.vaultId, name, ContentCopy.heldLine(h.reason, h.expungeAt, h.ownedHere, h.addedAgain, name, host.timeZone(), h.declinedAfterAccept), h.itemCount, h.readable, h.expungeAt, h.lostWithCopy)
+                // A copy that holds changes not saved elsewhere has no end date: its line names none.
+                val line = ContentCopy.heldLine(h.reason, h.expungeAt, h.ownedHere, h.addedAgain, name, host.timeZone(), h.declinedAfterAccept, h.keepsUnsaved)
+                HeldVaultRow(h.vaultId, name, line, h.itemCount, h.readable, h.expungeAt, h.lostWithCopy, h.keepsUnsaved)
             },
             copying = copying,
             csvImport = ports.importView(),

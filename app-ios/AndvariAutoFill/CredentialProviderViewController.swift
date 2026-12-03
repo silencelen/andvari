@@ -15,7 +15,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     private static let log = Logger(subsystem: "io.silencelen.andvari.autofill", category: "save")
-    private let vault = IosAutofill()
+    /// The fill the app hands its extensions; nil while the app has not written its group folder or the App Group is
+    /// not granted, and then nothing is offered.
+    private let vault: IosExtensionFill? = IosExtensionFill.companion.shipping()
+    /// This view's own unlock answered `Unlocked` and nothing has ended since: the only state in which a login, a
+    /// password or a one-time code is read.
+    private var open = false
     private var mode: Mode = .list
     private var hosts: [String] = []
     private var logins: [FillLogin] = []
@@ -79,13 +84,14 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     @available(iOS 26.2, *)
     override func performWithoutUserInteractionIfPossible(savePasswordRequest: ASSavePasswordRequest) {
         let credential = savePasswordRequest.credential
-        let queued = vault.queueSave(
+        // With no fill entry nothing is queued, and the request is refused as any save that was not queued.
+        let queued = vault?.queueSave(
             site: savePasswordRequest.serviceIdentifier.identifier,
             username: credential.user,
             password: credential.password
-        )
-        Self.log.debug("save request \(savePasswordRequest.sessionID, privacy: .public): \(queued == .queued ? "queued" : "not queued", privacy: .public)")
-        if queued == .queued {
+        ) == SaveQueued.queued
+        Self.log.debug("save request \(savePasswordRequest.sessionID, privacy: .public): \(queued ? "queued" : "not queued", privacy: .public)")
+        if queued {
             extensionContext.completeSavePasswordRequest(completionHandler: nil)
         } else {
             extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: ASExtensionError.failed.rawValue))
@@ -149,6 +155,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     /// Stop everything that could still act: the unlock in flight, the timer, and the keys.
     private func end() {
+        open = false
         unlocking?.cancel()
         unlocking = nil
         listTimeout?.invalidate()
@@ -157,38 +164,67 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             NotificationCenter.default.removeObserver(hostObserver)
             self.hostObserver = nil
         }
-        vault.close()
+        vault?.close()
     }
+
+    /// The line for a fill with nothing to open, and for any answer that comes with no line of its own.
+    private static var absentLine: String { IosExtensionWords.shared.of(gate: ExtensionGate.nothingToFill) }
 
     private func start() {
         if case .configuration = mode {
             show("andvari is ready to fill passwords. Turn on Face ID in andvari's Settings, and unlock the app once after signing in.")
             return
         }
-        if let blocked = vault.availability() as? FillAvailability.OpenApp {
-            show(blocked.message)
+        guard let vault else {
+            show(Self.absentLine)
+            return
+        }
+        let availability = vault.availability()
+        if availability is ExtensionAvailability.Ready {
+            // A fill may start: the prompt follows.
+        } else if let refused = availability as? ExtensionAvailability.Refused {
+            show(vault.wordsForAvailability(availability: refused) ?? Self.absentLine)
+            return
+        } else {
+            show(Self.absentLine)
             return
         }
         unlocking = Task { @MainActor [weak self] in
             guard let self else { return }
+            let result: ExtensionUnlock
             do {
-                let result = try await vault.unlock(reason: "Unlock andvari to fill")
-                // The request ended while Face ID was up: the core kept nothing, and nothing is answered twice.
-                guard !Task.isCancelled, !finished else { return }
-                if let blocked = result as? FillUnlock.OpenApp {
-                    show(blocked.message)
-                } else if result is FillUnlock.Unlocked {
-                    unlocked()
-                } else {
-                    fail(.userCanceled)
-                }
+                result = try await vault.unlock()
             } catch {
+                // A cancellation from the core ends the request as the person's cancel, never as a fill.
                 fail(.userCanceled)
+                return
             }
+            // The request ended while Face ID was up: the core kept nothing, and nothing is answered twice.
+            guard !Task.isCancelled, !finished else { return }
+            answered(result, by: vault)
+        }
+    }
+
+    /// Every answer of the unlock by name; only `Unlocked` leads on to the list and to any read.
+    private func answered(_ result: ExtensionUnlock, by vault: IosExtensionFill) {
+        if result is ExtensionUnlock.Unlocked {
+            open = true
+            unlocked()
+        } else if result is ExtensionUnlock.Cancelled || result is ExtensionUnlock.Closed {
+            fail(.userCanceled)
+        } else if result is ExtensionUnlock.Refused || result is ExtensionUnlock.UseApp || result is ExtensionUnlock.KeyGone
+            || result is ExtensionUnlock.FillCopyAbsent || result is ExtensionUnlock.FillCopyUnreadable {
+            show(vault.wordsForUnlock(unlock: result) ?? Self.absentLine)
+        } else {
+            show(Self.absentLine)
         }
     }
 
     private func unlocked() {
+        guard open, let vault else {
+            fail(.credentialIdentityNotFound)
+            return
+        }
         switch mode {
         case let .single(record, oneTimeCode):
             // The suggestion named a record; fill it only if it is a login for the site being filled. Otherwise the
@@ -236,6 +272,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     private func complete(itemId: String, oneTimeCode: Bool) {
         guard !finished else { return }
+        guard open, let vault else {
+            fail(.credentialIdentityNotFound)
+            return
+        }
         defer { end() }
         if oneTimeCode {
             guard #available(iOS 18.0, *), let code = vault.oneTimeCode(itemId: itemId) else {

@@ -47,7 +47,10 @@ class SharedVaultRow internal constructor(
      * shorter time than a device assumes; the operator sets it). Whether the vault is deleted is [deleted], never this.
      */
     val purgeAtMs: Long,
-    /** [VaultLogState.PURGED] and [VaultLogState.REMOVED]: until when this device keeps its copy in the holding area (30 days), unix milliseconds; 0 otherwise. */
+    /**
+     * [VaultLogState.PURGED] and [VaultLogState.REMOVED]: until when this device keeps its copy in the holding area
+     * (30 days), unix milliseconds; 0 otherwise. Not a day the copy goes while [heldKeepsUnsaved]: a screen names none then.
+     */
     val heldUntilMs: Long,
     /** [VaultLogState.REMOVED]: the owner's signed `remove` was verified. False: this account left, or the removal could not be verified and is shown as such (§3.12). */
     val removedByOwner: Boolean,
@@ -117,6 +120,12 @@ class SharedVaultRow internal constructor(
      * offers no removal. Additive.
      */
     val lostWithCopy: Int = 0,
+    /**
+     * A held vault ([heldUntilMs] above 0) whose copy holds changes not saved elsewhere: it has no end date. This device
+     * keeps it until they are saved elsewhere or the person removes it, so a screen names no day for it ([heldUntilMs]
+     * still marks the row as held, and is not a day it goes). False otherwise. Additive.
+     */
+    val heldKeepsUnsaved: Boolean = false,
 ) {
     /**
      * [CopyKey.VAULT_DELETED_NO_DAY] for a [deleted] vault whose grace end the server did not serve ([purgeAtMs] 0): the

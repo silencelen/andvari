@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -144,3 +145,4 @@ struct DeleteAccountView: View {
         }
     }
 }
+#endif

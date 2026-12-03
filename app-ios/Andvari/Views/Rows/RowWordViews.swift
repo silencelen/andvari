@@ -1,4 +1,3 @@
-#if DEBUG
 import AndvariCore
 import SwiftUI
 import UIKit
@@ -279,4 +278,3 @@ struct RowUnknownView: View {
             .accessibilityIdentifier(RowNames.id(row))
     }
 }
-#endif

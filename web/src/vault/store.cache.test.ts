@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { IDBFactory as FakeIDBFactory } from "fake-indexeddb";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient } from "../api/client";
 import type { ItemDoc, Mutation, PushResponse, SyncResponse, WireGrant, WireItem, WireVault } from "../api/types";
 import type { AccountKeys } from "../api/types";
@@ -14,7 +14,7 @@ import { initSodium } from "../crypto/sodium";
 import { Account } from "./account";
 import { type ClientStateStore, memoryClientState } from "./accountstatesync";
 import { type FakeRole, FakeSharedLogs } from "./fakesharedlogs.testkit";
-import { IdbVaultCache, openVaultCache, type VaultCache, vaultDbName } from "./idbcache";
+import { heldRowKey, IdbVaultCache, openVaultCache, type VaultCache, vaultDbName } from "./idbcache";
 import { type ItemWire, SyncIntegrityError, VaultStore } from "./store";
 
 /**
@@ -794,5 +794,203 @@ describe("VaultStore durable offline cache (S2, design §D)", () => {
     await store.sync();
     expect(api.sinceLog).toEqual([0]); // fresh-device pull, unchanged
     expect(store.get(s.itemId)?.doc).toEqual(DOC);
+  });
+});
+
+/**
+ * A held copy (and items set aside) leaves this browser at its date only when nothing of the person's waits in it
+ * unsaved: its parked changes (the record's `parked` list, the changes re-sent when the vault comes back). While one
+ * waits there the copy stays, after a reload and after every sync, whatever the clock says, until the person removes it
+ * or the list is empty; with nothing parked it goes at its date as before.
+ */
+describe("a held copy with unsaved changes is not removed at its date", () => {
+  const DAY = 86_400_000;
+  beforeAll(async () => {
+    await initSodium();
+  });
+  beforeEach(() => {
+    g.indexedDB = new FakeIDBFactory() as unknown as IDBFactory;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A change of [itemId] in [vaultId] that the server refused while the vault was being deleted. */
+  const change = (id: string, itemId: string, vaultId: string, blob: string): Mutation => ({
+    mutationId: id,
+    op: "put",
+    itemId,
+    vaultId,
+    baseItemRev: 4,
+    item: { formatVersion: 1, attachmentIds: [], blob },
+  });
+
+  /**
+   * The member's copy of the shared vault, held after the owner's delete, by the real road: with one change parked in
+   * it ([withChange]: a refused change waiting at the delete, folded into the held copy) or with none. The clock is a
+   * test clock from here on; [t0] is the moment the copy was held.
+   */
+  const heldCopy = async (withChange: boolean) => {
+    const { s, cache } = await seeded();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = Date.now();
+    if (withChange) {
+      await cache.enqueue(change("m-waiting", s.itemId, s.vaultId, s.item.blob!));
+      await cache.markStagedDenied("m-waiting");
+    }
+    const fresh = await relock(s.member);
+    const api = new FakeApi();
+    const { store, logs } = memberStore(s, api.asClient(), fresh, (await openVaultCache(fresh.userId)) as IdbVaultCache);
+    await store.hydrate();
+    logs.deleteVault(s.vaultId);
+    api.queue.push({
+      rev: 7,
+      full: false,
+      vaults: [],
+      grants: [],
+      items: [],
+      removedGrants: [s.vaultId],
+      removedGrantsInfo: [{ vaultId: s.vaultId, reason: "deleted", purgeAt: t0 + 7 * DAY }],
+    });
+    await store.sync();
+    const held = store.heldVaults().find((h) => h.vaultId === s.vaultId);
+    expect(held?.expungeAt).toBe(t0 + 30 * DAY);
+    return { s, store, api, t0 };
+  };
+
+  /** The browser opened again on the same disk: a new store, its log still ending in the delete, hydrated. */
+  const reopen = async (s: Scenario, api: FakeApi): Promise<VaultStore> => {
+    const fresh = await relock(s.member);
+    const { store, logs } = memberStore(s, api.asClient(), fresh, (await openVaultCache(fresh.userId)) as IdbVaultCache);
+    logs.deleteVault(s.vaultId);
+    await store.hydrate();
+    return store;
+  };
+
+  /** The parked changes of [vaultId]'s held copy as the disk holds them; null when the copy is gone from the disk. */
+  const parkedAtRest = async (s: Scenario, key: string): Promise<string[] | null> => {
+    const rec = await (await openVaultCache(s.member.account.userId)).getHeld(key);
+    return rec === null ? null : rec.parked.map((m) => m.mutationId);
+  };
+
+  const heldIn = (store: VaultStore, vaultId: string) => store.heldVaults().find((h) => h.vaultId === vaultId);
+
+  it("a held copy with a parked change stays past its date, after a sync and after a reload, with the change", async () => {
+    const { s, store, api, t0 } = await heldCopy(true);
+    vi.setSystemTime(t0 + 31 * DAY);
+    await store.sync();
+    expect(heldIn(store, s.vaultId), "after the sync past its date").toBeDefined();
+    expect(await parkedAtRest(s, s.vaultId)).toEqual(["m-waiting"]);
+    const again = await reopen(s, api);
+    expect(heldIn(again, s.vaultId), "after the reload past its date").toMatchObject({ itemCount: 1 });
+    await again.sync();
+    expect(heldIn(again, s.vaultId)).toBeDefined();
+    expect(await parkedAtRest(s, s.vaultId)).toEqual(["m-waiting"]);
+    expect(heldIn(store, s.vaultId)?.keepsUnsaved).toBe(true);
+    expect(heldIn(again, s.vaultId)?.keepsUnsaved).toBe(true);
+  });
+
+  it("a clock a year ahead removes nothing that waits unsaved", async () => {
+    const { s, store, api, t0 } = await heldCopy(true);
+    vi.setSystemTime(t0 + 365 * DAY);
+    await store.sync();
+    expect(heldIn(store, s.vaultId)).toBeDefined();
+    const again = await reopen(s, api);
+    await again.sync();
+    expect(heldIn(again, s.vaultId)?.keepsUnsaved).toBe(true);
+    expect(await parkedAtRest(s, s.vaultId)).toEqual(["m-waiting"]);
+  });
+
+  it("a held copy with nothing parked goes at its date, as before", async () => {
+    const { s, store, t0 } = await heldCopy(false);
+    vi.setSystemTime(t0 + 29 * DAY);
+    await store.sync();
+    expect(heldIn(store, s.vaultId)).toBeDefined();
+    expect(heldIn(store, s.vaultId)?.keepsUnsaved === true, "nothing waits unsaved").toBe(false);
+    vi.setSystemTime(t0 + 31 * DAY);
+    await store.sync();
+    expect(heldIn(store, s.vaultId)).toBeUndefined();
+    expect(await parkedAtRest(s, s.vaultId)).toBeNull();
+  });
+
+  it("once its parked list is empty, a held copy kept past its date goes at the next sync, and at a reload", async () => {
+    const first = await heldCopy(true);
+    vi.setSystemTime(first.t0 + 31 * DAY);
+    await first.store.sync();
+    expect(heldIn(first.store, first.s.vaultId)).toBeDefined();
+    // The changes saved elsewhere: nothing of the person's waits in the copy any more.
+    const holding = (first.store as unknown as { holding: Map<string, { parked: Mutation[] }> }).holding;
+    holding.get(first.s.vaultId)!.parked = [];
+    await first.store.sync();
+    expect(heldIn(first.store, first.s.vaultId)).toBeUndefined();
+    expect(await parkedAtRest(first.s, first.s.vaultId)).toBeNull();
+
+    // The same at a reload: the record at rest with its list empty, past its date.
+    const second = await heldCopy(true);
+    const disk = await openVaultCache(second.s.member.account.userId);
+    const rec = (await disk.getHeld(second.s.vaultId))!;
+    await disk.putHeld({ ...rec, parked: [] });
+    vi.setSystemTime(second.t0 + 31 * DAY);
+    const again = await reopen(second.s, second.api);
+    expect(heldIn(again, second.s.vaultId)).toBeUndefined();
+    expect(await parkedAtRest(second.s, second.s.vaultId)).toBeNull();
+  });
+
+  /** Items set aside from the still-listed shared vault, at rest, with one change parked in them or none. */
+  const setAsideAtRest = async (withChange: boolean) => {
+    const { s, api, cache } = await seeded();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = Date.now();
+    const otherId = s.owner.account.newItemId();
+    const blob = s.owner.account.encryptItem(s.vaultId, otherId, DOC).blob;
+    const item: WireItem = { itemId: otherId, vaultId: s.vaultId, rev: 3, createdAt: 0, updatedAt: 0, deleted: false, conflict: false, formatVersion: 1, attachmentIds: [], blob };
+    await cache.putHeld({
+      vault: s.vault,
+      grant: null,
+      items: [item],
+      reason: "removed",
+      verified: false,
+      parked: withChange ? [change("m-set-aside", otherId, s.vaultId, blob)] : [],
+      expungeAt: t0 + 30 * DAY,
+      setAside: true,
+    });
+    const fresh = await relock(s.member);
+    const { store } = memberStore(s, api.asClient(), fresh, (await openVaultCache(fresh.userId)) as IdbVaultCache);
+    await store.hydrate();
+    expect(store.itemsSetAside().map((x) => x.vaultId)).toEqual([s.vaultId]);
+    return { s, api, store, t0 };
+  };
+
+  const reopenListed = async (s: Scenario, api: FakeApi): Promise<VaultStore> => {
+    const fresh = await relock(s.member);
+    const { store } = memberStore(s, api.asClient(), fresh, (await openVaultCache(fresh.userId)) as IdbVaultCache);
+    await store.hydrate();
+    return store;
+  };
+
+  it("items set aside with a parked change stay past their date, after a sync and after a reload", async () => {
+    const { s, api, store, t0 } = await setAsideAtRest(true);
+    vi.setSystemTime(t0 + 365 * DAY);
+    await store.sync();
+    expect(store.itemsSetAside().map((x) => x.vaultId)).toEqual([s.vaultId]);
+    const again = await reopenListed(s, api);
+    await again.sync();
+    expect(again.itemsSetAside().map((x) => x.vaultId)).toEqual([s.vaultId]);
+    expect(await parkedAtRest(s, heldRowKey(s.vaultId, true))).toEqual(["m-set-aside"]);
+    expect(again.itemsSetAside()[0]?.keepsUnsaved).toBe(true);
+  });
+
+  it("items set aside with nothing parked go at their date, as before, after a sync and at a reload", async () => {
+    const { s, store, t0 } = await setAsideAtRest(false);
+    expect(store.itemsSetAside()[0]?.keepsUnsaved === true, "nothing waits unsaved").toBe(false);
+    vi.setSystemTime(t0 + 31 * DAY);
+    await store.sync();
+    expect(store.itemsSetAside()).toEqual([]);
+    expect(await parkedAtRest(s, heldRowKey(s.vaultId, true))).toBeNull();
+
+    const late = await setAsideAtRest(false);
+    vi.setSystemTime(late.t0 + 31 * DAY);
+    const again = await reopenListed(late.s, late.api);
+    expect(again.itemsSetAside()).toEqual([]);
   });
 });

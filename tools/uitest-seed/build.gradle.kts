@@ -9,12 +9,10 @@ kotlin {
 }
 
 // TEST TOOL, never shipped: seeds a throwaway server for the iOS UI tests (.github/workflows/ios-uitest.yml).
-// It is an ordinary client: it enrolls through the bootstrap invite and saves items through the sync engine.
+// It is an ordinary client: every step is a command of andvari-cli, run in this tool's process (enrol links, items).
 dependencies {
     implementation(project(":core"))
-    implementation(libs.lazysodium.java)
-    implementation(libs.jna)
-    implementation(libs.ktor.client.java)
+    implementation(project(":tools:andvari-cli"))
     implementation(libs.kotlinx.serialization.json)
 }
 

@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import AVFoundation
 import CoreImage.CIFilterBuiltins
@@ -1134,3 +1135,4 @@ struct OwnershipOfferRow: View {
         }
     }
 }
+#endif

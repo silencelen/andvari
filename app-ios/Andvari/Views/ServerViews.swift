@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -173,3 +174,4 @@ private struct Caution: View {
         }
     }
 }
+#endif

@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
@@ -337,9 +338,10 @@ class IphoneVaultAboveRowsTest {
             if (!c.shows()) continue
             shown++
             val a = assertNotNull(c.snapshot().account)
-            // The notices of a move stored outside it, a move's notes and the notices of changes that waited are drawn:
-            // they hold no quiet line.
-            val rest = a.kitAfterMove != null || a.unfinishedMoves.isNotEmpty() || a.prompts.isNotEmpty()
+            // The notices of a move stored outside it, a move's notes, the notices of changes that waited, the offered
+            // vaults and the changed keys are drawn: they hold no quiet line.
+            val rest = a.kitAfterMove != null || a.unfinishedMoves.isNotEmpty() ||
+                a.prompts.any { it !is AccountPrompt.IncomingVault && it !is AccountPrompt.KeyChanged }
             assertEquals(if (rest) 1 else 0, c.above(l).count { it.id == "vault.above.notDrawn" }, "$scene")
         }
         assertTrue(shown > 0, "some scene opens the vault")

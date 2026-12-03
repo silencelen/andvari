@@ -11,7 +11,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +85,13 @@ internal fun offerLine(row: SharedVaultRow, o: OwnershipOfferRow, date: DateForm
         UiText.Plain(ApprovedCopy.lineWith("OWNERSHIP_OFFER.body", 1, said(personLine(o.to).shown()), vaultSlot(row.name), said(date.format(Date(o.expiresAtMs)))))
     }
 
+/**
+ * Until when this device keeps a held vault's copy, where the shared code gives a day: none for a copy that holds changes
+ * not saved elsewhere ([SharedVaultRow.heldKeepsUnsaved]), which has no end date, and none for a row that is not held.
+ */
+internal fun heldUntilLine(v: SharedVaultRow, date: DateFormat): UiText? =
+    if (v.heldUntilMs > 0 && !v.heldKeepsUnsaved) UiText.ph(Placeholder.VAULT_HELD_UNTIL, date.format(Date(v.heldUntilMs))) else null
+
 /** A frozen, failed or withheld vault, or one in the holding area: what is copied out may have been changed. */
 internal fun mustWarnBeforeCopy(row: SharedVaultRow): Boolean =
     row.log == VaultLogState.FROZEN || row.log == VaultLogState.FAILED || row.log == VaultLogState.WITHHELD || row.heldUntilMs > 0
@@ -117,7 +126,7 @@ internal fun SharedVaultsSection(model: TrustModel, s: AppSnapshot, account: Acc
                 val drawn = LocalDeletedVaultDrawn.current
                 androidx.compose.runtime.SideEffect { drawn(v, line) }
             }
-            if (v.heldUntilMs > 0) Quiet(UiText.ph(Placeholder.VAULT_HELD_UNTIL, date.format(Date(v.heldUntilMs))))
+            heldUntilLine(v, date)?.let { Quiet(it) }
             // The change that waits, as the shared code hands it ([WaitingOnRow]); approved entry 24's second line, the row's
             // mark until the server confirms, only where it hands none (a move's own step, say).
             if (v.waiting != null) WaitingOnRow(model, s, v) else if (v.changeWaiting) Quiet(UiText.approvedLine("VAULT_CHANGE_WAITING.body", 1))
@@ -307,10 +316,13 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
             Quieter(UiText.ph(Placeholder.VAULT_ADD_MEMBER), enabled = !s.busy) { model.run({ this.contacts.openContacts() }) }
         } else {
             for (c in contacts.filter { it.userId !in inVault }) {
-                Quieter(UiText.ph(Placeholder.VAULT_ADD_THIS_PERSON, c.label), enabled = !s.busy) { model.run({ vaults.addMember(screen, c, MemberRole.READER) }) }
+                Quieter(UiText.ph(Placeholder.VAULT_ADD_THIS_PERSON, c.label), enabled = !s.busy) { model.addMember(screen, c, MemberRole.READER) }
             }
         }
     }
+    // The warning Add raised for a contact whose codes were never compared, here where it was asked for.
+    model.membersWarning.collectAsState().value
+    model.membersWarningOn(screen)?.let { MembersWarningView(model, s, it) }
     // Approved entry 26: the dialog before an ownership offer (fixed at 14 days); Cancel is the way out.
     offering?.let { m ->
         val who = personLine(m.who).shown()
@@ -341,6 +353,32 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
     Quieter(UiText.ph(Placeholder.CLOSE), enabled = !s.busy) { model.act { vaults.closeMembers() } }
     HorizontalDivider()
 }
+
+/**
+ * §6.7 step 8 on the members page: the warning the Links page shows, in the same words (the line, the vault, the
+ * person, the role), Cancel first, then Share now. Both buttons act on the model's held warning only.
+ */
+@Composable
+private fun MembersWarningView(model: TrustModel, s: AppSnapshot, held: TrustModel.MembersWarning) {
+    val w = held.warning
+    Say(CopyKey.UNCOMPARED_WARNING, color = MaterialTheme.colorScheme.error)
+    Text(w.vaultName + "  ·  " + w.label + "  ·  " + w.role.literal)
+    val cancel = { model.cancelMembersWarning(held) }
+    val shareNow = { model.shareMembersWarning(held); Unit }
+    Row {
+        Quieter(UiText.of(CopyKey.CANCEL), enabled = !s.busy) { cancel() }
+        Quieter(UiText.ph(Placeholder.LINK_RELEASE_SHARE), enabled = !s.busy) { shareNow() }
+    }
+    val taps = LocalMembersWarningTaps.current
+    SideEffect { taps.warning(held, shareNow, cancel) }
+}
+
+/** Told each time a members page draws the uncompared warning, with the very taps its buttons call. Nothing listens in the app; a test does. */
+internal fun interface MembersWarningTaps {
+    fun warning(held: TrustModel.MembersWarning, shareNow: () -> Unit, cancel: () -> Unit)
+}
+
+internal val LocalMembersWarningTaps = staticCompositionLocalOf { MembersWarningTaps { _, _, _ -> } }
 
 /** A shared-code line ([CopyKey], perhaps awaiting the owner) with its `{0}`, `{1}`, … filled, styled as core marks it. */
 internal fun keyLine(key: CopyKey, vararg values: String): UiText = when {

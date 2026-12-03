@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -132,7 +133,7 @@ struct CardEditorView: View {
         .onAppear {
             load()
         }
-        // Not emptied when it leaves the screen (round-9 review 4): its state goes with its sheet, whose dismissal closes
+        // Not emptied when it leaves the screen: its state goes with its sheet, whose dismissal closes
         // the files' draft.
     }
 
@@ -234,3 +235,4 @@ struct CardEditorView: View {
         }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SafariServices
 import SwiftUI
@@ -680,3 +681,4 @@ private struct SafariPage: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
+#endif

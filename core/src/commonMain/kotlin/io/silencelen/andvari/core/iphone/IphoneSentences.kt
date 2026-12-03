@@ -921,6 +921,12 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     /** The one line of a screen whose rows could not be built when it was read: the fault is said above the screen. */
     SCREEN_DRAW_FAILED("this screen could not be drawn"),
 
+    /**
+     * The one line of the iPhone app where its screen model could not be built, so that no screen can be drawn. The app
+     * reaches it without a model, through [IphoneSentences.placeholder]; the fault's own text is never shown with it.
+     */
+    APP_NOT_STARTED("the app could not start its screens"),
+
     /** Every word of the gallery of rows: none of it is a sentence for a person. Its parts say what the row shows. */
     GALLERY("gallery"),
 }

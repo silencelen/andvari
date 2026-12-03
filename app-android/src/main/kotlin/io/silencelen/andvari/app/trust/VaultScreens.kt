@@ -134,6 +134,13 @@ internal fun ownershipOfferQuestion(member: String, vault: String?): OwnershipOf
  */
 internal fun ownershipOfferBody(): UiText = UiText.Plain(Approved.OWNERSHIP_OFFER_BODY)
 
+/**
+ * Until when this device keeps a held vault's copy, where the shared code gives a day: none for a copy that holds changes
+ * not saved elsewhere ([SharedVaultRow.heldKeepsUnsaved]), which has no end date, and none for a row that is not held.
+ */
+internal fun heldUntilLine(v: SharedVaultRow): UiText? =
+    if (v.heldUntilMs > 0 && !v.heldKeepsUnsaved) UiText.ph(Placeholder.VAULT_HELD_UNTIL, Dates.date(v.heldUntilMs)) else null
+
 /** A frozen, failed or withheld vault, or one in the holding area: what is copied out may have been changed. */
 internal fun mustWarnBeforeCopy(row: SharedVaultRow): Boolean =
     row.log == VaultLogState.FROZEN || row.log == VaultLogState.FAILED || row.log == VaultLogState.WITHHELD || row.heldUntilMs > 0
@@ -207,7 +214,7 @@ private fun VaultStateLines(v: SharedVaultRow, moveOfferedAbove: Boolean = false
     }
     // A deleted vault: the day its grace ends only where the server served one, else the shared code's line with no day.
     deletedLine(v)?.let { Quiet(it) }
-    if (v.heldUntilMs > 0) Quiet(UiText.ph(Placeholder.VAULT_HELD_UNTIL, Dates.date(v.heldUntilMs)))
+    heldUntilLine(v)?.let { Quiet(it) }
     // The plain mark only where the shared code hands no line of the change that waits (a move's own steps): a change it
     // draws ([SharedVaultRow.waiting]) is said by its own lines ([WaitingChangeView]).
     if (v.changeWaiting && v.waiting == null) Quiet(UiText.Plain(Approved.VAULT_CHANGE_WAITING_MARK))
@@ -448,10 +455,13 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
             Quieter(UiText.ph(Placeholder.VAULT_ADD_MEMBER), enabled = !s.busy) { model.run({ this.contacts.openContacts() }) }
         } else {
             for (c in contacts.filter { it.userId !in inVault }) {
-                Quieter(UiText.ph(Placeholder.VAULT_ADD_THIS_PERSON, c.label), enabled = !s.busy) { model.run({ vaults.addMember(screen, c, MemberRole.READER) }) }
+                Quieter(UiText.ph(Placeholder.VAULT_ADD_THIS_PERSON, c.label), enabled = !s.busy) { model.addMember(screen, c, MemberRole.READER) }
             }
         }
     }
+    // The warning Add raised for a contact whose codes were never compared, here where it was asked for.
+    model.membersWarning.collectAsState().value
+    model.membersWarningOn(screen)?.let { MembersWarningView(model, s, it) }
     removing?.let { m ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -466,6 +476,20 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
         )
     }
     Quieter(UiText.ph(Placeholder.CLOSE), enabled = !s.busy) { model.act { vaults.closeMembers() } }
+    HorizontalDivider()
+}
+
+/**
+ * §6.7 step 8 on the members page: the warning the Links page shows, in the same words (the line, the vault, the
+ * person, the role), Cancel, then Share now. Both buttons act on the model's held warning only.
+ */
+@Composable
+private fun MembersWarningView(model: TrustModel, s: AppSnapshot, held: TrustModel.MembersWarning) {
+    val w = held.warning
+    Say(CopyKey.UNCOMPARED_WARNING, color = MaterialTheme.colorScheme.error)
+    Text(w.vaultName + "  ·  " + w.label + "  ·  " + roleWord(w.role))
+    Quieter(UiText.of(CopyKey.CANCEL), enabled = !s.busy) { model.cancelMembersWarning(held) }
+    Second(UiText.ph(Placeholder.LINK_RELEASE_SHARE), enabled = !s.busy) { model.shareMembersWarning(held) }
     HorizontalDivider()
 }
 

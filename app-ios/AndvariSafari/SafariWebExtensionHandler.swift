@@ -4,24 +4,17 @@ import Foundation
 import SafariServices
 
 /// The extension's native messages. `{"type": "appServer"}` asks which server the andvari app uses, so the extension
-/// can use the same one (extension/src/appserver.ts). The app writes the origin it confirmed through its Trust Gate to
-/// the App Group. `saveKey` and `queueSave` hand a login the extension sealed to the app's save queue. `vaultOpen`,
-/// `vaultSecret` and `vaultClose` are the extension's only vault: the app's snapshot, opened behind Face ID
-/// (AppVaultSession below).
+/// can use the same one (extension/src/appserver.ts). `saveKey` and `queueSave` hand a login the extension sealed to the
+/// app's save queue. `vaultOpen`, `vaultSecret` and `vaultClose` are the extension's only vault: the fill the app hands
+/// its extensions, opened behind Face ID (AppVaultSession below).
 final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
-    /// The App Group the app shares with its extensions (IOS_APP_GROUP in the core).
-    static let appGroup = "group.com.silencelen.andvari"
-    /// The key the app writes its server origin under (IOS_APP_SERVER_KEY in the core).
-    static let serverKey = "appServer"
-    /// Whether andvari is the enabled AutoFill provider, as the app last saw it (CredentialIdentities.swift).
-    static let providerEnabledKey = "autofillProviderEnabled"
-
     func beginRequest(with context: NSExtensionContext) {
         let item = context.inputItems.first as? NSExtensionItem
         let message = item?.userInfo?[SFExtensionMessageKey] as? [String: Any]
         switch message?["type"] as? String {
         case "appServer":
-            let origin = UserDefaults(suiteName: Self.appGroup)?.string(forKey: Self.serverKey)
+            // The server the app published in its App Group's suite (IosExtensionFill.appServer), or nil.
+            let origin = IosExtensionFill.companion.appServer()
             // NSNull reaches the extension as null: the app has no server yet.
             // nativeSave: on iOS 26.2 and later the system offers to save passwords to andvari itself (the AutoFill
             // extension's save request), so the web extension then shows no save prompt of its own.
@@ -33,7 +26,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                 reply(answer, to: context)
                 return
             }
-            let published = UserDefaults(suiteName: Self.appGroup)?.bool(forKey: Self.providerEnabledKey) == true
+            let published = IosExtensionFill.companion.providerEnabled()
             let lock = NSLock()
             var answered = false
             let finish: (Bool) -> Void = { enabled in
@@ -74,14 +67,18 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
     // The save queue, in the layout and bounds of the Kotlin core (FileSaveQueue, SaveQueue): `saves/q-<id>.json`,
     // at most 50 entries of at most 8 KiB. An entry is ciphertext sealed by the extension; this never sees a login.
+    // The fill's own queueSave is not used here: it takes the login in the clear and seals it itself, while the
+    // extension hands an entry it has already sealed, under an id of its own that may be taken.
     private static let maxEntries = 50
     private static let maxEntryBytes = 8 * 1024
 
-    private enum Queued { case queued, taken, refused }
-
+    /// The folder of the save queue the app reads, in its App Group (IosExtensionFill.savesFolder): its published key
+    /// (`key.json`) and the entries waiting for it. Nil where the group is not provisioned.
     private static func savesDirectory() -> URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?.appendingPathComponent("saves", isDirectory: true)
+        IosExtensionFill.companion.savesFolder().map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
+
+    private enum Queued { case queued, taken, refused }
 
     /// An entry is never replaced: it is written to a temporary file of its own and renamed into place with
     /// RENAME_EXCL, which fails when the name is taken (as the core's FileSaveQueue does). The extension mints a new id
@@ -118,24 +115,27 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     }
 }
 
-/// The Safari extension's vault (design 2026-11-09, "Safari extension"): it has no sign-in of its own. This opens the
-/// app's encrypted snapshot behind Face ID through the same read-only core object as the AutoFill extension
-/// (`IosAutofill`: the app's quick-unlock gates, no network, no password KDF, no tokens).
+/// The Safari extension's vault: it has no sign-in of its own. This opens the fill the app hands its extensions
+/// (`IosExtensionFill`: the record the app wrote for filling, quick unlock's gates, the Face ID prompt over the record's
+/// key, then the fill snapshot; no network, no password KDF, no tokens). The prompt's words are the shared code's.
 ///
 /// What crosses to the extension, and when:
 /// - `open` answers with the logins' names, usernames and web addresses. No password and no one-time code.
 /// - `open` also lists the payment cards: a name and a masked line each.
 /// - `secret` answers with ONE thing of one item: a login's username and password (`want: "login"`), its current
 ///   one-time code (`want: "code"`), or the named fields of one card (`want: "card"`). Never more than was asked.
+/// Nothing of the vault is read unless the unlock answered `Unlocked`; every other answer, and a fill that is not there,
+/// gives the extension a state and at most a line to show.
 ///
 /// How long an unlock lasts: one Face ID opens the vault for this process for at most `lifetime` seconds, under a
 /// random ticket only the caller of `open` holds. `close` (the popup went away), the deadline, or a new `open` wipes
 /// the keys. The deadline is checked on a monotonic clock at every use, not only by a timer. iOS may end this process
-/// between two messages; `secret` then finds nothing open and runs Face ID again itself, with a prompt that names the
-/// login being released, so a fill still completes.
+/// between two messages; `secret` then finds nothing open and runs Face ID again itself, so a fill still completes.
 enum AppVaultSession {
     private static let lifetime: TimeInterval = 90
-    private static var vault: IosAutofill?
+    /// The fill, only after its unlock answered `Unlocked` and until the next wipe: the one state in which a login, a
+    /// password, a card or a one-time code is read.
+    private static var vault: IosExtensionFill?
     private static var ticket: String?
     private static var deadline: UInt64 = 0
     private static var expiry: DispatchWorkItem?
@@ -167,6 +167,9 @@ enum AppVaultSession {
         clock_gettime_nsec_np(CLOCK_MONOTONIC)
     }
 
+    /// The line for a fill with nothing to open, and for any answer that comes with no line of its own.
+    private static var absentLine: String { IosExtensionWords.shared.of(gate: ExtensionGate.nothingToFill) }
+
     @MainActor
     private static func wipe() {
         generation += 1
@@ -180,7 +183,7 @@ enum AppVaultSession {
 
     /// The open vault, if the deadline has not passed; a vault past it is wiped here.
     @MainActor
-    private static func live() -> IosAutofill? {
+    private static func live() -> IosExtensionFill? {
         guard let vault else { return nil }
         if monotonicNow() >= deadline {
             wipe()
@@ -189,29 +192,57 @@ enum AppVaultSession {
         return vault
     }
 
-    /// Face ID, then the snapshot. The result is one of: "open" (with a fresh ticket), "openApp" (with what to do
-    /// in the app), or "cancelled".
+    /// The gates, Face ID, then the fill snapshot. The result is one of: "open" (with a fresh ticket), "openApp" (with
+    /// the line to show), or "cancelled". Only `Unlocked` keeps a vault. With `name`, the prompt names the login about
+    /// to be used (the core cuts it to one short line, and refuses one with nothing left to show).
     @MainActor
-    private static func unlock(reason: String) async -> (state: String, message: String?) {
+    private static func unlock(naming name: String? = nil) async -> (state: String, message: String?) {
         wipe()
         let mine = generation
-        let fresh = IosAutofill()
-        if let blocked = fresh.availability() as? FillAvailability.OpenApp {
-            return ("openApp", blocked.message)
+        // No fill entry (no group folder, or the App Group is not granted): nothing can open.
+        guard let fresh = IosExtensionFill.companion.shipping() else {
+            return ("openApp", absentLine)
         }
-        guard let result = try? await fresh.unlock(reason: reason) else {
+        let availability = fresh.availability()
+        if availability is ExtensionAvailability.Ready {
+            // A fill may start: the prompt follows.
+        } else if let refused = availability as? ExtensionAvailability.Refused {
+            let line = fresh.wordsForAvailability(availability: refused) ?? absentLine
+            fresh.close()
+            return ("openApp", line)
+        } else {
+            fresh.close()
+            return ("openApp", absentLine)
+        }
+        let result: ExtensionUnlock
+        do {
+            if let name {
+                result = try await fresh.unlockNaming(name: name)
+            } else {
+                result = try await fresh.unlock()
+            }
+        } catch {
+            // A cancellation from the core ends the request as the person's cancel, never as an open vault.
             fresh.close()
             return ("cancelled", nil)
         }
-        if let blocked = result as? FillUnlock.OpenApp {
+        if result is ExtensionUnlock.Unlocked {
+            // The only answer that goes on to keep the vault.
+        } else if result is ExtensionUnlock.Cancelled || result is ExtensionUnlock.Closed {
             fresh.close()
-            return ("openApp", blocked.message)
+            return ("cancelled", nil)
+        } else if result is ExtensionUnlock.Refused || result is ExtensionUnlock.UseApp || result is ExtensionUnlock.KeyGone
+            || result is ExtensionUnlock.FillCopyAbsent || result is ExtensionUnlock.FillCopyUnreadable {
+            let line = fresh.wordsForUnlock(unlock: result) ?? absentLine
+            fresh.close()
+            return ("openApp", line)
+        } else {
+            fresh.close()
+            return ("openApp", absentLine)
         }
         var bytes = [UInt8](repeating: 0, count: 32)
         // Another unlock or a close ran while Face ID was up: this one keeps nothing.
-        guard result is FillUnlock.Unlocked, mine == generation,
-              SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess
-        else {
+        guard mine == generation, SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             fresh.close()
             return ("cancelled", nil)
         }
@@ -228,12 +259,12 @@ enum AppVaultSession {
     static func open(_ done: @escaping ([String: Any]) -> Void) {
         onMain {
             let before = diag(asked: nil)
-            let (state, message) = await unlock(reason: "Unlock andvari in Safari")
+            let (state, message) = await unlock()
             var body: [String: Any] = ["ok": true, "type": "vaultOpen", "state": state, "diag": before]
             if let message { body["message"] = message }
-            if state == "open", let vault, let ticket {
+            if state == "open", let vault = live(), let ticket {
                 body["ticket"] = ticket
-                if let ready = vault.availability() as? FillAvailability.Ready { body["email"] = ready.email }
+                if let ready = vault.availability() as? ExtensionAvailability.Ready { body["email"] = ready.emailNorm }
                 // Names, usernames and addresses only.
                 body["items"] = vault.logins(hosts: []).map { login -> [String: Any] in
                     ["itemId": login.itemId, "name": login.name, "username": login.username, "uris": login.uris, "hasTotp": login.hasTotp]
@@ -247,14 +278,6 @@ enum AppVaultSession {
         }
     }
 
-    /// What the prompt of a release without a live ticket says. The name comes from the caller, so it is cut to a
-    /// short single line here and checked against the item once the vault is open: a prompt never names one login
-    /// while another is released.
-    private static func releaseReason(_ name: String) -> String {
-        let line = String(name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && !CharacterSet.newlines.contains($0) }.prefix(60))
-        return "Unlock andvari to use “\(line)”"
-    }
-
     /// The card fields a caller may name; anything else is ignored.
     private static let cardFields: Set<String> = ["number", "expMonth", "expYear", "cvv", "name", "postal"]
 
@@ -264,8 +287,9 @@ enum AppVaultSession {
                 done(["ok": true, "type": "vaultSecret", "state": "refused"])
                 return
             }
-            // The open vault serves only the caller that opened it. Anything else is a new unlock, with a prompt
-            // that says which login it is for.
+            // The open vault serves only the caller that opened it. Anything else is a new unlock whose prompt names the
+            // login the caller named; the name is checked against the item once the vault is open, so a prompt never
+            // names one login while another is released.
             let found = diag(asked: asked)
             let answer = done
             let done: ([String: Any]) -> Void = { body in
@@ -279,7 +303,7 @@ enum AppVaultSession {
                     done(["ok": true, "type": "vaultSecret", "state": "refused"])
                     return
                 }
-                let (state, message) = await unlock(reason: releaseReason(name))
+                let (state, message) = await unlock(naming: name)
                 if state != "open" {
                     var body: [String: Any] = ["ok": true, "type": "vaultSecret", "state": state]
                     if let message { body["message"] = message }
@@ -293,12 +317,22 @@ enum AppVaultSession {
                 if ownUnlock { wipe() }
             }
             // The gates are asked again at every release, not only at the unlock: a sign-out, a server switch, a policy
-            // that now forbids the cache, Face ID turned off or a removed snapshot ends this vault at once, though its
-            // ticket and its 90 seconds have not run out.
-            if let open = live(), let blocked = open.availability() as? FillAvailability.OpenApp {
-                wipe()
-                done(["ok": true, "type": "vaultSecret", "state": "openApp", "message": blocked.message])
-                return
+            // that now forbids the cache, Face ID turned off or a removed record ends this vault at once, though its
+            // ticket and its 90 seconds have not run out. Only Ready goes on.
+            if let open = live() {
+                let availability = open.availability()
+                if availability is ExtensionAvailability.Ready {
+                    // The gates still hold.
+                } else if let refused = availability as? ExtensionAvailability.Refused {
+                    let line = open.wordsForAvailability(availability: refused) ?? absentLine
+                    wipe()
+                    done(["ok": true, "type": "vaultSecret", "state": "openApp", "message": line])
+                    return
+                } else {
+                    wipe()
+                    done(["ok": true, "type": "vaultSecret", "state": "openApp", "message": absentLine])
+                    return
+                }
             }
             guard let vault = live() else {
                 done(["ok": true, "type": "vaultSecret", "state": "refused"])

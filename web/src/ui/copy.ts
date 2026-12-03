@@ -1395,6 +1395,13 @@ export function heldAddedAgainLine(vaultName: string | undefined, day: string): 
   return fill(HELD_ADDED_AGAIN, vaultName, day);
 }
 /**
+ * PLACEHOLDER: the line of a copy kept in this browser (a vault in "Recently removed", or items set aside) while it holds
+ * changes not saved elsewhere, in place of the line with the day it leaves (core CopyKey.HELD_KEPT_UNSAVED). Such a copy
+ * has no end date. Must say: the copy stays in this browser while it holds changes not saved elsewhere, and goes once
+ * they are saved elsewhere or the person removes it.
+ */
+export const HELD_KEPT_UNSAVED = "⟦This copy stays in this browser while it holds changes that aren't saved anywhere else. It goes once they're saved elsewhere, or when you remove it.⟧";
+/**
  * PLACEHOLDER (the wording page's proposal PQ7): copying a held vault's items into the personal vault refused because the
  * person's account is out of space. Never OWNER_OUT_OF_SPACE's "this vault's owner": the held vault may be someone else's.
  */

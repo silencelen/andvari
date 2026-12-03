@@ -614,6 +614,8 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.acceptIncomingVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.acceptIncomingVault(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) {} } },
     FaultRow("actions.declineIncomingVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.declineIncomingVault(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) {} } },
     FaultRow("actions.incomingNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.incomingNumber(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) } },
+    FaultRow("actions.compareNewKey", FakeScene.VAULTS) { b -> { _ -> b.actions.compareNewKey(AccountPrompt.KeyChanged("user", "Kim")) {} } },
+    FaultRow("actions.keyChangedNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.keyChangedNumber(AccountPrompt.KeyChanged("user", "Kim")) } },
     FaultRow("actions.moveStoredNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.moveStoredNumber(storedNotice) } },
     FaultRow("actions.moveNoteNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.moveNoteNumber(moveNote) } },
     FaultRow("actions.waitingNoticeNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.waitingNoticeNumber(waitingNotice) } },

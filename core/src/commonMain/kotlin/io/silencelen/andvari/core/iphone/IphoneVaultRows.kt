@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
@@ -66,6 +67,8 @@ internal object IphoneVaultRows {
     const val MOVE_STORED = "vault.above.moveStored"
     const val MOVE_NOTE = "vault.above.moveNote"
     const val WAITING = "vault.above.waiting"
+    const val PROMPTS_TITLE = "vault.above.prompts.title"
+    const val KEY_CHANGED = "vault.above.prompts.key"
     const val ADD = "vault.add"
     const val ADD_CANCEL = "vault.add.cancel"
     const val SYNC = "vault.sync"
@@ -955,7 +958,8 @@ internal object IphoneVaultRows {
      * [restoredStopSaid] holds; the line of a link this account could not use, with the quiet press that puts it away
      * ([IphoneActions.dismissLinkNotUsed]), enabled only while the engine is not busy; the notices of moves stored outside
      * them ([moveStoredRows]), the notes of moves ([moveNoteRows]) and the notices of changes that waited
-     * ([waitingNoticeRows]); and one quiet line for the kit, the unfinished moves and the prompts, which are drawn later.
+     * ([waitingNoticeRows]); the section of prompts ([promptRows]); and one quiet line for the kit, the unfinished moves
+     * and the kinds of prompt not drawn in that section, which are drawn later.
      */
     private fun above(
         form: IphoneForm,
@@ -992,9 +996,58 @@ internal object IphoneVaultRows {
         for (n in a.movesStoredOutside) rows += moveStoredRows(form, model, n, s, actions, acts, free)
         for (note in a.moveNotes) rows += moveNoteRows(form, note, s, actions, acts)
         for (n in a.waitingNotices) rows += waitingNoticeRows(form, model, n, s, actions, acts, free)
-        // A kit due after a move, unfinished moves and prompts are drawn later: one quiet line in their place.
-        if (a.kitAfterMove != null || a.unfinishedMoves.isNotEmpty() || a.prompts.isNotEmpty()) {
+        rows += promptRows(form, model, a, actions)
+        // A kit due after a move, unfinished moves and the other kinds of prompt are drawn later: one quiet line in their place.
+        if (a.kitAfterMove != null || a.unfinishedMoves.isNotEmpty() || a.prompts.any { !promptDrawn(it) }) {
             rows += IphoneRow.Line(ABOVE_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        }
+        return rows
+    }
+
+    /** Whether the section of prompts draws [p]: a shared vault offered to the account, or a contact's changed key. */
+    private fun promptDrawn(p: AccountPrompt): Boolean = p is AccountPrompt.IncomingVault || p is AccountPrompt.KeyChanged
+
+    /**
+     * The prompts that wait for the person's answer, as Android draws them on its account page: only while one of the
+     * kinds drawn here stands ([promptDrawn]), one title, then each such prompt in the snapshot's order, an offered vault
+     * as [IphoneSharingRows.incomingRows] draws it and a changed key as [keyChangedRows] draws it. Built in [above], so
+     * the section stands on the vault's list and on every page of the open vault, the Sharing page among them, and on no
+     * page of the account that hides those pages. Every press is enabled by the look its act takes at the tap: an
+     * offered vault's by the one look of the section's answers ([IphoneTrustModel.promptsFree]), a changed key's by that
+     * look with no warning before a share standing ([IphoneTrustModel.keyChangedFree]).
+     */
+    private fun promptRows(form: IphoneForm, model: IphoneTrustModel, a: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val drawn = a.prompts.filter { promptDrawn(it) }
+        if (drawn.isEmpty()) return emptyList()
+        val free = model.promptsFree()
+        val keyFree = model.keyChangedFree()
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title(PROMPTS_TITLE, IphoneSentences.placeholder(IphonePlaceholder.PROMPTS), true, false)
+        for (p in drawn) {
+            when (p) {
+                is AccountPrompt.IncomingVault -> rows += IphoneSharingRows.incomingRows(form, p, free, actions)
+                is AccountPrompt.KeyChanged -> rows += keyChangedRows(form, model, p, keyFree, actions)
+                else -> {}
+            }
+        }
+        return rows
+    }
+
+    /**
+     * A contact's changed key, as Android draws this prompt: its line (the contact's label as one safe line); the refusal
+     * of the last opening of its comparison for this very object said under it in the error look
+     * ([IphoneTrustModel.keyChangedSaid]), as the notices above say theirs; and Compare codes ([IphoneActions.compareNewKey]),
+     * which opens the comparison for the very prompt object it was drawn from, enabled by [free]
+     * ([IphoneTrustModel.keyChangedFree]). The ids carry the object's own number
+     * ([IphoneActions.keyChangedNumber]) and never the person's id.
+     */
+    private fun keyChangedRows(form: IphoneForm, model: IphoneTrustModel, p: AccountPrompt.KeyChanged, free: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val at = "$KEY_CHANGED.${actions.keyChangedNumber(p)}"
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("$at.line", IphoneSharingRows.line(p.line), IphoneLineLook.PLAIN)
+        model.keyChangedSaid(p)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
+        rows += form.press("$at.compare", IphoneText.of(CopyKey.COMPARE_CODES), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+            actions.compareNewKey(p) { run.done() }
         }
         return rows
     }

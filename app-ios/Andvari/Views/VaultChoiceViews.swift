@@ -1,3 +1,4 @@
+#if DEBUG
 import AndvariCore
 import SwiftUI
 
@@ -163,3 +164,4 @@ struct MoveCopySheet: View {
         }
     }
 }
+#endif
