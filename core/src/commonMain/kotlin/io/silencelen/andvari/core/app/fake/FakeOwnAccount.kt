@@ -222,6 +222,29 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
         return forgetServerNow(instance)
     }
 
+    /** The check last handed out for the server at a new address: the same object while what it says holds. */
+    private var forgetThereShown: io.silencelen.andvari.core.app.ForgetServerCheck? = null
+
+    /**
+     * As the engine's check for the server at the new address. This stand-in keeps no copy of an account at a server other
+     * than the session's, so nothing is held there to count or stopped there, and the forgetting needs no confirmation.
+     */
+    override fun forgetServerAtNewAddressCheck(card: InstanceCardState.Moved): io.silencelen.andvari.core.app.ForgetServerCheck? {
+        if (serverOf(card) == null || !card.alreadyPinnedThere) return null
+        val s = forgetThereShown
+        if (s != null && s.origin == card.toOrigin) return s
+        return io.silencelen.andvari.core.app.ForgetServerCheck(card.toOrigin, false, 0, false).also { forgetThereShown = it }
+    }
+
+    /** As the engine: only the check on show, for a moved card on show, is a yes. */
+    override suspend fun forgetServerAtNewAddressConfirmed(check: io.silencelen.andvari.core.app.ForgetServerCheck): PlainResult {
+        val card = onShow().firstNotNullOfOrNull { (it.card as? InstanceCardState.Moved)?.takeIf { m -> m.toOrigin == check.origin } }
+            ?: return PlainResult.STALE
+        if (forgetServerAtNewAddressCheck(card) !== check) return PlainResult.STALE
+        forgetThereShown = null
+        return forgetServerAtNewAddress(card)
+    }
+
     // ---- devices ----
 
     override suspend fun openDevices(): PlainResult = app.act(asks = true) { s ->

@@ -417,6 +417,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     MOVE_STORED_COPY("copy them into the new vault", words = "Copy them into the new vault"),
     WAITING_UNDO_VAULT_GONE("this vault is not on this device now; nothing was changed"),
     WAITING_UNDO_MEMBER_NOT_LISTED("they are not a member of this vault now; nothing was changed"),
+    WAITING_UNDO_CONTACT_NOT_HERE("they are not a contact on this device; nothing was changed"),
     RESUME_OPERATOR_HELP("resume the request for the operator's help", words = "Check on your request for help"),
     NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "The server signed this device out. That happens when this device is removed from your account, when your master password is changed or reset on another device, or when the operator turns your account off. To use your account here, sign in again."),
     NOTICE_OPERATOR_NEEDS_COMPUTER("notice: this account now runs the server, so this phone signed it out; use the desktop app or the command-line tool", words = "This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),

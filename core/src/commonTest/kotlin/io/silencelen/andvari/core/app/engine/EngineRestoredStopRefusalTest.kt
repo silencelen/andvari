@@ -237,7 +237,7 @@ class EngineRestoredStopRefusalTest {
     /**
      * A server moved to an address this device already pins, where it holds a stopped copy of another account. A deletion's
      * forgetting of that server, which is not the person's end of the stop, leaves the copy; "Forget the server at the new
-     * address", the person's own forgetting, deletes it.
+     * address", the person's own forgetting, asks first and deletes it after the yes.
      */
     @Test fun forgettingTheServerAtTheNewAddressDeletesAStoppedCopyThere() = runBlocking<Unit> {
         val moved = "https://moved.example"
@@ -263,7 +263,11 @@ class EngineRestoredStopRefusalTest {
 
         store.put(pin)
         val pinned = e.movePinnedThere()
-        assertEquals(PlainResult.DONE, e.app.instance.forgetServerAtNewAddress(pinned))
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, e.app.instance.forgetServerAtNewAddress(pinned), "it asks first")
+        assertFalse(name in e.files.deleted, "nothing deleted before the yes")
+        val check = assertNotNull(e.app.instance.forgetServerAtNewAddressCheck(pinned))
+        assertTrue(check.restoredStop)
+        assertEquals(PlainResult.DONE, e.app.instance.forgetServerAtNewAddressConfirmed(check))
         assertTrue(name in e.files.deleted, "the person's forgetting deletes the stopped copy")
         assertNull(e.files.caches[name])
         assertNull(store.get(moved), "the server at the new address is forgotten")

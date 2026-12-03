@@ -1041,7 +1041,8 @@ internal object IphoneVaultRows {
      * said under it ([IphoneTrustModel.waitingNoticeSaid]); where Android draws an undo ([undoDrawn]), the quiet press of a
      * restore or of an offer's cancel ([IphoneActions.undoWaitingNotice]), which acts at once as on Android, or of a
      * member's removal or role back, which only asks ([IphoneActions.askWaitingUndo]) and whose question then stands in
-     * the press's place ([waitingUndoAskRow]); for the addition back, one quiet line in its place; and Close
+     * the press's place ([waitingUndoAskRow]); of the addition back, which acts at once as on Android, from the bare
+     * vault list alone ([IphoneTrustModel.waitingMemberUndoOpens]); and Close
      * ([IphoneActions.dismissWaitingNotice]). The presses are enabled while nothing is busy, a content is handed and no
      * undo or copy of a notice runs ([free]). The ids carry the notice's own number
      * ([IphoneActions.waitingNoticeNumber]), never its place.
@@ -1056,19 +1057,22 @@ internal object IphoneVaultRows {
         model.waitingNoticeSaid(n)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
         if (undoDrawn(n)) {
             val label = when (n.undo) {
-                WaitingUndo.RESTORE_VAULT -> IphonePlaceholder.VAULT_RESTORE
-                WaitingUndo.CANCEL_OFFER -> IphonePlaceholder.VAULT_CANCEL_OFFER
-                WaitingUndo.REMOVE_MEMBER -> IphonePlaceholder.VAULT_REMOVE_MEMBER
-                WaitingUndo.CHANGE_ROLE_BACK -> IphonePlaceholder.ROLE_CHANGE_CONFIRM
+                WaitingUndo.RESTORE_VAULT -> IphoneSentences.placeholder(IphonePlaceholder.VAULT_RESTORE)
+                WaitingUndo.CANCEL_OFFER -> IphoneSentences.placeholder(IphonePlaceholder.VAULT_CANCEL_OFFER)
+                WaitingUndo.REMOVE_MEMBER -> IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER)
+                WaitingUndo.CHANGE_ROLE_BACK -> IphoneSentences.placeholder(IphonePlaceholder.ROLE_CHANGE_CONFIRM)
+                WaitingUndo.ADD_MEMBER -> IphoneText.ph(IphonePlaceholder.VAULT_ADD_THIS_PERSON, n.names?.let { IphoneSharingRows.personLine(it) } ?: CopyKey.MEMBER_UNVERIFIED.english)
                 else -> null
             }
             val asks = n.undo == WaitingUndo.REMOVE_MEMBER || n.undo == WaitingUndo.CHANGE_ROLE_BACK
+            // The undos on a member, the addition back among them, act only from the bare vault list.
+            val onMember = asks || n.undo == WaitingUndo.ADD_MEMBER
             if (label == null) {
                 rows += IphoneRow.Line("$at.undo.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
             } else if (asks && model.waitingUndoAsked(n)) {
-                rows += waitingUndoAskRow(form, n, "$at.undo.ask", IphoneSentences.placeholder(label), number, actions, !s.busy && free)
+                rows += waitingUndoAskRow(form, n, "$at.undo.ask", label, number, actions, !s.busy && free)
             } else {
-                rows += form.press("$at.undo", IphoneSentences.placeholder(label), null, IphonePressStyle.QUIET, !s.busy && free, false, emptyList()) { _, run ->
+                rows += form.press("$at.undo", label, null, IphonePressStyle.QUIET, !s.busy && free && (!onMember || model.waitingMemberUndoOpens()), false, emptyList()) { _, run ->
                     if (asks) {
                         actions.askWaitingUndo(number)
                         run.done()

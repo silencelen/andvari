@@ -198,4 +198,124 @@ class EngineForgetServerCountsUnsentTest {
         assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET, check.restoredLine?.key)
         assertTrue(check.backupOffered)
     }
+
+    /** Another account's copy held at [origin], with one change waiting; its file's name. */
+    private fun Env.holdOther(origin: String, user: String): String {
+        val name = EngineVault.cacheName(app, origin, user)
+        val cache = files.open(name, user)
+        cache.enqueue(Mutation("m-$user", "delete", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "other-vault", 3))
+        cache.close()
+        app.noteHeld(origin, user)
+        return name
+    }
+
+    private fun Env.stays(name: String) {
+        assertFalse(name in files.deleted, "the copy is not deleted")
+        assertEquals(1, assertNotNull(files.caches[name]).pending().size, "its change still waits")
+    }
+
+    @Test fun aYesGivenBeforeASecondCopyArrivedIsStaleAndEveryCopyStays() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val (origin, userId) = e.account()
+        val one = e.holdOther(origin, "11111111-2222-4333-8444-555555555555")
+        val first = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertTrue(first.needsConfirmation)
+        val two = e.holdOther(origin, "66666666-7777-4888-8999-aaaaaaaaaaaa")
+        assertEquals(PlainResult.STALE, e.app.instance.forgetServerConfirmed(first), "the yes was for the copies held then")
+        e.stays(one)
+        e.stays(two)
+        assertFalse(e.cacheName() in e.files.deleted, "the kept account's own copy stays")
+        assertEquals(origin, e.app.keeper.session?.origin, "the session stays")
+        assertTrue((origin to userId) in e.app.heldCopies())
+        val second = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertFalse(second === first, "a copy more gives a new check")
+        assertEquals(PlainResult.DONE, e.app.instance.forgetServerConfirmed(second))
+        assertTrue(one in e.files.deleted && two in e.files.deleted, "the yes for every copy deletes every copy")
+    }
+
+    @Test fun anotherAccountsCopyInThePlaceOfTheOneAskedAboutMakesTheYesStale() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val (origin, userId) = e.account()
+        val gone = "11111111-2222-4333-8444-555555555555"
+        val one = e.holdOther(origin, gone)
+        val check = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        val two = e.holdOther(origin, "66666666-7777-4888-8999-aaaaaaaaaaaa")
+        // The copy asked about is no longer held; another account's copy is held there in its place.
+        val now = e.app.heldCopies() - (origin to gone)
+        e.state.set(EngineAppApi.HELD_KEY, now.joinToString("\n") { "${it.first}|${it.second}" })
+        assertFalse((origin to gone) in e.app.heldCopies())
+        assertEquals(PlainResult.STALE, e.app.instance.forgetServerConfirmed(check))
+        assertFalse(one in e.files.deleted, "the copy asked about is not deleted")
+        e.stays(two)
+        assertFalse(e.cacheName() in e.files.deleted, "the kept account's own copy stays")
+        assertTrue((origin to userId) in e.app.heldCopies())
+    }
+
+    @Test fun withNothingChangedTheSameCheckStaysAYes() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val (origin, _) = e.account()
+        val one = e.holdOther(origin, "11111111-2222-4333-8444-555555555555")
+        val check = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertTrue(check === e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)), "asked again, the same object")
+        assertEquals(PlainResult.DONE, e.app.instance.forgetServerConfirmed(check))
+        assertTrue(one in e.files.deleted)
+    }
+
+    /** [user]'s copy at [origin] is no longer held; its file stays where it is. */
+    private fun Env.letGo(origin: String, user: String) {
+        val now = app.heldCopies() - (origin to user)
+        state.set(EngineAppApi.HELD_KEY, now.joinToString("\n") { "${it.first}|${it.second}" })
+        assertFalse((origin to user) in app.heldCopies())
+    }
+
+    /** [user]'s copy in [name] is held at [origin] again, with one further change waiting. */
+    private fun Env.holdAgain(origin: String, user: String, name: String) {
+        val cache = files.open(name, user)
+        cache.enqueue(Mutation("m-again-$user", "delete", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "other-vault", 4))
+        cache.close()
+        app.noteHeld(origin, user)
+        assertEquals(2, assertNotNull(files.caches[name]).pending().size)
+    }
+
+    @Test fun theSameAccountsCopyLetGoAndHeldAgainWithANewChangeMakesTheYesStale() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val (origin, userId) = e.account()
+        val user = "11111111-2222-4333-8444-555555555555"
+        val one = e.holdOther(origin, user)
+        val check = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertTrue(check.needsConfirmation)
+        // No read of the check between the letting go and the holding again.
+        e.letGo(origin, user)
+        e.holdAgain(origin, user, one)
+        assertEquals(PlainResult.STALE, e.app.instance.forgetServerConfirmed(check), "the yes was for the copy held before")
+        assertFalse(one in e.files.deleted, "the copy held again is not deleted")
+        assertEquals(2, assertNotNull(e.files.caches[one]).pending().size, "its new change still waits")
+        assertTrue((origin to user) in e.app.heldCopies())
+        assertFalse(e.cacheName() in e.files.deleted, "the kept account's own copy stays")
+        assertTrue((origin to userId) in e.app.heldCopies())
+        val second = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertFalse(second === check, "the copy held again gives a new check")
+        assertTrue(second === e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)), "which then stays the same object")
+        assertEquals(PlainResult.DONE, e.app.instance.forgetServerConfirmed(second))
+        assertTrue(one in e.files.deleted)
+    }
+
+    @Test fun aCopyLetGoAndNotHeldAgainMakesTheYesStale() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val (origin, userId) = e.account()
+        val user = "11111111-2222-4333-8444-555555555555"
+        val one = e.holdOther(origin, user)
+        val check = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        e.letGo(origin, user)
+        assertEquals(PlainResult.STALE, e.app.instance.forgetServerConfirmed(check), "a copy fewer")
+        assertFalse(one in e.files.deleted, "the copy let go is not deleted by the old yes")
+        assertFalse(e.cacheName() in e.files.deleted, "the kept account's own copy stays")
+        assertEquals(origin, e.app.keeper.session?.origin, "the session stays")
+        assertTrue((origin to userId) in e.app.heldCopies())
+    }
 }

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 
@@ -245,13 +246,54 @@ internal fun sweepTemps(target: File) {
     }
 }
 
+/** The names SQLite gives the files beside a database: the database's own name followed by one of these. */
+private val BESIDE_DATABASE = listOf("-wal", "-shm", "-journal")
+
+private fun there(f: File): Boolean = Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)
+
 /**
- * The item engine's cache files under the same opt-in: SQLite files in [dir] while the person keeps the sign-in on
+ * The cache's rename for a followed move ([VaultCacheFiles.rename]), by path; the engine asks it for the database and
+ * then for each file beside it. The database's own rename carries the whole copy: the database and every file SQLite
+ * keeps beside it (a write-ahead log can hold rows the database does not have yet), all of them or none. True once the
+ * copy is at [to], or when there is no database at [from]. False, with every file as it was, when any file of the copy
+ * is already at the new names or the system refuses a rename (on Windows, a file still open); a rename done before the
+ * refusal is taken back. Never replaces a file and deletes nothing. A file beside a database never moves alone: its own
+ * rename answers true once it is gone from [from] (it went with its database), false while it is still there.
+ */
+internal fun moveCopyWithoutReplacing(from: String, to: String): Boolean {
+    if (BESIDE_DATABASE.any { from.endsWith(it) && to.endsWith(it) }) return !there(File(from))
+    val main = File(from) to File(to)
+    if (!there(main.first)) return true
+    val pairs = listOf(main) + BESIDE_DATABASE.map { File(from + it) to File(to + it) }
+    if (pairs.any { there(it.second) }) return false
+    val done = ArrayList<Pair<File, File>>()
+    for ((a, b) in pairs.filter { there(it.first) }) {
+        try {
+            // No REPLACE_EXISTING and no ATOMIC_MOVE (which may replace): a file at [b] makes this throw. Same directory: a rename.
+            Files.move(a.toPath(), b.toPath())
+            done += a to b
+        } catch (e: Exception) {
+            // Taken back, last first, so that no part of the copy stays at the new name.
+            done.asReversed().forEach { (x, y) -> runCatching { Files.move(y.toPath(), x.toPath()) } }
+            return false
+        }
+    }
+    return true
+}
+
+/**
+ * The item engine's cache files under the same opt-in:SQLite files in [dir] while the person keeps the sign-in on
  * this computer, memory otherwise; a copy whose mark says it stopped is its file whatever the switch says. Core makes a
  * cache a file only where the server's policy allows it as well.
  */
 class OptInCacheFiles(private val dir: File, private val within: File, private val keep: () -> Keep) : VaultCacheFiles {
-    private val files = SqliteVaultCacheFiles(dir.absolutePath) { path -> File(path).let { f -> !f.exists() || f.delete() } }
+    private val files = SqliteVaultCacheFiles(dir.absolutePath, ::moveCopyWithoutReplacing) { path -> File(path).let { f -> !f.exists() || f.delete() } }
+
+    /**
+     * A followed move carries the copy to the new address's name ([moveCopyWithoutReplacing]): the database and the files
+     * SQLite keeps beside it go together or not at all, and never over a file that is there.
+     */
+    override fun rename(from: String, to: String): Boolean = files.rename(from, to)
 
     override fun open(fileName: String, userId: String): VaultCache {
         val keep = keep()

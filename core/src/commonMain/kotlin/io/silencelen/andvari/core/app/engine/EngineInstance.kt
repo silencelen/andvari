@@ -192,19 +192,38 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
     override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult = stopAnswered { acceptKindChangeAsked(card) }
     override suspend fun forgetServer(instance: InstanceSnapshot): PlainResult = stopAnswered { forgetServerAsked(instance) }
     override suspend fun forgetServerConfirmed(check: io.silencelen.andvari.core.app.ForgetServerCheck): PlainResult = stopAnswered { forgetServerConfirmedAsked(check) }
+    override suspend fun forgetServerAtNewAddressConfirmed(check: io.silencelen.andvari.core.app.ForgetServerCheck): PlainResult = stopAnswered { forgetServerAtNewAddressConfirmedAsked(check) }
 
     // ---- "Forget this server" over a stopped copy asks as the sign-out does (decided on 26 November 2026) ----
 
-    /** The check last handed out: the same object while what it says holds, so a confirmation of it stays valid. */
-    private var forgetShown: io.silencelen.andvari.core.app.ForgetServerCheck? = null
+    /** A check handed out, with the copies it would delete ([EngineAppApi.ForgetStop.copies]): a yes to it covers those only. */
+    private class ShownForget(val check: io.silencelen.andvari.core.app.ForgetServerCheck, val copies: Set<EngineAppApi.HeldCopy>)
+
+    /**
+     * The check for forgetting [origin], shared by both forgettings: [last]'s check, the same object, while what it says
+     * holds and the very same copies are held there, each stopped or not as it was; otherwise a new one, handed to [keep].
+     * A copy more, a copy fewer, another copy in its place or a copy let go and held again since (its mark differs) gives
+     * a new check, so a yes given before covers no copy it was not asked about.
+     */
+    private fun forgetCheckAt(origin: String, last: ShownForget?, keep: (ShownForget) -> Unit): io.silencelen.andvari.core.app.ForgetServerCheck {
+        val stop = app.stopForForgetting(origin)
+        if (last != null) {
+            val s = last.check
+            if (last.copies == stop.copies && s.origin == origin && s.restoredStop == stop.stopped && s.unsentChanges == stop.count &&
+                s.open == stop.open && s.onlyLockHidesCount == stop.onlyLockHidesCount
+            ) return s
+        }
+        val check = io.silencelen.andvari.core.app.ForgetServerCheck(origin, stop.stopped, stop.count, stop.open, stop.onlyLockHidesCount)
+        keep(ShownForget(check, stop.copies))
+        return check
+    }
+
+    /** The check last handed out: the same object while it holds ([forgetCheckAt]), so a confirmation of it stays valid. */
+    private var forgetShown: ShownForget? = null
 
     override fun forgetServerCheck(instance: InstanceSnapshot): io.silencelen.andvari.core.app.ForgetServerCheck? {
         if (app.phase == AppPhase.STARTING || onShow().none { it === instance }) return null
-        val origin = instance.label.origin
-        val (stopped, count, open, onlyLock) = app.stopForForgetting(origin)
-        val s = forgetShown
-        if (s != null && s.origin == origin && s.restoredStop == stopped && s.unsentChanges == count && s.open == open && s.onlyLockHidesCount == onlyLock) return s
-        return io.silencelen.andvari.core.app.ForgetServerCheck(origin, stopped, count, open, onlyLock).also { forgetShown = it }
+        return forgetCheckAt(instance.label.origin, forgetShown) { forgetShown = it }
     }
 
     /** [forgetServerConfirmed]: only the check on show for a server on show lets a stopped copy there go. */
@@ -341,12 +360,54 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         }
     }
 
+    /**
+     * The origin of the card on show that is the very object [card], where forgetting the server at its new address may
+     * be asked: this device pins that address already, and it is never the session's own server (that one is forgotten
+     * as itself).
+     */
+    private fun movedOnShow(card: InstanceCardState.Moved): String? {
+        val origin = originOf(card) ?: return null
+        if (!card.alreadyPinnedThere) return null
+        if (app.keeper.session?.origin == card.toOrigin) return null
+        return origin
+    }
+
+    /**
+     * The check last handed out for the server at a new address: apart from [forgetShown], so reading the one check does
+     * not make the other stale.
+     */
+    private var forgetThereShown: ShownForget? = null
+
+    override fun forgetServerAtNewAddressCheck(card: InstanceCardState.Moved): io.silencelen.andvari.core.app.ForgetServerCheck? {
+        // Refused while the engine starts, as "Forget this server" is.
+        if (app.phase == AppPhase.STARTING) return null
+        movedOnShow(card) ?: return null
+        // Counted as "Forget this server" counts the server it forgets: the session is never there, so every copy held
+        // there is another account's (or a former session's) and its count cannot be told here.
+        return forgetCheckAt(card.toOrigin, forgetThereShown) { forgetThereShown = it }
+    }
+
+    /** [forgetServerAtNewAddressConfirmed]: only the check on show, for a moved card on show, lets the copies there go. */
+    private suspend fun forgetServerAtNewAddressConfirmedAsked(check: io.silencelen.andvari.core.app.ForgetServerCheck): PlainResult {
+        val card = onShow().firstNotNullOfOrNull { (it.card as? InstanceCardState.Moved)?.takeIf { m -> m.toOrigin == check.origin } }
+            ?: return PlainResult.STALE
+        if (forgetServerAtNewAddressCheck(card) !== check) return PlainResult.STALE
+        forgetThereShown = null
+        return forgetServerAtNewAddressNow(card)
+    }
+
     private suspend fun forgetServerAtNewAddressAsked(card: InstanceCardState.Moved): PlainResult {
-        val origin = originOf(card) ?: return PlainResult.STALE
-        if (!card.alreadyPinnedThere) return PlainResult.STALE
+        // A stopped copy held there, or changes not sent that would go with a copy there (counted or not), go only after
+        // the person confirmed the check that asked about them.
+        val check = forgetServerAtNewAddressCheck(card) ?: return PlainResult.STALE
+        if (check.needsConfirmation) return PlainResult.UNSENT_NOT_CONFIRMED
+        return forgetServerAtNewAddressNow(card)
+    }
+
+    /** The forgetting of the server at [card]'s new address itself, once the rule above is met. */
+    private suspend fun forgetServerAtNewAddressNow(card: InstanceCardState.Moved): PlainResult {
+        val origin = movedOnShow(card) ?: return PlainResult.STALE
         val there = card.toOrigin
-        // Never the session's own server from here: that one is forgotten as itself.
-        if (app.keeper.session?.origin == there) return PlainResult.STALE
         forgetOrigin(there, road = CopyRoad.StopEnd.forgettingTheServer(card))
         app.sweepAccounts()
         // The move is judged again from the chain, now that nothing stands at the new address.

@@ -170,8 +170,28 @@ interface InstanceApi {
      * already knows at [InstanceCardState.Moved.toOrigin], its pin and its data on this device, so the move can be
      * followed. Only for a card whose [InstanceCardState.Moved.alreadyPinnedThere] is set
      * ([PlainResult.STALE] otherwise). The server is told nothing, and the move itself is still [followMove].
+     *
+     * Every copy this device holds at the new address goes with it, stopped or not, with the changes made on this device
+     * that never reached that server. So where [forgetServerAtNewAddressCheck] needs the person's confirmation, this
+     * answers [PlainResult.UNSENT_NOT_CONFIRMED] and nothing is deleted, as [forgetServer] does; the screen shows that
+     * check's lines and the person confirms with [forgetServerAtNewAddressConfirmed].
      */
     suspend fun forgetServerAtNewAddress(card: InstanceCardState.Moved): PlainResult
+
+    /**
+     * Before forgetting the server at [card]'s new address ([forgetServerAtNewAddress]): the same check as
+     * [forgetServerCheck], for the server at [InstanceCardState.Moved.toOrigin] (the copies held there, stopped or not; a
+     * count that cannot be told is null). It is the same object for as long as what it says holds. Null where
+     * [forgetServerAtNewAddress] would answer STALE. Additive.
+     */
+    fun forgetServerAtNewAddressCheck(card: InstanceCardState.Moved): ForgetServerCheck?
+
+    /**
+     * Forget the server at the new address after the person's confirmation of [check], which the screen showed with its
+     * lines: as [forgetServerAtNewAddress], and over a stopped copy or changes not sent too. [PlainResult.STALE] where
+     * [check] is no longer what [forgetServerAtNewAddressCheck] says for the card on show: nothing is deleted. Additive.
+     */
+    suspend fun forgetServerAtNewAddressConfirmed(check: ForgetServerCheck): PlainResult
 
     /** Confirm the Trust Gate of a `kind` change: the new kind's rules apply from here. [card] as for [followMove]. */
     suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult

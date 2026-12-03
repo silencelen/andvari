@@ -9,7 +9,7 @@ import XCTest
 /// list, scrolled to where the lazy list has not built it yet, changes the line that names it. It reads no words but
 /// those two start texts: a line is held only against what it said before. When it fails, it prints what the app shows.
 final class RowGalleryUITests: XCTestCase {
-    private let app = XCUIApplication(bundleIdentifier: "com.silencelen.andvari")
+    private let app = XCUIApplication(bundleIdentifier: "com.andvaripass.app")
     private let wait: TimeInterval = 60
     /// The text the gallery's started input starts with: the shared code's `IphoneGallery.START_TEXT`.
     private let galleryStartText = "gallery start"

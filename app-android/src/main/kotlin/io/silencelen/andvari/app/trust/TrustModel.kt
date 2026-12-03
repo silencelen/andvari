@@ -562,6 +562,41 @@ class TrustModel(
         }
     }
 
+    /**
+     * What the question before forgetting the server at [card]'s new address asks, read anew from the shared code: its
+     * check where that needs the person's confirmation (a copy held there is stopped, or changes not sent would go with
+     * the copies there, or that cannot be told); null where it needs none.
+     */
+    internal fun forgetAtNewAddressAsk(card: io.silencelen.andvari.core.app.InstanceCardState.Moved): io.silencelen.andvari.core.app.ForgetServerCheck? =
+        api.instance.forgetServerAtNewAddressCheck(card)?.takeIf { it.needsConfirmation }
+
+    /**
+     * The person's yes to forgetting the server at [card]'s new address. Where [check] needs confirmation it is that check
+     * that is confirmed; otherwise the plain forgetting goes out. A card no longer on show takes no yes: nothing goes out.
+     * The session stays at its own server, so this is not the person's own end. An answer that says the check no longer
+     * holds forgets nothing and says nothing of a sign-out; while the card is still on show, [notConfirmed] is called so
+     * that the question shows what holds now.
+     */
+    internal fun forgetAtNewAddressRoad(
+        card: io.silencelen.andvari.core.app.InstanceCardState.Moved,
+        check: io.silencelen.andvari.core.app.ForgetServerCheck?,
+        notConfirmed: () -> Unit,
+    ) {
+        val confirmed = check?.takeIf { it.needsConfirmation }
+        runSaying({
+            when {
+                snapshot.instance?.card !== card -> io.silencelen.andvari.core.app.PlainResult.STALE
+                confirmed != null -> this.instance.forgetServerAtNewAddressConfirmed(confirmed)
+                else -> this.instance.forgetServerAtNewAddress(card)
+            }
+        }, { r ->
+            if (SignOutAsk.notConfirmed(r)) null else wordsFor(r)
+        }) { r ->
+            val again = r == io.silencelen.andvari.core.app.PlainResult.STALE || SignOutAsk.notConfirmed(r)
+            if (again && api.snapshot.instance?.card === card) notConfirmed()
+        }
+    }
+
     /** The confirmation of the switch to another server's invitation, which signs out of this one ([SignOutAsk]). */
     fun switchAsk(opened: io.silencelen.andvari.core.app.OpenedInvite.OtherInstance): SignOutAsk =
         SignOutAsk(this, { links.switchInstance(opened) }, { links.switchInstanceConfirmed(opened, it) }, switching = true) {}

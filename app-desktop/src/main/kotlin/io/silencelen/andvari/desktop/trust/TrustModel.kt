@@ -1253,8 +1253,52 @@ class TrustModel(
             after(it)
         }
 
-    /** "Forget the server at the new address", confirmed: as [forgetServer]. */
-    fun forgetServerAtNewAddress(card: InstanceCardState.Moved): Job = run({ this.instance.forgetServerAtNewAddress(card) }) { personEnded(it) }
+    /**
+     * "Forget the server at the new address", confirmed where its check needs no confirmation: as [forgetServer]. A card
+     * no longer on show takes no yes ([PlainResult.STALE], nothing goes out). Where something held there came to need the
+     * person's confirmation since the question was drawn, nothing is forgotten and nothing is said: [after] sees
+     * [PlainResult.UNSENT_NOT_CONFIRMED] and the question reads the check anew ([forgetAtNewAddressCheck]).
+     */
+    fun forgetServerAtNewAddress(card: InstanceCardState.Moved, after: (PlainResult) -> Unit = {}): Job =
+        runSaying(
+            { if (snapshot.instance?.card !== card) PlainResult.STALE else this.instance.forgetServerAtNewAddress(card) },
+            { if (it === PlainResult.UNSENT_NOT_CONFIRMED) null else UiText.forResult(it, api.retryAfterSeconds()) },
+        ) {
+            personEnded(it)
+            after(it)
+        }
+
+    /**
+     * What forgetting the server at [card]'s new address asks, read anew from the shared code: the copies held there, as
+     * [forgetCheck] reads them for "Forget this server". Null where the shared code hands none, or where reading it threw
+     * (a fault, said; the plain call then forgets nothing where a confirmation is needed).
+     */
+    fun forgetAtNewAddressCheck(card: InstanceCardState.Moved): io.silencelen.andvari.core.app.ForgetServerCheck? =
+        try {
+            api.instance.forgetServerAtNewAddressCheck(card)
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            faulted(t)
+            null
+        }
+
+    /**
+     * Forgetting the server at [card]'s new address, confirmed over [check] the question showed. A card no longer on show
+     * takes no yes: nothing goes out. Where [check] is no longer what the shared code hands, nothing is forgotten and
+     * nothing is said: [after] sees [PlainResult.STALE] and the question reads the check anew ([forgetAtNewAddressCheck]).
+     */
+    fun forgetServerAtNewAddressConfirmed(
+        card: InstanceCardState.Moved,
+        check: io.silencelen.andvari.core.app.ForgetServerCheck,
+        after: (PlainResult) -> Unit = {},
+    ): Job =
+        runSaying(
+            { if (snapshot.instance?.card !== card) PlainResult.STALE else this.instance.forgetServerAtNewAddressConfirmed(check) },
+            { if (it === PlainResult.STALE) null else UiText.forResult(it, api.retryAfterSeconds()) },
+        ) {
+            personEnded(it)
+            after(it)
+        }
 
     /**
      * The switch "keep me signed in", and everything it deletes, change

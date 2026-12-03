@@ -448,8 +448,17 @@ internal fun InstanceCard(model: TrustModel, s: AppSnapshot, instance: io.silenc
             if (card.alreadyPinnedThere) {
                 Say(UiText.Plain(Approved.CARD_MOVE_NOT_FOLLOWED_TITLE), style = MaterialTheme.typography.titleSmall)
                 Say(UiText.approved(Approved.CARD_MOVE_NOT_FOLLOWED_BODY, card.toOrigin))
-                AskFirst(s, UiText.ph(Placeholder.FORGET_OTHER_SERVER), UiText.Plain(card.toOrigin), quiet = false) {
-                    model.run({ this.instance.forgetServerAtNewAddress(card) })
+                // As the question of "Forget this server": the check of the server there is read while the question is
+                // up and its lines drawn under the address; a card that no longer stands closes the question. The way to
+                // the backup screen is not drawn: it makes a file of the copy open here, not of a copy held there.
+                val asking = remember(card) { mutableStateOf(false) }
+                val check = if (asking.value) model.forgetAtNewAddressAsk(card) else null
+                val lines = forgetCheckLines(check).first
+                AskFirst(s, UiText.ph(Placeholder.FORGET_OTHER_SERVER), UiText.Plain(card.toOrigin), quiet = false,
+                    state = asking,
+                    extra = { lines.forEach { Say(UiText.of(it), color = MaterialTheme.colorScheme.error) } },
+                ) {
+                    model.forgetAtNewAddressRoad(card, check) { asking.value = true }
                 }
                 ForgetServerButton(model, s, instance)
             } else {

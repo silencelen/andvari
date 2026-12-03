@@ -8,9 +8,9 @@
   <key>signingCertificate</key><string>Apple Distribution</string>
   <key>provisioningProfiles</key>
   <dict>
-    <key>com.silencelen.andvari</key><string>com.silencelen.andvari AppStore</string>
-    <key>com.silencelen.andvari.safari</key><string>com.silencelen.andvari.safari AppStore</string>
-    <key>com.silencelen.andvari.autofill</key><string>com.silencelen.andvari.autofill AppStore</string>
+    <key>com.andvaripass.app</key><string>com.andvaripass.app AppStore 2026-12-02</string>
+    <key>com.andvaripass.app.safari</key><string>com.andvaripass.app.safari AppStore 2026-12-02</string>
+    <key>com.andvaripass.app.autofill</key><string>com.andvaripass.app.autofill AppStore 2026-12-02</string>
   </dict>
   <key>uploadSymbols</key><false/>
 </dict>

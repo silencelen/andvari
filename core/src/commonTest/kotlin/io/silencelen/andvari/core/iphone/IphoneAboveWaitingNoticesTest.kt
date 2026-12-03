@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.KitReason
 import io.silencelen.andvari.core.app.KitStep
 import io.silencelen.andvari.core.app.MemberRow
@@ -433,14 +434,12 @@ class IphoneAboveWaitingNoticesTest {
         val needPage = notices.filter { it.memberId != null }
         assertEquals(setOf(WaitingUndo.REMOVE_MEMBER, WaitingUndo.ADD_MEMBER, WaitingUndo.CHANGE_ROLE_BACK), needPage.map { it.undo }.toSet(), "the bed: three that need the page")
         assertNotNull(needPage.single { it.undo == WaitingUndo.CHANGE_ROLE_BACK }.roleBack, "the bed: a role to go back to")
-        val quiet = IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN).shown()
         for (n in needPage) {
             val at = b.at(n)
             if (n.undo == WaitingUndo.ADD_MEMBER) {
-                val l = b.line("$at.undo.notDrawn")
-                assertEquals(IphoneLineLook.QUIET, l.look, "${n.undo}")
-                assertEquals(quiet, l.text.shown(), "${n.undo}")
-                assertTrue(b.ids().none { it == "$at.undo" }, "${n.undo}: no undo press")
+                assertTrue(b.ids().none { it == "$at.undo.notDrawn" }, "${n.undo}: no quiet line")
+                val who = IphoneSharingRows.personLine(assertNotNull(n.names, "the bed: the person named"))
+                assertEquals(IphoneText.ph(IphonePlaceholder.VAULT_ADD_THIS_PERSON, who).shown(), b.press("$at.undo").label.shown(), "${n.undo}: the label")
             } else {
                 assertTrue(b.ids().none { it == "$at.undo.notDrawn" }, "${n.undo}: no quiet line")
                 val label = if (n.undo == WaitingUndo.REMOVE_MEMBER) IphonePlaceholder.VAULT_REMOVE_MEMBER else IphonePlaceholder.ROLE_CHANGE_CONFIRM
@@ -452,7 +451,8 @@ class IphoneAboveWaitingNoticesTest {
             b.actions.undoWaitingNotice(b.actions.waitingNoticeNumber(n)) { answered++; answer = it }
             b.seen()
             assertEquals(1, answered, "${n.undo}")
-            assertNull(answer, "${n.undo}: nothing asked")
+            // The addition back acts at the tap: its member still holds the vault, so nothing is done.
+            if (n.undo == WaitingUndo.ADD_MEMBER) assertTrue(answer?.done != true, "${n.undo}: not done") else assertNull(answer, "${n.undo}: nothing asked")
         }
         for (n in notices.filter { it.memberId == null }) {
             val at = b.at(n)
@@ -463,7 +463,10 @@ class IphoneAboveWaitingNoticesTest {
         }
         val ids = b.ids()
         assertEquals(ids.size, ids.toSet().size, "no id twice: $ids")
-        b.nothingCalled("the undos that need the members' page")
+        // Only the addition back acts at the tap: no restore, no cancel, no removal, no role change.
+        assertEquals(emptyList(), b.calls.restored, "no restore")
+        assertEquals(emptyList(), b.calls.cancelled, "no cancel")
+        b.nothingOnAMember("the undos that need the members' page")
         b.crashes.none()
     }
 
@@ -955,6 +958,225 @@ class IphoneAboveWaitingNoticesTest {
         assertEquals(1, b.calls.roleChanges.size, "the second's yes")
         assertEquals(emptyList(), b.calls.removed)
         b.crashes.none()
+    }
+
+    /** Attack: the member undos' press and question act while the Sharing page shows another vault's members. */
+    @Test
+    fun aMemberUndoDoesNothingOnTheSharingPageShowingAnotherVault() {
+        for (kind in asking) {
+            val b = Bed()
+            val (_, remove, role) = b.memberUndos()
+            val n = pick(kind, remove, role)
+            val number = b.actions.waitingNoticeNumber(n)
+            b.tap("${b.at(n)}.undo")
+            assertTrue(b.asked(n), "$kind: the bed: the question stands")
+            b.actions.openSharing()
+            b.seen()
+            val work = b.row("Work").vaultId
+            assertEquals(VaultActionResult.DONE, await { b.fake.vaults.openMembers(b.row("Work")) }, "$kind: the bed: the other list")
+            b.seen()
+            assertTrue(b.m.sharingOnShow(), "$kind: the bed: the Sharing page")
+            assertEquals(work, b.account().members?.vault?.vaultId, "$kind: the bed: the page shows that list")
+            assertFalse(b.press("${b.at(n)}.undo").enabled, "$kind: the press drawn off")
+            b.actions.askWaitingUndo(number)
+            b.seen()
+            assertTrue(b.ids().none { ".undo.ask" in it }, "$kind: a direct ask opens nothing")
+            b.holdOver()
+            b.actions.confirmWaitingUndo(number) {}
+            b.seen()
+            b.nothingOnAMember("$kind: a direct yes")
+            assertEquals(0, b.calls.memberCalls, "$kind: the engine asked nothing")
+            assertEquals(0, b.calls.opens, "$kind: no list opened")
+            assertEquals(0, b.calls.closes, "$kind: no list closed")
+            assertEquals(work, b.account().members?.vault?.vaultId, "$kind: the page's list as it was")
+            b.crashes.none()
+        }
+    }
+
+    /** A page that is not the bare vault list, opened by the model. */
+    private class Page(val what: String, val open: (Bed) -> Unit)
+
+    /** Attack: the member undos' press is drawn on and asks on any page but the bare list. */
+    @Test
+    fun aMemberUndoIsDrawnOnAndAsksOnTheBareListOnly() {
+        val pages = listOf(
+            Page("item") { b -> b.actions.openItem(b.anItem()) },
+            Page("new item") { b ->
+                b.actions.askAddKinds()
+                b.actions.openAddingItem("note")
+                assertNotNull(b.m.addingItem, "the bed: the editor opened")
+            },
+            Page("trash") { b -> b.actions.openTrash {} },
+            Page("settings") { b -> b.actions.openSettings() },
+            Page("health") { b -> b.actions.openHealth() },
+            Page("import") { b -> b.actions.openImportSource() },
+            Page("export") { b ->
+                b.actions.openSettings()
+                b.seen()
+                b.actions.openExport(ExportKind.CSV) {}
+                b.seen()
+                assertNotNull(b.m.contentState.value?.exporting, "the bed: the export opened")
+            },
+        )
+        assertTrue(pages.size < 10, "the bed: a bounded walk")
+        for (p in pages) {
+            for (kind in asking) {
+                val b = Bed()
+                val (_, remove, role) = b.memberUndos()
+                val n = pick(kind, remove, role)
+                val number = b.actions.waitingNoticeNumber(n)
+                val bare = b.press("${b.at(n)}.undo")
+                assertTrue(bare.enabled, "${p.what} $kind: drawn on the bare list")
+                b.tap(bare.id)
+                assertTrue(b.asked(n), "${p.what} $kind: asks on the bare list")
+                b.tap("${b.at(n)}.undo.ask.cancel")
+                assertFalse(b.asked(n), "${p.what} $kind: the bed: the question went")
+
+                p.open(b)
+                b.seen()
+                val drawn = b.all().firstOrNull { it.id == "${b.at(n)}.undo" } as? IphoneRow.Press
+                assertTrue(drawn == null || !drawn.enabled, "${p.what} $kind: drawn off")
+                b.actions.askWaitingUndo(number)
+                b.seen()
+                assertFalse(b.m.waitingUndoAsked(b.standing(n.noticeId)), "${p.what} $kind: a direct ask opens nothing")
+                assertEquals(0, b.calls.memberCalls, "${p.what} $kind: the engine asked nothing")
+                b.crashes.none()
+            }
+        }
+    }
+
+    /** Attack: the question outlives a page the model opened over the list, and its kept yes acts on return; no snapshot is handed between. */
+    @Test
+    fun aMemberUndoQuestionGoesWhenAnotherPageIsOpenedOverTheList() {
+        val routes = listOf(
+            Away("sharing", { it.actions.openSharing() }, { it.actions.closeSharing() }),
+            Away("health", { it.actions.openHealth() }, { it.actions.closeHealth() }),
+            Away("import", { it.actions.openImportSource() }, { it.actions.closeImportSource() }),
+            Away("trash", { it.actions.openTrash {} }, { it.actions.closeTrash() }),
+            Away("new item", { b ->
+                b.actions.askAddKinds()
+                b.actions.openAddingItem("note")
+                assertNotNull(b.m.addingItem, "the bed: the editor opened")
+            }, { b ->
+                b.m.addingItem?.let { a ->
+                    b.actions.askLeaveAddingItem(a.number)
+                    b.actions.leaveAddingItem(a.number)
+                }
+            }),
+        )
+        assertTrue(routes.size < 10, "the bed: a bounded walk")
+        for (r in routes) {
+            for (kind in asking) {
+                val b = Bed()
+                val (_, remove, role) = b.memberUndos()
+                val n = pick(kind, remove, role)
+                b.tap("${b.at(n)}.undo")
+                assertTrue(b.asked(n), "${r.what} $kind: the bed: the question stands")
+                val kept = b.press("${b.at(n)}.undo.ask.yes")
+                r.away(b)
+                r.back(b)
+                assertNull(b.m.addingItem, "${r.what} $kind: the bed: back on the list")
+                b.holdOver()
+                val now = b.standing(n.noticeId)
+                assertTrue("${b.at(now)}.undo" in b.ids(), "${r.what} $kind: the undo again: ${b.noticeRows()}")
+                assertFalse(b.asked(now), "${r.what} $kind: no question on return")
+                kept.tap.press(emptyMap())
+                b.seen()
+                b.nothingOnAMember("${r.what} $kind: a kept yes")
+                assertEquals(0, b.calls.memberCalls, "${r.what} $kind: the engine asked nothing")
+                b.crashes.none()
+            }
+        }
+    }
+
+    /** Attack: the app goes to the background with no earlier step away, and the question and its kept yes survive the return. */
+    @Test
+    fun aMemberUndoQuestionGoesWhenTheAppIsBackgrounded() {
+        for (kind in asking) {
+            val b = Bed()
+            val (_, remove, role) = b.memberUndos()
+            val n = pick(kind, remove, role)
+            b.tap("${b.at(n)}.undo")
+            assertTrue(b.asked(n), "$kind: the bed: the question stands")
+            val kept = b.press("${b.at(n)}.undo.ask.yes")
+            b.m.backgrounded()
+            b.m.returnedToForeground()
+            b.holdOver()
+            if (b.api.snapshot.phase != AppPhase.UNLOCKED) b.unlock()
+            assertFalse(b.m.waitingUndoAsked(b.standing(n.noticeId)), "$kind: no question on return")
+            assertFalse(b.asked(b.standing(n.noticeId)), "$kind: none drawn on return")
+            kept.tap.press(emptyMap())
+            b.seen()
+            b.nothingOnAMember("$kind: a kept yes")
+            assertEquals(0, b.calls.memberCalls, "$kind: the engine asked nothing")
+            b.crashes.none()
+        }
+    }
+
+    /** The finding of [n] handed anew with the same id and undo; each of member, vault and role is replaced where given. */
+    private fun Bed.renew(n: WaitingNotice, memberId: String? = null, vaultId: String? = null, flipRole: Boolean = false) {
+        val found = fake.shared.foundOf(assertNotNull(fake.session, "the bed: a session"))
+        val i = found.indexOfFirst { it.id == n.noticeId }
+        assertTrue(i >= 0, "the bed: the finding")
+        val f = found[i]
+        val role = if (flipRole) (if (f.roleBack == RoleInVault.READER) RoleInVault.WRITER else RoleInVault.READER) else f.roleBack
+        found[i] = FakeWaitingFinding(f.id, vaultId ?: f.vaultId, f.kind, memberId ?: f.memberId, f.key, f.undo, role)
+        fake.publish()
+        seen()
+        assertEquals(n.undo, standing(n.noticeId).undo, "the bed: the same id and undo")
+    }
+
+    /** Attack: a notice with the same id and undo but another member, vault or role keeps the question, and the kept yes follows it. */
+    @Test
+    fun aMemberUndoQuestionGoesWhenTheNoticeNamesSomethingElse() {
+        class Change(val what: String, val onlyFor: WaitingUndo?, val make: (Bed, WaitingNotice) -> Unit)
+        val changes = listOf(
+            Change("another member", null) { b, n -> b.renew(n, memberId = "k9-someone-else") },
+            Change("another vault", null) { b, n -> b.renew(n, vaultId = b.row("Work").vaultId) },
+            Change("another role", WaitingUndo.CHANGE_ROLE_BACK) { b, n -> b.renew(n, flipRole = true) },
+        )
+        assertTrue(changes.size < 10, "the bed: a bounded walk")
+        for (c in changes) {
+            for (kind in asking) {
+                if (c.onlyFor != null && c.onlyFor != kind) continue
+                val b = Bed()
+                val (_, remove, role) = b.memberUndos()
+                val n = pick(kind, remove, role)
+                b.tap("${b.at(n)}.undo")
+                assertTrue(b.asked(n), "${c.what} $kind: the bed: the question stands")
+                val kept = b.press("${b.at(n)}.undo.ask.yes")
+                c.make(b, n)
+                b.holdOver()
+                val now = b.standing(n.noticeId)
+                assertFalse(b.asked(now), "${c.what} $kind: the question closed")
+                kept.tap.press(emptyMap())
+                b.seen()
+                b.nothingOnAMember("${c.what} $kind: a kept yes")
+                assertEquals(0, b.calls.memberCalls, "${c.what} $kind: the engine asked nothing")
+                assertEquals(0, b.calls.opens, "${c.what} $kind: no list opened")
+                b.crashes.none()
+            }
+        }
+    }
+
+    /** Guard: a notice object renewed with the same id, member, vault and role keeps the question. */
+    @Test
+    fun aMemberUndoQuestionStaysForARenewedNoticeThatNamesTheSame() {
+        for (kind in asking) {
+            val b = Bed()
+            val (member, remove, role) = b.memberUndos()
+            val n = pick(kind, remove, role)
+            b.tap("${b.at(n)}.undo")
+            assertTrue(b.asked(n), "$kind: the bed: the question stands")
+            b.renew(n)
+            val now = b.standing(n.noticeId)
+            assertTrue(b.asked(now), "$kind: the question stays")
+            b.holdOver()
+            b.tap("${b.at(now)}.undo.ask.yes")
+            val sent = if (kind == WaitingUndo.REMOVE_MEMBER) b.calls.removed.map { it.userId } else b.calls.roleChanges.map { it.first.userId }
+            assertEquals(listOf(member.userId), sent, "$kind: the yes acts on the member")
+            b.crashes.none()
+        }
     }
 
     /** A "Move everything" of the vault [name] into [into], as the bed of the move notices runs one. */

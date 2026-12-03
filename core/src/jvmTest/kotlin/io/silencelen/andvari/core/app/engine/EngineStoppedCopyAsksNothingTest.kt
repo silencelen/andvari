@@ -351,6 +351,8 @@ class EngineStoppedCopyAsksNothingTest {
         w("InstanceApi.followMove/1") { ins.followMove(any()) }
         w("InstanceApi.finishMove/1") { ins.finishMove(any()) }
         w("InstanceApi.forgetServerAtNewAddress/1") { ins.forgetServerAtNewAddress(any()) }
+        w("InstanceApi.forgetServerAtNewAddressCheck/1") { ins.forgetServerAtNewAddressCheck(any()) }
+        w("InstanceApi.forgetServerAtNewAddressConfirmed/1") { ins.forgetServerAtNewAddressConfirmed(any()) }
         w("InstanceApi.acceptKindChange/1") { ins.acceptKindChange(any()) }
         w("InstanceApi.kindChangeNotNow/1") { ins.kindChangeNotNow(any()) }
         w("InstanceApi.forgetServer/1") { ins.forgetServer(any()) }

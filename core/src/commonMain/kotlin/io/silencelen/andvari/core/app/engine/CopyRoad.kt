@@ -54,7 +54,10 @@ internal sealed class CopyRoad(
             fun forgettingTheServer(@Suppress("UNUSED_PARAMETER") confirmed: InstanceSnapshot): CopyRoad =
                 StopEnd(CopyDeletion.FORGOT_SERVER, CaughtLoginsGo.THE_SERVERS)
 
-            /** "Forget the server at the new address", confirmed for [confirmed], the card on show: as the other forgetting. */
+            /**
+             * "Forget the server at the new address" for [confirmed], the card on show, once its check allowed it: the
+             * person's yes where the check asked, or a check that asked nothing. What goes is as in the other forgetting.
+             */
             fun forgettingTheServer(@Suppress("UNUSED_PARAMETER") confirmed: InstanceCardState.Moved): CopyRoad =
                 StopEnd(CopyDeletion.FORGOT_SERVER, CaughtLoginsGo.THE_SERVERS)
 

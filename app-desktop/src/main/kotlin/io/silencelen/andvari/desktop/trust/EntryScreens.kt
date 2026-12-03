@@ -546,12 +546,37 @@ private fun ForgetQuestion(
     )
 }
 
-/** "Forget the other server" under a move whose new address this computer already knows: it deletes that server's data here too, so it asks. */
+/**
+ * "Forget the other server" under a move whose new address this computer already knows: it deletes that server's data
+ * here too, so it asks. Where a copy held there needs the person's confirmation, the question draws the shared code's
+ * check as "Forget this server" does, and only that check's confirmation forgets. The way to the backup is not drawn: it
+ * makes a file of the copy open here, not of a copy held at the other server. A card that no longer stands closes it.
+ */
 @Composable
 private fun ForgetOtherServerButton(model: TrustModel, s: AppSnapshot, card: InstanceCardState.Moved) {
-    var asking by remember { mutableStateOf(false) }
+    var asking by remember(card) { mutableStateOf(false) }
+    // Read when the question opens, and again after an answer that said the check no longer held.
+    var reread by remember(card) { mutableStateOf(0) }
     Second(UiText.ph(Placeholder.FORGET_OTHER_SERVER), enabled = !s.busy) { asking = true }
-    if (asking) ForgetQuestion(named = { Origin(card.toOrigin) }, close = { asking = false }) { model.forgetServerAtNewAddress(card) }
+    val check = remember(card, asking, reread) { if (asking) model.forgetAtNewAddressCheck(card) else null }?.takeIf { it.needsConfirmation }
+    val close = { asking = false }
+    if (asking) ForgetQuestion(
+        named = { Origin(card.toOrigin) },
+        close = close,
+        lines = if (check == null) null else ({
+            for (part in forgetParts(check, contentOpen = false)) if (part is ForgetPart.Said) Say(part.line)
+        }),
+        // The question stays up until the answer, which may say the check no longer holds.
+        confirmFirst = true,
+    ) {
+        if (check == null) {
+            model.forgetServerAtNewAddress(card) { if (it === PlainResult.UNSENT_NOT_CONFIRMED) reread++ else close() }
+        } else {
+            model.forgetServerAtNewAddressConfirmed(card, check) {
+                if (it === PlainResult.STALE && model.api.snapshot.instance?.card === card) reread++ else close()
+            }
+        }
+    }
 }
 
 /** §2.4 `origin_mismatch`: the address dialed served a card made for another address. Both addresses shown whole. */

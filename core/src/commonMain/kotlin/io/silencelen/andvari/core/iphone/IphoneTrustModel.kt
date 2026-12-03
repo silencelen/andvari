@@ -3120,9 +3120,11 @@ class IphoneTrustModel(
      * notice's vault is no longer on this device, nothing is sent: that is said under the notice, and null is answered. A
      * refusal is said under the notice that stands with the same id when the answer arrives ([waitingNoticeSaid]), also
      * where the undo itself renewed it, and only while the content it was asked in is still handed; a late answer says
-     * nothing. The engine takes the notice away or changes it after an undo; nothing is dismissed here.
+     * nothing. The engine takes the notice away or changes it after an undo; nothing is dismissed here. The addition back
+     * of a member acts at the tap too, by its own rules ([undoShareAgainAnswering]).
      */
     internal fun undoWaitingNoticeAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        if (waitingNoticeAt(number)?.undo == WaitingUndo.ADD_MEMBER) return undoShareAgainAnswering(number, after)
         if (noticeActRuns) return null
         val shown = aboveNoticesOnShow() ?: return null
         if (appBusy()) return null
@@ -3164,10 +3166,25 @@ class IphoneTrustModel(
 
     /**
      * The question an undo on a member asks first, as Android asks it: by the notice's own id, never its place or its
-     * number alone, with the undo it offered, the content it was asked in, and the model's clock when it opened (lowered
-     * where the clock went back since).
+     * number alone, with the undo it offered, the member, the vault and (for a role) the role back it named, the content
+     * it was asked in, and the model's clock when it opened (lowered where the clock went back since).
      */
-    private class WaitingUndoAsk(val noticeId: String, val undo: WaitingUndo, val content: GuardedContent, var shownAtMs: Long)
+    private class WaitingUndoAsk(
+        val noticeId: String,
+        val undo: WaitingUndo,
+        val memberId: String?,
+        val vaultId: String,
+        val roleBack: RoleInVault?,
+        val content: GuardedContent,
+        var shownAtMs: Long,
+    )
+
+    /**
+     * The press of an undo on a member may open its question now: only while the vault's own page stands with nothing
+     * over it, as Android draws these undos on its vault list alone ([vaultPageDrawn]). The rows draw the press enabled
+     * from this answer.
+     */
+    internal fun waitingMemberUndoOpens(): Boolean = vaultPageDrawn() != null
 
     /**
      * The one question of an undo on a member that stands, for every notice; null while none does. It goes at its Cancel,
@@ -3188,31 +3205,33 @@ class IphoneTrustModel(
 
     /**
      * The undo press of a notice whose undo asks first: the engine is asked nothing. Only for the notice of the number
-     * [number] as it stands now, while the notices above the list are on show, nothing is busy, the engine offers the acts
+     * [number] as it stands now, while the bare vault list is drawn ([vaultPageDrawn]), nothing is busy, the engine offers the acts
      * on these notices and no undo of a notice or copy of a stored move runs, its question opens in place of any other
      * such question, and its hold starts anew. The undo is asked only at its yes ([confirmWaitingUndoAnswering]).
      */
     internal fun askWaitingUndo(number: Long) {
         if (noticeActRuns) return
-        val shown = aboveNoticesOnShow() ?: return
+        val shown = vaultPageDrawn()?.first ?: return
         if (appBusy()) return
         if (waitingActs() == null) return
         val notice = waitingNoticeAt(number) ?: return
         val undo = notice.undo ?: return
         if (!memberUndoOffered(notice)) return
-        waitingUndoAskNow = WaitingUndoAsk(notice.noticeId, undo, shown, signOutHoldNow())
+        waitingUndoAskNow = WaitingUndoAsk(notice.noticeId, undo, notice.memberId, notice.vaultId, notice.roleBack, shown, signOutHoldNow())
     }
 
     /**
-     * Whether the question [ask] may stand: the model is not closed, the notices above the list are on show in the
-     * content it was asked in, and a notice stands with its id that still offers the same undo.
+     * Whether the question [ask] may stand: the model is not closed, the bare vault list is drawn in the content it was
+     * asked in, and a notice stands with its id that still offers the same undo on the same member and vault (and for a
+     * role, the same role back).
      */
     private fun waitingUndoAskStands(ask: WaitingUndoAsk): Boolean {
         if (closed) return false
-        val shown = aboveNoticesOnShow() ?: return false
+        val shown = vaultPageDrawn()?.first ?: return false
         if (ask.content !== shown) return false
         val standing = waitingNoticeFor(ask.noticeId) ?: return false
-        return standing.undo == ask.undo && memberUndoOffered(standing)
+        return standing.undo == ask.undo && memberUndoOffered(standing) &&
+            standing.memberId == ask.memberId && standing.vaultId == ask.vaultId && standing.roleBack == ask.roleBack
     }
 
     /**
@@ -3280,7 +3299,7 @@ class IphoneTrustModel(
         }
         if (!waitingUndoAskHoldOver(ask)) return null
         if (noticeActRuns) return null
-        val shown = aboveNoticesOnShow() ?: return null
+        val shown = vaultPageDrawn()?.first ?: return null
         if (appBusy()) return null
         if (waitingActs() == null) return null
         val memberId = notice.memberId ?: return null
@@ -3343,6 +3362,157 @@ class IphoneTrustModel(
         } finally {
             if (opened && !sharingOnShow() && snapshot.account?.members != null) vaults.closeMembers()
         }
+    }
+
+    /** The answer of the addition back where the open contacts hold no contact with the notice's account id: nothing was sent. */
+    private object ContactNotHere : IntentResult {
+        override val done: Boolean get() = false
+        override val trouble: Trouble? get() = null
+        override val sentence: CopyKey? get() = null
+    }
+
+    /**
+     * What a run of the addition back leaves for its end: whether it opened the members list itself, the warning the
+     * engine raised in it where the contact's codes were never compared, and whether its end was taken.
+     */
+    private class ShareAgainRun(val vaultId: String, val memberId: String) {
+        var membersOpened = false
+        var warning: UncomparedShareWarning? = null
+        var settled = false
+    }
+
+    /**
+     * The addition back of a notice of a change that waited, as Android's: it acts at the tap, with no question, in one
+     * run under [waitingUndoRun] ([shareAgain]), only for the notice of the number [number] as it stands now, while it
+     * offers that undo and names a member, the bare vault list is drawn ([vaultPageDrawn]), nothing is busy, the engine
+     * offers the acts on these notices and no other undo and no copy of a stored move runs. A vault gone is said under the
+     * notice, and nothing is sent. Where the engine raised its warning before a share with a person whose codes were
+     * never compared, the run's end puts the Sharing page in front ([openSharing]) with the members list kept open, so
+     * that the warning is seen there with its two presses; where the page cannot be put in front then, the warning is
+     * cancelled and what the run opened is closed ([letGoShareAgainWarning]), and that answer is said under the notice.
+     * A contact not here and every other answer not done are said under the notice that stands with the same id, while
+     * it names the same member and vault and the content it was asked in is still handed. Null is answered wherever
+     * nothing is launched.
+     */
+    private fun undoShareAgainAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        if (noticeActRuns) return null
+        val shown = vaultPageDrawn()?.first ?: return null
+        if (appBusy()) return null
+        if (waitingActs() == null) return null
+        val notice = waitingNoticeAt(number) ?: return null
+        if (notice.undo != WaitingUndo.ADD_MEMBER) return null
+        val memberId = notice.memberId ?: return null
+        val s = snapshotOrNull() ?: return null
+        waitingUndoAskNow = null
+        waitingNoticeSaid.remove(notice.noticeId)
+        val row = s.account?.vaults?.firstOrNull { it.vaultId == notice.vaultId }
+        if (row == null) {
+            waitingNoticeSaid[notice.noticeId] = shown to Said(placeOf(s), null, Words.ph(IphonePlaceholder.WAITING_UNDO_VAULT_GONE))
+            return null
+        }
+        val asked = WaitingUndoRun(shown, number, notice)
+        val run = ShareAgainRun(row.vaultId, memberId)
+        waitingUndoRun = asked
+        val job = try {
+            runSaying<IntentResult>({ shareAgain(row, memberId, run) }, { null }) { r ->
+                val holds = waitingUndoHolds(asked)
+                val inFront = run.warning != null && holds && shareAgainWarningInFront(run)
+                if (run.warning != null && !inFront) letGoShareAgainWarning(run)
+                run.settled = true
+                if (holds) {
+                    val standing = waitingNoticeFor(notice.noticeId)
+                    val same = standing != null && standing.memberId == memberId && standing.vaultId == notice.vaultId
+                    if (same && !inFront && !r.done) snapshotOrNull()?.let { now ->
+                        val words = when {
+                            r === MemberNotListed -> Words.ph(IphonePlaceholder.WAITING_UNDO_MEMBER_NOT_LISTED)
+                            r === ContactNotHere -> Words.ph(IphonePlaceholder.WAITING_UNDO_CONTACT_NOT_HERE)
+                            else -> wordsFor(r) ?: Words.ofResult()
+                        }
+                        val result = if (r === MemberNotListed || r === ContactNotHere) null else r
+                        waitingNoticeSaid[notice.noticeId] = shown to Said(placeOf(now), result, words)
+                    }
+                    if (r is VaultActionResult) after(r)
+                }
+            }
+        } catch (t: Throwable) {
+            if (waitingUndoRun === asked) waitingUndoRun = null
+            throw t
+        }
+        job.invokeOnCompletion {
+            if (waitingUndoRun === asked) waitingUndoRun = null
+            // An end never taken (the run threw): a warning it raised does not stand unseen.
+            if (!run.settled) {
+                run.settled = true
+                if (run.warning != null) letGoShareAgainWarning(run)
+            }
+        }
+        return job
+    }
+
+    /**
+     * The addition back as Android's: the members list of [row]'s vault is opened where the engine holds none for that
+     * vault, and only then the contacts where they are closed, so that contacts never stand without a members list and
+     * the vault's list pages stay drawn; the contact with the account id [memberId] is given the vault as a reader
+     * ([SharedVaultsApi.addMember]); none there: [ContactNotHere], nothing sent. Whatever the answer, the contacts this
+     * run opened are closed first, then the members list it opened, unless the engine raised its warning: that list is
+     * then left to the run's end, as Android keeps it.
+     */
+    private suspend fun AppApi.shareAgain(row: SharedVaultRow, memberId: String, run: ShareAgainRun): IntentResult {
+        val opened = snapshot.account?.members?.let { it.vault.vaultId } != row.vaultId
+        if (opened) {
+            run.membersOpened = true
+            val o = vaults.openMembers(row)
+            if (!o.done) return o
+        }
+        var contactsOpened = false
+        try {
+            val screen = snapshot.account?.members?.takeIf { it.vault.vaultId == row.vaultId } ?: return MemberNotListed
+            if (snapshot.account?.contacts == null) {
+                contactsOpened = true
+                val c = contacts.openContacts()
+                if (!c.done) return c
+            }
+            val contact = snapshot.account?.contacts?.contacts?.firstOrNull { it.userId == memberId } ?: return ContactNotHere
+            val r = vaults.addMember(screen, contact, MemberRole.READER)
+            if (r == VaultActionResult.NEEDS_UNCOMPARED_WARNING) run.warning = snapshot.account?.shareWarning
+            return r
+        } finally {
+            if (contactsOpened && snapshot.account?.contacts != null) contacts.closeContacts()
+            if (opened && run.warning == null && snapshot.account?.members != null) vaults.closeMembers()
+        }
+    }
+
+    /** The warning that stands now names the vault and the person of [run]: that very object, or null. */
+    private fun shareAgainWarning(run: ShareAgainRun): UncomparedShareWarning? =
+        shareWarningNow()?.takeIf { it.vaultId == run.vaultId && it.userId == run.memberId }
+
+    /**
+     * The end of an addition back that raised the engine's warning: the Sharing page is put in front ([openSharing]) only
+     * while the app is in the foreground, the warning still stands and the bare vault list is drawn with nothing over it
+     * ([vaultPageDrawn]); whether the page stands now.
+     */
+    private fun shareAgainWarningInFront(run: ShareAgainRun): Boolean {
+        if (away) return false
+        shareAgainWarning(run) ?: return false
+        vaultPageDrawn() ?: return false
+        openSharing()
+        return sharingOnShow()
+    }
+
+    /**
+     * The warning [run] raised cannot be seen: the engine drops it ([SharedVaultsApi.cancelUncomparedShare]) with the
+     * object that stands, and the members list the run opened is closed, so that nothing of the run stands unseen.
+     */
+    private fun letGoShareAgainWarning(run: ShareAgainRun) {
+        shareAgainWarning(run)?.let { w -> contained { api.vaults.cancelUncomparedShare(w) } }
+        if (!run.membersOpened) return
+        val open = try {
+            api.snapshot.account?.members?.vault?.vaultId == run.vaultId
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            false
+        }
+        if (open) contained { api.vaults.closeMembers() }
     }
 
     /**
@@ -8825,6 +8995,7 @@ class IphoneTrustModel(
     fun backgrounded(): Boolean {
         var covered = false
         closeAsks()
+        letGoHeldAsk()
         kitContained {
             away = true
             // The engine is told first, so that a kit it publishes from here on is known as never seen.

@@ -51,7 +51,7 @@ enum Fixture {
 /// A test is a list of named steps. Every step ends with a screenshot, kept in the result bundle and written as
 /// `<Class>.<test>__NN_<step>.png` beside the summary, so a reader without a simulator can see each one.
 class UITestCase: XCTestCase {
-    static let bundleID = "com.silencelen.andvari"
+    static let bundleID = "com.andvaripass.app"
 
     let app = XCUIApplication(bundleIdentifier: UITestCase.bundleID)
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

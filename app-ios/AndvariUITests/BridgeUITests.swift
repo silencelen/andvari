@@ -5,7 +5,7 @@ import XCTest
 /// on show; the first screen's first row is its invite choice. When it fails, it prints what the app shows, so the
 /// job's log says why.
 final class BridgeUITests: XCTestCase {
-    private let app = XCUIApplication(bundleIdentifier: "com.silencelen.andvari")
+    private let app = XCUIApplication(bundleIdentifier: "com.andvaripass.app")
 
     override func setUp() {
         super.setUp()

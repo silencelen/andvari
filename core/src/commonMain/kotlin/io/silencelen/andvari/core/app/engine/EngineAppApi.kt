@@ -467,7 +467,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         forgetStopOf(open.origin, open.userId)
         // Another account opens here: what a lock kept of any other account's uses goes.
         dropOtherKeptUses(open.origin to open.userId)
-        // What a lock kept of a copy in memory only goes into this composition of the same account (and only that one).
+        // What a lock or a followed move kept of a copy in memory only goes into this composition of the same account (and
+        // only that one); it stays kept where the composition throws.
         val across = waitingAcrossLock?.takeIf { it.origin == open.origin && it.userId == open.userId }
         val mine = carry?.takeIf { it.origin == open.origin && it.userId == open.userId }
         // A composition that throws (the copy's mark cannot be read, or it says stopped and the file then cannot be opened
@@ -733,10 +734,26 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         engine.state.set(HELD_KEY, list.distinct().joinToString("\n") { "${it.first}|${it.second}" }.ifEmpty { null })
     }
 
+    /**
+     * Per held copy (origin, user id), the mark it got when it was last newly noted as held ([noteHeld]); a copy noted
+     * before this process started has none (0). A copy let go and held again gets a new mark, so a forget check given
+     * for the copy held before tells it apart ([ForgetStop.copies]). Kept in memory only: the forget checks it is
+     * compared for are kept in memory only too, and a new process hands out new ones.
+     */
+    private var heldMarks: Map<Pair<String, String>, Long> = emptyMap()
+    private var heldMarkLast = 0L
+
+    /** The mark of the copy of [userId] held at [origin] ([heldMarks]). */
+    private fun heldMark(origin: String, userId: String): Long = heldMarks[origin to userId] ?: 0L
+
     /** The vault of [userId] at [origin] is about to keep data on this device. */
     internal fun noteHeld(origin: String, userId: String) {
         val now = held()
-        if ((origin to userId) !in now) setHeld(now + (origin to userId))
+        if ((origin to userId) !in now) {
+            setHeld(now + (origin to userId))
+            heldMarkLast += 1
+            heldMarks = heldMarks + ((origin to userId) to heldMarkLast)
+        }
     }
 
     /**
@@ -1160,14 +1177,52 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // A key being set up for two-step sign-in belongs to the address it was made at.
         endAccountFlows()
         val old = lastKept
-        // The move completes whatever the vault's close threw, then throws it on.
+        // What waits in an open copy held in memory goes with the move: taken before the close, as a composition again takes it.
+        val taken = runCatching { waitingToCarry(from) }
+        // The move completes whatever the vault's close (or the taking) threw, then throws it on.
         val fault = closeCaught(vault)
-        afterClose({ fault }) {
+        afterClose({ firstOf(fault, taken.exceptionOrNull()) }) {
             keeper.session?.let { s -> if (old != null && old.origin == from) carryData(from, s.origin, old.userId) }
             keeper.session?.let { carryName(from, it.origin, it.userId) }
             lastKept = keeper.session
+            // The taken queue is kept as a lock keeps it, and the opening at the new address takes it from there: an opening
+            // that fails or does not compose leaves it for the next one, and a copy at rest opened there gets it too.
+            carryWaiting(from, taken.getOrNull())
             if (phase == AppPhase.UNLOCKED) openVault()
         }
+    }
+
+    /**
+     * What waits to be sent in the open copy of the session's account at [from] when that copy is held in memory only
+     * (a copy at rest keeps its queue in its file, which the move carries). Null where nothing waits there, or where the
+     * server's policy calls for the copy's wipe (as at a lock).
+     */
+    private fun waitingToCarry(from: String): QueuedCarry? {
+        val s = keeper.session ?: return null
+        val v = vault?.takeIf { !it.closed && !it.keptAtRest && !it.wipeOwed && it.origin == from && it.userId == s.userId } ?: return null
+        return v.queued().takeIf { unsentOf(it) > 0 }
+    }
+
+    /**
+     * A followed move from [from]: what waits of a copy held in memory goes with the session to its new address, for the
+     * same account only. What a lock kept at [from] is kept under the new address for the next opening there, and so is
+     * [taken] (the open copy's queue, taken before its close), as a lock keeps it: the next opening of the account at
+     * the new address takes it, once. Nothing of another account or another address is touched.
+     */
+    private fun carryWaiting(from: String, taken: QueuedCarry?) {
+        val s = keeper.session ?: return
+        waitingAcrossLock?.takeIf { it.origin == from && it.userId == s.userId }?.let { waitingAcrossLock = it.at(s.origin) }
+        val mine = taken?.takeIf { it.origin == from && it.userId == s.userId }?.at(s.origin) ?: return
+        waitingAcrossLock = mine
+    }
+
+    /** The same waiting changes, kept for the same account at [origin]. */
+    private fun QueuedCarry.at(origin: String): QueuedCarry = QueuedCarry(origin, userId, pending, staged, held, heldDeleted)
+
+    /** [first], with [second] kept as suppressed by it; [second] where there is no [first]. */
+    private fun firstOf(first: Throwable?, second: Throwable?): Throwable? {
+        if (first != null && second != null && first !== second) first.addSuppressed(second)
+        return first ?: second
     }
 
     /**
@@ -1179,13 +1234,16 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     internal fun moveHeld(from: String) {
         endAccountFlows()
         val old = lastKept
-        // The held move completes whatever the vault's close threw (the keeper's lock and the locked phase among it), then
-        // throws it on.
+        // What waits in an open copy held in memory is taken before the close and kept, as a lock keeps it, at the new address.
+        val taken = runCatching { waitingToCarry(from) }
+        // The held move completes whatever the vault's close (or the taking) threw (the keeper's lock and the locked phase
+        // among it), then throws it on.
         val fault = closeCaught(vault)
-        afterClose({ fault }) {
+        afterClose({ firstOf(fault, taken.exceptionOrNull()) }) {
             keeper.session?.let { s -> if (old != null && old.origin == from) carryData(from, s.origin, old.userId) }
             keeper.session?.let { carryName(from, it.origin, it.userId) }
             lastKept = keeper.session
+            carryWaiting(from, taken.getOrNull())
             if (phase == AppPhase.UNLOCKED) {
                 kitPart.drop()
                 keeper.lock()
@@ -2408,11 +2466,30 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             if (own == null || others.any { it == null }) null else own + others.sumOf { it ?: 0 }
         }
         val onlyLock = keptStopped && open == null && !othersStopped && heldAt(origin).all { it == kept?.userId }
-        return ForgetStop(keptStopped || othersStopped, count, keptStopped && open != null, onlyLock)
+        // Which copies the forgetting would delete, each with whether it is stopped: a yes covers these and no others.
+        // Each is read as above: the kept account's by its stop, another's (or a copy at rest beside memory) by its mark.
+        // Each carries the mark it got when it was last noted as held, so a copy let go and held again is not the same.
+        val copies = heldAt(origin).map { u ->
+            val byMark = u != kept?.userId || u == besides
+            HeldCopy(u, (byMark && (copyStopRead(origin, u) ?: true)) || (u == kept?.userId && keptStopped), heldMark(origin, u))
+        }.toSet()
+        return ForgetStop(keptStopped || othersStopped, count, keptStopped && open != null, onlyLock, copies)
     }
 
-    /** What [stopForForgetting] found at a server, as [io.silencelen.andvari.core.app.ForgetServerCheck] carries it. */
-    internal data class ForgetStop(val stopped: Boolean, val count: Int?, val open: Boolean, val onlyLockHidesCount: Boolean)
+    /**
+     * What [stopForForgetting] found at a server, as [io.silencelen.andvari.core.app.ForgetServerCheck] carries it, and
+     * [copies]: the copies held there.
+     */
+    internal data class ForgetStop(
+        val stopped: Boolean,
+        val count: Int?,
+        val open: Boolean,
+        val onlyLockHidesCount: Boolean,
+        val copies: Set<HeldCopy>,
+    )
+
+    /** A copy held at a server: its account's id, whether it is stopped, and the mark it got when it was last noted as held. */
+    internal data class HeldCopy(val userId: String, val stopped: Boolean, val mark: Long)
 
     /**
      * The kept account [userId]'s changes at [origin] that "Forget this server" deletes: as the sign-out counts them
