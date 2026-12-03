@@ -12,9 +12,9 @@ import io.silencelen.andvari.core.client.items.CopyDeletion
 /**
  * The road by which this device's copy of an account at rest is to be deleted, as the one deletion of a copy at rest
  * takes it ([EngineAppApi.deleteCopyAtRest]). A copy whose mark says that it stopped at a jump of the server's change
- * counter goes only by its person (decided on 24 November 2026: "no copy goes without its person"): the sign-out after
+ * counter goes only by its person (no copy goes without its person): the sign-out after
  * its question about the backup file was answered, "Keep me signed in" turned off after its question was answered, the
- * person's forgetting of the server, and (decided on 26 November 2026, so that no stopped copy is left at rest with
+ * person's forgetting of the server, and (so that no stopped copy is left at rest with
  * nothing on the device that leads to it) the forgetting after a deletion whose outcome is not known, the forgetting of
  * an earlier account, and the deletion of the account its server confirmed; and the removal of an account a phone holds
  * as its server's operator, whose confirmation says that this phone's copy is deleted. Each is a [StopEnd], made only from the
@@ -42,14 +42,14 @@ internal sealed class CopyRoad(
 
             /**
              * "Keep me signed in" turned off after the person answered [confirmed]: the file goes, and the account's kept
-             * records with it as at a sign-out (decided on 26 November 2026). The person stays signed in: the logins the
+             * records with it as at a sign-out. The person stays signed in: the logins the
              * phone caught and their key stay.
              */
             fun afterKeepOffQuestion(@Suppress("UNUSED_PARAMETER") confirmed: KeepOffCheck): CopyRoad = StopEnd(CopyDeletion.SIGNED_OUT, null)
 
             /**
              * "Forget this server", confirmed for [confirmed], the server on show: the logins caught for every account of that
-             * server go, and only those (decided on 26 November 2026).
+             * server go, and only those.
              */
             fun forgettingTheServer(@Suppress("UNUSED_PARAMETER") confirmed: InstanceSnapshot): CopyRoad =
                 StopEnd(CopyDeletion.FORGOT_SERVER, CaughtLoginsGo.THE_SERVERS)
@@ -72,7 +72,7 @@ internal sealed class CopyRoad(
             /**
              * "Forget the earlier account on this device", of [confirmed], the confirmation the person took: a stop's end only
              * where that confirmation said that the stopped copy goes ([EarlierAccountKnown.restoredStop]). Either way the
-             * logins caught for that account go, and only those (decided on 26 November 2026).
+             * logins caught for that account go, and only those.
              */
             fun forgettingTheEarlierAccount(confirmed: EarlierAccountKnown): CopyRoad =
                 if (confirmed.restoredStop) StopEnd(CopyDeletion.FORGOT_SERVER, CaughtLoginsGo.THE_ACCOUNTS)
@@ -83,7 +83,7 @@ internal sealed class CopyRoad(
              * confirmed (kept at rest, so a deletion a stop cut is finished by the same end). It asks nothing about a backup
              * file and cannot: a copy stopped after the deletion's question came after it (the deletion is not offered on a
              * stopped copy), and the account's keys are forgotten with the deletion, so the copy could never be opened again
-             * on this device. The logins caught for that account go, and only those (decided on 26 November 2026).
+             * on this device. The logins caught for that account go, and only those.
              */
             fun afterConfirmedDeletion(@Suppress("UNUSED_PARAMETER") confirmed: EngineAccountSettings.Companion.DeletionMark): CopyRoad =
                 StopEnd(CopyDeletion.ACCOUNT_DELETED, CaughtLoginsGo.THE_ACCOUNTS)

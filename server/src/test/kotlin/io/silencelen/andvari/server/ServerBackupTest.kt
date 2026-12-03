@@ -42,7 +42,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * `andvari admin backup [--keep N]`, the nightly snapshot as a command of the server (decided on 2026-11-22).
+ * `andvari admin backup [--keep N]`, the nightly snapshot as a command of the server.
  *
  * Real in every test: the data folder and the database, made by the product's own setup; the SQLite library and the
  * driver the server uses; the files, links and folders in the backup folder; the server's own `Db` for the sentence a

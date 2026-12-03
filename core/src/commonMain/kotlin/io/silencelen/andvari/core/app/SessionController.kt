@@ -309,7 +309,7 @@ open class SessionController(
 
     /**
      * The app left the foreground: the vault locks (a suspended app cannot run the idle timer). True when the lock waits
-     * for running work, an upload most of all (H08; owner decision 2026-11-12): it lands when the work ends, or
+     * for running work, an upload most of all (H08): it lands when the work ends, or
      * [AttachmentRules.BACKGROUND_GRACE_MS] after the app left, whichever is first. The host keeps the app running
      * meanwhile (on iOS a background task) and calls [backgroundTimeEnded] if the system's time runs out first. The
      * screen is covered at once.
@@ -1188,7 +1188,7 @@ open class SessionController(
         ActionResult.Ok
     }
 
-    // ---- attachments (spec 02 §6; owner decision 2026-11-12) ----
+    // ---- attachments (spec 02 §6) ----
 
     /**
      * The files of the item an editor has open: the kept files it takes off, and the files it adds, each encrypted under a

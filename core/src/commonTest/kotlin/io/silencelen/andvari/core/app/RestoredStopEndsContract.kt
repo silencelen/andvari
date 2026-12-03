@@ -88,7 +88,7 @@ abstract class RestoredStopEndsContract {
     protected abstract suspend fun stoppedOpen(desktop: Boolean = false, deletionUnknownFirst: Boolean = false, jump: Boolean = true, waiting: Boolean = false): Bed
 
     /**
-     * "Forget this server" over a stopped copy asks as the sign-out does (decided on 26 November 2026): unconfirmed it
+     * "Forget this server" over a stopped copy asks as the sign-out does: unconfirmed it
      * deletes nothing; its check asks about the backup file, offers the way to it while the vault is open, and counts what
      * goes as the sign-out counts it; confirmed, the server is forgotten.
      */
@@ -349,8 +349,8 @@ abstract class RestoredStopEndsContract {
     }
 
     /**
-     * On a computer, the question before "Keep me signed in" goes off over a stopped copy, open then locked (decided on
-     * 26 November 2026): open, its line, the way to the backup file and the count as the sign-out counts it; locked, its
+     * On a computer, the question before "Keep me signed in" goes off over a stopped copy, open then locked:
+     * open, its line, the way to the backup file and the count as the sign-out counts it; locked, its
      * own line and the line that it cannot count, with no backup file. The question shown while open is STALE after a lock.
      */
     @Test fun theKeepOffQuestionCountsWhatGoesOpenAndSaysWhileLockedThatItCannot() = runBlocking<Unit> {
@@ -377,7 +377,7 @@ abstract class RestoredStopEndsContract {
 
     /**
      * On a computer, after the answer to the question before "Keep me signed in" goes off and the switch: the change that
-     * waited in the stopped copy went with it, as at a sign-out (decided on 26 November 2026). Nothing of it waits in the
+     * waited in the stopped copy went with it, as at a sign-out. Nothing of it waits in the
      * vault in memory, and the sign-out counts none. The twin, in the same bed first: one waits before.
      */
     @Test fun afterKeepOffTheChangesWaitingGoWithTheCopy() = runBlocking<Unit> {
@@ -489,8 +489,8 @@ abstract class RestoredStopEndsContract {
     }
 
     /**
-     * Under a rule that forbids copies, the stopped copy stays within its person's reach until the sign-out (decided on
-     * 23 November 2026: "the operator's rule waits for the sign-out"): the unlock opens it stopped and read-only, a save
+     * Under a rule that forbids copies, the stopped copy stays within its person's reach until the sign-out, because the
+     * operator's rule waits for it: the unlock opens it stopped and read-only, a save
      * made there is answered as before the rule, and the sign-out asks about the backup file first, then ends. The twin,
      * in the same bed first: the same save before the rule.
      */

@@ -104,7 +104,7 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         } else if (preview.accountItemsBeside > 0) {
             line("  this account already holds ${preview.accountItemsBeside} items that no restore of this file on this device stored; a restore adds the backup's items beside them and replaces nothing, so an item in both will be there twice")
         }
-        // In the desktop's words (decided on 25 November 2026), with "chosen" where the desktop says "ticked".
+        // In the desktop's words, with "chosen" where the desktop says "ticked".
         if (preview.refused.isNotEmpty()) line("  Refused by the server in an earlier restore: ${names(preview.refused)}. Where their vault can be chosen, the restore tries them again.")
         leftOutLines(preview.leftOut).forEach(::line)
 
@@ -160,7 +160,7 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         }
         if (done.refused.isNotEmpty()) line("  not stored, kept to try again (run the same command again): ${names(done.refused)}")
         leftOutLines(done.leftOut).forEach(::line)
-        // Items the server refused: the run did not do all it was asked, and a script can tell (decided on 23 November 2026).
+        // Items the server refused: the run did not do all it was asked, and a script can tell.
         val status = if (done.refused.isEmpty()) 0 else 1
         if (asJson) {
             c.term.json(document(buildJsonObject {
@@ -182,13 +182,13 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
 
     private fun code(why: ItemFailure) = AccountSession.code(why)
 
-    /** [n] and its noun: [one] for a count of one (decided on 23 November 2026), [more] for none and for more. */
+    /** [n] and its noun: [one] for a count of one, [more] for none and for more. */
     private fun count(n: Int, one: String, more: String) = "$n ${if (n == 1) one else more}"
 
     /** Refused items by name, with the server's reason. */
     private fun names(items: List<RefusedItem>) = items.joinToString(", ") { "“${it.name}”" + (it.reason?.let { r -> " ($r)" } ?: "") }
 
-    /** What of the file is left out, one line per kind with its count (drafts awaiting the owner's words). */
+    /** What of the file is left out, one line per kind with its count (draft text; final wording to come). */
     private fun leftOutLines(l: RestoreLeftOut): List<String> = listOfNotNull(
         l.vaultsTwice.takeIf { it > 0 }?.let { "  ⟦Left out, as the file names their id twice: $it vaults⟧" },
         l.itemsTwice.takeIf { it > 0 }?.let { "  ⟦Left out, as the file names their id twice: $it items⟧" },
@@ -213,7 +213,7 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
             "the account's space is checked on a fresh sync, which did not complete (${code(stop.why)}): nothing was written. Run the command again",
         )
         RestoreStop.NoPersonalVault -> CliError("this account has no personal vault in force")
-        // These two say what is true whether or not anything reached the server (decided on 25 November 2026).
+        // These two say what is true whether or not anything reached the server.
         is RestoreStop.BatchRefused -> CliError("batch ${stop.batch} of “${stop.vaultName}” is not confirmed as stored in the account: ${stop.why?.let(::code) ?: "bad_item"} (run the same command again to resume)")
         is RestoreStop.AttachmentKeyUnopenable -> CliError("the restore plan's key for attachment “${stop.name}” does not open as this account's: nothing uploaded")
         is RestoreStop.AttachmentUnreadable -> CliError("attachment “${stop.name}” in the file does not open: ${stop.code}")
@@ -231,11 +231,11 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         /** What the account holds changed between the preview and the run: nothing was sent. */
         const val CHANGED = "what this account holds changed after the preview was made: nothing was sent; run the command again for what is left now"
 
-        /** A draft awaiting the owner's words: ids given with `--vaults` that are no vault of the file, each as it was given. */
+        /** Draft text; final wording to come. Ids given with `--vaults` that are no vault of the file, each as it was given. */
         fun vaultsNotInFile(ids: List<String>) =
             "⟦--vaults names ${ids.joinToString(", ") { "“$it”" }}, which is no vault of this backup: nothing was sent or written⟧"
 
-        /** A draft awaiting the owner's words: the file's id is not the form an andvari app writes. */
+        /** Draft text; final wording to come. The file's id is not the form an andvari app writes. */
         const val FILE_ID_REFUSED = "⟦Restore: this file is refused, as its file id is not the form every andvari app writes; nothing was read or written⟧"
     }
 }

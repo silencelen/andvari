@@ -35,7 +35,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17) over the real engine, as the screens reach it: a
+ * "Forget the earlier account on this device" over the real engine, as the screens reach it: a
  * flow the screens drop ends its hold on the address, so the forgetting is not refused as "something is under way"
  * afterwards; a remade account under an address this device knows is refused with both possibilities and the offer;
  * nothing is forgotten before the second confirmation, nor across a lock; after it nothing of the earlier account is left,
@@ -250,7 +250,7 @@ class EngineForgetEarlierTest {
         assertTrue(d.entry.askToForgetEarlierAccount(offer))
         assertEquals(ForgetEarlierResult.FORGOTTEN, d.entry.forgetEarlierAccount(assertNotNull(d.snapshot.earlierAccount)))
         // Before (the engine's call alone): the account's state copy, its mirror and its name stayed, keyed by the user id a
-        // server could serve again. Only the record of its identity key stays, as the server's (decided on 2026-11-19).
+        // server could serve again. Only the record of its identity key stays, as the server's.
         val kept = listOf(SessionKeeper.EARLIER_IDENTITY_PREFIX + server.origin + "|" + earlier)
         assertEquals(kept, left())
         // The new account opens here, and nothing it is given was kept from the earlier one.

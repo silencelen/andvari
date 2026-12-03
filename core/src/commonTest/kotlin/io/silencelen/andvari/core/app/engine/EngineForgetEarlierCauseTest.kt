@@ -38,7 +38,7 @@ import kotlin.test.assertTrue
 
 /**
  * "Forget the earlier account on this device" is offered only where the server serves ANOTHER account (by its id) than the
- * one this device ties the address to (decided on 2026-11-19), over the real engine and its test server. Where the server
+ * one this device ties the address to, over the real engine and its test server. Where the server
  * serves the SAME account under another identity key, the refusal is the identity fault and nothing is offered: that is the
  * substitution the record exists to stop, and an account deleted and made again never comes back under its old id. After a
  * forgetting the earlier account's key stays on record, so that account is refused under another key there also then.

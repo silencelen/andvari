@@ -641,7 +641,7 @@ class RestoreScreensTest {
         assertFalse(unknown in end)
     }
 
-    // ---- a restore stopped half-way goes on after the app was closed (the approved sentence, decided on 22 November 2026) ----
+    // ---- a restore stopped half-way goes on after the app was closed (the approved sentence) ----
 
     /** "Keep me signed in" ticked as the person ticks it (a file only this account can read), in this run. */
     private fun keepOn(w: World) {

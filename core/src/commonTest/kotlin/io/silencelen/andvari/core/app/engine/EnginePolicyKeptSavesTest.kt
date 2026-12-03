@@ -59,7 +59,7 @@ import kotlin.test.assertTrue
 
 /**
  * Saves with files that a lock cut short ("kept saves"), on a device whose server's policy then forbids keeping data:
- * they are part of the one attempt before the copy is removed (decided on 2026-11-17 and 2026-11-18). The attempt
+ * they are part of the one attempt before the copy is removed. The attempt
  * finishes each one as one more change of its pass, its files first and then its item, with no drain of the item engine
  * and no conflict copy; one that is not finished is counted as not sent. And a save that the removal stopped before its
  * change was queued is said as not made. Over the real engine and a server that keeps the files and items it is sent.

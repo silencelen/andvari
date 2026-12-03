@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 /**
- * Every number at the end of a restore counts what the server kept, each thing once (decided on 23 November 2026): the
+ * Every number at the end of a restore counts what the server kept, each thing once: the
  * attached files restored are those of the items this run stored, each once; the files taken off are those of the
  * vaults this run stored into or brought to their end.
  */

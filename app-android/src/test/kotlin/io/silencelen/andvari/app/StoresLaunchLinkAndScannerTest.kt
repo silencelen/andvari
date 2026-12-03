@@ -28,8 +28,8 @@ class StoresLaunchLinkAndScannerTest {
     fun theOldSessionStoreIsNotConstructedByTheFillLogOrASave() {
         assertFalse(code("autofill/AutofillDebugLog.kt").contains("SessionStore("), "the fill log's armed check")
         val save = code("autofill/SaveConfirmActivity.kt")
-        val guard = save.indexOf("if (OLD_SAVE_CONFIRM_RETIRED) { finish(); return }")
-        assertTrue(guard in 0 until save.indexOf("SessionStore("), "a save attempt is refused before the old store")
+        assertTrue(save.contains("if (OLD_SAVE_CONFIRM_RETIRED) { finish(); return }"), "a save attempt is refused at once")
+        assertFalse(save.contains("SessionStore"), "and the save confirm names no old store at all")
     }
 
     @Test

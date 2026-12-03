@@ -24,8 +24,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * A server's policy that forbids a copy on devices waits for the sign-out of a stopped copy (decided on 24 November
- * 2026: "the stop comes first: no copy goes without its person ... the operator's rule waits for the sign-out"): at an
+ * A server's policy that forbids a copy on devices waits for the sign-out of a stopped copy, because the stop comes first
+ * and no copy goes without its person: at an
  * unlock nothing of a stopped copy is sent or deleted, and no line says that a copy was removed or is being removed.
  */
 class EngineRestoredStopPolicyTest {

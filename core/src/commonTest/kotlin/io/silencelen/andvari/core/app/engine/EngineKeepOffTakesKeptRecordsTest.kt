@@ -27,8 +27,8 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * "Keep me signed in" turned off over a copy stopped at a jump of the server's change counter (decided on 26 November
- * 2026): what waits there is deleted as at a sign-out, the account's kept records with it, and the question counts what
+ * "Keep me signed in" turned off over a copy stopped at a jump of the server's change counter:
+ * what waits there is deleted as at a sign-out, the account's kept records with it, and the question counts what
  * goes as the sign-out's check counts it. Nothing of what was counted as going reaches the server afterwards.
  */
 class EngineKeepOffTakesKeptRecordsTest {

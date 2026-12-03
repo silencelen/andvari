@@ -159,7 +159,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
     }
 
     override suspend fun forgetServer(instance: InstanceSnapshot): PlainResult {
-        // As the engine: a stopped copy there (decided on 26 November 2026), or changes not sent that would go with the copy,
+        // As the engine: a stopped copy there, or changes not sent that would go with the copy,
         // go only after the person confirmed the check.
         if (forgetServerCheck(instance)?.needsConfirmation == true) return PlainResult.UNSENT_NOT_CONFIRMED
         return forgetServerNow(instance)
@@ -563,7 +563,7 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
             app.publish()
             return TwoStepResult.NOT_PENDING
         }
-        // As the engine: a code alone is no longer enough (decided on 2026-11-16), and nothing is sent.
+        // As the engine: a code alone is no longer enough, and nothing is sent.
         TwoStepResult.PASSWORD_NEEDED
     }
 

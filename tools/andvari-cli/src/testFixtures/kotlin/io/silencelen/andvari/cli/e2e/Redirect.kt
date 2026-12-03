@@ -13,8 +13,8 @@ import io.ktor.http.Url
  * any other host is refused, never sent.
  *
  * **The limit.** The request names [dial], not [origin], in its `Host` header: ktor's Java engine drops a `Host` header
- * the caller sets, and the library that could name the origin (ktor's CIO engine) was declined by the owner on
- * 2026-11-15. Nothing the tests prove rests on it: the hostile proxy names the origin to the server itself,
+ * the caller sets, and the library that could name the origin (ktor's CIO engine) is not used by this tool.
+ * Nothing the tests prove rests on it: the hostile proxy names the origin to the server itself,
  * and the server does not read `Host`. The tool's own `--connect` therefore refuses any address but the origin's own.
  */
 object Redirect {

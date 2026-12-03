@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
  * merely a member of would have moved the ledger under a key every OTHER member of that vault
  * already holds — a colluding housemate could then read the victim's per-item behavioural log.
  *
- * The owner's decision is the cheap refusal: never adopt a vault whose VK arrived by member grant
+ * The rule is the cheap refusal: never adopt a vault whose VK arrived by member grant
  * (`sealedVk`) as the personal vault, on core and web identically. These cases pin that against
  * the real crypto — including the co-member decrypt attempt the row is actually about — so a
  * revert to "first row the server calls personal" fails here rather than in the field.
@@ -92,7 +92,7 @@ class UsagePersonalVaultProvenanceTest {
         runCatching { device.applyPersonalWrap(device.buildPersonalWrap(shared.vaultId)) }
 
         assertEquals("", device.personalVaultId, "a member-granted vault must never be adopted as personal")
-        // Fail-closed, per the owner's decision: no personal vault means no ledger, which callers
+        // Fail-closed: no personal vault means no ledger, which callers
         // already render as "—". Silently keying the ledger from the housemates' VK is the bug.
         assertTrue(runCatching { device.sealUsage("{}".encodeToByteArray()) }.isFailure, "no personal vault ⇒ no ledger, not a ledger under the wrong key")
 

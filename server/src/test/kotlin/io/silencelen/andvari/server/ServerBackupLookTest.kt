@@ -24,7 +24,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The first step of `andvari admin backup`, the look at `server.lock` (decided on 2026-11-22): a snapshot is taken only
+ * The first step of `andvari admin backup`, the look at `server.lock`: a snapshot is taken only
  * while a running server holds the database. The holder in every test here is the server's real start (`java … MainKt`,
  * the program the image runs) in a process of its own, on a real data folder made by the product's own setup, stopped by
  * the real SIGTERM or SIGKILL or dying at its listen; the command is the real program in a process of its own, except

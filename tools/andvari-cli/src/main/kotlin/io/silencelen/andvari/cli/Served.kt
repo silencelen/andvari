@@ -53,7 +53,7 @@ class ShownRequest internal constructor(
 
     companion object {
         /**
-         * The line (the tool's own sentence, not yet on the wording page; it replaces the shared console's words there,
+         * The line (Draft text; final wording to come. It replaces the shared console's words there,
          * entry NK8, which say that both sheets are needed, also where no sheet opens the copy): `{0}` the fingerprint the
          * server names for the copy, `{1}` the one the pinned card names. At this row the tool knows only those two: not
          * how the key changed. It leads with "The server says": the fingerprint is the server's word. What follows is what

@@ -1785,7 +1785,7 @@ internal class FakeEntry(private val app: FakeAppApi) : EntryApi {
         offered?.let { e -> app.entryScreen?.let { on -> earlier = offerOf(e.origin, e.instance, e.email, on, confirming = false); app.publish() } }
     }
 
-    // ---- "Forget the earlier account on this device" (decided on 2026-11-17), as the engine plays it ----
+    // ---- "Forget the earlier account on this device", as the engine plays it ----
 
     /** The offer, with the screen whose refusal raised it ([FakeScript.earlierAccountKnown]); null when none stands. */
     private var earlier: io.silencelen.andvari.core.app.EarlierAccountKnown? = null

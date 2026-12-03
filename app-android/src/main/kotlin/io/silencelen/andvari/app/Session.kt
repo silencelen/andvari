@@ -2,6 +2,7 @@ package io.silencelen.andvari.app
 
 import android.content.Context
 import io.silencelen.andvari.app.autofill.AppSignerBindings
+import io.silencelen.andvari.app.trust.BuildConstants
 import android.os.SystemClock
 import android.provider.Settings
 import io.silencelen.andvari.core.client.SelfIdentityPin
@@ -44,7 +45,7 @@ typealias Session = StoredSession
  */
 class SessionStore(context: Context) : SessionPersistence {
     private val prefs = context.getSharedPreferences("andvari", Context.MODE_PRIVATE)
-    // A12 (row 74): read-only use — the boot count for quick-unlock freshness.
+    // Read-only use: the boot count for quick-unlock freshness.
     private val appContext: Context = context.applicationContext ?: context
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -55,36 +56,22 @@ class SessionStore(context: Context) : SessionPersistence {
     private var originKeyMemo: Pair<String, String>? = null
 
     init {
-        // ORDER IS LOAD-BEARING (design 2026-07-15 §4.2 adoption + §6 migration — both one-shot):
-        // the shipped-default rewrite MUST run BEFORE the namespace adoption, so the adoption
-        // files the legacy unscoped data under the POST-rewrite origin's key.
-        //
-        // ── §6 migration + §4.2 adoption ORDERING (Wave-4 DONE) ─────────────────────────────
-        // migrateDefaultOnce() is v2 (LAN|tailnet → public default). It MUST stay ahead of
-        // adoptNamespacesOnce() so a pre-namespacing install rewrites baseUrl FIRST, then adopts its
-        // unscoped data under the PUBLIC origin's key. For the common bundled-release path (W2/3/4 ship
-        // together) that's the whole story — no install cached under a legacy key before this swap. But
-        // migrateDefaultOnce ALSO runs the §6.2 carry as defense-in-depth for the one exception: a
-        // dev/test profile that ran an intermediate namespacing build under the tailnet key — see
-        // [carryLegacyNamespaceToPublic].
-        // ─────────────────────────────────────────────────────────────────────────────────────
-        //
-        // Living in the constructor (not MainActivity.onCreate) is deliberate: the autofill
+        // The §4.2 namespace adoption (one-shot) files any unscoped data under the origin the app
+        // dials. Living in the constructor (not MainActivity.onCreate) is deliberate: the autofill
         // entry points build their own SessionStore and may be the FIRST code to run after an
         // app update — every reader of the scoped layout must be preceded by the adoption, and
         // the constructor is the one choke point all of them share.
-        migrateDefaultOnce(context.noBackupFilesDir)
         adoptNamespacesOnce(context.noBackupFilesDir)
-        // F8: a stored session now owns its origin. After the default-URL rewrite above, so a
-        // session carried over a migrated default takes the origin the app actually dials.
+        // F8: a stored session now owns its origin. After the adoption above, so a session saved
+        // before this rule takes the origin the app actually dials.
         backfillSessionOrigin()
-        // A11 (q08): bind a pre-A11 self-identity pin to the saved session's email (after the adoption, so it
+        // Bind an older, email-less self-identity pin to the saved session's email (after the adoption, so it
         // lands in the namespace the app will read).
         runCatching { bindLegacySelfIdentity() }
     }
 
     override var baseUrl: String
-        get() = prefs.getString("baseUrl", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+        get() = prefs.getString("baseUrl", BuildConstants.PUBLIC_ORIGIN) ?: BuildConstants.PUBLIC_ORIGIN
         set(v) = prefs.edit().putString("baseUrl", v).apply()
 
     override fun moveOrigin(origin: String) {
@@ -190,7 +177,7 @@ class SessionStore(context: Context) : SessionPersistence {
         set(v) = prefs.edit().putLong("qu_highWater", v).apply()
 
     /**
-     * A2 hardening (review 2026-07-10 [2]): the last SERVER-ATTESTED wall time (`ClientPolicy
+     * The last SERVER-ATTESTED wall time (`ClientPolicy
      * .serverTime`), monotonically non-decreasing. `highWaterWallMs` only ratchets from the
      * DEVICE clock as the app observes it, so a phone left dormant (app never foregrounded)
      * freezes it — and a reboot voids the elapsedRealtime cross-check. An attacker could then
@@ -239,11 +226,11 @@ class SessionStore(context: Context) : SessionPersistence {
     fun stampBootRefMs(userId: String): Long =
         prefs.getLong(ns(currentOriginKey(), "qu_stampBoot_$userId"), 0L)
 
-    /** A12 (row 74): `Settings.Global.BOOT_COUNT` at the last stamp (-1 = unknown / pre-A12). */
+    /** `Settings.Global.BOOT_COUNT` at the last stamp (-1 = unknown, or a stamp older than this field). */
     fun stampBootCount(userId: String): Int =
         prefs.getInt(ns(currentOriginKey(), "qu_stampBootCount_$userId"), -1)
 
-    /** A12 (row 74): the device's boot count — the boot identity the wall clock cannot fake. -1 when
+    /** The device's boot count — the boot identity the wall clock cannot fake. -1 when
      *  the platform does not expose it (freshness then falls back to the clock-derived reference
      *  behind the always-on monotonic belt). */
     fun bootCountNow(): Int =
@@ -381,7 +368,7 @@ class SessionStore(context: Context) : SessionPersistence {
 
     override fun save(s: Session) {
         synchronized(SESSION_LOCK) {
-            // A14 review N5: another account saved over this one starts with no app-fill bindings.
+            // Another account saved over this one starts with no app-fill bindings.
             val prior = prefs.getString("userId", null)
             if (!prior.isNullOrEmpty() && prior != s.userId) runCatching { AppSignerBindings.clearAll(appContext) }
             prefs.edit()
@@ -427,7 +414,7 @@ class SessionStore(context: Context) : SessionPersistence {
             ?.takeIf { runCatching { io.silencelen.andvari.core.client.KdfUpgrade.requireServerKdfParams(it.kdfParams) }.isSuccess }
 
     /**
-     * Design §2.4 (security review 2026-10, root cause A): the seed-derived identityPub this device saw
+     * Design §2.4: the seed-derived identityPub this device saw
      * the first time it unlocked [userId] on the current origin ([SelfIdentityPin]). PUBLIC data, and
      * deliberately NOT removed by [clear] / [clearAccountKeys] / a revocation purge: an admin recovery
      * revokes every session first, and a pin wiped with the session would protect nothing.
@@ -438,12 +425,12 @@ class SessionStore(context: Context) : SessionPersistence {
     }
 
     /** Record the pin once, from an unlock that passed; never overwritten afterwards. Also binds the email the
-     *  user TYPED (security review 2026-10, branch A11, q08) to this (userId, identityPub), once. */
+     *  user TYPED to this (userId, identityPub), once. */
     fun recordSelfIdentityPub(userId: String, email: String, account: io.silencelen.andvari.core.client.Account) =
         selfIdentityStore(currentOriginKey()).record(userId, email, account)
 
     /**
-     * A11 (q08): the pre-A11 pin was keyed by the server-chosen login userId alone, so a server answering the same
+     * An older pin was keyed by the server-chosen login userId alone, so a server answering the same
      * email with a new userId met a pin miss and its identity became the new pin. [selfIdentityPub] now also checks
      * the email binding ([io.silencelen.andvari.core.client.SelfIdentityPin.KeyValueStore]); this migration binds
      * the saved session's existing pin to its email while the session still exists (idempotent; called from init
@@ -476,7 +463,7 @@ class SessionStore(context: Context) : SessionPersistence {
      */
     override fun clear() {
         synchronized(SESSION_LOCK) {
-            // A14 review N5: every path that ends the session lands here (sign-out, a definitive 401, the
+            // Every path that ends the session lands here (sign-out, a definitive 401, the
             // revocation purge, a refused refresh) — the apps this member confirmed end with it.
             runCatching { AppSignerBindings.clearAll(appContext) }
             val ok = currentOriginKey()
@@ -497,7 +484,7 @@ class SessionStore(context: Context) : SessionPersistence {
      */
     override fun clearSessionTokens() {
         synchronized(SESSION_LOCK) {
-            runCatching { AppSignerBindings.clearAll(appContext) } // A14 review N5: a server switch ends the session too
+            runCatching { AppSignerBindings.clearAll(appContext) } // a server switch ends the session too
             prefs.edit().remove("userId").remove("email").remove("accessToken").remove("refreshToken").remove(SESSION_ORIGIN)
                 .remove("mustChangePassword").apply()
         }
@@ -518,7 +505,7 @@ class SessionStore(context: Context) : SessionPersistence {
     }
 
     /**
-     * Review round 2: the compare and the write in one step. Every writer of the stored session holds the
+     * The compare and the write in one step. Every writer of the stored session holds the
      * same lock (process-wide: the main app and the autofill entry points each build their own store over
      * one preferences file), so a concurrent save or clear cannot slip between the check and the write.
      */
@@ -582,7 +569,7 @@ class SessionStore(context: Context) : SessionPersistence {
 
         override fun clearPasswordStamp(userId: String) = clearFullPasswordStamp(key, userId)
 
-        /** As [selfIdentityPub]: the legacy pin is bound to its email before every use (A11, q08). */
+        /** As [selfIdentityPub]: the legacy pin is bound to its email before every use. */
         override fun identityPins(): SelfIdentityPin.KeyValueStore {
             bindLegacySelfIdentity()
             return selfIdentityStore(key)
@@ -590,76 +577,11 @@ class SessionStore(context: Context) : SessionPersistence {
     }
 
     /**
-     * Wave-4 v2 (design §6): one-time bump of the persisted server URL from EITHER historical shipped
-     * default (the LAN host OR the tailnet HTTPS host) to the public reference default. Only the
-     * two exact legacy defaults rewrite — a deliberate custom URL (a self-hoster's) is left alone. Runs
-     * from `init` BEFORE [adoptNamespacesOnce] (see the ordering note there), so a pre-namespacing
-     * install's unscoped data adopts under the PUBLIC origin's key. A new flag (`baseUrlMigratedPublic`)
-     * — the retired v1 `baseUrlMigratedTailnet` one-shot may have already fired (bumping LAN→tailnet),
-     * so v2 must re-run for those installs to carry tailnet→public; the old flag is left orphaned.
-     * After the rewrite, [carryLegacyNamespaceToPublic] runs as §6.2 defense-in-depth: it fires ONLY if a
-     * dev/test profile ran an intermediate namespacing build under a legacy key before this swap (the
-     * bundled release makes that the exception, not the rule) — otherwise a no-op.
-     */
-    private fun migrateDefaultOnce(noBackupDir: File) {
-        if (prefs.getBoolean("baseUrlMigratedPublic", false)) return
-        val cur = prefs.getString("baseUrl", null)
-        val rewrite = cur == LEGACY_LAN_DEFAULT || cur == LEGACY_DEFAULT_TAILNET
-        if (rewrite) prefs.edit().putString("baseUrl", DEFAULT_BASE_URL).apply()
-        prefs.edit().putBoolean("baseUrlMigratedPublic", true).apply()
-        if (rewrite) carryLegacyNamespaceToPublic(noBackupDir)
-    }
-
-    /**
-     * §6.2 defense-in-depth (review 2026-07-16) — the twin of DesktopSessionStore.carryLegacyNamespace
-     * ToPublic. If an INTERMEDIATE namespacing build (W2/W3, run on a dev/test profile BEFORE this swap)
-     * already adopted this install's data under a LEGACY origin key, move that namespace to the PUBLIC
-     * key — else the tailnet→public rewrite strands the offline cache AND the durable outbound mutation
-     * queue (permanent loss of unsynced edits). Fires ONLY when the public ns is ABSENT and a legacy ns
-     * EXISTS — a no-op for the common bundled-release path. The quick-unlock Keystore alias is hardware
-     * -bound + can't be renamed; its blob records its own alias, so the moved meta still resolves it
-     * (worst case a re-enrolled quick-unlock, never data loss).
-     */
-    private fun carryLegacyNamespaceToPublic(noBackupDir: File) {
-        val nsRoot = File(noBackupDir, "ns")
-        val publicKey = OriginNamespace.originKey(DEFAULT_BASE_URL)
-        val publicDir = File(nsRoot, OriginNamespace.pathSafe(publicKey))
-        if (publicDir.exists()) return // the public origin already owns a namespace — never clobber it
-        for (legacy in listOf(LEGACY_DEFAULT_TAILNET, LEGACY_LAN_DEFAULT)) {
-            val legacyKey = OriginNamespace.originKey(legacy)
-            if (legacyKey == publicKey) continue
-            val legacyDir = File(nsRoot, OriginNamespace.pathSafe(legacyKey))
-            if (!legacyDir.isDirectory) continue
-            runCatching {
-                if (!legacyDir.renameTo(publicDir)) { legacyDir.copyRecursively(publicDir, overwrite = false); legacyDir.deleteRecursively() }
-            }
-            // carry the per-origin SharedPreferences: ns.<legacyKey>.* → ns.<publicKey>.*
-            val fromPrefix = "ns.$legacyKey."
-            val toPrefix = "ns.$publicKey."
-            val edit = prefs.edit()
-            for ((k, v) in prefs.all) {
-                if (!k.startsWith(fromPrefix)) continue
-                val nk = toPrefix + k.removePrefix(fromPrefix)
-                if (!prefs.contains(nk)) when (v) {
-                    is Boolean -> edit.putBoolean(nk, v)
-                    is Int -> edit.putInt(nk, v)
-                    is Long -> edit.putLong(nk, v)
-                    is String -> edit.putString(nk, v)
-                    else -> {}
-                }
-                edit.remove(k)
-            }
-            edit.apply()
-            return // at most one legacy source (v1 collapses LAN→tailnet, so it is the tailnet key in practice)
-        }
-    }
-
-    /**
      * Adoption one-shot (design 2026-07-15 §4.2, `nsAdoptedOnce`): on the first run of a
      * namespacing-aware build, move the legacy UNSCOPED layout into the CURRENT origin's
      * namespace — the pre-namespacing install only ever talked to its `baseUrl` server, so
-     * everything it persisted belongs to that origin by construction. Runs AFTER
-     * [migrateDefaultOnce] (see the init-block ordering + Wave-4 coupling note).
+     * everything it persisted belongs to that origin by construction. Runs from `init`, before
+     * any reader of the scoped layout (see the note there).
      *
      * Two halves, files first: a death between them leaves the flag UNSET and the next start
      * re-runs both (file moves are rename-only + skip-if-destination-exists, so the retry is
@@ -725,20 +647,11 @@ class SessionStore(context: Context) : SessionPersistence {
     }
 
     companion object {
-        // Wave-4 public default (design §5.5/§6): the reference instance, reachable from ANY network.
-        // RELEASE-GATED — a build carrying this must not ship until the reference origin is promoted to
-        // full service (§6.3 live /client-policy probe) + the §7.4 env flip; otherwise a migrated install
-        // lands on the break-glass régime that refuses refresh/recovery/sharing and demands TOTP.
-        const val DEFAULT_BASE_URL = "https://andvari.monahanhosting.com"
         /** F8: the origin that issued the stored session. Written and removed with the session. */
         private const val SESSION_ORIGIN = "sessionOrigin"
 
-        /** Review round 2: held by every writer of the stored session, across every store in the process. */
+        /** Held by every writer of the stored session, across every store in the process. */
         private val SESSION_LOCK = Any()
-        // Historical SHIPPED defaults — kept ONLY as migrateDefaultOnce match-targets (never dialed;
-        // §5.5 release-gate carve-out for the tailnet/LAN literals).
-        private const val LEGACY_LAN_DEFAULT = "http://192.168.2.122:8080"
-        private const val LEGACY_DEFAULT_TAILNET = "https://andvari.taila2dff2.ts.net"
 
         /** Unscoped keys the §4.2 adoption moves under the origin prefix (see the class doc). */
         private val ADOPT_FIXED_KEYS = setOf(

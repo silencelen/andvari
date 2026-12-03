@@ -501,8 +501,8 @@ class KitRecoveryTest {
 
     /**
      * A device that keeps an account above the served cost on one figure (4 passes) and below it on the other (64 MiB,
-     * where the floor was raised to 128 MiB) recovers at 4 passes and 128 MiB: figure by figure the higher (decided on
-     * 2026-11-17). Before, a straddle raised nothing: the recovery was made at the kept cost, and the floor refused it.
+     * where the floor was raised to 128 MiB) recovers at 4 passes and 128 MiB: figure by figure the higher.
+     * Before, a straddle raised nothing: the recovery was made at the kept cost, and the floor refused it.
      */
     @Test fun aDeviceThatKeepsAnAccountStraddlingTheServedCostRecoversAtTheHigherOnEachFigure() = runBlocking<Unit> {
         val server = FakeInstance(crypto)

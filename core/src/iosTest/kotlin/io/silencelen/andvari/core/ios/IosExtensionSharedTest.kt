@@ -108,13 +108,17 @@ class IosExtensionSharedTest {
         try {
             val root = scratch()
             val layout = grouped(root, suite)
+            // Not a first start: the Keychain is not asked to delete anything. A first start lists the Face ID keys of
+            // the app's access group, which a test binary is not entitled to, and nothing is built then.
+            IosFiles.touch(layout.installMarker)
             GroupServerShare(suite).publish("https://left.example")
-            assertEquals("https://left.example", IosExtensionFill.serverIn(layout))
+            assertEquals("https://left.example", IosExtensionFill.serverIn(layout), "the server left in the suite reads back")
             val seam = assertNotNull(
                 IosAppSeam.build(layout, keyWrap = { null }, oldStores = NoOldStores(), bakedSpec = null, protectedDataAvailable = { true }, deviceName = "iPhone", shareContext = Dispatchers.Unconfined),
+                "a settled start builds the seam",
             )
             try {
-                assertEquals(AppPhase.ENTRY, seam.api.snapshots.value.phase)
+                assertEquals(AppPhase.ENTRY, seam.api.snapshots.value.phase, "no kept session: the first screen")
                 assertNull(IosExtensionFill.serverIn(layout), "no session and no server on show: nothing is published")
             } finally {
                 seam.api.close()

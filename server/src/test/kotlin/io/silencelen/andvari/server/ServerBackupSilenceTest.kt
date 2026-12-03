@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 /**
  * A run of `andvari admin backup` that works prints nothing, whatever the settings file says; the settings warnings
- * belong to the server's start, which prints each of them as before (decided on 2026-11-22). Over the real path: the
+ * belong to the server's start, which prints each of them as before. Over the real path: the
  * server's real start and the real command, each in a process of its own, with a settings file outside test mode that
  * has a plain-http origin and a variable no setting has. Not real: the classes and libraries come from this test's class
  * path rather than the image's jar.

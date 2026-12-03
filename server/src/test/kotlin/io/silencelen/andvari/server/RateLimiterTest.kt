@@ -117,7 +117,7 @@ class RateLimiterTest {
     }
 
     /**
-     * spec 03 §8 (decided on 2026-11-17): a back-off a session's own device keeps names its real remaining wait. The
+     * spec 03 §8: a back-off a session's own device keeps names its real remaining wait. The
      * reservation is refused while the lock holds, with the milliseconds left (at least 1), counts nothing then, and is
      * admitted again the moment the lock lapses. (The sign-in's back-off reads the same lock and answers 60 seconds:
      * `BackoffWaitsTest`.)

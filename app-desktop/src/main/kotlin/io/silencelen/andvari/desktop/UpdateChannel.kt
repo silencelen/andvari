@@ -5,9 +5,8 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import java.net.URI
 
 /**
- * Where the update check asks for the signed update list (the owner's decision of
- * 2026-11-15: "the andvari server the user attaches to sets the update channel for desktop. default should be from
- * the github releases").
+ * Where the update check asks for the signed update list: the andvari server the person attaches to sets the update
+ * channel for the desktop, and the default is the GitHub releases.
  *
  * Whatever the source, the list is verified against the key this build pins ([io.silencelen.andvari.core.client.UpdateVerify])
  * before anything is read from it, with the rollback floor: a source can withhold an update, it cannot forge one.
@@ -63,7 +62,7 @@ internal fun recordUpdateReport(prefs: DesktopSessionStore, r: UpdateReport) {
 object UpdateChannel {
     /**
      * The one switch: whether GitHub may be asked before any server is chosen. Off: before a server is attached,
-     * nothing is asked (whether GitHub may be asked from first launch is not decided yet).
+     * nothing is asked (whether GitHub may be asked from first launch is still open).
      */
     const val ASK_GITHUB_BEFORE_A_SERVER: Boolean = false
 

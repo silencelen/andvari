@@ -462,7 +462,7 @@ class SessionKeeperTest {
         assertNull(e.keeper.session)
         assertEquals(KeptPhase.NONE, e.keeper.phase.value)
         assertNull(SessionKeeper(e.transport, e.secure, e.state, e.trust, crypto).session, "nothing kept through a restart")
-        // Kept, as at a sign-out: the account may still exist (decided on 2026-11-19).
+        // Kept, as at a sign-out: the account may still exist.
         assertNotNull(e.state.get("ovh.identity|${reg.userId}"), "the identity record")
         assertEquals(reg.userId, e.keeper.addressBinding(origin, "alice@example.com")?.userId, "the address's binding")
         assertNotNull(e.trust.pinFor(origin), "the server's pin stays")

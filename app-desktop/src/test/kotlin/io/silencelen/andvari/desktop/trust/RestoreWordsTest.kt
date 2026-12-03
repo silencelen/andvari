@@ -26,7 +26,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The restore's lines that got their words on 23 November 2026, each drawn where it is said: through the real flow over
+ * The restore's lines that have their final words, each drawn where it is said: through the real flow over
  * the kit's server where that server reaches the state, otherwise on the page made from a state of the page that holds
  * it. Lines are named by their keys, so these hold whatever their words are.
  */

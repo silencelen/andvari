@@ -12,7 +12,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Two parts of `andvari admin restored`'s check of the put-back file (decided on 22 November 2026): once its exclusive
+ * Two parts of `andvari admin restored`'s check of the put-back file: once its exclusive
  * lock is held, the file must still be the one the check read, or the run stops before its first change; and what
  * SQLite answered goes into the refusal's line cut to 300 characters.
  */

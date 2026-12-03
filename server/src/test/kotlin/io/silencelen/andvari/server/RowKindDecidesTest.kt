@@ -12,7 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The kind of a device row decides everywhere a session is made, not the caller's word (decided on 2026-11-17): a
+ * The kind of a device row decides everywhere a session is made, not the caller's word: a
  * session made on a row made as `web` is a web session, which every operator route refuses, whatever the request's
  * `X-Andvari-Client` header says. The sign-in read the row since the day before; a registration, a recovery's commit and
  * a link's pickup still marked the session by the header (`linux` here, the tests' default), so a browser's row held a

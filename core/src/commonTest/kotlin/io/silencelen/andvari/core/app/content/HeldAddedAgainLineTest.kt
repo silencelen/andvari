@@ -17,8 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The approved sentence of a kept copy closed because its person was added again (decided on 22 November 2026 and
- * changed on 24 November 2026), as a
+ * The approved sentence of a kept copy closed because its person was added again, as a
  * person reads it: {0} the vault's name in its quotes, or the plain words "a vault" without them where no name is
  * known; {1} the day the copy goes.
  */
@@ -30,7 +29,7 @@ internal fun addedAgainSentence(vaultName: String?, day: String): String {
 
 /**
  * The entry of a held vault on the "Recently removed" surface while the account was added to it again and has not
- * answered (decided on 22 November 2026): the approved sentence, with the vault's name and the day the copy goes, in
+ * answered: the approved sentence, with the vault's name and the day the copy goes, in
  * place of the reason and the kept-until sentence. The copy cannot read its own name then, so the name is the open
  * invitation's, as its prompt on this device shows it; where no open invitation is known, the plain words stand. After a
  * decline the entry has its kept copy's own name and its earlier line again.

@@ -241,7 +241,7 @@ class EngineContentTest {
         assertEquals(emptyList(), disk.holds(), "the kept records left the disk")
         assertTrue(ItemCacheNames.fileName(crypto, a.keeper.session!!.origin, a.keeper.session!!.userId) in e.files.deleted, "and the cache file")
         assertEquals(AppPhase.UNLOCKED, a.snapshot.phase)
-        // Decided on 2026-11-17: the policy's run took them off (after trying once to send what waited, here nothing),
+        // The policy's run took them off (after trying once to send what waited, here nothing),
         // and says so once the copy is gone.
         val notice = assertNotNull(a.snapshot.policyWipe)
         assertEquals(0, notice.notSent)
@@ -498,8 +498,8 @@ class EngineContentTest {
         val a = e.app
         open(a)
         val name = cacheName(a)
-        // At the first opening no policy was read yet: the cache is in memory. A policy never read removes nothing (decided
-        // on 2026-11-17: only the policy's run removes a copy, after counting it); no file was written either.
+        // At the first opening no policy was read yet: the cache is in memory. A policy never read removes nothing
+        // (only the policy's run removes a copy, after counting it); no file was written either.
         assertTrue(e.files.opened.isEmpty())
         assertEquals(emptyList(), e.files.deleted)
         assertTrue(name.isNotEmpty())
@@ -599,7 +599,7 @@ class EngineContentTest {
     }
 
     /**
-     * Decided on 2026-11-16: while an account its server signed out is kept, a sign-in to another account
+     * While an account its server signed out is kept, a sign-in to another account
      * is refused with its own answer, before anything is sent, and the journey names the kept account. The sign-out
      * works from the journey and deletes that copy.
      */

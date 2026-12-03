@@ -14,7 +14,7 @@ import java.sql.Connection
 
 /**
  * The three limits a hashing-cost floor (`ANDVARI_MIN_KDF_OPS`, `ANDVARI_MIN_KDF_MEM`) must stay within, said in one place
- * (spec 03 §1.1, decided on 2026-11-17). A floor outside any of them is a floor the operator set and the server cannot
+ * (spec 03 §1.1). A floor outside any of them is a floor the operator set and the server cannot
  * apply, and the server refuses to start with it ([Config]) rather than take something else in its place:
  *  1. [CONFIG_OPS], [CONFIG_MEM_BYTES]: what the configuration reads as a number at all (before 2026-11-17 a value outside
  *     this range, or one that is not a whole number, was replaced by the default, which LOWERED the floor);
@@ -65,7 +65,7 @@ object KdfLimits {
 
     /**
      * Why the hashing cost of a policy the operator writes (`PUT /admin/policy`, spec 03 §7.2) cannot be served, in the
-     * floor's own lines (decided on 2026-11-17: a policy written later is held to the same limits as the floor); null when
+     * floor's own lines (a policy written later is held to the same limits as the floor); null when
      * it can. Before, the write was held to the server's own limit only, so an operator could store a cost every client
      * refuses, and then nobody could register, recover or change a password.
      */
@@ -212,7 +212,7 @@ class PolicyStore(private val config: Config, private val db: Db) {
     /**
      * The checks of a cost a NEW WRAP is made at (a registration, a password change or quiet re-key, both recoveries'
      * commits): [requireKdf], and then each figure by itself at least the cost the server serves ([servedKdf]: the
-     * policy's, raised to the floor), `400 kdf_too_weak` with a line that names the figure (decided on 2026-11-17). Before,
+     * policy's, raised to the floor), `400 kdf_too_weak` with a line that names the figure. Before,
      * a new wrap was held only to the environment's floor ([requireKdfFloor]), so after the operator raised the policy's
      * memory figure a password change at the account's old memory figure was still stored below the policy. The policy
      * itself is not held to this (the operator may lower it), only to [requireKdf].

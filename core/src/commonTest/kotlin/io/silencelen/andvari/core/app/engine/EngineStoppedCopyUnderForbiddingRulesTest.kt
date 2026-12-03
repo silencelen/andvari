@@ -32,8 +32,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Can the person still reach a stopped copy where the server's rules forbid copies? The owner's answer (23 November
- * 2026): the stop comes first, no copy goes without its person, and the operator's rule waits for the sign-out. So with a
+ * Can the person still reach a stopped copy where the server's rules forbid copies?
+ * The stop comes first, no copy goes without its person, and the operator's rule waits for the sign-out. So with a
  * rule that forbids copies in force (kept as last read) and a copy marked stopped: a sign-in for its account and an
  * unlock of its kept session open the copy, stopped and read-only; a save made there is answered as on any stopped copy;
  * the sign-out asks about the backup file first, and the file holds the copy's items; after that sign-out and a new

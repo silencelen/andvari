@@ -107,7 +107,7 @@ class EngineChainCheckTest {
         a.content!!.syncQuietly()
         assertEquals(AppPhase.ENTRY, a.snapshot.phase)
         assertEquals(FirstRunNotice.OPERATOR_NEEDS_COMPUTER, a.at<EntryScreen.FirstRun>().notice)
-        // The owner's decision of 2026-11-16: stopped and kept locked, never deleted.
+        // Stopped and kept locked, never deleted.
         assertNotNull(a.at<EntryScreen.FirstRun>().heldAsOperator)
         kotlin.test.assertTrue(assertNotNull(a.keeper.session).heldAsOperator)
         assertNull(a.content)

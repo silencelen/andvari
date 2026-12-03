@@ -88,7 +88,7 @@ internal fun BackupSection(model: TrustModel) {
         answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
         Main(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !state.busy, busy = false) { scope.launch { answer = sentence(c.openExport(ExportKind.BACKUP)) } }
         Second(UiText.ph(Placeholder.EXPORT_CSV), enabled = !state.busy) { scope.launch { answer = sentence(c.openExport(ExportKind.CSV)) } }
-        // The third entry (decided on 21 November 2026): a restore writes, so only where a save is possible.
+        // The third entry: a restore writes, so only where a save is possible.
         Second(UiText.ph(Placeholder.RESTORE_ENTRY), enabled = !state.busy && canSave(state)) { scope.launch { answer = pickBackup(model, c) } }
     }
 }

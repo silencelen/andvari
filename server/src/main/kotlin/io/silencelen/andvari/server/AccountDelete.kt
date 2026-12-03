@@ -241,7 +241,7 @@ fun Route.accountDeleteRoutes(s: Services) {
      * from every bucket (`409 account_delete_log_stale {vaultIds}`, or `400 at_ahead`), and only then the
      * deletion. `account_deleted` goes to the address captured here.
      *
-     * **A refusal because a vault's log moved on costs the person nothing** (decided on 2026-11-17): the try's draws on
+     * **A refusal because a vault's log moved on costs the person nothing**: the try's draws on
      * the limits per device, the deletion's own ([ACCOUNT_DELETE_BUCKET]) and the code's ([SharedBuckets.TOTP_VERIFY]),
      * are given back on the device's budgets with `409 account_delete_log_stale`, since nothing about the person was decided (the code's step is
      * rolled back with the transaction, and the back-offs were cleared when the proof and the code verified). A client
@@ -249,7 +249,7 @@ fun Route.accountDeleteRoutes(s: Services) {
      * refusals. Every other refusal keeps its draws.
      *
      * The account's ceiling for deletions (four times the device's five an hour) is drawn before the password is judged
-     * and is never given back, for this refusal either (decided on 2026-11-17): a caller can produce the refusal at will
+     * and is never given back, for this refusal either: a caller can produce the refusal at will
      * by leaving a leaf out, and each try runs the password's hash, so without it a member of one shared vault could
      * keep the server's hashing busy without end. Past the ceiling a try is `429` before any hashing.
      */
@@ -326,7 +326,7 @@ fun Route.accountDeleteRoutes(s: Services) {
             if (e.body.error == WireErrors.ACCOUNT_DELETE_LOG_STALE) {
                 deleteDraw.giveBack()
                 codeDraw?.giveBack()
-                // The refusal leaves a trace the operator can see (decided on 2026-11-17), once per account per hour and
+                // The refusal leaves a trace the operator can see, once per account per hour and
                 // never per try: written after the rollback, in a transaction of its own.
                 if (s.refusalTraceDue("account_delete_stale", principal.userId, RefusalTrace.DELETE_STALE_PERIOD_MS)) {
                     s.db.tx { c -> s.audit.on(c, "account_delete_stale", principal.userId, principal.deviceId, ip, "vaults=${e.body.vaultIds?.size ?: 0}") }

@@ -26,7 +26,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17): a device remembers, for an address at a server,
+ * "Forget the earlier account on this device": a device remembers, for an address at a server,
  * the account it first took under it, and refuses any other account there under that address, for good; a person who
  * deleted their account and made it again under the same address is given this way out. It removes exactly the record
  * that ties the address to the earlier account, and the earlier account's kept copy when one is kept; it leaves what the

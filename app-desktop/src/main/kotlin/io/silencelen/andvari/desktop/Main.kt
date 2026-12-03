@@ -207,7 +207,7 @@ fun main() {
     val cryptoUnavailable = if (selfCheck is SelfCheck.CryptoUnavailable) CRYPTO_UNAVAILABLE_NOTICE else null
     // What prefs.json keeps across the cut-over: the theme and the update rollback floor (the wipe keeps them).
     val prefs = DesktopSessionStore()
-    // The owner's decision of 2026-11-16: every window is hidden from screen capture on Windows unless allowed here.
+    // Every window is hidden from screen capture on Windows unless allowed here.
     val capture = CaptureGuard.forThisComputer(prefs)
     // Nothing that fails at start or in a screen closes the window with a raw message. What
     // failed is logged redacted, the vault is locked, and the window becomes a card with Quit ([ScreenFailedCard]).
@@ -251,7 +251,7 @@ fun main() {
 }
 
 /**
- * The app's one way to open a window (the owner's decision of 2026-11-16): the window exists hidden, is registered
+ * The app's one way to open a window: the window exists hidden, is registered
  * with [guard] (on Windows it is excluded from screen capture unless the person allowed it), and is shown only then,
  * so no frame of it is ever drawn uncovered. Every other surface (dialogs, menus) draws inside a window made here.
  */

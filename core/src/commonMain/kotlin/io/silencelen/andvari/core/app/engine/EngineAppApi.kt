@@ -320,8 +320,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
     /**
      * The server refused a proof of the master password ([io.silencelen.andvari.core.client.account.Reauthed.PROOF_REFUSED];
-     * a wrong password typed here is caught on this device first and never sent). It is never a wrong password (decided on
-     * 2026-11-17): while the session's mark says the account's keys on the server are not the ones this device knows, it
+     * a wrong password typed here is caught on this device first and never sent). It is never a wrong password:
+     * while the session's mark says the account's keys on the server are not the ones this device knows, it
      * is [keys], said as such; otherwise it is [refused], the server's refusal of a proof made here.
      */
     internal fun <R> proofRefused(keys: R, refused: R): R =
@@ -822,8 +822,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                 io.silencelen.andvari.core.client.session.SessionKeeper.OWN_END_FORGOTTEN -> CopyDeletion.FORGOT_SERVER
                 else -> CopyDeletion.SIGNED_OUT
             }
-            // Of the logins the phone caught, the end finished here takes what the same end takes when nothing cuts it
-            // (decided on 26 November 2026): a deletion the account's own entries, a forgetting of the server those of its
+            // Of the logins the phone caught, the end finished here takes what the same end takes when nothing cuts it:
+            // a deletion the account's own entries, a forgetting of the server those of its
             // server's accounts ("Forget this server", and the forgetting after a deletion whose outcome is not known, which
             // this record does not tell apart: the one that takes fewer of another account's), a sign-out every entry.
             val caught = when (e.why) {
@@ -957,7 +957,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     private fun ownWipesAtStart() {
         // A record of a wipe is not the person's answer: a stopped copy stays ([deleteCopyAtRest]), and takes nothing.
         // Of the logins the phone caught, a deletion's or a forgetting's wipe takes the account's own entries, and no other
-        // account's (decided on 26 November 2026; the record names the one account, whichever end it was: each account of a
+        // account's (the record names the one account, whichever end it was: each account of a
         // forgotten server has its own); a sign-out's takes every entry, as a sign-out does.
         for ((o, u, why) in policyWipe.ownWipesLeft()) {
             dropData(o, u, CopyRoad.Other(why, if (why == CopyDeletion.SIGNED_OUT) CaughtLoginsGo.ALL else CaughtLoginsGo.THE_ACCOUNTS))
@@ -974,7 +974,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     /**
      * The one deletion of a copy at rest (its cache file, which carries the mark of a stop): by [road]. A copy whose mark
      * says it stopped at a jump of the server's change counter goes only by a stop's own
-     * end ([CopyRoad.StopEnd], decided on 24 November 2026); on every other road nothing is deleted and null is
+     * end ([CopyRoad.StopEnd]); on every other road nothing is deleted and null is
      * answered. A copy whose mark cannot be read may be a stopped one: on those roads it is not deleted either, the
      * policy's run that forbids a copy included, whose removal stays owed. Where the
      * copy says that it is stopped, the stop is known from then on ([stopStaysAtRest]); a mark that cannot be read leaves
@@ -2181,10 +2181,10 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
     /**
      * The person answered the question before "Keep me signed in" goes off ([check], the one on show), over a copy at
-     * rest stopped at a jump of the server's change counter: a stop's own end (decided on 23 November 2026, "It asks
-     * about the backup file first, as the sign-out does, then ends the stop"). An open vault over the copy is composed
+     * rest stopped at a jump of the server's change counter: a stop's own end (it asks
+     * about the backup file first, as the sign-out does, then ends the stop). An open vault over the copy is composed
      * again in memory first, from the server's items at 0: what waited to be sent in the copy goes with it, as at a
-     * sign-out (decided on 26 November 2026), and so do the account's kept records, by the sign-out's own list
+     * sign-out, and so do the account's kept records, by the sign-out's own list
      * ([dropKeptRecords]), before that composition, so that it opens on empty ones and sends nothing of them; then the
      * copy at rest goes ([deleteCopyAtRest]). The session and the quick-unlock key stay: the person is not signed out.
      * The platform then turns its consent off, as before ([atRestConsentChanged]). DONE once the copy is gone; FAILED
@@ -2312,7 +2312,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                 val label = kept?.let { labelFor(it.origin) }
                 // Under a fork nothing is sent, so no kit can be made either: the copy on this device opens as it is. So
                 // does a copy stopped at a jump of its server's counter, or one whose stop cannot be read: it asks that
-                // server for no kit unasked (decided on 26 November 2026).
+                // server for no kit unasked.
                 val stopped = kept != null && (serverStopped(kept.origin) || copyStopOf(kept.origin, kept.userId) != false)
                 // A surface that only fills cannot show a kit: it makes none (the server's kit stays as it is), opens the
                 // vault for filling, and leaves the kit to the app's next opening.
@@ -2353,7 +2353,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                 forKit.fill('\u0000')
                 VaultUnlockResult.FAILED
             }
-            // Held as its server's operator (the owner's decision of 2026-11-16): nothing derived or opened; the snapshot
+            // Held as its server's operator: nothing derived or opened; the snapshot
             // is the first screen that says so, as for the refusal above.
             KeptUnlock.HeldAsOperator -> {
                 forKit.fill('\u0000')
@@ -2566,7 +2566,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     private var checkShown: io.silencelen.andvari.core.app.SignOutCheck? = null
 
     /**
-     * The rule of 2026-11-17: a sign-out never deletes changes that were not sent without the person having been told.
+     * A sign-out never deletes changes that were not sent without the person having been told.
      * Counted while this account's vault is open, as [holdAsOperator] counts them ([unsentOf]); an account of which
      * this device holds no cache and no kept records ([held]) has none; otherwise (locked) this device cannot tell.
      */
@@ -2581,8 +2581,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // one, so the sign-out asks as over a stop, and what the copy holds cannot be counted.
         val unread = unreadBesideMemory(kept.origin, kept.userId, v)
         val count: Int? = if (unread) null else unsentForForgetting(kept.origin, kept.userId, byIdToo = false)
-        // The copy stopped at a jump of the server's counter: the sign-out asks about the backup file first (decided on
-        // 23 November 2026), whatever the count.
+        // The copy stopped at a jump of the server's counter: the sign-out asks about the backup file first,
+        // whatever the count.
         val restored = unread || restoredStopOf(kept.origin, kept.userId, v)
         // A stopped copy sends nothing: "Try sending them first" would only fail.
         val canSend = v != null && count != null && count > 0 && phase == AppPhase.UNLOCKED &&
@@ -2662,7 +2662,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     private fun restoredStopOf(origin: String, userId: String, open: EngineVault?): Boolean {
         // Only the open copy itself: a vault composed in memory beside a stopped copy at rest is not that copy, so the
         // sign-out neither asks about a backup file (it would be of the vault in memory) nor deletes that copy, which stays
-        // at rest as on every road that is not its own end (decided on 26 November 2026).
+        // at rest as on every road that is not its own end.
         if (open != null) return open.items.stoppedAtJump
         // No vault open (locked, a start into the lock screen, the way back after a session the server ended): what the
         // open copy said when its vault closed, or else one read of the copy at rest.
@@ -2681,7 +2681,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * The vault [open] of [userId] at [origin] is composed in memory beside that account's own copy at rest, and the copy's
      * mark cannot be read now. A copy whose mark reads "stopped" stays at rest by a sign-out beside it ([restoredStopOf]);
      * one that cannot be read may be a stopped one and may be one that is not, so the sign-out asks as it does over a stop,
-     * and its confirmation is that stop's own end (decided on 27 November 2026).
+     * and its confirmation is that stop's own end.
      */
     private fun unreadBesideMemory(origin: String, userId: String, open: EngineVault?): Boolean =
         open != null && !open.keptAtRest && (origin to userId) in held() && copyStopRead(origin, userId) == null
@@ -3037,14 +3037,14 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val kept = keeper.session ?: return false
         // Only a card this device verified decides it (the pinned card, or a forked pin's last verified one): the
         // session's role is the server's word, so it puts nothing in this state. Once held, the account stays held until
-        // the person removes it, whatever a later card says (the design is silent; the owner is asked).
+        // the person removes it, whatever a later card says (the design does not say otherwise).
         if (!kept.heldAsOperator && trust.cardNamesOperator(kept.origin, kept.userId) != true) return false
         holdAsOperator(kept)
         return true
     }
 
     /**
-     * The owner's decision of 2026-11-16 ("stop using it at once, keep the copy locked, let the person remove it"),
+     * A held account stops being used at once, its copy is kept locked and the person removes it,
      * replacing the silent sign-out and deletion: the open vault and every flow of the account stop now (no sync, no
      * queued save, no bell, no refresh), the keeper wipes the keys and the quick-unlock record and keeps no token
      * ([SessionKeeper.holdAsOperator]), nothing at all is sent (not even a logout), and nothing is deleted: the cache
@@ -3060,7 +3060,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             val q = if (v.pushInFlight) null else runCatching { v.queued() }.getOrNull()
             engine.state.set(HELD_UNSENT_KEY + kept.origin + "|" + kept.userId, q?.let { unsentOf(it).toString() })
         }
-        // Whether this phone keeps no copy of the account, decided now, before the vault closes (decided on 26 November 2026).
+        // Whether this phone keeps no copy of the account, decided now, before the vault closes.
         engine.state.set(HELD_NO_COPY_KEY + kept.origin + "|" + kept.userId, if (keepsNoCopy(kept.origin, kept.userId, v)) "1" else null)
         endAccountFlows()
         // The vault closes as at a lock, its copy kept; uses recorded since the last flush are not kept (nothing more of
@@ -3351,7 +3351,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         }
     }
 
-    // ---- "Forget the earlier account on this device" (decided on 2026-11-17) ----
+    // ---- "Forget the earlier account on this device" ----
 
     /**
      * The offer of the forgetting for [email] at [origin], on the screen [on]; null where none is made: the address is not
@@ -3373,7 +3373,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             binding.here != io.silencelen.andvari.core.client.session.BoundAccountHere.KEPT_LOCKED
         ) return null
         val bound = binding.userId.takeIf { it.isNotEmpty() } ?: return null
-        // Only for ANOTHER account than the one the server served (decided on 2026-11-19): the same account under another
+        // Only for ANOTHER account than the one the server served: the same account under another
         // key is the identity fault, and nothing is forgotten for it.
         if (bound == served) return null
         val kept = keeper.session
@@ -4026,8 +4026,8 @@ class EngineDesktopAppApi(engine: AppEngine) : EngineAppApi(engine), io.silencel
     private var keepOffShown: io.silencelen.andvari.core.app.KeepOffCheck? = null
 
     /**
-     * Asked while the vault is open with its copy at rest and that copy is stopped at a jump of the server's counter
-     * (decided on 23 November 2026): turning "Keep me signed in" off deletes the copy now, with the stop. Asked while
+     * Asked while the vault is open with its copy at rest and that copy is stopped at a jump of the server's counter:
+     * turning "Keep me signed in" off deletes the copy now, with the stop. Asked while
      * locked too, for the kept account whose copy at rest is stopped, as the sign-out's check reads it. Null otherwise.
      */
     override fun keepOffCheck(): io.silencelen.andvari.core.app.KeepOffCheck? {
@@ -4036,7 +4036,7 @@ class EngineDesktopAppApi(engine: AppEngine) : EngineAppApi(engine), io.silencel
             AppPhase.LOCKED -> lockedStopAtRest()
             else -> null
         } ?: return null
-        // Whether it is asked locked, and what goes with the copy as the sign-out counts it (decided on 26 November 2026).
+        // Whether it is asked locked, and what goes with the copy as the sign-out counts it.
         val locked = phase == AppPhase.LOCKED
         val count = unsentForForgetting(origin, userId, byIdToo = false)
         keepOffShown?.takeIf { it.origin == origin && it.userId == userId && it.locked == locked && it.unsentChanges == count }?.let { return it }

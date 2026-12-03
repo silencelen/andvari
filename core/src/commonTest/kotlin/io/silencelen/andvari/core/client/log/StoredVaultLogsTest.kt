@@ -542,7 +542,7 @@ class StoredVaultLogsTest {
      */
     /**
      * A "slow down" is answered before the server looks at the entry, also where an earlier request of the same bytes
-     * was stored: it tells nothing (decided on 26 November 2026). The change is kept as "cannot tell" and sent again; it
+     * was stored: it tells nothing. The change is kept as "cannot tell" and sent again; it
      * is not withdrawn as known not stored, and two slow-downs tell no more than one.
      */
     @Test fun aChangeTheServerAskedToSlowDownForIsKeptCannotTellAndSentAgain() = runBlocking<Unit> {
@@ -633,7 +633,7 @@ class StoredVaultLogsTest {
         again.findingShown(f.id)
         assertTrue(a.heldFindings().isEmpty(), "forgotten once shown")
 
-        // A "slow down" tells nothing (decided on 26 November 2026): withdrawn as "cannot tell", and the read the withdrawal
+        // A "slow down" tells nothing: withdrawn as "cannot tell", and the read the withdrawal
         // makes finds its place free.
         server.rateLimitAppends = 1
         assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Add(bob.userId, "reader")))
@@ -781,7 +781,7 @@ class StoredVaultLogsTest {
      * change's place, this device reads the vault (the place taken by another entry: the withdrawal is told not made, for
      * good) and the person signs a new change, at the next place, held. The old re-post is then answered `log_head_moved`.
      * That answer neither brings the withdrawn change back nor drops the newer record, and the next re-send stores the
-     * newer one. Nothing is signed over a withdrawal that is not told (decided on 26 November 2026).
+     * newer one. Nothing is signed over a withdrawal that is not told.
      */
     @Test fun anAnswerForAChangeWithdrawnMeanwhileNeitherBringsItBackNorDropsANewerOne() = runBlocking<Unit> {
         val server = Server()
@@ -837,7 +837,7 @@ class StoredVaultLogsTest {
         a.refresh(v, null, null, force = true)
         assertEquals(LetGo.GIVEN_UP, a.heldFindings().single { it.what == FoundKind.MADE_AFTER_ALL }.letGo)
 
-        // A "slow down" tells nothing (decided on 26 November 2026): given up after a read that shows it absent, remembered.
+        // A "slow down" tells nothing: given up after a read that shows it absent, remembered.
         server.rateLimitAppends = 1
         assertEquals(AppendOutcome.Pending, a.append(v, LogAction.Add(bob.userId, "reader")))
         now += StoredVaultLogs.GIVE_UP_MS
@@ -2397,7 +2397,7 @@ class StoredVaultLogsTest {
     }
 
     /**
-     * Design §3.6 (e) as decided on 23 November 2026, at rest: a vault whose key this device took read-only (the account's
+     * Design §3.6 (e), at rest: a vault whose key this device took read-only (the account's
      * record ahead of a withheld log, or beside a log frozen after its first entry) reopens at a cold start offline with
      * its key held, still withheld or frozen, and still not writable.
      */
@@ -2535,7 +2535,7 @@ class StoredVaultLogsTest {
     private fun forged(frame: String): String = Bytes.fromB64(frame).let { f -> f[40] = (f[40].toInt() xor 1).toByte(); Bytes.toB64(f) }
 
     /**
-     * Design §3.9 as decided on 23 November 2026: a served chain that departs from what this device verified at or before
+     * Design §3.9: a served chain that departs from what this device verified at or before
      * its head, and ends above it, is a fork. The first entry served after the head does not chain onto it, so the log is
      * read again from its beginning against every hash this device holds: the restored entry at the place where the chains
      * part is validly signed, so the vault freezes there, its state stands at the entry before that place (the roster this
@@ -3090,7 +3090,7 @@ class StoredVaultLogsTest {
     }
 
     /**
-     * Decided on 24 November 2026: at a freeze over a chain that parts from this device's, a change held at or past the
+     * At a freeze over a chain that parts from this device's, a change held at or past the
      * place where the chains part is let go even where this device had verified it, as every other change held there,
      * so nothing says it was made. The device's change at seq 3 was stored and verified, its answer lost; the server is put
      * back to seq 1 and grown past seq 3 on another chain, and the next read freezes the vault at seq 2. Then nothing is
@@ -3345,8 +3345,8 @@ class StoredVaultLogsTest {
     }
 
     /**
-     * A stop at the first write of the read that finds the parting (the letting go of the held change, decided on 25
-     * November 2026 to come first): nothing of that read is kept, so the device stands where it stood before it, verified
+     * A stop at the first write of the read that finds the parting (the letting go of the held change, which comes first):
+     * nothing of that read is kept, so the device stands where it stood before it, verified
      * to seq 3 with the change held; its next read freezes the vault at seq 2 and lets the change go, and then nothing says
      * it was made. (Before that next read the device has not seen the parting: a re-send would settle the change from its
      * own verified log, as before any read.) Before, the freeze flag came first: a stop at the letting go left the vault
@@ -3435,7 +3435,7 @@ class StoredVaultLogsTest {
 
     /**
      * After a read that shows the server serves less, a change is no longer told stored from this device's own verified
-     * log (decided on 25 November 2026). The server is put back to seq 2: it lost only the device's own change at seq 3,
+     * log. The server is put back to seq 2: it lost only the device's own change at seq 3,
      * and the device's read leaves the vault withheld. It is still reported as waiting; the person's re-send says it waits
      * and sends nothing; the look reads and finds it still held; a held deletion is not told stored and no finding says the
      * vault was deleted; withdrawing or dropping it is not refused as if nothing were held. When the
@@ -3509,7 +3509,7 @@ class StoredVaultLogsTest {
         )
     }
 
-    /** A stop at the write of the verified state, after the withheld flag (decided on 25 November 2026 to come first): withheld, the change waits. */
+    /** A stop at the write of the verified state, after the withheld flag (which comes first): withheld, the change waits. */
     @Test fun aStopAtTheStateInTheWithholdingReadLeavesTheChangeWaiting() = runBlocking<Unit> {
         val server = Server()
         val (again, o) = stoppedInTheWithholdingRead(server, { rec(it, StoredVaultLogs.STATE_PART) })
@@ -3536,7 +3536,7 @@ class StoredVaultLogsTest {
     }
 
     /**
-     * Decided on 25 November 2026: until this engine has read a vault's log in this run, a change it holds for that vault
+     * Until this engine has read a vault's log in this run, a change it holds for that vault
      * is not settled from the device's own record. A held deletion verified on the lost chain; the freezing read stops at
      * its first write; started again, the opening's look (it reads nothing) lists the deletion as waiting and writes no
      * finding; the next read freezes the vault, lets the deletion go, and nothing says it was made. Before, the look wrote
@@ -3681,7 +3681,7 @@ class StoredVaultLogsTest {
     }
 
     /**
-     * Decided on 25 November 2026: at the freeze, a finding that a deletion was made, kept for a change at or past the
+     * At the freeze, a finding that a deletion was made, kept for a change at or past the
      * place where the chains part, is taken back, as a "place taken" finding is. The device verified its own deletion at
      * seq 3 and the re-send kept it as made; the server is then put back to seq 1 and grown on another chain, and the read
      * freezes the vault at seq 2. Before, the "made" finding outlived the freeze.
@@ -3698,7 +3698,7 @@ class StoredVaultLogsTest {
     }
 
     /**
-     * Decided on 26 November 2026: a failed vault's record tells no change stored. The device verified its own deletion at
+     * A failed vault's record tells no change stored. The device verified its own deletion at
      * seq 3; the server is put back to seq 1, grown on another chain, and serves its entry at seq 2 with a changed byte.
      * After a restart the read is answered and refused there, so the vault is failed. The held deletion is still listed,
      * the re-send says it waits and sends nothing, and nothing says it was made. Before, the device's own record told it
@@ -3858,7 +3858,7 @@ class StoredVaultLogsTest {
     private fun headOf(r: AppendOutcome): Long? = (r as? AppendOutcome.Appended)?.state?.headSeq
 
     /**
-     * Decided on 26 November 2026: while a withdrawal is not told, a new change reads the vault first. The device's change
+     * While a withdrawal is not told, a new change reads the vault first. The device's change
      * at seq 3 was stored, its answer lost; after a restart, with the server unreachable, the person withdraws it
      * (remembered, not told). The server answers again and the person makes a new change: the read finds the withdrawn
      * change made after all, and the new change is signed at seq 4. Exactly one entry is ever signed for seq 3. Before, the
@@ -4007,7 +4007,7 @@ class StoredVaultLogsTest {
         listOf(StoredVaultLogs.STATE_PART, "hashes").map { device.get(StoredVaultLogs.recordKey(alice.userId, v, it)) }
 
     /**
-     * Decided on 24 November 2026: where the server names another history than the one this device verified, and the read
+     * Where the server names another history than the one this device verified, and the read
      * of the log again from its genesis comes back whole with no entry at all, that is a history kept from the device. The
      * vault is withheld, read-only as for a history cut shorter, its verified state and hashes as they were. Here the first
      * entry served after the verified head departs from it, and the read from the genesis names the same head and serves
@@ -4518,7 +4518,7 @@ class StoredVaultLogsTest {
         assertIs<HeldWithdrawal.Withdrawn>(a.withdraw(v, second))
     }
 
-    // ---- The rule of a sent place (decided on 26 November 2026): once a signed entry for a place has left the device, no
+    // ---- The rule of a sent place: once a signed entry for a place has left the device, no
     // other entry is signed for that place until a read made after that sending verified the vault and showed the place
     // free, or taken. An answer the server gives before it looked at the entry is no knowledge. ----
 

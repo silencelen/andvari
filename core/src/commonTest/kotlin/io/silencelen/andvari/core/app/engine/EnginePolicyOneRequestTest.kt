@@ -45,7 +45,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * One run, one request per change, at an opening that records a newly forbidding policy (decided on 2026-11-17: the
+ * One run, one request per change, at an opening that records a newly forbidding policy (the
  * device tries ONCE to send what waits before it removes its copy). The opening's own sync sends what waits; when the
  * forbidding policy is recorded while that request is still out, the policy's attempt waits for it: answered (taken or
  * refused), its changes are counted by that answer and not sent again; ended without an answer, they get the attempt's

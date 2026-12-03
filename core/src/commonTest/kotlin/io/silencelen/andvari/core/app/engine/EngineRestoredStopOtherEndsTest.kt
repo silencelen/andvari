@@ -42,7 +42,7 @@ import kotlin.test.assertTrue
  * The other ends of a copy stopped at a jump of the server's change counter. "Forget this server" deletes the copy with
  * its mark, asking nothing. The deletion of the account its server confirmed, the forgetting of an earlier account this
  * device holds a stopped copy of, and the forgetting after a deletion whose outcome is not known are each a stop's own end
- * too, made only from the person's own confirmation (decided on 26 November 2026): the stopped copy goes with its mark,
+ * too, made only from the person's own confirmation: the stopped copy goes with its mark,
  * and nothing is left at rest that no screen leads to. The deletion itself is not sent over a stopped copy: its end of a
  * stop is reached where its request left before the stop came.
  */
@@ -60,7 +60,7 @@ class EngineRestoredStopOtherEndsTest {
     }
 
     /**
-     * "Forget this server" on a stopped copy: asked as the sign-out asks (decided on 26 November 2026), then confirmed,
+     * "Forget this server" on a stopped copy: asked as the sign-out asks, then confirmed,
      * nothing sent; the copy and its mark go with the pin and the account's trust records; the next sign-in there starts
      * a copy that is not stopped, although the server answers far above 0.
      */
@@ -94,7 +94,7 @@ class EngineRestoredStopOtherEndsTest {
 
     /**
      * The deletion of the account over a stopped copy is not sent: it is a write that cannot be taken back, to a server
-     * this device judged put back from a backup (decided on 26 November 2026; the person's way is to sign out, sign in
+     * this device judged put back from a backup (the person's way is to sign out, sign in
      * again, then delete). Its screen answers the stopped server's refusal, nothing of the deletion leaves, nothing is
      * deleted, and the copy stays stopped and held.
      */

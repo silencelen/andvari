@@ -11,7 +11,7 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EarlierAccountKnown
 
-// "Forget the earlier account on this device" (decided on 2026-11-17). This computer remembers which account an address at
+// "Forget the earlier account on this device". This computer remembers which account an address at
 // a server is, and refuses another account under it. Where that refusal is the shared code's own, the snapshot carries the
 // offer ([AppSnapshot.earlierAccount]) while the refused screen is on show: the window draws it as it comes and keeps
 // nothing of it, so a lock, a screen change or a restart (each of which the shared code takes it back at) leaves nothing

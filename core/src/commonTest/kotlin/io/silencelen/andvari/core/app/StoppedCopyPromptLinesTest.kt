@@ -11,8 +11,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The lines the account's prompts say on a copy stopped at a jump of the server's change counter (decided on 26 November
- * 2026): the alert over a request this device could not read says that it can't cancel it and offers no button; the
+ * The lines the account's prompts say on a copy stopped at a jump of the server's change counter:
+ * the alert over a request this device could not read says that it can't cancel it and offers no button; the
  * operator recovery's two questions say that they can be answered after a sign-out and a sign-in again. Read as the
  * screens read them: from the prompt the app interface hands, on the stand-in engine, and from the prompt's own model.
  */

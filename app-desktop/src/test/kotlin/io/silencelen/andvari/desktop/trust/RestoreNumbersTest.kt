@@ -8,7 +8,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * What the restore button names is what the run stores (decided on 23 November 2026): the button, what the server was
+ * What the restore button names is what the run stores: the button, what the server was
  * asked to store by vault, the account's count before and after, the progress line's "of" and the end line, through the
  * real flow and the real shared restore, in each state of the record and for ticks on and off.
  */

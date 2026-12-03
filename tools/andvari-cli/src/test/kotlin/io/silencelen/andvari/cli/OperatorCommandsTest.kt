@@ -75,7 +75,7 @@ class OperatorCommandsTest {
     }
 
     /**
-     * The operator's delete with its one fixed reason (owner policy 2026-11-15, design §9.2): `--under-minimum-age` is a
+     * The operator's delete with its one fixed reason (design §9.2): `--under-minimum-age` is a
      * switch (no value, and `--reason` is refused, both before anything is sent); it says what the server will record before
      * the password is asked; an active account is still refused, in words; a disabled one is deleted at once, without the
      * 30 days; and the audit row carries the reason.

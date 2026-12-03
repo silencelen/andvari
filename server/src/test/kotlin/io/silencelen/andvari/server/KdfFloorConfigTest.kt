@@ -6,7 +6,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * A floor the operator set never falls back quietly (decided on 2026-11-17). A value for the hashing cost's floor that the
+ * A floor the operator set never falls back quietly. A value for the hashing cost's floor that the
  * server cannot apply stops the start with a line that names the value and the range. Before, a value the configuration
  * did not accept (not a whole number, or outside its range) was replaced by the default, which LOWERED the floor the
  * operator meant to raise, and a value above what the server or the clients take was served as it was, so every

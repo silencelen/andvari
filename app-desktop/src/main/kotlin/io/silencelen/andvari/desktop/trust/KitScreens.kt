@@ -125,7 +125,7 @@ internal fun saysTheStopItself(s: AppSnapshot): Boolean =
     s.phase == AppPhase.ENTRY && (s.entry is EntryScreen.OperatorHelp || s.entry is EntryScreen.LinkDeviceEnded)
 
 /**
- * What a kit this computer did not keep says above its step (the check of 2026-11-17, property 5): the shared code's
+ * What a kit this computer did not keep says above its step: the shared code's
  * line ([KitScreen.notKeptLine]); beside it, how long the kit holds ([KitScreen.notKeptHoldsLine]: the next sign-in to
  * the account shows a new kit that replaces it, as the device cannot tell the server it was typed back); then the
  * answer that brought it ([result]) where it says more: the kept account named, the new password in force. Empty for
@@ -179,7 +179,7 @@ private fun KitReveal(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     Say(doc.accountIdLine)
     Say(doc.howToRecover, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Gap()
-    // Print stays (the owner's decision), with what printing leaves said beside it.
+    // Print stays, with what printing leaves said beside it.
     Quiet(UiText.ph(Placeholder.KIT_PRINT_LEAVES))
     // The print holds the kit only through a hold that a lock, or the end of this kit's screen, drops (KitPrintHold).
     Second(UiText.ph(Placeholder.KIT_PRINT), enabled = !s.busy) {
@@ -286,7 +286,7 @@ private fun imageOf(m: BitMatrix): BufferedImage {
  * thread; a failure is said in place through [failed], never swallowed.
  *
  * The thread holds the kit only through [hold], which a lock and the end of the kit's screen drop
- * ([TrustModel.dropKitPrints]; the check of 2026-11-18: a print dialog left open printed the kit after the lock had
+ * ([TrustModel.dropKitPrints]; a print dialog left open must not print the kit after the lock had
  * taken it and said so). Once dropped, the page source has no page, a dialog confirmed afterwards prints nothing, and a
  * job already under way is cancelled where the platform allows. When the print is over, the hold is dropped as well.
  */

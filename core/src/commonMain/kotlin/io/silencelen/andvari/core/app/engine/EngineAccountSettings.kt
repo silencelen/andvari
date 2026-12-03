@@ -313,7 +313,7 @@ internal class EngineAccountSettings(private val app: EngineAppApi) {
 
     /**
      * The account is deleted: the session is forgotten with its identity record, its copy goes (§4.4's own act), and this
-     * device is as new for that server (decided on 2026-11-18: nothing stays): everything "Forget this server" removes
+     * device is as new for that server (nothing stays): everything "Forget this server" removes
      * goes too, the pin and the address with it.
      */
     private fun deleted(origin: String, userId: String) {
@@ -479,7 +479,7 @@ internal class EngineAccountSettings(private val app: EngineAppApi) {
         // how many go, or that it cannot tell.
         val unsent = app.unsentForForgetting(kept.origin, kept.userId)
         // The copy stopped at a jump of the server's change counter: the forgetting is that stop's own end, and asks about
-        // the backup file first, as the sign-out does (decided on 26 November 2026).
+        // the backup file first, as the sign-out does.
         val restored = app.keptCopyStopped(kept.origin, kept.userId)
         val s = forgetShown
         if (s != null && s.origin == kept.origin && s.userId == kept.userId && s.email == email && app.sameLabel(s.instance, label) &&

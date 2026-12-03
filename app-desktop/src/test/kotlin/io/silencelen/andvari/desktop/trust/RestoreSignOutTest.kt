@@ -9,8 +9,7 @@ import kotlin.test.assertTrue
 
 /**
  * A sign-out and "Forget this server" delete the restore's record with everything else this computer holds of the
- * account. While a restore of the account has not finished here, the question before that act says so (decided on
- * 23 November 2026, as built until the person who decides says otherwise).
+ * account. While a restore of the account has not finished here, the question before that act says so.
  */
 internal class RestoreSignOutTest : RestoreTestKit() {
     private val line get() = ph(Placeholder.RESTORE_UNFINISHED_AT_SIGN_OUT)

@@ -435,7 +435,7 @@ object MailDevices {
 
     /**
      * The letters that are drawn like a full stop, a colon, a slash or an apostrophe, which a device's own name shows as a
-     * space (decided on 22 November 2026), so that a name cannot draw an address or a row of the mail's own; with the
+     * space, so that a name cannot draw an address or a row of the mail's own; with the
      * Unicode standard's name for each range. Only [name] reads this table: no other value of a mail passes it. Letters
      * that are drawn alike but belong to ordinary words (U+30CE, U+4E3F) or are drawn like an apostrophe, which a name may
      * hold anyway (U+07F4, U+07F5, U+A78C), are not in it.
@@ -455,7 +455,7 @@ object MailDevices {
         isNameMark(cp) && MailTemplates.UNLISTED_KINDS.any { cp in it.first..it.last && it.becomes == MailTemplates.Becomes.NOTHING }
 
     /**
-     * A device's own name as a mail shows it (decided on 22 November 2026): in quotation marks and followed by its mark,
+     * A device's own name as a mail shows it: in quotation marks and followed by its mark,
      * [NAMED_ITSELF] or, when it was cut, [NAME_CUT]; null for no name, and then the row is the row without one. In this
      * order:
      * 0. The marks that draw nothing at all ([drawsNothing]: the variation selectors, the Mongolian free variation
@@ -553,7 +553,7 @@ object MailDevices {
  * the instance (name and origin), what happened, when (UTC), the device where relevant, and the account
  * ID.
  *
- * The layout is the design the product's owner approved on 21 November 2026, with today's sentences and labels kept word
+ * The layout is a fixed design, with today's sentences and labels kept word
  * for word: both parts are drawn from the same slots, in the same order ([Slots]); the HTML part is the approved shell
  * ([MailShell]) with every value escaped there by [escape]. A row that speaks of a device holds the server's own words for
  * it and the device's own name in the narrow form [MailDevices.name] gives it ([MailDevices]). Every value (an instance's name, an address, a
@@ -567,8 +567,8 @@ object MailTemplates {
     private const val IGNORE = "$NOTHING_WITHOUT_THE_CODE If you didn't ask for it, ignore this email."
 
     /**
-     * The code mail's paragraph above its mailbox value (spec 03 §18.1). Awaiting the owner's words on his wording page
-     * ([MAILBOX_VALUE_PARAGRAPH_AWAITING]): until they are approved it is a marked placeholder that says what the
+     * The code mail's paragraph above its mailbox value (spec 03 §18.1). Its final text is not set yet
+     * ([MAILBOX_VALUE_PARAGRAPH_AWAITING]): until it is, it is a marked placeholder that says what the
      * paragraph must say. It never stands under a sentence that tells the reader to ignore the mail. A test names it by
      * this constant, never by its text.
      */
@@ -578,7 +578,7 @@ object MailTemplates {
             "the app's line for a value from a mail (the line as the apps word it); it works once, for this address, for " +
             "seven days⟧"
 
-    /** Whether [MAILBOX_VALUE_PARAGRAPH] still awaits the owner's words. */
+    /** Whether [MAILBOX_VALUE_PARAGRAPH] still awaits its final text. */
     const val MAILBOX_VALUE_PARAGRAPH_AWAITING = true
 
     private const val NEXT_STEP ="If this wasn't you, open andvari on a device you trust → Settings → Your devices, and change your master password. If no device is left, use your recovery kit."

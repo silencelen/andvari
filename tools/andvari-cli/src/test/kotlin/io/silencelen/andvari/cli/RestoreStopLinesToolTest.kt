@@ -15,8 +15,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * The tool's two lines for a restore that stopped at a batch of items or at an attached file (decided on 25 November
- * 2026): each says that its batch or file is not confirmed as stored in the account, which is true whether or not
+ * The tool's two lines for a restore that stopped at a batch of items or at an attached file: each says that its batch or file is not confirmed as stored in the account, which is true whether or not
  * anything reached the server; what was seen follows the colon, and the line still ends by saying how to resume.
  */
 class RestoreStopLinesToolTest {

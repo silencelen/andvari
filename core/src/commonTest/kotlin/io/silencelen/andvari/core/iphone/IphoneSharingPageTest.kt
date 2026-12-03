@@ -326,7 +326,7 @@ class IphoneSharingPageTest {
         assertEquals(IphoneText.of(move).shown(), line("all", p.UNFINISHED_MOVE).text.shown())
         assertEquals(IphoneLineLook.ERROR, line("all", p.UNFINISHED_MOVE).look)
 
-        assertEquals(listOf(p.NAME, p.ROLE), b.vaultParts("waits"), "a change it draws by its own lines: no mark")
+        assertEquals(listOf(p.NAME, p.ROLE, p.WAITING_LINE), b.vaultParts("waits"), "a change it draws by its own lines: no mark")
         assertEquals(listOf(p.NAME, p.ROLE, p.DELETED), b.vaultParts("nodayDeleted"))
         assertEquals(IphoneText.of(CopyKey.VAULT_DELETED_NO_DAY).shown(), line("nodayDeleted", p.DELETED).text.shown())
 

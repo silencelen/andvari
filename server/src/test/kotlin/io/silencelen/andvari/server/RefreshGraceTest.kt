@@ -133,7 +133,7 @@ class RefreshGraceTest {
     }
 
     /**
-     * Each answer inside the grace is recorded as `refresh_grace`, as on the released line (decided on 2026-11-17): the
+     * Each answer inside the grace is recorded as `refresh_grace`, as on the released line: the
      * account, the device and the caller's address, and nothing else (no token, no session id). Before, nothing was
      * recorded, so a replaced token presented again and answered left no trace for the operator or the person.
      */
@@ -160,7 +160,7 @@ class RefreshGraceTest {
     }
 
     /**
-     * The grace draws the caller address's refresh allowance, as on the released line (decided on 2026-11-17). Before,
+     * The grace draws the caller address's refresh allowance, as on the released line. Before,
      * a replaced token inside its window drew nothing: five hundred repeats from one address were all answered, each taking
      * the server's database lock. Now the address's thirty a minute are answered and the rest refused as too many; the
      * pair is still the person's.
@@ -185,7 +185,7 @@ class RefreshGraceTest {
 
     /**
      * The pair the grace keeps is dropped when its window ends, not only when a later refresh or a lookup of the same token
-     * comes by (decided on 2026-11-17): the server's sweep, every second, drops it. Before, an unused pair was still held
+     * comes by: the server's sweep, every second, drops it. Before, an unused pair was still held
      * in plain text an hour later on a server where nothing else was refreshed.
      */
     @Test

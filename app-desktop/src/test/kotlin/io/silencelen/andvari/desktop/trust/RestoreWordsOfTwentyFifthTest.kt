@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Three of the restore's lines in the words decided on 25 November 2026, each drawn where it is said: the line that
+ * Three of the restore's lines in their approved words, each drawn where it is said: the line that
  * names the items the server refused in an earlier restore, the two phrases of a stop's line for items and for an
  * attached file that are not confirmed as stored, and the line over a vault that cannot take a restore. These hold the
  * approved sentences themselves.

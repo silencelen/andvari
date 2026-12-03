@@ -12,7 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The wait a refusal by a back-off names (spec 03 §8; decided on 2026-11-17). The back-offs of password proofs and of
+ * The wait a refusal by a back-off names (spec 03 §8). The back-offs of password proofs and of
  * two-step codes on routes that need a session are kept per device, so the session that is refused learns only how long
  * its own device must wait, which it could count itself: their `Retry-After` is the real remaining wait. Before, it was
  * always 60 seconds while the real wait could be fifteen minutes, so a person was told "try again in a minute" up to

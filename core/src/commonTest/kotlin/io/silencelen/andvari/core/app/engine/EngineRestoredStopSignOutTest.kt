@@ -30,8 +30,8 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * The sign-out of a copy stopped at a jump of the server's change counter asks about the backup file first (decided on
- * 23 November 2026), also with nothing waiting to be sent; confirmed, it ends the stop: the copy and its mark go, and the
+ * The sign-out of a copy stopped at a jump of the server's change counter asks about the backup file first,
+ * also with nothing waiting to be sent; confirmed, it ends the stop: the copy and its mark go, and the
  * device keeps its pin and the account's trust records, so the next sign-in starts a copy that is not stopped.
  */
 class EngineRestoredStopSignOutTest {

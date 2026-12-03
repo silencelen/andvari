@@ -23,8 +23,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * What the backup file holds of a change the server refused, which the device set aside for a later pull to judge it
- * (decided on 26 November 2026): over a copy stopped at a jump of the server's change counter, which makes no pull, the
+ * What the backup file holds of a change the server refused, which the device set aside for a later pull to judge it:
+ * over a copy stopped at a jump of the server's change counter, which makes no pull, the
  * file holds the change as the version of the item that the change carries, so that what the person made and the server
  * does not have is in the file the person makes before the copy's end. A copy that is not stopped is unchanged: its file
  * holds the items as the server last served them. Run against the engine and against the stand-in engine the screens'

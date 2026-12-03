@@ -475,8 +475,8 @@ internal fun Field(
  * A field a recovery kit's groups are typed back into ([Field], monospaced): what is typed there cannot be copied out of
  * it. Ctrl+C, Ctrl+X, Ctrl+Insert and Shift+Delete do nothing ([isCopyOrCut]); the field's context menu offers no Copy and
  * no Cut ([withoutCopyOrCut]); and should anything in the field still ask for a copy, the clipboard it is given takes
- * nothing ([TakesNoCopy]). Typing, pasting and selecting work as in any field. (The check of 2026-11-18: three groups the
- * person typed could be copied, and stayed on the clipboard after the lock took the kit.)
+ * nothing ([TakesNoCopy]). Typing, pasting and selecting work as in any field. (Three groups the
+ * person typed must not be copyable, or they would stay on the clipboard after the lock took the kit.)
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable

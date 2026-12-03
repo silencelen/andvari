@@ -243,8 +243,8 @@ object HostCli {
         lines["ANDVARI_DB"] = dbPath
         lines["ANDVARI_BLOB_DIR"] = File(dataDir, "blobs").path
         if (origin.startsWith("https://")) lines["ANDVARI_FORCE_HSTS"] = "1"
-        // A mistyped name in the settings file stops the start instead of leaving that setting at its default
-        // (decided on 22 November 2026). Not for a test instance: the test harnesses start servers on its settings file
+        // A mistyped name in the settings file stops the start instead of leaving that setting at its default.
+        // Not for a test instance: the test harnesses start servers on its settings file
         // with names of their own.
         if (!test) lines["ANDVARI_STRICT_ENV"] = "1"
         // Step 4 (design §9.5): operator recovery only on a private instance with mail; under variant R

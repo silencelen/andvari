@@ -8,7 +8,7 @@ import java.sql.SQLException
 import java.time.Instant
 
 /**
- * `andvari admin restored` (decided on 2026-11-20): the first start of a server whose database was put back from a
+ * `andvari admin restored`: the first start of a server whose database was put back from a
  * backup. The operator runs it once, with the server stopped, after putting the files back and before starting the
  * server. In ONE transaction it:
  *
@@ -24,7 +24,7 @@ import java.time.Instant
  *   nobody can finish it; one before its code is marked cancelled; a decoy is left as it was. A restore brings a request
  *   back as the snapshot held it, so one the account refused after the snapshot would be waiting again, and one the
  *   operator had answered would be ready to finish with no further act of anyone;
- * - raises the change counter far ahead (decided on 24 November 2026): it adds one row of `changes` at the new number
+ * - raises the change counter far ahead: it adds one row of `changes` at the new number
  *   ([target]), the higher of the highest number the database holds or has handed out raised by [JUMP_STEP], and
  *   [JUMP_PER_MS] for every millisecond of this host's clock since [JUMP_EPOCH_MS] (2026-01-01T00:00:00Z; a clock
  *   before that instant counts as that instant). A device whose cursor lies far below the number it is then served can
@@ -53,7 +53,7 @@ import java.time.Instant
  * into place again. The server's start and every other command of the tool refuse a `-wal` beside a database whose header
  * does not say write-ahead mode with the same words ([Db.refuseForeignWriteAhead]).
  *
- * **The put-back file is checked before anything changes it** (decided on 22 November 2026). After those refusals the
+ * **The put-back file is checked before anything changes it**. After those refusals the
  * command runs SQLite's integrity check, the one the snapshot command runs on a new snapshot ([IntegrityCheck]), on the
  * put-back file opened read only and immutable, which leaves its folder byte for byte as it was. A file that is empty, is
  * no database, cannot be read or names a fault is refused with nothing changed and the way back: the backup's file copied
@@ -185,8 +185,7 @@ object RestoredStart {
 
     /**
      * The refusal of `andvari admin restored`, and of no other caller, when the leftover files [found] lie beside the
-     * database named [name] and its header says write-ahead mode, with no rollback journal among them (approved wording,
-     * decided on 26 November 2026). A put-back nightly snapshot is in rollback mode, so such a database is either one the
+     * database named [name] and its header says write-ahead mode, with no rollback journal among them. A put-back nightly snapshot is in rollback mode, so such a database is either one the
      * server has run on since the restore, whose files hold its last changes, or a copy of a live database put back with
      * the replaced database's files beside it, which the guide forbids. Nothing in the files tells those two apart, so
      * the line names the second case first and keeps it away from `andvari admin status` (which would take the replaced
@@ -296,7 +295,7 @@ object RestoredStart {
         out.println("  device links in progress closed: ${done.deviceLinks}")
         out.println("  requests for the operator's help closed: ${done.requests}")
         out.println("  change counter raised from ${done.revFrom} to ${done.revTo}")
-        // Approved wording (decided on 26 November 2026): the time this host's clock read at this run, the reading the
+        // The time this host's clock read at this run, the reading the
         // new number was worked out from, as the record line writes its time (an ISO-8601 instant in UTC), so that an
         // operator can see a wrong clock.
         out.println("  this host's clock at this run: ${Instant.ofEpochMilli(nowMs)} (UTC)")
@@ -371,7 +370,7 @@ object RestoredStart {
         val nothing = "nothing was changed: do not start the server; ${copyBack(file)}"
         val wayBack = "$nothing; the backup to take is the newest snapshot that passes `PRAGMA integrity_check`"
         return when (result) {
-            // Read in the check's own opening, before anything opens the file for writing (decided on 22 November 2026).
+            // Read in the check's own opening, before anything opens the file for writing.
             // Such a file passes the integrity check, so the way back names a snapshot this refusal would not refuse again. A
             // database with another build's marker has a second way: the version that made it (after a failed update, no
             // snapshot of this build may exist).

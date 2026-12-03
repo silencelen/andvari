@@ -81,8 +81,8 @@ internal class WipeLock {
 }
 
 /**
- * The server's policy forbids the offline copy (decided on 2026-11-17: "Try once to send what waits, then wipe as
- * specified; say afterwards how many could not be sent"). The road, from the reading to the notice:
+ * The server's policy forbids the offline copy (it tries once to send what waits, then wipes as
+ * specified and says afterwards how many could not be sent). The road, from the reading to the notice:
  *
  * 1. Every road that records a policy calls [recorded] ([io.silencelen.andvari.core.client.session.KeptPolicies.onRecorded]).
  *    A forbidding policy sets the mark that a wipe is owed for each copy of that server this device may hold; a policy
@@ -205,8 +205,8 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         val s = app.keeper.session ?: return
         if (!owed(s.origin, s.userId)) return
         val v = app.vault?.takeIf { !it.closed && it.origin == s.origin && it.userId == s.userId }
-        // A copy stopped at a jump of the server's change counter: the policy waits for its sign-out (decided on 24
-        // November 2026, "the operator's rule waits for the sign-out"). Nothing of it is sent, closed or removed.
+        // A copy stopped at a jump of the server's change counter: the policy waits for its sign-out (the operator's rule waits for the sign-out).
+        // Nothing of it is sent, closed or removed.
         if (v != null && v.keptAtRest && v.items.stoppedAtJump) return
         if (app.phase == AppPhase.UNLOCKED) {
             // Not composed yet (a copy kept closed for a policy that could not be read): its composition starts the run.
@@ -710,9 +710,9 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
     }
 
     /**
-     * Before a rule that forbids copies acts on the copy of [userId] at [origin] (decided on 23 November 2026: "No, the stop
+     * Before a rule that forbids copies acts on the copy of [userId] at [origin] (the stop
      * comes first: no copy goes without its person. A device looks for the jump before it reads the server's rules, and
-     * the operator's rule waits for the sign-out"): [lastJump], the number the rules' answer carried, is held against the
+     * the operator's rule waits for the sign-out): [lastJump], the number the rules' answer carried, is held against the
      * copy's own cursor, read without the vault's key, from the vault open over the copy or else from the copy at rest.
      * Above it, the copy stops by the same road as a jump met at a pull (its mark, then the halt), and stays.
      */

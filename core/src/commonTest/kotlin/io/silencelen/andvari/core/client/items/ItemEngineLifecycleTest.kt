@@ -377,6 +377,43 @@ class ItemEngineLifecycleTest {
     }
 
     @Test
+    fun aSaveElsewhereCutShort_dropsTheRemoveCountByExactlyTheChangesCopied() = runBlocking<Unit> {
+        val r = ItemRig(DurableCache())
+        val a = r.id()
+        val b = r.id()
+        r.openShared(
+            items = listOf(
+                r.itemRow(a, r.shared, r.sharedKey, r.doc.copy(name = "Router")),
+                r.itemRow(b, r.shared, r.sharedKey, r.doc.copy(name = "Printer")),
+            ),
+        )
+        r.server.offline = true
+        r.engine.save(a, r.doc.copy(name = "Router (edited)"), r.shared).ok()
+        r.engine.save(b, r.doc.copy(name = "Printer (edited)"), r.shared).ok()
+        r.server.offline = false
+        r.server.denyVaults.add(r.shared)
+        r.keys.onServed = { report -> if (r.shared in report.lostAccess) r.keys.depart(r.shared, VaultDeparture.REMOVED, keepKey = true) }
+        r.server.queue.add(r.response(r.server.rev + 5, removed = listOf(r.shared)))
+        r.engine.sync().ok()
+        val before = r.engine.heldVaults().single()
+        assertEquals(2, before.parkedCount)
+        assertEquals(2, before.lostWithCopy)
+        assertEquals(2, r.engine.lostWithCopy(r.shared))
+
+        // The first copy is answered; then the server answers nothing more.
+        r.server.offlineAfterNextPush = true
+        assertTrue(r.engine.rescueHeldToPersonal(r.shared) is ItemResult.Failed)
+        val half = r.engine.heldVaults().single()
+        assertEquals(1, half.parkedCount, "one change was confirmed copied, one is not")
+        assertEquals(1, half.lostWithCopy, "the count dropped by exactly the one confirmed copy")
+        assertEquals(1, r.engine.lostWithCopy(r.shared))
+
+        r.server.offline = false
+        r.engine.rescueHeldToPersonal(r.shared).ok()
+        assertEquals(0, r.engine.lostWithCopy(r.shared), "every change is copied: nothing is lost")
+    }
+
+    @Test
     fun aVaultMissingFromAResyncSnapshot_isKept_untilTheTrustEngineSaysWhy() = runBlocking<Unit> {
         val r = ItemRig(DurableCache())
         val id = r.id()

@@ -54,7 +54,7 @@ class ContentKeeping(
         runCatching { keptSaves.delete() }
         runCatching { files.clear() }
         runCatching { applied.delete() }
-        // Logins the phone caught stay through a policy's wipe until the person answers them (decided on 2026-11-18).
+        // Logins the phone caught stay through a policy's wipe until the person answers them.
         if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) runCatching { queue.clear() }
         runCatching { fill.delete() }
     }

@@ -221,7 +221,7 @@ enum class ProofResult(override val trouble: Trouble? = null, override val sente
     KEYS_NOT_KNOWN_HERE(sentence = CopyKey.KEYS_NOT_KNOWN_HERE),
 
     /**
-     * The server refused the proof of a password that opened this account on this device (decided on 2026-11-17: a wrong
+     * The server refused the proof of a password that opened this account on this device (a wrong
      * password is found on the device and sends nothing, so a refusal after that is never one), while this session does
      * not know that the server's keys differ: nothing was changed. Additive.
      */

@@ -60,7 +60,7 @@ class KeptAccountRefusalTest {
         assertTrue(lines.drop(1).all { it.shown() == committed })
 
         // Its copy cannot be counted from the journey: the sign-out confirmation says so, and only its second
-        // confirmation signs out (the rule of 2026-11-17).
+        // confirmation signs out.
         val ask = SignOutAsk(m, SignOutAct.SignOut) {}
         assertEquals(io.silencelen.andvari.core.app.CopyKey.SIGN_OUT_UNSENT_UNKNOWN, ask.check?.line?.key)
         ask.proceed()

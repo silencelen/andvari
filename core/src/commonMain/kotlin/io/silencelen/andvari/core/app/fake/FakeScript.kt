@@ -171,8 +171,8 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
     var earlierAccountKnown: Boolean = false
 
     /**
-     * As the engine where the server serves the SAME account under another identity key than this device knows (decided on
-     * 2026-11-19): every identity fault that [earlierAccountKnown] would offer the forgetting for (a sign-in, a kit check, a
+     * As the engine where the server serves the SAME account under another identity key than this device knows:
+     * every identity fault that [earlierAccountKnown] would offer the forgetting for (a sign-in, a kit check, a
      * recovery's commit, an operator's answer) is said as the identity fault and offers nothing; a registration, whose
      * account is always new, is offered as before. It stays set across a forgetting: after FORGOTTEN, the engine keeps the
      * earlier account's key, so that account served under another key ([identityFault] then) is refused with no offer.
@@ -552,7 +552,7 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
     var deletionOutcomeUnknown: Boolean = false
 
     /**
-     * The owner's decision of 2026-11-16, on the fake: an account this phone holds stopped and locked because a verified
+     * On the fake: an account this phone holds stopped and locked because a verified
      * card names it as its server's operator. While set, the first screen carries
      * [io.silencelen.andvari.core.app.EntryScreen.FirstRun.heldAsOperator]; [io.silencelen.andvari.core.app.EntryApi.removeHeldOperatorAccount]
      * clears it. A screen test sets it, then reaches the first screen (or calls [changed]).
@@ -896,7 +896,7 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
 
     /**
      * A handover made the signed-in account its server's operator, and the app checked the newest card (§12.2 rule 7):
-     * a phone stops using it and keeps it locked ([heldAsOperator], the owner's decision of 2026-11-16) with
+     * a phone stops using it and keeps it locked ([heldAsOperator]) with
      * [io.silencelen.andvari.core.app.FirstRunNotice.OPERATOR_NEEDS_COMPUTER]; the desktop app keeps it open.
      */
     fun handoverMadeThisAccountTheOperator() {

@@ -102,7 +102,7 @@ class EngineProofRefusedTest {
         server.refuseProofs()
 
         // Nothing says the server's keys differ: a refusal of the right password's proof is the server's refusal of a proof
-        // made here, never a wrong password (decided on 2026-11-17; it read as a wrong password before).
+        // made here, never a wrong password (it read as a wrong password before).
         assertFalse(a.keeper.session!!.serverKeysNotKnownHere)
         assertEquals(Results(DeletionResult.PROOF_REFUSED, PasswordChangeResult.PROOF_REFUSED, ProofResult.PROOF_REFUSED, TwoStepResult.PROOF_REFUSED), a.proveEach(strong))
 

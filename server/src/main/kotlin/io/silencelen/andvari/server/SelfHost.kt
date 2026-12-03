@@ -4,7 +4,7 @@ package io.silencelen.andvari.server
  * `/selfhost` content (design 2026-07-15 §8.1, B2-4): every instance carries its own self-host
  * docs — a bundled HTML render of `docs/self-hosting.md` plus the three deploy artifacts as
  * downloads. Sources are baked into the jar at build time (server/build.gradle.kts
- * processResources → the classpath `selfhost/` dir) from files the DOCS/DEPLOY lane owns
+ * processResources → the classpath `selfhost/` dir) from files the docs and deploy folders own
  * (NB: Kotlin nests block comments, so no literal slash-star glob in this KDoc):
  *
  *   docs/self-hosting.md          → the guide (rendered)

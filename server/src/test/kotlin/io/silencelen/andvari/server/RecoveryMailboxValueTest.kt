@@ -18,7 +18,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The way out through the mailbox (spec 03 §18.1, spec 05 R37; decided on 2026-11-17). Anyone who knows a person's
+ * The way out through the mailbox (spec 03 §18.1, spec 05 R37). Anyone who knows a person's
  * address can spend that address's five recovery requests of the day, and the person's own request then went nowhere.
  * Every code mail now carries a mailbox value; a request that names a value of its address, unused and unexpired, is
  * taken past the five, uses the value up, and draws on a ceiling of its own (five a day per address). A wrong, used,

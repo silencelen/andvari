@@ -8,7 +8,7 @@ import java.sql.SQLException
 
 /**
  * SQLite's integrity check (`PRAGMA integrity_check`) as the snapshot command runs it on a new snapshot and
- * `andvari admin restored` runs it on a put-back database before it changes anything (decided on 22 November 2026).
+ * `andvari admin restored` runs it on a put-back database before it changes anything.
  * [passed] is the one rule both commands judge the answer by.
  */
 object IntegrityCheck {

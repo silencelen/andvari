@@ -817,7 +817,7 @@ class RestoredJumpFormTest {
 
     // 12. The host's clock, printed.
 
-    /** The words before the time on the line with the host's clock of a run (approved wording, decided on 26 November 2026). */
+    /** The words before the time on the line with the host's clock of a run. */
     private val clockHead = "  this host's clock at this run: "
 
     /** That line for the host's clock [at]: the instant in ISO-8601, UTC. */

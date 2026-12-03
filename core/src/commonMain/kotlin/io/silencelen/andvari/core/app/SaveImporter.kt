@@ -36,7 +36,7 @@ internal sealed interface ImportResult {
  * The app's side of the extensions' save queue (design 2026-11-09, "Saving"): it publishes the key the extensions seal
  * to, opens what they queued, and saves it.
  *
- * The person already agreed to each save where it was captured (owner decision 2026-11-11), so what can be saved is
+ * The person already agreed to each save where it was captured, so what can be saved is
  * saved without a second tap. But the queue is a directory any process in the App Group can write, so an entry is
  * never more than a proposal, and what is automatic is bounded:
  *  - a NEW login is added to the personal vault;

@@ -506,7 +506,7 @@ fun syncWithStateSeq(syncJson: String, seq: Long): String {
 }
 
 /**
- * The sync answer with `lastJumpRev` added (decided on 24 November 2026): the number the last run of
+ * The sync answer with `lastJumpRev` added: the number the last run of
  * `andvari admin restored` on this database moved the change counter to, 0 where it never ran.
  */
 fun syncWithLastJump(syncJson: String, lastJump: Long): String {

@@ -212,8 +212,7 @@ interface InstanceApi {
      * forgotten is what the screen named: forgetting the server an opened invite named leaves this app signed in
      * where it is and only closes the invite.
      *
-     * Where a copy this device holds there is stopped at a jump of the server's change counter (decided on 26 November
-     * 2026), or changes made on this device that never reached the server would go with a copy there, or this device
+     * Where a copy this device holds there is stopped at a jump of the server's change counter, or changes made on this device that never reached the server would go with a copy there, or this device
      * cannot tell whether some would, the forgetting asks as the sign-out does: this answers
      * [PlainResult.UNSENT_NOT_CONFIRMED] and nothing is deleted; the screen shows [forgetServerCheck]'s lines and the
      * person confirms with [forgetServerConfirmed].

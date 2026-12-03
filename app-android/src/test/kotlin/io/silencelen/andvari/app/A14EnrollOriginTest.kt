@@ -118,10 +118,11 @@ class A14EnrollOriginTest {
         }
     }
 
-    /** A session saved before this build gets its origin once, after the default-URL rewrite. */
+    /** A session saved before this build gets its origin once, after the namespace adoption. */
     @Test
-    fun legacySessionsAreBackfilledAfterTheDefaultUrlMigration() {
-        val init = body(sessionStore, "migrateDefaultOnce(context.noBackupFilesDir)", "runCatching { bindLegacySelfIdentity() }")
+    fun legacySessionsAreBackfilledAfterTheNamespaceAdoption() {
+        val init = body(sessionStore, "init {", "runCatching { bindLegacySelfIdentity() }")
+        assertTrue(init.indexOf("adoptNamespacesOnce(context.noBackupFilesDir)") > -1, "the adoption runs from init")
         assertTrue(init.indexOf("adoptNamespacesOnce(context.noBackupFilesDir)") < init.indexOf("backfillSessionOrigin()"))
         val backfill = body(sessionStore, "private fun backfillSessionOrigin() {", "\n    }\n")
         assertTrue(backfill.contains("sessionOriginForBackfill(baseUrl, pendingServer)"), "the pure rule decides")

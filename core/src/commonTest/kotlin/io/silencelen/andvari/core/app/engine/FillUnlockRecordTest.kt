@@ -39,7 +39,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The app's side of the record it hands its extensions ([FillUnlockRecord], decided on 24 November 2026): it is there
+ * The app's side of the record it hands its extensions ([FillUnlockRecord]): it is there
  * exactly while the app's own quick unlock could run for the kept session, it holds the ruled fields and nothing else,
  * it goes on every road that ends quick unlock, and the app never reads it back. Over the real engine.
  */

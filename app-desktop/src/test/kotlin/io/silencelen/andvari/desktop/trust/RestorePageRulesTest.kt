@@ -9,7 +9,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The restore's page goes by one rule, the shared restore's (decided on 23 November 2026): a vault has a tick box exactly
+ * The restore's page goes by one rule, the shared restore's: a vault has a tick box exactly
  * when something of it is left to store, the button runs what the page showed or nothing, and the screen is handed
  * nothing to decide with. Each sequence is driven on the drawn page: its boxes and its button found and pressed there.
  */

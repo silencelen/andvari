@@ -170,7 +170,7 @@ class ServerEndKeepsTheCopyTest {
         k.m.signOut()
         k.m.onSnapshot(k.api.snapshot)
         assertStillKept(k, "after a sign-out without the second confirmation")
-        // The second confirmation alone signs out (the rule of 2026-11-17).
+        // The second confirmation alone signs out.
         val ask = SignOutAsk(k.m, SignOutAct.SignOut) {}
         assertTrue(assertNotNull(ask.check).needsConfirmation)
         ask.proceed()

@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 
 /**
  * What the one function every value of a mail passes ([MailTemplates.oneLine]) does to each kind of character, closed
- * by kind rather than by a list of its own (decided on 21 November 2026): a space of any kind, and a character that draws
+ * by kind rather than by a list of its own: a space of any kind, and a character that draws
  * a blank, becomes one space; runs of spaces become one and both ends are trimmed; a format character, and one the
  * Unicode standard lists as ignorable by default, is removed; no more than four combining marks stay in a row; a value of
  * which nothing is left is shown as its row's own fallback words. A value that must stay byte for byte (a code, the

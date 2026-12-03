@@ -18,7 +18,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The signed-in screens follow the current desktop app's structure (decided on 2026-11-16): the vault's toolbar and
+ * The signed-in screens follow the current desktop app's structure: the vault's toolbar and
  * list, an item's view and its editors, Settings and Sharing as pages of their own with a card per section. Over the
  * fake, and pinned against the source where the structure itself is the point.
  */

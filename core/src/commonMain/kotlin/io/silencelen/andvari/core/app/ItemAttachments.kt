@@ -30,7 +30,7 @@ data class UploadView(val done: Int, val total: Int)
 /** What reading one file of an item gave: its bytes (in memory only), or why there are none. */
 class AttachmentContent(val name: String, val bytes: ByteArray?, val error: String?)
 
-/** The rules for files (owner decision 2026-11-12, spec 02 §6). */
+/** The rules for files (spec 02 §6). */
 object AttachmentRules {
     /** The server's default limits, when no policy has been read. */
     const val DEFAULT_FILE_BYTES = 25L * 1024 * 1024
@@ -196,7 +196,7 @@ internal object AttachmentCopy {
 }
 
 /**
- * A save with new files, kept until it is done (owner decision 2026-11-12): the item as it is to be saved, where it
+ * A save with new files, kept until it is done: the item as it is to be saved, where it
  * goes, the revision it was edited from, and the id a new item was given. Its new files (each one's id and key are in
  * [ItemDoc.attachments]) lie beside it, each encrypted under its own key ([BlobStore]), so a save a lock cut short is
  * finished after the next unlock under the same ids and is never made twice. Sealed to the account with the keys

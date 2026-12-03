@@ -491,7 +491,7 @@ internal class FakePeople(private val app: FakeAppApi) : ContactsApi, LinksApi {
         if (found.kind == FakeInviteKind.SETUP && !app.takesSetupLinks) return InviteResult.SETUP_NEEDS_COMPUTER
         if (server === s.server) {
             if (found.kind != FakeInviteKind.CONNECT) {
-                // The engine's answer: a setup link for a server that has its card; the approved sentence (entry 7) otherwise.
+                // The engine's answer: a setup link for a server that has its card; the approved sentence otherwise.
                 val key = when (found.kind) {
                     FakeInviteKind.REGISTER -> CopyKey.ALREADY_SIGNED_IN_THERE
                     FakeInviteKind.ENROL -> CopyKey.ALREADY_SIGNED_IN_THERE_ENROL

@@ -51,8 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import io.silencelen.andvari.app.AndvariTheme
 import io.silencelen.andvari.app.BrandSigil
-import io.silencelen.andvari.app.Session
-import io.silencelen.andvari.app.SessionStore
 import io.silencelen.andvari.app.SigilMark
 import io.silencelen.andvari.app.VaultSession
 import io.silencelen.andvari.core.client.ApiException
@@ -143,8 +141,9 @@ private class SaveStageException(message: String) : IllegalStateException(messag
 /**
  * "Save to andvari?" — launched by [AndvariAutofillService.onSaveRequest] via an IntentSender after
  * the platform's save UI dismisses, receiving the submitted form's EXTRA_ASSIST_STRUCTURE. Reads the
- * typed values ([SaveExtractor] — the one place autofill touches field VALUES), unlocks the vault if
- * needed (the shared single-token-holder [AutofillUnlock]), shows the user exactly what will be
+ * typed values ([SaveExtractor] — the one place autofill touches field VALUES), saves only into a
+ * vault this process already holds open (it never unlocks, and never reads the old line's session
+ * store; with no open vault it ends at once), shows the user exactly what will be
  * saved, and on confirm writes through the SAME engine the app uses. Values live only in memory here
  * and are never logged. FLAG_SECURE + excluded-from-autofill, mirroring the unlock overlay.
  *
@@ -192,16 +191,15 @@ class SaveConfirmActivity : ComponentActivity() {
         val creds = launderUntrustedCapture(raw, TrustedBrowsers.isTrusted(this, raw.appPackage))
         if (!creds.savable && creds.card == null) { finish(); return } // nothing savable captured
 
-        VaultSession.setAutoLockSeconds(SessionStore(applicationContext).autoLockSeconds)
+        // No road here reads the old line's session store (the "andvari" preferences that a phone updated in place
+        // from the old line keeps on disk): no address, origin, token or account is taken from it, and nothing here
+        // unlocks or dials. Only a vault this process already holds open is saved to; with none, nobody is signed in
+        // here and nothing is shown.
         unlocked = VaultSession.getIfFresh() != null
+        if (!unlocked) { finish(); return }
 
-        val store = SessionStore(applicationContext)
-        val session = store.load()
-        if (session == null || session.accessToken.isEmpty()) { finish(); return } // signed out
-
-        // Already unlocked → resolve the card stage now; when the create gate / no-change dedupe
-        // leaves nothing savable at all, exit before showing any UI.
-        if (unlocked && !resolveStages(creds)) { finish(); return }
+        // When the create gate / no-change dedupe leaves nothing savable at all, exit before showing any UI.
+        if (!resolveStages(creds)) { finish(); return }
 
         // Cut F review: adjustResize never worked in translucent windows (and is inert under
         // Android 15 edge-to-edge) — dispatch insets so the safeDrawing padding in the cards works.
@@ -210,10 +208,7 @@ class SaveConfirmActivity : ComponentActivity() {
             AndvariTheme {
                 val plan = cardPlan
                 when {
-                    !unlocked -> UnlockToSaveCard(
-                        email = session.email, subject = saveSubject(creds), busy = busy, error = errorText,
-                        onUnlock = { pw -> doUnlock(store, session, pw, creds) }, onCancel = { finish() },
-                    )
+                    !unlocked -> {} // locked since: a finish() is already in flight
                     plan != null && !cardStageDone -> CardSaveCard(
                         plan = plan, busy = busy, error = errorText,
                         onConfirm = { doSaveCard(plan, creds) }, onSkip = { advancePastCard(creds) },
@@ -310,26 +305,18 @@ class SaveConfirmActivity : ComponentActivity() {
         if (loginPlan != null) cardStageDone = true else finish()
     }
 
-    private fun doUnlock(store: SessionStore, session: Session, password: String, creds: SavedCredentials) {
-        if (busy) return
-        busy = true; errorText = null
-        lifecycleScope.launch {
-            runCatching { withContext(Dispatchers.IO) { AutofillUnlock.unlock(this@SaveConfirmActivity, store, session, password) } }
-                .onSuccess {
-                    busy = false
-                    if (!resolveStages(creds)) { finish(); return@onSuccess } // e.g. gated new card, nothing changed, no login
-                    unlocked = true
-                }
-                .onFailure { busy = false; errorText = friendly(it) }
-        }
+    /** Locked since the confirm opened: nothing here unlocks (that would need the old session store), so it ends. */
+    private fun lockedSince() {
+        unlocked = false
+        finish()
     }
 
     private fun doSaveCard(plan: CardPlan, creds: SavedCredentials) {
         if (busy) return
         val card = creds.card ?: run { advancePastCard(creds); return }
-        // Re-check freshness: an idle auto-lock between unlock and confirm drops us back to the
-        // password prompt rather than saving against a stale/closed engine.
-        val engine = VaultSession.getIfFresh()?.engine ?: run { unlocked = false; return }
+        // Re-check freshness: an idle auto-lock between opening and confirm ends the confirm rather
+        // than saving against a stale/closed engine.
+        val engine = VaultSession.getIfFresh()?.engine ?: run { lockedSince(); return }
         busy = true; errorText = null
         // Review 2026-07-10 [0]: this activity runs in the autofill-only process where the
         // ViewModel's operationInProgress collector never exists — mirror the in-flight save
@@ -396,9 +383,9 @@ class SaveConfirmActivity : ComponentActivity() {
 
     private fun doSave(creds: SavedCredentials) {
         if (busy) return
-        // Re-check freshness: an idle auto-lock between unlock and confirm drops us back to the
-        // password prompt rather than saving against a stale/closed engine.
-        val engine = VaultSession.getIfFresh()?.engine ?: run { unlocked = false; return }
+        // Re-check freshness: an idle auto-lock between opening and confirm ends the confirm rather
+        // than saving against a stale/closed engine.
+        val engine = VaultSession.getIfFresh()?.engine ?: run { lockedSince(); return }
         val plan = loginPlan ?: run { finish(); return } // the render gates this on loginPlan != null
         busy = true; errorText = null
         // Review 2026-07-10 [0]: mirror the in-flight save process-wide (see doSaveCard) —

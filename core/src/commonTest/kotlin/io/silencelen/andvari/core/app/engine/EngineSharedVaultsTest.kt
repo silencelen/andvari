@@ -491,7 +491,7 @@ class EngineSharedVaultsTest {
         assertEquals(RoleInVault.READER, added.role)
     }
 
-    // ---- §3.13 "Move everything to a new vault", as the web runs it and as decided on 16 November 2026 ----
+    // ---- §3.13 "Move everything to a new vault", as the web runs it ----
 
     private val carol = "33333333-3333-4333-8333-333333333333"
     private val dave = "55555555-5555-4555-8555-555555555555"
@@ -1379,7 +1379,7 @@ class EngineSharedVaultsTest {
 
     /**
      * Removed from a shared vault (the copy kept), added again, and the answer refused by the server: the kept copy opens
-     * (decided on 23 November 2026) and the invitation stays among the prompts after the refresh that follows, so that
+     * and the invitation stays among the prompts after the refresh that follows, so that
      * the person can answer it again. The refresh asks whether the vault's adoption is settled, not whether its kept copy
      * may be copied out: a held key that copies out leaves the invitation to be answered.
      */
@@ -1663,7 +1663,7 @@ class EngineSharedVaultsTest {
     }
 
     /**
-     * As decided on 16 November 2026: an item changed in the old vault while the delete waits replaces its earlier copy
+     * An item changed in the old vault while the delete waits replaces its earlier copy
      * in the new vault, by the move's own record: the new vault holds the new revision once, never two copies. Before, the
      * second run copied the new revision beside the first copy.
      */
@@ -1880,7 +1880,7 @@ class EngineSharedVaultsTest {
     }
 
     /**
-     * A move is remembered across a restart (decided on 16 November 2026, with the kept record): the app starts again
+     * A move is remembered across a restart (with the kept record): the app starts again
      * over the same device stores, the unlock re-posts nothing of the move, the first screen offers to finish it and the
      * old vault's row says its deletion waits; moving again finishes it into the SAME new vault. The record holds no name.
      * Before, the run was dropped at the lock, and moving again made a second new vault.
@@ -3408,7 +3408,7 @@ class EngineSharedVaultsTest {
     }
 
     /**
-     * Decided on 2026-11-17: the person deleted a copied item on this device and the deletion was still waiting when the
+     * The person deleted a copied item on this device and the deletion was still waiting when the
      * old vault closed; then the server stored the move's deletion outside a run of the move. The finishing run settles it
      * without a question, also with nothing else late, and it counts as neither added nor changed (before, the notice
      * counted it as changed and offered to copy it, which would have brought the deleted item back). Its copy, untouched

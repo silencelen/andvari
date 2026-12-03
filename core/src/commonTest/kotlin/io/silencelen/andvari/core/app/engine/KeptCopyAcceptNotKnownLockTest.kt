@@ -60,8 +60,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * An accept whose outcome the device cannot tell opens the kept copy for the add it answers (decided on 24 November
- * 2026), and that stretch ends at a lock and an unlock: the apps build the trust engine again for each opened session,
+ * An accept whose outcome the device cannot tell opens the kept copy for the add it answers,
+ * and that stretch ends at a lock and an unlock: the apps build the trust engine again for each opened session,
  * so what it remembered of the answer is gone, and the copy is closed again while the invitation shows. A decline then
  * opens it.
  *

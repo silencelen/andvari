@@ -275,7 +275,7 @@ internal class ContentPorts(
      * What a backup file takes of the changes the server refused and this device set aside for a later pull to judge
      * ([ContentSource.refusedChanges]): over a copy stopped at a jump of the server's change counter, which makes no such
      * pull, each as the version of the item its change carries, so that what the person made and the server does not have
-     * is in the file the person makes before the copy's end (decided on 26 November 2026). None over any other copy.
+     * is in the file the person makes before the copy's end. None over any other copy.
      */
     private fun refusedForBackup(): List<VaultItem> = if (source.restoredStop) source.refusedChanges() else emptyList()
 

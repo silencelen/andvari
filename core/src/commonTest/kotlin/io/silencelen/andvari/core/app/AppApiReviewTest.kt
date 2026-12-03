@@ -358,7 +358,7 @@ class AppApiReviewTest {
         assertEquals(CopyKey.LINK_REQUIRED_TITLE, required.title)
         assertEquals(CopyKey.LINK_REQUIRED_BODY, required.body.key)
         assertEquals(listOf(ADA, "andvari", public), required.body.values)
-        // The owner approved these sentences (copy page 2026-11-15, entries 3, 4, 5 and 14): core carries them, no key is
+        // These sentences are approved: core carries them, no key is
         // reserved any more, and the words are the approved ones exactly.
         assertEquals(emptySet(), CopyKey.entries.filter { it.reserved }.toSet())
         assertEquals("Create an account here", CopyKey.SERVER_CREATE_ACCOUNT.english)
@@ -371,14 +371,14 @@ class AppApiReviewTest {
 
 
     /**
-     * The lines the owner's next wording page is to word exist as keys, on the screens that show them, and are marked
+     * The lines still to be worded exist as keys, on the screens that show them, and are marked
      * as placeholders: a gloss in ⟦…⟧, never wording a person could take as final.
      */
     @Test
     fun theLinesAwaitingTheOwnersWordingAreKeysMarkedAsPlaceholders() {
-        // Which keys await the owner is read from the code (and shown on his wording page); no list of them is kept by
+        // Which keys await their final words is read from the code; no list of them is kept by
         // hand here. Key by key: marked as awaiting exactly when its text holds a gloss in ⟦…⟧ (the whole line, or a clause
-        // still to be worded inside the owner's words), never reserved, never an empty gloss, and every mark closed.
+        // still to be worded inside approved words), never reserved, never an empty gloss, and every mark closed.
         val gloss = Regex("⟦([^⟦⟧]*)⟧")
         for (key in CopyKey.entries) {
             val glosses = gloss.findAll(key.english).map { it.groupValues[1] }.toList()
@@ -398,7 +398,7 @@ class AppApiReviewTest {
         assertEquals(listOf(recover.email), recover.setsPasswordLine.values)
     }
 
-    /** Approved entry 9: the Trust Gate a typed kit raises has its own title, body and "It's the same". */
+    /** The Trust Gate a typed kit raises has its own title, body and "It's the same". */
     @Test
     fun theTrustGateOfATypedKitSaysToCompareTheAddressOnTheKit() {
         fun gate(typedKit: Boolean, kitChanged: Boolean = false) = TrustGatePrompt(

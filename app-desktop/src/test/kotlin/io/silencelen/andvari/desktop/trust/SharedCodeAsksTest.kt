@@ -76,8 +76,8 @@ class SharedCodeAsksTest {
     }
 
     /**
-     * On a copy stopped at a jump of the server's change counter the alert's Cancel still goes (decided on 26 November
-     * 2026), and the shared code's line saying so is drawn under the alert's line, before anything else of the alert.
+     * On a copy stopped at a jump of the server's change counter the alert's Cancel still goes,
+     * and the shared code's line saying so is drawn under the alert's line, before anything else of the alert.
      */
     @Test
     fun onAStoppedCopyTheAlertSaysUnderItsLineThatTheCancelStillGoes() {

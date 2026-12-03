@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The answer that carries the server's rules says that it is not to be kept (decided on 26 November 2026): `GET
+ * The answer that carries the server's rules says that it is not to be kept: `GET
  * /client-policy` is served with `Cache-Control: no-store`, with a token and without one. The answer carries the number
  * of the last restore jump (`lastJumpRev`), and a proxy that keeps answers could otherwise serve an old rule with an old
  * number after a restore.

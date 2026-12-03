@@ -35,7 +35,7 @@ import kotlin.test.assertTrue
 /**
  * An end of one account that the app's own stop cut part-way is finished at the next start (or at the next confirmation
  * of the same forgetting), and that finish takes of the logins the phone caught what the same end takes when nothing cuts
- * it (decided on 26 November 2026): the going account's entries, or those of every account of a forgotten server; another
+ * it: the going account's entries, or those of every account of a forgotten server; another
  * account's stay, sealed, and that account still opens them. Where the finish keeps a stopped copy held, it takes none,
  * and the person's confirmed end then takes the going account's.
  */

@@ -5,7 +5,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * What the app hands its extensions (the iPhone's AutoFill extension and the Safari extension's native handler) so that
- * they can run quick unlock under the app's own gates and open the fill snapshot (decided on 24 November 2026: the
+ * they can run quick unlock under the app's own gates and open the fill snapshot (the
  * extensions get what the app of earlier versions shared, and never the session's tokens). It holds exactly these, and
  * nothing else:
  *

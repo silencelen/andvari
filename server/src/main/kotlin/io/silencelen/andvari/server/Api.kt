@@ -98,7 +98,7 @@ class DeviceDraw internal constructor(
      * The call is given back to the device's budget it was counted in, for a refusal that decided nothing about the caller
      * (an account deletion refused because a vault's log moved on). Good for one use, as [RateLimiter.refund] is.
      *
-     * **The account's ceiling keeps the call, whatever the refusal** (decided on 2026-11-17). A refusal that decided nothing
+     * **The account's ceiling keeps the call, whatever the refusal**. A refusal that decided nothing
      * can still be one the caller produces at will (a deletion that leaves a leaf out is refused for a moved log), and the
      * work in front of it can be expensive (the password's hash, of which the server runs four at a time). So something
      * that is never given back always stands in front of that work: once the ceiling is spent, the next call is refused
@@ -229,7 +229,7 @@ class Req(val call: ApplicationCall, val s: Services, val route: WireRoute) {
             ?: unauthorized()
         val counter = s.deviceCounterKey(principal.deviceId)
         s.proofBackoff.reserveOrWait(counter)?.let { wait ->
-            // Traced once per device per period, never per refused proof (decided on 2026-11-17).
+            // Traced once per device per period, never per refused proof.
             if (s.refusalTraceDue("reauth_wait", counter, RefusalTrace.BACKOFF_PERIOD_MS)) {
                 s.db.tx { c -> s.audit.on(c, "reauth_wait", principal.userId, principal.deviceId, ip, "route=${route.row}") }
             }
@@ -258,7 +258,7 @@ class Req(val call: ApplicationCall, val s: Services, val route: WireRoute) {
         val principal = p
         val counter = s.deviceCounterKey(principal.deviceId)
         s.codeBackoff.reserveOrWait(counter)?.let { wait ->
-            // Traced once per device per period, never per refused code (decided on 2026-11-17).
+            // Traced once per device per period, never per refused code.
             if (s.refusalTraceDue("totp_verify_wait", counter, RefusalTrace.BACKOFF_PERIOD_MS)) {
                 s.db.tx { c -> s.audit.on(c, "totp_verify_wait", principal.userId, principal.deviceId, ip, where) }
             }

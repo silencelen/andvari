@@ -43,8 +43,8 @@ import kotlin.test.assertTrue
 /**
  * A server's policy that keeps the account's keys at the server (it forbids keeping data on devices), over the shared
  * code's REAL engine on this computer's stores and the shared code's test server: what the lock screen says once such a
- * policy is recorded (also after a restart), what an unlock says while the server cannot be reached (decided on
- * 19 November: no unlock and no removal then), how that reads beside a wrong password, and the unlock the server answers.
+ * policy is recorded (also after a restart), what an unlock says while the server cannot be reached (no unlock
+ * and no removal then), how that reads beside a wrong password, and the unlock the server answers.
  */
 class KeysAtServerRealEngineTest {
     private val crypto = createCryptoProvider()

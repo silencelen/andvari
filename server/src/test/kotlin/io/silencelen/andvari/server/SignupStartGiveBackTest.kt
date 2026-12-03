@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * A sign-up's first step refused before anything is sent costs its caller nothing (decided on 2026-11-17). Before, the
+ * A sign-up's first step refused before anything is sent costs its caller nothing. Before, the
  * step drew the caller's allowances (3 an hour, 10 a day) and the typed address's (5 a day) and only then found that no
  * mail could be sent, so a stalled outbox sent a person into an hour's wait for starts that sent nothing; and the draw
  * for an existing account's one notice a day, made inside the transaction, stayed spent when the transaction failed.
@@ -16,7 +16,7 @@ class SignupStartGiveBackTest {
     private val post = HttpMethod.Post
 
     /**
-     * A give-back never removes every limit (decided on 2026-11-17): while no mail can be sent, the caller's own sign-up
+     * A give-back never removes every limit: while no mail can be sent, the caller's own sign-up
      * allowance comes back, but the ceiling per address in front of it does not. Before, three hundred starts from one
      * address while mail was down were all answered.
      */

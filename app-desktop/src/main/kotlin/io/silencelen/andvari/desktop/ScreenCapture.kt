@@ -11,7 +11,7 @@ import java.util.Collections
 import java.util.WeakHashMap
 
 /**
- * The owner's decision of 2026-11-16: on Windows, andvari's windows are hidden from screenshots and screen recording
+ * On Windows, andvari's windows are hidden from screenshots and screen recording
  * (Windows Recall, the Snipping Tool, screen sharing, remote-support tools could otherwise record the recovery kit, a
  * revealed password, a card number or a one-time code while it is on screen), with a switch in Settings to allow
  * capture. Off by default; kept per computer in `prefs.json` ([DesktopSessionStore.allowScreenCapture]), never in the

@@ -19,7 +19,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Each state of the restore's page at two levels (decided on 23 November 2026): (a) over the real flow, the real shared
+ * Each state of the restore's page at two levels: (a) over the real flow, the real shared
  * restore and the kit's server, the page [RestoreFlow.page] makes asserted whole; (b) the same page drawn by the real
  * composable, each box and the button found on the drawn screen and pressed there, a vault's line without a box pressed
  * too, and the next page asserted.

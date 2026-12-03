@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 /**
  * When the real item engine keeps a change to send, and when it refuses it (spec 03 §5: "Clients maintain a durable
  * outbound queue"; design §4.4: a copy the server signed out is kept, and what was not sent is sent at the next sign-in;
- * the rule of 2026-11-17: no copy is deleted over changes not sent without the person being told how many).
+ * no copy is deleted over changes not sent without the person being told how many).
  *
  * A change is kept to be sent only where the queue outlives the session: the account's copy kept at rest (the server's
  * policy allows an offline copy and the platform consents: Android by default, the desktop with "keep me signed in").
@@ -204,7 +204,7 @@ class UnsentChangesContentTest {
             val saved = c.saveLogin(null, login("Train"), null)
             val deleted = c.deleteItem(c.idOf("Old"))
             if (durable) {
-                // Kept, and said as kept: never "failed" (the rule of 2026-11-17).
+                // Kept, and said as kept: never "failed".
                 assertEquals(ActionResult.Ok, saved)
                 assertEquals(ActionResult.Ok, deleted)
                 assertEquals(ContentCopy.kept(io.silencelen.andvari.core.client.items.Written.KEPT_SESSION_ENDED), c.state.notice)

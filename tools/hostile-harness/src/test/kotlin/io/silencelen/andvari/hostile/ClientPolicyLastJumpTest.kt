@@ -30,7 +30,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The answer that carries the server's rules carries the number of the last jump too (decided on 26 November 2026),
+ * The answer that carries the server's rules carries the number of the last jump too,
  * over the real server and the real host tool's `andvari admin restored`: `GET /client-policy`, which needs no session,
  * serves `lastJumpRev`, the number a sync's answer serves at that moment, as a JSON number. The command ends every
  * session, so after a restore a device's kept token gets no sync's answer at all; the policy's answer reaches it all

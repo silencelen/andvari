@@ -39,8 +39,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * A shared vault after an honest restore of the server from an earlier day (design §3.6 (e), §3.9; decided on 23 November
- * 2026). A device of the account saw an entry of the vault's log that the restore lost and wrote its place into the
+ * A shared vault after an honest restore of the server from an earlier day (design §3.6 (e), §3.9). A device of the account saw an entry of the vault's log that the restore lost and wrote its place into the
  * account's own records; the restored server serves the log as it was. Every device of the account then opens the vault
  * read-only: it is listed, its items are read and can be copied into the person's own vault, and every road that writes
  * into it is refused before anything is sent. The account's record is never lowered. What must stay closed stays closed:
@@ -153,7 +152,7 @@ class SharedVaultReadOnlyAfterRestoreTest {
     /**
      * [s] lists [v] in the [standing] its log engine names, holds its key, reads its items, and cannot write to it: every
      * road that writes into a shared vault is refused before anything is sent. A `leave` is not among them: a member may
-     * leave a frozen vault (rule of 2026-11-19). Copying out works: the item opens and a copy is saved into the person's
+     * leave a frozen vault. Copying out works: the item opens and a copy is saved into the person's
      * own vault. [someone] is another member, whom the log roads name.
      */
     private suspend fun World.readsAndNeverWrites(
@@ -485,7 +484,7 @@ class SharedVaultReadOnlyAfterRestoreTest {
     }
 
     /**
-     * Filling in (decided ahead of the owner's decision: a withheld vault is not filled from, like a frozen one). The owner's
+     * Filling in (a withheld vault is not filled from, like a frozen one). The owner's
      * fresh device of (a) holds the withheld vault's key and reads its login, which has an address; its content offers
      * nothing of it for filling in, releases nothing of it, and records no use of it. Its own vault is filled from.
      */

@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 /**
  * Every string a file or a server chose reaches the restore's page clean, in one place: where the page is made, never on
- * the screen (decided on 23 November 2026). Hostile text goes into every source of such a string, and every string of
+ * the screen. Hostile text goes into every source of such a string, and every string of
  * every page the restore's states draw is walked.
  */
 internal class RestoreCleanStringsTest : RestoreTestKit() {

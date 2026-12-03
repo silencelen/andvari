@@ -114,7 +114,7 @@ enum class OperatorDeleteWhy {
     DISABLED_30_DAYS,
 
     /**
-     * The account holder is under the minimum age (owner policy 2026-11-15): lifts the 30 days and nothing else. The
+     * The account holder is under the minimum age: lifts the 30 days and nothing else. The
      * account must still be disabled first (the disable's email is the one that comes first).
      */
     UNDER_MINIMUM_AGE,

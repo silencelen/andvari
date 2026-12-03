@@ -69,7 +69,7 @@ object ProbeOfALock {
 
 /**
  * The line the server writes into `server.lock` once it holds its lock, and what `andvari admin backup` does with it
- * (decided on 2026-11-22): the command opens the database for reading only, and it looks at the lock and its line twice,
+ *: the command opens the database for reading only, and it looks at the lock and its line twice,
  * before it opens anything and again once the snapshot is made and checked, before any name is given. Every server here is
  * the real start (`java … MainKt`) in a process of its own, every stop the real signal, every database the real one through
  * the real library. The command runs as a process of its own, except where a test says it runs in this process (the

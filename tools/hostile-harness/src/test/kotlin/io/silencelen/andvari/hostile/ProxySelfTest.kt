@@ -58,7 +58,7 @@ class ProxySelfTest {
     }
 
     /**
-     * H7, declined by the owner on 2026-11-15: a device that dials a loopback address under an origin cannot name the
+     * H7, not taken up: a device that dials a loopback address under an origin cannot name the
      * origin in its `Host` header (the tool's HTTP client drops a `Host` the caller sets; the library that could was taken
      * out), so its request names the address it dialed. The tool itself therefore refuses `--connect` to any address but
      * the origin's own (design §9.5 C2-R11). Nothing in the trust design rests on `Host` (every check uses the origin

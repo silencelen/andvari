@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * A server that refuses the answer cannot keep the kept copy closed (decided on 23 November 2026). The copy of a vault its
+ * A server that refuses the answer cannot keep the kept copy closed. The copy of a vault its
  * person was removed from is closed while this device holds an invitation to it that the person can answer now. An
  * answer whose write the server refuses (or keeps meeting newer writes) does not close it: from that answer on, in this
  * run of the program, the copy is open as in any other state, with its ordinary line and its day, and copying out works.

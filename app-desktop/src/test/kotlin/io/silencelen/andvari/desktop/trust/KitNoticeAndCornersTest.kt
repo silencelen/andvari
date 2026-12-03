@@ -3,6 +3,7 @@ package io.silencelen.andvari.desktop.trust
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -35,6 +36,8 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
@@ -47,8 +50,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+/** How many times the steady walk repeats the walks while other threads change state. */
+private const val STEADY_ROUNDS = 100
+
 /**
- * The check of 2026-11-18, besides the print and the clipboard: the notice that a kit was wiped proved drawn above every
+ * Besides the print and the clipboard: the notice that a kit was wiped proved drawn above every
  * phase by a test that runs; the idle warning's line taking the focus where the window has it; three wording corners; under a notice
  * that names what stands in the way here, that way out; and "the server ended this session" only where the server did.
  */
@@ -155,15 +161,19 @@ class KitNoticeAndCornersTest {
             held.add(block)
         }
 
-        /** Runs what is held, and what that schedules in turn, up to a bound; true when anything ran. */
+        /**
+         * Runs what is held, and what that schedules in turn, up to a bound; true when anything ran. Work can be handed in
+         * from another thread at any moment (any change applied there wakes the recomposer, on that thread), so a queue
+         * found empty may not stay empty: what comes after the last look runs at the next call, still on this thread.
+         */
         fun runHeld(): Boolean {
             var ran = 0
-            while (ran < 10_000) {
+            while (true) {
                 val next = held.poll() ?: break
+                check(ran < 10_000) { "the scene's work did not come to rest within 10000 steps" }
                 next.run()
                 ran++
             }
-            check(held.isEmpty()) { "the scene's work did not come to rest" }
             return ran > 0
         }
     }
@@ -172,23 +182,76 @@ class KitNoticeAndCornersTest {
     private class FocusSeen(val noted: List<String>, val gains: Int)
 
     /**
+     * Holds back the line's change of state whenever a thread other than the test's delivers it: an apply observer,
+     * registered before the scene's own, that, called on another thread with the watched state among the changes, waits
+     * until the test has drawn its frames for that entry. The global snapshot hands its changes to the observers on the
+     * thread that sends the notifications, outside its lock; so this is the late delivery a busy machine can give by
+     * chance, made certain. After each write a thread of its own sends the notifications, so the change always reaches
+     * an observer: on the test's thread where the write delivered it there, else on that thread, which then waits.
+     */
+    private class LateDelivery(private val watched: Any) : AutoCloseable {
+        private val testThread = Thread.currentThread()
+        @Volatile private var reached = CountDownLatch(0)
+        @Volatile private var release = CountDownLatch(0)
+        private var taker: Thread? = null
+        private val observer = Snapshot.registerApplyObserver { changed, _ ->
+            if (watched in changed) {
+                val r = release
+                reached.countDown()
+                if (Thread.currentThread() !== testThread) r.await(30, TimeUnit.SECONDS)
+            }
+        }
+
+        fun beforeWrite() {
+            release = CountDownLatch(1)
+            reached = CountDownLatch(1)
+        }
+
+        fun afterWrite() {
+            taker = Thread { Snapshot.sendApplyNotifications() }.also { it.isDaemon = true; it.start() }
+            assertTrue(reached.await(30, TimeUnit.SECONDS), "the change reached no observer")
+        }
+
+        fun afterFrames() {
+            release.countDown()
+            taker?.join(30_000)
+            assertFalse(taker?.isAlive == true, "the held delivery came to no end")
+        }
+
+        override fun close() {
+            release.countDown()
+            observer.dispose()
+        }
+    }
+
+    /**
      * The words of each marked control the focus reached while [frames] were drawn, the warning line on show in a frame
      * where its entry is true; the window has the focus or not ([windowFocused]). Each frame is drawn, and the scene's
      * own work run, until nothing more is waiting, all on this thread; and around the line, the focus is watched from
      * outside it too, so a focus that left and came back would show there even if the line's mark missed it.
+     *
+     * Each entry is written in a snapshot of its own, whose apply hands the change to the scene on this thread: written
+     * to the global snapshot, the change could be taken by another thread that sends the notifications and reach the
+     * scene only after the entry's frames, so an entry that the line should leave in would never be drawn. And an
+     * entry's frames end only once a frame has drawn that entry (the composition notes the value it drew) and the scene
+     * is quiet; an entry not drawn within the bound fails the walk with words, never passes it unseen.
      */
-    private fun focusWhile(windowFocused: Boolean, line: UiText, frames: List<Boolean>): FocusSeen {
+    private fun focusWhile(windowFocused: Boolean, line: UiText, frames: List<Boolean>, lateDelivery: Boolean = false): FocusSeen {
         val log = ArrayList<String>()
         var gains = 0
         var inside = false
+        var drawn: Boolean? = null
         val shown = androidx.compose.runtime.mutableStateOf(false)
+        val late = if (lateDelivery) LateDelivery(shown) else null
         val held = HeldDispatcher()
         val scene = ImageComposeScene(480, 400, Density(1f), held) {
             CompositionLocalProvider(LocalFocusLog provides log, LocalWindowInfo provides WindowFocus(windowFocused)) {
                 MaterialTheme {
                     Surface {
                         Box(Modifier.onFocusChanged { f -> if (f.hasFocus && !inside) gains++; inside = f.hasFocus }) {
-                            if (shown.value) KitIdleWarningLine(line)
+                            val on = shown.value
+                            if (on) KitIdleWarningLine(line)
+                            SideEffect { drawn = on }
                         }
                     }
                 }
@@ -196,19 +259,29 @@ class KitNoticeAndCornersTest {
         }
         try {
             var t = 0L
-            for (on in frames) {
-                shown.value = on
-                // At least two frames for each entry; more while the scene still has work, up to a bound.
-                for (frame in 0 until 20) {
+            for ((entry, on) in frames.withIndex()) {
+                val changes = shown.value != on
+                if (changes) late?.beforeWrite()
+                Snapshot.withMutableSnapshot { shown.value = on }
+                if (changes) late?.afterWrite()
+                // At least two frames for each entry; more until a frame has drawn it and the scene has no more work.
+                var settled = false
+                for (frame in 0 until 40) {
                     t += 50_000_000L
                     scene.render(t)
                     val ran = held.runHeld()
-                    if (frame >= 1 && !ran && !scene.hasInvalidations()) break
+                    if (frame >= 1 && !ran && drawn == on && !scene.hasInvalidations()) {
+                        settled = true
+                        break
+                    }
                 }
+                if (changes) late?.afterFrames()
+                assertTrue(settled, "entry $entry ($on) of $frames drawn and settled within 40 frames; the last frame drew $drawn")
             }
         } finally {
             scene.close()
             held.runHeld()
+            late?.close()
         }
         return FocusSeen(log, gains)
     }
@@ -230,20 +303,31 @@ class KitNoticeAndCornersTest {
         assertFalse(drawn.contains("liveRegion"))
     }
 
-    private fun assertFocusTakenOnceEachComing(line: UiText, words: String, round: Int = 0) {
-        val stays = focusWhile(true, line, listOf(true, true, true))
+    private fun assertFocusTakenOnceEachComing(line: UiText, words: String, round: Int = 0, lateDelivery: Boolean = false) {
+        val stays = focusWhile(true, line, listOf(true, true, true), lateDelivery)
         assertEquals(listOf(words), stays.noted, "once, while it stays (round $round)")
         assertEquals(1, stays.gains, "the focus never left the line and came back (round $round)")
-        val again = focusWhile(true, line, listOf(true, true, false, true, true))
+        val again = focusWhile(true, line, listOf(true, true, false, true, true), lateDelivery)
         assertEquals(listOf(words, words), again.noted, "again when it comes again (round $round)")
         assertEquals(2, again.gains, "once for each coming (round $round)")
-        val elsewhere = focusWhile(false, line, listOf(true, true))
+        val elsewhere = focusWhile(false, line, listOf(true, true), lateDelivery)
         assertTrue(elsewhere.noted.isEmpty() && elsewhere.gains == 0, "never taken from another window (round $round)")
     }
 
     /**
+     * The same walks where another thread takes each change of the line's state and hands it on only after the test has
+     * drawn its frames for that entry: the count stays the same, as each entry is drawn before its frames end.
+     */
+    @Test
+    fun theIdleWarningLineTakesTheFocusOnceEachComingAlsoWhenAnotherThreadHandsTheChangeOnLate() {
+        val line = UiText.of(CopyKey.KIT_IDLE_WARNING)
+        assertFocusTakenOnceEachComing(line, line.shown(), lateDelivery = true)
+    }
+
+    /**
      * The same walk, many times over, while other threads keep changing and applying state as the other test runs of a
-     * shared build machine do: the count is the same every time, as nothing of a frame runs off this thread.
+     * shared build machine do: the count is the same every time, as nothing of a frame runs off this thread and each
+     * entry reaches the scene on this thread and is drawn before its frames end.
      */
     @Test
     fun theIdleWarningLineTakesTheFocusOnceEachComingAlsoWhileOtherThreadsChangeState() {
@@ -255,7 +339,7 @@ class KitNoticeAndCornersTest {
         val applier = Thread { var i = 0; while (!stop.get() && i < 100_000_000) { Snapshot.sendApplyNotifications(); i++ } }
         listOf(writer, applier).forEach { it.isDaemon = true; it.start() }
         try {
-            for (round in 1..100) assertFocusTakenOnceEachComing(line, words, round)
+            for (round in 1..STEADY_ROUNDS) assertFocusTakenOnceEachComing(line, words, round)
         } finally {
             stop.set(true)
             writer.join(10_000)

@@ -11,7 +11,7 @@ import io.silencelen.andvari.core.app.Trouble
  * Every sentence the design gives comes from the app API's copy ([CopyKey], [CopyLine]) and is shown as plain text.
  * Where the design gives no words (a reserved key with an empty `english`, a refusal with no sentence, a field label or
  * a button the design does not name), the screen shows a **visible placeholder** instead: [Placeholder], rendered as
- * `⟦…⟧` in a distinct style. None of them may ship; the owner has not approved any wording for them.
+ * `⟦…⟧` in a distinct style. None of them may ship; no wording is approved for them.
  */
 sealed class UiText {
     /** Words the design gives (or values the state carries, such as an origin). */
@@ -32,7 +32,7 @@ sealed class UiText {
         is Awaiting -> text
         is Ph -> when {
             placeholder.words != null -> fillTemplate(placeholder.words, args, unnamed)
-            // A draft awaiting the owner's words with its values in place, as core marks one ([CopyKey.awaitingOwner]).
+            // A draft without its words yet, with its values in place, as core marks one ([CopyKey.awaitingOwner]).
             "{0}" in placeholder.gloss -> "⟦" + fillTemplate(placeholder.gloss, args, unnamed) + "⟧"
             else -> "⟦" + placeholder.gloss + (if (args.isEmpty()) "" else ": " + args.joinToString(", ")) + "⟧"
         }
@@ -42,7 +42,7 @@ sealed class UiText {
 
     companion object {
         /**
-         * Core's words for [key]. The owner's approved words for the `SERVER_*` and `LINK_REQUIRED_*` keys now come from
+         * Core's words for [key]. The approved words for the `SERVER_*` and `LINK_REQUIRED_*` keys now come from
          * core itself, so the desktop keeps no copy of its own; a key core still reserves is a placeholder.
          */
         fun of(key: CopyKey): UiText = when {
@@ -69,7 +69,7 @@ sealed class UiText {
         /** As [ph], where some slots may hold the plain words for a name not known ([Slot]): those are not quoted. */
         internal fun phWith(p: Placeholder, vararg slots: Slot): UiText = Ph(p, slots.map { it.text }, unnamedOf(slots))
 
-        /** The owner's approved words [id] ([ApprovedCopy]), filled with [values]. */
+        /** The approved words [id] ([ApprovedCopy]), filled with [values]. */
         fun approved(id: String, vararg values: String): UiText = Plain(ApprovedCopy.words(id, *values))
 
         /** Line [n] of the approved words [id]. */
@@ -84,7 +84,7 @@ sealed class UiText {
             result.sentence?.let { return of(it) }
             // The account asks for its two-step code: the screen asks for it in its own field, and nothing is refused.
             if (result === io.silencelen.andvari.core.app.SignInAnswer.CODE_NEEDED || result === io.silencelen.andvari.core.app.LinkPasswordResult.CODE_NEEDED) return null
-            // Approved entry 24, first line: where the change was made.
+            // First line of the approved text: where the change was made.
             if (result === io.silencelen.andvari.core.app.VaultActionResult.SENT_PENDING) return approvedLine("VAULT_CHANGE_WAITING.body", 0)
             // An accept saved whose vault waits for its read: no trouble and nothing to try again.
             if (result === io.silencelen.andvari.core.app.VaultActionResult.ACCEPT_WAITS) return ph(Placeholder.INCOMING_ACCEPT_WAITS)
@@ -163,7 +163,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     LINK_FIELD("paste a link here", words = "Paste the link here"),
     LINK_NAME_TITLE("title of the window that asks for the name your links carry"),
     LINK_NAME_FIELD("the name the other person will see"),
-    // The eye button's name for a screen reader, with the field's name in it (the wording page's line "Show {0}").
+    // The eye button's name for a screen reader, with the field's name in it (the line "Show {0}").
     SHOW_FIELD_NAMED("the eye button's name for a screen reader: show (the field's name)"),
     HIDE_FIELD_NAMED("the eye button's name for a screen reader, once the field is shown: hide (the field's name)"),
 
@@ -187,7 +187,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     FORGET_DELETES_COPY_MOVE_UNFINISHED("under a server move not finished yet, where nothing of the copy is read: forget this server removes it from this computer, including changes that have not synced; your account on the server is not affected"),
     FORGET_DELETES_COPY("forgetting this server deletes this computer's copy of the account", words ="What andvari has on this device stays readable until you forget this server. Forget this server removes it from this device, including changes that haven't synced. Your account on the server is not affected."),
     RECOVER_THERE("recover at the address the card names", words = "Recover at the address on its identity card"),
-    // ---- screen capture on this computer (the owner's decision of 2026-11-16) ----
+    // ---- screen capture on this computer ----
     CAPTURE_TITLE("screenshots and screen recording", words = "Screenshots and screen recording"),
     CAPTURE_SWITCH("allow screen capture of andvari on this computer", words = "Allow screen capture of andvari on this computer"),
     CAPTURE_SWITCH_MEANS("turned on, screenshots, screen recording, screen sharing and remote-support tools (Windows Recall included) can see andvari's window, passwords, card numbers, one-time codes and the recovery kit included, while they are on screen; it applies to this computer only", words = "When this is on, screenshots, screen recording, screen sharing and remote-support tools, Windows Recall among them, can see andvari's window while it's on screen, with any password, card number, one-time code or recovery kit it shows. This applies to this computer only."),
@@ -337,11 +337,11 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     EXPORT_PASSPHRASE_AGAIN("backup passphrase again", words = "Type it again"),
     EXPORT_CHOOSE_PLACE("choose where to save it", words = "Choose where to save it"),
 
-    // ---- "Restore a backup" (the design's sentences, approved on 22 November 2026, and drafts awaiting the owner) ----
+    // ---- "Restore a backup" (the design's sentences, and drafts) ----
     RESTORE_ENTRY("restore a backup", words = "Restore a backup"),
     RESTORE_PASSPHRASE_NOT_MASTER("the backup's passphrase is not the master password", words = "This is the passphrase of the backup, not your master password."),
     RESTORE_OPEN("Open the backup", words = "Open the backup"),
-    // Both said that the file may be damaged (decided on 23 November 2026): a damaged byte draws them too.
+    // Both said that the file may be damaged: a damaged byte draws them too.
     RESTORE_WRONG_PASSPHRASE("the backup does not open with this passphrase, or the file is damaged", words = "The backup does not open with this passphrase, or the file is damaged."),
     RESTORE_NOT_A_BACKUP("the file is not an andvari backup, or it is damaged", words = "This is not an andvari backup file, or it is damaged."),
     RESTORE_NOT_OPENED("The backup does not open: {0}", words = "This backup file does not open ({0}). It is damaged, or it was made in a way this version of andvari does not read."),
@@ -354,7 +354,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     RESTORE_PERSONAL("the personal vault in the file", words = "Personal vault: {0} items"),
     RESTORE_SHARED_OWNED("a shared vault the person owned", words = "{0}: {1} items. You owned it."),
     RESTORE_SHARED_MEMBER("a shared vault the person was a member of", words = "{0}: {1} items. You were a member."),
-    // A count of one reads in the singular (decided on 23 November 2026); a count of none keeps the lines above.
+    // A count of one reads in the singular; a count of none keeps the lines above.
     RESTORE_PERSONAL_ONE("the personal vault in the file, holding one item", words = "Personal vault: {0} item"),
     RESTORE_SHARED_OWNED_ONE("a shared vault the person owned, holding one item", words = "{0}: {1} item. You owned it."),
     RESTORE_SHARED_MEMBER_ONE("a shared vault the person was a member of, holding one item", words = "{0}: {1} item. You were a member."),
@@ -373,7 +373,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     RESTORE_UNREADABLE("items the device that made the backup could not read", words = "{0} items could not be read by the device that made the backup."),
     RESTORE_NOT_IN_BACKUP("what no backup holds", words = "Not in any backup: two-step sign-in, earlier versions of items, the trash."),
     RESTORE_ACCOUNT_HOLDS("the account already holds items", words = "This account already holds {0} items. Restoring adds the backup's items beside them. Nothing is replaced, and an item you have in both will be there twice."),
-    // Decided on 25 November 2026: only what is true on every road, also where an item was stored at a later try whose
+    // Only what is true on every road, also where an item was stored at a later try whose
     // answer was lost.
     RESTORE_REFUSED_BEFORE(
         "the items the server refused in an earlier restore; a run tries them again where their vault is ticked: {0}",
@@ -398,7 +398,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
         "The restore stopped ({0}). Nothing it wrote is undone; Try again continues where it stopped",
         words = "The restore stopped ({0}). Nothing it stored is undone. Try again continues where it stopped.",
     ),
-    // Decided on 25 November 2026: one line for every case in which the app gives the restore no vault to write to (none
+    // One line for every case in which the app gives the restore no vault to write to (none
     // open, a locked one, or an open one that cannot be written here).
     RESTORE_NO_VAULT(
         "the app gives the restore no vault to write to now: choose the file again when it does",
@@ -445,7 +445,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     RESTORE_STOP_ITEM_UNREADABLE("an item in the backup does not read as an item"),
     RESTORE_STOP_ROOM_CHECK("the check of this account's limits on this server did not finish"),
     RESTORE_STOP_NO_PERSONAL_VAULT("this account has no personal vault"),
-    // The two phrases decided on 25 November 2026: true whether or not anything left this computer.
+    // The two phrases: true whether or not anything left this computer.
     RESTORE_STOP_BATCH("a batch of items not confirmed as stored", words = "these items are not confirmed as stored in the account"),
     RESTORE_STOP_FILE_KEY("the key kept for the attached file “{0}” does not open"),
     RESTORE_STOP_FILE_SIZE("the attached file “{0}” is not the size the backup names"),
@@ -484,7 +484,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     HEALTH_CHECK_BREACHES("check for breaches", words = "Check for breaches"),
     HEALTH_REFRESH("check again", words = "Check again"),
     HEALTH_REUSED("also used by this many other logins", words = "Also used by {0} other logins"),
-    /** The line for one beside [HEALTH_REUSED] (the phone's own, from the same wording page), chosen by [reusedLine]. */
+    /** The line for one beside [HEALTH_REUSED] (the phone's own, from the same wording), chosen by [reusedLine]. */
     HEALTH_REUSED_ONE("also used by one other login", words = "Also used by 1 other login"),
     HEALTH_BREACHED("seen in breaches", words = "Seen in {0} breaches"),
     HEALTH_STRENGTH("strength of its password", words = "Password strength: {0}"),
@@ -728,12 +728,12 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     FORGET_UNKNOWN_CONFIRM("button on the confirmation, after a deletion whose outcome is not known: forget this account on this computer now (the confirmation's lines are above it)", words = "Forget it on this computer"),
     KEPT_ACCOUNT_SIGN_OUT_DELETES("signing it out deletes its copy on this computer, with any changes not yet sent", words = "Signing out removes it from this device. Changes that haven't synced are lost, and that can't be undone. Your account on the server is not affected."),
 
-    // ---- the session keeper's other reasons (the check of 2026-11-17) ----
+    // ---- the session keeper's other reasons ----
     KEPT_COPY_REMOVE("button: remove this computer's damaged copy of the account (it says first how many changes were not sent)"),
     HELD_OPERATOR_REMOVE("button: remove this server's operator account from this computer (never a sign-out)"),
     MOVE_STORED_COPY("button under the notice that the server deleted the old vault before the move finished: copy into the new vault what was added or changed in the old one after the move's copies"),
 
-    // ---- signing out, or switching servers, over changes not sent (the rule of 2026-11-17) ----
+    // ---- signing out, or switching servers, over changes not sent ----
     SIGN_OUT_SECOND_CONFIRM("second confirmation's title: sign out of this computer although what was not sent is lost?", words = "Sign out anyway?"),
     SIGN_OUT_ALL_THE_SAME("second confirmation's button: sign out all the same, losing what was not sent", words = "Sign out and lose unsent changes"),
     SWITCH_SECOND_CONFIRM("second confirmation's title: switch to the other server although what was not sent is lost?", words = "Switch servers anyway?"),
@@ -759,7 +759,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     DELETION_OUTCOME_UNKNOWN_LOCKED("we cannot tell yet whether your account was deleted", words = "andvari asked the server to delete your account and got no answer, so it can't tell yet whether your account was deleted."),
     LOCK_OVERTOOK("not done: andvari locked before this finished; do it again once unlocked", words = "andvari locked before this was done. Do it again once you've unlocked."),
     LOCK_AFTER_DONE("done, as andvari locked: what you asked for went through", words = "This went through just as andvari locked."),
-    // Where a lock did not do it (the reader of 2026-11-17): the same throw and the same STALE come when the server ends
+    // Where a lock did not do it: the same throw and the same STALE come when the server ends
     // the session, and on the first screen there is nothing to unlock.
     SERVER_ENDED_BEFORE_DONE("not done: the server signed this computer out before this was finished (andvari did not lock); this computer's copy opens read-only, so it cannot be done again here until you sign in again"),
     STOPPED_BEFORE_DONE("not done: this stopped before it was finished, because this computer's session ended or its keys were put away; nothing more of it was done"),
@@ -799,7 +799,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     OP_NO_ESCROW("this account keeps no recovery copy for the operator", words = "The server holds no recovery copy for this account. Nothing was changed."),
     OP_REQUEST_NOT_READY("not uploaded: the server says the request is still in its hold, was cancelled, or is gone", words = "Not sent: the server says this request is still in its 7-day wait, was cancelled, or has ended."),
     // The shared code's CARD_MOVED_ON is every chain refresh that was not current, and its CARD_REFUSED also this computer's
-    // own refusals before sending (the reader of 2026-11-17): lines true of all of them, until it tells them apart.
+    // own refusals before sending: lines true of all of them, until it tells them apart.
     OP_CARD_NOT_CURRENT("the identity card was not changed: another device of this account may have changed the server's card meanwhile, or andvari could not read the card just now; nothing was signed or changed; refresh, then try again"),
     OP_CARD_REFUSED_EITHER("the new identity card was refused, by the server or by this computer before anything was sent; nothing was changed"),
     OP_ROTATION_CARD_NOT_CURRENT("setting the recovery key stopped before the identity card changed: another device may have changed the card meanwhile, or andvari could not read it just now; if you gave a rotation statement, the server may already hold it; refresh and look at the card before trying again"),

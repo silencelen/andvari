@@ -149,7 +149,7 @@ class ContentStores(
                 disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost,
             )
         }
-        // Nothing is removed before it is counted (decided on 2026-11-17): what [disk] holds for the account stays where
+        // Nothing is removed before it is counted: what [disk] holds for the account stays where
         // it is, unread by this opening, until the policy's own run counts and removes it ([drop]) or a policy that allows
         // a copy brings it back into use. This opening keeps its records in memory.
         val h = held ?: Held(beside = disk != null).also { memory[prefix] = it }
@@ -161,7 +161,7 @@ class ContentStores(
      * account: a file of [disk] while the policy as last read allows an offline copy ([restoreRecordsAtRest]), this
      * process's memory otherwise. Unlike the content's records, the place does not depend on where the account's other
      * records are held: an account first opened before its policy was read keeps its content's records in memory for the
-     * run, and its restore record is a file all the same (decided on 23 November 2026), so that a restore stopped
+     * run, and its restore record is a file all the same, so that a restore stopped
      * half-way goes on after the app was closed. They go with [drop] and move with [carry]. A name that is not a restore
      * record's ([BackupRestore.safeRecordName]) is refused before anything is read or written.
      */
@@ -356,8 +356,8 @@ class ContentStores(
             val mine = runCatching { memory[prefix]?.applied?.read() }.getOrNull()
             runCatching { disk?.record("$prefix$APPLIED")?.read() }.getOrNull()?.let { rest -> mine?.let { ContentSaves.joinedApplied(rest, it) ?: it } ?: rest } ?: mine
         }
-        // A policy's removal moves the account's restore records into this process's memory instead of deleting them
-        // (decided on 23 November 2026): they hold no item and no readable key, and without them the same backup chosen
+        // A policy's removal moves the account's restore records into this process's memory instead of deleting them:
+        // they hold no item and no readable key, and without them the same backup chosen
         // again would store a second time what a restore stopped half-way already stored. The copy in memory is the newer
         // one where both are there. A record that cannot be read goes with the copy, as before.
         val restores = if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) null else runCatching {
@@ -365,7 +365,7 @@ class ContentStores(
             onDisk + restoresHeld[prefix]?.let { all(it) }.orEmpty()
         }.getOrNull()?.takeIf { it.isNotEmpty() }
         // What a lock overtook stays through a sign-out and a policy's removal, its holder and its record of kinds and
-        // counts with it (decided on 27 November 2026): the person was never told, and the next opening of the same
+        // counts with it: the person was never told, and the next opening of the same
         // account at the same server tells it. Forgetting the server or the account, or the account's deletion, takes it.
         val keepsUnsaved = when (why) {
             CopyDeletion.SIGNED_OUT, CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY -> true
@@ -382,7 +382,7 @@ class ContentStores(
         }
         restoresHeld.remove(prefix)?.delete()
         disk?.let { deleteDisk(it, prefix, keepsUnsaved) }
-        // Logins the phone caught stay through a policy's wipe until the person answers them (decided on 2026-11-18):
+        // Logins the phone caught stay through a policy's wipe until the person answers them:
         // the sealed entries and the public key they are sealed to are not part of the copy. Otherwise [caught] says.
         if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY && caught != null) {
             when (caught) {
@@ -565,7 +565,7 @@ enum class CaughtLoginsGo {
 
     /**
      * None: the entries stay, sealed, for the account's next sign-in to offer; only the key goes, so nothing new is caught
-     * while signed out (the sign-out that ends a stop, decided on 24 November 2026).
+     * while signed out (the sign-out that ends a stop).
      */
     NONE,
 
@@ -578,7 +578,7 @@ enum class CaughtLoginsGo {
 
     /**
      * The entries of every account of the server that goes; an account's at another server stay, and the key goes only
-     * where it is one of theirs ("Forget this server": decided on 26 November 2026).
+     * where it is one of theirs ("Forget this server").
      */
     THE_SERVERS,
 }

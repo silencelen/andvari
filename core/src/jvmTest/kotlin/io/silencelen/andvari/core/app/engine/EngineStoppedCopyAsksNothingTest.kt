@@ -39,10 +39,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * A copy stopped at a jump of its server's change counter sends that server nothing but the routes allowed by name
- * (decided on 26 November 2026): the read of the account's keys, the read of the recovery requests, the renewing of the
+ * A copy stopped at a jump of its server's change counter sends that server nothing but the routes allowed by name:
+ * the read of the account's keys, the read of the recovery requests, the renewing of the
  * session's tokens, the logout and the session's end; and, as the one exception by name, the Cancel of a request for the
- * operator's help (decided on 26 November 2026), which sends the cancelling and reads the list again. Over the real
+ * operator's help, which sends the cancelling and reads the list again. Over the real
  * engine and a server that records every route asked.
  *
  * The walk drives every intent of the computer's app interface, and of every interface it hands out, over a stopped
@@ -963,7 +963,7 @@ class EngineStoppedCopyAsksNothingTest {
     }
 
     /**
-     * The Cancel's switch ships on (decided on 26 November 2026: the Cancel stays, as the one exception by name), and
+     * The Cancel's switch ships on (the Cancel stays, as the one exception by name), and
      * each position does what it says: on, the cancelling goes and the list is read again, and nothing else; off, the
      * Cancel is refused like every other ask and the server sees nothing of it.
      */

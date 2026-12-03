@@ -529,7 +529,7 @@ class Host(
         for (p in listOf(CLI_IDENTITY, CLI_EARLIER, CLI_FORGETTING, CLI_REMADE, CLI_ADDRESS)) PinStore.carryWithMoves(p)
     }
 
-    // ---- An earlier account under a known address (decided on 2026-11-17) ----
+    // ---- An earlier account under a known address ----
 
     /**
      * The identity key this home first took for [userId] ([CLI_IDENTITY]), or null: every flow and every reopening compares
@@ -745,7 +745,7 @@ class Host(
 
     /**
      * What this home still keeps of an account other than [userId] at [origin], said as the end of [DELETED_SERVER_KEPT], or
-     * null where it keeps nothing of another account there (decided on 2026-11-19: a deletion forgets the server only
+     * null where it keeps nothing of another account there (a deletion forgets the server only
      * then). Another account's saved session or remembered address, its name, and the record of its identity key all
      * count: a forgetting keeps that record on purpose, and it must not go as a side effect of another account's deletion.
      * A store that cannot list what it keeps counts too (the safer side).
@@ -1087,7 +1087,7 @@ class Host(
         const val CLI_EMAIL = "cli.email|"
 
         /**
-         * The tool's records for an earlier account under a known address (decided on 2026-11-17), all per origin, so that
+         * The tool's records for an earlier account under a known address, all per origin, so that
          * they follow a move and go with "Forget this server": `cli.identity|<origin>|<userId>` the identity key this home
          * first took for an account (kept by the forgetting; it goes with the server, or with the account's confirmed
          * deletion); `cli.earlier|<origin>|<email>` the offer a refusal made ("<earlier id> <served id>", or "key <id>" for
@@ -1172,7 +1172,7 @@ class Host(
          * A connection to any other address would name that address, not the origin: the tool's HTTP client (ktor's Java
          * engine) drops a `Host` header the caller sets (its `DISALLOWED_HEADERS`, before the JDK client sees it), and the
          * JDK's proxy route sends an absolute request target the server does not route (it answers with its web page).
-         * The library that could name the origin (ktor's CIO engine) was declined by the owner on 2026-11-15.
+         * The library that could name the origin (ktor's CIO engine) is not used by this tool.
          */
         fun connectsAsOrigin(origin: String, connect: String): Boolean {
             val o = io.ktor.http.Url(origin)
@@ -1272,14 +1272,13 @@ const val KEY_LINK_TOO_MANY = "device_link_too_many_requests"
 /**
  * A device link stopped because the server refused one of its requests as too many (a `429` on a check, the reveal,
  * the view, the nonce or the approval): at the tool's pace of one request every two seconds a link stays well inside
- * the server's limits, so this is another device asking from the same address at the same time. The tool's own
- * sentence, not yet on the wording page: `{0}` the server's address, `{1}` the wait the server named.
+ * the server's limits, so this is another device asking from the same address at the same time. Draft text; final wording to come. `{0}` the server's address, `{1}` the wait the server named.
  */
 const val LINK_TOO_MANY = "The server at {0} refused the device link's requests from this address as too many for now, so the " +
     "link stopped and nothing was linked. Wait {1}, then start again with a new link from your other device."
 
 /**
- * [LINK_TOO_MANY] on the device that shows the link (the tool's own sentence, not yet on the wording page): the way on is a
+ * [LINK_TOO_MANY] on the device that shows the link (Draft text; final wording to come.): the way on is a
  * new link shown here. `{0}` the server's address, `{1}` the wait the server named.
  */
 const val LINK_TOO_MANY_SHOWN = "The server at {0} refused the device link's requests from this address as too many for now, " +
@@ -1300,8 +1299,7 @@ fun linkTooManyError(origin: String, retryAfterSeconds: Long?, shown: Boolean = 
 
 /**
  * A step of a device link that can wait was refused as too many (a check, the reveal, the view): the shared step waits
- * the time the server named, within the link's own time, and asks again. The tool's own line while it waits, not yet on
- * the wording page: `{0}` the server's address, `{1}` the wait the server named.
+ * the time the server named, within the link's own time, and asks again. Draft text; final wording to come. Said while it waits: `{0}` the server's address, `{1}` the wait the server named.
  */
 const val LINK_WAITS = "The server at {0} asked this device to wait {1} before the device link's next request: too many " +
     "requests from this address just now. The link waits, within its own time, and goes on by itself."
@@ -1311,7 +1309,7 @@ fun linkWaitsLine(origin: String, r: Answered.Refusal): String = fill(LINK_WAITS
 
 /**
  * A two-step code refused at a device link's pickup while the link stays (the server keeps it approved within its time):
- * the first two sentences of [WRONG_CODE_AT_LINK], and what comes next. The tool's own line, not yet on the wording page.
+ * the first two sentences of [WRONG_CODE_AT_LINK], and what comes next. Draft text; final wording to come.
  * `{0}` is the server's address.
  */
 const val WRONG_CODE_LINK_STAYS = "The server at {0} didn't take the two-step code. It gives the same answer for a wrong code as " +
@@ -1321,7 +1319,7 @@ const val WRONG_CODE_LINK_STAYS = "The server at {0} didn't take the two-step co
 /**
  * A device link whose pickup the server refused for a master password that opens this device's copy of the account (the
  * shared step's `reauth_failed` at the pickup): not a wrong password. Under [EXIT_PROOF_REFUSED] and [KEY_PROOF_REFUSED],
- * the tool's own sentence, not yet on the wording page. `{0}` is the server's address.
+ * Draft text; final wording to come. `{0}` is the server's address.
  */
 const val LINK_PROOF_REFUSED = "The server at {0} refused the master password at the device link, although that password opens " +
     "this device's copy of the account. That isn't a wrong password: the account's password on the server may have been " +
@@ -1332,8 +1330,7 @@ const val LINK_PROOF_REFUSED = "The server at {0} refused the master password at
 enum class RefreshMay { FIRST, AGAIN, NONE }
 
 /**
- * The same refusal within the link's time, where the link stays and the password is asked for again (the tool's own
- * sentence, not yet on the wording page). `{0}` is the server's address.
+ * The same refusal within the link's time, where the link stays and the password is asked for again (Draft text; final wording to come.). `{0}` is the server's address.
  */
 const val LINK_PROOF_REFUSED_ASK_AGAIN = "The server at {0} refused the master password at the device link, although that " +
     "password opens this device's copy of the account. That isn't a wrong password: the account's password on the server may " +
@@ -1344,7 +1341,7 @@ const val KEY_COMMITTED_NOT_KEPT = "committed_session_not_kept"
 
 /**
  * A recovery the server committed whose session this home did not keep, because what it keeps changed while the recovery
- * was under way (the tool's own sentence, not yet on the wording page). `{0}` the server's address, `{1}` the account's
+ * was under way (Draft text; final wording to come.). `{0}` the server's address, `{1}` the account's
  * address, `{2}` where the kit is ([COMMITTED_KIT_WRITTEN] or [COMMITTED_KIT_SHOWN]), `{3}` why ([NOT_KEPT_ANOTHER] and the rest).
  */
 const val RECOVERY_COMMITTED_NOT_KEPT = "The recovery of {1} on {0} went through: the new master password is in force there, " +
@@ -1385,8 +1382,7 @@ const val NOT_KEPT_UNREADABLE = "it could not read which accounts it keeps"
 const val NOT_KEPT_OTHER = "the reason it gave is {0}"
 
 /**
- * The same, where this home's record ties the address to another account than the one the commit gave (the tool's own
- * words, not yet on the wording page): `{0}` the address. `andvari-cli forget-earlier-account` is offered by that refusal.
+ * The same, where this home's record ties the address to another account than the one the commit gave (Draft text; final wording to come.): `{0}` the address. `andvari-cli forget-earlier-account` is offered by that refusal.
  */
 const val NOT_KEPT_EARLIER = "it knows {0} at that server as another account than the one the server gave it"
 
@@ -1395,7 +1391,7 @@ const val KEY_REFRESH_UNANSWERED = "session_refresh_unanswered"
 
 /**
  * A command other than `sign-in` on a session whose refresh got no answer and may not be sent again (past the window, or
- * sent once more already): the tool's own sentence, not yet on the wording page. `{0}` the server's address, `{1}` the
+ * sent once more already). Draft text; final wording to come. `{0}` the server's address, `{1}` the
  * account's address.
  */
 const val REFRESH_UNANSWERED = "This device's refresh of its session of {1} on {0} got no answer, and the time in which it " +
@@ -1411,8 +1407,7 @@ fun refreshUnansweredError(origin: String, email: String): CliError =
 const val KEY_REFRESH_LOST = "session_refresh_lost"
 
 /**
- * A command whose refresh of the session got no answer, with one more try left (the tool's own sentence, not yet on the
- * wording page): `{0}` the server's address, `{1}` the account's address, `{2}` the seconds of [Host.REFRESH_SECOND_TRY_MS].
+ * A command whose refresh of the session got no answer, with one more try left (Draft text; final wording to come.): `{0}` the server's address, `{1}` the account's address, `{2}` the seconds of [Host.REFRESH_SECOND_TRY_MS].
  */
 const val REFRESH_LOST = "{0} gave no answer this device could read to its refresh of its session of {1}. The server may have taken it all " +
     "the same, so this device sends it once more only if a command runs within {2} seconds of it; after that it sends it no " +
@@ -1434,7 +1429,7 @@ const val KEY_TOO_MANY_CODES = "too_many_wrong_codes"
 
 /**
  * The codes' back-off (spec 03 §8), for an action whose request carried a two-step code (an account deletion with one):
- * the tool's own sentence, not yet on the wording page. The server counts the codes a session sends on their own
+ * Draft text; final wording to come. The server counts the codes a session sends on their own
  * back-off, per device, apart from the password proofs'; such a request carried a proof as well, but this tool proves
  * the password on the device before it sends one, so a wrong password never reaches the server from here and what was
  * refused is the codes. `{0}` the wait the server named, `{1}` what did not happen.
@@ -1452,12 +1447,11 @@ fun tooManyCodes(retryAfterSeconds: Long?, unchanged: String): CliError = CliErr
 fun seconds(n: Long): String = "$n second${if (n == 1L) "" else "s"}"
 
 /**
- * The sign-in's back-off and the device-link pickup's, in the words decided on 2026-11-17: the server answers a caller
+ * The sign-in's back-off and the device-link pickup's, in words of its own: the server answers a caller
  * who has proven nothing with a fixed `Retry-After: 60` whatever the lock (the real wait would tell that caller how many
  * wrong tries were made for the address lately), so the real wait can be longer and the tool says "at least a minute",
  * whatever number came. It names no address: the server refuses the same way for too many tries from one network address
- * as for one email address (it checks the network address first), so the tool cannot say which it was (the wording page's
- * line for the tool, entry PQ1).
+ * as for one email address (it checks the network address first), so the tool cannot say which it was.
  */
 const val SIGN_IN_TOO_MANY_TRIES = "Too many tries to sign in: the server takes no password from here for now, the right one " +
     "included. Wait at least a minute, then try again. andvari-cli doesn't try again by itself."
@@ -1542,7 +1536,7 @@ const val ACT_SIGN_IN = "the sign-in"
 
 /**
  * A recovery, a registration or a device link stopped before the server changed anything, because this home keeps another
- * account at that server (the tool's own sentence, not yet on the wording page): `{0}` the server's address, `{1}` the
+ * account at that server (Draft text; final wording to come.): `{0}` the server's address, `{1}` the
  * account kept, `{2}` what was stopped ([ACT_RECOVERY], [ACT_LINK], [ACT_REGISTRATION]).
  */
 const val ANOTHER_ACCOUNT_KEPT = "This device keeps another account on {0}: {1}. andvari-cli keeps one account per server on a " +
@@ -1575,8 +1569,7 @@ const val KEPT_ACCOUNTS_UNREADABLE = "This device can't read which accounts it k
 const val EARLIER_ACCOUNT_KNOWN = "earlier_account_known"
 
 /**
- * The refusal of another account under an address this device knows (decided on 2026-11-17; the tool's own sentence, not
- * yet on the wording page). It must say: what was stopped and that the server changed nothing; both possibilities, each a
+ * The refusal of another account under an address this device knows (Draft text; final wording to come.). It must say: what was stopped and that the server changed nothing; both possibilities, each a
  * sentence of its own and neither preferred (the account was deleted and made again and this device remembers the earlier
  * one; or the server isn't giving this device the account it knows, and then nothing should be forgotten); how to tell;
  * and the command that shows what forgetting would remove. `{0}` the server's address, `{1}` the address, `{2}` what was
@@ -1591,7 +1584,7 @@ const val EARLIER_ACCOUNT_REFUSED = "This device knows {1} on {0} as another acc
 
 /**
  * [EARLIER_ACCOUNT_REFUSED] at a device link, where the account is named by the other device that shows the link, not by
- * the server's answer to this one (the tool's own sentence, not yet on the wording page). It must say: who names the
+ * the server's answer to this one (Draft text; final wording to come.). It must say: who names the
  * account; what was stopped and that the server changed nothing; both possibilities, each its own sentence and neither
  * preferred; how to tell; the command. `{0}` the server's address, `{1}` the address, `{2}` what was stopped ([ACT_LINK]).
  */
@@ -1603,8 +1596,7 @@ const val EARLIER_ACCOUNT_REFUSED_LINK = "This device knows {1} on {0} as anothe
     "forget-earlier-account --email {1} shows what this device would forget, and changes nothing until you add --yes."
 
 /**
- * [EARLIER_ACCOUNT_REFUSED] at a new account made from this device, where the server served nothing yet (the tool's own
- * sentence, not yet on the wording page). It must say: what was stopped and that nothing was sent; both possibilities,
+ * [EARLIER_ACCOUNT_REFUSED] at a new account made from this device, where the server served nothing yet (Draft text; final wording to come.). It must say: what was stopped and that nothing was sent; both possibilities,
  * each its own sentence and neither preferred (the account under the address was deleted, and this device remembers it;
  * or it was not, and then the server should not take a new account under the address and nothing should be forgotten);
  * how to tell; and the command. `{0}` the server's address, `{1}` the address.
@@ -1616,8 +1608,7 @@ const val EARLIER_ACCOUNT_REFUSED_NEW = "This device keeps an earlier account un
     "--email {1} shows what this device would forget, and changes nothing until you add --yes."
 
 /**
- * [EARLIER_ACCOUNT_REFUSED] where the server's answer had already opened a session (a sign-in): the tool's own sentence,
- * not yet on the wording page. It must say: what was stopped, that nothing of the answer was used and the session the
+ * [EARLIER_ACCOUNT_REFUSED] where the server's answer had already opened a session (a sign-in). Draft text; final wording to come. It must say: what was stopped, that nothing of the answer was used and the session the
  * server opened was ended, so the person is not signed in (never "before the server changed anything"); both
  * possibilities, each a sentence of its own and neither preferred; how to tell; the command. `{0}` the server's address,
  * `{1}` the address, `{2}` what was stopped ([ACT_SIGN_IN]).
@@ -1634,7 +1625,7 @@ const val EARLIER_ACCOUNT_REFUSED_OPENED = "This device knows {1} on {0} as anot
 const val IDENTITY_KEY_NOT_KNOWN = "identity_key_not_known"
 
 /**
- * [IDENTITY_KEY_NOT_KNOWN] said (the tool's own sentence, not yet on the wording page). It must say: the server gives the
+ * [IDENTITY_KEY_NOT_KNOWN] said (Draft text; final wording to come.). It must say: the server gives the
  * account this device knows under another key; that is the fault the record exists to catch; what was stopped and that
  * nothing changed; not to forget anything; to tell the operator. `{0}` the server's address, `{1}` what was stopped.
  */
@@ -1648,7 +1639,7 @@ const val KEY_RECOVERY_KEY_REFUSED = "recovery_committed_key_refused"
 
 /**
  * A recovery (with the kit or the operator's help) the server took, whose answer gave the account this device knows under
- * another identity key than the one it took for it (the tool's own sentence, not yet on the wording page). It must say: the
+ * another identity key than the one it took for it (Draft text; final wording to come.). It must say: the
  * server already took the recovery, so the new master password is in force and the earlier kit no longer works; the key
  * did not match, so nothing of the answer was used, no session is kept and no new kit was written; forget nothing; tell the
  * operator. Never "before the server changed anything". `{0}` the server's address, `{1}` the account's address.
@@ -1660,7 +1651,7 @@ const val RECOVERY_KEY_REFUSED_AFTER_COMMIT = "The server at {0} took the recove
     "anything on this device; tell the server's operator."
 
 /**
- * Said on the line after [RECOVERY_KEY_REFUSED_AFTER_COMMIT] (the tool's own sentence, not yet on the wording page; its own
+ * Said on the line after [RECOVERY_KEY_REFUSED_AFTER_COMMIT] (Draft text; final wording to come. Its own
  * wording key [KEY_RECOVERY_REFUSED_NEXT]): what the person can do next. Only the server can settle it, so the operator
  * must be told; what then decides is the key the server gives. `{0}` the server's address.
  */
@@ -1675,8 +1666,7 @@ const val KEY_RECOVERY_REFUSED_NEXT = "recovery_refused_next"
 const val ACT_REOPEN = "opening this device's saved session"
 
 /**
- * [IDENTITY_KEY_NOT_KNOWN] at a sign-in or at the reopening of a saved session (the tool's own sentence, not yet on the
- * wording page; key [IDENTITY_KEY_NOT_KNOWN]). It must say: the server gives the account this device knows under another
+ * [IDENTITY_KEY_NOT_KNOWN] at a sign-in or at the reopening of a saved session (Draft text; final wording to come. Key [IDENTITY_KEY_NOT_KNOWN]). It must say: the server gives the account this device knows under another
  * key; that is the fault the record exists to catch; nothing of the answer was used and the person is not signed in; not to
  * forget anything; to tell the operator. Never "before the server changed anything": a sign-in's answer is a session the
  * server opened (it is ended). `{0}` the server's address, `{1}` what was stopped ([ACT_SIGN_IN], [ACT_REOPEN]).
@@ -1691,8 +1681,7 @@ const val KEY_CHANGE_WAITS = "change_waits"
 const val KEY_DELETION_WAITS = "deletion_waits"
 
 /**
- * A change to a vault got no answer, or one held earlier stops a new one (the tool's own sentence, not yet on the wording
- * page). It must say what the engine does with it (design §3.7): it may have been made; it is kept and sent again,
+ * A change to a vault got no answer, or one held earlier stops a new one (Draft text; final wording to come.). It must say what the engine does with it (design §3.7): it may have been made; it is kept and sent again,
  * unchanged, only before the next change made to that vault from this device, and only within a day of when it was first
  * kept; after that it is not sent again, and the next change reads the vault first and drops it unless the vault holds it.
  */
@@ -1702,7 +1691,7 @@ const val CHANGE_WAITS = "No answer: the change may have been made. This device 
 
 /**
  * [CHANGE_WAITS] for a change the server's own answer called stored, which this device has not read back in the vault's
- * log yet (the tool's own sentence, not yet on the wording page; key [KEY_CHANGE_WAITS]). The engine sends it again as it
+ * log yet (Draft text; final wording to come. Key [KEY_CHANGE_WAITS]). The engine sends it again as it
  * is until the log shows it and never gives it up after a day.
  */
 const val CHANGE_WAITS_STORED = "The server answered that it took the change, but this device has not read it back in the " +
@@ -1711,7 +1700,7 @@ const val CHANGE_WAITS_STORED = "The server answered that it took the change, bu
 
 /**
  * [CHANGE_WAITS] for a change every send of which the server answered "slow down", which it says before it looks at a change:
- * known not made (the tool's own sentence, not yet on the wording page; key [KEY_CHANGE_WAITS]).
+ * known not made (Draft text; final wording to come. Key [KEY_CHANGE_WAITS]).
  */
 const val CHANGE_WAITS_NOT_STORED = "The server asked this device to slow down and did not take the change. This device keeps " +
     "it, unchanged, and sends it again before the next change you make to this vault from here, if that comes within a day of " +
@@ -1757,7 +1746,7 @@ const val DELETION_KEPT_MAYBE_MADE = "This device will never send the deletion o
 
 /*
  * What this device found about a change it held (the engine's findings), each said once, on a line of its own, at the
- * signed-in run that finds it or the next one. The tool's own sentences, not yet on the wording page; one key each
+ * signed-in run that finds it or the next one. Draft text; final wording to come; one key each
  * (the constant's name, lower case). `{0}` the vault, `{1}` the change as it starts a sentence ("The deletion of", "The
  * addition of a member to", ...), `{2}` the server's code where there is one.
  */
@@ -1818,8 +1807,7 @@ const val FOUND_CONTACT_CHANGED_NOT_MADE = "{1} vault {0} was not sent again: th
 const val DELETION_NOT_WITHDRAWN = "The deletion of vault {0} could not be withdrawn now ({1}), so nothing changed. Try again in a moment."
 
 /**
- * `vault keep` where the server's own answer called the deletion stored (the tool's own sentence, not yet on the wording
- * page). It says only what is so: the server answered that it took the deletion; a deletion the server has taken cannot be
+ * `vault keep` where the server's own answer called the deletion stored (Draft text; final wording to come.). It says only what is so: the server answered that it took the deletion; a deletion the server has taken cannot be
  * undone by keeping; this device has not read it back in the vault's log yet; nothing changed. Never that the vault is
  * deleted: a server that said "stored" and whose log later holds another entry leaves the vault frozen, not deleted.
  * `{0}` the vault.
@@ -1828,15 +1816,14 @@ const val DELETION_STORED_NOT_WITHDRAWN = "The server answered that it took the 
     "server has taken cannot be undone by keeping the vault. This device has not read the deletion back in the vault's log " +
     "yet, and nothing changed."
 
-/** `vault keep` where this device cannot read its records of the vault (the tool's own sentence, not yet on the wording page). `{0}` the vault. */
+/** `vault keep` where this device cannot read its records of the vault (Draft text; final wording to come.). `{0}` the vault. */
 const val DELETION_UNREADABLE_NOT_WITHDRAWN = "This device cannot read its records of vault {0}, so it could not withdraw the deletion, and nothing changed."
 
-/** `vault keep` for any other reason the engine gives, none of which clears by trying again (the tool's own sentence, not yet on the wording page). `{0}` the vault, `{1}` the reason. */
+/** `vault keep` for any other reason the engine gives, none of which clears by trying again (Draft text; final wording to come.). `{0}` the vault, `{1}` the reason. */
 const val DELETION_NEVER_WITHDRAWN = "The deletion of vault {0} cannot be withdrawn ({1}), so nothing changed."
 
 /**
- * `vault keep` where the sync that runs first found the deletion in the vault's log (the tool's own sentence, not yet on
- * the wording page): the vault is deleted, so it was not kept; how to restore. `{0}` the vault.
+ * `vault keep` where the sync that runs first found the deletion in the vault's log (Draft text; final wording to come.): the vault is deleted, so it was not kept; how to restore. `{0}` the vault.
  */
 const val DELETION_MADE_NOT_KEPT = "Vault {0} is deleted: its log holds the deletion, so it could not be kept. It can be " +
     "restored while the server's grace for it lasts (andvari-cli vault restore {0})."
@@ -1845,13 +1832,12 @@ const val DELETION_MADE_NOT_KEPT = "Vault {0} is deleted: its log holds the dele
 const val KEY_SESSION_KEPT_NOT_REFRESHED = "session_kept_not_refreshed"
 
 /**
- * The server refused to refresh a saved session in its own envelope without ending it (the tool's own sentence, not yet
- * on the wording page): the session is kept for the next try. `{0}` the server's address, `{1}` the server's code.
+ * The server refused to refresh a saved session in its own envelope without ending it (Draft text; final wording to come.): the session is kept for the next try. `{0}` the server's address, `{1}` the server's code.
  */
 const val SESSION_KEPT_NOT_REFRESHED = "{0} did not refresh this device's saved session ({1}) and did not end it; the session is kept for the next try"
 
 /**
- * The wait, where the server's answer gave none this tool takes (the tool's own words, not yet on the wording page; key
+ * The wait, where the server's answer gave none this tool takes (Draft text; final wording to come. Key
  * `wait_unnamed`): the shared code reads a `Retry-After` of no number, of a date, or of more than a day alike as none, so
  * the words must be true of each, and never say that the server named no time where it named more than a day.
  */
@@ -1861,7 +1847,7 @@ const val WAIT_UNNAMED = "a while (the server named no wait of a day or less)"
 const val KEY_SESSION_KEPT_NO_ANSWER = "session_kept_no_answer"
 
 /**
- * Reopening a saved session got no answer from the server (the tool's own sentence, not yet on the wording page): nothing
+ * Reopening a saved session got no answer from the server (Draft text; final wording to come.): nothing
  * changed on this device, and the session is kept for the next try. `{0}` the server's address.
  */
 const val SESSION_KEPT_NO_ANSWER = "{0} did not answer; nothing changed on this device, and its saved session is kept for the next try"
@@ -1870,7 +1856,7 @@ const val SESSION_KEPT_NO_ANSWER = "{0} did not answer; nothing changed on this 
 const val KEY_EARLIER_FORGET_PLAN = "earlier_forget_plan"
 
 /**
- * `forget-earlier-account` without `--yes` (the tool's own sentence, not yet on the wording page): exactly what would be
+ * `forget-earlier-account` without `--yes` (Draft text; final wording to come.): exactly what would be
  * removed (the lines after it name each record), how many of the earlier account's changes were not sent, that it cannot be
  * undone, what it means if the account was NOT made again, what stays, and that nothing changed now. `{0}` the server's
  * address, `{1}` the address, `{2}` the earlier account's id, `{3}` the number of records.
@@ -1883,7 +1869,7 @@ const val EARLIER_FORGET_PLAN = "With --yes, this device forgets the earlier acc
     "server. Nothing was changed now."
 
 /**
- * The forgetting done (the tool's own sentence, not yet on the wording page): what was forgotten, what stays, that nothing
+ * The forgetting done (Draft text; final wording to come.): what was forgotten, what stays, that nothing
  * was sent, and that the next account under the address is taken as new. `{0}` the server's address, `{1}` the address.
  */
 const val EARLIER_FORGOTTEN = "This device forgot the earlier account under {1} on {0}. It still knows the server (its card " +
@@ -1891,8 +1877,7 @@ const val EARLIER_FORGOTTEN = "This device forgot the earlier account under {1} 
     "sent to the server. The next sign-in, recovery, new account or device link under {1} is taken as on a device that never knew it."
 
 /**
- * Added to [EARLIER_FORGET_PLAN] where this device keeps a request for the operator's help under the address (the tool's
- * own sentence, not yet on the wording page; key [KEY_EARLIER_FORGET_PLAN]). It must say: the request is among what goes;
+ * Added to [EARLIER_FORGET_PLAN] where this device keeps a request for the operator's help under the address (Draft text; final wording to come. Key [KEY_EARLIER_FORGET_PLAN]). It must say: the request is among what goes;
  * why (it was made for the account under the address); nothing of it is sent; the person can ask again afterwards.
  * `{0}` the server's address, `{1}` the address.
  */
@@ -1907,7 +1892,7 @@ const val EARLIER_REQUEST_FORGOTTEN = "The request for the operator's help that 
 const val KEY_EARLIER_NOT_OFFERED = "earlier_not_offered"
 
 /**
- * `forget-earlier-account` where no refusal offered it (the tool's own sentence, not yet on the wording page): nothing was
+ * `forget-earlier-account` where no refusal offered it (Draft text; final wording to come.): nothing was
  * forgotten, and when it is offered. `{0}` the server's address, `{1}` the address.
  */
 const val EARLIER_NOT_OFFERED = "This device has no earlier account under {1} on {0} to forget, so nothing was forgotten. " +
@@ -1915,8 +1900,7 @@ const val EARLIER_NOT_OFFERED = "This device has no earlier account under {1} on
     "an earlier account than the one asked for, and only while that earlier account is not signed in here again."
 
 /**
- * `forget-earlier-account` after the server showed the account this device knows under another key (the tool's own
- * sentence, not yet on the wording page): why nothing can be forgotten for it. `{0}` the server's address, `{1}` the address.
+ * `forget-earlier-account` after the server showed the account this device knows under another key (Draft text; final wording to come.): why nothing can be forgotten for it. `{0}` the server's address, `{1}` the address.
  */
 const val EARLIER_KEY_NOT_OFFERED = "The server at {0} showed this device the account it knows under {1}, but under another " +
     "identity key. That is the fault this device's record of the key exists to catch, not an account made again (one made " +
@@ -1924,14 +1908,12 @@ const val EARLIER_KEY_NOT_OFFERED = "The server at {0} showed this device the ac
     "server's operator."
 
 /**
- * Said once when the next account under an address whose earlier account was forgotten is taken (the tool's own sentence,
- * not yet on the wording page). `{0}` the server's address, `{1}` the address.
+ * Said once when the next account under an address whose earlier account was forgotten is taken (Draft text; final wording to come.). `{0}` the server's address, `{1}` the address.
  */
 const val NEW_ACCOUNT_REMEMBERED = "This device now remembers the new account under {1} on {0}."
 
 /**
- * After a deletion the server confirmed, where this device keeps nothing of another account at that server (the tool's own
- * sentence, not yet on the wording page; decided on 2026-11-19). It must say: everything kept for the account is gone; the
+ * After a deletion the server confirmed, where this device keeps nothing of another account at that server (Draft text; final wording to come.). It must say: everything kept for the account is gone; the
  * server is forgotten too (its pin and records), and why; how to use it again. `{0}` the server's address.
  */
 const val DELETED_SERVER_FORGOTTEN = "This device forgot the account: its session and everything it kept for it are deleted. It " +
@@ -1939,8 +1921,7 @@ const val DELETED_SERVER_FORGOTTEN = "This device forgot the account: its sessio
     "account there: its Trust Gate is shown first."
 
 /**
- * The same where this device still keeps something of another account at that server (the tool's own sentence, not yet on
- * the wording page): only the deleted account's records went; the server is kept, and why. `{0}` the server's address,
+ * The same where this device still keeps something of another account at that server (Draft text; final wording to come.): only the deleted account's records went; the server is kept, and why. `{0}` the server's address,
  * `{1}` what is kept ([KEPT_OTHER_ACCOUNT], [KEPT_OTHER_KEY], [KEPT_OTHER_NAME], [KEPT_OTHER_UNREADABLE]).
  */
 const val DELETED_SERVER_KEPT = "This device forgot the account: its session and everything it kept for it are deleted. It " +
@@ -1958,10 +1939,10 @@ const val KEPT_OTHER_NAME = "the name of another account it knew there (account 
 /** The same, where the home's records could not be listed. */
 const val KEPT_OTHER_UNREADABLE = "records it could not list, which may be another account's"
 
-/** The same (the tool's own words, not yet on the wording page): `{0}` the address a kept request for the operator's help is for. */
+/** The same (Draft text; final wording to come.): `{0}` the address a kept request for the operator's help is for. */
 const val KEPT_OTHER_REQUEST = "a request for the operator's help for {0}"
 
-/** The same, where the kept request cannot be read (the tool's own words, not yet on the wording page). */
+/** The same, where the kept request cannot be read (Draft text; final wording to come.). */
 const val KEPT_OTHER_REQUEST_UNREADABLE = "a request for the operator's help that it cannot read, which may be for another account"
 
 /** The message key of [LINK_ADDED_NOT_KEPT]. */
@@ -1969,7 +1950,7 @@ const val KEY_LINK_ADDED_NOT_KEPT = "link_added_not_kept"
 
 /**
  * A device link whose pickup the server took (it added this device to the account) while another run kept another account
- * on this home (the tool's own sentence, not yet on the wording page). It must say: the server added this device to the
+ * on this home (Draft text; final wording to come.). It must say: the server added this device to the
  * account and lists it; why this device kept nothing; that its session there was ended, so it is not signed in; and how to
  * remove the device (from another device of the account). Never "nothing was linked". `{0}` the server's address, `{1}`
  * the account's address, `{2}` the device's id at the server, `{3}` the account this home keeps.

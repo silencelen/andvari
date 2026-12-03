@@ -99,7 +99,7 @@ internal fun PromptView(model: TrustModel, s: AppSnapshot, p: AccountPrompt, ope
         is AccountPrompt.KeyChanged ->
             Second(UiText.of(CopyKey.COMPARE_CODES), enabled = !s.busy) { model.run({ contacts.openCompareForNewKey(p) }) { if (it.done) openSharing() } }
         is AccountPrompt.NewPerson -> {
-            // Approved entry 18: the hint under the existing sentence, and its two answers.
+            // the hint under the existing sentence, and its two answers.
             Say(UiText.approved("PERSON_FROM_OTHER_DEVICE_HINT.body"))
             Second(UiText.approved("PERSON_FROM_OTHER_DEVICE_HINT.button0"), enabled = !s.busy) { model.run({ contacts.useOnThisDevice(p) }) }
             Quieter(UiText.approved("PERSON_FROM_OTHER_DEVICE_HINT.button1"), enabled = !s.busy) { model.act { contacts.dontUseOnThisDevice(p) } }
@@ -189,7 +189,7 @@ internal fun PeopleSection(model: TrustModel, s: AppSnapshot, account: AccountSn
     val screen = account.contacts
     if (screen == null) return ClosedSection(Placeholder.PEOPLE, enabled = !s.busy) { model.run({ contacts.openContacts() }) }
     SectionTitle(Placeholder.PEOPLE)
-    // Approved entry 19: a notice at the top until the list is answered; its button raises the list again.
+    // a notice at the top until the list is answered; its button raises the list again.
     if (screen.peopleNotReviewed) {
         Say(UiText.approved("PEOPLE_NOT_REVIEWED.body"))
         Second(UiText.approved("PEOPLE_NOT_REVIEWED.button0"), enabled = !s.busy) { model.act { contacts.reviewPeople(screen) } }
@@ -239,7 +239,7 @@ internal fun CompareView(model: TrustModel, s: AppSnapshot, c: CompareScreen) {
                     model.run({ contacts.submitComparison(c, d) }) { theirs = "" }
                 }
             }
-            // Approved entry 21: the first line beside this device's own code, the second beside the field.
+            // the first line beside this device's own code, the second beside the field.
             Say(UiText.approvedLine("COMPARE_READ_AND_TYPE.body", 0, c.label))
             Text(c.code.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace))
             Say(UiText.approvedLine("COMPARE_READ_AND_TYPE.body", 1, c.label))

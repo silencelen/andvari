@@ -22,7 +22,7 @@ object LogProbe {
 }
 
 /**
- * The tool ships the server's logging backend (logback, approved by the owner on 2026-11-15) with a configuration that
+ * The tool ships the server's logging backend (logback) with a configuration that
  * keeps a command's output clean. Each run is a JVM of its own on exactly the classpath the distribution ships, so no
  * test-only library or configuration (the server's own logback.xml is on the test classpath) can stand in for it.
  */

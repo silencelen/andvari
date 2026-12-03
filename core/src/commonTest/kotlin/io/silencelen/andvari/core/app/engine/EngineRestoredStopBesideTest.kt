@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
  * A vault opened beside a copy at rest that is stopped at a jump of the server's change counter, where the open vault is
  * not that copy (composed in memory: the platform's consent to keep a copy is off or cannot be read, as under a settings
  * file the computer cannot read). The sign-out deletes a stopped copy at rest only where the open vault is that copy, and
- * asks its question about the backup file only there (decided on 26 November 2026: "no copy goes without its person").
+ * asks its question about the backup file only there ("no copy goes without its person").
  */
 class EngineRestoredStopBesideTest {
     private val crypto = createCryptoProvider()

@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 /**
  * A restore whose every item is in the account is finished, and its record says so when its file is opened again; a run
- * that the room check ends writes no record and starts nothing (decided on 23 November 2026). The line of the question
+ * that the room check ends writes no record and starts nothing. The line of the question
  * before a sign-out stays wherever this computer's record does not show the restore as finished.
  */
 internal class RestoreFinishedTest : RestoreTestKit() {

@@ -144,8 +144,8 @@ class DeviceLinkOverKeptAccountTest {
         fun bindToEarlier() = w.nState.set(bindingKey, "$earlier|$identityKey")
         fun pickups() = w.transport.sent.count { it.route == WireRoute.DEVICE_LINK_PICKUP }
         // This device holds a record of the link's own account's key, and a stop before the pickup has no served key to
-        // hold it to: which of the two causes it is cannot be told there, so the stop names no address (decided on
-        // 2026-11-19). Without that record it can be told: another account, the address named.
+        // hold it to: which of the two causes it is cannot be told there, so the stop names no address.
+        // Without that record it can be told: another account, the address named.
         val identityRecord = "ovh.identity|$linked"
         val ownKey = assertNotNull(w.nState.get(identityRecord))
         for (recordOfTheLinksKey in listOf(true, false)) {

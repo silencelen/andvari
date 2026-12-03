@@ -24,9 +24,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The first screen of a phone whose account a handover made its server's operator (decided on 16 November 2026: the
+ * The first screen of a phone whose account a handover made its server's operator (the
  * phone stops using it, and the person removes it), on a phone that keeps no copy because the server's rules allow none
- * on devices (decided on 26 November 2026): the card says that this phone kept none, then what it counted was lost when
+ * on devices: the card says that this phone kept none, then what it counted was lost when
  * it stopped (many, one, or that it could not count; nothing more where it counted none), and the question before the
  * removal says that it kept no copy. A phone that keeps its copy shows the lines it showed before. Run against the engine
  * and against the stand-in engine the screens' tests run on; the cases read only what the app interface hands a screen.

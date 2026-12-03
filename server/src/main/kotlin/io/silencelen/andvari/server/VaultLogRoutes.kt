@@ -278,8 +278,8 @@ object VaultLogs {
             // read refuses the delete, in this transaction, so no other writer's save can land between this check and the
             // append below (the database serves one transaction at a time).
             // The refusal gives the device's draw on `vault_destructive` back, with the rollback it causes: the caller did
-            // nothing wrong and nothing is stored, so members who keep saving cannot spend a reading client's deletions
-            // (decided on 2026-11-18). A stored deletion's draw is never given back, and a give-back is good for one use, so
+            // nothing wrong and nothing is stored, so members who keep saving cannot spend a reading client's deletions.
+            // A stored deletion's draw is never given back, and a give-back is good for one use, so
             // no more deletions are stored in a window than the limit. The account's ceiling keeps the call ([DeviceDraw]).
             is LogEntry.Delete -> if (itemsAtMost != null && itemsMovedPast(c, vaultId, itemsAtMost)) {
                 draw?.let { d -> onRollback(c) { d.giveBack() } }

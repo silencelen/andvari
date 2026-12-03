@@ -216,7 +216,7 @@ fun Route.operatorRoutes(s: Services) {
      * account-deletion transaction WITHOUT leaves: its grants go server-side and it stays in those logs'
      * members. `account_deleted_by_operator` goes to the address captured in the transaction.
      *
-     * The one exception (owner policy 2026-11-15): `reason: "under_minimum_age"` lifts the 30 days, not the
+     * The one exception (spec 03 §7.1): `reason: "under_minimum_age"` lifts the 30 days, not the
      * disable. The account must still be disabled (the policy's "with an email first" is the disable's
      * notice, and the deletion email names the disable's date), the blockers, the reauth and the buckets stay,
      * and the reason is a closed value: any other value is `400 bad_reason` and unlocks nothing. The

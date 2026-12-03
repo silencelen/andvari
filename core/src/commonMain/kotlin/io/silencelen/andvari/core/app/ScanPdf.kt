@@ -3,7 +3,7 @@ package io.silencelen.andvari.core.app
 import kotlin.math.roundToLong
 
 /**
- * A scanned document as one PDF, made in memory from its pages (owner decision 2026-11-12). Each page is a JPEG image,
+ * A scanned document as one PDF, made in memory from its pages. Each page is a JPEG image,
  * carried as it is (DCTDecode, nothing decoded or re-encoded), on a page sized for [DPI] dots per inch. Nothing is
  * written anywhere: the PDF goes straight into the item as a file of it.
  */

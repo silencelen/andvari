@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Print stays (the owner's decision), and the kit screen says what printing leaves. */
+/** Print stays, and the kit screen says what printing leaves. */
 class KitPrintNoticeTest {
     private val src: String =
         listOf(File("src/main/kotlin/io/silencelen/andvari/desktop/trust/KitScreens.kt"), File("app-desktop/src/main/kotlin/io/silencelen/andvari/desktop/trust/KitScreens.kt"))

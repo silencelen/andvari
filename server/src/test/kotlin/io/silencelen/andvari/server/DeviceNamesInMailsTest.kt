@@ -18,7 +18,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * A mail's rows about a device show the name the device gave itself (decided on 22 November 2026), in quotation marks,
+ * A mail's rows about a device show the name the device gave itself, in quotation marks,
  * cut to forty characters and marked as the device's own words ([MailDevices.name]). The name is chosen by whoever signs
  * in on the device, claims a device link or applies a recovery, so a mail shows only its letters and digits of any
  * alphabet, its spaces, apostrophes and hyphens: every other character becomes a space, and so do 26 letters that are
@@ -183,7 +183,7 @@ class DeviceNamesInMailsTest {
     }
 
     /**
-     * The 26 letters that are drawn like a full stop, a colon, a slash or an apostrophe (decided on 22 November 2026):
+     * The 26 letters that are drawn like a full stop, a colon, a slash or an apostrophe:
      * the six tone letters of the Lisu alphabet, twelve small raised signs of the Canadian syllabics, the four click
      * letters, two letters drawn like a colon, one like a doubled apostrophe and one like a raised dot.
      */
@@ -502,7 +502,7 @@ class DeviceNamesInMailsTest {
 
     private fun rows(r: Road, t: String, label: String) = r.mails.filter { it.template == t }.mapNotNull { it.row(label) }
 
-    /** The owner's example, on every road: every row about a device, word for word, and the apostrophe in the HTML source. */
+    /** The first example, on every road: every row about a device, word for word, and the apostrophe in the HTML source. */
     @Test
     fun theOwnersExample_everyRowWordForWord() {
         val r = onlyTheRowsGainTheName("Jordan's Pixel 8.1", "Jordan's Pixel 8.1")
@@ -562,7 +562,7 @@ class DeviceNamesInMailsTest {
     @Test fun r4_lookAlikeLetters() { onlyTheRowsGainTheName(r4.first, r4.second) }
     @Test fun r5_aFakedKindOfApp() { onlyTheRowsGainTheName(r5.first, r5.second) }
 
-    /** The owner's other examples and the names that only a database can hold, each on every road. */
+    /** The other examples and the names that only a database can hold, each on every road. */
     @Test
     fun everyOtherHostileName_onEveryRoad() {
         val onRoads = setOf(

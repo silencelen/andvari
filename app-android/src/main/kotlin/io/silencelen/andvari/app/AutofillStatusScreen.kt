@@ -73,13 +73,14 @@ fun AutofillStatusScreen(vm: AndvariViewModel, ui: UiState) {
     val supported = remember(tick) { runCatching { afm?.isAutofillSupported == true }.getOrDefault(false) }
     val enabled = remember(tick) { runCatching { afm?.hasEnabledAutofillServices() == true }.getOrDefault(false) }
 
-    val store = remember { SessionStore(ctx.applicationContext) }
-    val signedIn = remember(tick) { store.load()?.accessToken?.isNotEmpty() == true }
+    // Nothing here reads the old line's session store (signedInHere says why); the auto-lock window is the one this
+    // process holds, and the debug toggle's expiry is in the fill log's own preferences.
+    val signedIn = remember(tick) { signedInHere(ctx) }
     val unlocked = remember(tick) { VaultSession.get() != null }
     val idleSeconds = remember(tick) { VaultSession.idleSeconds() }
-    val autoLock = remember(tick) { store.autoLockSeconds }
+    val autoLock = remember(tick) { VaultSession.autoLockMillis() / 1000L }
     val last = remember(tick) { AutofillDebugLog.lastEvent(ctx) }
-    var debugUntil by remember { mutableStateOf(store.autofillDebugUntil) }
+    var debugUntil by remember { mutableStateOf(AutofillDebugLog.debugUntil(ctx)) }
 
     // Item URI census (counts only). ui.items is the unlocked working set (empty when locked).
     val census = remember(tick, ui.items) { uriCensus(ui.items.map { it.doc }) }
@@ -331,6 +332,16 @@ fun AutofillStatusScreen(vm: AndvariViewModel, ui: UiState) {
 }
 
 // ---- helpers ----
+
+/**
+ * Whether an account is signed in on this phone, read from this app's own session only. A phone updated in place
+ * from the old line keeps that line's session store (the "andvari" preferences) on disk; it is never read, so with no
+ * session of this app the row says signed out. False when the session cannot be told.
+ */
+internal fun signedInHere(context: Context): Boolean = runCatching {
+    val snapshot = io.silencelen.andvari.app.trust.TrustSeam.model(context).api.snapshot
+    io.silencelen.andvari.app.autofill.ContentFillSession.accessOf(snapshot, null) !is io.silencelen.andvari.app.autofill.ContentFillSession.Access.SignedOut
+}.getOrDefault(false)
 
 private data class UriCensus(val total: Int, val logins: Int, val web: Int, val androidApp: Int, val noUri: Int)
 

@@ -9,7 +9,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** The operator's console says what is so (the reader of 2026-11-17): each line true of every road that reaches it. */
+/** The operator's console says what is so: each line true of every road that reaches it. */
 class ConsoleTruthTest {
     private val dir = "src/main/kotlin/io/silencelen/andvari/desktop/trust/"
     private fun body(file: String, head: String) = File(dir + file).readText().substringAfter(head).substringBefore("\n}\n")

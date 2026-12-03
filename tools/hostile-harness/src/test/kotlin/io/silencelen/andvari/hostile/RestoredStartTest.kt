@@ -641,7 +641,7 @@ class RestoredStartTest {
     /**
      * A run on a database that cannot be read (one page of it, the sessions table's, overwritten with zeros): the command
      * says that the database could not be read and to copy the backup's file into place again. Its integrity check
-     * refuses it before the first change, so it says that nothing was changed (decided on 22 November 2026; before, the
+     * refuses it before the first change, so it says that nothing was changed (before, the
      * run failed inside its transaction and did not say so). Following that ends with exit 0 and a database whose
      * integrity check is ok.
      */
@@ -821,7 +821,7 @@ class RestoredStartTest {
     }
 
     /**
-     * Accepted (decided on 2026-11-20), pinned so that a change is a conscious one: a device revoked after the backup keeps
+     * Accepted, pinned so that a change is a conscious one: a device revoked after the backup keeps
      * the device secret the restored database knows again, so with the master password it signs in as a KNOWN device: on
      * an account that requires a link for new devices it needs none, its login is audited as a known device, and no
      * new-device mail goes out. A wrong password does nothing, and a new device on that account needs a link.

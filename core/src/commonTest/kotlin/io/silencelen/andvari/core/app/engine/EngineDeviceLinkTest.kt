@@ -663,7 +663,7 @@ class EngineDeviceLinkTest {
     private fun World.approvals() = server.calls.count { it.second == WireRoute.DEVICE_LINK_APPROVE }
 
     /**
-     * §8.2 step 6 with the device's own lock (rule of 2026-11-17): the session code's check behind the system's prompt.
+     * §8.2 step 6 with the device's own lock: the session code's check behind the system's prompt.
      * A cancelled prompt leaves the link as it is; a lockout asks for the password; only a confirmed check approves,
      * and the prompt says what the app passed. Before, every call answered "use the password" and showed no prompt.
      */
@@ -980,7 +980,7 @@ class EngineDeviceLinkTest {
     }
 
     /**
-     * "Forget the earlier account on this device" at a device link's pickup only for ANOTHER account (decided on 2026-11-19):
+     * "Forget the earlier account on this device" at a device link's pickup only for ANOTHER account:
      * the address comes to be tied here, while the pickup is under way, to the link's own account under another key: the
      * identity fault and no offer (before: offered, and two taps removed the record that stops the substitution). Tied to
      * another account instead: offered as before.

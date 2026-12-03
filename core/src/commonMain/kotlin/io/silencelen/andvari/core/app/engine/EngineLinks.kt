@@ -447,7 +447,7 @@ internal class EngineLinks(private val app: EngineAppApi, unbound: Unbound) : Li
                     app.entryLinks.dismiss(step)
                     if (step.offer.origin != v.origin) return InviteResult.FAILED
                     // A link that creates an account, on the instance this app is signed in to: nothing is sent, and
-                    // the approved sentence (entry 7) is filled with the pinned card's name and address.
+                    // the approved sentence is filled with the pinned card's name and address.
                     val key = when (step.offer.kind) {
                         "register" -> CopyKey.ALREADY_SIGNED_IN_THERE
                         "enrol" -> CopyKey.ALREADY_SIGNED_IN_THERE_ENROL
@@ -604,7 +604,7 @@ internal class EngineLinks(private val app: EngineAppApi, unbound: Unbound) : Li
         switchTo(prompt, check)
 
     /**
-     * The switch is a sign-out (rule of 2026-11-17): with changes on this device not sent, it needs the person's second
+     * The switch is a sign-out: with changes on this device not sent, it needs the person's second
      * confirmation of the check on show ([confirmed]), checked before the other server is asked anything and again just
      * before the sign-out (the wait for its answer is time in which more can be changed).
      */

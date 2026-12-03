@@ -34,8 +34,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The server's refusal of a password proof is a result of its own, apart from a wrong password typed here (spec 01 §7;
- * the re-key rule of 2026-11-16). On the engine's session a password is proven against this device's own wrap before
+ * The server's refusal of a password proof is a result of its own, apart from a wrong password typed here (spec 01 §7).
+ * On the engine's session a password is proven against this device's own wrap before
  * anything is sent, so a wrong one answers "wrong password" with nothing sent. A proof made with the right password that
  * the server refuses means that the server holds other keys for the account than this device knows: before, every place
  * that sends a proof answered that as "wrong password" too, and the person could only be told the password was wrong.

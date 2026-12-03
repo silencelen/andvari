@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 
 /**
  * A device that verified entries of a shared vault's log which an honest restore of the server lost, and that syncs only
- * after the restored chain has grown past the head it verified (design §3.6 (e), §3.9; decided on 23 November 2026: every
+ * after the restored chain has grown past the head it verified (design §3.6 (e), §3.9: every
  * device of the account opens such a vault read-only, and it stays closed to changes for good).
  *
  * The first entry the server serves after the device's head does not chain onto it, so the device reads the log again

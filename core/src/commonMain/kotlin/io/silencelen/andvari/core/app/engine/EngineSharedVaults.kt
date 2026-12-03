@@ -128,7 +128,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         /** What was copied, by item and the revision copied: a later revision is not copied yet. */
         val copied = HashMap<String, Long>()
 
-        /** Each copied item's copy in the new vault, by the original's id: a later revision replaces it (decided on 16 November 2026). */
+        /** Each copied item's copy in the new vault, by the original's id: a later revision replaces it. */
         val copies = HashMap<String, String>()
 
         /** Copies in the new vault that a later revision replaced, still to be deleted there. */
@@ -327,7 +327,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         for (id in recordIds(v)) {
             if (id == runOf) continue
             val run = runFor(v, id) ?: continue
-            // Restored by its owner after the deletion was stored (decided on 2026-11-17): a live vault again, never the
+            // Restored by its owner after the deletion was stored: a live vault again, never the
             // old vault of a move. The record ends there; what was copied stays where it is, and the notice goes. Only a log
             // this device verified, holding no deletion, says so: one it withholds judgement on (a server serving an older
             // state of it), or one that failed, never ends the record, its notice or what it still carries.
@@ -350,7 +350,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         // A notice whose vault this device no longer holds at all (its holding days are over): nothing is left to copy.
         val ids = recordIds(v)
         for ((id, run) in moveRuns.entries.toList()) if (run.storedOutside && id !in ids) dropRun(v, id)
-        // The finishing run carries the person's own waiting deletions, without a question (decided on 2026-11-17), each at
+        // The finishing run carries the person's own waiting deletions, without a question, each at
         // the revision the move made its copy at ([carryOwnDeletions]), in the vault's own scope.
         for ((id, run) in moveRuns.entries.toList()) {
             if (!run.storedOutside || deletionPicks(v, id, run).isEmpty() || id in carrying) continue
@@ -373,7 +373,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         val heldNow = v.items.heldItems(oldId).ifEmpty { v.items.items().filter { it.vaultId == oldId } }
         val waiting = v.items.waitingChanges(oldId)
         // The person's own deletion that waited when the vault closed is neither added nor changed: it is carried by
-        // itself ([carryOwnDeletions]), without a question (decided on 2026-11-17).
+        // itself ([carryOwnDeletions]), without a question.
         val deleted = v.items.waitingDeletions(oldId)
         return heldNow.filter { it.itemId !in deleted && (run.copied[it.itemId] != it.rev || it.itemId in waiting) }.sortedBy { it.itemId }
     }
@@ -391,8 +391,8 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             .map { io.silencelen.andvari.core.client.items.HeldPick(it, run.copies[it], run.copyRevs[it]) }
 
     /**
-     * The finishing run carries the person's own waiting deletions of [oldId] into the new vault without a question
-     * (decided on 2026-11-17), each at its recorded revision ([deletionPicks]). Answers whether anything was settled.
+     * The finishing run carries the person's own waiting deletions of [oldId] into the new vault without a question,
+     * each at its recorded revision ([deletionPicks]). Answers whether anything was settled.
      */
     private suspend fun carryOwnDeletions(v: EngineVault, oldId: String, run: MoveRun): Boolean {
         val target = run.newVaultId ?: return false
@@ -652,7 +652,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
     }
 
     /**
-     * Design §3.13 (rule of 2026-11-17): from the moment the old vault's deletion by "Move everything" is signed, the
+     * Design §3.13: from the moment the old vault's deletion by "Move everything" is signed, the
      * content closes that vault for writing, with [VaultClosedReason.DELETION_WAITING] ([closeForDeletion], before the
      * signature); it is opened again only when that deletion is no longer waiting: refused for good, dropped because
      * another change took its place, or stored (the vault is then deleted, and a later restore of it is the deletion
@@ -1735,7 +1735,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         // The held delete's place was taken (another stored change stands where it would have gone) or nothing waits any
         // more and it was not stored: it can never be stored, and the log engine drops it by its own rule. The run goes on
         // as an ordinary run, with the members read again above, and signs a new delete only when every condition of
-        // §3.13 holds (decided on 16 November 2026).
+        // §3.13 holds.
         if (earlier != null && earlier.deleteSent && !deleteStored(v, from)) {
             val head = verifiedState(v.logs.status(from))?.headSeq ?: -1L
             if (head > earlier.deleteAtSeq || !changeWaiting(v, from)) {
@@ -1975,7 +1975,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
                 when {
                     r is ActionResult.Ok -> {
                         val made = v.items.items().filter { it.vaultId == target && it.itemId !in before }.map { it.itemId }
-                        // A later revision replaces its earlier copy, never stands beside it (decided on 16 November 2026): the new
+                        // A later revision replaces its earlier copy, never stands beside it: the new
                         // copy is made first, so the item is never in neither vault, and the earlier one is deleted below.
                         run.replaced(itemId)
                         made.singleOrNull()?.let { run.copyMade(v, itemId, it) }
@@ -2643,7 +2643,7 @@ internal class CountedRecords(
 
 /**
  * A "Move everything" this device started and has not finished, kept on the device per account and old vault so that a
- * lock or a restart carries it on (decided on 16 November 2026): the new vault, each item copied with the revision copied and its
+ * lock or a restart carries it on: the new vault, each item copied with the revision copied and its
  * copy, who was added, half-made vaults to delete. Ids and numbers only: no name and nothing of any item's content.
  */
 @kotlinx.serialization.Serializable

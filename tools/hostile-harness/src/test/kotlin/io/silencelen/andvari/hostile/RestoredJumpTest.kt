@@ -34,7 +34,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The change counter's jump in `andvari admin restored` (decided on 24 November 2026), over the real server, the real
+ * The change counter's jump in `andvari admin restored`, over the real server, the real
  * host tool and devices of the shared code that keep their copy at rest, as an app does; the proxy only records. A
  * device "ahead" synced after the snapshot: its cursor lies between the highest number the backup holds or has handed
  * out (`from`) and the jump (`to`). "Told to pull everything again" is the server's `410 resync_required` to a device's
@@ -212,7 +212,7 @@ class RestoredJumpTest {
         assertTrue(rev >= to, "served at or above the jump: $rev, $to")
         assertEquals(to, lastJumpServed(first), "the first pull from $s carries the jump's own number")
         assertTrue(to > s, "the served number lies above the device's cursor: $to > $s")
-        // The rules' answer carries it too (decided on 26 November 2026), the same number.
+        // The rules' answer carries it too, the same number.
         val policies = proxy.since(mark).filter { it.req.route == WireRoute.CLIENT_POLICY && it.served?.status == 200 }
         assertTrue(policies.isNotEmpty(), "the rules were answered since the sign-in: ${proxy.since(mark).map { it.req }}")
         assertEquals(policies.map { to }, policies.map { lastJumpServed(it) }, "every rules' answer since the sign-in carries the jump's own number")

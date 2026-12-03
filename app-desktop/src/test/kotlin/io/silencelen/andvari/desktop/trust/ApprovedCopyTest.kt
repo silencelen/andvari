@@ -24,7 +24,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** The owner's approved wording of 2026-11-15, applied exactly where the desktop held placeholders. */
+/** The approved wording, applied exactly where the desktop held placeholders. */
 class ApprovedCopyTest {
     /**
      * The approved wording file, as the run names it in the system property `andvari.approvedWordingFile` (the desktop's
@@ -114,7 +114,7 @@ class ApprovedCopyTest {
         }
     }
 
-    // ---- the old data (approved entry 6, and the rule decided for the old data) ----
+    // ---- the old data (the approved text, and the rule for the old data) ----
 
     @Test
     fun oldDataIsToldOnceThenStaysASettingsLineUntilItIsGone() {

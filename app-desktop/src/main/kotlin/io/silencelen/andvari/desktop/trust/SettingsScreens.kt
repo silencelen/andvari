@@ -61,7 +61,7 @@ internal fun SettingsSections(model: TrustModel, s: AppSnapshot, account: Accoun
     SectionCard { DeleteAccountSection(model, s, account) }
 }
 
-// ---- screen capture on this computer (the owner's decision of 2026-11-16) ----
+// ---- screen capture on this computer ----
 
 /**
  * What the Settings page says of screen capture, from what is true now ([CaptureState]): whether the switch is
@@ -196,8 +196,8 @@ internal fun TwoStepSection(model: TrustModel, s: AppSnapshot, twoStep: TwoStepS
             }
         }
         twoStep.enabled -> {
-            // Turning it off and getting a new key each ask for the master password with a current code (decided on
-            // 2026-11-16). Both fields are emptied as the step is sent, whatever it answers: a wrong password, a wrong
+            // Turning it off and getting a new key each ask for the master password with a current code.
+            // Both fields are emptied as the step is sent, whatever it answers: a wrong password, a wrong
             // code and "too many tries, wait" are each said in place in the shared code's words.
             MasterPasswordField(s, password) { password = it }
             Field(UiText.ph(Placeholder.TWO_STEP_CODE_FIELD), code, mono = true) { code = it }
@@ -569,7 +569,7 @@ internal fun DevicesSection(model: TrustModel, s: AppSnapshot, account: AccountS
     if (screen == null) return ClosedSection(Placeholder.DEVICES, enabled = !s.busy) { model.run({ devices.openDevices() }) }
     var password by remember { mutableStateOf("") }
     SectionTitle(Placeholder.DEVICES)
-    // §4.4, always on this screen: revoking stops a device syncing and does not wipe it (core's key, awaiting wording).
+    // §4.4, always on this screen: revoking stops a device syncing and does not wipe it (core's key; draft text).
     Quiet(UiText.of(screen.revokeLine))
     val date = DateFormat.getDateInstance(DateFormat.MEDIUM)
     // The list in a box of a fixed height: a read that adds or drops a device does not move the password field under it.

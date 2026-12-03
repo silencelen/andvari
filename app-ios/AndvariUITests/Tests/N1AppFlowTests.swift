@@ -31,10 +31,14 @@ final class N1AppFlowTests: UITestCase {
         step("home-screen") {
             let pressed = Date()
             XCUIDevice.shared.press(.home)
-            // iOS suspends the process only once it has returned from its handling of the move to the background, where
-            // the vault locks; and the app stays away at least as long as the old screens' test keeps it away.
-            let away = waitUntil(45) { self.app.state == .runningBackgroundSuspended && Date().timeIntervalSince(pressed) >= 2 }
-            XCTAssertTrue(away, "the app was not suspended in the background within 45 s of the home press (state \(app.state.rawValue))")
+            // The process has left the foreground and stays away at least as long as the old screens' test keeps it
+            // away. Whether iOS then suspends it or, as the simulator may, keeps it running in the background is not
+            // asked: the lock comes with the move to the background, and the same process is brought back below.
+            let away = waitUntil(45) {
+                let state = self.app.state
+                return (state == .runningBackground || state == .runningBackgroundSuspended) && Date().timeIntervalSince(pressed) >= 2
+            }
+            XCTAssertTrue(away, "the app did not stay in the background for 2 s within 45 s of the home press (state \(app.state.rawValue))")
         }
         step("locked-on-return") {
             bringNewScreensBack()

@@ -80,7 +80,7 @@ class ContentStoresTest {
         val before = disk.holds()
         assertTrue(before.isNotEmpty())
 
-        // The policy now forbids keeping anything: nothing is removed before it is counted (decided on 2026-11-17). The
+        // The policy now forbids keeping anything: nothing is removed before it is counted. The
         // files stay as they are, unread by this opening, for the policy's run; this opening's records are in memory.
         val k = stores.keeping(account(alice), origin, offlineCacheAllowed = false)
         assertEquals(before, disk.holds(), "nothing on disk is removed by the composition")

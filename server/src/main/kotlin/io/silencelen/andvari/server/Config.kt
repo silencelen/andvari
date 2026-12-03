@@ -160,7 +160,7 @@ class Config(
             throw ConfigError("ANDVARI_RECOVERY_FINGERPRINT is not the SHA-256 of ANDVARI_RECOVERY_PUBKEY")
         }
         if (quotaAccountBytes <= 0 || quotaItems <= 0 || quotaOwnedSharedVaults < 0 || quotaOpenLinks < 0) throw ConfigError("quota defaults must be positive")
-        // A hashing-cost floor the server cannot apply stops the start (decided on 2026-11-17): the three limits are KdfLimits'.
+        // A hashing-cost floor the server cannot apply stops the start: the three limits are KdfLimits'.
         KdfLimits.problem("ANDVARI_MIN_KDF_OPS", minKdfOps, "passes")?.let { throw ConfigError(it) }
         KdfLimits.problem("ANDVARI_MIN_KDF_MEM", minKdfMemBytes, "bytes")?.let { throw ConfigError(it) }
         // Row 91 serves every regular file directly inside ANDVARI_DOWNLOADS_DIR to anyone. Pointed at the directory
@@ -253,7 +253,7 @@ class Config(
         }
 
         /**
-         * A number setting as the operator set it, never the default in its place (decided on 2026-11-17): unset or blank
+         * A number setting as the operator set it, never the default in its place: unset or blank
          * is the default; a value that is not a whole number, or one outside the setting's range, stops the start with a
          * line that names the setting, the value and the range. Before, both quietly took the default, with a warning at
          * most: a sign-up cap meant lower could be raised, proof of work turned off.
@@ -268,7 +268,7 @@ class Config(
         }
 
         /**
-         * A switch as the operator set it (decided on 2026-11-17): unset or blank is the default; `1`, `true`, `0` or `false`
+         * A switch as the operator set it: unset or blank is the default; `1`, `true`, `0` or `false`
          * (any case, spaces around ignored) are read; anything else stops the start with a line that names it. Before,
          * anything else took the default: "yes" for `ANDVARI_TOTP_REQUIRED` turned required two-step sign-in OFF.
          */
@@ -291,7 +291,7 @@ class Config(
 
         /**
          * A comma-separated list: unset is [default]. A value that is present but blank (or only commas and spaces) is the
-         * empty list, which for both lists the server reads means "none", as it always has (decided on 2026-11-17: a blank
+         * empty list, which for both lists the server reads means "none", as it always has (a blank
          * value keeps the meaning it had): a blank `ANDVARI_TRUSTED_PROXY_CIDRS` trusts no proxy, and a blank
          * `ANDVARI_TRUSTED_IP_HEADERS` reads no forwarded header (docs/self-hosting.md). For a while a blank list took the
          * default instead, which trusted loopback proxies an operator had switched off.
@@ -315,7 +315,7 @@ class Config(
         }
 
         /**
-         * A hashing-cost floor as the operator set it, never the default in its place (decided on 2026-11-17): unset or
+         * A hashing-cost floor as the operator set it, never the default in its place: unset or
          * blank is the default; a value that is not a whole number stops the start here, and one outside [KdfLimits]'s
          * ranges stops it at [check], each with a line that names the value and the range. Before, both were replaced by
          * the default, which lowered the floor the operator meant to raise.

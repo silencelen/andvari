@@ -71,7 +71,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * A server's policy that forbids the offline copy, on a device (decided on 2026-11-17: "Try once to send what waits,
+ * A server's policy that forbids the offline copy, on a device ("Try once to send what waits,
  * then wipe as specified; say afterwards how many could not be sent"): nothing is removed before it is counted, one
  * attempt with its limits, the three outcomes, the wipe and its notice. Each test is one of the investigation's
  * sequences, over the real engine and an item server that answers as told.
@@ -480,8 +480,8 @@ class EnginePolicyWipeTest {
      * Sequence 16. A forbidding policy read while the vault is open, three changes waiting and the server unreachable
      * (no connection can be made), then a lock: before, the three were carried into memory and lost at the lock,
      * uncounted. Now the one attempt's request never leaves the device, so the three are counted as not sent (they are
-     * lost), never as "sent with no answer"; the copy is removed and the notice says so. (Check of 2026-11-18, defect C:
-     * this test said "none known lost, 3 sent with no answer" before.)
+     * lost), never as "sent with no answer"; the copy is removed and the notice says so. (This
+     * test said "none known lost, 3 sent with no answer" before.)
      */
     @Test fun aLiveForbiddingReadCountsTheChangesItCouldNotSend() = runBlocking<Unit> {
         val e = env()
@@ -516,7 +516,7 @@ class EnginePolicyWipeTest {
         assertEquals(listOf(CopyKey.POLICY_COPY_REMOVED_NONE_KNOWN_LOST, CopyKey.POLICY_COPY_REMOVED_UNSURE), notice.lines.map { it.key })
     }
 
-    // ---- the check of 2026-11-18 ----
+    // ---- Removal of the copy: a first group of further cases ----
 
     /**
      * Defect A. While the copy is being removed the content's state says so, with its line, and is not a stopped
@@ -986,7 +986,7 @@ class EnginePolicyWipeTest {
         e.runEnds()
     }
 
-    // ---- the check of 2026-11-19 ----
+    // ---- Removal of the copy: a second group of further cases ----
 
     /** What a read refused while the copy is being removed leaves: the state as it was, never a stopped server. */
     private fun assertStillRemoving(c: io.silencelen.andvari.core.app.content.VaultContent, before: VaultSyncState, road: String) {

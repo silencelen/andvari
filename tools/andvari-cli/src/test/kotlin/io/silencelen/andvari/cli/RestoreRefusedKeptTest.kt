@@ -31,7 +31,7 @@ class RestoreRefusedKeptTest {
             // The server gives no usage figures: the restore starts, and the server refuses the item that does not fit.
             p.lie = mapOf(WireRoute.SYNC to { e -> JsonObject(e.jsonObject - "quota") })
             val first = w.run(me, "restore", "--backup", backup.path, "--json", env = { RestoreFiles.env[it] }, dial = p.address)
-            // A run that ends with an item the server refused ends with status 1 (decided on 23 November 2026).
+            // A run that ends with an item the server refused ends with status 1.
             assertEquals(1, first.code, first.out + first.err)
             val one = Json.parseToJsonElement(first.out).jsonObject.getValue("restored").jsonObject
             assertEquals(2, one.getValue("items").jsonPrimitive.int)
@@ -44,7 +44,7 @@ class RestoreRefusedKeptTest {
             // The next preview names it.
             val preview = Json.parseToJsonElement(w.run(me, "restore", "--backup", backup.path, "--dry-run", "--json", env = { RestoreFiles.env[it] }).ok()).jsonObject
             assertEquals(listOf("Shop"), preview.getValue("refusedBefore").jsonArray.map { it.jsonObject.getValue("name").jsonPrimitive.content })
-            // In the words decided on 25 November 2026, with "chosen" where the desktop says "ticked"; the server's reason
+            // In the desktop's words, with "chosen" where the desktop says "ticked"; the server's reason
             // follows the name.
             val said = w.run(me, "restore", "--backup", backup.path, "--dry-run", env = { RestoreFiles.env[it] }).ok().lines()
                 .single { it.startsWith("  Refused by the server in an earlier restore: ") }

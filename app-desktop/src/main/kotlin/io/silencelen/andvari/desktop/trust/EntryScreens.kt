@@ -260,7 +260,7 @@ internal fun TrustGateScreen(model: TrustModel, s: AppSnapshot, screen: EntryScr
 internal fun trustGateConfirmLabel(prompt: TrustGatePrompt): UiText =
     prompt.confirmLabel?.let { UiText.of(it) } ?: UiText.ph(Placeholder.TRUST_GATE_CONNECT)
 
-/** The gate's title; where the design gives none (the `kind` change), the approved one (entry 10). */
+/** The gate's title; where the design gives none (the `kind` change), the approved one. */
 internal fun trustGateTitle(prompt: TrustGatePrompt): UiText =
     prompt.title?.let { UiText.of(it) } ?: UiText.approved("GATE_TITLE_KIND_CHANGE.title")
 
@@ -382,7 +382,7 @@ internal fun InstanceCard(model: TrustModel, s: AppSnapshot, instance: InstanceS
         }
         is InstanceCardState.KindChanged -> {
             TrustGateBody(card.gate)
-            // Approved entry 10: Continue accepts the change; Not now closes the gate until the next unlock. The gate's
+            // Continue accepts the change; Not now closes the gate until the next unlock. The gate's
             // buttons as the current app's: the way out first, as a text button.
             WayOutThenMain(
                 UiText.approved("GATE_TITLE_KIND_CHANGE.button1"), !s.busy, { model.act { this.instance.kindChangeNotNow(card) } },
@@ -393,7 +393,7 @@ internal fun InstanceCard(model: TrustModel, s: AppSnapshot, instance: InstanceS
     }
 }
 
-/** Approved entry 12: this device's record of the server does not decode. Its title, then its two paragraphs. */
+/** this device's record of the server does not decode. Its title, then its two paragraphs. */
 @Composable
 internal fun CardDamagedWords(origin: String) {
     Say(UiText.approved("CARD_RECORD_DAMAGED.title"), style = MaterialTheme.typography.titleSmall)
@@ -584,7 +584,7 @@ private fun ForgetOtherServerButton(model: TrustModel, s: AppSnapshot, card: Ins
 internal fun AddressMismatchScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen.AddressMismatch) {
     AuthColumn {
         if (screen.publicInstance) {
-            // Approved entry 8: for the baked public instance, the existing CARD_MOVED_UPDATE (core's sentence) instead.
+            // for the baked public instance, the existing CARD_MOVED_UPDATE (core's sentence) instead.
             WindowHead(null)
             Origin(screen.dialed)
             Origin(screen.cardNames)

@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
- * An import cut short follows the rule of a single save (the rule of 2026-11-17): on a copy kept only in memory nothing
+ * An import cut short follows the rule of a single save: on a copy kept only in memory nothing
  * of it stays queued behind a line that says it stopped, and the line says how many items were saved and how many were
  * not; those are not sent later behind the person's back, and a Retry imports them without making duplicates. On a copy
  * kept at rest the import is kept: the rest of it waits on this device, counted, and the line says so and when it goes.

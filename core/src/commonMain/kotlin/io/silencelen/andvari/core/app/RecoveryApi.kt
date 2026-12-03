@@ -40,7 +40,7 @@ class RecoveryScreen internal constructor(
 
     /**
      * Shown beside "Make a new recovery kit", before the person starts: the old kit is void
-     * from the moment the server takes the new one. A placeholder ([CopyKey.awaitingOwner]) until the owner words it.
+     * from the moment the server takes the new one. Draft text; final wording to come ([CopyKey.awaitingOwner]).
      */
     val kitVoidsOldLine: CopyLine get() = CopyLine.of(CopyKey.KIT_NEW_VOIDS_OLD)
 }

@@ -16,8 +16,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Turning two-step sign-in off, and replacing its key, ask for the master password with a current code (decided on
- * 2026-11-16): the section has the password field in that step and calls the shared code's calls that take it; a wrong
+ * Turning two-step sign-in off, and replacing its key, ask for the master password with a current code:
+ * the section has the password field in that step and calls the shared code's calls that take it; a wrong
  * password, a wrong code and "too many tries, wait" are each said; the fields are emptied on every path.
  */
 class TwoStepWithPasswordTest {

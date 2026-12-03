@@ -190,9 +190,12 @@ internal class AndroidAutofillRecords(private val app: Context) : AutofillRecord
 }
 
 /**
- * §12.4 on Android: this app installs under a new application id and so starts empty. The old app's stores belong to
- * the old package, which stays installed as the fallback device until it is uninstalled. There is nothing to delete
- * and nothing to report.
+ * §12.4 on Android: nothing is deleted and nothing is reported. The old app's stores mostly belong to the old package,
+ * which stays installed as the fallback device until it is uninstalled. A phone that had the old line's Play build,
+ * which already used this application id, and was updated in place keeps that line's session store (the "andvari"
+ * preferences) on disk: it stays there untouched and unread. No road of this app (the app, the autofill service, the
+ * save confirm, the status screen) takes an address, an origin, a token or an account from it; each reads this
+ * app's own session and is signed out without one.
  */
 internal object NoOldStores : PreCutoverStores {
     override fun wipe(store: PreCutoverStore): Boolean = true

@@ -72,6 +72,9 @@ internal object IphoneVaultRows {
     const val RECOVERY_PROMPT = "vault.above.prompts.recovery"
     const val RECOVERY_KEY_PROMPT = "vault.above.prompts.recoveryKey"
     const val KEEP_OPERATOR_PROMPT = "vault.above.prompts.keepOperator"
+    const val PEOPLE_PROMPT = "vault.above.prompts.people"
+    const val PERSON_PROMPT = "vault.above.prompts.newPerson"
+    const val CONNECTION_PROMPT = "vault.above.prompts.connection"
     const val ADD = "vault.add"
     const val ADD_CANCEL = "vault.add.cancel"
     const val SYNC = "vault.sync"
@@ -917,7 +920,8 @@ internal object IphoneVaultRows {
             rows += IphoneRow.Line("$at.count", IphoneText.ph(IphonePlaceholder.HELD_ITEM_COUNT, h.itemCount.toString()), IphoneLineLook.QUIET)
             val asked = model.heldAsked(vaultId)
             if (asked != null) {
-                val ask = if (asked) IphoneText.of(CopyKey.CHECK_WHAT_YOU_COPY) else IphoneSharingRows.removeQuestion(h.lostWithCopy)
+                val lost = h.lostWithCopy
+                val ask = if (asked) IphoneText.of(CopyKey.CHECK_WHAT_YOU_COPY) else IphoneSharingRows.removeQuestion(lost)
                 rows += IphoneRow.Line("$at.ask.line", ask, IphoneLineLook.PLAIN)
                 rows += form.press("$at.ask.back", IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
                     actions.backFromHeldVaultAsk(vaultId)
@@ -929,8 +933,8 @@ internal object IphoneVaultRows {
                         actions.saveHeldVaultItems(vaultId) { run.done() }
                     }
                 } else {
-                    rows += form.press("$at.ask.yes", IphoneText.of(CopyKey.REMOVE_FROM_THIS_DEVICE), null, IphonePressStyle.DANGER, free, false, emptyList()) { _, run ->
-                        actions.removeHeldVaultCopy(vaultId)
+                    rows += form.press(IphoneSharingRows.removeYesId("$at.ask", lost), IphoneText.of(CopyKey.REMOVE_FROM_THIS_DEVICE), null, IphonePressStyle.DANGER, free, false, emptyList()) { _, run ->
+                        actions.removeHeldVaultCopy(vaultId, lost)
                         run.done()
                     }
                 }
@@ -1009,18 +1013,22 @@ internal object IphoneVaultRows {
 
     /**
      * Whether the section of prompts draws [p]: a shared vault offered to the account, a contact's changed key, a recovery
-     * request, a changed recovery key of the server, or the question whether the operator keeps the power to restore it.
+     * request, a changed recovery key of the server, the question whether the operator keeps the power to restore it,
+     * the people this account connected with on another device, a person another of the account's devices made, or a
+     * connection this account was made for whose answer could not be posted.
      */
     private fun promptDrawn(p: AccountPrompt): Boolean =
         p is AccountPrompt.IncomingVault || p is AccountPrompt.KeyChanged || p is AccountPrompt.RecoveryRequest ||
-            p is AccountPrompt.RecoveryKeyChanged || p is AccountPrompt.KeepOperatorRecovery
+            p is AccountPrompt.RecoveryKeyChanged || p is AccountPrompt.KeepOperatorRecovery || p is AccountPrompt.PeopleList ||
+            p is AccountPrompt.NewPerson || p is AccountPrompt.ConnectionNotMade
 
     /**
      * The prompts that wait for the person's answer, as Android draws them on its account page: only while one of the
      * kinds drawn here stands ([promptDrawn]), one title, then each such prompt in the snapshot's order, an offered vault
      * as [IphoneSharingRows.incomingRows] draws it, a changed key as [keyChangedRows] draws it, a recovery request as
      * [recoveryRequestRows] draws it, and a changed recovery key and Keep that as [recoveryKeyChangedRows] and
-     * [keepOperatorRows] draw them. Built in [above], so
+     * [keepOperatorRows] draw them, a list of people as [peopleListRows] draws it, and a person another device made as
+     * [personRows] draws it, and a connection whose answer was not posted as [connectionRows] draws it. Built in [above], so
      * the section stands on the vault's list and on every page of the open vault, the Sharing page among them, and on no
      * page of the account that hides those pages. Every press is enabled by the look its act takes at the tap: an
      * offered vault's by the one look of the section's answers ([IphoneTrustModel.promptsFree]), a changed key's by that
@@ -1040,8 +1048,97 @@ internal object IphoneVaultRows {
                 is AccountPrompt.RecoveryRequest -> rows += recoveryRequestRows(form, model, p, actions)
                 is AccountPrompt.RecoveryKeyChanged -> rows += recoveryKeyChangedRows(form, model, p, actions)
                 is AccountPrompt.KeepOperatorRecovery -> rows += keepOperatorRows(form, model, p, actions)
+                is AccountPrompt.PeopleList -> rows += peopleListRows(form, model, p, actions)
+                is AccountPrompt.NewPerson -> rows += personRows(form, model, p, actions)
+                is AccountPrompt.ConnectionNotMade -> rows += connectionRows(form, model, p, actions)
                 else -> {}
             }
+        }
+        return rows
+    }
+
+    /**
+     * A person another of the account's devices made, asked here as Use on this device, as Android draws this prompt: the
+     * engine's own line (the device that made the contact where it can be named, and the person's label, each as one
+     * safe line); the refusal of the last Use of this very object in the error look ([IphoneTrustModel.personPromptSaid]);
+     * the approved hint, quiet; Use on this device in the second look ([IphoneActions.useOnThisDevice]) and Don't use,
+     * quiet ([IphoneActions.dontUseOnThisDevice]). Both presses are enabled by the look their acts take at the tap
+     * ([IphoneTrustModel.personPromptFree]). The ids carry the object's own number ([IphoneActions.personPromptNumber]),
+     * never an account's id, a label or a device's name.
+     */
+    private fun personRows(form: IphoneForm, model: IphoneTrustModel, p: AccountPrompt.NewPerson, actions: IphoneActions): List<IphoneRow> {
+        val at = "$PERSON_PROMPT.${actions.personPromptNumber(p)}"
+        val free = model.personPromptFree(p)
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("$at.line", IphoneSharingRows.line(p.line), IphoneLineLook.PLAIN)
+        model.personPromptSaid(p)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
+        rows += IphoneRow.Line("$at.hint", IphoneText.Plain(IphoneApproved.PERSON_FROM_OTHER_DEVICE_HINT), IphoneLineLook.QUIET)
+        rows += form.press("$at.use", IphoneText.Plain(IphoneApproved.PERSON_USE_ON_THIS_DEVICE), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+            actions.useOnThisDevice(p) { run.done() }
+        }
+        rows += form.press("$at.dontUse", IphoneText.Plain(IphoneApproved.PERSON_DONT_USE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+            actions.dontUseOnThisDevice(p) { run.done() }
+        }
+        return rows
+    }
+
+    /**
+     * A connection this account was made for whose answer could not be posted, as Android draws this prompt: its line
+     * (the placeholder by whether the answer can be sent again, with the person as one safe line and the words for why);
+     * what the last Try again of this very object answered, in the error look ([IphoneTrustModel.connectionPromptSaid]);
+     * Try again in the second look, only where the answer can be sent again ([IphoneActions.retryConnection], which asks
+     * the name first where this phone keeps none); and the quiet press that drops it ([IphoneActions.dropConnection]).
+     * Both presses are enabled by the look their acts take at the tap ([IphoneTrustModel.connectionPromptFree]). The ids
+     * carry the object's own number ([IphoneActions.connectionPromptNumber]), never the person's name.
+     */
+    private fun connectionRows(form: IphoneForm, model: IphoneTrustModel, p: AccountPrompt.ConnectionNotMade, actions: IphoneActions): List<IphoneRow> {
+        val at = "$CONNECTION_PROMPT.${actions.connectionPromptNumber(p)}"
+        val free = model.connectionPromptFree(p)
+        val rows = ArrayList<IphoneRow>()
+        val why = IphoneText.forResult(p.why, 0) ?: IphoneText.ph(IphonePlaceholder.REFUSAL)
+        val line = if (p.canRetry) IphonePlaceholder.CONNECTION_NOT_MADE_RETRY else IphonePlaceholder.CONNECTION_NOT_MADE
+        rows += IphoneRow.Line("$at.line", IphoneText.ph(line, ItemText.label(p.from), why.shown()), IphoneLineLook.PLAIN)
+        model.connectionPromptSaid(p)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
+        if (p.canRetry) {
+            rows += form.press("$at.tryAgain", IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                actions.retryConnection(p) { run.done() }
+            }
+        }
+        rows += form.press("$at.drop", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+            actions.dropConnection(p) { run.done() }
+        }
+        return rows
+    }
+
+    /**
+     * The people this account connected with on another device, offered at one tap, as Android draws this prompt: its
+     * title line and its body; the refusal of the last Use to this very object in the error look
+     * ([IphoneTrustModel.peopleListSaid]); one tick row per person in the list's order with the person's label as one
+     * safe line, ticked as the model keeps the ticks of that object ([IphoneTrustModel.peopleTicked]: every person at
+     * first); then Use these on this device in the second look ([IphoneActions.usePeople]), on only while a person is
+     * ticked, and Later, quiet ([IphoneActions.peopleLater]). Ticks and presses are enabled by the look their acts take
+     * at the tap ([IphoneTrustModel.peopleListFree]); a tick the row holds is handed to the model only then
+     * ([IphoneTrustModel.peopleTick]). The ids carry the object's own number ([IphoneActions.peopleListNumber]) and each
+     * person's place in the list, never an account's id or a label.
+     */
+    private fun peopleListRows(form: IphoneForm, model: IphoneTrustModel, p: AccountPrompt.PeopleList, actions: IphoneActions): List<IphoneRow> {
+        val at = "$PEOPLE_PROMPT.${actions.peopleListNumber(p)}"
+        val free = model.peopleListFree(p)
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("$at.title", IphoneSentences.key(CopyKey.PEOPLE_TITLE), IphoneLineLook.PLAIN)
+        rows += IphoneRow.Line("$at.body", IphoneSentences.key(p.body), IphoneLineLook.PLAIN)
+        model.peopleListSaid(p)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
+        p.people.forEachIndexed { place, person ->
+            val tick = form.tickRow("$at.$place.tick", IphoneText.Plain(ItemText.label(person.label)), free, model.peopleTicked(p, place))
+            if (free) model.peopleTick(p, place, tick.on)
+            rows += tick
+        }
+        val any = p.people.indices.any { model.peopleTicked(p, it) }
+        rows += form.press("$at.use", IphoneSentences.key(CopyKey.PEOPLE_USE), null, IphonePressStyle.SECOND, free && any, false, emptyList()) { _, run ->
+            actions.usePeople(p) { run.done() }
+        }
+        rows += form.press("$at.later", IphoneSentences.key(CopyKey.PEOPLE_LATER), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+            actions.peopleLater(p) { run.done() }
         }
         return rows
     }
@@ -1122,7 +1219,9 @@ internal object IphoneVaultRows {
     /**
      * Somebody asked the server to recover this account, as Android draws this prompt: the alert's line in the error
      * look; on a stopped copy, the line that Cancel still goes; where a request could not be read, that line in the
-     * error look; per request its line (as Settings' card Recovery writes it, [IphoneRecoveryRows.requestLine]), its
+     * error look, and under it, only where the prompt offers it and Settings' card Recovery is not open, the way to that
+     * card in the second look ([IphoneActions.openRecoveryFromPrompt], enabled by
+     * [IphoneTrustModel.recoverySettingsFree]); per request its line (as Settings' card Recovery writes it, [IphoneRecoveryRows.requestLine]), its
      * flag lines in the error look ([IphoneRecoveryRows.flagKeys]) and Cancel
      * ([IphoneActions.cancelPromptedRecoveryRequest]); then, once, where there are requests, This was me
      * ([IphoneActions.recoveryRequestWasMe]). The refusal of a Cancel is said under the alert's lines in the error look
@@ -1141,6 +1240,13 @@ internal object IphoneVaultRows {
         rows += IphoneRow.Line("$at.alert", IphoneSentences.key(p.line), IphoneLineLook.ERROR)
         p.stoppedLine?.let { rows += IphoneRow.Line("$at.stopped", IphoneSentences.key(it), IphoneLineLook.PLAIN) }
         p.unreadableLine?.let { rows += IphoneRow.Line("$at.unreadable", IphoneSentences.key(it), IphoneLineLook.ERROR) }
+        if (p.offersRecoverySettings && !model.recoveryCardOpen()) {
+            rows += form.press("$at.settings.${model.recoverySettingsNumber()}",IphoneSentences.placeholder(IphonePlaceholder.RECOVERY_SETTINGS), null, IphonePressStyle.SECOND, model.recoverySettingsFree(p), false, emptyList()) { _, run ->
+                // The field's text is held by the engine's query while the Settings page stands, as for Settings' own press.
+                if (!model.settingsOnShow()) run.setFlag(SEARCH_HELD, true)
+                actions.openRecoveryFromPrompt(p) { run.done() }
+            }
+        }
         model.recoveryPromptSaid(p)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
         for (r in p.requests) {
             if (r.requestId in onCard) continue

@@ -75,7 +75,7 @@ internal data class DownloadsManifest(
     // from before the Arch package simply lacks it (null here), and [selectPlatformBuild] then
     // falls back to `linux`, whose version is the same fleet version.
     val linuxArch: PlatformBuild? = null,
-    // Audit F09, wave 3: the phone platform, carried here so this model is the honest mirror of
+    // Audit F09: the phone platform, carried here so this model is the honest mirror of
     // the manifest web's Devices card reads (Devices.tsx names this file as its twin). [checkForUpdate]
     // never SELECTS it — a desktop build compares itself against its own OS entry only, and there is
     // no APK to nag a desktop about — but a key the signed manifest carries belongs in the shape of
@@ -245,7 +245,7 @@ sealed interface Fetched {
 /** §M-D4: a verified manifest signed longer ago than this can't prove the channel is fresh. */
 private const val UPDATE_STALE_AFTER_DAYS = 45L
 
-// Verify-only Ed25519 (jvm lazysodium); lazy so sodium loads on the checker's IO thread, not at class init.
+// Verify-only Ed25519 (jvm lazysodium); lazy so sodium loads on the verifier's IO thread, not at class init.
 private val updateCrypto by lazy { createCryptoProvider() }
 
 /**

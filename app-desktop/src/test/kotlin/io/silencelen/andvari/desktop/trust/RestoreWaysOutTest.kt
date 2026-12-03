@@ -12,7 +12,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * Whatever ends a run, the page afterwards does not say it is running (decided on 23 November 2026): its own result, a
+ * Whatever ends a run, the page afterwards does not say it is running: its own result, a
  * cancellation (its page leaving the window cancels the page's scope, in which the run lives), or anything thrown out
  * of the restore.
  */

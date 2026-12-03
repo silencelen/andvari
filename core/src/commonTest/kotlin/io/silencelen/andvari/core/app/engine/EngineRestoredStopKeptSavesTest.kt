@@ -152,7 +152,7 @@ class EngineRestoredStopKeptSavesTest {
 
     /**
      * A change the server denied, set aside for a later pull to judge (a stopped copy makes no pull), is laid over the
-     * items of the backup file of a stopped copy (decided on 26 November 2026), as a change that waits to be sent is. The
+     * items of the backup file of a stopped copy, as a change that waits to be sent is. The
      * sign-out counts both.
      */
     @Test fun aDeniedChangeSetAsideIsInTheBackupOfAStoppedCopy() = runBlocking<Unit> {

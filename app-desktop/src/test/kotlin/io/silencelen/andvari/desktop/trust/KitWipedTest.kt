@@ -21,7 +21,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * The rule of 2026-11-17: a lock takes a recovery kit shown with this computer's refusal, and the screen the person comes
+ * A lock takes a recovery kit shown with this computer's refusal, and the screen the person comes
  * back to says so until they dismiss it ([io.silencelen.andvari.core.app.AppSnapshot.kitWiped]); a start of the app
  * after it was closed with such a kit on show says the same. Walked on the shared code's real engine over this
  * computer's own stores (the fake never sets the notice), with no server: every call to one fails here.

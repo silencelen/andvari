@@ -145,7 +145,7 @@ class DemoVaultPicturesTest {
 
     /**
      * The keys a placeholder's text stands for: the desktop's own [Placeholder] whose gloss it shows, a reserved [CopyKey]
-     * whose name it carries, or a [CopyKey] awaiting its words whose fixed parts it holds. For the report only.
+     * whose name it carries, or a [CopyKey] still in draft text whose fixed parts it holds. For the report only.
      */
     private fun placeholderKeys(text: String): List<String> {
         if ("⟦" !in text) return emptyList()

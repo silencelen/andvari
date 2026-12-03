@@ -7,11 +7,15 @@ import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CompareScreen
+import io.silencelen.andvari.core.app.ConnectResult
+import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.ContactsApi
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.InstanceLabel
+import io.silencelen.andvari.core.app.LinksApi
 import io.silencelen.andvari.core.app.OperatorHelpStage
+import io.silencelen.andvari.core.app.OwnNameResult
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.RecoveryApi
 import io.silencelen.andvari.core.app.RecoveryChangeResult
@@ -69,7 +73,72 @@ class IphonePromptsAboveTest {
                 if (r == PlainResult.DONE) comparing = CompareScreen.Waiting(prompt.userId, prompt.label)
                 return r
             }
+
+            override suspend fun usePeople(prompt: AccountPrompt.PeopleList, userIds: List<String>): PlainResult {
+                used += prompt to userIds.toList()
+                if (useThrows) throw IllegalStateException("the bed")
+                return useGate?.await() ?: useAnswer
+            }
+
+            override fun peopleLater(prompt: AccountPrompt.PeopleList) {
+                peopleLaters += prompt
+            }
+
+            override suspend fun useOnThisDevice(prompt: AccountPrompt.NewPerson): PlainResult {
+                usedHere += prompt
+                if (hereThrows) throw IllegalStateException("the bed")
+                return hereGate?.await() ?: hereAnswer
+            }
+
+            override fun dontUseOnThisDevice(prompt: AccountPrompt.NewPerson) {
+                notUsedHere += prompt
+            }
         }
+
+        /** Each Use on this device and each Don't use of a person made on another device, with its prompt object. */
+        val usedHere = ArrayList<AccountPrompt.NewPerson>()
+        val notUsedHere = ArrayList<AccountPrompt.NewPerson>()
+        var hereGate: CompletableDeferred<PlainResult>? = null
+        var hereAnswer = PlainResult.DONE
+        var hereThrows = false
+
+        /** Each retry and each drop of a connection a sign-in still owes, with its prompt object; the name this phone keeps. */
+        val retried = ArrayList<AccountPrompt.ConnectionNotMade>()
+        val dropped = ArrayList<AccountPrompt.ConnectionNotMade>()
+        var retryGate: CompletableDeferred<ConnectResult>? = null
+        var retryAnswer = ConnectResult.DONE
+        var retryThrows = false
+        var keptName: String? = "Ann"
+        val namesKept = ArrayList<String>()
+
+        inner class Links(inner: LinksApi) : LinksApi by inner {
+            override fun ownName(): String? = keptName
+
+            override fun setOwnName(name: String): OwnNameResult {
+                namesKept += name
+                keptName = name
+                return OwnNameResult.DONE
+            }
+
+            override suspend fun retryConnection(prompt: AccountPrompt.ConnectionNotMade): ConnectResult {
+                retried += prompt
+                if (retryThrows) throw IllegalStateException("the bed")
+                return retryGate?.await() ?: retryAnswer
+            }
+
+            override fun dropConnection(prompt: AccountPrompt.ConnectionNotMade) {
+                dropped += prompt
+            }
+        }
+
+        override val links: LinksApi get() = Links(fake.links)
+
+        /** Each use of a list of people with its prompt object and the ids sent, and each Later of one. */
+        val used = ArrayList<Pair<AccountPrompt.PeopleList, List<String>>>()
+        val peopleLaters = ArrayList<AccountPrompt.PeopleList>()
+        var useGate: CompletableDeferred<PlainResult>? = null
+        var useAnswer = PlainResult.DONE
+        var useThrows = false
 
         inner class Vaults(inner: SharedVaultsApi) : SharedVaultsApi by inner {
             override suspend fun acceptIncoming(prompt: AccountPrompt.IncomingVault): VaultActionResult {
@@ -94,10 +163,17 @@ class IphonePromptsAboveTest {
         var openGate: CompletableDeferred<Unit>? = null
         var cancelAnswer = PlainResult.DONE
 
+        /** Each open of the recovery screen; while [openRefusal] is set it is answered and nothing opens; [openThrows] throws. */
+        var opens = 0
+        var openRefusal: PlainResult? = null
+        var openThrows = false
+
         inner class Recovery(private val inner: RecoveryApi) : RecoveryApi by inner {
             override suspend fun openRecovery(): PlainResult {
+                opens++
+                if (openThrows) throw IllegalStateException("the bed")
                 openGate?.await()
-                return inner.openRecovery()
+                return openRefusal ?: inner.openRecovery()
             }
 
             override suspend fun cancelRecoveryRequest(request: RecoveryRequestRow): PlainResult {
@@ -151,6 +227,11 @@ class IphonePromptsAboveTest {
         var trashGate: CompletableDeferred<ActionResult>? = null
         var trashOpens = 0
         private var handed: Content? = null
+
+        /** The next read hands another content over the same vault, as an unlock does. */
+        fun handAnother() {
+            handed = null
+        }
 
         inner class Content(val inner: VaultContent) : VaultContent by inner {
             override suspend fun openTrash(): ActionResult {
@@ -254,12 +335,18 @@ class IphonePromptsAboveTest {
         const val CARD_AT = "vault.settings.recovery."
         const val RK_AT = "vault.above.prompts.recoveryKey."
         const val KO_AT = "vault.above.prompts.keepOperator."
+        const val PL_AT = "vault.above.prompts.people."
+        const val NP_AT = "vault.above.prompts.newPerson."
+        const val CN_AT = "vault.above.prompts.connection."
         const val WORD_A = "q1w"
         const val WORD_B = "z9k"
         const val DAY_MS = 86_400_000L
 
         /** The server named in the two operator prompts: its name and address must stand in no row's id. */
         fun hearth(): InstanceLabel = InstanceLabel("Hearth", "https://hearth.example", ServerKind.PRIVATE_SERVER, false)
+
+        /** A kind of prompt the section does not draw: the quiet line stands for it. */
+        fun undrawn(): AccountPrompt = AccountPrompt.FinishServerSetup("https://setup.example")
 
         /** The kind of a row: its id with [root] and every number dropped. */
         fun kind(id: String, root: String = REC_AT): String = id.removePrefix(root).split('.').filter { it.toLongOrNull() == null }.joinToString(".")
@@ -566,7 +653,7 @@ class IphonePromptsAboveTest {
         fun drawnKinds(l: List<String>) = l.filter { it == TITLE || it.startsWith(KEY_AT) || it.startsWith(INCOMING_AT) }
         assertEquals(6, drawnKinds(ids).size, "$ids")
 
-        b.offer(offer, AccountPrompt.NewPerson("user-n", "Dee", "iPad"), key)
+        b.offer(offer, undrawn(), key)
         val withPerson = b.ids()
         assertEquals(1, withPerson.count { it == IphoneVaultRows.ABOVE_MORE }, "$withPerson")
         assertEquals(drawnKinds(ids), drawnKinds(withPerson), "the two drawn kinds beside it")
@@ -780,7 +867,7 @@ class IphonePromptsAboveTest {
         assertTrue(wasMe.enabled && !wasMe.busy, "free")
 
         assertFalse(IphoneVaultRows.ABOVE_MORE in ids, "no quiet line for this kind: $ids")
-        b.offer(p, AccountPrompt.NewPerson("user-n", "Dee", "iPad"))
+        b.offer(p, undrawn())
         assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "still for another kind")
         assertEquals(rec, b.recIds(), "drawn beside it")
         assertEquals(emptyList(), b.api.cancels, "nothing asked")
@@ -871,16 +958,16 @@ class IphonePromptsAboveTest {
         b.crashes.none()
     }
 
-    /** Attack: the unreadable line or the stopped line missing or in another look, Cancel gone on a stopped copy, a press to Settings drawn. */
+    /** Attack: the unreadable line or the stopped line missing or in another look, Cancel gone on a stopped copy, a press to Settings drawn on a stopped copy. */
     @Test
     fun anUnreadableRequestAndAStoppedCopyAreSaidAndCancelStaysOnAStoppedCopy() {
         val b = Bed()
         b.offer(AccountPrompt.RecoveryRequest(emptyList(), unreadable = true))
-        assertEquals(listOf("alert", "unreadable"), b.recKinds())
+        assertEquals(listOf("alert", "unreadable", "settings"), b.recKinds())
         val unreadable = b.line(b.recIds()[1])
         assertEquals(IphoneLineLook.ERROR, unreadable.look)
         assertEquals(keyText(CopyKey.RECOVERY_REQUEST_UNREADABLE), unreadable.text.shown())
-        assertEquals(emptyList(), b.recPresses(), "no press")
+        assertEquals(listOf("settings"), b.recPresses().map { kind(it.id) }, "only the way to Settings' recovery")
 
         val one = request("req-one")
         val stopped = AccountPrompt.RecoveryRequest(listOf(one), stoppedLine = CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP, stopped = true)
@@ -898,6 +985,365 @@ class IphonePromptsAboveTest {
         assertEquals(IphoneLineLook.ERROR, besideLine.look)
         assertEquals(keyText(CopyKey.RECOVERY_REQUEST_UNREADABLE_STOPPED_BESIDE), besideLine.text.shown())
         assertEquals(listOf("cancel", "wasMe"), b.recPresses().map { kind(it.id) }, "no press to Settings' recovery")
+        b.crashes.none()
+    }
+
+    /** The id of the way to Settings' recovery under [p], as drawn now. */
+    private fun Bed.recSettingsOf(p: AccountPrompt.RecoveryRequest): String =
+        ids().single { it.startsWith("$REC_AT${screens.actions.recoveryPromptNumber(p)}.settings.") }
+
+    private fun unreadableAlone(): AccountPrompt.RecoveryRequest = AccountPrompt.RecoveryRequest(emptyList(), unreadable = true)
+
+    /** Attack: the way to Settings' recovery missing, in another weight or words, drawn twice, on a stopped copy, on a readable prompt, or with the card open. */
+    @Test
+    fun theWayToSettingsRecoveryStandsUnderTheUnreadableLineOnlyWhereOfferedAndTheCardIsClosed() {
+        val b = Bed()
+        val p = unreadableAlone()
+        b.offer(p)
+        assertEquals(listOf("alert", "unreadable", "settings"), b.recKinds())
+        val press = b.press(b.recSettingsOf(p))
+        assertEquals(IphonePressStyle.SECOND, press.style)
+        assertEquals(IphoneSentences.placeholder(IphonePlaceholder.RECOVERY_SETTINGS).shown(), press.label.shown())
+        assertTrue(press.enabled, "free")
+        assertEquals(1, b.recPresses().size, "one press")
+
+        b.offer(AccountPrompt.RecoveryRequest(emptyList(), unreadable = true, stoppedLine = CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP, stopped = true))
+        assertEquals(listOf("alert", "stopped", "unreadable"), b.recKinds(), "a stopped copy")
+        b.offer(AccountPrompt.RecoveryRequest(listOf(request("req-one"))))
+        assertEquals(listOf("alert", "line", "cancel", "wasMe"), b.recKinds(), "readable")
+
+        // Settings' card Recovery open: the person is there, and the section's other rows stay.
+        b.screens.actions.openSettings()
+        b.seen()
+        b.screens.actions.openRecovery {}
+        b.seen()
+        assertTrue(b.m.recoveryCardOpen(), "the bed: the card open")
+        val q = unreadableAlone()
+        b.offer(q)
+        assertEquals(listOf("alert", "unreadable"), b.recKinds(), "${b.ids()}")
+        b.screens.actions.closeRecovery()
+        b.seen()
+        assertEquals(listOf("alert", "unreadable", "settings"), b.recKinds(), "the card closed")
+        assertEquals(1, b.api.opens, "only the card's own open")
+        b.crashes.none()
+    }
+
+    /** Attack: the card opened twice, or not at all; the person left where the card cannot be seen; a refusal said nowhere or twice. */
+    @Test
+    fun theWayToSettingsRecoveryOpensTheCardOnceOnTheSettingsPageAndARefusalIsSaidOnTheCard() {
+        val b = Bed()
+        val p = unreadableAlone()
+        b.offer(p)
+        assertFalse(b.m.settingsOnShow(), "the bed: the list")
+        b.tap(b.recSettingsOf(p))
+        assertEquals(1, b.api.opens, "asked once")
+        assertTrue(b.m.settingsOnShow(), "on the Settings page")
+        assertTrue(b.m.recoveryCardOpen(), "the card open")
+        assertTrue(b.ids().any { it.startsWith(CARD_AT) }, "the card drawn")
+        assertFalse("settings" in b.recKinds(), "the person is there")
+        var answer: PlainResult? = PlainResult.DONE
+        b.screens.actions.openRecoveryFromPrompt(p) { answer = it }
+        b.seen()
+        assertNull(answer, "nothing asked: null")
+        assertEquals(1, b.api.opens, "never twice")
+
+        // A refusal: said where the card's own press says it, on the page the person now stands on.
+        b.screens.actions.closeRecovery()
+        b.seen()
+        b.screens.actions.closeSettings()
+        b.seen()
+        assertFalse(b.m.settingsOnShow(), "the bed: the list again")
+        b.api.openRefusal = PlainResult.UNREACHABLE
+        b.screens.actions.openRecoveryFromPrompt(p) { answer = it }
+        b.seen()
+        assertEquals(PlainResult.UNREACHABLE, answer)
+        assertEquals(2, b.api.opens)
+        assertTrue(b.m.settingsOnShow(), "the person stands where it is said")
+        assertFalse(b.m.recoveryCardOpen())
+        assertTrue("${CARD_AT}said" in b.ids(), "said on the card: ${b.ids()}")
+        assertFalse("said" in b.recKinds(), "not said twice: ${b.recIds()}")
+
+        // From the Settings page the press asks again.
+        b.api.openRefusal = null
+        b.tap(b.recSettingsOf(p))
+        assertEquals(3, b.api.opens)
+        assertTrue(b.m.recoveryCardOpen(), "open now")
+        b.crashes.none()
+    }
+
+    /** Attack: an open while another ask of the section, of Settings' card Recovery runs; other answers taken while it runs; a mark left, also after a throw. */
+    @Test
+    fun theWayToSettingsRecoveryWaitsForEveryOtherAskAndHoldsTheSectionOffWhileItRuns() {
+        val b = Bed()
+        val key = AccountPrompt.KeyChanged("user-k", "Kim")
+        val p = unreadableAlone()
+        b.offer(key, p)
+        val kept = b.press(b.recSettingsOf(p)).tap
+        fun asksNone(why: String, opens: Int) {
+            kept.press(emptyMap())
+            b.seen()
+            var answer: PlainResult? = PlainResult.DONE
+            b.screens.actions.openRecoveryFromPrompt(p) { answer = it }
+            b.seen()
+            assertNull(answer, why)
+            assertEquals(opens, b.api.opens, why)
+        }
+
+        // An answer of the section runs.
+        val compare = CompletableDeferred<PlainResult>()
+        b.api.compareGate = compare
+        b.tap(b.compares().single())
+        assertEquals(1, b.api.compared.size, "the bed: the compare runs")
+        assertFalse(b.press(b.recSettingsOf(p)).enabled, "off while the section's answer runs")
+        asksNone("the section's answer runs", 0)
+        b.api.compareGate = null
+        compare.complete(PlainResult.FAILED)
+        b.seen()
+        assertTrue(b.press(b.recSettingsOf(p)).enabled, "on once it ended")
+
+        // An ask of Settings' card Recovery runs.
+        b.screens.actions.openSettings()
+        b.seen()
+        val cardGate = CompletableDeferred<Unit>()
+        b.api.openGate = cardGate
+        b.screens.actions.openRecovery {}
+        b.seen()
+        assertEquals(1, b.api.opens, "the bed: the card's open runs")
+        assertFalse(b.press(b.recSettingsOf(p)).enabled, "off while the card's ask runs")
+        asksNone("the card's ask runs", 1)
+        b.api.openGate = null
+        cardGate.complete(Unit)
+        b.seen()
+        assertTrue(b.m.recoveryCardOpen(), "the bed: the card open")
+        b.screens.actions.closeRecovery()
+        b.seen()
+
+        // The press's own open runs: the section's other answers and the card's asks are held off.
+        val own = CompletableDeferred<Unit>()
+        b.api.openGate = own
+        b.tap(b.recSettingsOf(p))
+        assertEquals(2, b.api.opens, "the bed: the press's open runs")
+        assertFalse(b.press(b.compares().single()).enabled, "Compare codes off meanwhile")
+        b.screens.actions.compareNewKey(key) {}
+        b.seen()
+        assertEquals(1, b.api.compared.size, "nothing compared meanwhile")
+        var card: PlainResult? = PlainResult.DONE
+        b.screens.actions.openRecovery { card = it }
+        b.seen()
+        assertNull(card, "the card asks nothing meanwhile")
+        assertEquals(2, b.api.opens, "one at a time")
+        b.api.openGate = null
+        own.complete(Unit)
+        b.seen()
+        assertTrue(b.m.recoveryCardOpen(), "opened")
+        assertFalse(b.m.promptAsking(), "no mark left")
+        assertFalse(b.m.recoveryAwaited, "no mark left")
+        assertTrue(b.press(b.compares().single()).enabled, "Compare codes on again")
+        b.screens.actions.closeRecovery()
+        b.seen()
+
+        // A throw of the engine's call leaves no mark either.
+        b.api.openThrows = true
+        b.tap(b.recSettingsOf(p))
+        assertEquals(3, b.api.opens, "the bed: asked")
+        assertFalse(b.m.promptAsking(), "no mark left after a throw")
+        assertFalse(b.m.recoveryAwaited, "no mark left after a throw")
+        b.api.openThrows = false
+        assertTrue(b.press(b.compares().single()).enabled, "free again after a throw")
+        assertTrue(b.press(b.recSettingsOf(p)).enabled, "free again after a throw")
+    }
+
+    /** The Settings page closed over a recovery screen read earlier, which lists one request: the press stands on the list. */
+    private fun Bed.standingWithSettingsClosed(): AccountPrompt.RecoveryRequest {
+        assertNotNull(api.fake.script.someoneAsksOperator(AppPlatform.ANDROID), "the bed: a request")
+        val p = unreadableAlone()
+        offer(p)
+        screens.actions.openSettings()
+        seen()
+        screens.actions.openRecovery {}
+        seen()
+        assertTrue(m.recoveryCardOpen(), "the bed: the card read once")
+        screens.actions.closeSettings()
+        seen()
+        assertNotNull(api.snapshot.account?.recovery, "the bed: the screen still stands")
+        assertFalse(m.settingsOnShow(), "the bed: the list")
+        assertEquals(1, api.opens, "the bed: one read")
+        return p
+    }
+
+    /** Attack: the press over an earlier read only opens Settings and the card keeps that read; two reads at one tap; a read or a Cancel while one runs. */
+    @Test
+    fun theWayToSettingsRecoveryReadsAgainWhereAnEarlierReadStillStands() {
+        val b = Bed()
+        val p = b.standingWithSettingsClosed()
+        val press = b.press(b.recSettingsOf(p))
+        assertTrue(press.enabled, "on over a standing screen")
+        val gate = CompletableDeferred<Unit>()
+        b.api.openGate = gate
+        b.tap(press.id)
+        assertEquals(2, b.api.opens, "read again, once")
+        assertTrue(b.m.settingsOnShow(), "on the Settings page")
+
+        // While that read runs: no press, no second read, no Cancel of the card.
+        assertFalse("settings" in b.recKinds(), "no press while the card stands open")
+        var again: PlainResult? = PlainResult.DONE
+        b.screens.actions.openRecoveryFromPrompt(p) { again = it }
+        b.seen()
+        assertNull(again, "no second read meanwhile")
+        val listed = assertNotNull(b.api.snapshot.account?.recovery).requests.single()
+        val cancel = "${CARD_AT}cancel.${b.screens.actions.recoveryRequestNumber(listed)}"
+        assertFalse(b.press(cancel).enabled, "the card's Cancel off meanwhile")
+        var cancelled: PlainResult? = PlainResult.DONE
+        b.screens.actions.cancelRecoveryRequest(b.screens.actions.recoveryRequestNumber(listed)) { cancelled = it }
+        b.seen()
+        assertNull(cancelled, "no Cancel meanwhile")
+        assertTrue(b.api.cancels.isEmpty(), "nothing cancelled meanwhile")
+        assertEquals(2, b.api.opens, "one read at a time")
+
+        b.api.openGate = null
+        gate.complete(Unit)
+        b.seen()
+        assertTrue(b.m.recoveryCardOpen(), "the card open")
+        assertFalse(b.m.recoveryAwaited, "no mark left")
+        assertFalse(b.m.promptAsking(), "no mark left")
+        assertFalse("${CARD_AT}said" in b.ids(), "nothing said over a read that went through")
+        assertEquals(listOf(cancel), b.ids().filter { it.startsWith("${CARD_AT}cancel.") }, "the card lists what the read gave")
+        assertTrue(b.press(cancel).enabled, "the card's Cancel on again")
+        assertEquals(2, b.api.opens)
+        b.crashes.none()
+    }
+
+    /** Attack: a refused read again said nowhere, twice or off the card; the person left on the list; the earlier list shown with no line. */
+    @Test
+    fun aRefusedReadAgainOverAnEarlierReadIsSaidOnceOnTheCard() {
+        val b = Bed()
+        val p = b.standingWithSettingsClosed()
+        b.api.openRefusal = PlainResult.UNREACHABLE
+        var answer: PlainResult? = null
+        b.screens.actions.openRecoveryFromPrompt(p) { answer = it }
+        b.seen()
+        assertEquals(PlainResult.UNREACHABLE, answer)
+        assertEquals(2, b.api.opens, "read again, once")
+        assertTrue(b.m.settingsOnShow(), "the person stands on Settings")
+        assertTrue(b.m.recoveryCardOpen(), "the earlier list stands")
+        assertEquals(1, b.ids().count { it == "${CARD_AT}said" }, "said once on the card: ${b.ids()}")
+        assertFalse("said" in b.recKinds(), "not said in the section: ${b.recIds()}")
+        assertFalse(b.m.recoveryAwaited, "no mark left")
+        assertFalse(b.m.promptAsking(), "no mark left")
+
+        // A read that goes through then: no line stands over it.
+        b.api.openRefusal = null
+        b.screens.actions.closeSettings()
+        b.seen()
+        b.tap(b.recSettingsOf(p))
+        assertEquals(3, b.api.opens)
+        assertTrue(b.m.recoveryCardOpen())
+        assertFalse("${CARD_AT}said" in b.ids(), "nothing said over the read that went through: ${b.ids()}")
+        b.crashes.none()
+    }
+
+    /** Attack: a throw of the read again leaving a mark or the person off Settings, or said or escaping otherwise than from the list. */
+    @Test
+    fun aThrowOfTheReadAgainOverAnEarlierReadEndsAsAThrowFromTheList() {
+        // From the list with no screen standing: the measure.
+        val a = Bed()
+        val q = unreadableAlone()
+        a.offer(q)
+        a.api.openThrows = true
+        a.tap(a.recSettingsOf(q))
+        assertEquals(1, a.api.opens, "the bed: asked")
+        assertTrue(a.m.settingsOnShow(), "the bed: Settings")
+        val saidFromList = a.m.saidIn(a.api.snapshot, SaidSection.RECOVERY) != null
+        val escapedFromList = a.crashes.seen.size
+
+        val b = Bed()
+        val p = b.standingWithSettingsClosed()
+        b.api.openThrows = true
+        b.tap(b.recSettingsOf(p))
+        assertEquals(2, b.api.opens, "read again, once")
+        assertTrue(b.m.settingsOnShow(), "Settings stands after a throw")
+        assertFalse(b.m.recoveryAwaited, "no mark of the card")
+        assertFalse(b.m.promptAsking(), "no mark of the section")
+        assertEquals(saidFromList, b.m.saidIn(b.api.snapshot, SaidSection.RECOVERY) != null, "said as from the list")
+        assertEquals(escapedFromList, b.crashes.seen.size, "escapes as from the list: ${b.crashes.seen}")
+        b.api.openThrows = false
+        b.screens.actions.closeSettings()
+        b.seen()
+        assertTrue(b.press(b.recSettingsOf(p)).enabled, "on again after a throw")
+    }
+
+    /** Attack: a kept press that opens the card after a lock, a new content, or for a prompt that no longer offers the way. */
+    @Test
+    fun aKeptWayToSettingsRecoveryAsksNothingAfterALockANewContentOrAPictureThatNoLongerOffersIt() {
+        val b = Bed()
+        val p = unreadableAlone()
+        b.offer(p)
+        var kept = b.press(b.recSettingsOf(p)).tap
+        fun keptAsk(why: String) {
+            kept.press(emptyMap())
+            b.seen()
+            assertEquals(0, b.api.opens, why)
+            assertFalse(b.m.settingsOnShow(), "$why: the page as it was")
+        }
+
+        // A lock.
+        b.relock()
+        assertTrue(b.press(b.recSettingsOf(p)).enabled, "the bed: drawn again")
+        keptAsk("after a lock")
+
+        // A new content.
+        kept = b.press(b.recSettingsOf(p)).tap
+        b.api.handAnother()
+        b.seen()
+        assertTrue(b.press(b.recSettingsOf(p)).enabled, "the bed: drawn again")
+        keptAsk("after a new content")
+
+        // Pictures in which that prompt no longer offers the way: a stopped copy, a readable prompt, none.
+        kept = b.press(b.recSettingsOf(p)).tap
+        val stopped = AccountPrompt.RecoveryRequest(emptyList(), unreadable = true, stoppedLine = CopyKey.RECOVERY_REQUEST_CANCEL_OVER_STOP, stopped = true)
+        val answers = ArrayList<PlainResult?>()
+        for (picture in listOf(listOf<AccountPrompt>(stopped), listOf(AccountPrompt.RecoveryRequest(listOf(request("req-one")))), emptyList())) {
+            b.offer(*picture.toTypedArray())
+            keptAsk("a picture of ${picture.size}")
+            b.screens.actions.openRecoveryFromPrompt(p) { answers += it }
+            b.screens.actions.openRecoveryFromPrompt(stopped) { answers += it }
+            b.seen()
+        }
+        assertEquals(List<PlainResult?>(6) { null }, answers, "nothing asked: null")
+        assertEquals(0, b.api.opens)
+
+        // A press drawn now asks, once.
+        val now = unreadableAlone()
+        b.offer(now)
+        b.tap(b.recSettingsOf(now))
+        assertEquals(1, b.api.opens)
+        assertTrue(b.m.recoveryCardOpen())
+        b.crashes.none()
+    }
+
+    /** Attack: the press drawn, or its act asking, under a page that hides the section. */
+    @Test
+    fun theWayToSettingsRecoveryIsNotOnAndAsksNothingUnderAPageThatHidesTheSection() {
+        val b = Bed()
+        val p = unreadableAlone()
+        b.offer(p)
+        val kept = b.press(b.recSettingsOf(p)).tap
+        b.api.comparing = CompareScreen.Waiting("user-k", "Kim")
+        b.seen()
+        val s = b.api.snapshot
+        assertFalse(IphoneVaultRows.shows(b.m.placeOf(s), s), "the bed: the section hidden")
+        assertFalse(b.press(b.recSettingsOf(p)).enabled, "not on under the comparison")
+        kept.press(emptyMap())
+        b.seen()
+        var answer: PlainResult? = PlainResult.DONE
+        b.screens.actions.openRecoveryFromPrompt(p) { answer = it }
+        b.seen()
+        assertNull(answer, "nothing asked: null")
+        assertEquals(0, b.api.opens)
+        assertFalse(b.m.settingsOnShow(), "the page as it was")
+        b.api.comparing = null
+        b.seen()
+        assertTrue(b.press(b.recSettingsOf(p)).enabled, "drawn again once the page went")
         b.crashes.none()
     }
 
@@ -1362,7 +1808,7 @@ class IphonePromptsAboveTest {
         assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
         b.offer(ko)
         assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
-        b.offer(rk, AccountPrompt.NewPerson("user-n", "Dee", "iPad"), ko)
+        b.offer(rk, undrawn(), ko)
         assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "${b.ids()}")
         assertEquals(6, b.rkKinds().size, "drawn beside it")
         assertEquals(5, b.koKinds().size, "drawn beside it")
@@ -1806,5 +2252,1235 @@ class IphonePromptsAboveTest {
     private fun Bed.tapWith(id: String, typed: Map<String, String>) {
         press(id).tap.press(typed)
         seen()
+    }
+
+    // ---- the people this account connected with on another device ----
+
+    private fun person(id: String, label: String): ContactRow = ContactRow(id, label, 1_800_000_000_000L, false, false, "", false)
+
+    private fun three(): AccountPrompt.PeopleList =
+        AccountPrompt.PeopleList(listOf(person("user-w", "Wren"), person("user-m", "Moss"), person("user-p", "Pike")), false)
+
+    private fun Bed.plAt(p: AccountPrompt.PeopleList): String = "$PL_AT${screens.actions.peopleListNumber(p)}"
+    private fun Bed.plKinds(): List<String> = ids().filter { it.startsWith(PL_AT) }.map { kind(it, PL_AT) }
+    private fun Bed.plRows(p: AccountPrompt.PeopleList): List<IphoneRow> {
+        val at = plAt(p) + "."
+        return all().filter { it.id.startsWith(at) }
+    }
+
+    /** The ticks of [p] as a new form draws them: what the model keeps for that object. */
+    private fun Bed.plOn(p: AccountPrompt.PeopleList): List<Boolean> = plRows(p).filterIsInstance<IphoneRow.Tick>().map { it.on }
+    private fun Bed.plAsksNone(why: String) {
+        assertEquals(0, api.used.size + api.peopleLaters.size, why)
+    }
+
+    /** Both model acts of the kind for [p]: none of them may ask while the case says so. */
+    private fun Bed.peopleActs(p: AccountPrompt.PeopleList): List<Any?> {
+        val answers = ArrayList<Any?>()
+        screens.actions.usePeople(p) { answers += it }
+        screens.actions.peopleLater(p) { answers += it }
+        seen()
+        return answers
+    }
+
+    /** A tick of the row [id] of this form, then the list read again, as the app reads it after a change. */
+    private fun Held.tick(id: String, on: Boolean) {
+        assertIs<IphoneRow.Tick>(rows().single { it.id == id }, id).tap.tick(on)
+        b.seen()
+        rows()
+    }
+
+    private fun Held.on(p: AccountPrompt.PeopleList): List<Boolean> {
+        val at = b.plAt(p) + "."
+        return rows().filterIsInstance<IphoneRow.Tick>().filter { it.id.startsWith(at) }.map { it.on }
+    }
+
+    private fun Held.use(p: AccountPrompt.PeopleList) = press("${b.plAt(p)}.use", emptyMap())
+
+    /** Attack: a row missing, out of Android's order or weight, not ticked, in other words; an id with a person's id, a label or the account; the quiet line counting this kind. */
+    @Test
+    fun aPeopleListStandsWithItsTitleBodyOneTickedRowPerPersonAndItsTwoPressesInAndroidsOrder() {
+        val b = Bed()
+        val pl = three()
+        b.offer(pl)
+        val ids = b.ids()
+        assertTrue(TITLE in ids, "$ids")
+        assertFalse(IphoneVaultRows.ABOVE_MORE in ids, "$ids")
+        assertEquals(listOf("title", "body", "tick", "tick", "tick", "use", "later"), b.plKinds(), "$ids")
+        assertTrue(ids.indexOf(TITLE) < ids.indexOfFirst { it.startsWith(PL_AT) }, "under the section's title")
+        val at = b.plAt(pl)
+        assertEquals(keyText(CopyKey.PEOPLE_TITLE), b.line("$at.title").text.shown())
+        assertEquals(IphoneLineLook.PLAIN, b.line("$at.title").look)
+        assertEquals(keyText(CopyKey.PEOPLE_BODY), b.line("$at.body").text.shown())
+        val ticks = b.plRows(pl).filterIsInstance<IphoneRow.Tick>()
+        assertEquals(listOf("$at.0.tick", "$at.1.tick", "$at.2.tick"), ticks.map { it.id })
+        assertEquals(pl.people.map { ItemText.label(it.label) }, ticks.map { it.label.shown() })
+        assertTrue(ticks.all { it.on && it.enabled }, "every row ticked")
+        val use = b.press("$at.use")
+        assertEquals(keyText(CopyKey.PEOPLE_USE), use.label.shown())
+        assertEquals(IphonePressStyle.SECOND, use.style)
+        assertEquals(emptyList(), use.sends)
+        assertTrue(use.enabled)
+        val later = b.press("$at.later")
+        assertEquals(keyText(CopyKey.PEOPLE_LATER), later.label.shown())
+        assertEquals(IphonePressStyle.QUIET, later.style)
+        assertTrue(later.enabled)
+        val account = assertNotNull(b.api.snapshot.account).accountId
+        val banned = (listOf(account, "user-") + pl.people.map { it.label }).filter { it.isNotEmpty() }
+        assertTrue(ids.none { id -> banned.any { id.contains(it) } }, "$ids")
+
+        // Another object of the kind: a number of its own, and its own body.
+        val pl2 = AccountPrompt.PeopleList(listOf(person("user-k", "Kit")), true)
+        b.offer(pl, pl2)
+        assertNotEquals(b.plAt(pl), b.plAt(pl2))
+        assertEquals(keyText(CopyKey.PEOPLE_BODY_OPERATOR), b.line("${b.plAt(pl2)}.body").text.shown())
+        assertEquals(listOf("${b.plAt(pl2)}.0.tick"), b.plRows(pl2).filterIsInstance<IphoneRow.Tick>().map { it.id })
+
+        // The quiet line: not for this kind alone, still for another kind beside it.
+        b.offer(pl)
+        assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
+        b.offer(pl, undrawn())
+        assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "${b.ids()}")
+        assertEquals(7, b.plKinds().size, "drawn beside it")
+        b.plAsksNone("drawing asks nothing")
+        b.crashes.none()
+    }
+
+    /** Attack: an unticked person sent, a ticked one not sent, another order or object, twice; Use on, or asking, with no tick. */
+    @Test
+    fun useSendsThatVeryPromptWithExactlyTheTickedPeopleInTheListsOrder() {
+        val b = Bed()
+        val pl = three()
+        b.offer(pl)
+        val h = Held(b)
+        h.use(pl)
+        assertEquals(1, b.api.used.size, "once")
+        assertSame(pl, b.api.used.last().first)
+        assertEquals(listOf("user-w", "user-m", "user-p"), b.api.used.last().second, "all ticked")
+
+        h.tick("${b.plAt(pl)}.1.tick", false)
+        assertEquals(listOf(true, false, true), b.plOn(pl), "the untick stands")
+        h.use(pl)
+        assertEquals(2, b.api.used.size, "once")
+        assertSame(pl, b.api.used.last().first)
+        assertEquals(listOf("user-w", "user-p"), b.api.used.last().second, "one unticked in the middle")
+
+        h.tick("${b.plAt(pl)}.0.tick", false)
+        h.use(pl)
+        assertEquals(3, b.api.used.size, "once")
+        assertEquals(listOf("user-p"), b.api.used.last().second, "all but one unticked")
+
+        h.tick("${b.plAt(pl)}.1.tick", true)
+        h.use(pl)
+        assertEquals(listOf("user-m", "user-p"), b.api.used.last().second, "ticked again")
+
+        h.tick("${b.plAt(pl)}.1.tick", false)
+        h.tick("${b.plAt(pl)}.2.tick", false)
+        assertEquals(listOf(false, false, false), b.plOn(pl))
+        val use = b.press("${b.plAt(pl)}.use")
+        assertFalse(use.enabled, "off with no tick")
+        assertTrue(b.press("${b.plAt(pl)}.later").enabled, "Later stays on")
+        use.tap.press(emptyMap())
+        b.seen()
+        h.use(pl)
+        val answers = ArrayList<PlainResult?>()
+        b.screens.actions.usePeople(pl) { answers += it }
+        b.seen()
+        assertEquals(listOf<PlainResult?>(null), answers, "asks nothing")
+        assertEquals(4, b.api.used.size, "nothing sent with no tick")
+        assertEquals(0, b.api.peopleLaters.size)
+        b.crashes.none()
+    }
+
+    /** Attack: Later sending ids or using people, another object, twice; Later off while nothing is ticked. */
+    @Test
+    fun laterPutsThatVeryPromptAwayOnceAndSendsNoIdsWhateverIsTicked() {
+        val b = Bed()
+        val pl = three()
+        b.offer(pl)
+        val h = Held(b)
+        h.tick("${b.plAt(pl)}.1.tick", false)
+        h.press("${b.plAt(pl)}.later", emptyMap())
+        assertEquals(1, b.api.peopleLaters.size, "once")
+        assertSame(pl, b.api.peopleLaters.single())
+        assertEquals(0, b.api.used.size, "no ids")
+
+        h.tick("${b.plAt(pl)}.0.tick", false)
+        h.tick("${b.plAt(pl)}.2.tick", false)
+        assertTrue(b.press("${b.plAt(pl)}.later").enabled, "on with no tick")
+        h.press("${b.plAt(pl)}.later", emptyMap())
+        assertEquals(2, b.api.peopleLaters.size, "once more")
+        assertTrue(b.api.peopleLaters.all { it === pl })
+        assertEquals(0, b.api.used.size, "no ids")
+        b.crashes.none()
+    }
+
+    /** Attack: ticks taken over by a renewed object, lost on the same object across a picture, a lock or a page change; a kept press asking for the old object. */
+    @Test
+    fun theTicksBelongToThePromptObjectAndAnUntickedPersonIsNeverSent() {
+        val b = Bed()
+        val pl = three()
+        b.offer(pl)
+        val h = Held(b)
+        h.tick("${b.plAt(pl)}.1.tick", false)
+        val old = b.plAt(pl)
+        val keptUse = b.press("$old.use").tap
+        val keptTick = assertIs<IphoneRow.Tick>(h.rows().single { it.id == "$old.0.tick" }).tap
+
+        // The same people in a new object: all ticked under new ids, nothing taken from the old one.
+        val same = AccountPrompt.PeopleList(pl.people, false)
+        b.offer(same)
+        h.rows()
+        assertNotEquals(old, b.plAt(same))
+        assertEquals(listOf(true, true, true), b.plOn(same))
+        assertEquals(listOf(true, true, true), h.on(same))
+        keptUse.press(emptyMap())
+        keptTick.tick(false)
+        b.seen()
+        b.plAsksNone("a kept press asks nothing for a renewed object")
+        assertEquals(listOf(true, true, true), b.plOn(same))
+        h.tick("${b.plAt(same)}.0.tick", false)
+
+        // One person more, then another order: each a new object, all ticked.
+        val more = AccountPrompt.PeopleList(pl.people + person("user-k", "Kit"), false)
+        b.offer(more)
+        assertEquals(listOf(true, true, true, true), b.plOn(more))
+        assertEquals(listOf(true, true, true, true), h.on(more))
+        val turned = AccountPrompt.PeopleList(pl.people.reversed(), false)
+        b.offer(turned)
+        assertEquals(listOf(true, true, true), b.plOn(turned))
+        h.use(turned)
+        assertSame(turned, b.api.used.single().first)
+        assertEquals(listOf("user-p", "user-m", "user-w"), b.api.used.single().second)
+
+        // One object kept: an untick stands across a new picture, a lock and page changes, and is never sent.
+        val kept = three()
+        b.offer(kept)
+        h.tick("${b.plAt(kept)}.1.tick", false)
+        b.offer(kept)
+        assertEquals(listOf(true, false, true), b.plOn(kept), "a new picture of the same object")
+        b.m.lock()
+        b.seen()
+        b.m.run({ unlock(assertNotNull(snapshot.locked), FakeScenes.PASSWORD) })
+        b.seen()
+        assertNull(b.api.snapshot.locked, "the bed: open again")
+        assertEquals(listOf(true, false, true), b.plOn(kept), "after a lock")
+        Held(b).use(kept)
+        assertSame(kept, b.api.used.last().first)
+        assertEquals(listOf("user-w", "user-p"), b.api.used.last().second, "after a lock")
+        b.api.comparing = CompareScreen.Waiting("user-k", "Kim")
+        b.seen()
+        b.api.comparing = null
+        b.seen()
+        b.open()
+        assertEquals(listOf(true, false, true), b.plOn(kept), "on the Sharing page")
+        b.screens.actions.closeSharing()
+        b.seen()
+        Held(b).use(kept)
+        assertEquals(listOf("user-w", "user-p"), b.api.used.last().second, "after a page change and back")
+        assertEquals(3, b.api.used.size)
+        b.crashes.none()
+    }
+
+    /** Attack: an answer while busy or while another ask runs; a tick changed while Use runs counting or standing after it; a mark left, also after a throw. */
+    @Test
+    fun oneAskAtATimeAndATickChangedWhileUseRunsNeitherCountsNorStands() {
+        val b = Bed()
+        val key = AccountPrompt.KeyChanged("user-k", "Kim")
+        val pl = three()
+        b.offer(key, pl)
+        val h = Held(b)
+        val at = b.plAt(pl)
+        val keptPresses = listOf(b.press("$at.use").tap, b.press("$at.later").tap)
+        fun allOff(why: String) {
+            val rows = b.plRows(pl)
+            assertEquals(5, rows.count { it is IphoneRow.Press || it is IphoneRow.Tick }, "the bed: drawn")
+            assertTrue(rows.filterIsInstance<IphoneRow.Press>().none { it.enabled }, why)
+            assertTrue(rows.filterIsInstance<IphoneRow.Tick>().none { it.enabled }, why)
+            assertTrue(h.rows().filter { it.id.startsWith(b.plAt(pl) + ".") }.filterIsInstance<IphoneRow.Tick>().none { it.enabled }, why)
+        }
+        fun keptAsk(why: String) {
+            for (t in keptPresses) t.press(emptyMap())
+            b.seen()
+            assertTrue(b.peopleActs(pl).all { it == null }, why)
+            b.plAsksNone(why)
+        }
+
+        // Busy.
+        b.api.busy = true
+        b.seen()
+        allOff("busy")
+        keptAsk("busy")
+        b.api.busy = false
+        b.seen()
+
+        // Another answer of the section.
+        val compare = CompletableDeferred<PlainResult>()
+        b.api.compareGate = compare
+        b.tap(b.compares().single())
+        allOff("the section's ask")
+        keptAsk("the section's ask")
+        b.api.compareGate = null
+        compare.complete(PlainResult.STALE)
+        b.seen()
+
+        // A create of the Sharing page.
+        b.open()
+        val create = CompletableDeferred<VaultActionResult>()
+        b.api.createGate = create
+        b.press(CREATE).tap.press(mapOf(NAME to "Team"))
+        b.seen()
+        allOff("the create")
+        keptAsk("the create")
+        create.complete(VaultActionResult.DONE)
+        b.seen()
+        b.screens.actions.closeSharing()
+        b.seen()
+
+        // An ask of Settings' card Recovery.
+        b.screens.actions.openSettings()
+        b.seen()
+        val open = CompletableDeferred<Unit>()
+        b.api.openGate = open
+        b.screens.actions.openRecovery {}
+        b.seen()
+        assertTrue(b.m.recoveryAwaited, "the bed: the card's ask")
+        allOff("the card's ask")
+        keptAsk("the card's ask")
+        b.api.openGate = null
+        open.complete(Unit)
+        b.seen()
+        b.screens.actions.closeRecovery()
+        b.seen()
+        b.screens.actions.closeSettings()
+        b.seen()
+        assertTrue(b.press("${b.plAt(pl)}.use").enabled, "free again")
+
+        // Use runs: one at a time, and a tick changed meanwhile neither counts nor stands.
+        val gate = CompletableDeferred<PlainResult>()
+        b.api.useGate = gate
+        val tickBefore = assertIs<IphoneRow.Tick>(h.rows().single { it.id == "${b.plAt(pl)}.0.tick" }).tap
+        h.use(pl)
+        assertEquals(1, b.api.used.size, "the bed: asked")
+        tickBefore.tick(false)
+        b.seen()
+        h.rows()
+        allOff("while Use runs")
+        assertTrue(b.peopleActs(pl).all { it == null }, "one at a time")
+        assertEquals(1, b.api.used.size, "one at a time")
+        assertEquals(0, b.api.peopleLaters.size, "one at a time")
+        b.api.useGate = null
+        gate.complete(PlainResult.FAILED)
+        b.seen()
+        assertFalse(b.m.promptAsking(), "no mark left")
+        assertEquals(listOf("user-w", "user-m", "user-p"), b.api.used.single().second, "what was sent")
+        assertEquals(listOf(true, true, true), b.plOn(pl), "the tick made meanwhile does not stand")
+        assertEquals(listOf(true, true, true), h.on(pl), "the tick made meanwhile does not stand")
+        h.use(pl)
+        assertEquals(listOf("user-w", "user-m", "user-p"), b.api.used.last().second, "the next Use")
+
+        // A throw of the engine's call ends it too.
+        b.api.useThrows = true
+        h.use(pl)
+        assertEquals(3, b.api.used.size, "the bed: asked")
+        assertFalse(b.m.promptAsking(), "no mark left after a throw")
+        b.api.useThrows = false
+        assertTrue(b.press("${b.plAt(pl)}.use").enabled, "free again after a throw")
+        h.press("${b.plAt(pl)}.later", emptyMap())
+        assertEquals(1, b.api.peopleLaters.size, "free again after a throw")
+    }
+
+    /** Attack: a refusal said nowhere, above the page, in other words than the section's, under a renewed object; the ticks reset by it. */
+    @Test
+    fun aRefusedUseIsSaidUnderItsPromptObjectInTheSectionsWordsAndTheTicksStand() {
+        val b = Bed()
+        val key = AccountPrompt.KeyChanged("user-k", "Kim")
+        val pl = three()
+        b.offer(key, pl)
+        val h = Held(b)
+        b.api.useAnswer = PlainResult.FAILED
+        h.tick("${b.plAt(pl)}.1.tick", false)
+        h.use(pl)
+        assertEquals(1, b.api.used.size, "the bed: asked")
+        assertEquals(listOf("title", "body", "said", "tick", "tick", "tick", "use", "later"), b.plKinds(), "${b.ids()}")
+        assertEquals(IphoneLineLook.ERROR, b.line("${b.plAt(pl)}.said").look)
+        assertNull(b.m.saidOn(b.api.snapshot), "said once, under the prompt")
+        assertEquals(listOf(true, false, true), b.plOn(pl), "the ticks stand")
+        assertEquals(listOf(true, false, true), h.on(pl), "the ticks stand")
+
+        // The section's words for the same result.
+        b.api.compareAnswer = PlainResult.FAILED
+        b.tap(b.compares().single())
+        assertEquals(b.line(b.saids().single()).text.shown(), b.line("${b.plAt(pl)}.said").text.shown(), "the section's words")
+
+        // Tried again with the same ticks: a new ask lets the refusal go.
+        b.api.useAnswer = PlainResult.DONE
+        h.use(pl)
+        assertEquals(listOf("user-w", "user-p"), b.api.used.last().second)
+        assertFalse("said" in b.plKinds(), "${b.ids()}")
+
+        // Refused again, then renewed: nothing said under the new object, nor under the first once it stands again.
+        b.api.useAnswer = PlainResult.FAILED
+        h.use(pl)
+        assertTrue("said" in b.plKinds(), "${b.ids()}")
+        val renewed = AccountPrompt.PeopleList(pl.people, false)
+        b.offer(key, renewed)
+        assertFalse("said" in b.plKinds(), "${b.ids()}")
+        b.offer(key, pl)
+        assertFalse("said" in b.plKinds(), "gone with its object: ${b.ids()}")
+        assertNull(b.m.peopleListSaid(pl))
+        b.crashes.none()
+    }
+
+    /** Attack: rows of the list, a tick or an ask under a page that hides the section. */
+    @Test
+    fun underAPageThatHidesTheSectionNothingOfTheListIsDrawnTickedOrAsked() {
+        val b = Bed()
+        val pl = three()
+        b.offer(pl)
+        val h = Held(b)
+        val at = b.plAt(pl)
+        val kept = listOf(b.press("$at.use").tap, b.press("$at.later").tap)
+        val keptTick = assertIs<IphoneRow.Tick>(h.rows().single { it.id == "$at.0.tick" }).tap
+        fun nothing(why: String) {
+            val s = b.api.snapshot
+            assertFalse(IphoneVaultRows.shows(b.m.placeOf(s), s), "the bed: $why")
+            val drawn = b.all().filter { it.id.startsWith(PL_AT) } + h.rows().filter { it.id.startsWith(PL_AT) }
+            assertTrue(drawn.filterIsInstance<IphoneRow.Press>().none { it.enabled }, "$why: ${b.ids()}")
+            assertTrue(drawn.filterIsInstance<IphoneRow.Tick>().none { it.enabled }, "$why: ${b.ids()}")
+            for (t in kept) t.press(emptyMap())
+            keptTick.tick(false)
+            b.seen()
+            assertTrue(b.peopleActs(pl).all { it == null }, why)
+            b.plAsksNone(why)
+        }
+
+        b.api.comparing = CompareScreen.Waiting("user-k", "Kim")
+        b.seen()
+        nothing("under the comparison")
+        b.api.comparing = null
+        b.seen()
+
+        b.open()
+        h.rows()
+        b.screens.actions.openPeople {}
+        b.seen()
+        nothing("under the People page")
+        b.screens.actions.closePeople()
+        b.seen()
+        assertEquals(listOf(true, true, true), b.plOn(pl), "no tick taken under a hiding page")
+        assertEquals(listOf(true, true, true), h.on(pl), "no tick taken under a hiding page")
+        b.crashes.none()
+    }
+
+    // ---- a person another of the account's devices made, asked here as Use on this device ----
+
+    private fun dee(): AccountPrompt.NewPerson = AccountPrompt.NewPerson("user-d", "Dee", "iPad")
+    private fun rook(): AccountPrompt.NewPerson = AccountPrompt.NewPerson("user-r", "Rook", "Laptop")
+
+    private fun Bed.npAt(p: AccountPrompt.NewPerson): String = "$NP_AT${screens.actions.personPromptNumber(p)}"
+    private fun Bed.npKinds(): List<String> = ids().filter { it.startsWith(NP_AT) }.map { kind(it, NP_AT) }
+    private fun Bed.npKindsOf(p: AccountPrompt.NewPerson): List<String> {
+        val at = npAt(p) + "."
+        return ids().filter { it.startsWith(at) }.map { it.removePrefix(at) }
+    }
+    private fun Bed.npPresses(): List<IphoneRow.Press> = all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(NP_AT) }
+    private fun Bed.npAsksNone(why: String) {
+        assertEquals(0, api.usedHere.size + api.notUsedHere.size, why)
+    }
+
+    /** Both model acts of the kind for [p]: none of them may ask while the case says so. */
+    private fun Bed.personActs(p: AccountPrompt.NewPerson): List<Any?> {
+        val answers = ArrayList<Any?>()
+        screens.actions.useOnThisDevice(p) { answers += it }
+        screens.actions.dontUseOnThisDevice(p) { answers += it }
+        seen()
+        return answers
+    }
+
+    private fun Bed.relock() {
+        m.lock()
+        seen()
+        m.run({ unlock(assertNotNull(snapshot.locked), FakeScenes.PASSWORD) })
+        seen()
+        assertNull(api.snapshot.locked, "the bed: open again")
+    }
+
+    private fun personLine(key: CopyKey, vararg values: String): String =
+        IphoneText.of(CopyLine(key, values.map { ItemText.label(it) })).shown()
+
+    /** Attack: a row missing, out of Android's order or weight, in other words; an id with an account's id, a label or a device's name; the quiet line counting this kind. */
+    @Test
+    fun aPersonMadeOnAnotherDeviceStandsWithItsLineTheHintAndItsTwoPressesInAndroidsOrder() {
+        val b = Bed()
+        val d = dee()
+        b.offer(d)
+        val ids = b.ids()
+        assertTrue(TITLE in ids, "$ids")
+        assertFalse(IphoneVaultRows.ABOVE_MORE in ids, "$ids")
+        assertTrue(ids.indexOf(TITLE) < ids.indexOfFirst { it.startsWith(NP_AT) }, "under the section's title")
+        val at = b.npAt(d)
+        assertEquals(listOf("$at.line", "$at.hint", "$at.use", "$at.dontUse"), ids.filter { it.startsWith(NP_AT) })
+        val line = b.line("$at.line")
+        assertEquals(personLine(CopyKey.PERSON_FROM_OTHER_DEVICE, "iPad", "Dee"), line.text.shown())
+        assertEquals(IphoneLineLook.PLAIN, line.look)
+        val hint = b.line("$at.hint")
+        assertEquals(IphoneApproved.PERSON_FROM_OTHER_DEVICE_HINT, hint.text.shown())
+        assertEquals(IphoneLineLook.QUIET, hint.look)
+        val use = b.press("$at.use")
+        assertEquals(IphoneApproved.PERSON_USE_ON_THIS_DEVICE, use.label.shown())
+        assertEquals(IphonePressStyle.SECOND, use.style)
+        assertEquals(emptyList(), use.sends)
+        assertTrue(use.enabled && !use.busy, "free")
+        val dont = b.press("$at.dontUse")
+        assertEquals(IphoneApproved.PERSON_DONT_USE, dont.label.shown())
+        assertEquals(IphonePressStyle.QUIET, dont.style)
+        assertEquals(emptyList(), dont.sends)
+        assertTrue(dont.enabled && !dont.busy, "free")
+
+        // A device this app cannot name: the engine's other line, and a number of its own.
+        val r = AccountPrompt.NewPerson("user-r", "Rook", "")
+        b.offer(d, r)
+        assertNotEquals(b.npAt(d), b.npAt(r))
+        assertEquals(personLine(CopyKey.PERSON_FROM_ANOTHER_DEVICE, "Rook"), b.line("${b.npAt(r)}.line").text.shown())
+        assertEquals(listOf("line", "hint", "use", "dontUse", "line", "hint", "use", "dontUse"), b.npKinds())
+        val account = assertNotNull(b.api.snapshot.account).accountId
+        val banned = listOf(account, "user-", "Dee", "Rook", "iPad").filter { it.isNotEmpty() }
+        assertTrue(b.ids().none { id -> banned.any { id.contains(it) } }, "${b.ids()}")
+
+        // The quiet line: not for this kind alone, still for another kind beside it.
+        b.offer(d, undrawn())
+        assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "${b.ids()}")
+        assertEquals(4, b.npKinds().size, "drawn beside it")
+        b.offer(d)
+        assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
+        b.npAsksNone("drawing asks nothing")
+        b.crashes.none()
+    }
+
+    /** Attack: Use or Don't use asking another object, the other answer, nothing, or twice. */
+    @Test
+    fun useAsksThatVeryPromptOnceAndDontUseAnswersThatVeryPromptOnce() {
+        val b = Bed()
+        val d = dee()
+        b.offer(d)
+        b.tap("${b.npAt(d)}.use")
+        assertEquals(1, b.api.usedHere.size, "once")
+        assertSame(d, b.api.usedHere.single())
+        assertEquals(0, b.api.notUsedHere.size, "not the other answer")
+        b.tap("${b.npAt(d)}.dontUse")
+        assertEquals(1, b.api.notUsedHere.size, "once")
+        assertSame(d, b.api.notUsedHere.single())
+        assertEquals(1, b.api.usedHere.size, "not the other answer")
+        val answers = ArrayList<PlainResult?>()
+        b.screens.actions.useOnThisDevice(d) { answers += it }
+        b.screens.actions.dontUseOnThisDevice(d) { answers += it }
+        b.seen()
+        assertEquals(listOf<PlainResult?>(PlainResult.DONE, PlainResult.DONE), answers, "the engine's answers")
+        assertEquals(2, b.api.usedHere.size, "once each")
+        assertEquals(2, b.api.notUsedHere.size, "once each")
+        assertTrue(b.api.usedHere.all { it === d } && b.api.notUsedHere.all { it === d })
+        b.crashes.none()
+    }
+
+    /** Attack: a press or an act of one person reaching the other, by the place in the list, also with the picture turned and no new draw. */
+    @Test
+    fun twoPersonsAtOnceEachPressReachesItsOwnPromptObjectAlsoWhenThePictureTurns() {
+        val b = Bed()
+        val d = dee()
+        val r = rook()
+        b.offer(d, r)
+        val dAt = b.npAt(d)
+        val rAt = b.npAt(r)
+        assertNotEquals(dAt, rAt)
+        assertEquals(
+            listOf("$dAt.line", "$dAt.hint", "$dAt.use", "$dAt.dontUse", "$rAt.line", "$rAt.hint", "$rAt.use", "$rAt.dontUse"),
+            b.ids().filter { it.startsWith(NP_AT) },
+        )
+        b.tap("$rAt.use")
+        assertSame(r, b.api.usedHere.single())
+        b.tap("${b.npAt(d)}.dontUse")
+        assertSame(d, b.api.notUsedHere.single())
+
+        // The picture turned: each press still reaches its own person.
+        b.offer(r, d)
+        assertEquals(listOf("${b.npAt(r)}.line", "${b.npAt(d)}.line"), b.ids().filter { it.startsWith(NP_AT) && it.endsWith(".line") })
+        b.tap("${b.npAt(d)}.use")
+        assertSame(d, b.api.usedHere.last())
+        b.tap("${b.npAt(r)}.dontUse")
+        assertSame(r, b.api.notUsedHere.last())
+
+        // Presses kept from one picture, then the picture turned with no new draw, then the model's own acts.
+        b.offer(d, r)
+        val keptUse = b.press("${b.npAt(d)}.use").tap
+        val keptDont = b.press("${b.npAt(d)}.dontUse").tap
+        val usedBefore = b.api.usedHere.size
+        val notBefore = b.api.notUsedHere.size
+        b.api.prompts = listOf(r, d)
+        b.seen()
+        keptUse.press(emptyMap())
+        b.seen()
+        keptDont.press(emptyMap())
+        b.seen()
+        assertTrue(b.api.usedHere.size <= usedBefore + 1 && b.api.notUsedHere.size <= notBefore + 1, "once at most")
+        assertTrue((b.api.usedHere.drop(usedBefore) + b.api.notUsedHere.drop(notBefore)).all { it === d }, "never the other person")
+        val answers = ArrayList<PlainResult?>()
+        b.screens.actions.useOnThisDevice(d) { answers += it }
+        b.screens.actions.dontUseOnThisDevice(d) { answers += it }
+        b.seen()
+        assertEquals(listOf<PlainResult?>(PlainResult.DONE, PlainResult.DONE), answers)
+        assertSame(d, b.api.usedHere.last())
+        assertSame(d, b.api.notUsedHere.last())
+        assertTrue((b.api.usedHere.drop(usedBefore) + b.api.notUsedHere.drop(notBefore)).all { it === d }, "never the other person")
+        b.crashes.none()
+    }
+
+    /** Attack: a kept press asking for a renewed object, for its old object after a renewal, after a lock or after a new content. */
+    @Test
+    fun aKeptPressAsksNothingAfterARenewalOfItsPromptALockOrANewContent() {
+        val b = Bed()
+        val first = dee()
+        b.offer(first)
+        val oldAt = b.npAt(first)
+        var kept = listOf(b.press("$oldAt.use").tap, b.press("$oldAt.dontUse").tap)
+        fun keptAsk(why: String) {
+            for (t in kept) t.press(emptyMap())
+            b.seen()
+            b.npAsksNone(why)
+        }
+
+        // A renewal: a new object for the same person, under new ids.
+        val renewed = dee()
+        b.offer(renewed)
+        val at = b.npAt(renewed)
+        assertNotEquals(oldAt, at)
+        assertEquals(listOf("$at.line", "$at.hint", "$at.use", "$at.dontUse"), b.ids().filter { it.startsWith(NP_AT) })
+        keptAsk("after a renewal")
+        val answers = ArrayList<PlainResult?>()
+        b.screens.actions.useOnThisDevice(first) { answers += it }
+        b.screens.actions.dontUseOnThisDevice(first) { answers += it }
+        b.seen()
+        assertEquals(listOf<PlainResult?>(null, null), answers, "the old object asks nothing")
+        b.npAsksNone("the old object")
+
+        // A lock.
+        kept = listOf(b.press("${b.npAt(renewed)}.use").tap, b.press("${b.npAt(renewed)}.dontUse").tap)
+        b.relock()
+        assertTrue(b.press("${b.npAt(renewed)}.use").enabled, "the bed: drawn again")
+        keptAsk("after a lock")
+
+        // A new content.
+        kept = listOf(b.press("${b.npAt(renewed)}.use").tap, b.press("${b.npAt(renewed)}.dontUse").tap)
+        b.api.handAnother()
+        b.seen()
+        assertTrue(b.press("${b.npAt(renewed)}.use").enabled, "the bed: drawn again")
+        keptAsk("after a new content")
+
+        // A press drawn now asks, once.
+        b.tap("${b.npAt(renewed)}.use")
+        assertSame(renewed, b.api.usedHere.single())
+        b.crashes.none()
+    }
+
+    /** Attack: an answer while busy or while another ask of the section, of the Sharing page or of Settings' card Recovery runs; two at once; a mark left, also after a throw. */
+    @Test
+    fun oneAskAtATimeBetweenThesePressesTheSectionTheSharingPageAndSettingsRecoveryCard() {
+        val b = Bed()
+        val key = AccountPrompt.KeyChanged("user-k", "Kim")
+        val d = dee()
+        val r = rook()
+        b.offer(key, d, r)
+        val kept = b.npPresses().map { it.tap }
+        fun allOff(why: String) {
+            val presses = b.npPresses()
+            assertEquals(4, presses.size, "the bed: drawn")
+            assertTrue(presses.none { it.enabled }, "$why: ${presses.map { it.id }}")
+        }
+        fun keptAsk(why: String) {
+            for (t in kept) t.press(emptyMap())
+            b.seen()
+            assertTrue((b.personActs(d) + b.personActs(r)).all { it == null }, why)
+        }
+
+        // Busy.
+        b.api.busy = true
+        b.seen()
+        allOff("busy")
+        keptAsk("busy")
+        b.npAsksNone("busy")
+        b.api.busy = false
+        b.seen()
+
+        // Another answer of the section.
+        val compare = CompletableDeferred<PlainResult>()
+        b.api.compareGate = compare
+        b.tap(b.compares().single())
+        assertTrue(b.m.promptAsking(), "the bed: the section's ask")
+        allOff("the section's ask")
+        keptAsk("the section's ask")
+        b.npAsksNone("the section's ask")
+        b.api.compareGate = null
+        compare.complete(PlainResult.STALE)
+        b.seen()
+
+        // A create of the Sharing page.
+        b.open()
+        val create = CompletableDeferred<VaultActionResult>()
+        b.api.createGate = create
+        b.press(CREATE).tap.press(mapOf(NAME to "Team"))
+        b.seen()
+        allOff("the create")
+        keptAsk("the create")
+        b.npAsksNone("the create")
+        create.complete(VaultActionResult.DONE)
+        b.seen()
+        b.screens.actions.closeSharing()
+        b.seen()
+
+        // An ask of Settings' card Recovery.
+        b.screens.actions.openSettings()
+        b.seen()
+        val open = CompletableDeferred<Unit>()
+        b.api.openGate = open
+        b.screens.actions.openRecovery {}
+        b.seen()
+        assertTrue(b.m.recoveryAwaited, "the bed: the card's ask")
+        allOff("the card's ask")
+        keptAsk("the card's ask")
+        b.npAsksNone("the card's ask")
+        b.api.openGate = null
+        open.complete(Unit)
+        b.seen()
+        b.screens.actions.closeRecovery()
+        b.seen()
+        b.screens.actions.closeSettings()
+        b.seen()
+        assertTrue(b.npPresses().all { it.enabled }, "free again")
+
+        // Use runs: one ask at a time, for every person.
+        val gate = CompletableDeferred<PlainResult>()
+        b.api.hereGate = gate
+        b.tap("${b.npAt(d)}.use")
+        assertEquals(1, b.api.usedHere.size, "the bed: asked")
+        assertTrue(b.m.promptAsking(), "marked")
+        allOff("while Use runs")
+        assertTrue(b.sectionPresses().none { it.enabled }, "the section's other press too")
+        keptAsk("while Use runs")
+        assertEquals(1, b.api.usedHere.size, "one at a time")
+        assertEquals(0, b.api.notUsedHere.size, "one at a time")
+        b.api.hereGate = null
+        gate.complete(PlainResult.DONE)
+        b.seen()
+        assertFalse(b.m.promptAsking(), "no mark left")
+        assertTrue(b.npPresses().all { it.enabled }, "free again")
+
+        // A throw of the engine's call ends it too.
+        b.api.hereThrows = true
+        b.tap("${b.npAt(r)}.use")
+        assertEquals(2, b.api.usedHere.size, "the bed: asked")
+        assertFalse(b.m.promptAsking(), "no mark left after a throw")
+        b.api.hereThrows = false
+        assertTrue(b.npPresses().all { it.enabled }, "free again after a throw")
+        b.tap("${b.npAt(r)}.dontUse")
+        assertSame(r, b.api.notUsedHere.single())
+    }
+
+    /** Attack: a refusal said nowhere, above the page, under the other person, in other words than the section's, under a renewed object, after a lock. */
+    @Test
+    fun aRefusedUseIsSaidUnderItsOwnPromptObjectInTheSectionsWordsAndGoesWithIt() {
+        val b = Bed()
+        val key = AccountPrompt.KeyChanged("user-k", "Kim")
+        val d = dee()
+        val r = rook()
+        val bare = listOf("line", "hint", "use", "dontUse")
+        val saying = listOf("line", "said", "hint", "use", "dontUse")
+        b.offer(key, d, r)
+        b.api.hereAnswer = PlainResult.FAILED
+        b.tap("${b.npAt(r)}.use")
+        assertSame(r, b.api.usedHere.single(), "the bed: asked")
+        assertEquals(saying, b.npKindsOf(r), "${b.ids()}")
+        assertEquals(bare, b.npKindsOf(d), "never under the other person")
+        assertEquals(IphoneLineLook.ERROR, b.line("${b.npAt(r)}.said").look)
+        assertNull(b.m.saidOn(b.api.snapshot), "said once, under the prompt")
+        assertNull(b.m.personPromptSaid(d))
+
+        // The section's words for the same result.
+        b.api.compareAnswer = PlainResult.FAILED
+        b.tap(b.compares().single())
+        assertEquals(b.line(b.saids().single()).text.shown(), b.line("${b.npAt(r)}.said").text.shown(), "the section's words")
+
+        // Kept by the object across a new picture that turns the order.
+        b.offer(key, r, d)
+        assertEquals(saying, b.npKindsOf(r))
+        assertEquals(bare, b.npKindsOf(d))
+
+        // A new ask lets it go; a refusal for the other person is said under that one only.
+        b.api.hereAnswer = PlainResult.DONE
+        b.tap("${b.npAt(r)}.use")
+        assertFalse("said" in b.npKinds(), "${b.ids()}")
+        b.api.hereAnswer = PlainResult.FAILED
+        b.tap("${b.npAt(d)}.use")
+        assertEquals(saying, b.npKindsOf(d))
+        assertEquals(bare, b.npKindsOf(r))
+
+        // Gone at a lock.
+        b.relock()
+        assertFalse("said" in b.npKinds(), "gone at a lock: ${b.ids()}")
+        assertNull(b.m.personPromptSaid(d))
+
+        // Gone with its object, also when that object stands again.
+        b.tap("${b.npAt(d)}.use")
+        assertEquals(saying, b.npKindsOf(d))
+        val renewed = AccountPrompt.NewPerson("user-d", "Dee", "iPad")
+        b.offer(key, renewed, r)
+        assertFalse("said" in b.npKinds(), "${b.ids()}")
+        b.offer(key, d, r)
+        assertFalse("said" in b.npKinds(), "gone with its object: ${b.ids()}")
+        assertNull(b.m.personPromptSaid(d))
+        b.crashes.none()
+    }
+
+    /** Attack: a press of a person's prompt on, or an ask of it, under a page that hides the section. */
+    @Test
+    fun underAPageThatHidesTheSectionNoPressOfAPersonsPromptIsOnOrAsks() {
+        val b = Bed()
+        val d = dee()
+        b.offer(d)
+        val kept = b.npPresses().map { it.tap }
+        assertEquals(2, kept.size, "the bed: drawn")
+        fun nothing(why: String) {
+            val s = b.api.snapshot
+            assertFalse(IphoneVaultRows.shows(b.m.placeOf(s), s), "the bed: $why")
+            assertTrue(b.npPresses().none { it.enabled }, "$why: ${b.ids()}")
+            for (t in kept) t.press(emptyMap())
+            b.seen()
+            assertTrue(b.personActs(d).all { it == null }, why)
+            b.npAsksNone(why)
+        }
+
+        b.api.comparing = CompareScreen.Waiting("user-k", "Kim")
+        b.seen()
+        nothing("under the comparison")
+        b.api.comparing = null
+        b.seen()
+
+        b.open()
+        b.screens.actions.openPeople {}
+        b.seen()
+        nothing("under the People page")
+        b.screens.actions.closePeople()
+        b.seen()
+        assertTrue(b.npPresses().all { it.enabled }, "back on a page that builds the section")
+        b.crashes.none()
+    }
+
+    private fun ada(): AccountPrompt.ConnectionNotMade = AccountPrompt.ConnectionNotMade("Ada", ConnectResult.UNREACHABLE, true)
+    private fun bo(): AccountPrompt.ConnectionNotMade = AccountPrompt.ConnectionNotMade("Bo", ConnectResult.UNREACHABLE, true)
+
+    private fun Bed.cnAt(p: AccountPrompt.ConnectionNotMade): String = "$CN_AT${screens.actions.connectionPromptNumber(p)}"
+    private fun Bed.cnKinds(): List<String> = ids().filter { it.startsWith(CN_AT) }.map { kind(it, CN_AT) }
+    private fun Bed.cnKindsOf(p: AccountPrompt.ConnectionNotMade): List<String> {
+        val at = cnAt(p) + "."
+        return ids().filter { it.startsWith(at) }.map { it.removePrefix(at) }
+    }
+    private fun Bed.cnPresses(): List<IphoneRow.Press> = all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(CN_AT) }
+    private fun Bed.cnAsksNone(why: String) {
+        assertEquals(0, api.retried.size + api.dropped.size, why)
+    }
+
+    /** Both model acts of the kind for [p]: none of them may ask while the case says so. */
+    private fun Bed.connectionActs(p: AccountPrompt.ConnectionNotMade): List<Any?> {
+        val answers = ArrayList<Any?>()
+        screens.actions.retryConnection(p) { answers += it }
+        screens.actions.dropConnection(p) { answers += it }
+        seen()
+        return answers
+    }
+
+    /** The line Android draws for [p]: its placeholder by [AccountPrompt.ConnectionNotMade.canRetry], the person and the words for why. */
+    private fun connectionLine(p: AccountPrompt.ConnectionNotMade): String = IphoneText.ph(
+        if (p.canRetry) IphonePlaceholder.CONNECTION_NOT_MADE_RETRY else IphonePlaceholder.CONNECTION_NOT_MADE,
+        ItemText.label(p.from),
+        (IphoneText.forResult(p.why, 0) ?: IphoneText.ph(IphonePlaceholder.REFUSAL)).shown(),
+    ).shown()
+
+    /** Attack: a row missing, out of Android's order or weight, in other words; Try again without a retry; an id with the person's name; the quiet line counting this kind. */
+    @Test
+    fun aConnectionNotMadeStandsWithItsLineTryAgainAndItsDroppingPressInAndroidsOrder() {
+        val b = Bed()
+        val a = ada()
+        b.offer(a)
+        val ids = b.ids()
+        assertTrue(TITLE in ids, "$ids")
+        assertFalse(IphoneVaultRows.ABOVE_MORE in ids, "$ids")
+        assertTrue(ids.indexOf(TITLE) < ids.indexOfFirst { it.startsWith(CN_AT) }, "under the section's title")
+        val at = b.cnAt(a)
+        assertEquals(listOf("$at.line", "$at.tryAgain", "$at.drop"), ids.filter { it.startsWith(CN_AT) })
+        val line = b.line("$at.line")
+        assertEquals(connectionLine(a), line.text.shown())
+        assertEquals(IphoneLineLook.PLAIN, line.look)
+        val retry = b.press("$at.tryAgain")
+        assertEquals(IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN).shown(), retry.label.shown())
+        assertEquals(IphonePressStyle.SECOND, retry.style)
+        assertEquals(emptyList(), retry.sends)
+        assertTrue(retry.enabled && !retry.busy, "free")
+        val drop = b.press("$at.drop")
+        assertEquals(IphoneSentences.placeholder(IphonePlaceholder.DISMISS).shown(), drop.label.shown())
+        assertEquals(IphonePressStyle.QUIET, drop.style)
+        assertEquals(emptyList(), drop.sends)
+        assertTrue(drop.enabled && !drop.busy, "free")
+
+        // A link that is spent: the other line, and no Try again.
+        val spent = AccountPrompt.ConnectionNotMade("Bo", ConnectResult.EXPIRED, false)
+        b.offer(a, spent)
+        assertNotEquals(b.cnAt(a), b.cnAt(spent))
+        assertEquals(listOf("line", "drop"), b.cnKindsOf(spent))
+        assertEquals(connectionLine(spent), b.line("${b.cnAt(spent)}.line").text.shown())
+        assertNotEquals(connectionLine(a), connectionLine(AccountPrompt.ConnectionNotMade("Ada", ConnectResult.UNREACHABLE, false)), "the bed: two lines")
+        assertEquals(listOf("line", "tryAgain", "drop", "line", "drop"), b.cnKinds())
+        assertTrue(b.ids().none { id -> id.contains("Ada") || id.contains("Bo") }, "${b.ids()}")
+        val answers = ArrayList<ConnectResult?>()
+        b.screens.actions.retryConnection(spent) { answers += it }
+        b.seen()
+        assertEquals(listOf<ConnectResult?>(null), answers, "no retry where none can be made")
+        assertEquals(0, b.api.retried.size)
+
+        // The quiet line: not for this kind alone, still for another kind beside it.
+        b.offer(a, undrawn())
+        assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "${b.ids()}")
+        assertEquals(3, b.cnKinds().size, "drawn beside it")
+        b.offer(a)
+        assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
+        b.cnAsksNone("drawing asks nothing")
+        b.crashes.none()
+    }
+
+    /** Attack: Try again or the dropping press asking another object, the other answer, nothing, or twice. */
+    @Test
+    fun tryAgainSendsThatVeryPromptOnceAndTheDroppingPressDropsThatVeryPromptOnce() {
+        val b = Bed()
+        val a = ada()
+        b.offer(a)
+        b.tap("${b.cnAt(a)}.tryAgain")
+        assertSame(a, b.api.retried.single(), "once")
+        assertEquals(0, b.api.dropped.size, "not the other answer")
+        b.tap("${b.cnAt(a)}.drop")
+        assertSame(a, b.api.dropped.single(), "once")
+        assertEquals(1, b.api.retried.size, "not the other answer")
+        val answers = ArrayList<Any?>()
+        b.screens.actions.retryConnection(a) { answers += it }
+        b.screens.actions.dropConnection(a) { answers += it }
+        b.seen()
+        assertEquals(listOf<Any?>(ConnectResult.DONE, PlainResult.DONE), answers, "the engine's answers")
+        assertEquals(2, b.api.retried.size, "once each")
+        assertEquals(2, b.api.dropped.size, "once each")
+        assertTrue(b.api.retried.all { it === a } && b.api.dropped.all { it === a })
+        assertNull(b.m.nameAsk.value, "no name asked while one is kept")
+        b.crashes.none()
+    }
+
+    /** Attack: a retry sent before the name, for another prompt after it, after a cancelled question, or twice. */
+    @Test
+    fun withoutANameTryAgainAsksItFirstThenSendsThePromptWhoseRowsWerePressed() {
+        val b = Bed()
+        val a = ada()
+        val o = bo()
+        b.api.keptName = null
+        b.offer(o, a)
+        b.tap("${b.cnAt(a)}.tryAgain")
+        assertEquals(0, b.api.retried.size, "nothing sent before the name")
+        val ask = assertNotNull(b.m.nameAsk.value, "the name asked")
+        assertSame(a, ask.act.prompt)
+        b.screens.actions.giveOwnName(ask, "Ann")
+        b.seen()
+        assertEquals(listOf("Ann"), b.api.namesKept)
+        assertSame(a, b.api.retried.single(), "the pressed prompt, once")
+        assertNull(b.m.nameAsk.value)
+
+        // A cancelled question sends nothing and leaves the prompt as it was.
+        b.api.keptName = null
+        val before = b.cnKindsOf(o)
+        b.tap("${b.cnAt(o)}.tryAgain")
+        val second = assertNotNull(b.m.nameAsk.value, "the name asked")
+        assertSame(o, second.act.prompt)
+        b.screens.actions.dropNameAsk(second)
+        b.seen()
+        assertNull(b.m.nameAsk.value)
+        assertEquals(1, b.api.retried.size, "nothing sent")
+        assertEquals(0, b.api.dropped.size, "nothing dropped")
+        assertEquals(before, b.cnKindsOf(o))
+        assertTrue(b.cnPresses().all { it.enabled }, "free again")
+
+        // The engine that answers that it needs the name asks it for that very prompt.
+        b.api.keptName = "Ann"
+        b.api.retryAnswer = ConnectResult.NAME_NEEDED
+        b.tap("${b.cnAt(o)}.tryAgain")
+        assertSame(o, b.api.retried.last())
+        val third = assertNotNull(b.m.nameAsk.value, "the name asked again")
+        assertSame(o, third.act.prompt)
+        assertNull(b.m.connectionPromptSaid(o), "the question says it, not a refusal")
+        b.api.retryAnswer = ConnectResult.DONE
+        b.screens.actions.giveOwnName(third, "Ann")
+        b.seen()
+        assertEquals(3, b.api.retried.size)
+        assertSame(o, b.api.retried.last(), "that very prompt")
+        b.crashes.none()
+    }
+
+    /** Attack: a kept press asking for a renewed object, after a lock or a new content; one prompt's press reaching the other, also with the picture turned and no new draw. */
+    @Test
+    fun aKeptPressAsksNothingAfterARenewalALockOrANewContentAndEachPressReachesItsOwnPrompt() {
+        val b = Bed()
+        val first = ada()
+        b.offer(first)
+        val oldAt = b.cnAt(first)
+        var kept = b.cnPresses().map { it.tap }
+        fun keptAsk(why: String) {
+            for (t in kept) t.press(emptyMap())
+            b.seen()
+            b.cnAsksNone(why)
+        }
+
+        val renewed = ada()
+        b.offer(renewed)
+        assertNotEquals(oldAt, b.cnAt(renewed))
+        keptAsk("after a renewal")
+        assertTrue(b.connectionActs(first).all { it == null }, "the old object asks nothing")
+        b.cnAsksNone("the old object")
+
+        kept = b.cnPresses().map { it.tap }
+        b.relock()
+        assertTrue(b.cnPresses().all { it.enabled }, "the bed: drawn again")
+        keptAsk("after a lock")
+
+        kept = b.cnPresses().map { it.tap }
+        b.api.handAnother()
+        b.seen()
+        assertTrue(b.cnPresses().all { it.enabled }, "the bed: drawn again")
+        keptAsk("after a new content")
+
+        // Two prompts: each press reaches its own, also with the picture turned and no new draw.
+        val o = bo()
+        b.offer(renewed, o)
+        b.tap("${b.cnAt(o)}.tryAgain")
+        assertSame(o, b.api.retried.single())
+        b.offer(o, renewed)
+        b.tap("${b.cnAt(renewed)}.drop")
+        assertSame(renewed, b.api.dropped.single())
+        b.offer(renewed, o)
+        val keptRetry = b.press("${b.cnAt(renewed)}.tryAgain").tap
+        val keptDrop = b.press("${b.cnAt(renewed)}.drop").tap
+        val retriedBefore = b.api.retried.size
+        val droppedBefore = b.api.dropped.size
+        b.api.prompts = listOf(o, renewed)
+        b.seen()
+        keptRetry.press(emptyMap())
+        b.seen()
+        keptDrop.press(emptyMap())
+        b.seen()
+        val sent = b.api.retried.drop(retriedBefore) + b.api.dropped.drop(droppedBefore)
+        assertTrue(sent.size <= 2 && sent.all { it === renewed }, "never the other prompt")
+        val answers = ArrayList<Any?>()
+        b.screens.actions.retryConnection(renewed) { answers += it }
+        b.screens.actions.dropConnection(renewed) { answers += it }
+        b.seen()
+        assertEquals(listOf<Any?>(ConnectResult.DONE, PlainResult.DONE), answers)
+        assertSame(renewed, b.api.retried.last())
+        assertSame(renewed, b.api.dropped.last())
+        b.crashes.none()
+    }
+
+    /** Attack: an answer while busy or while another ask of the section, of the Sharing page or of Settings' card Recovery runs; two at once; a mark left, also after a throw. */
+    @Test
+    fun oneAskAtATimeBetweenTheseTwoPressesTheSectionTheSharingPageAndSettingsRecoveryCard() {
+        val b = Bed()
+        val key = AccountPrompt.KeyChanged("user-k", "Kim")
+        val a = ada()
+        val o = bo()
+        b.offer(key, a, o)
+        val kept = b.cnPresses().map { it.tap }
+        fun allOff(why: String) {
+            val presses = b.cnPresses()
+            assertEquals(4, presses.size, "the bed: drawn")
+            assertTrue(presses.none { it.enabled }, "$why: ${presses.map { it.id }}")
+        }
+        fun keptAsk(why: String) {
+            for (t in kept) t.press(emptyMap())
+            b.seen()
+            assertTrue((b.connectionActs(a) + b.connectionActs(o)).all { it == null }, why)
+            b.cnAsksNone(why)
+        }
+
+        b.api.busy = true
+        b.seen()
+        allOff("busy")
+        keptAsk("busy")
+        b.api.busy = false
+        b.seen()
+
+        val compare = CompletableDeferred<PlainResult>()
+        b.api.compareGate = compare
+        b.tap(b.compares().single())
+        assertTrue(b.m.promptAsking(), "the bed: the section's ask")
+        allOff("the section's ask")
+        keptAsk("the section's ask")
+        b.api.compareGate = null
+        compare.complete(PlainResult.STALE)
+        b.seen()
+
+        b.open()
+        val create = CompletableDeferred<VaultActionResult>()
+        b.api.createGate = create
+        b.press(CREATE).tap.press(mapOf(NAME to "Team"))
+        b.seen()
+        allOff("the create")
+        keptAsk("the create")
+        create.complete(VaultActionResult.DONE)
+        b.seen()
+        b.screens.actions.closeSharing()
+        b.seen()
+
+        b.screens.actions.openSettings()
+        b.seen()
+        val open = CompletableDeferred<Unit>()
+        b.api.openGate = open
+        b.screens.actions.openRecovery {}
+        b.seen()
+        assertTrue(b.m.recoveryAwaited, "the bed: the card's ask")
+        allOff("the card's ask")
+        keptAsk("the card's ask")
+        b.api.openGate = null
+        open.complete(Unit)
+        b.seen()
+        b.screens.actions.closeRecovery()
+        b.seen()
+        b.screens.actions.closeSettings()
+        b.seen()
+        assertTrue(b.cnPresses().all { it.enabled }, "free again")
+
+        // Try again runs: one ask at a time, for every prompt of the section.
+        val gate = CompletableDeferred<ConnectResult>()
+        b.api.retryGate = gate
+        b.tap("${b.cnAt(a)}.tryAgain")
+        assertEquals(1, b.api.retried.size, "the bed: asked")
+        assertTrue(b.m.promptAsking(), "marked")
+        allOff("while Try again runs")
+        assertTrue(b.sectionPresses().none { it.enabled }, "the section's other press too")
+        for (t in kept) t.press(emptyMap())
+        b.seen()
+        assertTrue((b.connectionActs(a) + b.connectionActs(o)).all { it == null }, "while Try again runs")
+        assertEquals(1, b.api.retried.size, "one at a time")
+        assertEquals(0, b.api.dropped.size, "one at a time")
+        b.api.retryGate = null
+        gate.complete(ConnectResult.DONE)
+        b.seen()
+        assertFalse(b.m.promptAsking(), "no mark left")
+        assertTrue(b.cnPresses().all { it.enabled }, "free again")
+
+        // A throw of the engine's call ends it too.
+        b.api.retryThrows = true
+        b.tap("${b.cnAt(o)}.tryAgain")
+        assertEquals(2, b.api.retried.size, "the bed: asked")
+        assertFalse(b.m.promptAsking(), "no mark left after a throw")
+        b.api.retryThrows = false
+        assertTrue(b.cnPresses().all { it.enabled }, "free again after a throw")
+        b.tap("${b.cnAt(o)}.drop")
+        assertSame(o, b.api.dropped.single())
+    }
+
+    /** Attack: an answer said nowhere, above the page, under the other prompt, in other words, under a renewed object, after a lock, or after its object went. */
+    @Test
+    fun anAnswerThatDidNotConnectIsSaidUnderItsOwnPromptObjectAndGoesWithIt() {
+        val b = Bed()
+        val a = ada()
+        val o = bo()
+        val bare = listOf("line", "tryAgain", "drop")
+        val saying = listOf("line", "said", "tryAgain", "drop")
+        b.offer(a, o)
+        b.api.retryAnswer = ConnectResult.UNREACHABLE
+        b.tap("${b.cnAt(o)}.tryAgain")
+        assertSame(o, b.api.retried.single(), "the bed: asked")
+        assertEquals(saying, b.cnKindsOf(o), "${b.ids()}")
+        assertEquals(bare, b.cnKindsOf(a), "never under the other prompt")
+        val said = b.line("${b.cnAt(o)}.said")
+        assertEquals(IphoneLineLook.ERROR, said.look)
+        assertEquals(assertNotNull(IphoneText.forResult(ConnectResult.UNREACHABLE, 0)).shown(), said.text.shown(), "the words for that result")
+        assertNull(b.m.saidOn(b.api.snapshot), "said once, under the prompt")
+        assertNull(b.m.connectionPromptSaid(a))
+
+        // Kept by the object across a new picture that turns the order.
+        b.offer(o, a)
+        assertEquals(saying, b.cnKindsOf(o))
+        assertEquals(bare, b.cnKindsOf(a))
+
+        // A new ask lets it go.
+        b.api.retryAnswer = ConnectResult.DONE
+        b.tap("${b.cnAt(o)}.tryAgain")
+        assertFalse("said" in b.cnKinds(), "${b.ids()}")
+
+        // Gone at a lock.
+        b.api.retryAnswer = ConnectResult.UNREACHABLE
+        b.tap("${b.cnAt(a)}.tryAgain")
+        assertEquals(saying, b.cnKindsOf(a))
+        b.relock()
+        assertFalse("said" in b.cnKinds(), "gone at a lock: ${b.ids()}")
+        assertNull(b.m.connectionPromptSaid(a))
+
+        // Gone with its object, also when that object stands again.
+        b.tap("${b.cnAt(a)}.tryAgain")
+        assertEquals(saying, b.cnKindsOf(a))
+        b.offer(ada(), o)
+        assertFalse("said" in b.cnKinds(), "${b.ids()}")
+        b.offer(a, o)
+        assertFalse("said" in b.cnKinds(), "gone with its object: ${b.ids()}")
+
+        // An answer that arrives after its object went is kept nowhere.
+        val gate = CompletableDeferred<ConnectResult>()
+        b.api.retryGate = gate
+        b.tap("${b.cnAt(a)}.tryAgain")
+        val renewed = ada()
+        b.offer(renewed, o)
+        gate.complete(ConnectResult.UNREACHABLE)
+        b.seen()
+        b.api.retryGate = null
+        assertFalse("said" in b.cnKinds(), "${b.ids()}")
+        assertNull(b.m.connectionPromptSaid(a))
+        assertNull(b.m.connectionPromptSaid(renewed))
+        b.crashes.none()
+    }
+
+    /** Attack: a press of the kind on, or an ask of it, under a page that hides the section. */
+    @Test
+    fun underAPageThatHidesTheSectionNoPressOfAConnectionNotMadeIsOnOrAsks() {
+        val b = Bed()
+        val a = ada()
+        b.offer(a)
+        val kept = b.cnPresses().map { it.tap }
+        assertEquals(2, kept.size, "the bed: drawn")
+        fun nothing(why: String) {
+            val s = b.api.snapshot
+            assertFalse(IphoneVaultRows.shows(b.m.placeOf(s), s), "the bed: $why")
+            assertTrue(b.cnPresses().none { it.enabled }, "$why: ${b.ids()}")
+            for (t in kept) t.press(emptyMap())
+            b.seen()
+            assertTrue(b.connectionActs(a).all { it == null }, why)
+            b.cnAsksNone(why)
+            assertNull(b.m.nameAsk.value, why)
+        }
+
+        b.api.comparing = CompareScreen.Waiting("user-k", "Kim")
+        b.seen()
+        nothing("under the comparison")
+        b.api.comparing = null
+        b.seen()
+
+        b.open()
+        b.screens.actions.openPeople {}
+        b.seen()
+        nothing("under the People page")
+        b.screens.actions.closePeople()
+        b.seen()
+        assertTrue(b.cnPresses().all { it.enabled }, "back on a page that builds the section")
+        b.crashes.none()
     }
 }

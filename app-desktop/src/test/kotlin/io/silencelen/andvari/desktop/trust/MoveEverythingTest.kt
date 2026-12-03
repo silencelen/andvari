@@ -21,7 +21,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * "Move everything to a new vault" on the desktop, on the shared code's rules of 2026-11-16 (§3.13): from the remove
+ * "Move everything to a new vault" on the desktop, on the shared code's rules (§3.13): from the remove
  * dialog the member is named and never added; ticks only where core offers them; what moves and why the old vault is
  * kept, before the start; a stop and a second run into the same new vault; out of space. Asserted on the fake's own
  * state where it is about who holds what.

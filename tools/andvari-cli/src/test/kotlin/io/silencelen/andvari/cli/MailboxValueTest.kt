@@ -13,7 +13,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The mailbox value of a request for the operator's help (spec 03 §18.1, decided on 2026-11-17), with the tool against the
+ * The mailbox value of a request for the operator's help (spec 03 §18.1), with the tool against the
  * real server and its mail sink. Someone else uses up an address's five requests of the day; the person's own request then
  * goes nowhere, and the same request with the value from one of those mails (`--mailbox-value-file`, or
  * `$ANDVARI_MAILBOX_VALUE`) is taken: its mail arrives. A wrong value gets the same output and no mail. The tool never

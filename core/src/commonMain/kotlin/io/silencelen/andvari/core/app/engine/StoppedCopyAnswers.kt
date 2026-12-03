@@ -109,7 +109,7 @@ internal class StopAnsweredSettings(private val inner: AccountSettingsApi) : Acc
     override suspend fun replaceTwoStepKey(screen: TwoStepScreen, code: String, password: String) = stopAnswered { inner.replaceTwoStepKey(screen, code, password) }
 }
 
-/** The operator's console: refused over a stopped copy like every other ask (decided on 26 November 2026). */
+/** The operator's console: refused over a stopped copy like every other ask. */
 internal class StopAnsweredOperator(private val inner: OperatorApi) : OperatorApi by inner {
     override suspend fun openConsole() = stopAnswered { inner.openConsole() }
     override suspend fun refreshConsole() = stopAnswered { inner.refreshConsole() }

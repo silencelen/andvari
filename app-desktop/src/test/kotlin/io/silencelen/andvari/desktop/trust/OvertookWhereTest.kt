@@ -14,7 +14,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * "andvari locked before this was done" only where a lock did it (the reader of 2026-11-17): the same throw and the same
+ * "andvari locked before this was done" only where a lock did it: the same throw and the same
  * STALE come when the server ends the session, and on the first screen there is nothing to unlock.
  */
 class OvertookWhereTest {

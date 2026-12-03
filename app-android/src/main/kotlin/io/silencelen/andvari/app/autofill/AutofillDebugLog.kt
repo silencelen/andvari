@@ -1,7 +1,6 @@
 package io.silencelen.andvari.app.autofill
 
 import android.content.Context
-import io.silencelen.andvari.app.SessionStore
 import io.silencelen.andvari.core.client.autofill.BrowserCertPins
 import io.silencelen.andvari.core.client.autofill.UriMatch
 import kotlinx.serialization.Serializable
@@ -17,7 +16,7 @@ import java.io.File
  *    ALWAYS written (it's one small file, no history), so the status screen has something
  *    to show even with debugging off.
  *  - `autofill-log.jsonl` — a ring buffer of the last [RING_MAX] events, appended ONLY
- *    while the "Debug autofill (24h)" toggle is armed ([SessionStore.autofillDebugUntil]
+ *    while the "Debug autofill (24h)" toggle is armed ([debugUntil], in its own preferences,
  *    holds an absolute expiry timestamp; past it the toggle silently self-disarms).
  *    The ring is DELETED — not just frozen — the moment the toggle is off/expired
  *    (checked on record and on read), so disarming also purges the collected history.
@@ -56,7 +55,7 @@ object AutofillDebugLog {
         Thread(r, "andvari-autofill-log").apply { isDaemon = true }
     }
 
-    /** Cached [SessionStore.autofillDebugUntil] so the per-fill armed check doesn't hit
+    /** Cached [debugUntil] so the per-fill armed check doesn't hit
      *  SharedPreferences after first load. The status screen writes the toggle through
      *  [setDebugUntil], which refreshes this (service + UI share one process). */
     @Volatile
@@ -218,6 +217,9 @@ object AutofillDebugLog {
         }
         until > System.currentTimeMillis()
     }.getOrDefault(false)
+
+    /** The toggle's expiry as stored (0 when off or unreadable), for the status screen's switch. */
+    fun debugUntil(context: Context): Long = runCatching { debugPrefs(context).getLong(K_DEBUG_UNTIL, 0L) }.getOrDefault(0L)
 
     /** The status screen's toggle writer: persists the expiry, refreshes the cache, and
      *  purges the ring immediately when disarming (finding: expiry must delete, not freeze). */

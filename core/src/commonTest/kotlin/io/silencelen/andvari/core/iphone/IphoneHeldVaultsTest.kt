@@ -188,6 +188,12 @@ class IphoneHeldVaultsTest {
 
         fun heldPresses(): List<IphoneRow.Press> = all().filter { it.id.startsWith(HELD) }.filterIsInstance<IphoneRow.Press>()
 
+        /** The yes of the removal's question drawn for [vaultId], whatever count it was drawn for. */
+        fun removeYes(vaultId: String): IphoneRow.Press {
+            val yes = at(vaultId, "ask.yes")
+            return heldPresses().single { it.id == yes || it.id.startsWith("$yes.") }
+        }
+
         /** A press of the rows, with no snapshot handed after it. */
         fun pressUnseen(id: String) = press(id).tap.press(emptyMap())
 
@@ -282,12 +288,12 @@ class IphoneHeldVaultsTest {
         b.seen()
         yes.tap.press(emptyMap())
         b.seen()
-        b.actions.removeHeldVaultCopy(A)
+        b.actions.removeHeldVaultCopy(A, Int.MAX_VALUE)
         b.seen()
         assertEquals(listOf(A), b.api.removes, "that copy, once")
         assertTrue(b.state().held.none { it.vaultId == A }, "the copy went")
 
-        b.actions.removeHeldVaultCopy(B)
+        b.actions.removeHeldVaultCopy(B, Int.MAX_VALUE)
         b.seen()
         assertEquals(listOf(A), b.api.removes, "a direct call with no question calls nothing")
 
@@ -298,7 +304,7 @@ class IphoneHeldVaultsTest {
         assertTrue(b.state().held.isEmpty(), "the bed: the copy left behind the list")
         assertEquals(emptyList(), b.heldIds(), "the question went with it")
         kept.tap.press(emptyMap())
-        b.actions.removeHeldVaultCopy(B)
+        b.actions.removeHeldVaultCopy(B, Int.MAX_VALUE)
         b.seen()
         assertEquals(listOf(A), b.api.removes, "a kept yes calls nothing")
         b.crashes.none()
@@ -323,7 +329,7 @@ class IphoneHeldVaultsTest {
             cover(b)
             assertEquals(emptyList(), b.heldIds(), "$what: nothing of the list drawn")
             for (k in kept) k.tap.press(emptyMap())
-            b.actions.removeHeldVaultCopy(A)
+            b.actions.removeHeldVaultCopy(A, Int.MAX_VALUE)
             b.actions.askHeldVaultRemove(B)
             b.actions.askHeldVaultSave(A)
             b.actions.saveHeldVaultItems(A) {}
@@ -332,7 +338,7 @@ class IphoneHeldVaultsTest {
             uncover(b)
             assertTrue(b.heldIds().isNotEmpty(), "$what: the list again")
             b.noQuestion("$what: back")
-            b.actions.removeHeldVaultCopy(A)
+            b.actions.removeHeldVaultCopy(A, Int.MAX_VALUE)
             b.seen()
             b.nothingCalled("$what: back")
             b.crashes.none()
@@ -508,7 +514,7 @@ class IphoneHeldVaultsTest {
             b.noQuestion("${route.what} $kind: on return")
             assertTrue(at(A, "remove") in b.heldIds() && at(A, "copy") in b.heldIds(), "${route.what} $kind: the presses again: ${b.heldIds()}")
             kept.tap.press(emptyMap())
-            b.actions.removeHeldVaultCopy(A)
+            b.actions.removeHeldVaultCopy(A, Int.MAX_VALUE)
             b.actions.saveHeldVaultItems(A) {}
             b.nothingCalled("${route.what} $kind: a kept yes")
             assertEquals(setOf(A, B), b.state().held.map { it.vaultId }.toSet(), "${route.what} $kind: both copies stay")
@@ -581,13 +587,13 @@ class IphoneHeldVaultsTest {
         assertTrue(b.heldIds().isNotEmpty(), "the list stays in view")
         b.noQuestion("after the refused Trash")
         kept.tap.press(emptyMap())
-        b.actions.removeHeldVaultCopy(A)
+        b.actions.removeHeldVaultCopy(A, Int.MAX_VALUE)
         assertEquals(emptyList(), b.api.removes, "a kept yes removes nothing")
         assertTrue(b.press(at(A, "remove")).enabled, "Remove is on again at once")
         b.pressUnseen(at(A, "remove"))
         assertTrue(at(A, "ask.yes") in b.heldIds(), "asked again at once")
         b.pressUnseen(at(A, "ask.yes"))
-        b.actions.removeHeldVaultCopy(A)
+        b.actions.removeHeldVaultCopy(A, Int.MAX_VALUE)
         assertEquals(listOf(A), b.api.removes, "the new yes removes that copy, once")
         b.crashes.none()
     }
@@ -604,7 +610,7 @@ class IphoneHeldVaultsTest {
             b.m.returnedToForeground()
             b.noQuestion("$kind: on return")
             kept.tap.press(emptyMap())
-            b.actions.removeHeldVaultCopy(A)
+            b.actions.removeHeldVaultCopy(A, Int.MAX_VALUE)
             b.actions.saveHeldVaultItems(A) {}
             b.nothingCalled("$kind: a kept yes")
             b.crashes.none()
@@ -624,7 +630,7 @@ class IphoneHeldVaultsTest {
             assertTrue(b.heldIds().isNotEmpty(), "$kind: the list again")
             b.noQuestion("$kind: after the unlock")
             kept.tap.press(emptyMap())
-            b.actions.removeHeldVaultCopy(A)
+            b.actions.removeHeldVaultCopy(A, Int.MAX_VALUE)
             b.actions.saveHeldVaultItems(A) {}
             b.seen()
             b.nothingCalled("$kind: a kept yes")
@@ -656,7 +662,7 @@ class IphoneHeldVaultsTest {
         assertRemoveQuestion(b.line(at(A, "ask.line")).text, 1, "the first copy")
         assertTrue(at(B, "ask.line") !in b.heldIds(), "no question for the other copy")
         assertEquals(1, countedTexts(b.all()).size, "one count on the page")
-        val kept = b.press(at(A, "ask.yes"))
+        val kept = b.removeYes(A)
         b.tap(at(A, "ask.back"))
         b.tap(at(B, "remove"))
         assertRemoveQuestion(b.line(at(B, "ask.line")).text, 3, "the second copy")
@@ -685,11 +691,11 @@ class IphoneHeldVaultsTest {
         assertRemoveQuestion(b.line(at(A, "ask.line")).text, 2, "new changes wait")
         b.nothingCalled("no picture acts")
 
-        val yes = b.press(at(A, "ask.yes"))
+        val yes = b.removeYes(A)
         yes.tap.press(emptyMap())
         yes.tap.press(emptyMap())
         b.seen()
-        b.actions.removeHeldVaultCopy(A)
+        b.actions.removeHeldVaultCopy(A, Int.MAX_VALUE)
         b.seen()
         assertEquals(listOf(A), b.api.removes, "that copy, once")
         assertTrue(at(B, "remove") in b.heldIds(), "the other copy keeps its press")
@@ -710,5 +716,106 @@ class IphoneHeldVaultsTest {
         assertRemoveQuestion(b.line(at(A, "ask.line")).text, 3, "the removal names it")
         b.nothingCalled("asks only")
         b.crashes.none()
+    }
+
+    /** Attack: a yes drawn while nothing would be lost that removes the copy with changes its question never named, or closes it. */
+    @Test
+    fun theListsYesDrawnWhileNothingWouldBeLostRemovesNothingOnceMoreWould() {
+        val b = Bed()
+        b.actions.askHeldVaultRemove(A)
+        b.seen()
+        assertRemoveQuestion(b.line(at(A, "ask.line")).text, 0, "opened")
+        val plain = b.press(at(A, "ask.yes")).tap
+        b.api.lost = mapOf(A to 3)
+        b.seen()
+        plain.press(emptyMap())
+        plain.press(emptyMap())
+        b.seen()
+        b.actions.removeHeldVaultCopy(A, 0)
+        b.actions.removeHeldVaultCopy(A, 2)
+        b.seen()
+        b.nothingCalled("the yes of the earlier question")
+        assertEquals(1, b.heldPresses().count { it.id.startsWith(at(A, "ask.yes")) }, "the question stays open")
+        assertRemoveQuestion(b.line(at(A, "ask.line")).text, 3, "drawn with the count")
+
+        val counted = b.removeYes(A).tap
+        b.api.lost = mapOf(A to 4)
+        b.seen()
+        counted.press(emptyMap())
+        b.actions.removeHeldVaultCopy(A, 3)
+        b.seen()
+        b.nothingCalled("one more after the draw")
+        assertRemoveQuestion(b.line(at(A, "ask.line")).text, 4, "drawn with the new count")
+        b.removeYes(A).tap.press(emptyMap())
+        counted.press(emptyMap())
+        plain.press(emptyMap())
+        b.actions.removeHeldVaultCopy(A, 4)
+        b.seen()
+        assertEquals(listOf(A), b.api.removes, "once")
+        b.crashes.none()
+    }
+
+    /** Attack: a person kept from the list's removal although less would be lost than the question said. */
+    @Test
+    fun theListsYesActsOnceWhereLessWouldBeLost() {
+        for (after in listOf(1, 0, -2)) {
+            val b = Bed()
+            b.api.lost = mapOf(A to 3)
+            b.seen()
+            b.actions.askHeldVaultRemove(A)
+            b.seen()
+            val yes = b.removeYes(A).tap
+            b.api.lost = mapOf(A to after)
+            b.seen()
+            b.actions.removeHeldVaultCopy(A, 3)
+            b.actions.removeHeldVaultCopy(A, 3)
+            yes.press(emptyMap())
+            b.seen()
+            assertEquals(listOf(A), b.api.removes, "$after: once")
+            b.noQuestion("$after: closed")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: a yes for one copy, with any count, that removes the copy whose question stands now. */
+    @Test
+    fun theListsYesForOneCopyNeverRemovesTheOther() {
+        val b = Bed()
+        b.api.lost = mapOf(A to 0, B to 5)
+        b.seen()
+        b.actions.askHeldVaultRemove(A)
+        b.seen()
+        val first = b.press(at(A, "ask.yes")).tap
+        b.actions.askHeldVaultRemove(B)
+        b.seen()
+        first.press(emptyMap())
+        for (lost in listOf(-1, 0, 5, Int.MAX_VALUE)) b.actions.removeHeldVaultCopy(A, lost)
+        b.actions.removeHeldVaultCopy(B, 4)
+        b.seen()
+        b.nothingCalled("another copy's yes, or less than would be lost")
+        assertEquals(1, b.heldPresses().count { it.id.startsWith(at(B, "ask.yes")) }, "its question stays")
+        b.removeYes(B).tap.press(emptyMap())
+        b.seen()
+        assertEquals(listOf(B), b.api.removes, "its own copy, once")
+        b.crashes.none()
+    }
+
+    /** Attack: a count below zero taken as more than none, or none as more than one below zero. */
+    @Test
+    fun noneAndLessThanNoneAreOneForTheListsYes() {
+        for ((drawn, standing) in listOf(0 to -1, -1 to 0, -3 to -1)) {
+            val b = Bed()
+            b.api.lost = mapOf(A to drawn)
+            b.seen()
+            b.actions.askHeldVaultRemove(A)
+            b.seen()
+            val yes = b.removeYes(A).tap
+            b.api.lost = mapOf(A to standing)
+            b.seen()
+            yes.press(emptyMap())
+            b.seen()
+            assertEquals(listOf(A), b.api.removes, "$drawn then $standing")
+            b.crashes.none()
+        }
     }
 }

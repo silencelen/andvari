@@ -415,8 +415,8 @@ interface DesktopAppApi : AppApi {
     /**
      * The person's answer to [check] ([keepOffCheck], the question on show): "Turn it off". The stop ends here: the vault
      * goes on in memory from what the server holds, and the changes that waited in the copy go with it, as at a sign-out
-     * (decided on 26 November 2026; [KeepOffCheck.countLine] said how many), and the stopped copy at rest is deleted (decided on 24
-     * November 2026: a stopped copy goes only by its person's own end). Call it before the switch goes off; a stopped copy
+     * ([KeepOffCheck.countLine] said how many), and the stopped copy at rest is deleted (a stopped copy goes only by its
+     * person's own end). Call it before the switch goes off; a stopped copy
      * at rest that no answer reached stays, and the switch with it. DONE once the copy is gone; STALE where [check] is no
      * longer the question on show (ask again); FAILED where the copy could not be deleted. Additive.
      */
@@ -504,7 +504,7 @@ class AppSnapshot internal constructor(
     val kitWiped: KitWipedNotice? = null,
     /**
      * The refusal of the screen on show ([entry]) was because this device knows the address under an earlier account, and
-     * it offers "Forget the earlier account on this device" (decided on 2026-11-17; [EarlierAccountKnown] says how it is
+     * it offers "Forget the earlier account on this device" ([EarlierAccountKnown] says how it is
      * shown and taken). Null otherwise, and as soon as another screen is on show. Additive.
      */
     val earlierAccount: EarlierAccountKnown? = null,
@@ -874,7 +874,7 @@ enum class PlainResult(override val trouble: Trouble? = null, override val sente
 
 /**
  * What signing out would delete that the server does not hold (design §4.4: a sign-out deletes this device's copy;
- * rule of 2026-11-17: never over changes that were not sent without the person having been told). It carries the
+ * never over changes that were not sent without the person having been told). It carries the
  * person's confirmation, so it is made only by the app interface.
  */
 class SignOutCheck internal constructor(
@@ -937,8 +937,8 @@ class SignOutCheck internal constructor(
 
     /**
      * The line of that confirmation; null when nothing waits. Over a copy stopped at a jump of the server's counter
-     * ([restoredStop]) it counts what goes with the copy, or says that it cannot count while locked (decided on
-     * 26 November 2026). Null where [unopenableCopy]: [unopenableLine] says it there, and no unlock makes a backup file.
+     * ([restoredStop]) it counts what goes with the copy, or says that it cannot count while locked.
+     * Null where [unopenableCopy]: [unopenableLine] says it there, and no unlock makes a backup file.
      */
     val line: CopyLine?
         get() = if (unopenableCopy) null else when (unsentChanges) {

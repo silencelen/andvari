@@ -91,7 +91,7 @@ class HostCliTest {
 
     /**
      * An ordinary setup's text sends the setup link to the desktop app alone: no release publishes a command-line client,
-     * so the text names none (decided on 22 November 2026).
+     * so the text names none.
      */
     @Test
     fun setup_theSetupLinksTextNamesTheDesktopAppAndNoCommandLineClient() {
@@ -105,7 +105,7 @@ class HostCliTest {
 
     /**
      * An ordinary setup writes `ANDVARI_STRICT_ENV=1`, so a mistyped name in `andvari.env` stops the start instead of
-     * leaving that setting at its default (decided on 22 November 2026). A test instance's settings file does not hold it:
+     * leaving that setting at its default. A test instance's settings file does not hold it:
      * the test harnesses start servers on that file with names of their own.
      */
     @Test

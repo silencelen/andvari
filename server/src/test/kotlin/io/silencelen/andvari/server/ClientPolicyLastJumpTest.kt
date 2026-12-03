@@ -16,7 +16,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 
 /**
- * The answer that carries the server's rules carries the number of the last jump too (decided on 26 November 2026):
+ * The answer that carries the server's rules carries the number of the last jump too:
  * `GET /client-policy`, which needs no session, serves `lastJumpRev` from the same row of the server's own settings as
  * every sync answer, in the same form (a JSON whole number, 0 where `andvari admin restored` never ran on this
  * database), so that a device can see a jump before it follows a rule that forbids copies. Nothing else of the answer

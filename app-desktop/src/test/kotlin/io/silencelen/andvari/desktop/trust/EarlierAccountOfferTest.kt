@@ -32,7 +32,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17), as the desktop draws it: the refusal with both
+ * "Forget the earlier account on this device", as the desktop draws it: the refusal with both
  * possibilities, the offer, the second step with every line the confirmation carries, the call only from the person's own
  * click on that step, a call that throws leaving the second step for the next click and never tried again by the app, the
  * results' lines, and the notice at the next account taken under the address. Walked on the shared code's fake, which plays

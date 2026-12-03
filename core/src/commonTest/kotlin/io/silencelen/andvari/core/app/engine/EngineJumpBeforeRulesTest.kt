@@ -35,7 +35,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * A device looks for the jump before it follows the server's rules (decided on 23 November 2026: "No, the stop comes
+ * A device looks for the jump before it follows the server's rules ("No, the stop comes
  * first: no copy goes without its person. A device looks for the jump before it reads the server's rules, and the
  * operator's rule waits for the sign-out"). The rules' answer (`GET /client-policy`) carries the number of the server's
  * last jump; before a rule that forbids copies acts on a copy, that number is held against the copy's own cursor. Above

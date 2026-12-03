@@ -1638,7 +1638,7 @@ internal class ContentController(
     /**
      * The working set's rule: which standings of a vault are filled from. A frozen, failed or withheld vault is not: its
      * items are read, never offered for filling in nor released to a fill. A withheld vault's key is held on every device
-     * of the account when the account's record of it stands above the served log (decided on 23 November 2026), and the
+     * of the account when the account's record of it stands above the served log, and the
      * older log a server serves then can carry rows of a member a later entry removed.
      */
     private fun fillsFrom(standing: VaultStanding): Boolean =
@@ -1751,7 +1751,7 @@ internal class ContentController(
         val s = saves ?: return ContentSaves.QueueRead.NOT_DONE
         // Stopped here (a fork, or a session the server ended): the captures wait in the queue, untouched, for a sign-in.
         if (closed || source.halted) return ContentSaves.QueueRead.NOT_DONE
-        // The list of caught logins is outside a policy that forbids keeping data (decided on 2026-11-18): it is read, and
+        // The list of caught logins is outside a policy that forbids keeping data: it is read, and
         // its key published, as without one; nothing but the person's answer, a sign-out or the account's removal empties it.
         val r = s.sync(host.origin(), allowed = true, apply = true)
         if (!closed) {
@@ -2414,7 +2414,7 @@ internal class ContentController(
         current != null && (current.rev != p.baseRev || (p.itemId != null && p.itemId in source.pendingSyncItemIds()))
 
     /**
-     * The saves kept to finish that a backup file holds (spec 07 §2.4, decided on 26 November 2026): those counted by
+     * The saves kept to finish that a backup file holds (spec 07 §2.4): those counted by
      * [keptSavesWaiting] that the server does not hold with their files, each as the item it would be finished as, and the
      * files every kept save set aside here (a save whose change waits in the queue is in the items already; its files are
      * here too). Null when there are none, or they cannot be read now (locked, or a record this version cannot read).

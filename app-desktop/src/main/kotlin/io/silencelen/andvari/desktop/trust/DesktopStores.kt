@@ -122,7 +122,7 @@ class DesktopHome(
      */
     fun setKeepSignIn(on: Boolean, account: String? = null, plainFile: Boolean = false) {
         // A copy at rest stopped at a jump of the server's change counter goes only by its person's own end, after its
-        // question was answered (decided on 24 November 2026; core's keepOffConfirmed deletes it then): while one is here,
+        // question was answered (core's keepOffConfirmed deletes it then): while one is here,
         // the switch cannot go off without deleting it, so it stays as it is, and nothing is written or deleted.
         if (!on && stoppedCopyAtRest()) return
         // Switching off: what the content keeps on disk is copied to memory first, so whatever reads it next (core,
@@ -337,7 +337,7 @@ class OptInCacheFiles(private val dir: File, private val within: File, private v
 
     /**
      * Some copy here says that it is stopped at a jump of the server's change counter, or may: a copy whose mark cannot be
-     * read is held as a stopped one is (decided on 27 November 2026).
+     * read is held as a stopped one is.
      */
     fun stoppedAtRest(): Boolean = copies().any { markOf(it) != false }
 
@@ -346,9 +346,9 @@ class OptInCacheFiles(private val dir: File, private val within: File, private v
 
     /**
      * This computer's own deletion of one copy (the switch off at a start, at an opening, at its switch-off): no answer of
-     * the person reaches it, so a copy whose mark says it is stopped stays (decided on 24 November 2026), and so does one
+     * the person reaches it, so a copy whose mark says it is stopped stays, and so does one
      * whose mark cannot be read, which may be a stopped one, as on the shared code's roads that are not a stop's own end
-     * (decided on 27 November 2026). Such a copy goes only by the shared code's own deletion ([delete]) at its person's
+     *. Such a copy goes only by the shared code's own deletion ([delete]) at its person's
      * answer. True when the copy is gone.
      */
     private fun deleteUnlessStopped(fileName: String): Boolean = markOf(fileName) == false && files.delete(fileName)

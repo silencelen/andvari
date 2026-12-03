@@ -143,7 +143,7 @@ class QuietReKeyTest {
     }
 
     /**
-     * Decided on 2026-11-17: the raising is due when the account is below the served cost on ANY figure, and the wrap is
+     * The raising is due when the account is below the served cost on ANY figure, and the wrap is
      * made at the higher of the two, figure by figure: the figure the account lacks is raised, none is lowered, and nothing
      * is raised beyond what this device accepts. Before, an account above the served cost on one figure and below it on
      * the other was never raised (and the server now refuses a new wrap below its served cost on any figure).

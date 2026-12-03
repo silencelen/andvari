@@ -66,7 +66,7 @@ class SpaceCheck internal constructor(
     /** Every limit that is short, the one the line names first; empty unless [verdict] is NOT_ENOUGH or NOT_ENOUGH_ON_DECLARED_SIZES. */
     val limits: List<SpaceShortfall>,
     /**
-     * What to say (keys awaiting the owner's words): for NOT_ENOUGH, which limit, by how much, and that the operator can raise
+     * What to say (draft text; final wording to come): for NOT_ENOUGH, which limit, by how much, and that the operator can raise
      * it ([CopyKey.SPACE_SHORT_BYTES], [CopyKey.SPACE_SHORT_ITEMS], [CopyKey.SPACE_SHORT_VAULTS]); for
      * NOT_ENOUGH_ON_DECLARED_SIZES, that the work goes on and the server decides ([CopyKey.SPACE_SHORT_DECLARED]); null
      * otherwise.

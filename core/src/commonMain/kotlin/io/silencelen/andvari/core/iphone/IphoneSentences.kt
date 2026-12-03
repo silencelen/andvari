@@ -272,6 +272,15 @@ internal object IphoneApproved {
     /** The check's quiet press that leaves it unanswered, the request kept. */
     const val RECOVERY_CHECK_ACCOUNT_NOT_NOW = "Not now"
 
+    /** Under the line of a person another of the account's devices made, above its two presses. */
+    const val PERSON_FROM_OTHER_DEVICE_HINT = "If you don't recognise them, choose Don't use."
+
+    /** The press that makes such a person current on this device. */
+    const val PERSON_USE_ON_THIS_DEVICE = "Use on this device"
+
+    /** The quiet press that does not use such a person on this device. */
+    const val PERSON_DONT_USE = "Don't use"
+
     /** The Trust Gate's caution for an internationalised address shown in its `xn--` form. */
     const val PUNYCODE_CAUTION =
         "This address uses international characters, shown above in their punycode (xn--) form. Check it is exactly the server you expect — lookalike letters are a known phishing trick."
@@ -424,6 +433,24 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     WAITING_UNDO_VAULT_GONE("this vault is not on this device now; nothing was changed"),
     WAITING_UNDO_MEMBER_NOT_LISTED("they are not a member of this vault now; nothing was changed"),
     WAITING_UNDO_CONTACT_NOT_HERE("they are not a contact on this device; nothing was changed"),
+
+    /** {0} the member the change names, {1} the role it gives. */
+    WAITING_KIND_ADD("this change adds a member: (person), as (role)"),
+
+    /** {0} the member the change names. */
+    WAITING_KIND_REMOVE("this change removes a member: (person)"),
+
+    /** {0} the member the change names, {1} the role they hold now, {2} the role it gives. */
+    WAITING_KIND_ROLE("this change gives a member another role: (person), from (role now) to (new role)"),
+
+    /** {0} the member the change names, {1} the role it gives. */
+    WAITING_KIND_ROLE_TO("this change gives a member another role: (person), to (new role)"),
+
+    /** {0} the member the change names. */
+    WAITING_KIND_OFFER("this change offers a member the vault's ownership: (person)"),
+
+    /** The press under [io.silencelen.andvari.core.app.SharedVaultRow.frozenMoveClose], the shared code's line of what it does. */
+    MOVE_FROZEN_CLOSE_BUTTON("close this move"),
     RESUME_OPERATOR_HELP("resume the request for the operator's help", words = "Check on your request for help"),
     NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "The server signed this device out. That happens when this device is removed from your account, when your master password is changed or reset on another device, or when the operator turns your account off. To use your account here, sign in again."),
     NOTICE_OPERATOR_NEEDS_COMPUTER("notice: this account now runs the server, so this phone signed it out; use the desktop app or the command-line tool", words = "This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),
@@ -846,6 +873,12 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     OPERATOR_HELP_EXPIRED("the request expired", words = "This request has expired. You can ask again."),
     OPERATOR_HELP_DID_NOT_CHECK_OUT("the operator's answer did not check out: nothing was applied", words = "The operator's answer didn't pass andvari's checks, so nothing was changed. Ask the operator what happened."),
     TRY_AGAIN("try again", words = "Try again"),
+
+    /** {0} the person whose link this account answered, {1} why the answer was not posted. */
+    CONNECTION_NOT_MADE("your answer to this person's link did not reach them: only a new link from them helps (person, why)"),
+
+    /** {0} the person whose link this account answered, {1} why the answer was not posted. */
+    CONNECTION_NOT_MADE_RETRY("your answer to this person's link was not sent yet: you can send it again (person, why)"),
 
     /** {0} how far the proof of work is, as a percent. */
     PROVING_WORK("preparing sign-up"),

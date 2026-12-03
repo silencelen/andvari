@@ -215,7 +215,7 @@ class EnginePolicySavedAtRemovalTest {
     }
 
     /**
-     * The owner's condition, again, after such an opening: with the server silent, the phone opens no caught login and
+     * The condition again, after such an opening: with the server silent, the phone opens no caught login and
      * says none as saved; the list of caught logins is left as it is. With the server answering, it is read again.
      */
     @Test fun withTheServerSilentNoCaughtLoginOpensAndNoneIsSaidAsSaved() = runBlocking<Unit> {

@@ -44,8 +44,8 @@ import kotlin.test.assertTrue
 /**
  * Under a server's policy that keeps the account's keys at the server, what the lock screen and an unlock say where the
  * server does not hand the keys over: the session's end (on the lock screen, at the unlock that learns it, at every
- * unlock after it), silence, and a refusal of the read. In none of them does anything open or is anything removed (the
- * owner's condition, decided on 18 and 19 November). Over the real engine, the test transport that refreshes a session
+ * unlock after it), no answer, and a refusal of the read. In none of them does anything open or is anything removed.
+ * Over the real engine, the test transport that refreshes a session
  * and a server that answers as told.
  */
 class EngineKeysAtServerLinesTest {

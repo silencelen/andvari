@@ -236,7 +236,7 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
 internal fun forked(s: AppSnapshot): Boolean = s.instance?.card is InstanceCardState.Stopped || s.account?.serverStopped == true
 
 /**
- * A stopped copy keeps its road to the backup file under a fork (decided on 23 November 2026: a backup file can be made
+ * A stopped copy keeps its road to the backup file under a fork (a backup file can be made
  * from a stopped device): the backup is offered beside the fork card ([AttentionArea]) where the server is stopped on
  * this computer ([forked], which leaves out the Settings page and its "Vault backup"), the copy is stopped at a jump of
  * the server's change counter, its vault is [open] (a backup is made from the open vault), and the server did not end

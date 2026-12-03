@@ -19,7 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The tool prints its preview and its end from the shared restore's one description (decided on 23 November 2026): what
+ * The tool prints its preview and its end from the shared restore's one description: what
  * is left of each vault, the items beside which a restore adds, and at the end only what the server kept in this run.
  */
 class RestoreDescriptionToolTest {

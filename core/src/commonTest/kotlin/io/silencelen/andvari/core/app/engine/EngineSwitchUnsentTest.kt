@@ -51,7 +51,7 @@ import kotlin.test.assertTrue
 /**
  * "Switch to …" for an invite of another server is a sign-out (design §6.7, §4.4), so it deletes this device's copy: with
  * changes made here that were not sent, it needs the person's second confirmation, offers to send them first, and its
- * line says whether signing in again here will bring the account back (rule of 2026-11-17). Before, the switch signed out
+ * line says whether signing in again here will bring the account back. Before, the switch signed out
  * over them without a word.
  */
 class EngineSwitchUnsentTest {

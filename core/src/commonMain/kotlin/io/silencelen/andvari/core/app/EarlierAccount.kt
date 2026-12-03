@@ -1,7 +1,7 @@
 package io.silencelen.andvari.core.app
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17). A device remembers, for an address at a server,
+ * "Forget the earlier account on this device". A device remembers, for an address at a server,
  * which account it is (its id and identity key), and that memory outlives a sign-out on purpose: it stops a server from
  * handing the device another account under a known address. It also means that when a person deletes their account and
  * makes it again under the same address, this device refuses the new one. This is that refusal, and the person's way out.

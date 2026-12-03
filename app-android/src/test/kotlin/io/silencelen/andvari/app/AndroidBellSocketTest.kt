@@ -13,6 +13,7 @@ import java.net.SocketTimeoutException
 import java.util.Base64
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HostnameVerifier
@@ -345,11 +346,20 @@ class AndroidBellSocketTest {
             assertTrue(ms < 3_000, "silent socket: $ms ms")
             assertTrue(ended.within())
         }
-        // TLS: accepts the TCP connection and never says a word of the handshake.
-        WsTestServer { p -> p.socket.soTimeout = 10_000; runCatching { p.input.read() }; Thread.sleep(10_000) }.use { s ->
-            val tls = TestCerts.trustBoth.socketFactory
-            val ms = elapsed { assertFailsWith<IOException> { runBlocking { bell(short, tls = tls).connect(url(s.port, "localhost", "wss"), headers, cap) { it.receive() } } } }
-            assertTrue(ms < 3_000, "silent handshake: $ms ms")
+        // TLS: accepts the TCP connection and never says a word of the handshake. The server holds the connection open
+        // until the test lets it go, so only the bell's own bounds can end the wait. The bound below is far above the
+        // bell's (a cold TLS stack on a busy machine is work, not waiting) and far below the server's hold.
+        val release = CountDownLatch(1)
+        try {
+            WsTestServer { _ -> release.await(120, TimeUnit.SECONDS) }.use { s ->
+                val tls = TestCerts.trustBoth.socketFactory
+                var e: BellOpenFailed? = null
+                val ms = elapsed { e = assertFailsWith<BellOpenFailed> { runBlocking { bell(short, tls = tls).connect(url(s.port, "localhost", "wss"), headers, cap) { it.receive() } } } }
+                assertEquals(BellOpenFailed.Reason.TIMED_OUT_OPENING, e?.reason)
+                assertTrue(ms < 60_000, "silent handshake: ended by the bell in $ms ms while the server still held the connection")
+            }
+        } finally {
+            release.countDown()
         }
     }
 
@@ -386,7 +396,7 @@ class AndroidBellSocketTest {
         WsTestServer(TestCerts.server(TestCerts.other)) { p -> p.upgrade(); p.text("must not arrive") }.use { s ->
             val ran = AtomicBoolean(false)
             val e = assertFailsWith<BellOpenFailed> {
-                runBlocking { bell(tls = TestCerts.trustBoth.socketFactory, hostNames = { _, _ -> true }).connect(url(s.port, "localhost", "wss"), headers, cap) { ran.set(true) } }
+                runBlocking { bell(timeouts = patient, tls = TestCerts.trustBoth.socketFactory, hostNames = { _, _ -> true }).connect(url(s.port, "localhost", "wss"), headers, cap) { ran.set(true) } }
             }
             assertEquals(BellOpenFailed.Reason.TLS_FAILED, e.reason)
             assertFalse(ran.get())
@@ -401,7 +411,7 @@ class AndroidBellSocketTest {
             val lying = ShamSslFactory(TestCerts.trustBoth.socketFactory, ShamSslFactory.Mode.LIES)
             assertEquals(BellOpenFailed.Reason.TLS_FAILED, assertFailsWith<BellOpenFailed> { runBlocking { bell(timeouts = patient, tls = lying).connect(url(s.port, "localhost", "wss"), headers, cap) { ran.set(true) } } }.reason)
             assertFalse(ran.get())
-            s.firstHandshake.await(120, TimeUnit.SECONDS)
+            assertTrue(s.firstHandshake.await(120, TimeUnit.SECONDS), "the server's side of the handshake completed")
             assertEquals(1, s.handshakes.get(), "the platform's handshake let it through; OkHttp's check after it did not")
         }
     }
@@ -410,9 +420,33 @@ class AndroidBellSocketTest {
     fun theOpenFailsClosedWhenThePlatformWillNotCheckTheHostName() {
         WsTestServer(TestCerts.server(TestCerts.localhost)) { p -> p.upgrade(); p.text("must not arrive") }.use { s ->
             val dropping = ShamSslFactory(TestCerts.trustBoth.socketFactory, ShamSslFactory.Mode.DROPS)
-            val e = assertFailsWith<IOException> { runBlocking { bell(tls = dropping).connect(url(s.port, "localhost", "wss"), headers, cap) { "opened" } } }
+            val e = assertFailsWith<IOException> { runBlocking { bell(timeouts = patient, tls = dropping).connect(url(s.port, "localhost", "wss"), headers, cap) { "opened" } } }
             assertEquals("the platform would not check the server's host name", e.message)
             assertEquals(0, s.handshakes.get(), "no handshake was even started")
+        }
+    }
+
+    // The opening's deadline counts the handshake's work too: a handshake still under way when it passes ends the
+    // opening as a timeout, never as a TLS failure. So a TLS case that proves a handshake's own result runs with
+    // [patient] bounds; the stall here is made by hand (the handshake waits for the socket's close), not by the clock.
+    @Test
+    fun aHandshakeStillUnderWayAtTheOpeningDeadlineEndsAsATimeoutNotAsATlsFailure() {
+        WsTestServer(TestCerts.server(TestCerts.other)) { p -> p.upgrade(); p.text("must not arrive") }.use { s ->
+            val stalling = ShamSslFactory(TestCerts.trustBoth.socketFactory, ShamSslFactory.Mode.STALLS)
+            val deadlineOnly = AndroidBellSocket.Timeouts(connectMs = 120_000, openMs = 1_000, readMs = 120_000, writeMs = 120_000)
+            val ran = AtomicBoolean(false)
+            var e: BellOpenFailed? = null
+            val ms = elapsed {
+                e = assertFailsWith<BellOpenFailed> {
+                    runBlocking { bell(timeouts = deadlineOnly, tls = stalling).connect(url(s.port, "localhost", "wss"), headers, cap) { ran.set(true) } }
+                }
+            }
+            // A certificate for another name: had the handshake run, this would be TLS_FAILED.
+            assertEquals(BellOpenFailed.Reason.TIMED_OUT_OPENING, e?.reason)
+            assertEquals("the server did not open the socket in time", e?.message)
+            assertFalse(ran.get())
+            assertTrue(ms < 60_000, "ended by the opening's deadline in $ms ms, not by the stall's own bound")
+            assertEquals(0, s.handshakes.get())
         }
     }
 

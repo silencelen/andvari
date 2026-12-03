@@ -7,6 +7,7 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.AskOperatorResult
 import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.ComparisonResult
+import io.silencelen.andvari.core.app.ConnectResult
 import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.CreateAccountResult
@@ -533,9 +534,10 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /**
      * The yes of the question before a removal: this device's copy [vaultId] is removed, once, only while that question
-     * stands for that copy ([IphoneTrustModel.removeHeldVault]).
+     * stands for that copy and the row that stands would lose no more changes than [lost], the count the question showed
+     * when this yes was drawn ([IphoneTrustModel.removeHeldVault]).
      */
-    fun removeHeldVaultCopy(vaultId: String) = model.removeHeldVault(vaultId)
+    fun removeHeldVaultCopy(vaultId: String, lost: Int) = model.removeHeldVault(vaultId, lost)
 
     /** Put away the open content's error ([VaultContent.dismissError]): only on the content the model hands now; with none, nothing. */
     fun dismissContentError() {
@@ -987,6 +989,16 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun recoveryRequestWasMe(prompt: AccountPrompt.RecoveryRequest, answer: (PlainResult?) -> Unit) =
         answerOnce(answer) { after -> model.recoveryRequestWasMeAnswering(prompt, after) }
 
+    /**
+     * The way to Settings' recovery screen under the recovery request [prompt], the very prompt object the press was
+     * drawn from ([IphoneTrustModel.openRecoveryFromPromptAnswering]): the Settings page stands, and the engine opens the
+     * recovery screen once, as the card's own press does, only while that object stands and offers the way, the card is
+     * not open, the person can stand on the Settings page and no other ask of the prompts, of the Sharing page or of
+     * the card runs. [answer] gets the engine's answer, or null where nothing was asked.
+     */
+    fun openRecoveryFromPrompt(prompt: AccountPrompt.RecoveryRequest, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openRecoveryFromPromptAnswering(prompt, after) }
+
     /** The number of [prompt] for its rows' ids above the vault's pages ([IphoneTrustModel.recoveryPromptNumber]). */
     fun recoveryPromptNumber(prompt: AccountPrompt.RecoveryRequest): Long = model.recoveryPromptNumber(prompt)
 
@@ -1032,6 +1044,69 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      * ([IphoneTrustModel.operatorPromptNumber]).
      */
     fun operatorPromptNumber(prompt: AccountPrompt): Long = model.operatorPromptNumber(prompt)
+
+    /**
+     * Use these on this device on the list of people [prompt] above the vault's pages, the very prompt object the press
+     * was drawn from ([IphoneTrustModel.usePeopleAnswering]): once, with the people of that object's list ticked now, in
+     * the list's order; only while that object stands, at least one person is ticked, a page that draws the prompts
+     * stands, nothing is busy and no other ask of those prompts, of the Sharing page or of Settings' card Recovery runs.
+     * [answer] gets the engine's answer, or null where nothing was asked or the answer came late.
+     */
+    fun usePeople(prompt: AccountPrompt.PeopleList, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.usePeopleAnswering(prompt, after) }
+
+    /**
+     * Later on the list of people [prompt] ([IphoneTrustModel.peopleLaterAnswering]): it sends no id; once, by the same
+     * rule as [usePeople] but for the ticks. [answer] gets DONE once the engine took it, or null where nothing was asked.
+     */
+    fun peopleLater(prompt: AccountPrompt.PeopleList, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.peopleLaterAnswering(prompt, after) }
+
+    /** The number of the list of people [prompt] for its rows' ids above the vault's pages ([IphoneTrustModel.peopleListNumber]). */
+    fun peopleListNumber(prompt: AccountPrompt.PeopleList): Long = model.peopleListNumber(prompt)
+
+    /**
+     * Use on this device on a person another of the account's devices made, the very prompt object the press was drawn
+     * from ([IphoneTrustModel.useOnThisDeviceAnswering]): that person's key becomes trusted on this device. Once; only
+     * while that object stands, a page that draws the prompts stands, nothing is busy and no other ask of those
+     * prompts, of the Sharing page or of Settings' card Recovery runs. [answer] gets the engine's answer, or null where
+     * nothing was asked or the answer came late.
+     */
+    fun useOnThisDevice(prompt: AccountPrompt.NewPerson, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.useOnThisDeviceAnswering(prompt, after) }
+
+    /**
+     * Don't use on that person [prompt] ([IphoneTrustModel.dontUseOnThisDeviceAnswering]): nothing is sent and the
+     * prompt does not return for that person on this device; once, by the same rule as [useOnThisDevice]. [answer] gets
+     * DONE once the engine took it, or null where nothing was asked.
+     */
+    fun dontUseOnThisDevice(prompt: AccountPrompt.NewPerson, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.dontUseOnThisDeviceAnswering(prompt, after) }
+
+    /** The number of the person [prompt] for its rows' ids above the vault's pages ([IphoneTrustModel.personPromptNumber]). */
+    fun personPromptNumber(prompt: AccountPrompt.NewPerson): Long = model.personPromptNumber(prompt)
+
+    /**
+     * Try again on a connection whose answer could not be posted, the very prompt object the press was drawn from
+     * ([IphoneTrustModel.retryConnectionAnswering]): the same answer is posted once more. Only where it can be sent
+     * again, while that object stands, a page that draws the prompts stands, nothing is busy and no other ask of those
+     * prompts, of the Sharing page or of Settings' card Recovery runs. Where this phone keeps no name, the question for
+     * the name opens first and nothing is posted until it is answered. [answer] gets the engine's answer, or null where
+     * nothing was posted yet or the answer came late.
+     */
+    fun retryConnection(prompt: AccountPrompt.ConnectionNotMade, answer: (ConnectResult?) -> Unit) =
+        answerOnce(answer) { after -> model.retryConnectionAnswering(prompt, after) }
+
+    /**
+     * Drop the connection [prompt] ([IphoneTrustModel.dropConnectionAnswering]): nothing is sent and the prompt closes;
+     * once, by the same rule as [retryConnection] but for the name. [answer] gets DONE once the engine took it, or null
+     * where nothing was asked.
+     */
+    fun dropConnection(prompt: AccountPrompt.ConnectionNotMade, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.dropConnectionAnswering(prompt, after) }
+
+    /** The number of the connection [prompt] for its rows' ids above the vault's pages ([IphoneTrustModel.connectionPromptNumber]). */
+    fun connectionPromptNumber(prompt: AccountPrompt.ConnectionNotMade): Long = model.connectionPromptNumber(prompt)
 
     /** The number of [notice] for its rows' ids above the vault's list ([IphoneTrustModel.moveStoredNumber]). */
     fun moveStoredNumber(notice: io.silencelen.andvari.core.app.MoveStoredNotice): Long = model.moveStoredNumber(notice)
@@ -1091,6 +1166,50 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** The cancel of the question before a copy of [vaultId]'s items: it closes, and nothing is copied ([IphoneTrustModel.cancelSaveItemsElsewhere]). */
     fun cancelSaveItemsElsewhere(vaultId: String) = model.cancelSaveItemsElsewhere(vaultId)
 
+    /** Whether the engine offers the acts on a change that waits ([IphoneTrustModel.waitingActs]); without them the change is its lines only. */
+    val waitingChangeActs: Boolean get() = model.waitingActs() != null
+
+    /** The number of [change] for the ids of its presses on the Sharing page ([IphoneTrustModel.waitingChangeNumber]). */
+    fun waitingChangeNumber(change: io.silencelen.andvari.core.app.WaitingChange): Long = model.waitingChangeNumber(change)
+
+    /** What is said under [vaultId]'s row for the last act on its change that waits, or null ([IphoneTrustModel.waitingChangeSaid]). */
+    fun waitingChangeSaid(vaultId: String): Said? = model.waitingChangeSaid(vaultId)
+
+    /**
+     * Withdraw, or Keep the vault for a deletion, on the Sharing page, the change that waits of the number [number]
+     * ([IphoneTrustModel.withdrawWaitingAnswering]): once, with that very change object, only while it stands on its
+     * vault's row and the row offers it, the page stands with no other page over it, nothing is busy and no other ask of
+     * the page runs. [answer] gets the engine's answer while the page still stands as it was asked, or null where nothing
+     * was asked or the answer came late.
+     */
+    fun withdrawWaiting(number: Long, answer: (io.silencelen.andvari.core.app.WaitingResult?) -> Unit) =
+        answerOnce(answer) { after -> model.withdrawWaitingAnswering(number, after) }
+
+    /** Delete it now, for the deletion that waits of the number [number] ([IphoneTrustModel.deleteWaitingNowAnswering]), as [withdrawWaiting] withdraws one. */
+    fun deleteWaitingNow(number: Long, answer: (io.silencelen.andvari.core.app.WaitingResult?) -> Unit) =
+        answerOnce(answer) { after -> model.deleteWaitingNowAnswering(number, after) }
+
+    /**
+     * Close the move stopped on the frozen old vault [vaultId], on the Sharing page
+     * ([IphoneTrustModel.closeFrozenMoveAnswering]; nothing is sent): once, with the row that stands for it now, only
+     * while that row offers it, the engine offers the act, the page stands with no other page over it, nothing is busy
+     * and no other ask of the page runs. [answer] gets the engine's answer while the page still stands as it was asked,
+     * or null where nothing was asked or the answer came late.
+     */
+    fun closeFrozenMove(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.closeFrozenMoveAnswering(vaultId, after) }
+
+    /**
+     * Confirm on this device, on the row of the shared vault [vaultId] ([IphoneTrustModel.confirmVaultSenderAnswering]):
+     * once, with the contact that row holds now, only while it names the person [userId] the press was drawn for, the
+     * page stands with no other page over it, nothing is busy and no other ask of the page runs. [answer] as [closeFrozenMove].
+     */
+    fun confirmVaultSender(vaultId: String, userId: String, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmVaultSenderAnswering(vaultId, userId, after) }
+
+    /** What the top of the Sharing page says for acts whose vault's row is gone, by vault id ([IphoneTrustModel.sharingSaidAbove]). */
+    fun sharingSaidAbove(): List<Pair<String, Said>> = model.sharingSaidAbove()
+
     /** The vault whose question before a copy of its items stands on the Sharing page, or null ([IphoneTrustModel.saveElsewhereAsked]). */
     val saveElsewhereAsked: String? get() = model.saveElsewhereAsked()
 
@@ -1104,10 +1223,11 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /**
      * The yes of the question before a removal ([IphoneTrustModel.confirmRemoveFromThisDevice]): this device's copy of
      * [vaultId] is removed once, with the row that stands for it now, only while the question stands open for that vault,
-     * its hold is over, that row still offers the removal, the page stands alone and no ask of the page runs. A fault is
-     * contained as a plain act's is.
+     * its hold is over, that row still offers the removal and would lose no more changes than [lost] (the count the
+     * question showed when this yes was drawn), the page stands alone and no ask of the page runs. A fault is contained
+     * as a plain act's is.
      */
-    fun confirmRemoveFromThisDevice(vaultId: String) = model.confirmRemoveFromThisDevice(vaultId)
+    fun confirmRemoveFromThisDevice(vaultId: String, lost: Int) = model.confirmRemoveFromThisDevice(vaultId, lost)
 
     /** The cancel of the question before a removal of [vaultId]'s copy: it closes, and nothing is removed ([IphoneTrustModel.cancelRemoveFromThisDevice]). */
     fun cancelRemoveFromThisDevice(vaultId: String) = model.cancelRemoveFromThisDevice(vaultId)

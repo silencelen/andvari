@@ -12,7 +12,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * When nothing of the backup can be restored (the owner's words of 23 November 2026): one true line in place of the
+ * When nothing of the backup can be restored: one true line in place of the
  * button, and no line about the items already in the account, in both cases that draw it: every vault of the file is
  * already restored into this account, and the file holds no item at all. Where something can be restored, the button
  * and that line are drawn as before.

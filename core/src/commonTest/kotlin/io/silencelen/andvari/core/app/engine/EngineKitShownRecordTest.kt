@@ -101,7 +101,7 @@ class EngineKitShownRecordTest {
         assertEquals(PlainResult.DONE, a.settings.openDeletion())
         assertEquals(DeletionResult.DONE, a.settings.deleteAccount(assertNotNull(a.snapshot.account!!.deletion), alice, strong, null))
         assertEquals(AppPhase.ENTRY, a.snapshot.phase)
-        // The server is forgotten with the account (decided on 2026-11-18: nothing of it stays), so every mark there goes.
+        // The server is forgotten with the account (nothing of it stays), so every mark there goes.
         assertEquals(emptyList(), marks(state))
     }
 

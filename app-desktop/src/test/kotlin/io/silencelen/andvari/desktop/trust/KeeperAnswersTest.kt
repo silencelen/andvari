@@ -42,7 +42,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * The check of 2026-11-17 (property 5): every result the shared code hands a window after the session keeper refused, or
+ * Every result the shared code hands a window after the session keeper refused, or
  * after a change was committed and its session refused, is drawn as itself, and nothing is dropped when the result moves
  * the person to another window. Walked on the shared code's fake, as the other walks are.
  */
@@ -438,7 +438,7 @@ class KeeperAnswersTest {
     }
 
     /**
-     * The rules of 2026-11-17 (a kit of a committed change never survives a lock; the kit screen's idle limit): on a kit
+     * A kit of a committed change never survives a lock, and the kit screen has an idle limit: on a kit
      * shown with this computer's refusal the shared code sets the limit ([io.silencelen.andvari.core.app.KitScreen.idleLockAfterMs])
      * and the warning ([io.silencelen.andvari.core.app.KitScreen.idleWarningLine], [io.silencelen.andvari.core.app.KitScreen.idleWarnBeforeMs]
      * before it). The desktop counts on its one idle clock from the moment the kit comes on show; a click or a key starts

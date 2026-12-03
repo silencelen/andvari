@@ -204,7 +204,7 @@ class LinkNameTest {
     }
 
     /**
-     * The check of 2026-11-17 (property 5): the comparison is offered only where the shared code's [ContactRow.canCompare]
+     * The comparison is offered only where the shared code's [ContactRow.canCompare]
      * says so. A person used here whose link failed (a second, different reveal) cannot compare, and is not offered it;
      * the desktop's own rule offered it to every person used here.
      */

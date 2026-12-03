@@ -15,7 +15,7 @@ import kotlin.test.assertEquals
  * reading is private to the app interface, and the move's own rig is private to its tests, so this small rig reads the
  * same engine calls in the same way ([lateCounts]) over the item engine alone.
  *
- * The rule of 2026-11-17 says such a deletion is carried by the run that finishes the move, without a question, and
+ * The rule says such a deletion is carried by the run that finishes the move, without a question, and
  * counts neither as added nor as changed; the notice says how many deletions were carried. Today it counts as changed:
  * this test records that, so the difference is on record for whoever moves the notice to the rule.
  */

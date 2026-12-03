@@ -89,7 +89,7 @@ class KdfFloorServedTest {
     }
 
     /**
-     * The floor for a new wrap applies to each figure by itself, on every route that stores one (decided on 2026-11-17):
+     * The floor for a new wrap applies to each figure by itself, on every route that stores one:
      * the cost the server serves (the policy's, raised to the environment's floor) on passes and on memory alike. The web
      * client's journey found the sequence: an account at 4 passes over 64 MiB; the operator raises the policy to 3 passes
      * over 128 MiB; a password change at 4 passes over 64 MiB was stored, below the policy's memory figure, because a new
@@ -159,7 +159,7 @@ class KdfFloorServedTest {
     }
 
     /**
-     * A policy the operator writes later is held to the floor's limits, with the floor's lines (decided on 2026-11-17): a
+     * A policy the operator writes later is held to the floor's limits, with the floor's lines: a
      * cost above what the clients accept (10 passes, 1 GiB) or above the server's own limit (64 passes, 4 GiB) is refused
      * at the write, `400 kdf_too_weak` with the line as its message, and the served cost stays as it was. Before, 11
      * passes and 2 GiB were taken and served, and every client then refused the served cost. The clients' own limits are

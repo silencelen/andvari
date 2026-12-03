@@ -1,6 +1,7 @@
 package io.silencelen.andvari.app
 
 import android.content.Context
+import io.silencelen.andvari.app.trust.BuildConstants
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -330,7 +331,7 @@ data class UiState(
     val upgradeRequired: String? = null,
     val error: String? = null,
     val notice: String? = null,
-    val baseUrl: String = SessionStore.DEFAULT_BASE_URL,
+    val baseUrl: String = BuildConstants.PUBLIC_ORIGIN,
     // Wave-3 endpoint switch (design 2026-07-15 §4.3):
     //  - [trustGate]: non-null while the anti-phishing raw-origin gate is shown before ANY serverUrl
     //    change (manual ServerField, invite repoint, or launch-reconcile Finish).

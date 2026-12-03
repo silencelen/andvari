@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * What a recovery request draws, and what it gives back (decided on 2026-11-17).
+ * What a recovery request draws, and what it gives back.
  */
 class RecoveryRequestGiveBackTest {
     private val post = HttpMethod.Post

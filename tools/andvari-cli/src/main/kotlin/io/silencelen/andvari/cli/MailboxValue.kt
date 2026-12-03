@@ -3,7 +3,7 @@ package io.silencelen.andvari.cli
 import io.silencelen.andvari.core.client.recovery.WireAssistedRecovery
 
 /**
- * The mailbox value of a request for the operator's help (spec 03 §18.1, decided on 2026-11-17): every mail with a
+ * The mailbox value of a request for the operator's help (spec 03 §18.1): every mail with a
  * recovery request's code carries one, and a request that names a value of its own address's, unused and unexpired, is
  * taken even when someone else has used up the address's five requests of the day. The server answers a request the same
  * whatever the value (right, wrong, used, another address's, or none), so this tool cannot know whether a value was right

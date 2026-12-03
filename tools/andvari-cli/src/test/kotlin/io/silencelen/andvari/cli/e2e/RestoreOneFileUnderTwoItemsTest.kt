@@ -103,7 +103,7 @@ class RestoreOneFileUnderTwoItemsTest {
             assertTrue(first.contains("restored 2 items into 1 vault; 2 attachments carried"), first)
             assertTrue(!first.contains("run the same command again"), first)
             val second = restore(home, file, a)
-            // Nothing is left: no run, and no vault counted as restored into (decided on 23 November 2026).
+            // Nothing is left: no run, and no vault counted as restored into.
             assertTrue(second.contains("nothing of the chosen vaults was left to restore"), second)
             assertTrue(!second.contains("run the same command again"), second)
             a.sync()

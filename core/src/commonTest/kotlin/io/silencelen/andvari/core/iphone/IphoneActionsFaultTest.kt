@@ -398,13 +398,30 @@ private val waitingNotice = io.silencelen.andvari.core.app.WaitingNotice(
     io.silencelen.andvari.core.app.WaitingUndo.RESTORE_VAULT, null, null,
 )
 
+/** A change that waits that no snapshot of the bed holds. */
+private val waitingChange = io.silencelen.andvari.core.app.WaitingChange(
+    "k9-vault", io.silencelen.andvari.core.app.WaitingKind.DELETION, null, null, 1L, io.silencelen.andvari.core.app.WaitingKnown.CANNOT_TELL,
+    false, true, true, null, null, null, "k9-held-hash", Any(),
+)
 /** A recovery request prompt with one request that no snapshot of the bed holds. */
 private val recoveryPrompt = AccountPrompt.RecoveryRequest(listOf(RecoveryRequestRow("request-1", OperatorHelpStage.HOLDING, 1L, 1L, 1L, AppPlatform.IOS)))
+
+/** A recovery request prompt whose requests could not be read, which offers the way to Settings' recovery; no snapshot of the bed holds it. */
+private val unreadableRecoveryPrompt = AccountPrompt.RecoveryRequest(emptyList(), unreadable = true)
 
 /** A changed recovery key and a Keep that prompt that no snapshot of the bed holds. */
 private val operatorServer = io.silencelen.andvari.core.app.InstanceLabel("Home", "https://home.example", ServerKind.PRIVATE_SERVER, false)
 private val recoveryKeyPrompt = AccountPrompt.RecoveryKeyChanged(operatorServer)
 private val keepOperatorPrompt = AccountPrompt.KeepOperatorRecovery(operatorServer)
+
+/** A list of people to use on this device that no snapshot of the bed holds. */
+private val peopleListPrompt = AccountPrompt.PeopleList(listOf(io.silencelen.andvari.core.app.ContactRow("user-1", "Ann", 1L, false, false, "", false)), false)
+
+/** A person another device of the account made, asked as Use on this device, that no snapshot of the bed holds. */
+private val personPrompt = AccountPrompt.NewPerson("user-2", "Bea", "Tablet")
+
+/** A connection a sign-in still owes, whose answer can be sent again, that no snapshot of the bed holds. */
+private val connectionPrompt = AccountPrompt.ConnectionNotMade("Cy", io.silencelen.andvari.core.app.ConnectResult.UNREACHABLE, true)
 
 /** A link of the open account's own server opened while signed in: the engine says it was not used. */
 private val linkNotUsed: (FaultBed) -> Unit = { b ->
@@ -529,7 +546,7 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.askHeldVaultRemove", FakeScene.VAULTS) { b -> { b.actions.askHeldVaultRemove("k9-held") } },
     move("actions.backFromHeldVaultAsk", FakeScene.VAULTS) { b -> { b.actions.backFromHeldVaultAsk("k9-held") } },
     FaultRow("actions.saveHeldVaultItems", FakeScene.VAULTS) { b -> { _ -> b.actions.saveHeldVaultItems("k9-held") {} } },
-    move("actions.removeHeldVaultCopy", FakeScene.VAULTS) { b -> { b.actions.removeHeldVaultCopy("k9-held") } },
+    move("actions.removeHeldVaultCopy", FakeScene.VAULTS) { b -> { b.actions.removeHeldVaultCopy("k9-held", Int.MAX_VALUE) } },
     move("actions.dismissContentError", FakeScene.VAULTS) { b -> { b.actions.dismissContentError() } },
     move("actions.dismissVaultNotice", FakeScene.VAULTS) { b -> { b.actions.dismissVaultNotice("k9-notice") } },
     move("actions.toggleListSort", FakeScene.VAULTS) { b -> { b.actions.toggleListSort() } },
@@ -626,6 +643,7 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.keyChangedNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.keyChangedNumber(AccountPrompt.KeyChanged("user", "Kim")) } },
     FaultRow("actions.cancelPromptedRecoveryRequest", FakeScene.VAULTS) { b -> { _ -> b.actions.cancelPromptedRecoveryRequest(recoveryPrompt, recoveryPrompt.requests.single()) {} } },
     FaultRow("actions.recoveryRequestWasMe", FakeScene.VAULTS) { b -> { _ -> b.actions.recoveryRequestWasMe(recoveryPrompt) {} } },
+    FaultRow("actions.openRecoveryFromPrompt", FakeScene.VAULTS) { b -> { _ -> b.actions.openRecoveryFromPrompt(unreadableRecoveryPrompt) {} } },
     FaultRow("actions.recoveryPromptNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.recoveryPromptNumber(recoveryPrompt) } },
     FaultRow("actions.recoveryPromptRowNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.recoveryPromptRowNumber(recoveryPrompt.requests.single()) } },
     FaultRow("actions.answerRecoveryKeyChanged", FakeScene.VAULTS) { b -> { _ -> b.actions.answerRecoveryKeyChanged(recoveryKeyPrompt, false, "k1") {} } },
@@ -633,6 +651,15 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.answerKeepOperatorRecovery", FakeScene.VAULTS) { b -> { _ -> b.actions.answerKeepOperatorRecovery(keepOperatorPrompt, true, "k1") {} } },
     FaultRow("actions.keepOperatorRecoveryNotNow", FakeScene.VAULTS) { b -> { _ -> b.actions.keepOperatorRecoveryNotNow(keepOperatorPrompt) {} } },
     FaultRow("actions.operatorPromptNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.operatorPromptNumber(recoveryKeyPrompt) } },
+    FaultRow("actions.usePeople", FakeScene.VAULTS) { b -> { _ -> b.actions.usePeople(peopleListPrompt) {} } },
+    FaultRow("actions.peopleLater", FakeScene.VAULTS) { b -> { _ -> b.actions.peopleLater(peopleListPrompt) {} } },
+    FaultRow("actions.peopleListNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.peopleListNumber(peopleListPrompt) } },
+    FaultRow("actions.useOnThisDevice", FakeScene.VAULTS) { b -> { _ -> b.actions.useOnThisDevice(personPrompt) {} } },
+    FaultRow("actions.dontUseOnThisDevice", FakeScene.VAULTS) { b -> { _ -> b.actions.dontUseOnThisDevice(personPrompt) {} } },
+    FaultRow("actions.personPromptNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.personPromptNumber(personPrompt) } },
+    FaultRow("actions.retryConnection", FakeScene.VAULTS) { b -> { _ -> b.actions.retryConnection(connectionPrompt) {} } },
+    FaultRow("actions.dropConnection", FakeScene.VAULTS) { b -> { _ -> b.actions.dropConnection(connectionPrompt) {} } },
+    FaultRow("actions.connectionPromptNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.connectionPromptNumber(connectionPrompt) } },
     FaultRow("actions.moveStoredNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.moveStoredNumber(storedNotice) } },
     FaultRow("actions.moveNoteNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.moveNoteNumber(moveNote) } },
     FaultRow("actions.waitingNoticeNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.waitingNoticeNumber(waitingNotice) } },
@@ -644,9 +671,17 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.saveItemsElsewhere", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.saveItemsElsewhere("vault") {} } },
     FaultRow("actions.confirmSaveItemsElsewhere", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.confirmSaveItemsElsewhere("vault") {} } },
     move("actions.cancelSaveItemsElsewhere", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelSaveItemsElsewhere("vault") } },
+    FaultRow("actions.waitingChangeNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.waitingChangeNumber(waitingChange) } },
+    getter("actions.waitingChangeActs") { it.waitingChangeActs },
+    FaultRow("actions.waitingChangeSaid", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.waitingChangeSaid("vault") } },
+    FaultRow("actions.withdrawWaiting", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.withdrawWaiting(1L) {} } },
+    FaultRow("actions.deleteWaitingNow", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.deleteWaitingNow(1L) {} } },
+    FaultRow("actions.closeFrozenMove", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.closeFrozenMove("vault") {} } },
+    FaultRow("actions.confirmVaultSender", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.confirmVaultSender("vault", "user") {} } },
+    FaultRow("actions.sharingSaidAbove", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.sharingSaidAbove() } },
     getter("actions.saveElsewhereAsked") { it.saveElsewhereAsked },
     move("actions.removeFromThisDevice", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.removeFromThisDevice("vault") } },
-    move("actions.confirmRemoveFromThisDevice", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.confirmRemoveFromThisDevice("vault") } },
+    move("actions.confirmRemoveFromThisDevice", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.confirmRemoveFromThisDevice("vault", Int.MAX_VALUE) } },
     move("actions.cancelRemoveFromThisDevice", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.cancelRemoveFromThisDevice("vault") } },
     getter("actions.removeAsked") { it.removeAsked },
     FaultRow("actions.openMembers", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.openMembers("vault") {} } },

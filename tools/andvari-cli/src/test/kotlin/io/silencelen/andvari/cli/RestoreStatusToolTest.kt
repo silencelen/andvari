@@ -14,7 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The tool tells its caller the truth by its status (decided on 23 November 2026): a run that ends with an item the
+ * The tool tells its caller the truth by its status: a run that ends with an item the
  * server refused ends with 1, its printed lines as they were; a `--vaults` id the file does not hold is a wrong argument,
  * 2, said before anything of the restore is sent, written or printed.
  */

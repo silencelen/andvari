@@ -23,7 +23,7 @@ class SharedCodeStatesTest {
 
     @Test
     fun theApprovedWordsComeFromTheSharedCodeAndDidNotChange() {
-        // Each key against the approved entry the desktop used to show for it: the same words, character for character.
+        // Each key against the approved line the desktop used to show for it: the same words, character for character.
         val entries = mapOf(
             CopyKey.SERVER_CREATE_ACCOUNT to "SERVER_CREATE_ACCOUNT.button0",
             CopyKey.SERVER_SIGN_IN to "SERVER_CREATE_ACCOUNT.button1",
@@ -49,7 +49,7 @@ class SharedCodeStatesTest {
 
     @Test
     fun aCompletedDeletionIsCoresNoticeOnTheFirstScreen() {
-        // Core's line, by its key: it reads as unfinished exactly while it awaits the owner's words, like the desktop's own.
+        // Core's line, by its key: it reads as unfinished exactly while it is a draft, like the desktop's own.
         assertEquals(CopyKey.ACCOUNT_DELETED_DONE.awaitingOwner, UiText.of(CopyKey.ACCOUNT_DELETED_DONE).isPlaceholder)
         val first = source("EntryScreens.kt").substringAfter("internal fun FirstRunScreen(").substringBefore("\n}\n")
         assertTrue(first.contains("screen.accountDeleted?.let"))

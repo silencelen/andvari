@@ -1,8 +1,8 @@
 package io.silencelen.andvari.desktop.trust
 
 /**
- * The wording the owner approved on 2026-11-15 (`andvari-copy-2026-11-15/copy.json`, all 28 entries), for the strings
- * the desktop held as placeholders. Each entry is copied exactly; its id is `<copy.json key>.<title|body|buttonN>`.
+ * The final wording, for the strings
+ * the desktop held as placeholders. Each entry is copied exactly; its id is `<key>.<title|body|buttonN>`.
  * `{0}`, `{1}`, … are filled as core fills its sentences ([fillTemplate]). A body of two lines (entries 12, 21, 24, 26)
  * is split at its line break where the two lines stand in different places ([line]).
  *

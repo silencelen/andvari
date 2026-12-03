@@ -17,7 +17,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 
 /**
- * `server.lock` in the data folder (decided on 2026-11-22): the file whose lock says that a running server holds the
+ * `server.lock` in the data folder: the file whose lock says that a running server holds the
  * database. The lock has two parts, both exclusive, both taken through one opening of the file: the first on the file's
  * first byte, the second on its second byte (the two never overlap). The server's start takes the first part after the
  * database is open and caught up and before the server listens; then it cuts the file, writes one line into it through

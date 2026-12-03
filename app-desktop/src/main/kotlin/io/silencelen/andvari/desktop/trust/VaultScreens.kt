@@ -70,12 +70,12 @@ internal fun roleLine(role: RoleInVault): UiText = UiText.ph(
     },
 )
 
-/** A row's name; a vault no key opens has none, and the approved title stands in for it (entry 23). */
+/** A row's name; a vault no key opens has none, and the approved title stands in for it. */
 internal fun vaultRowName(row: SharedVaultRow): String =
     row.name ?: if (row.log == VaultLogState.KEY_MISSING) ApprovedCopy.words("VAULT_KEY_MISSING.title") else vaultSlot(null).text
 
 /**
- * The note on a vault while an ownership offer is open: the approved line (entry 26) where this account made it;
+ * The note on a vault while an ownership offer is open: the approved line where this account made it;
  * where it is offered to this account the design gives no words yet.
  */
 internal fun offerLine(row: SharedVaultRow, o: OwnershipOfferRow, date: DateFormat): UiText =
@@ -127,7 +127,7 @@ internal fun SharedVaultsSection(model: TrustModel, s: AppSnapshot, account: Acc
                 androidx.compose.runtime.SideEffect { drawn(v, line) }
             }
             heldUntilLine(v, date)?.let { Quiet(it) }
-            // The change that waits, as the shared code hands it ([WaitingOnRow]); approved entry 24's second line, the row's
+            // The change that waits, as the shared code hands it ([WaitingOnRow]); the approved text's second line, the row's
             // mark until the server confirms, only where it hands none (a move's own step, say).
             if (v.waiting != null) WaitingOnRow(model, s, v) else if (v.changeWaiting) Quiet(UiText.approvedLine("VAULT_CHANGE_WAITING.body", 1))
             v.frozenMoveClose?.let { FrozenMoveClose(model, s, v, it) }
@@ -291,7 +291,7 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
     var removing by remember(screen.vault.vaultId) { mutableStateOf<MemberRow?>(null) }
     var offering by remember(screen.vault.vaultId) { mutableStateOf<MemberRow?>(null) }
     Say(UiText.phWith(Placeholder.VAULT_MEMBERS_OF, vaultSlot(screen.vault.name)), style = MaterialTheme.typography.titleSmall)
-    // Approved entry 25: core's MEMBERS_MAY_BE_INCOMPLETE in brackets after the heading, the new line under the list.
+    // core's MEMBERS_MAY_BE_INCOMPLETE in brackets after the heading, the new line under the list.
     if (screen.mayBeIncomplete) Quiet(UiText.Plain("(" + CopyKey.MEMBERS_MAY_BE_INCOMPLETE.english + ")"))
     for (m in screen.members) {
         Text(personLine(m.who).shown() + "  ·  " + m.role.name.lowercase())
@@ -323,7 +323,7 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
     // The warning Add raised for a contact whose codes were never compared, here where it was asked for.
     model.membersWarning.collectAsState().value
     model.membersWarningOn(screen)?.let { MembersWarningView(model, s, it) }
-    // Approved entry 26: the dialog before an ownership offer (fixed at 14 days); Cancel is the way out.
+    // the dialog before an ownership offer (fixed at 14 days); Cancel is the way out.
     offering?.let { m ->
         val who = personLine(m.who).shown()
         val name = vaultSlot(screen.vault.name)
@@ -380,7 +380,7 @@ internal fun interface MembersWarningTaps {
 
 internal val LocalMembersWarningTaps = staticCompositionLocalOf { MembersWarningTaps { _, _, _ -> } }
 
-/** A shared-code line ([CopyKey], perhaps awaiting the owner) with its `{0}`, `{1}`, … filled, styled as core marks it. */
+/** A shared-code line ([CopyKey], perhaps still a draft) with its `{0}`, `{1}`, … filled, styled as core marks it. */
 internal fun keyLine(key: CopyKey, vararg values: String): UiText = when {
     key.reserved -> UiText.ph(Placeholder.RESERVED_COPY, key.name, *values)
     key.awaitingOwner -> UiText.Awaiting(fillCopy(key, *values))
@@ -537,7 +537,7 @@ internal fun moveFinishedLines(screen: MoveEverythingScreen): List<UiText> {
 }
 
 /**
- * Move everything to a new vault (§3.13), as the shared code decided it on 2026-11-16: the member the remove dialog
+ * Move everything to a new vault (§3.13), as the shared code has it: the member the remove dialog
  * named, shown as being removed; what moves and why the old vault would be kept, before the start; the new vault's name
  * (not after a stop: the run carries on into the vault it made); the remaining members, ticked only where core offers
  * ticks (a frozen or failed vault, none ticked, with the warning), else a plain list, all added again; progress; a stop

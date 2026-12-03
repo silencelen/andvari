@@ -141,7 +141,7 @@ class IphoneSharingCopyTest {
         /** The removal's question, open for [vaultId], answered yes once its hold is over. */
         fun removeYes(vaultId: String) {
             now += IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS
-            screens.actions.confirmRemoveFromThisDevice(vaultId)
+            screens.actions.confirmRemoveFromThisDevice(vaultId, Int.MAX_VALUE)
             seen()
         }
 

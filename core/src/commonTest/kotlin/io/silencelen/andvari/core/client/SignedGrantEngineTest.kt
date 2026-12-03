@@ -421,7 +421,7 @@ class SignedGrantEngineTest {
         val e2 = SyncEngine(api(server2), again, cache2)
         e2.hydrate()
         e2.sync()
-        // Round 3 (the vouch gate): the swapped-in key is not even held read-only; it is refused as vk_mismatch.
+        // The vouch gate: the swapped-in key is not even held read-only; it is refused as vk_mismatch.
         assertFalse(again.hasVault(w.vaultId), "the vouch does not carry over to a key the server swapped in")
         assertEquals(io.silencelen.andvari.core.crypto.GrantVerdict.VK_MISMATCH, again.grantAnomalies()[w.vaultId])
         assertTrue(server2.selfWraps.isEmpty())
@@ -645,7 +645,7 @@ class SignedGrantEngineTest {
         assertTrue(engine.notices().any { it.kind == "grant-anomaly" && it.reason == "vk_mismatch" })
     }
 
-    // ---- A6 re-review round 2 ----
+    // ---- A6 re-review, part 2 ----
 
     private suspend fun vouchedThenRestart(w: World, row: WireGrant): Pair<Account, Pair<SyncEngine, FakeServer>> {
         val server = FakeServer(feed(w, 9, memberRow(w, 9, v1Seal(w), null)))
@@ -724,7 +724,7 @@ class SignedGrantEngineTest {
         assertTrue(again.isLegacyReadOnly(w.vaultId), "rows pulled by this release are never pre-upgrade evidence")
     }
 
-    // ---- A6 re-review round 3: ONE vouch gate on every key-source path ----
+    // ---- A6 re-review, part 3: ONE vouch gate on every key-source path ----
 
     /** A device that vouched for the real key K (Accept), restarted, then served [rows] in order (warm pulls). */
     private suspend fun vouchedThenServe(w: World, rows: List<WireGrant?>): Triple<Account, SyncEngine, FakeServer> {

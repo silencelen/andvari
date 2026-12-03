@@ -145,7 +145,7 @@ class AppApiSettingsTest {
         assertTrue(on.enabled)
         assertNull(on.enrolment)
         assertNull(app.settings.twoStepKey(enrolment), "the key is readable only while its enrolment is on show")
-        // A code alone no longer turns it off (decided on 2026-11-16): the fake answers as the engine does.
+        // A code alone no longer turns it off: the fake answers as the engine does.
         assertEquals(TwoStepResult.PASSWORD_NEEDED, await { app.settings.turnOffTwoStep(on, app.script.authenticatorCode) })
         assertTrue(assertNotNull(app.account.twoStep).enabled)
         // A new key: the code and the password, in the server's order; the old key stays until the new one is confirmed.

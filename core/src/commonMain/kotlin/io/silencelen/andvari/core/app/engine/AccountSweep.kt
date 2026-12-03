@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * The sweep (decided on 2026-11-21): every record kept by the id of an account this device no longer knows anywhere goes,
+ * The sweep: every record kept by the id of an account this device no longer knows anywhere goes,
  * whatever the tie between servers said when something ended. The records are those of [PinStore.ACCOUNT_KEYED]: the
  * identity record, the state copy and its marks, the vault logs, the item engine's records, the recovery mirror and the
  * escrow mark. It only ever removes.
@@ -140,7 +140,7 @@ internal object AccountSweep {
      * - a deletion whose outcome is not known: gone at [origin], and at a server where an end of the person's own of that
      *   account stands (its settling clears that mark);
      * - a deletion begun: gone at [origin].
-     * A mark of an end of the account not finished is no tie that holds (decided on 27 November 2026): an end of the
+     * A mark of an end of the account not finished is no tie that holds: an end of the
      * person's own, and a forgetting begun, a deletion begun or a deletion whose outcome is not known that this end leaves
      * standing. Such a mark, and every other record of that account at the server where it stands (a copy held: at an
      * address an end there reaches, [ownEndTakes]), may go or stay: such records alone cannot tell.

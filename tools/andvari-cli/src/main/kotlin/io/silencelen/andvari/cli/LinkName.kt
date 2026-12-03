@@ -3,7 +3,7 @@ package io.silencelen.andvari.cli
 import io.silencelen.andvari.core.trust.TrustGrammar
 
 /**
- * The name an account goes by in its links (decided on 2026-11-17: a device never invents it). The server serves no
+ * The name an account goes by in its links (a device never invents it). The server serves no
  * account its own name, so only the home where the account was made knows it, from the registration (`--name`, or the
  * address's first part there). On any other home, `link create` and `link open` need it first: given as `--name`, or
  * asked once at a terminal; kept on that home for that account; never made up from the address.
@@ -14,7 +14,7 @@ object LinkName {
 
     /**
      * Said, with exit 2 and nothing of a link sent, when the name is not known here and there is no terminal to ask at
-     * (the tool's own sentence, not yet on the wording page). `{0}` the account's address.
+     * (Draft text; final wording to come.). `{0}` the account's address.
      */
     const val NEEDED = "This device doesn't know the name {0} goes by in its links: the account was made on another device, and " +
         "the server doesn't keep that name. Nothing was sent. Give it with --name NAME (this device keeps it for this account); " +

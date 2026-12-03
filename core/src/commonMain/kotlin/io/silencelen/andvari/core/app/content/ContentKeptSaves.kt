@@ -11,7 +11,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /**
- * A save with new files, kept until it is done (owner decision 2026-11-12): the item as it is to be saved, where it
+ * A save with new files, kept until it is done: the item as it is to be saved, where it
  * goes, the revision it was edited from, and the id a new item was given. Its new files (each one's id and key are in
  * [ItemDoc.attachments]) lie beside it, each encrypted under its own key, so a save a lock cut short is finished after
  * the next unlock under the same ids and is never made twice. The old `PendingSave`, field for field.
@@ -48,8 +48,8 @@ internal class KeptSave(
     val refusal: KeptRefusal? = null,
     /**
      * The ids of the rows of its item in the durable queue when it was kept, waiting and refused together: a row of its
-     * item that is not among them was made after it, and only such a row makes this save the older one (decided on 27
-     * November 2026). Null in a record of a build before it, which reads as before: any change of its item that waits
+     * item that is not among them was made after it, and only such a row makes this save the older one.
+     * Null in a record of a build before it, which reads as before: any change of its item that waits
      * makes this save the older one.
      */
     val before: List<String>? = null,

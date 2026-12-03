@@ -17,8 +17,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The lock screen, the first window and the entry screens take the current desktop app's structure (decided on
- * 2026-11-16): its brand head, its sign-in margin, its error bar with "dismiss", the wait named under a sign-in; the
+ * The lock screen, the first window and the entry screens take the current desktop app's structure:
+ * its brand head, its sign-in margin, its error bar with "dismiss", the wait named under a sign-in; the
  * Sharing cards' rows carry their letter; a section that opens on request has its title and a button, as a section.
  */
 class CurrentEntryStructureTest {

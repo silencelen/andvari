@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 
 /**
  * `andvari admin restored` runs SQLite's integrity check on the put-back database before it changes anything, the check the
- * snapshot command runs on a new snapshot (decided on 22 November 2026). A file that fails it is refused with nothing
+ * snapshot command runs on a new snapshot. A file that fails it is refused with nothing
  * changed: the folder's listing and every file's bytes are as they were, no session is ended and no change is counted. The
  * refusals for files left beside the database come first, as before, and the check is not reached.
  */
@@ -112,7 +112,7 @@ class RestoredIntegrityCheckTest {
      * A sound SQLite file that is not a database of this server, and a sound andvari database of another build, each with a
      * rollback-journal header and with a write-ahead header: refused in the check's own opening, before anything opens the
      * file for writing, with the way back, and the folder as it was: its names, every file's bytes, and every time, the
-     * folder's own included (decided on 22 November 2026).
+     * folder's own included.
      */
     @Test fun aSoundDatabaseThatIsNotThisServersIsRefusedBeforeAnyOpenForWriting() = world {
         operator()

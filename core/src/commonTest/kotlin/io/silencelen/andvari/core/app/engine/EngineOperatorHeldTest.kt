@@ -39,8 +39,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The owner's decision of 2026-11-16: "When a handover makes someone's account the server's operator: what happens to that
- * account on their phone? Stop using it at once, keep the copy locked, let the person remove it." On a phone, a verified
+ * When a handover makes someone's account the server's operator, that
+ * account is stopped on their phone at once, its copy is kept locked, and the person is let remove it. On a phone, a verified
  * card naming the account as the operator stops the account (nothing more sent), keeps its copy locked (nothing deleted,
  * nothing opens it) and lets the person remove it; a lying server can neither cause that state nor any deletion.
  */

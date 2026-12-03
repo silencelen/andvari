@@ -15,8 +15,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * What this device remembers of a decline given to an invitation to a vault whose kept copy it holds (decided on
- * 24 November 2026): the decline keeps the copy open for the add it answered, as an answer the server refused does, and
+ * What this device remembers of a decline given to an invitation to a vault whose kept copy it holds:
+ * the decline keeps the copy open for the add it answered, as an answer the server refused does, and
  * the memory ends as that one's ends. An accept whose outcome is not known opens the copy too, also after the next sync,
  * and a decline after it keeps it open; whatever the syncs after a decline bring, the copy stays open for its add; a
  * later add is asked afresh and closes the copy; a trust engine started afresh remembers nothing; and an adoption ends
@@ -113,7 +113,7 @@ class KeptCopyDeclineMemoryTest {
 
     /**
      * An accept whose outcome is not known opens the copy for its add, as a decline does, also after the next sync, where
-     * the same add is asked again (decided on 24 November 2026); a decline after it, whose record and leave are not known,
+     * the same add is asked again; a decline after it, whose record and leave are not known,
      * keeps the copy open, and three syncs later it is still open and the same add is still there to be answered.
      */
     @Test

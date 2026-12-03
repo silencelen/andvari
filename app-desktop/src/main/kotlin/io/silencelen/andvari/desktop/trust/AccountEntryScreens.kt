@@ -79,7 +79,7 @@ internal fun SignUpCodeScreen(model: TrustModel, s: AppSnapshot, screen: EntrySc
     AuthColumn {
         WindowHead(null, screen.instance, UiText.Plain(screen.email))
         Quiet(UiText.of(CopyKey.EMAIL_CHECK_SPAM))
-        // Above the code field: core's line (awaiting the owner's wording), true also for an address that has an account.
+        // Above the code field: core's line (a draft, until it has its words), true also for an address that has an account.
         Say(screen.codeLine)
         Field(UiText.ph(Placeholder.CODE_FIELD), code, mono = true, onEnter = { submit() }) { code = it }
         Main(UiText.ph(Placeholder.VERIFY_CODE), enabled = code.isNotBlank() && !s.busy, busy = s.busy) { submit() }

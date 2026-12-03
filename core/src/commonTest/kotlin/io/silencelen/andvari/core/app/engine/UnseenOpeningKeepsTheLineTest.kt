@@ -549,7 +549,7 @@ class UnseenOpeningKeepsTheLineTest {
         }
     }
 
-    /** The line outlasts a confirmed sign-out: the next sign-in of the same account tells it (decided on 27 November 2026). */
+    /** The line outlasts a confirmed sign-out: the next sign-in of the same account tells it. */
     @Test fun aConfirmedSignOutAfterAnUnseenOpeningKeepsTheLineForTheNextSignIn() = runBlocking<Unit> {
         for ((device, bed) in inMemory.map { it.first }.withIndex()) {
             val server = Server(FakeInstance(crypto))

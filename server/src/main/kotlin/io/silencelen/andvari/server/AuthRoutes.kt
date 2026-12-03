@@ -166,7 +166,7 @@ internal fun refreshDraw(s: Services, hash: String?, now: Long): RefreshDraw {
             ?: return@read RefreshDraw.Address
         when {
             // A replaced token the grace would answer ([graceEntry]) draws the caller address's allowance, as on the
-            // released line (decided on 2026-11-17): the grace is an answer, not a free door, and without a draw one
+            // released line: the grace is an answer, not a free door, and without a draw one
             // signed-in person could repeat it without end, each time taking the server's database lock. Drawn per
             // address, a thief spends only their own address's allowance.
             row[2] != null && graceEntry(s, c, hash, row[1] as String) != null -> RefreshDraw.Address
@@ -201,7 +201,7 @@ private fun graceEntry(s: Services, c: Connection, hash: String, deviceId: Strin
  * the reuse rule applies.
  *
  * Each answer is recorded as `refresh_grace` (the account, the device and the caller's address, nothing else), as on the
- * released line (decided on 2026-11-17): a replaced token presented again and answered is something the operator and the
+ * released line: a replaced token presented again and answered is something the operator and the
  * person can see, since the reuse rule would otherwise have treated it as stolen.
  */
 internal fun graceAnswer(s: Services, c: Connection, hash: String, userId: String, deviceId: String, ip: String): TokenPair? {
@@ -222,7 +222,7 @@ fun loginUserByEmail(c: Connection, email: String): LoginUser? =
     }
 
 /**
- * How a back-off's refusals are traced (decided on 2026-11-17): one audit record per key per period, never one per
+ * How a back-off's refusals are traced: one audit record per key per period, never one per
  * refused request. The back-offs' period is their longest lock (fifteen minutes); a deletion refused over a moved log is
  * traced once per account per hour, the window of the deletion's own limits.
  */
@@ -314,7 +314,7 @@ fun Route.authRoutes(s: Services) {
      * `new_device` email. The write is a compare-and-swap on the verifier, so a credential changed in
      * between fails the login.
      *
-     * **The kind of a row decides, not the caller's word** (decided on 2026-11-17): a row is a browser's when it was made
+     * **The kind of a row decides, not the caller's word**: a row is a browser's when it was made
      * with the platform `web` (`devices.platform`, set when the row is made and never changed). A sign-in that claims
      * another kind than its row's is treated by its row's kind: a caller that says `web` on a row made as an app's ends the
      * row's earlier sessions as any app's sign-in does, and a session minted on a browser's row is a web session whatever
@@ -428,7 +428,7 @@ fun Route.authRoutes(s: Services) {
      * of a consumed one revokes the whole device session (`401 refresh_reuse`, audited). The new session
      * keeps the platform it was minted for (a web session stays a web session) and its password time.
      *
-     * **The grace for a repeated refresh** ([RefreshGrace], decided on 2026-11-17): a replaced token presented again on
+     * **The grace for a repeated refresh** ([RefreshGrace]): a replaced token presented again on
      * its own device row within sixty seconds of its replacement (sixty inclusive), while the pair that replaced it has
      * authenticated nothing and its session is neither ended nor refreshed, is answered with that same pair and is no
      * reuse; each such answer is audited `refresh_grace`. Later, or once the pair was used, the reuse rule stands as it is.
@@ -551,7 +551,7 @@ fun Route.authRoutes(s: Services) {
 
     /**
      * `POST /account/totp/setup` (spec 03 §2). Always the password proof first, on every account and every session
-     * (decided on 2026-11-17: before, a session a password login had minted less than ten minutes earlier could set
+     * (before, a session a password login had minted less than ten minutes earlier could set
      * up a first factor without it, so whoever took such a session could add a factor of their own and the owner
      * could then not sign in anew). `currentAuthKey` is checked, on the proofs' back-off, before anything else about
      * the request or the account is looked at: missing (or a body that is not the route's shape) is

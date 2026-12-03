@@ -311,7 +311,7 @@ internal class ContentSaves(
         val here = OriginCanon.canonicalOrigin(origin)
         for ((id, bytes) in entries) {
             // An entry filed for another account (another id, or this id at another server) is that account's: it waits,
-            // sealed, for its next sign-in, neither removed nor counted here (decided on 26 November 2026).
+            // sealed, for its next sign-in, neither removed nor counted here.
             val outside = QueueEntries.decode(bytes)
             if (outside != null && (outside.userId != records.userId || outside.origin != here)) continue
             val login = open(origin, bytes, now)

@@ -34,8 +34,8 @@ import kotlin.test.assertTrue
 
 /**
  * The logins the phone caught ("Save to andvari?") wait in one save queue for every account on the phone, each sealed
- * to the account it was caught for. Each of three ends removes only the entries of the account that goes (decided on 26
- * November 2026): "Forget this server" those of every account of that server on this device, a deletion the server
+ * to the account it was caught for. Each of three ends removes only the entries of the account that goes:
+ * "Forget this server" those of every account of that server on this device, a deletion the server
  * confirmed and "Forget the earlier account" those of that account. Another account's entries stay, sealed, for its next
  * sign-in; the published key goes only where it is the going account's own. And the content of one account neither
  * removes nor counts the entries sealed to another. The stand-in engine keeps no save queue beside its accounts and has

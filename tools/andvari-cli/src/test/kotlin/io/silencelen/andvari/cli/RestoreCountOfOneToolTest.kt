@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The tool's lines of a count of one read in the singular, as the desktop app's do (decided on 23 November 2026): a vault
+ * The tool's lines of a count of one read in the singular, as the desktop app's do: a vault
  * of one item, one item the account already holds, one item to restore, one item restored into one vault, one attached
  * file carried, one item the server refused. Counts of none and of more read as before.
  */

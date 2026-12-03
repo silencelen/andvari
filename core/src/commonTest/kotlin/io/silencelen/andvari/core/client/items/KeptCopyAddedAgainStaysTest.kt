@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 /**
  * What the rule of the kept copy while its person is added again (closed only while this device holds an invitation its
- * person can answer, decided on 22 and 23 November 2026) leaves as it was: the copy still goes on its day, also while it
+ * person can answer) leaves as it was: the copy still goes on its day, also while it
  * is closed; an invitation the owner withdraws opens it again until its first day; "Remove from this device" works in
  * every state; and the closed state lives in memory only, so a new start of the trust engine (a start of the app, or the
  * next unlock) opens the copy until its adoption rules ask again.

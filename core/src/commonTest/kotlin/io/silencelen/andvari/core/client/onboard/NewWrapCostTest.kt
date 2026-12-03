@@ -30,7 +30,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
- * Every new wrap of a master password is made at a cost the server takes (spec 01 §7; decided on 2026-11-17): figure by
+ * Every new wrap of a master password is made at a cost the server takes (spec 01 §7): figure by
  * figure the higher of what the account already has and what the server serves, kept inside the client's own limits;
  * where there is no account yet, the served cost. Before, a registration was made at the fixed default and a password
  * change at the caller's cost: on a server whose operator raised the floor, every registration was refused (the

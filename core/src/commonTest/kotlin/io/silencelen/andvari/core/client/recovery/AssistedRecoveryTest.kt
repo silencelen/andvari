@@ -576,7 +576,7 @@ class AssistedRecoveryTest {
     }
 
     /**
-     * The owner's decision of 2026-11-17, a way out through the mailbox: the request may carry the value a code mail
+     * A way out through the mailbox: the request may carry the value a code mail
      * carried. Without one the body has no such field; with one, the field holds it without spaces or dashes and in
      * capitals. The server answers alike, and the flow's answer is the same in both cases (here, as a request).
      */
@@ -616,7 +616,7 @@ class AssistedRecoveryTest {
     }
 
     /**
-     * The rule decided on 2026-11-17: a typed value is brought to its form on the device exactly as on the server, ASCII
+     * The rule: a typed value is brought to its form on the device exactly as on the server, ASCII
      * only. Characters outside ASCII whose capital form is one or two of the alphabet's letters (the long s, the sharp s,
      * the ligatures ff and st) and a full-width letter leave it not a value, refused before anything is sent; so does a
      * space that is not an ASCII space or tab. Before, the device's capitals turned the first four into a value and sent

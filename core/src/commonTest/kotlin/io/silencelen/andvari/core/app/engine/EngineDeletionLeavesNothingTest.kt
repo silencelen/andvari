@@ -317,7 +317,7 @@ class EngineDeletionLeavesNothingTest {
         assertEquals("verified", e.state.get(stateKey))
         assertEquals(AppPhase.ENTRY, a.snapshot.phase)
         assertNull(a.keeper.session)
-        // The account's key record stays, as at a sign-out: the account may still exist (decided on 2026-11-19).
+        // The account's key record stays, as at a sign-out: the account may still exist.
         assertNotNull(a.keeper.knownIdentity(userId))
         assertEquals(listOf(name), e.files.deleted)
         assertFalse(a.accountSettingsPart.deletionOutcomeUnknown(home.origin, userId))

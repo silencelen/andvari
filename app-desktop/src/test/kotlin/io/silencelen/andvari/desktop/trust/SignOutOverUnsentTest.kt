@@ -22,8 +22,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * No copy on this computer is deleted over changes that were not sent without the person being told how many (the
- * rule of 2026-11-17). Each place that signs out (Settings, the lock screen, an account its server signed out and
+ * No copy on this computer is deleted over changes that were not sent without the person being told how many. Each place that signs out (Settings, the lock screen, an account its server signed out and
  * this computer kept, in the journey and above its open vault, and the invitation for another server, whose switch
  * signs out), in each state: changes waiting, sent first or not, locked (this computer cannot tell), nothing waiting.
  * Lines are named by their keys, so these hold whatever their words are.

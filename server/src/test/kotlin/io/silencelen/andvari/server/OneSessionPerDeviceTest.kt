@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * A device has one live session, and the server keeps that rule itself (spec 03 §2, decided on 2026-11-17): a sign-in on
+ * A device has one live session, and the server keeps that rule itself (spec 03 §2): a sign-in on
  * a known device ends that device's earlier sessions in its own transaction. The case that asked for it: a refresh whose
  * answer was lost, then a sign-in on the same device. The client used to end the replaced session with the token it
  * held, which the server had already replaced; the server took that for a stolen token's reuse and ended every session of
@@ -119,7 +119,7 @@ class OneSessionPerDeviceTest {
     }
 
     /**
-     * The browser's exception follows the row, not the caller's word (decided on 2026-11-17). The check's probe: a caller
+     * The browser's exception follows the row, not the caller's word. The check's probe: a caller
      * that says `web` (header and body) on a row made as an app's. Before, the header alone decided, so the earlier session
      * stayed live and the row held two; now the row's kind decides and the earlier session ends. And the other way round: a
      * caller that says `linux` on a row made as a browser's is a browser's tab there, so the other tabs stay, and its

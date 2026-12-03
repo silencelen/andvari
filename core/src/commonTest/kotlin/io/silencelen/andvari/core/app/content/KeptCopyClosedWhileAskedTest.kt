@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
 
 /**
  * A kept copy of a vault the person was removed from, added again before its day: the copy is closed exactly while this
- * device holds an invitation its person can answer now (decided on 23 November 2026). In every other state of being
+ * device holds an invitation its person can answer now. In every other state of being
  * added again it stays an ordinary kept copy: it opens, its ordinary line shows with its day, copying out works, and
  * nothing is written or sent into the vault. Two attacks it closes: a hostile owner who adds a removed person again with
  * a grant that does not open, and a server that withholds the grant row of an honest add, could each close a copy that

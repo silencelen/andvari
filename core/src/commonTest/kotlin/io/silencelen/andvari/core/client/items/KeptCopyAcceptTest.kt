@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * What accepting does with a kept copy (spec 02 §10.6, decided on 24 November 2026). Until its person accepts, the copy
+ * What accepting does with a kept copy (spec 02 §10.6). Until its person accepts, the copy
  * is whole: nothing the server serves about the vault's items changes it. A deletion the server serves for an item the
  * copy holds is recorded beside the copy, until a live row of the item is served, and the record goes with the copy. At
  * the acceptance, what the server served since rules: the copy puts back only an item of which this device holds no

@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 /**
  * A vault's line inside a longer line, and the ends of a restore that stored nothing or stored into several vaults
- * (decided on 23 November 2026): a vault's line ends with a full stop before the sentence that follows it; a vault found
+ *: a vault's line ends with a full stop before the sentence that follows it; a vault found
  * complete says its whole line and that this computer saw it finished; a shared vault whose restore started here and
  * stored nothing says so and stays unticked; a run left with nothing to store says that, not "0 items".
  */

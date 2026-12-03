@@ -23,7 +23,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The sign-out of a copy stopped at a jump of the server's change counter (decided on 23 November 2026: it asks about
+ * The sign-out of a copy stopped at a jump of the server's change counter (it asks about
  * the backup file first), over the fake, by key: what each question says, in order, and where its buttons lead.
  */
 class RestoredStopSignOutTest {

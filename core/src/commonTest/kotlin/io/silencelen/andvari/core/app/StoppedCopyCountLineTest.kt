@@ -5,8 +5,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * The line of the sign-out's check over a copy stopped at a jump of the server's change counter (decided on 26 November
- * 2026): it counts the changes made on this device that the server does not have, as changes that go with this device's
+ * The line of the sign-out's check over a copy stopped at a jump of the server's change counter:
+ * it counts the changes made on this device that the server does not have, as changes that go with this device's
  * copy, one or many; while locked it says that andvari cannot tell how many. A copy that is not stopped keeps its own
  * lines.
  */

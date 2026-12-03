@@ -56,7 +56,7 @@ class AppApiAccountTest {
         assertEquals(AppPhase.ENTRY, app.snapshot.phase)
         assertEquals(FirstRunNotice.OPERATOR_NEEDS_COMPUTER, app.on<EntryScreen.FirstRun>().notice)
         assertNull(app.snapshot.account)
-        // The owner's decision of 2026-11-16, on the fake: the account is held on the first screen until the person removes it.
+        // On the fake, the account is held on the first screen until the person removes it.
         val held = assertNotNull(app.on<EntryScreen.FirstRun>().heldAsOperator)
         assertEquals(CopyKey.OPERATOR_HELD_ON_PHONE, held.line.key)
         // As the engine: stopped while the vault was open, so what was not sent was counted.
@@ -1564,7 +1564,7 @@ class AppApiAccountTest {
         assertNotNull(app.snapshot.keptSignedOut, "the kept account stays as it was")
 
         // Its copy was open before the server ended the session: what waits in it cannot be counted now, so the
-        // sign-out needs the person's second confirmation of the check (rule of 2026-11-17).
+        // sign-out needs the person's second confirmation of the check.
         val check = assertNotNull(app.signOutCheck())
         assertNull(check.unsentChanges)
         assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, await { app.signOut() })

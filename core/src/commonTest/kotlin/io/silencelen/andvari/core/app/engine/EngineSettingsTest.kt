@@ -147,7 +147,7 @@ class EngineSettingsTest {
 
     /**
      * The newest verified card names this account as operator (a handover): a phone stops using it and keeps it locked
-     * (§12.2 rule 7 as the owner decided on 2026-11-16).
+     * (§12.2 rule 7).
      */
     private fun makeOperatorInPin(e: Env, userId: String) {
         val store = PinStore(e.state)

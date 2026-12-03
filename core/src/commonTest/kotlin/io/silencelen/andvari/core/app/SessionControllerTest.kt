@@ -1575,7 +1575,7 @@ open class SessionControllerTest {
         assertEquals(ActionResult.Ok, controller.loadTwoStep())
         assertEquals(TwoStepView(enrolled = true, settingUp = false), controller.state.twoStep)
         assertEquals(ActionResult.NotDone(null), controller.confirmTwoStep("123456"), "nothing is being set up")
-        // The code alone (decided on 2026-11-16): nothing is sent, and the answer says the password is needed.
+        // The code alone: nothing is sent, and the answer says the password is needed.
         assertEquals(ActionResult.NotDone(ItemCopy.TWO_STEP_PASSWORD_NEEDED), controller.disableTwoStep(" 123456 "))
         assertNull(disabledWith, "nothing was sent")
         assertEquals(ActionResult.Ok, controller.disableTwoStep(" 123456 ", PASSWORD))

@@ -102,7 +102,7 @@ class RestoreResumeTest {
             val out = restore(a2)
             // The personal vault's batch was acknowledged in the first run; the shared vault's two items go in now, with
             // Router's attachment; NAS's is not in the file.
-            // The run is for the shared vault only: the personal vault has nothing left (decided on 23 November 2026).
+            // The run is for the shared vault only: the personal vault has nothing left.
             assertTrue(out.contains("restored 2 items into 1 vault; 1 attachment carried; 1 attachment not in the file"), out)
 
             val shared = a2.vaultIds().filter { it != a2.personalVaultId }

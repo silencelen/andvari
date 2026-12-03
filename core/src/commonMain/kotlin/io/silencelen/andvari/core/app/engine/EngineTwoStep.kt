@@ -215,7 +215,7 @@ internal class EngineTwoStep(private val app: EngineAppApi) {
     }
 
     /**
-     * The code alone no longer turns two-step sign-in off (decided on 2026-11-16): nothing is sent, and the answer says the
+     * The code alone no longer turns two-step sign-in off: nothing is sent, and the answer says the
      * master password is needed. Kept so that no app breaks.
      */
     @Suppress("UNUSED_PARAMETER")

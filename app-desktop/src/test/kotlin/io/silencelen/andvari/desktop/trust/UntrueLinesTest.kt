@@ -16,7 +16,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Lines that stood untrue where the desktop showed them (the readings of the wording page, 17 November): each place now
+ * Lines that stood untrue where the desktop showed them (read against the approved wording): each place now
  * says what is so, on a key of its own where the earlier words cannot be kept.
  */
 class UntrueLinesTest {
@@ -89,7 +89,7 @@ class UntrueLinesTest {
         assertEquals(Placeholder.MOVE_NOT_FINISHED_AGAIN, (UiText.forResult(MoveResult.NOT_FINISHED, 0) as UiText.Ph).placeholder)
     }
 
-    /** "Invited by" holds its words from the wording page (entry F17, its third line), with the inviter's name. */
+    /** "Invited by" holds its approved words (third line), with the inviter's name. */
     @Test
     fun invitedByHoldsItsWords() {
         assertEquals("Invited by Bo (as they call themselves)", UiText.ph(Placeholder.INVITED_BY, "Bo").shown())

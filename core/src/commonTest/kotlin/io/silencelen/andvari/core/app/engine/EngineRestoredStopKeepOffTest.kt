@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 
 /**
  * On a computer, "Keep me signed in" turned off while the copy at rest is stopped at a jump of the server's counter: the
- * app interface hands out the question about the backup file first (decided on 23 November 2026), and the person's
+ * app interface hands out the question about the backup file first, and the person's
  * answer to it ([EngineDesktopAppApi.keepOffConfirmed]) ends the stop before the switch-off itself
  * ([EngineAppApi.atRestConsentChanged], then the files deleted).
  */
@@ -87,8 +87,8 @@ class EngineRestoredStopKeepOffTest {
     }
 
     /**
-     * A stopped copy with one change waiting: at the switch-off the change goes with the copy, as at a sign-out (decided on
-     * 26 November 2026). The vault in memory starts from the server's items at 0, and the restored server receives none
+     * A stopped copy with one change waiting: at the switch-off the change goes with the copy, as at a sign-out.
+     * The vault in memory starts from the server's items at 0, and the restored server receives none
      * of the change, inside the switch-off or at a later sync.
      */
     @Test fun aStoppedCopyWithOneChangeWaitingLosesItWithTheCopyAndTheServerNeverReceivesIt() = runBlocking<Unit> {

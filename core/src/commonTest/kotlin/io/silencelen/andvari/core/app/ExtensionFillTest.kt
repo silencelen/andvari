@@ -30,8 +30,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The extensions' side of the record the app hands them ([ExtensionFill] over [FillUnlockRecord], decided on 24
- * November 2026): the gates before any prompt, the platform key's release, the fill snapshot opened with the released
+ * The extensions' side of the record the app hands them ([ExtensionFill] over [FillUnlockRecord]):
+ * the gates before any prompt, the platform key's release, the fill snapshot opened with the released
  * key alone, the fill, the queued save, and what it never does (write the record, touch the fill snapshot, destroy a
  * platform key, send anything). Over in-memory stores and one [TestKeyWrap], which plays the shared platform key; the
  * end-to-end case and those of the app's own records run over the real engine.

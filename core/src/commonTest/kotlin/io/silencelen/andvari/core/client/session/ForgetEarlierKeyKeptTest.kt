@@ -22,7 +22,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /**
- * The forgetting of an earlier account keeps that account's id and identity key (decided on 2026-11-19), and nothing else
+ * The forgetting of an earlier account keeps that account's id and identity key, and nothing else
  * of it, as a record of the server's: it moves with a followed move of the server's address and goes when the server is
  * forgotten. Taken again under that key, the account's own identity record holds the key and the kept record goes, so that
  * a deletion this device runs later leaves nothing of the account, as before.

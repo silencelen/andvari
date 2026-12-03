@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
 
 /**
  * Every hashing cost a server serves passes the whole fence before anything is derived at it: never below the floor,
- * never above the ceiling, and a memory cost that is a whole number of KiB (spec 01 §7; the rule of 2026-11-17). The
+ * never above the ceiling, and a memory cost that is a whole number of KiB (spec 01 §7). The
  * reason given for the KiB clause (the Argon2id engines round a ragged cost differently, so the same password opens on
  * one client and reads as wrong on another) holds for every served cost, not only for a re-key's target and a served
  * wrap's try. Before, the sign-in, the unlock of a kept cost, the session's own proof and the command-line tool's

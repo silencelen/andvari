@@ -6,7 +6,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * A setting the server cannot read stops it at its start, whatever the setting (decided on 2026-11-17): a value that is
+ * A setting the server cannot read stops it at its start, whatever the setting: a value that is
  * present and cannot be read is refused with a line that names the setting and the value; an unset or blank value takes
  * the default, except where a blank value had a meaning of its own (the two lists: blank is "none"). Before, a number that was not a number or out of its range, and a switch that was neither on nor off,
  * quietly took the default (with a warning at most, fatal only under `ANDVARI_STRICT_ENV=1`): "yes" for
@@ -93,7 +93,7 @@ class ConfigSettingsTest {
     }
 
     /**
-     * A blank list keeps the meaning it had (decided on 2026-11-17): a blank `ANDVARI_TRUSTED_PROXY_CIDRS` trusts no
+     * A blank list keeps the meaning it had: a blank `ANDVARI_TRUSTED_PROXY_CIDRS` trusts no
      * proxy, not even loopback, and a blank `ANDVARI_TRUSTED_IP_HEADERS` reads no forwarded header. For a while both took
      * the default, which turned a proxy and a header the operator had switched off back on.
      */

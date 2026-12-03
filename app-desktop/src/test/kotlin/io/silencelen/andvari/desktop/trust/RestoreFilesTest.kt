@@ -73,7 +73,7 @@ internal class RestoreFilesTest : RestoreTestKit() {
         val lines = page(w, again)
         println("STRIPPED|taken unheard preview=$lines")
         // Every item is in the account and nothing was refused: the restore is finished, and the record says so now
-        // (decided on 23 November 2026; before, the vault stayed "in the account" and never ended).
+        // (before, the vault stayed "in the account" and never ended).
         val at = kotlin.test.assertNotNull(again.views.value.preview).vaults.first { it.personal }.restoredAt
         has(lines, ph(Placeholder.RESTORE_RESTORED_AT, "Personal vault: 201 items.", RestoreFlow.dayText(kotlin.test.assertNotNull(at))), ph(Placeholder.RESTORE_NOTHING_LEFT))
         assertEquals(201, personalItems(w))

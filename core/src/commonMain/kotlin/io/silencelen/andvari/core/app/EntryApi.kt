@@ -75,8 +75,8 @@ sealed class EntryScreen private constructor(internal val flow: EntryFlow?) {
          */
         val deletionOutcomeUnknown: DeletionOutcomeUnknownNotice? = null,
         /**
-         * The account on this device that a verified card names as its server's operator, on a phone (the owner's decision
-         * of 2026-11-16): stopped and locked here, its copy kept until the person removes it
+         * The account on this device that a verified card names as its server's operator, on a phone:
+         * stopped and locked here, its copy kept until the person removes it
          * ([EntryApi.removeHeldOperatorAccount]). Shown as long as it stands, through restarts; [EntryApi.dismissNotice]
          * does not take it away. While it stands no other account can be added on this device (one account is kept at a
          * time): the entry answers ANOTHER_ACCOUNT_KEPT. Null otherwise. Additive.
@@ -478,7 +478,7 @@ sealed class EntryScreen private constructor(internal val flow: EntryFlow?) {
     /**
      * §9.3 step 1: "Ask the operator for help". Show [CopyKey.ASK_OPERATOR_WHO_CAN].
      *
-     * The way out through the mailbox (decided on 2026-11-17): below the address, the quiet line [mailboxValueLine]
+     * The way out through the mailbox: below the address, the quiet line [mailboxValueLine]
      * opens the field ([EntryApi.openMailboxValue]); while [mailboxValueOpen] the field is shown, labelled
      * [mailboxValueField], and its text goes with [EntryApi.requestOperatorHelp]. The field stays hidden until the line
      * was opened. What the screen after the request says does not depend on whether a value was given. Additive.
@@ -854,8 +854,8 @@ class HeldOperatorAccount internal constructor(
     val unsentChanges: Int?,
     /**
      * This phone keeps no copy of the account: its server's rules, as last read, allow none on devices, so the vault was
-     * held in memory only, and what waited in it was gone when the phone stopped using the account (decided on
-     * 26 November 2026). False where a copy may be at rest (a copy from before the rule that waits to be deleted, a
+     * held in memory only, and what waited in it was gone when the phone stopped using the account.
+     * False where a copy may be at rest (a copy from before the rule that waits to be deleted, a
      * stopped copy, a policy record that cannot be read): [line] and [removeLine] then say that the copy stays. Additive.
      */
     val keptNoCopy: Boolean = false,
@@ -1133,7 +1133,7 @@ class TrustGatePrompt internal constructor(
     val kitIdentityChanged: Boolean,
     /**
      * The gate was raised for a kit typed by hand ([EntryApi.submitTypedKit]): the address on show is the one the
-     * person read off their kit. Its wording is the owner's approved entry 9: [title] is [CopyKey.GATE_TITLE_KIT_TYPED],
+     * person read off their kit. Its wording: [title] is [CopyKey.GATE_TITLE_KIT_TYPED],
      * [lines] is [CopyKey.GATE_KIT_TYPED_BODY], and the confirm button is [CopyKey.GATE_ITS_THE_SAME].
      */
     val typedKit: Boolean,
@@ -1176,7 +1176,7 @@ class TrustGatePrompt internal constructor(
             return if (kitIdentityChanged) listOf(CopyLine.of(CopyKey.GATE_KIT_IDENTITY_CHANGED)) + body else body
         }
 
-    /** The confirm button, where the design names it: "It's the same" in the device-link wording and for a typed kit (entry 9). */
+    /** The confirm button, where the design names it: "It's the same" in the device-link wording and for a typed kit. */
     val confirmLabel: CopyKey?
         get() = if (wording == TrustGateWording.DEVICE_LINK || (typedKit && wording == TrustGateWording.TYPED_ADDRESS)) CopyKey.GATE_ITS_THE_SAME else null
 }
@@ -1252,7 +1252,7 @@ interface EntryApi {
      * The person removes [account] ([EntryScreen.FirstRun.heldAsOperator]) from this device, after the app's own
      * confirmation that showed [HeldOperatorAccount.removeLine]: this device's copy of it is deleted, and nothing is sent.
      * DONE, then the first screen as for no account; STALE for an [account] no longer on show. The only way that copy
-     * goes (the owner's decision of 2026-11-16).
+     * goes.
      */
     suspend fun removeHeldOperatorAccount(account: HeldOperatorAccount): PlainResult
 
@@ -1465,8 +1465,8 @@ interface EntryApi {
      * account's recovery (§4.4). Nothing is sent before [confirmKitRecovery], and whether the address has an account
      * there and the groups are its kit is the server's one uniform answer to that.
      *
-     * The gate a typed kit raises is the typed-address gate with the kit's own words ([TrustGatePrompt.typedKit],
-     * approved entry 9).
+     * The gate a typed kit raises is the typed-address gate with the kit's own words
+     * ([TrustGatePrompt.typedKit]).
      */
     suspend fun submitTypedKit(screen: EntryScreen.KitEntry, email: String, serverAddress: String, groups: String): KitScanResult
 
@@ -1623,7 +1623,7 @@ enum class InviteResult(override val trouble: Trouble? = null, override val sent
 
     /**
      * A register or enrol link, opened while signed in on that instance. Nothing was sent and the link stays usable.
-     * Show [AccountSnapshot.inviteNotUsed] in place (the owner's approved words, filled by core); the fake and the
+     * Show [AccountSnapshot.inviteNotUsed] in place (approved words, filled by core); the fake and the
      * engine set it with this result.
      */
     NOT_USABLE_SIGNED_IN,

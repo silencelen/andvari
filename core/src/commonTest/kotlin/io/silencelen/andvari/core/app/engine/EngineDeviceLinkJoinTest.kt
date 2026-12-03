@@ -43,7 +43,7 @@ import kotlin.test.assertTrue
 
 /**
  * A device link's end offers "Forget the earlier account on this device" only where the engine's stop names the address
- * AND the account served there is ANOTHER account than the one this device ties the address to (decided on 2026-11-19):
+ * AND the account served there is ANOTHER account than the one this device ties the address to:
  * at the approval, at the ask just before the pickup, and at the pickup's take, once each and never twice. A stop before
  * the pickup carries the link's account id but no served key, so where this device holds a record of that account's key
  * (its identity record, or the record a forgetting kept) it cannot tell a remade account from a substitution, and offers

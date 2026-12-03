@@ -136,8 +136,8 @@ class SharedVaultRow internal constructor(
         get() = if (deleted && purgeAtMs == 0L) CopyLine.of(CopyKey.VAULT_DELETED_NO_DAY) else null
 
     /**
-     * Under [CopyKey.OWNER_OUT_OF_SPACE] while [ownerOutOfSpace]: approved entry 27 ([CopyKey.OWNER_OUT_OF_SPACE_YOURS])
-     * when this account owns the vault in the verified log, entry 28 ([CopyKey.OWNER_OUT_OF_SPACE_THEIRS]) when someone
+     * Under [CopyKey.OWNER_OUT_OF_SPACE] while [ownerOutOfSpace]: [CopyKey.OWNER_OUT_OF_SPACE_YOURS]
+     * when this account owns the vault in the verified log, [CopyKey.OWNER_OUT_OF_SPACE_THEIRS] when someone
      * else does. Null otherwise. Derived from [role], which said it already.
      */
     val outOfSpaceLine: CopyLine?

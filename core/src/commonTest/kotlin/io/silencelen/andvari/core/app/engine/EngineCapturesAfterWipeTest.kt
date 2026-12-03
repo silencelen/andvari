@@ -56,7 +56,7 @@ import kotlin.test.assertTrue
 
 /**
  * Logins the Android app caught, after a server's policy that forbids keeping data on the device removed the copy
- * (they stay on the phone until the person answers them, decided on 2026-11-18), against a server whose item plane
+ * (they stay on the phone until the person answers them), against a server whose item plane
  * stores what it is sent and serves it back at every sync, as a real server does. A caught login is sent at most once
  * however many unlocks follow; one that needs no answer is saved by itself; one that waits for the person's answer
  * shows as that; none is lost.

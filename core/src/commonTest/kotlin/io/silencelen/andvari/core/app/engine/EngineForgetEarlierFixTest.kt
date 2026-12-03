@@ -32,7 +32,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17), what a review of it found: every record the device
+ * "Forget the earlier account on this device", what a review of it found: every record the device
  * keeps for the server under the earlier account's user id goes with it, and nothing of another account, of the server or of
  * the device's own row; a forgetting begun is finished, by the next tap or at the next start, also after a store that failed
  * part-way or a stop right after the keeper's call; and the confirmation says of a copy held here that it is deleted, also
@@ -177,7 +177,7 @@ class EngineForgetEarlierFixTest {
         // knows it, and an end keeps what the device's sweep of accounts it no longer knows would keep.
         assertEquals(expected.filterNot { k -> k == "ovh.identity|$a" || keptByIdAlone.any { p -> k == p + a || k.startsWith("$p$a|") } }.sorted(), (before.keys - after.keys).sorted(), "removed")
         // Added: the mark for the notice at the next take under the address, which names no account; and the one record the
-        // forgetting keeps of the earlier account: its id and identity key, as the server's (decided on 2026-11-19).
+        // forgetting keeps of the earlier account: its id and identity key, as the server's.
         assertEquals(listOf(EngineAppApi.REMEMBERED_PREFIX + "$o|$alice", kept(o, a)).sorted(), (after.keys - before.keys).sorted(), "added")
         assertEquals(alice, after[EngineAppApi.REMEMBERED_PREFIX + "$o|$alice"])
         assertEquals(emptyList(), after.keys.filter { it in before && before[it] != after[it] && it != EngineAppApi.HELD_KEY }.sorted(), "changed")

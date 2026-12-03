@@ -555,7 +555,7 @@ class Commands(private val c: Ctx) {
     }
 
     /**
-     * "Forget the earlier account on this device" (decided on 2026-11-17), offered by a refusal of another account under an
+     * "Forget the earlier account on this device", offered by a refusal of another account under an
      * address this home ties to an earlier one ([EARLIER_ACCOUNT_REFUSED]). Local only, nothing is sent. Without `--yes` it
      * says exactly what would go and changes nothing; with it, the earlier account's records go ([Host.forgetEarlier]) and
      * its identity key, the pin and every other account stay. A forgetting a stopped run began is finished first.
@@ -2108,7 +2108,7 @@ class Commands(private val c: Ctx) {
      * device record, every record keyed by the account's user id, and every record of this server keyed by its email or
      * device id (the engine's account records, the identity record included, as the apps forget it on a deletion; the
      * tool's names), and the remembered account; nothing of another server, whatever address it keeps there. Then
-     * (decided on 2026-11-19) the server goes too, its pin and every record of it ([Host.forgetServer]), only where this
+     * the server goes too, its pin and every record of it ([Host.forgetServer]), only where this
      * home keeps nothing of another account there ([Host.otherAccountKept]); otherwise the server and the other account's
      * records stay. Answers what is said.
      */
@@ -2209,7 +2209,7 @@ class Commands(private val c: Ctx) {
             "disable" -> done(op.disable(userOf(a.pos(2, "the account")), a.opt("reason") ?: "other", pw()))
             "enable" -> done(op.enable(userOf(a.pos(2, "the account")), pw()))
             "delete" -> {
-                // The one reason the server takes (owner policy 2026-11-15) is a switch, so no other value can be given.
+                // The one reason the server takes is a switch, so no other value can be given.
                 if (a.opt("under-minimum-age") != null) throw CliError("--under-minimum-age is a switch and takes no value; nothing was sent", 2)
                 if (a.opt("reason") != null) throw CliError(
                     "operator delete takes no --reason: the only reason the server records is --under-minimum-age; nothing was sent", 2,

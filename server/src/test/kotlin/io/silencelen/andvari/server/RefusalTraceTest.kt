@@ -12,7 +12,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * A refusal by a limit leaves a trace an operator can see (decided on 2026-11-17): one audit record when an address or a
+ * A refusal by a limit leaves a trace an operator can see: one audit record when an address or a
  * device runs into its back-off's wait, and one when an account deletion is refused because a vault's log moved on,
  * each once per period and never once per request, so a flood of refused requests cannot fill the log. Before, such a
  * refusal wrote nothing: past the fifth wrong sign-in the operator saw only counts of 429 answers.

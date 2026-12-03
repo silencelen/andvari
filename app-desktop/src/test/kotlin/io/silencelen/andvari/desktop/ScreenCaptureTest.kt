@@ -11,7 +11,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The owner's decision of 2026-11-16: on Windows every window of the app is hidden from screen capture
+ * On Windows every window of the app is hidden from screen capture
  * before its first frame, unless the person allowed capture on this computer in Settings; elsewhere nothing pretends.
  * The native call sits behind [CaptureShield], faked here; what this cannot show must be checked on a real Windows
  * computer.

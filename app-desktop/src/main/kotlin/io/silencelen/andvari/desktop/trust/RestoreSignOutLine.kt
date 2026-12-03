@@ -10,7 +10,7 @@ import androidx.compose.runtime.Composable
 @Composable
 internal fun unfinishedRestore(model: TrustModel): Boolean = guardedRead(null, false) { model.api.restores.unfinishedRestore() }
 
-/** The draft line of such a question while the record does not show the restore as finished (decided on 23 November 2026). */
+/** The draft line of such a question while the record does not show the restore as finished. */
 @Composable
 internal fun UnfinishedRestoreLine(model: TrustModel) {
     if (unfinishedRestore(model)) Say(UiText.ph(Placeholder.RESTORE_UNFINISHED_AT_SIGN_OUT), color = MaterialTheme.colorScheme.error)

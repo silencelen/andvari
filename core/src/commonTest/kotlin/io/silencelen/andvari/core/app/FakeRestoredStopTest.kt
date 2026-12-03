@@ -76,7 +76,7 @@ class FakeRestoredStopTest {
         val signedIn = assertNotNull(app.storedSession).second
         app.script.jumpStopsTheCopy()
         assertEquals(lines, app.account().restoredStop.map { it.key })
-        // Asked as the sign-out asks (decided on 26 November 2026): unconfirmed, nothing goes; confirmed, it ends the stop.
+        // Asked as the sign-out asks: unconfirmed, nothing goes; confirmed, it ends the stop.
         assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, await { app.instance.forgetServer(assertNotNull(app.snapshot.instance)) })
         val check = assertNotNull(app.instance.forgetServerCheck(assertNotNull(app.snapshot.instance)))
         assertEquals(PlainResult.DONE, await { app.instance.forgetServerConfirmed(check) })
@@ -119,8 +119,8 @@ class FakeRestoredStopTest {
     }
 
     /**
-     * The Cancel of a request for the operator's help still goes from a stopped copy, as on the engine (decided on 26
-     * November 2026), and the alert says so under its line; before the stop the alert has no such line.
+     * The Cancel of a request for the operator's help still goes from a stopped copy, as on the engine,
+     * and the alert says so under its line; before the stop the alert has no such line.
      */
     @Test
     fun theCancelStillGoesFromAStoppedCopyAndTheAlertSaysSo() {

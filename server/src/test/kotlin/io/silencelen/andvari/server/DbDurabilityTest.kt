@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
  * `changes` rev and the `mutations` idempotency row commit together — and the client then drops
  * that mutation from its outbox. Under WAL + `synchronous=NORMAL` such a commit is acknowledged
  * before any fsync and can roll back on power loss, taking the dedup row that would have let a
- * replay happen with it, so an acknowledged save is silently lost. The owner's call is
+ * replay happen with it, so an acknowledged save is silently lost. The choice is
  * `synchronous=FULL`: one fsync per commit, bought with throughput nobody at household scale is
  * spending.
  *

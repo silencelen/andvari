@@ -196,7 +196,7 @@ class MoveStoredNotice internal constructor(
     val copiedLine: CopyLine? = null,
     /**
      * How many of the person's own deletions, waiting when the old vault closed, the move carried into [intoName] without a
-     * question (decided on 2026-11-17): such an item counts neither in [added] nor in [changed], and its earlier copy is in
+     * question: such an item counts neither in [added] nor in [changed], and its earlier copy is in
      * [intoName]'s trash for thirty days. Show [carriedLine] with the notice while it is not null. Additive.
      */
     val deletionsCarried: Int = 0,

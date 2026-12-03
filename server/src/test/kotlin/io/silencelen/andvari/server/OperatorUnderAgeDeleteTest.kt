@@ -12,7 +12,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The one exception to the operator's 30-day wait (spec 03 §7.1; owner policy 2026-11-15): a deletion that
+ * The one exception to the operator's 30-day wait (spec 03 §7.1): a deletion that
  * states `reason: "under_minimum_age"` of a disabled account proceeds at once, is audited with the reason on
  * the operator's own row (which outlives the account), and sends `account_deleted_by_operator`. Every other
  * reason, a missing reason, an active account and a non-operator are refused as before.

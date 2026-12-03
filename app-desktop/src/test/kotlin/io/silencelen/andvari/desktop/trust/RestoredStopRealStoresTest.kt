@@ -51,7 +51,7 @@ import kotlin.test.assertTrue
 
 /**
  * A copy stopped at a jump of the server's change counter, over the shared code's real engine and this computer's real
- * stores ([DesktopHome]) as [TrustSeam] wires them: only its person's own end deletes it (decided on 24 November 2026).
+ * stores ([DesktopHome]) as [TrustSeam] wires them: only its person's own end deletes it.
  * The answers to the computer's other questions and a server's policy leave it at rest with its mark; the switch "Keep
  * me signed in" stays as it was, and nothing says that a copy was removed. Each case shows first that the same answer
  * deletes a copy that is not stopped.

@@ -131,9 +131,9 @@ class IphoneSharingRemoveTest {
             seen()
         }
 
-        /** The confirming action called directly, as no press of the page calls it. */
+        /** The confirming action called directly, as no press of the page calls it, for any count lost. */
         fun confirm(vaultId: String) {
-            screens.actions.confirmRemoveFromThisDevice(vaultId)
+            screens.actions.confirmRemoveFromThisDevice(vaultId, Int.MAX_VALUE)
             seen()
         }
 
@@ -472,7 +472,7 @@ class IphoneSharingRemoveTest {
             val cover = covers[n]
             val b = questionOpen(cover)
             coverAndUncover(b, cover)
-            b.screens.actions.confirmRemoveFromThisDevice(VAULT_A)
+            b.screens.actions.confirmRemoveFromThisDevice(VAULT_A, Int.MAX_VALUE)
             if (b.api.asked.isNotEmpty()) red += "${cover.what}: a yes at once dropped"
             val ids = b.ids()
             if (remove(VAULT_A) !in ids || removeAsk(VAULT_A) in ids) red += "${cover.what}: drawn $ids"
@@ -823,6 +823,178 @@ class IphoneSharingRemoveTest {
         assertEquals(1, countedTexts(b.all()).size)
         assertEquals(emptyList(), b.api.asked)
         b.crashes.none()
+    }
+
+    /**
+     * Attack: a yes drawn while nothing would be lost, kept or tapped as the count rises, that removes the copy with the
+     * changes it never named; the question closed by that refusal; the new count's yes acting inside a hold not started again.
+     */
+    @Test
+    fun aYesDrawnWhileNothingWouldBeLostRemovesNothingOnceMoreWould() {
+        val b = Bed()
+        b.open()
+        b.stand(vault(VAULT_A, save = false, lost = 0), vault(VAULT_B, save = false, lost = 1))
+        b.now = 10_000
+        b.tap(remove(VAULT_A))
+        assertRemoveQuestion(b.question(VAULT_A).question, 0, "opened")
+        val plain = b.question(VAULT_A).yes.tap
+        b.now = 10_000 + HOLD
+        b.stand(vault(VAULT_A, save = false, lost = 4), vault(VAULT_B, save = false, lost = 1))
+        plain.press(emptyMap())
+        assertEquals(emptyList(), b.api.asked, "the yes of the earlier question")
+        assertEquals(VAULT_A, b.screens.actions.removeAsked, "the question stays open")
+        assertRemoveQuestion(b.question(VAULT_A).question, 4, "drawn with the count")
+        b.now = 10_000 + HOLD + 1
+        plain.press(emptyMap())
+        b.seen()
+        assertEquals(emptyList(), b.api.asked, "kept, pressed again")
+
+        val counted = b.question(VAULT_A).yes.tap
+        b.now = 10_000 + HOLD + 1 + HOLD - 1
+        counted.press(emptyMap())
+        assertEquals(emptyList(), b.api.asked, "inside the hold started again")
+        assertEquals(VAULT_A, b.screens.actions.removeAsked)
+        b.now = 10_000 + HOLD + 1 + HOLD
+        val standing = vault(VAULT_A, save = false, lost = 4)
+        b.stand(standing, vault(VAULT_B, save = false, lost = 1))
+        counted.press(emptyMap())
+        counted.press(emptyMap())
+        plain.press(emptyMap())
+        b.seen()
+        assertEquals(listOf(REMOVE), b.api.asked.map { it.first }, "once")
+        assertSame(standing, b.api.asked[0].second, "the row that stands")
+        assertNull(b.screens.actions.removeAsked)
+        b.crashes.none()
+
+        val c = Bed()
+        c.open()
+        c.stand(vault(VAULT_A, save = false, lost = 0))
+        c.now = 10_000
+        c.tap(remove(VAULT_A))
+        c.now = 10_000 + HOLD
+        c.stand(vault(VAULT_A, save = false, lost = 2))
+        val risen = c.question(VAULT_A).yes.tap
+        risen.press(emptyMap())
+        c.now = 10_000 + 2 * HOLD - 1
+        risen.press(emptyMap())
+        assertEquals(emptyList(), c.api.asked, "the new count's own yes, inside the hold of the new picture")
+        c.now = 10_000 + 2 * HOLD
+        c.stand(vault(VAULT_A, save = false, lost = 1))
+        risen.press(emptyMap())
+        c.seen()
+        assertEquals(listOf(REMOVE), c.api.asked.map { it.first }, "a count that fell starts no hold")
+        c.crashes.none()
+    }
+
+    /** Attack: a person kept from the removal although less would be lost than the question said. */
+    @Test
+    fun aYesActsOnceWhereLessWouldBeLostThanItsQuestionSaid() {
+        for (after in listOf(2, 0, -1)) {
+            val b = Bed()
+            b.open()
+            b.stand(vault(VAULT_A, save = false, lost = 4))
+            b.now = 10_000
+            b.tap(remove(VAULT_A))
+            val yes = b.question(VAULT_A).yes.tap
+            val standing = vault(VAULT_A, save = false, lost = after)
+            b.stand(standing)
+            b.now = 10_000 + HOLD
+            yes.press(emptyMap())
+            yes.press(emptyMap())
+            b.seen()
+            assertEquals(listOf(REMOVE), b.api.asked.map { it.first }, "$after: once")
+            assertSame(standing, b.api.asked[0].second, "$after: the row that stands")
+            assertNull(b.screens.actions.removeAsked, "$after: closed")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: a count that stays and yet starts the hold again, a second question at once, a yes kept after its question. */
+    @Test
+    fun aYesForTheCountThatStandsKeepsEveryGuardOfTheRemoval() {
+        val b = Bed()
+        b.open()
+        val rows = arrayOf(vault(VAULT_A, save = false, lost = 3), vault(VAULT_B, save = false, lost = 3))
+        b.stand(*rows)
+        b.now = 10_000
+        b.tap(remove(VAULT_A))
+        val yes = b.question(VAULT_A).yes.tap
+        b.now = 10_000 + HOLD - 1
+        b.stand(*rows)
+        yes.press(emptyMap())
+        assertEquals(emptyList(), b.api.asked, "inside the hold")
+        assertEquals(VAULT_A, b.screens.actions.removeAsked)
+
+        b.tap(remove(VAULT_B))
+        assertEquals(VAULT_B, b.screens.actions.removeAsked, "one question at a time")
+        b.now = 10_000 + 3 * HOLD
+        yes.press(emptyMap())
+        assertEquals(emptyList(), b.api.asked, "a yes of the question gone")
+        val other = b.question(VAULT_B).yes.tap
+        b.no(VAULT_B)
+        other.press(emptyMap())
+        yes.press(emptyMap())
+        b.seen()
+        assertEquals(emptyList(), b.api.asked, "kept after the cancel")
+        assertNull(b.screens.actions.removeAsked)
+
+        b.now = 100_000
+        b.tap(remove(VAULT_A))
+        val again = b.question(VAULT_A).yes.tap
+        b.now = 100_000 + HOLD - 1
+        again.press(emptyMap())
+        b.stand(*rows)
+        assertEquals(emptyList(), b.api.asked, "inside the hold")
+        b.now = 100_000 + HOLD
+        again.press(emptyMap())
+        again.press(emptyMap())
+        b.seen()
+        assertEquals(listOf(REMOVE), b.api.asked.map { it.first }, "once, the hold counted from the opening")
+        assertEquals(VAULT_A, b.api.asked[0].second.vaultId)
+        b.crashes.none()
+    }
+
+    /** Attack: a yes for one copy, with a count as large as any, that removes the copy whose question stands. */
+    @Test
+    fun aYesForOneCopyNeverRemovesTheOther() {
+        val b = Bed()
+        b.open()
+        b.stand(vault(VAULT_A, save = false, lost = 0), vault(VAULT_B, save = false, lost = 5))
+        b.now = 10_000
+        b.tap(remove(VAULT_B))
+        b.now = 10_000 + HOLD
+        for (lost in listOf(-1, 0, 5, Int.MAX_VALUE)) b.screens.actions.confirmRemoveFromThisDevice(VAULT_A, lost)
+        b.seen()
+        assertEquals(emptyList(), b.api.asked, "the other copy's question")
+        assertEquals(VAULT_B, b.screens.actions.removeAsked)
+        b.screens.actions.confirmRemoveFromThisDevice(VAULT_B, 4)
+        b.seen()
+        assertEquals(emptyList(), b.api.asked, "less than would be lost")
+        assertEquals(VAULT_B, b.screens.actions.removeAsked)
+        b.now = 10_000 + 2 * HOLD
+        b.question(VAULT_B).yes.tap.press(emptyMap())
+        b.seen()
+        assertEquals(listOf(VAULT_B), b.api.asked.map { it.second.vaultId }, "its own copy, once")
+        b.crashes.none()
+    }
+
+    /** Attack: a count below zero taken as more than none, or none as more than one below zero. */
+    @Test
+    fun noneAndLessThanNoneAreOneForTheYes() {
+        for ((drawn, standing) in listOf(0 to -1, -1 to 0, -3 to -1)) {
+            val b = Bed()
+            b.open()
+            b.stand(vault(VAULT_A, save = false, lost = drawn))
+            b.now = 10_000
+            b.tap(remove(VAULT_A))
+            val yes = b.question(VAULT_A).yes.tap
+            b.stand(vault(VAULT_A, save = false, lost = standing))
+            b.now = 10_000 + HOLD
+            yes.press(emptyMap())
+            b.seen()
+            assertEquals(listOf(REMOVE), b.api.asked.map { it.first }, "$drawn then $standing")
+            b.crashes.none()
+        }
     }
 }
 

@@ -59,8 +59,8 @@ internal fun openInviteLine(r: InviteResult, retryAfterSeconds: Int = 0): UiText
 internal fun LinksSection(model: TrustModel, s: AppSnapshot, account: AccountSnapshot) {
     val answers = @Composable {
         account.opened?.let { OpenedInviteView(model, s, it) }
-        // A link to create an account on the server this computer is signed in to: the owner's approved sentence (entry
-        // 7), filled by core with that server's pinned name and address, in place of the invite; put away by dismissOpened.
+        // A link to create an account on the server this computer is signed in to: the approved sentence,
+        // filled by core with that server's pinned name and address, in place of the invite; put away by dismissOpened.
         account.inviteNotUsed?.let { line ->
             Say(line)
             Quieter(UiText.ph(Placeholder.INVITE_NOT_USED_DISMISS), enabled = !s.busy) { model.act { links.dismissOpened() } }

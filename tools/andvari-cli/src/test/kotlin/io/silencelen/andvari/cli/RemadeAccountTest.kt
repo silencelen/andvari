@@ -16,7 +16,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * An account deleted elsewhere and made again under an address this home knows (decided on 2026-11-17), over the real
+ * An account deleted elsewhere and made again under an address this home knows, over the real
  * server. The tool ties an address to an account only by its saved session (`cli.session|<origin>|<email>`, with the
  * account's id), and keeps each account's identity key (`cli.identity|<origin>|<userId>`). Where a flow is served another
  * account id under the tied address, it stops with both possibilities and offers `forget-earlier-account`; where it is

@@ -294,7 +294,7 @@ class TrustModel(
         if (last?.busy != true) return
         // Whether the change went through is not known (the content answers "not done" once closed): never "do it again".
         // Cut by the server's end only where andvari did not lock: a lock of its own in a session the server had ended
-        // earlier is the lock (the check of 2026-11-18).
+        // earlier is the lock.
         if (s.phase == AppPhase.LOCKED) saidFlow.value = Said(placeOf(s), null, changeCutLine(s))
     }
 
@@ -531,7 +531,7 @@ class TrustModel(
     internal val kitResult: StateFlow<KitResult?> get() = kitResultFlow
 
     /**
-     * An open vault, a lock (which takes every kit on show off the screen, this one too: decided on 2026-11-17),
+     * An open vault, a lock (which takes every kit on show off the screen, this one too),
      * or a kit this computer keeps, means the kit the answer belonged to is over: the answer goes.
      */
     private fun kitResultFollows(s: AppSnapshot) {
@@ -564,7 +564,7 @@ class TrustModel(
      * Locks what [lockable] holds; a kit this computer did not keep goes with the lock, and so does its kept answer. A
      * print of the kit goes too ([dropKitPrints]), and what the app put on the clipboard is cleared here, at every lock:
      * a lock of a kit shown with a refusal and no session established leaves the phase as it was, so the clear that
-     * follows a phase change (TrustApp) does not come there (the check of 2026-11-18).
+     * follows a phase change (TrustApp) does not come there.
      */
     private fun lockHere(s: AppSnapshot) {
         if (showsNotKeptKit(s)) kitResultFlow.value = null
@@ -1162,7 +1162,7 @@ class TrustModel(
     /**
      * The question before "Keep me signed in" goes off on a computer whose copy at rest is stopped at a jump of the
      * server's change counter, open or locked (the shared code's [io.silencelen.andvari.core.app.DesktopAppApi.keepOffCheck],
-     * decided on 23 November 2026: it asks about the backup file first, as the sign-out does): turning the switch off
+     * which asks about the backup file first, as the sign-out does): turning the switch off
      * deletes this computer's copy. While on show; null otherwise. It goes, unanswered, once the shared code no longer
      * hands it (a sign-out, the stop over); across a lock it stays, as the shared code still hands it.
      */
@@ -1521,8 +1521,8 @@ class TrustModel(
             // The copy is the shared code's to send from, count and remove: the switch, the kept sign-in and the cache
             // files stay as they are until it is gone (then nothing of it is left for the switch to delete).
             if (policyRemovalOwed(s)) return
-            // A stopped copy at rest waits for its person's own end, and the operator's rule with it (decided on 23
-            // November 2026): the switch stays as it is, and nothing is said.
+            // A stopped copy at rest waits for its person's own end, and the operator's rule with it:
+            // the switch stays as it is, and nothing is said.
             if (keeping.stoppedCopyAtRest) return
             switchOff()
             say(UiText.ph(Placeholder.KEEP_FORBIDDEN))

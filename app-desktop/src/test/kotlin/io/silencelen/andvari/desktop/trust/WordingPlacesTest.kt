@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
  * ran out; the button that turns "New devices must be linked" on is not its explanation; a match of codes is not a
  * match that was not recorded; the line after a password change says that it was changed; the name field's label is
  * not the line under it; a move whose data has not arrived is not a move whose new address did not check out. Lines
- * are named by their constants (the two sentences of the comparison by the owner's words, which that test is about),
+ * are named by their constants (the two sentences of the comparison by the approved words, which that test is about),
  * and a state that had no line of its own shows its own and no placeholder.
  */
 class WordingPlacesTest {
@@ -158,7 +158,7 @@ class WordingPlacesTest {
         assertEquals(PasswordChangeResult.DONE, r)
         assertEquals(AppPhase.UNLOCKED, api.snapshot.phase)
         assertEquals(Placeholder.PASSWORD_CHANGED, PASSWORD_CHANGED_LINES.first())
-        // The owner's two lines together, the change itself first, then what opens this computer's copy now.
+        // The approved two lines together, the change itself first, then what opens this computer's copy now.
         assertEquals(
             "Your master password is changed. andvari on this device opens with the new master password from now on. The old one no longer opens it.",
             shown(Placeholder.PASSWORD_CHANGED),

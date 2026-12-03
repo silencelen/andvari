@@ -318,7 +318,7 @@ internal fun writeVerified(
         Files.createTempFile(dir.toPath(), "andvari-", ".tmp", *attrs).toFile()
     }.getOrNull() ?: return FileWritten(ExportWrite.NOT_OPENED)
     // Removed at exit unless kept below: a list of the app's own, from which a kept copy can be taken back (deleteOnExit's
-    // cannot: the check of 2026-11-18 found a "left beside it as" line naming a file that went at the app's end).
+    // cannot: a "left beside it as" line must not name a file that went at the app's end).
     TempsDeletedAtExit.add(tmp)
     val r = writeAndCheck({ FileOutputStream(tmp) }, { FileInputStream(tmp) }, { tmp.delete() }, bytes)
     if (r != ExportWrite.SAVED) {

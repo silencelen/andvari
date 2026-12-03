@@ -56,10 +56,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * A decline opens the kept copy of a shared vault for the invitation it answers (decided on 24 November 2026), whatever
+ * A decline opens the kept copy of a shared vault for the invitation it answers, whatever
  * the server answered, did not answer or stored, and also when this device's own store throws while the decline is
  * written. An accept whose outcome this device cannot tell, and which did not take the vault back, opens it too, as a
- * decline does (decided on 24 November 2026), until the vault is adopted, a later add is asked or the app starts again.
+ * decline does, until the vault is adopted, a later add is asked or the app starts again.
  *
  * Each course: the person is removed from a shared vault holding `wifi`, the device keeps the copy with its day, three
  * days on the owner adds the person again, and the invitation shows: the copy is closed. The server then answers the two
@@ -76,7 +76,7 @@ import kotlin.test.assertTrue
  * ([LogServerStandIn]), the item server ([FakeItemServer]) and an honest account-state server in memory.
  *
  * A decline whose leave the server does not answer leaves that leave waiting on the device. The person's last answer
- * counts (decided on 24 November 2026): once an accept of the same add is taken, here or on another device of the
+ * counts: once an accept of the same add is taken, here or on another device of the
  * account, the waiting leave is let go of unsent; any other leave, a later one the person asks for included, is sent.
  */
 class KeptCopyDeclineCoursesTest {
@@ -545,7 +545,7 @@ class KeptCopyDeclineCoursesTest {
      * Decline first (decline, accept, decline, accept): the first answer meets the closed copy, so this form alone shows
      * that a decline opens a closed copy for each kind of write. Accept first (accept, decline, accept, decline): the
      * first answer meets the closed copy too, so this form alone shows that an accept whose outcome is not known opens it,
-     * as a decline does (decided on 24 November 2026), for each kind of write. After the first answer the copy is open,
+     * as a decline does, for each kind of write. After the first answer the copy is open,
      * and the answers after it show that it stays open.
      */
     private fun notKnown(writes: Writes, declineFirst: Boolean) = runBlocking<Unit> {
@@ -595,7 +595,7 @@ class KeptCopyDeclineCoursesTest {
 
     @Test fun anAcceptNotKnownOpensTheCopyWhenTheWritesGetA403WithNoBody() = notKnown(Writes.Http(403, ""), declineFirst = false)
 
-    // ---- An accept this device cannot confirm opens the copy, as a decline does (decided on 24 November 2026) ----
+    // ---- An accept this device cannot confirm opens the copy, as a decline does ----
 
     /** Asked; the person accepts while the server answers the writes with a 503 and no body: not known, not adopted. */
     private suspend fun acceptedNotKnown(): Course {
@@ -973,7 +973,7 @@ class KeptCopyDeclineCoursesTest {
         c.toTheDay()
     }
 
-    // ---- The leave a decline left waiting, and an accept after it (decided on 24 November 2026: the last answer counts) ----
+    // ---- The leave a decline left waiting, and an accept after it (the last answer counts) ----
 
     /**
      * Asked again, and declined while the server answers the writes with a 503: the decline is not known, its leave waits on
@@ -1024,7 +1024,7 @@ class KeptCopyDeclineCoursesTest {
     /**
      * The leave a decline left waiting here (its own write not answered), then an accept of the same add taken on another
      * device of the account, stamped [shiftMs] from the decline's time. Across two devices a decline wins over an accept
-     * of the same invitation, whichever came later (decided on 25 November 2026): this device sends the leave and the log
+     * of the same invitation, whichever came later: this device sends the leave and the log
      * stores it, the person is out of the vault, this device keeps its copy with the line it shows after a decline, and
      * the record declines the add. With [startBetween], the app starts between the decline and the other accept.
      */
@@ -1070,7 +1070,7 @@ class KeptCopyDeclineCoursesTest {
      * Asked again, the person declines: the decline's write is stored and its answer lost, and its leave gets no answer.
      * Then the person accepts, offline ([offline]) or with only the write unanswered; the record held here may by then say
      * decline. While that accept's fate is not known, this device asks again, also over a decline in the record, and
-     * holds the leave: nothing is sent and nothing is let go before the person answers (decided on 25 November 2026).
+     * holds the leave: nothing is sent and nothing is let go before the person answers.
      * Asked again, the person answers [then]: an accept is taken and the leave let go; a decline sends it.
      */
     private fun declineStoredThenAcceptNotKnown(offline: Boolean, then: Boolean) = runBlocking<Unit> {
@@ -1158,7 +1158,7 @@ class KeptCopyDeclineCoursesTest {
      * A decline here, then an accept here whose write is neither answered nor stored (the decline's leave is held), then
      * an accept on another device that is stored. This device took an accept after its decline, so no decline is left
      * as its answer: once the record holds an accept of that add, whichever device wrote it, the leave is let go
-     * (decided on 25 November 2026). With [startBetween], the app starts between this device's accept and the other's.
+     *. With [startBetween], the app starts between this device's accept and the other's.
      */
     private fun acceptedHereThenElsewhere(startBetween: Boolean) = runBlocking<Unit> {
         val c = declinedNotKnown()
@@ -1227,7 +1227,7 @@ class KeptCopyDeclineCoursesTest {
     /**
      * The decline's leave is on its way when the person accepts here, and that accept's write is stored with its answer
      * lost; the app's sync then reads the record, which holds the accept, but the vault does not open again: that sync's
-     * read began while the leave's request was out, so it says nothing of the leave (decided on 26 November 2026). The
+     * read began while the leave's request was out, so it says nothing of the leave. The
      * server then stores the leave. This device took an accept after its decline: the copy is kept and the record still
      * says accept. As where no sync comes between, the copy kept from the earlier removal stays with its day, and the row
      * shows the line of today for it.
@@ -1404,8 +1404,8 @@ class KeptCopyDeclineCoursesTest {
     /**
      * Asked again, the person declines: the account's write gets no answer, and the leave's append is stored by the server
      * with its answer lost, so this device holds the leave as "cannot tell". The person accepts: the accept is recorded,
-     * and since the leave has left the device, the log is read before the accept is taken as a way back in (decided on 26
-     * November 2026); that read shows the leave, stored before the accept, so the accept adopts nothing. The person is out,
+     * and since the leave has left the device, the log is read before the accept is taken as a way back in;
+     * that read shows the leave, stored before the accept, so the accept adopts nothing. The person is out,
      * the copy is kept, and the row shows the line of today for a person's own leave.
      */
     @Test
@@ -1500,11 +1500,11 @@ class KeptCopyDeclineCoursesTest {
 
     /**
      * Asked again, the person declines: the account's write gets no answer, and the leave's append is answered "slow
-     * down", which tells nothing of what the server holds, so this device holds the leave as "cannot tell" (decided on 26
-     * November 2026). The person accepts; the read before the accept finds no leave, and the accept is taken. A server
+     * down", which tells nothing of what the server holds, so this device holds the leave as "cannot tell".
+     * The person accepts; the read before the accept finds no leave, and the accept is taken. A server
      * that stores the leave after that (the entry it refused) takes the person out, and the row shows the line of today
      * for the copy kept from the earlier removal: the line of a decline that reached the server after the accept is shown
-     * on no road (decided on 26 November 2026).
+     * on no road.
      */
     @Test
     fun aLeaveAnsweredSlowDownAtTheAcceptAndStoredLaterShowsTheLineOfToday() = runBlocking<Unit> {
@@ -1565,7 +1565,7 @@ class KeptCopyDeclineCoursesTest {
      * Asked again, the person declines: the account's write gets no answer. The leave's append is stored by the server and
      * its answer lost on the connection; the HTTP engine sends the same bytes again on a new connection, and the server
      * answers that request "slow down". The client sees one call answered "slow down", which tells nothing. The person
-     * accepts: the log is read before the accept is taken as a way back in (decided on 26 November 2026), and that read
+     * accepts: the log is read before the accept is taken as a way back in, and that read
      * finds the leave, stored before the accept: the person is out, the copy is kept, and the row shows the line of today
      * for it.
      */
@@ -1773,7 +1773,7 @@ class KeptCopyDeclineCoursesTest {
         anAcceptNotTaken(Writes.Http(500, """{"error":"internal","message":"m"}""")) { c, res -> res is Adoption.AskAccept && res.addSeq == c.addSeq }
 
     /**
-     * An accept whose write the server does not answer, and does not store (decided on 25 November 2026): the decline's
+     * An accept whose write the server does not answer, and does not store: the decline's
      * leave is held, neither sent nor dropped. At the next read of the account's record the accept is not there: the
      * person is asked again, and nothing is sent before they answer. They accept again, the accept is taken, and the
      * leave is let go.
@@ -1921,10 +1921,10 @@ class KeptCopyDeclineCoursesTest {
 
     /**
      * The decline's leave is on its way when the person accepts: the accept is recorded, but not taken as a way back in
-     * while a request of the leave is out (decided on 26 November 2026); the server then stores the leave. The copy is kept
+     * while a request of the leave is out; the server then stores the leave. The copy is kept
      * and open, and the account's record still says accept (here and on the server). This device
      * could not tell, when it took the accept, whether the leave had reached the server: the screen's row shows the line
-     * of today for a person's own leave (decided on 26 November 2026; until then it showed the line of a decline that
+     * of today for a person's own leave (until then it showed the line of a decline that
      * reached the server after the accept).
      */
     private fun aLeaveOnItsWay(answerLost: Boolean) = runBlocking<Unit> {

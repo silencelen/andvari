@@ -58,10 +58,10 @@ fun TrustApp(model: TrustModel?, cryptoUnavailable: String?, diagnosticLogPath: 
     // What the shared code throws in a screen's work, click or drawing is said in place.
     CompositionLocalProvider(LocalLockOvertook provides overtook, LocalFault provides model.fault) { Surface(Modifier.fillMaxSize()) {
         val old = s.oldData
-        // The owner's decision (approved entry 6): data an earlier version left that could not be removed blocks
+        // Data an earlier version left that could not be removed blocks
         // nothing. This version never opens it; core tries again at every start; the person is told once, here.
         Column(Modifier.fillMaxSize()) {
-            // Above whatever is on show, in every phase, until the person dismisses it (the rule of 2026-11-17).
+            // Above whatever is on show, in every phase, until the person dismisses it.
             KitWipedBar(model, s)
             KitWipedWayOut(model, s)
             NewAccountRememberedBar(model, s)
@@ -139,7 +139,7 @@ private fun KitWipedBar(model: TrustModel, s: AppSnapshot) {
 
 /**
  * Told each time the notice that a kit was wiped is drawn, with the phase it is drawn above. Nothing listens in the app;
- * a test listens, to see the notice drawn in every phase (the check of 2026-11-18: a test that runs, not one that reads
+ * a test listens, to see the notice drawn in every phase (a test that runs, not one that reads
  * the source).
  */
 internal val LocalNoticeDrawn = androidx.compose.runtime.staticCompositionLocalOf<(KitWipedNotice, AppPhase) -> Unit> { { _, _ -> } }
@@ -147,7 +147,7 @@ internal val LocalNoticeDrawn = androidx.compose.runtime.staticCompositionLocalO
 /**
  * Under the notice, where it names what stands in the way on this computer and this computer can act on it, that way
  * out ([kitWipedWayOut]: the kept account's sign-out, behind the usual count and confirmations, only while the account
- * kept is shown to be another than the kit's), without a sign-in tried first (the rule of 2026-11-18). The notice itself keeps only its dismiss. Not
+ * kept is shown to be another than the kit's), without a sign-in tried first. The notice itself keeps only its dismiss. Not
  * drawn where the answer on show offers the same way out already.
  */
 @Composable
@@ -294,7 +294,7 @@ private fun KeptUnopenableNotice(model: TrustModel, s: AppSnapshot) {
 }
 
 /**
- * §12.4, approved entry 6: data an earlier version left could not be removed. Told once, over the screen on show:
+ * §12.4: data an earlier version left could not be removed. Told once, over the screen on show:
  * the title, the body, "Try again" and "Continue" ([io.silencelen.andvari.core.app.AppApi.acknowledgeOldData]). After
  * that the title stays as a line in Settings with "Try again" ([OldDataSettingsLine]) until the data is gone.
  */

@@ -711,7 +711,7 @@ class OperatorModel internal constructor(private val model: TrustModel) {
         if (!available()) return null
         answerFlow.value = null
         // A card the server stored and does not show yet already held its number when this was asked: a card change then
-        // signs nothing, and its answer is not this change's card (the check of 2026-11-18).
+        // signs nothing, and its answer is not this change's card.
         val cardHeldBefore = api.operatorApi.console?.cardStoredNotShown == true
         // An unexpected exception from the shared code is said above the page as "something went wrong";
         // the step it came from closes, since nothing more can be done there.
@@ -871,7 +871,7 @@ internal fun recoveryRemoveLines(warn: Boolean): List<OperatorModel.StepLine> = 
  * The step's line for one change: the row the person changed, named by that row's own words as the panel shows them,
  * then what it was and what it becomes. While both the line and the row still await their words, the row's gloss goes in
  * unmarked (the line's own mark covers it); once either has words, the row is what it shows, marked or not. Each slot
- * gets its own value, so the owner's words for the line can be put in by count.
+ * gets its own value, so the approved words for the line can be put in by count.
  */
 internal fun changeLine(row: Placeholder, from: String, to: String): UiText {
     val asPlaceholders = UiText.ph(Placeholder.OP_STEP_CHANGE, row.gloss, from, to)

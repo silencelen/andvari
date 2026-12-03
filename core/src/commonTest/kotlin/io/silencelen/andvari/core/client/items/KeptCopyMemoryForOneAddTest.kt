@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * What this device remembers of an invitation to a vault whose kept copy it holds (decided on 24 November 2026): that it
+ * What this device remembers of an invitation to a vault whose kept copy it holds: that it
  * shows the invitation, and that the server refused the answer to it, is remembered for ONE add of this account, named by
  * that add's place in the vault's log, and counts only while that add is the account's latest add in the verified log.
  * So a refused answer keeps the copy open for its add whatever the syncs after it bring; an invitation shown for an

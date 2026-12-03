@@ -218,7 +218,7 @@ fun Route.registerRoutes(s: Services) {
                         "SELECT COUNT(*) FROM users WHERE createdAt>=? AND registeredVia IN ('ticket','link')",
                         Clock.utcDayStart(nowMs),
                     )
-                    // The refusal carries its wait (decided on 2026-11-17): the time to the next midnight UTC, when the
+                    // The refusal carries its wait: the time to the next midnight UTC, when the
                     // count starts again. It tells nothing about any account.
                     if (today >= s.config.signupDailyMax) {
                         val wait = Clock.utcDayStart(nowMs) + Clock.DAY_MS - nowMs

@@ -98,7 +98,7 @@ class DeviceLinkFirstExchangeTest {
 
     /**
      * The pickup is refused by the address's sign-in back-off (spec 03 §16.6, §8: a fixed `Retry-After: 60` whatever the
-     * lock): the tool says so as at a sign-in, "at least a minute", decided on 2026-11-17; never "cannot be reached".
+     * lock): the tool says so as at a sign-in, "at least a minute"; never "cannot be reached".
      */
     @Test fun aPickupRefusedByTheSignInBackOffSaysAtLeastAMinute() {
         TestServer().use { s ->

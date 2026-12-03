@@ -34,7 +34,7 @@ class DesktopSessionStore(
         // For the update check: the date that list itself was signed (its `signedAt`, as
         // signed), so a held-back list can be noticed in About.
         val lastUpdateListSignedAt: String = "",
-        // The owner's decision of 2026-11-16: "allow screen capture" on this computer. Off (capture hidden) by default,
+        // "Allow screen capture" on this computer. Off (capture hidden) by default,
         // and an unreadable file reads as off.
         val allowScreenCapture: Boolean = false,
     )

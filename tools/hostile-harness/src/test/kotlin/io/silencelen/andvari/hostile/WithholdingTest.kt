@@ -239,7 +239,7 @@ class WithholdingTest {
     /**
      * §3.6 (e), §3.9: the account's own vault record is a verified head too. A fresh device of the account that is
      * served the log only up to an entry below the record reports withholding and takes the vault's key read-only
-     * (decided on 23 November 2026: it can read, never write); served the whole log, it adopts it through the account's
+     * (it can read, never write); served the whole log, it adopts it through the account's
      * own wrap, and the vault is verified again.
      */
     @Test fun aLogServedBelowTheAccountsVaultRecordIsWithheldOnAFreshDeviceOfTheAccount() = world {

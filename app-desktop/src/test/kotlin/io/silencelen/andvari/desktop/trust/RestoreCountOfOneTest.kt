@@ -22,7 +22,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * A count of one reads in the singular (the owner's words of 23 November 2026): each line of the restore that names a
+ * A count of one reads in the singular: each line of the restore that names a
  * count says "1 item", "1 attached file", "1 vault" where the count is one, and keeps its words for more than one. The
  * lines for none stay as built: the greyed "Restore 0 items" and the line of a vault that holds no item.
  */

@@ -95,7 +95,7 @@ class HomeLock private constructor(private val key: String, private val channel:
 const val KEY_HOME_NOT_LOCKED = "home_not_locked"
 
 /**
- * The home's lock file could not be opened or locked (the tool's own sentence, not yet on the wording page): nothing was
+ * The home's lock file could not be opened or locked (Draft text; final wording to come.): nothing was
  * sent or changed. `{0}` the home, `{1}` what the system said.
  */
 const val HOME_NOT_LOCKED = "this device could not lock its home {0} ({1}), so nothing was sent and nothing was changed"
@@ -105,7 +105,7 @@ const val KEY_HOME_BUSY = "home_busy"
 const val EXIT_HOME_BUSY = 8
 
 /**
- * Another command held the home for the whole wait (the tool's own sentence, not yet on the wording page). It must say: another
+ * Another command held the home for the whole wait (Draft text; final wording to come.). It must say: another
  * andvari-cli command is running in this home; how long this one waited; that it sent nothing and changed nothing; to run it
  * again when the other has finished. `{0}` the home, `{1}` the wait.
  */

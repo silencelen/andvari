@@ -499,7 +499,7 @@ internal class EngineDevices(private val app: EngineAppApi) : DevicesApi {
     }
 
     /**
-     * §8.2 step 6, with the device's own lock (rule of 2026-11-17): the strong fingerprint or face check quick unlock
+     * §8.2 step 6, with the device's own lock: the strong fingerprint or face check quick unlock
      * uses, through the session code's one call that opens the sealed quick-unlock key behind the system's prompt and
      * compares it with the open account's key; never the device's PIN or passcode. Only [PresenceOutcome.CONFIRMED]
      * approves. A cancelled prompt leaves the link as it is; where quick unlock cannot answer (not on, switched off by

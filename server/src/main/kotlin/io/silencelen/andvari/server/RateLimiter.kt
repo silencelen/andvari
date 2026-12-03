@@ -93,7 +93,7 @@ class RateLimiter(private val clock: () -> Long = ::now) {
      * (Until 2026-11-17 the give-back went to whichever window of the key was current, so a window that started between
      * a draw and its give-back lost a call it had counted and admitted one more than its limit.)
      *
-     * A give-back is good for one use (decided on 2026-11-17): a second give-back of the same draw does nothing, so no
+     * A give-back is good for one use: a second give-back of the same draw does nothing, so no
      * caller, present or future, can give one call back twice and so admit more than the limit.
      */
     fun refund(admitted: Admitted) {
@@ -213,7 +213,7 @@ class EmailBackoff(private val threshold: Int = 5, private val capMs: Long = 900
 
     /**
      * [reserve], returning null when the attempt was reserved and otherwise the milliseconds until the lock lapses (at
-     * least 1). Only the back-offs a session's own device keeps name this wait (spec 03 §8, decided on 2026-11-17): the
+     * least 1). Only the back-offs a session's own device keeps name this wait (spec 03 §8): the
      * session can count it for itself. The sign-in's back-off, keyed by an address anyone can type, answers a fixed
      * 60 seconds instead, since the real wait would tell how many wrong tries were made for that address lately.
      */

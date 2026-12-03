@@ -26,7 +26,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * "Restore a backup" (the design approved on 22 November 2026), one picked file at a time, over the vault open as
+ * "Restore a backup" (the approved design), one picked file at a time, over the vault open as
  * [content]: the passphrase, then what the file holds before anything is written, then the run, then its end. The file
  * is opened on this computer; nothing is sent before [confirm]. The passphrase is typed each time and kept nowhere: the
  * characters handed to [open] are zeroed.
@@ -304,7 +304,7 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
          * A vault's line: offered with a tick, with how many of its items are left where that is less than the whole
          * vault (or where it was restored before and items the server refused are left), or said as restored into this
          * account already, with the day this computer saw it finished; a shared vault whose restore started here and
-         * stored nothing says so (decided on 23 November 2026). Each of those longer lines begins with the vault's whole
+         * stored nothing says so. Each of those longer lines begins with the vault's whole
          * line as the preview reads it.
          */
         fun vaultLine(v: RestoreVaultLine, zone: ZoneId = ZoneId.systemDefault()): UiText {
@@ -346,14 +346,14 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             if (p.undecryptable > 0) add(counted(p.undecryptable, Placeholder.RESTORE_UNREADABLE_ONE, Placeholder.RESTORE_UNREADABLE))
             add(UiText.ph(Placeholder.RESTORE_NOT_IN_BACKUP))
             // Only the items that did not come from this file's restore on this computer: those the restore puts beside.
-            // Not said when nothing can be restored (decided on 23 November 2026): nothing is put beside them.
+            // Not said when nothing can be restored: nothing is put beside them.
             if (p.accountItemsBeside > 0 && !p.nothingLeft) add(counted(p.accountItemsBeside, Placeholder.RESTORE_ACCOUNT_HOLDS_ONE, Placeholder.RESTORE_ACCOUNT_HOLDS))
             if (p.refused.isNotEmpty()) add(UiText.ph(Placeholder.RESTORE_REFUSED_BEFORE, names(p.refused)))
             addAll(leftOutLines(p.leftOut))
             add(UiText.ph(Placeholder.RESTORE_ONE_COMPUTER))
         }
 
-        /** A line with one count [n]: its words for one where [n] is 1 (decided on 23 November 2026), [many] otherwise. */
+        /** A line with one count [n]: its words for one where [n] is 1, [many] otherwise. */
         private fun counted(n: Int, one: Placeholder, many: Placeholder): UiText = UiText.ph(if (n == 1) one else many, n.toString())
 
         /** What of the file a restore leaves out, one line per kind with its count (the tool's drafts). */

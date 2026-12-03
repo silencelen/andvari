@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
  * Setup writes `ANDVARI_STRICT_ENV=1`, so the settings file it writes must be one the strict start takes: the server's
  * real start on an ordinary setup's files prints no warning about its settings and does not refuse. And setup never
  * writes a value the strict start would refuse: a flag that is blank, or holds a line break, is refused before anything
- * is written (decided on 22 November 2026).
+ * is written.
  */
 class SetupStrictStartTest {
     private fun setup(vararg argv: String): Pair<Int, String> {

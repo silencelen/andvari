@@ -165,8 +165,7 @@ class EquivocationTest {
      * §3.7 (T-R2): "A client keeps every frame it signed in a durable pending append record until the server
      * acknowledges it. After a timeout it re-posts the same bytes, and never re-signs with a new `at`. Re-signing would
      * hand the server two valid entries for one position." The server stores the entry and loses the answer, then does
-     * not take the retry: the two posts are the same bytes. After a restart the engine reads the vault first (decided on
-     * 25 November 2026), finds its entry stored, and settles it by that read: it is not posted again, and the entry is
+     * not take the retry: the two posts are the same bytes. After a restart the engine reads the vault first, finds its entry stored, and settles it by that read: it is not posted again, and the entry is
      * part of the verified log.
      */
     @Test fun anEntryWhoseAcknowledgementWasLostIsSettledByTheFirstReadAfterARestartAndNotPostedAgain() = world {

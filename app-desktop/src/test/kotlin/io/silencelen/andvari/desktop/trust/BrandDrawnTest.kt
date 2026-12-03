@@ -25,7 +25,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The brand on the desktop's screens (decided on 21 November 2026): the name is one drawing in the theme's text color
+ * The brand on the desktop's screens: the name is one drawing in the theme's text color
  * (bone on dark, ink on light), at the size of the title it stands in for, never text in a serif; a screen reader
  * still reads it as "andvari"; the line under it stays text, word for word. The drawing's outline and the rune's
  * points are compared with assets/brand/ by web/src/ui/brand-assets.test.ts; here, that the screens draw them.

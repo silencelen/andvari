@@ -21,7 +21,7 @@ dependencies {
     implementation(libs.ktor.client.java)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
-    // The server's logging backend, so ktor's SLF4J calls find a provider (approved by the owner on 2026-11-15). Its
+    // The server's logging backend, so ktor's SLF4J calls find a provider (a dependency added for that alone). Its
     // configuration (andvari-cli-logback.xml, chosen in main) keeps standard output for the command alone.
     runtimeOnly(libs.logback.classic)
 
@@ -71,7 +71,7 @@ tasks.shadowJar {
 }
 
 // What a release of the tool ships (the one jar, and the distribution archives) refuses while any line a person reads
-// still waits for its approved words (the root's checkReleaseWording, gradle/release-wording.gradle.kts). installDist,
+// still waits for its final words (the root's checkReleaseWording, gradle/release-wording.gradle.kts). installDist,
 // which the tests and the web journeys run, does not.
 tasks.matching { it.name in setOf("shadowJar", "distZip", "distTar", "shadowDistZip", "shadowDistTar") }.configureEach {
     dependsOn(":checkReleaseWording")

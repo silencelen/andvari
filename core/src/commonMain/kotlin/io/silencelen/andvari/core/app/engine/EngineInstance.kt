@@ -194,7 +194,7 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
     override suspend fun forgetServerConfirmed(check: io.silencelen.andvari.core.app.ForgetServerCheck): PlainResult = stopAnswered { forgetServerConfirmedAsked(check) }
     override suspend fun forgetServerAtNewAddressConfirmed(check: io.silencelen.andvari.core.app.ForgetServerCheck): PlainResult = stopAnswered { forgetServerAtNewAddressConfirmedAsked(check) }
 
-    // ---- "Forget this server" over a stopped copy asks as the sign-out does (decided on 26 November 2026) ----
+    // ---- "Forget this server" over a stopped copy asks as the sign-out does ----
 
     /** A check handed out, with the copies it would delete ([EngineAppApi.ForgetStop.copies]): a yes to it covers those only. */
     private class ShownForget(val check: io.silencelen.andvari.core.app.ForgetServerCheck, val copies: Set<EngineAppApi.HeldCopy>)

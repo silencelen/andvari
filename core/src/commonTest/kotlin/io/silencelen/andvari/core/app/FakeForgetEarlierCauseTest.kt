@@ -10,7 +10,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The fake plays both causes of the identity fault as the engine does (decided on 2026-11-19): "Forget the earlier account on
+ * The fake plays both causes of the identity fault as the engine does: "Forget the earlier account on
  * this device" only where the server serves ANOTHER account than the one the address is tied to, never where it serves the
  * same account under another key ([FakeScript.sameAccountOtherKey]); and after a forgetting, the earlier account under
  * another key is refused with no offer (the engine keeps its key).

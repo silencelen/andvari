@@ -10,8 +10,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Removed from a shared vault, then added again before the held copy's day, and not yet answered (decided on 22
- * November 2026: for 1.0.0 the copy stays closed for that stretch, and its entry says so). The copy is still held with
+ * Removed from a shared vault, then added again before the held copy's day, and not yet answered: for 1.0.0
+ * the copy stays closed for that stretch, and its entry says so. The copy is still held with
  * its first day; it does not open, nothing of it can be copied out, nothing is written or sent into the vault, and the
  * view says the account was added again. Beside it, what a decline does: the copy opens again until its first day.
  *

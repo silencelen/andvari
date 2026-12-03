@@ -261,6 +261,23 @@ class ItemEngineHeldRescueCarriesWaitingTest {
     }
 
     @Test
+    fun aCopyThePersonDeleted_isCopiedAgainAsANewItem_withANewMutationId() = runBlocking<Unit> {
+        val (r, _) = rig("Router")
+        waitThenGo(r, VaultDeparture.REMOVED) {}
+        val start = r.server.pushes.size
+        assertEquals(1, r.engine.rescueHeldToPersonal(r.shared).ok().copied)
+        val first = sentSince(r, start).single { it.vaultId == r.personal && it.op == MutationOp.PUT }
+        r.engine.remove(copyNamed(r, "Router")).ok()
+        val again = r.server.pushes.size
+        assertEquals(1, r.engine.rescueHeldToPersonal(r.shared).ok().copied)
+        val second = sentSince(r, again).single { it.vaultId == r.personal && it.op == MutationOp.PUT }
+        assertTrue(second.itemId != first.itemId, "a new item id, not the first copy's")
+        assertTrue(second.mutationId != first.mutationId, "a new mutation id, not a replay of the first")
+        assertEquals(listOf("Router"), inPersonal(r), "one copy stored")
+        assertEquals(second.itemId, copyNamed(r, "Router"))
+    }
+
+    @Test
     fun aCopyHeldAnew_copiesEverythingAgain_onlyOnce() = runBlocking<Unit> {
         val (r, _) = rig("Router", "Printer")
         waitThenGo(r, VaultDeparture.REMOVED) {}

@@ -13,7 +13,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The tool's own deletion of an account the server confirmed (decided on 2026-11-19): the server is forgotten with the
+ * The tool's own deletion of an account the server confirmed: the server is forgotten with the
  * account only where the home keeps nothing of another account there; otherwise only the deleted account's records go,
  * the pin and the other account's records stay, and the tool says so. Over the real server.
  */

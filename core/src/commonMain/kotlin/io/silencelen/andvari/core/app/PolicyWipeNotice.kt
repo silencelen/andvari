@@ -2,13 +2,13 @@ package io.silencelen.andvari.core.app
 
 /**
  * [AppSnapshot.policyWipe]: the server's policy forbids a copy of the vault on devices, so this device tried once to
- * send what waited in its copy and then removed the copy (decided on 2026-11-17). Shown only once the copy is gone, in
+ * send what waited in its copy and then removed the copy. Shown only once the copy is gone, in
  * every phase (the lock screen too), as a notice above whatever screen is on show, until the person dismisses it
  * ([AppApi.dismissPolicyWipe]). It carries the server's name and numbers only, nothing of the content.
  *
  * Draw [lines] in order: the first says why the copy went and what was lost ("nothing", one, how many, or that it
  * cannot be told); a second, when there is one, says how many were sent with no answer in time. Logins the phone caught
- * are not part of the copy and are not counted here: they stay until the person answers them (decided on 2026-11-18).
+ * are not part of the copy and are not counted here: they stay until the person answers them.
  */
 class PolicyWipeNotice internal constructor(
     /** The server whose policy it is (its address). */

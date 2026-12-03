@@ -23,8 +23,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * `andvari admin restored` where files lie beside the database, by what the database's header says (approved wording,
- * decided on 26 November 2026). Where the header does not say write-ahead mode (a put-back nightly snapshot), or a
+ * `andvari admin restored` where files lie beside the database, by what the database's header says. Where the header does not say write-ahead mode (a put-back nightly snapshot), or a
  * rollback journal is among the files, the command prints the line every caller prints, unchanged. Where the header
  * says write-ahead mode and no journal lies there (a database the server has run on, or a forbidden copy of a live
  * database put back), the command alone prints a line of its own, which tells those two apart for the operator and

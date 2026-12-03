@@ -105,7 +105,7 @@ class AssistedRecoveryTest {
         """{"pollSecret":"$poll",$commit"newAuthKey":"${b32()}","newKdfSalt":"${Bytes.toB64(ByteArray(16) { 5 })}","newKdfParams":{"v":1,"alg":"argon2id13","ops":1,"memBytes":8388608},"newWrappedUvk":"AAAA","newMemberRecovery":{"recoveryWrappedUvk":"AAAA","recoveryAuthKey":"${b32()}"},"device":{"platform":"$platform","name":"x","deviceSecret":"${b32()}"}}"""
 
     /**
-     * The kind of the device row decides the session an assisted recovery's commit makes (decided on 2026-11-17): a commit
+     * The kind of the device row decides the session an assisted recovery's commit makes: a commit
      * that makes a browser's row gets a web session, whatever the request's header says (`linux`, the tests' default).
      * Before, the session was marked by the header, so a browser's row held a session that was not a web one.
      */

@@ -216,7 +216,7 @@ object Assisted {
      * - A request past its mailed code (verified or fulfilled) becomes `vetoed`, its sealed answer dropped: whoever
      *   opened it has shown that they read the mailbox, and its poll says so.
      * - A request whose code was not entered stays `unverified`, its code still checkable, and only [cancelledAt] is
-     *   set (decided on 2026-11-17). Its poll then answers exactly as before the owner acted, as a decoy's does, so
+     *   set. Its poll then answers exactly as before the owner acted, as a decoy's does, so
      *   that whoever opened a request for an address cannot learn from its poll that the address has an account whose
      *   owner just acted. The cancel is told at the code step: the right code is answered `409 request_state` and the
      *   request becomes `vetoed`; a wrong one is the uniform `400 bad_code`.
@@ -280,7 +280,7 @@ fun Route.assistedRecoveryRoutes(s: Services) {
      * decoy, so the answer, the poll, the verify and the commit stay uniform (spec 05 T11): anyone
      * can call this route, and it must not be a way to fill a member's mailbox or to learn an account's posture.
      *
-     * **The mailbox value** (decided on 2026-11-17): every code mail carries one beside the code, so that a person whose
+     * **The mailbox value**: every code mail carries one beside the code, so that a person whose
      * five requests of the day someone else spent can still open one. A request that names a value of its address,
      * unused and unexpired, of an account in the operator posture, is taken past the address's five; it uses the value up
      * and draws on a ceiling of its own ([Assisted.MAILBOX_BUCKET], 5 per window per address). Each of the two counts in
@@ -334,7 +334,7 @@ fun Route.assistedRecoveryRoutes(s: Services) {
             // and the code mails' window start at the same reading, so they lapse together, and a request inside a fresh
             // window of the address never finds the mail cap's window still full of the one before.
             val at = now
-            // A request whose transaction fails gives its draws back (decided on 2026-11-17): it stored nothing and mailed
+            // A request whose transaction fails gives its draws back: it stored nothing and mailed
             // nothing, so it must not spend one of its address's five, nor a place under the value's ceiling (the code
             // mail's cap gives its own back in Mail.enqueue).
             fun draw(b: Bucket): Boolean {

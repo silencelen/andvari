@@ -38,7 +38,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
- * Results that say what is so (spec 01 §7; decided on 2026-11-17 for proofs the server refuses): a sign-in over a copy this
+ * Results that say what is so (spec 01 §7, for proofs the server refuses): a sign-in over a copy this
  * device keeps, whose server's keys are not this account's; a sign-in over a copy sealed under another master password; a
  * registration whose form of recovery copy the server no longer takes; and a proof the server refuses although the
  * password opened the account here. Each used to read as a general failure or as a wrong password.

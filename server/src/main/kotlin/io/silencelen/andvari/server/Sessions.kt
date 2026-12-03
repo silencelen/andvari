@@ -143,7 +143,7 @@ class Sessions(private val config: Config, private val policy: PolicyStore, priv
         val refresh = ServerCrypto.newToken()
         val t = clock.now()
         val sessionId = uuid()
-        // The kind of the device row decides, not the caller's word (decided on 2026-11-17), wherever a session is made: a
+        // The kind of the device row decides, not the caller's word, wherever a session is made: a
         // sign-in, a registration, both recoveries' commits, a link's pickup and a refresh. A session on a row made as `web`
         // is a web session, which every operator route refuses, whatever header the request carried; on any other row
         // the request's platform stands, so a `web` header there still gives a web session, which only restricts.
@@ -203,7 +203,7 @@ class Sessions(private val config: Config, private val policy: PolicyStore, priv
      * stay, so the device stays known). Returns how many of them were still live (not consumed by a refresh, not
      * expired), which is what the caller records as `session_end`; 0 when the device held none.
      *
-     * A device has one live session (decided on 2026-11-17). Before, the client ended the session a sign-in replaced by
+     * A device has one live session. Before, the client ended the session a sign-in replaced by
      * sending that session's refresh token; when an earlier refresh had been answered and the answer lost, the token it
      * sent was one the server had already replaced, which the server must take for the reuse of a stolen token, and so it
      * ended every session of the device, the new one included. Now every earlier session, the consumed links of its

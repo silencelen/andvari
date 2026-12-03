@@ -206,7 +206,7 @@ internal fun KitEntryScreen(model: TrustModel, s: AppSnapshot, screen: EntryScre
 internal fun KitRecoverScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen.KitRecover) {
     AuthColumn {
         WindowHead(UiText.of(screen.title), screen.instance)
-        // Under the title: this sets a new master password for that existing account (core's line, awaiting wording).
+        // Under the title: this sets a new master password for that existing account (core's line; draft text).
         Say(screen.setsPasswordLine)
         Gap()
         Main(UiText.ph(Placeholder.CONTINUE), enabled = !s.busy, busy = s.busy) { model.run({ entry.confirmKitRecovery(screen) }) }
@@ -360,7 +360,7 @@ internal fun keyChangeLine(change: AssistKeyChange?): UiText? {
 
 /**
  * §9.3 step 4: the delivered account's ID, checked by the person against an earlier email before any new password.
- * Three explicit choices, in the approved words (entry 16).
+ * Three explicit choices, in the approved words.
  */
 @Composable
 internal fun CheckAccountScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen.CheckAccount) {

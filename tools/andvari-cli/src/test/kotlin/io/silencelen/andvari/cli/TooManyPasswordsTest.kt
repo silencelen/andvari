@@ -52,8 +52,7 @@ class TooManyPasswordsTest {
             val stranger = w.home("stranger@example.org")
             val wrong: (String) -> String? = { if (it == "ANDVARI_PASSWORD") "not the password at all 42" else null }
             repeat(5) { w.run(stranger, "sign-in", "--email", "op@example.org", "--trust-card", w.card0, env = wrong) }
-            // The sign-in's wait is a fixed minute whatever the lock, so the tool says "at least a minute" (decided on
-            // 2026-11-17), never the number: neither the server's own 60 nor any other it might be given.
+            // The sign-in's wait is a fixed minute whatever the lock, so the tool says "at least a minute", never the number: neither the server's own 60 nor any other it might be given.
             for (given in listOf(null, "900")) {
                 p.retryAfterAs = given?.let { g -> { _: String -> g } }
                 val r = w.run(stranger, "sign-in", "--email", "op@example.org", "--trust-card", w.card0, env = wrong, dial = p.address)

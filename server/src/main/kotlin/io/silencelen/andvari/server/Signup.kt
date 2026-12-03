@@ -56,7 +56,7 @@ internal val SIGNUP_START_HOUR = Bucket.ipPerHour("signup_start", 3)
 internal val SIGNUP_START_DAY = Bucket.ipPerDay("signup_start_day", 10)
 
 /**
- * The ceiling in front of the sign-up start per address, never given back (decided on 2026-11-17): the start gives its
+ * The ceiling in front of the sign-up start per address, never given back: the start gives its
  * hourly and daily draws back when no mail can be sent, so that an operator's mail fault does not lock an honest person
  * out, and without this a caller had no limit at all while mail was down. Thirty an hour is ten times the hourly
  * allowance, so an honest person's tries during an outage still pass.
@@ -76,7 +76,7 @@ fun Route.signupRoutes(s: Services) {
      * `202 {"status":"sent"}`: an existing account gets `signup_existing` (at most once a day), anyone
      * else a fresh code (`signup_code`), which replaces the previous one.
      *
-     * **A start refused because no mail can be sent costs the caller nothing** (decided on 2026-11-17): the outbox is
+     * **A start refused because no mail can be sent costs the caller nothing**: the outbox is
      * checked before the address's draw, and the caller's two draws are given back with `503 mail_unavailable`; a
      * refusal of the day's draw gives the hour's back. The draw for an existing account's notice, made inside the
      * transaction, comes back when the transaction fails. Before, a stalled outbox spent the caller's three an hour and

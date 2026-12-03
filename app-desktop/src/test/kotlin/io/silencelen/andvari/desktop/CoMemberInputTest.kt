@@ -63,7 +63,7 @@ class CoMemberInputTest {
     }
 
     /**
-     * Round-10 review 1: the dialog is pre-filled with the name every app shows (core AttachmentRules.safeFileName),
+     * The dialog is pre-filled with the name every app shows (core AttachmentRules.safeFileName),
      * then Windows' rules, so a right-to-left override cannot make "invoice<RLO>fdp.exe" read as "invoiceexe.pdf", and
      * the attachment list shows that same name.
      */

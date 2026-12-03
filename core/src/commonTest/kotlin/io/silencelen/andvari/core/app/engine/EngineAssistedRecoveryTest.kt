@@ -1052,7 +1052,7 @@ class EngineAssistedRecoveryTest {
     }
 
     /**
-     * The mailbox value (decided on 2026-11-17): the field opens behind its quiet line; a text that is not a value's form
+     * The mailbox value: the field opens behind its quiet line; a text that is not a value's form
      * is said as that before anything is sent; a value goes with the request in its sent form; and what the screen says
      * afterwards is the same as without one.
      */
@@ -1091,7 +1091,7 @@ class EngineAssistedRecoveryTest {
         assertEquals(without.keysNotKnownHere, with.keysNotKnownHere)
     }
 
-    // ---- "Forget the earlier account on this device" only for ANOTHER account (decided on 2026-11-19) ----
+    // ---- "Forget the earlier account on this device" only for ANOTHER account ----
 
     private fun bindingKey(origin: String) = io.silencelen.andvari.core.client.session.SessionKeeper.EMAIL_BINDING_PREFIX + origin + "|alice@example.com"
 

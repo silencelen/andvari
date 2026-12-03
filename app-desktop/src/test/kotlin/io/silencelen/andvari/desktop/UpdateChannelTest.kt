@@ -24,7 +24,7 @@ import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
 
 /**
- * By the owner's decision of 2026-11-15: the attached server sets the update channel,
+ * The attached server sets the update channel,
  * GitHub's releases are the default; nothing before a server is chosen; never the old address; whatever the source,
  * the list is verified against the pinned key, with the rollback floor.
  */

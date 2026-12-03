@@ -234,7 +234,7 @@ internal class EngineVault private constructor(
     fun itemsReadAt(): Long = cache.cursor()
 
     /**
-     * The server's policy forbids this copy and its wipe is owed (decided on 2026-11-17): the item engine is halted (no
+     * The server's policy forbids this copy and its wipe is owed: the item engine is halted (no
      * sync, no pull, nothing sent by it), nothing new is taken in, and a change the person makes is refused with its own
      * line; the policy's run ([EnginePolicyWipe]) sends what waits once, counts, and removes the copy.
      */
@@ -316,7 +316,7 @@ internal class EngineVault private constructor(
     }
 
     /**
-     * A copy stopped at a jump of its server's change counter rings no bell (decided on 26 November 2026): its ticket and
+     * A copy stopped at a jump of its server's change counter rings no bell: its ticket and
      * its socket are not asked of that server. The bell running when the stop arrives is stopped and dropped, so neither
      * a return to the foreground nor a network's return dials it again, and the live updates say it is not running.
      */
@@ -650,7 +650,7 @@ internal class EngineVault private constructor(
             // Read once for this composition; the content's host reads it again at every call. The platform's own
             // consent counts as well (the desktop's "keep me signed in").
             // A copy whose wipe the policy calls for is opened as it is, at rest, halted, for the policy's run: nothing of it
-            // is removed before the run has counted it (decided on 2026-11-17). A copy already counted is not opened again.
+            // is removed before the run has counted it. A copy already counted is not opened again.
             // [inMemory]: the person answered the question before "Keep me signed in" goes off over a stopped copy
             // ([EngineAppApi.keepOffEnd]): this composition is in memory, and the copy at rest is deleted after it.
             val owedRun = !inMemory && app.policyWipe.owed(origin, userId)
@@ -663,8 +663,8 @@ internal class EngineVault private constructor(
             val owed = owedRun && !beside
             val usual = owedCache != null || (!owed && !inMemory && app.policies.get(origin)?.offlineCacheAllowed == true && engine.keepsAtRest())
             // The account's own copy at rest that says it stopped at a jump is opened as it is, stopped and read-only, where
-            // this composition would otherwise be in memory, whatever the platform's consent or the policy as last read say
-            // (decided on 26 November 2026): it goes only by its person, so the stop's lines, the rule of what a stopped copy
+            // this composition would otherwise be in memory, whatever the platform's consent or the policy as last read say:
+            // it goes only by its person, so the stop's lines, the rule of what a stopped copy
             // sends and the sign-out's backup are that copy's. Where the platform hands no such file, the opening is in memory.
             val stoppedCache = if (!usual && !owed && !inMemory && !beside) stoppedCopyAtRest(app, origin, userId) else null
             val atRest = usual || stoppedCache != null
@@ -780,7 +780,7 @@ internal class EngineVault private constructor(
             carry?.into(memory)
             // Only the platform's consent turned off (the policy allows a copy) removes the file here, after the carry, and
             // under the lock every wipe takes. A policy that forbids the copy, or one never read, removes nothing here:
-            // that is the policy's run's, which counts the copy first (decided on 2026-11-17).
+            // that is the policy's run's, which counts the copy first.
             // A stopped copy stays at rest with its mark (it goes only by its person's own end): the composition goes on in
             // memory beside it, and the sign-out's check asks about it.
             if (files != null && app.policies.get(origin)?.offlineCacheAllowed == true && !app.engine.keepsAtRest()) {

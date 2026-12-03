@@ -22,10 +22,10 @@ dependencies {
     // §0.3 "byte mode at error-correction level M". The catalog's encoder, the one recovery-cli already uses.
     implementation(libs.zxing.core)
     // The kept session is wrapped by the operating system's key store for this account
-    // (Windows data protection; the Linux desktop's secret service through libsecret). Approved by the owner on
-    // 2026-11-15 for that wrap and nothing else. One JNA version in the whole project: the catalog's `jna`, the one
+    // (Windows data protection; the Linux desktop's secret service through libsecret), for that wrap and nothing
+    // else. One JNA version in the whole project: the catalog's `jna`, the one
     // core's libsodium binding already runs on; `jna-platform` (DPAPI's Crypt32Util) takes the same version.
-    // The owner's decision of 2026-11-16 adds one use of the same `jna`, no new dependency: Windows'
+    // One more use of the same `jna`, no new dependency: Windows'
     // SetWindowDisplayAffinity, which hides the app's windows from screen capture (ScreenCapture.kt).
     implementation(libs.jna)
     implementation(libs.jna.platform)
@@ -205,7 +205,7 @@ compose.desktop {
                 // — which is why the default produced `silencelen <Unknown>`. So this field carries
                 // the ADDRESS ONLY: putting "silencelen <addr>" here would nest the display name
                 // twice and lintian's maintainer-address-malformed would still fire. The address is
-                // the owner's chosen fallback: SECURITY.md deliberately publishes no mailbox, and a
+                // the chosen fallback: SECURITY.md deliberately publishes no mailbox, and a
                 // deb with no reachable maintainer is an error to every repo tool that reads it.
                 debMaintainer = "silencelen@users.noreply.github.com"
                 // Becomes DEPLOY_BUNDLE_CATEGORY → the freedesktop `Categories=` value in the

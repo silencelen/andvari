@@ -337,7 +337,7 @@ private fun ActionControl(
 
 /**
  * Sentences the design itself gives for the operator's views (design 2026-11-15-onboarding-trust.md), quoted exactly
- * and shown as plain text. Each names its place in the design; the owner reviews them with the placeholders.
+ * and shown as plain text. Each names its place in the design.
  */
 internal object OperatorDesignWords {
     /** §9.2, the disable route. */

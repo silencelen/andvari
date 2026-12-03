@@ -26,7 +26,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * The three answers of 22 November 2026 on restoring a backup: shared vaults are offered apart and restored only when
+ * The three answers on restoring a backup: shared vaults are offered apart and restored only when
  * chosen; an account that already holds items is told how many; the same file chosen again says what was restored and
  * when, and offers only the rest. And what the restore keeps on this device holds no item, no name and no open key.
  */

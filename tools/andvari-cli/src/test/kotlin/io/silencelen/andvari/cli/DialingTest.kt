@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 
 /**
  * `--origin O --connect C` (design §9.5 R11). The library that let the tool name O on a connection to C (ktor's CIO
- * engine) was declined by the owner on 2026-11-15, and the tool's HTTP client cannot do it alone. So:
+ * engine) is not used by this tool, and the tool's HTTP client cannot do it alone. So:
  * - a `--connect` to any address but the origin's own is refused before anything is sent, in words that say why and
  *   what to do instead;
  * - a `--connect` that IS the origin's own address is kept, and its requests name the origin;

@@ -18,8 +18,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * A save the server took is written into the device's copy in the same transaction that takes it out of the queue
- * (decided on 2026-11-23): a save taken just before the server failed, or before the server was put back from a backup,
+ * A save the server took is written into the device's copy in the same transaction that takes it out of the queue:
+ * a save taken just before the server failed, or before the server was put back from a backup,
  * is then still held on the device, though no pull follows to bring it.
  */
 class TakenSaveKeptTest {

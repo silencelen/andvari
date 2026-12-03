@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
 /**
  * Every new wrap of a master password is made at a cost the REAL server takes, when its operator raised the hashing
  * cost's floor (`ANDVARI_MIN_KDF_*`) above the default or after accounts were made: figure by figure the higher of what
- * the account already has and what the server serves, inside the client's limits (decided on 2026-11-17). Before, the
+ * the account already has and what the server serves, inside the client's limits. Before, the
  * shared code registered at the fixed default, so the operator's own setup through the setup link and every invitation
  * were refused as `kdf_too_weak`; and an account that stands above the served cost on one figure and below it on the
  * other could neither change its password nor recover on a device that keeps it. Nothing is ever sent at a cost outside

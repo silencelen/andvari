@@ -18,7 +18,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
- * Why a restore stopped, as the person reads it (decided on 23 November 2026): a phrase for each kind of stop, then,
+ * Why a restore stopped, as the person reads it: a phrase for each kind of stop, then,
  * where the stop carries one, what the program saw (the server's code, made safe; that the server did not answer; the
  * kind of failure), so that a server that did not answer is told from one that refused. A stop the same file reaches
  * every time says so and offers no Try again. Through the real flow over the kit's server where it makes the stop;

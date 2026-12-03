@@ -1,7 +1,7 @@
 package io.silencelen.andvari.server
 
 /**
- * The HTML part of every mail: the shell of the design the product's owner approved on 21 November 2026, as it is, and the
+ * The HTML part of every mail: the shell of the mail design, as it is, and the
  * one way it is filled ([fill]). The shell holds no value; every changing value goes into a named slot:
  *
  * - `{{name}}`: that value, escaped with [MailTemplates.escape];

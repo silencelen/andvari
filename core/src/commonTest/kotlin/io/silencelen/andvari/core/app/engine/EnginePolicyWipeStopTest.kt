@@ -25,8 +25,8 @@ import kotlin.test.assertNull
 
 /**
  * The run of a rule that forbids copies, against a copy marked stopped and against its own sends: the wipe at a start
- * of a copy already counted does not remove a copy marked stopped (the operator's rule waits for the sign-out, decided
- * on 24 November 2026), and the run's own sends to a copy it found not stopped are not held by the rule of what a stopped
+ * of a copy already counted does not remove a copy marked stopped (the operator's rule waits for the sign-out),
+ * and the run's own sends to a copy it found not stopped are not held by the rule of what a stopped
  * copy sends, also where nothing is open over the copy any more.
  */
 class EnginePolicyWipeStopTest {

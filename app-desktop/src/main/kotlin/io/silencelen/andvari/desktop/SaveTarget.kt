@@ -25,7 +25,7 @@ object SaveTarget {
     private val DEVICE_NAMES = Regex("^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\\$|conout\\$|clock\\$) *(\\..*)?$", RegexOption.IGNORE_CASE)
 
     /** A bare file name safe to pre-fill: the name every app shows ([AttachmentRules.safeFileName]: the last part of a
-     *  path, nothing that does not show as itself, bidirectional overrides included; round-10 review 1), then
+     *  path, nothing that does not show as itself, bidirectional overrides included), then
      *  Windows' rules: no reserved character, drive or stream colon, control character, leading dot, trailing
      *  dot/space, or device name; never empty, never over the cap. */
     fun defaultName(raw: String): String {

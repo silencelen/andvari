@@ -245,7 +245,7 @@ class SaveQueueContentTest {
 
     @Test
     fun aPolicyThatForbidsKeepingData_keepsTheQueueAndItsKey_andListsNoIdentity() = runBlocking<Unit> {
-        // Decided on 2026-11-18: caught logins stay on the phone until the person answers them, also under such a policy.
+        // Caught logins stay on the phone until the person answers them, also under such a policy.
         val r = ItemRig()
         content(r).syncQuietly()
         capture(r, "https://shop.test", "ana", "s3cret")

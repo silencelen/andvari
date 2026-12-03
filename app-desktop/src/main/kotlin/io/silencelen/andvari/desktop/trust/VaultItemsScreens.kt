@@ -647,7 +647,7 @@ private fun AttachmentsOnDetail(model: TrustModel, c: VaultContent, d: ItemDetai
     answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
     d.attachments.forEach { a ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // The name is whoever wrote the item's text: shown as every app shows it (round-10 review 1).
+            // The name is whoever wrote the item's text: shown as every app shows it.
             Text(AttachmentRules.safeFileName(a.name) + "  ·  " + sizeText(a.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Quieter(UiText.ph(Placeholder.ATTACHMENT_SAVE)) {
                 when (val pick = FilePicker.save(UiText.ph(Placeholder.ATTACHMENT_SAVE).shown(), a.name)) {

@@ -87,7 +87,7 @@ class KeptCopyMemoryGuardsTest {
 
     /**
      * An acceptance whose outcome the device did not learn: the copy is open, and it stays open at the next adoption
-     * pass, which finds nothing stored and asks again (decided on 24 November 2026: it opens the copy as a decline does).
+     * pass, which finds nothing stored and asks again (it opens the copy as a decline does).
      */
     @Test
     fun anAcceptanceWhoseOutcomeIsNotKnownOpensTheCopyPastTheNextAdoptionPass() = runBlocking<Unit> {

@@ -104,7 +104,7 @@ class FakeVaultContent private constructor(
      * the same pretend server and device copy, not stopped, as the engine composes a new one in memory. This content stays
      * stopped: one content never outlives its stop. Called on this content closed (by a lock, or by the caller first), so
      * that it draws nothing more. The changes that waited in the copy, queued or parked with a held vault, go with it, as
-     * at a sign-out (decided on 26 November 2026); this pretend copy is also the pretend server, so the items they changed
+     * at a sign-out; this pretend copy is also the pretend server, so the items they changed
      * stay as they are.
      */
     internal fun withoutStop(): FakeVaultContent {

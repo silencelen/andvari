@@ -20,8 +20,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * A sign-in names the session it replaces, and the server ends exactly that one (spec 03 §2, `replacesRefreshToken`,
- * decided on 2026-11-17). On a browser's row each tab holds its own session, so the server cannot end "the device's
+ * A sign-in names the session it replaces, and the server ends exactly that one (spec 03 §2, `replacesRefreshToken`).
+ * On a browser's row each tab holds its own session, so the server cannot end "the device's
  * earlier sessions" there; before, the browser sent nothing for the session its own sign-in replaced, which then stayed
  * live for up to thirty days, and sending its token after the login ended every tab of the row, the new one included, when
  * an earlier refresh answer had been lost. Every test here runs against the real routes.

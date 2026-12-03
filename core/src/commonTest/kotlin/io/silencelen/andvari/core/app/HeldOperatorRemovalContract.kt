@@ -31,7 +31,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The removal of an account a phone holds as its server's operator (decided on 16 November 2026: the phone stops using it,
+ * The removal of an account a phone holds as its server's operator (the phone stops using it,
  * and the person removes it), where its copy at rest stopped at a jump of the server's change counter: the confirmation
  * says that the removal deletes this phone's copy, so the stopped copy goes with it, and a sign-in of the same account
  * afterwards finds no copy. A copy that is not stopped goes as before. Where the copy's file cannot be deleted, the removal

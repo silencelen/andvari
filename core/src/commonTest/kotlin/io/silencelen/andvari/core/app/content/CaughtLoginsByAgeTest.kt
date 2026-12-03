@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 
 /**
  * The logins caught while the vault is locked wait in one queue for every account on the device, each sealed to its
- * account. An end of one account takes only that account's entries (decided on 26 November 2026), so an entry of an
+ * account. An end of one account takes only that account's entries, so an entry of an
  * account nobody signs in to again must go by age: its outside carries the time it was caught, and a read of the queue
  * by any account removes the other accounts' entries 30 days after that time, unopened. An entry written before
  * entries carried a time is given the time of the first read that finds it. The account's own entries are judged by

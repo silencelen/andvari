@@ -111,7 +111,7 @@ class RoutesSessionsTest {
     }
 
     /**
-     * Spec 03 §2 (decided 2026-11-16): a logout's reach is the device row. A second sign-in on the same row (two web tabs)
+     * Spec 03 §2: a logout's reach is the device row. A second sign-in on the same row (two web tabs)
      * and the access token a refresh rotated away from (still valid until it expires) both end with it.
      */
     @Test

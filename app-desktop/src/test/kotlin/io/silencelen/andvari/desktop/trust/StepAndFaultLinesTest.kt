@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 /**
  * Two faults in how lines were filled. The console's step for a change named the changed row by another row's gloss
  * (the sign-up mode by a choice's line), and the two "something went wrong" lines passed their values as one list, so
- * the owner's words could not be put in by count. Each slot now gets its own value, and a change names its own row.
+ * the approved words could not be put in by count. Each slot now gets its own value, and a change names its own row.
  */
 class StepAndFaultLinesTest {
     private fun src(name: String) = File("src/main/kotlin/io/silencelen/andvari/desktop/trust/$name").readText()

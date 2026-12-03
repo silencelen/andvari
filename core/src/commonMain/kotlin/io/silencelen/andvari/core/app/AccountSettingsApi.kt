@@ -203,7 +203,7 @@ class ServerPolicy internal constructor(
     val itemAttachmentsMaxBytes: Long,
     /**
      * On a phone whose autofill catches logins, while the server's policy forbids keeping data on it: logins andvari
-     * catches are kept sealed on the phone until the person answers them (decided on 2026-11-18). Show it with the
+     * catches are kept sealed on the phone until the person answers them. Show it with the
      * policy in Settings while it is not null. Additive.
      */
     val capturesKeptLine: CopyLine? = null,

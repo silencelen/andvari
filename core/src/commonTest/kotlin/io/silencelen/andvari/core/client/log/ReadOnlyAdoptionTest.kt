@@ -24,7 +24,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Design §3.6 (e) as decided on 23 November 2026: a record ahead of the served chain (the log withheld) or beside it (the
+ * Design §3.6 (e): a record ahead of the served chain (the log withheld) or beside it (the
  * log frozen after the genesis) gives the key read-only when every other condition holds; in every other way (e) fails,
  * and whenever another condition fails, nothing is taken. Graded on every `adopt` row of `spec/test-vectors/wrapad.json`
  * whose log verifies, with the row's own record replaced by one the case chooses.

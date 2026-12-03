@@ -55,8 +55,10 @@ import io.silencelen.andvari.core.app.MembersScreen
 import io.silencelen.andvari.core.app.MoveNote
 import io.silencelen.andvari.core.app.MoveNotes
 import io.silencelen.andvari.core.app.MoveStoredNotice
+import io.silencelen.andvari.core.app.WaitingChange
 import io.silencelen.andvari.core.app.WaitingChanges
 import io.silencelen.andvari.core.app.WaitingNotice
+import io.silencelen.andvari.core.app.WaitingResult
 import io.silencelen.andvari.core.app.WaitingUndo
 import io.silencelen.andvari.core.app.NewAccountRememberedNotice
 import io.silencelen.andvari.core.app.OpenedInvite
@@ -2268,12 +2270,16 @@ class IphoneTrustModel(
 
     /**
      * The yes of the question before a removal: the question goes and the content drops this device's copy of
-     * [vaultId], once ([VaultContent.removeFromDevice]), only while that question stands for that copy on the list drawn.
+     * [vaultId], once ([VaultContent.removeFromDevice]), only while that question stands for that copy on the list drawn
+     * and its row would lose no more changes than [lost], the count the question showed when the yes was drawn
+     * ([lostNoMore]). Where more would be lost now, nothing is done and the question stays, drawn with the count that stands.
      */
-    internal fun removeHeldVault(vaultId: String) {
-        val shown = heldRowIn(vaultId)?.shown ?: return
+    internal fun removeHeldVault(vaultId: String, lost: Int) {
+        val at = heldRowIn(vaultId) ?: return
+        val shown = at.shown
         val ask = heldAskNow ?: return
         if (ask.copy || ask.vaultId != vaultId || ask.content !== shown) return
+        if (!lostNoMore(at.row.lostWithCopy, lost)) return
         heldAskNow = null
         heldAnswered(shown, shown.removeFromDevice(vaultId))
     }
@@ -2851,8 +2857,15 @@ class IphoneTrustModel(
         var left = false
     }
 
-    /** The Sharing page's ask made last, while it runs; null once it ended. One runs at a time. */
+    /**
+     * The Sharing page's ask made last, while it runs; null once it ended. One runs at a time. A new ask lets go of what
+     * the top of the page says for an earlier act ([sharingSaidAbove]).
+     */
     private var sharingAsk: SharingAsk? = null
+        set(value) {
+            if (value != null) saidAbove.clear()
+            field = value
+        }
 
     /**
      * Whether an ask of the Sharing page runs for the content handed now: every press of the page that asks the engine
@@ -3100,6 +3113,14 @@ class IphoneTrustModel(
         recoveryPromptSaid.removeAll { n -> standing.none { it === n.prompt } }
         operatorPromptNumbers.removeAll { n -> standing.none { it === n.first } }
         operatorPromptSaid.removeAll { n -> standing.none { it === n.prompt } }
+        peopleListNumbers.removeAll { n -> standing.none { it === n.first } }
+        // A locked snapshot holds no account: the ticks wait for the unlock, and go if their object does not stand then.
+        if (s.locked == null) peopleTicks.removeAll { n -> standing.none { it === n.prompt } }
+        peopleListSaid.removeAll { n -> standing.none { it === n.prompt } }
+        personPromptNumbers.removeAll { n -> standing.none { it === n.first } }
+        personPromptSaid.removeAll { n -> standing.none { it === n.prompt } }
+        connectionPromptNumbers.removeAll { n -> standing.none { it === n.first } }
+        connectionPromptSaid.removeAll { n -> standing.none { it === n.prompt } }
         // The fields of a changed recovery key and of Keep that are new once the section stands again: a text typed
         // before the section went never counts after it.
         contained { if (aboveNoticesOnShow() == null) letGoOperatorPrompts() }
@@ -3149,6 +3170,88 @@ class IphoneTrustModel(
             recovery.recoveryRequestWasMe(prompt)
             PlainResult.DONE
         }, { null }, after)
+    }
+
+    /**
+     * The content handed now while the way to Settings' recovery screen under the recovery request [prompt] may be
+     * pressed: the presses of that prompt may be pressed and that very object stands ([operatorPromptAlone]: no ask of
+     * the section, of the Sharing page or of Settings' card Recovery runs), it offers that way
+     * ([AccountPrompt.RecoveryRequest.offersRecoverySettings]: requests could not be read and the copy is not stopped),
+     * the card is offered and not drawn open ([recoveryCardOpen]), and the person can stand on the Settings page with
+     * nothing over it: it stands so already ([settingsDrawn]), or the list stands alone, with no other page of the
+     * open vault held or being opened, so that Settings opens in its place ([openSettings]); null otherwise.
+     */
+    private fun recoverySettingsAlone(prompt: AccountPrompt.RecoveryRequest): GuardedContent? {
+        val shown = operatorPromptAlone(prompt) ?: return null
+        if (!prompt.offersRecoverySettings || recoveryCardOpen()) return null
+        val account = snapshotOrNull()?.account ?: return null
+        if (!IphoneRecoveryRows.offered(account)) return null
+        if (settingsDrawn()?.first === shown) return shown
+        if (settingsOnShow() || sharingOnShow() || healthOnShow() || importSourceIn() != null) return null
+        if (itemFlow.value != null || adding != null || trashOpening != null) return null
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (state.trash != null || state.csvImport != null || state.exporting != null) return null
+        return shown
+    }
+
+    /** Whether the way to Settings' recovery screen under [prompt] may be pressed now ([recoverySettingsAlone]). */
+    internal fun recoverySettingsFree(prompt: AccountPrompt.RecoveryRequest): Boolean = recoverySettingsAlone(prompt) != null
+
+    /** The content [recoverySettingsCounted] was last given for; the number goes up when another content is handed. */
+    private var recoverySettingsIn: GuardedContent? = null
+
+    /** The last number given to the way to Settings' recovery screen; never given twice in this model's life. */
+    private var recoverySettingsCounted = 0L
+
+    /**
+     * The number of the way to Settings' recovery screen for its row's id, beside the prompt's own number: a new one
+     * each time another content is handed (an unlock among them), so that a press kept from before a lock or a new
+     * content finds no row and asks nothing in the content handed since.
+     */
+    internal fun recoverySettingsNumber(): Long {
+        val shown = listedContent()
+        if (shown !== recoverySettingsIn) {
+            recoverySettingsIn = shown
+            recoverySettingsCounted++
+        }
+        return recoverySettingsCounted
+    }
+
+    /**
+     * The way to Settings' recovery screen under the recovery request [prompt], that very object, as Android's press
+     * under the unreadable line: the Settings page stands in place of the list where it did not ([openSettings]), and
+     * the engine opens the recovery screen, once ([io.silencelen.andvari.core.app.RecoveryApi.openRecovery]), as the
+     * card's own press asks it ([openRecoveryAnswering]): by [runIn] with the recovery section, so that a refusal is said
+     * on the card, on the page the person now stands on. Unlike the card's own press it asks also where a recovery screen
+     * read earlier still stands, as Android's press and the engine read the requests again then: the card the person
+     * lands on is the one read at this tap, or says that this read failed. Only while [recoverySettingsAlone] reads;
+     * otherwise nothing changes, nothing is asked and null is answered. The ask runs under the card's one mark ([askRecovery]) and
+     * under a mark of the section's answers ([sharingAsk]), so that no other answer of the section, no ask of the
+     * Sharing page and no ask of the card is taken meanwhile; both marks go when the work ends, whatever its end, also
+     * when the call throws.
+     */
+    internal fun openRecoveryFromPromptAnswering(prompt: AccountPrompt.RecoveryRequest, after: (PlainResult) -> Unit): Job? {
+        val shown = recoverySettingsAlone(prompt) ?: return null
+        if (!settingsOnShow()) {
+            trashSaidGoes()
+            openSettings()
+        }
+        if (settingsDrawn()?.first !== shown) return null
+        val asked = SharingAsk(shown, false, true)
+        sharingAsk = asked
+        val job = try {
+            askRecovery { runIn(SaidSection.RECOVERY, { recovery.openRecovery() }, after = after) }
+        } catch (t: Throwable) {
+            if (sharingAsk === asked) sharingAsk = null
+            throw t
+        }
+        job.invokeOnCompletion { if (sharingAsk === asked) sharingAsk = null }
+        return job
     }
 
     /**
@@ -3404,6 +3507,382 @@ class IphoneTrustModel(
             if (operatorPromptNumbers.none { it.first === p }) operatorPromptNumbers += p to ++operatorPromptCounted
         }
         return operatorPromptNumbers.first { it.first === prompt }.second
+    }
+
+    /**
+     * Use these on this device on the list of people [prompt] above the vault's pages
+     * ([io.silencelen.andvari.core.app.ContactsApi.usePeople]), that very prompt object, once, by the road of the
+     * section's answers ([promptRun]), with the ids of the people of that object's own list that are ticked now
+     * ([peopleTicked]), in the list's order. Only while the presses of this list may be pressed ([operatorPromptAlone]:
+     * the section may be answered, no ask of the section, of the Sharing page or of Settings' card Recovery runs, and
+     * that very object stands) and at least one person is ticked; otherwise nothing is asked and null is answered. The
+     * ids are taken at the tap, so a tick changed while the call runs changes nothing that is sent; the object's number
+     * is renewed as it is asked ([renewPeopleListNumber]), so no row or press drawn before the ask counts after it. A
+     * refusal is said under that very prompt object ([peopleListSaid]), only while the content it was asked in is still
+     * handed and the object still stands.
+     */
+    internal fun usePeopleAnswering(prompt: AccountPrompt.PeopleList, after: (PlainResult) -> Unit): Job? {
+        val shown = operatorPromptAlone(prompt) ?: return null
+        val ids = prompt.people.filterIndexed { place, _ -> peopleTicked(prompt, place) }.map { it.userId }
+        if (ids.isEmpty()) return null
+        peopleListSaid.removeAll { it.prompt === prompt }
+        renewPeopleListNumber(prompt)
+        return promptRun(shown, { contacts.usePeople(prompt, ids) }, { null }) { r ->
+            if (!r.done) {
+                snapshotOrNull()?.takeIf { s -> s.account?.prompts.orEmpty().any { it === prompt } }?.let { s ->
+                    peopleListSaid.removeAll { it.prompt === prompt }
+                    peopleListSaid += PeopleListSaid(prompt, shown, Said(placeOf(s), r, wordsFor(r) ?: Words.ofResult()))
+                }
+            }
+            after(r)
+        }
+    }
+
+    /**
+     * Later on the list of people [prompt] ([io.silencelen.andvari.core.app.ContactsApi.peopleLater]): nothing becomes
+     * current and no id is sent, whatever is ticked; once, by the rule of [usePeopleAnswering] but for the ticks. DONE
+     * once the engine took it.
+     */
+    internal fun peopleLaterAnswering(prompt: AccountPrompt.PeopleList, after: (PlainResult) -> Unit): Job? {
+        val shown = operatorPromptAlone(prompt) ?: return null
+        renewPeopleListNumber(prompt)
+        return promptRun(shown, {
+            contacts.peopleLater(prompt)
+            PlainResult.DONE
+        }, { null }, after)
+    }
+
+    /** Whether the presses and the ticks of the list of people [prompt] may be pressed now ([operatorPromptAlone]). */
+    internal fun peopleListFree(prompt: AccountPrompt.PeopleList): Boolean = operatorPromptAlone(prompt) != null
+
+    /** The places in the list of [prompt], that very object, that the person unticked; every other place is ticked. */
+    private class PeopleTicks(val prompt: AccountPrompt.PeopleList) {
+        val unticked = HashSet<Int>()
+    }
+
+    /**
+     * The ticks of each list of people, by the prompt object itself, as Android keeps them by the object: a new object
+     * starts with every person ticked and takes nothing from another. They stand across a new picture of the same
+     * object, a lock and a change of page, and go once their object no longer stands ([followPromptsStanding]).
+     */
+    private val peopleTicks = ArrayList<PeopleTicks>()
+
+    /** Whether the person at [place] in the list of [prompt], that very object, is ticked: every person is at first. */
+    internal fun peopleTicked(prompt: AccountPrompt.PeopleList, place: Int): Boolean =
+        peopleTicks.firstOrNull { it.prompt === prompt }?.unticked?.contains(place) != true
+
+    /**
+     * Keep the tick [on] of the person at [place] in the list of [prompt], as the row of that place holds it now. Only
+     * while the ticks may be changed ([peopleListFree]: that very object stands and no ask runs); otherwise nothing is
+     * kept, so a tick changed while an answer runs never stands.
+     */
+    internal fun peopleTick(prompt: AccountPrompt.PeopleList, place: Int, on: Boolean) {
+        if (place !in prompt.people.indices || !peopleListFree(prompt)) return
+        val held = peopleTicks.firstOrNull { it.prompt === prompt } ?: PeopleTicks(prompt).also { peopleTicks += it }
+        if (on) held.unticked.remove(place) else held.unticked.add(place)
+    }
+
+    /** A refusal of Use these on this device: the prompt object it was asked for, its content, what is said. */
+    private class PeopleListSaid(val prompt: AccountPrompt.PeopleList, val content: GuardedContent, val said: Said)
+
+    /**
+     * What is said under each list of people, by the prompt object itself, as under a recovery request
+     * ([recoveryPromptSaid]): let go once its object no longer stands ([followPromptsStanding]), at a new ask for that
+     * object, at the model's lock, and on a read once its content is no longer handed.
+     */
+    private val peopleListSaid = ArrayList<PeopleListSaid>()
+
+    /** What is said under [prompt], that very object, for a Use that was refused; null where nothing is. */
+    internal fun peopleListSaid(prompt: AccountPrompt.PeopleList): Said? {
+        val held = peopleListSaid.firstOrNull { it.prompt === prompt } ?: return null
+        val standing = snapshotOrNull()?.account?.prompts.orEmpty().any { it === prompt }
+        if (held.content !== listedContent() || !standing) {
+            peopleListSaid.remove(held)
+            return null
+        }
+        return held.said
+    }
+
+    /** The number of each list of people prompt object, for its rows' ids. */
+    private val peopleListNumbers = ArrayList<Pair<AccountPrompt.PeopleList, Long>>()
+
+    /** The last number given to such a prompt object; never given twice in this model's life. */
+    private var peopleListCounted = 0L
+
+    /**
+     * The number of [prompt], a list of people, for its rows' ids above the vault's pages, as [recoveryPromptNumber]
+     * numbers a recovery request: by the object itself, from a counter never used twice, let go once the object no
+     * longer stands ([followPromptsStanding]), and renewed at each ask for it ([renewPeopleListNumber]). A renewed prompt
+     * is a new object, so its rows get new ids even where it holds the same people. The ids carry this number and the
+     * person's place in the list, never an account's id or a label.
+     */
+    internal fun peopleListNumber(prompt: AccountPrompt.PeopleList): Long {
+        val standing = try {
+            api.snapshot.account?.prompts.orEmpty().filterIsInstance<AccountPrompt.PeopleList>()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            emptyList()
+        }
+        peopleListNumbers.removeAll { n -> n.first !== prompt && standing.none { it === n.first } }
+        for (p in standing + prompt) {
+            if (peopleListNumbers.none { it.first === p }) peopleListNumbers += p to ++peopleListCounted
+        }
+        return peopleListNumbers.first { it.first === prompt }.second
+    }
+
+    /**
+     * A new number for [prompt] as an answer for it is asked: the ticks the rows drew before the ask are under ids no
+     * longer drawn, so a tick changed while the answer runs is kept nowhere, and every row after it starts from the
+     * ticks the model keeps ([peopleTicks]).
+     */
+    private fun renewPeopleListNumber(prompt: AccountPrompt.PeopleList) {
+        peopleListNumbers.removeAll { it.first === prompt }
+        peopleListNumbers += prompt to ++peopleListCounted
+    }
+
+    /**
+     * Use on this device on a person another of the account's devices made, [prompt]
+     * ([io.silencelen.andvari.core.app.ContactsApi.useOnThisDevice]), that very prompt object, once, by the road of the
+     * section's answers ([promptRun]). Only while its presses may be pressed ([operatorPromptAlone]: the section may be
+     * answered, no ask of the section, of the Sharing page or of Settings' card Recovery runs, and that very object
+     * stands); otherwise nothing is asked and null is answered. The object's number is renewed as it is asked
+     * ([renewPersonPromptNumber]), so no press drawn before the ask counts after it. A refusal is said under that very
+     * prompt object ([personPromptSaid]), only while the content it was asked in is still handed and the object still
+     * stands, in the words of the section's other answers.
+     */
+    internal fun useOnThisDeviceAnswering(prompt: AccountPrompt.NewPerson, after: (PlainResult) -> Unit): Job? {
+        val shown = operatorPromptAlone(prompt) ?: return null
+        personPromptSaid.removeAll { it.prompt === prompt }
+        renewPersonPromptNumber(prompt)
+        return promptRun(shown, { contacts.useOnThisDevice(prompt) }, { null }) { r ->
+            if (!r.done) {
+                snapshotOrNull()?.takeIf { s -> s.account?.prompts.orEmpty().any { it === prompt } }?.let { s ->
+                    personPromptSaid.removeAll { it.prompt === prompt }
+                    personPromptSaid += PersonPromptSaid(prompt, shown, Said(placeOf(s), r, wordsFor(r) ?: Words.ofResult()))
+                }
+            }
+            after(r)
+        }
+    }
+
+    /**
+     * Don't use on that person [prompt] ([io.silencelen.andvari.core.app.ContactsApi.dontUseOnThisDevice]): nothing is
+     * sent; once, by the rule of [useOnThisDeviceAnswering]. DONE once the engine took it.
+     */
+    internal fun dontUseOnThisDeviceAnswering(prompt: AccountPrompt.NewPerson, after: (PlainResult) -> Unit): Job? {
+        val shown = operatorPromptAlone(prompt) ?: return null
+        personPromptSaid.removeAll { it.prompt === prompt }
+        renewPersonPromptNumber(prompt)
+        return promptRun(shown, {
+            contacts.dontUseOnThisDevice(prompt)
+            PlainResult.DONE
+        }, { null }, after)
+    }
+
+    /** Whether the two presses of the person [prompt] may be pressed now ([operatorPromptAlone]). */
+    internal fun personPromptFree(prompt: AccountPrompt.NewPerson): Boolean = operatorPromptAlone(prompt) != null
+
+    /** A refusal of Use on this device: the prompt object it was asked for, its content, what is said. */
+    private class PersonPromptSaid(val prompt: AccountPrompt.NewPerson, val content: GuardedContent, val said: Said)
+
+    /**
+     * What is said under each person another device made, by the prompt object itself: let go once its object no longer
+     * stands ([followPromptsStanding]), at a new ask for that object, at the model's lock, and on a read once its
+     * content is no longer handed.
+     */
+    private val personPromptSaid = ArrayList<PersonPromptSaid>()
+
+    /** What is said under [prompt], that very object, for a Use on this device that was refused; null where nothing is. */
+    internal fun personPromptSaid(prompt: AccountPrompt.NewPerson): Said? {
+        val held = personPromptSaid.firstOrNull { it.prompt === prompt } ?: return null
+        val standing = snapshotOrNull()?.account?.prompts.orEmpty().any { it === prompt }
+        if (held.content !== listedContent() || !standing) {
+            personPromptSaid.remove(held)
+            return null
+        }
+        return held.said
+    }
+
+    /** The number of each person prompt object, for its rows' ids, given in [personPromptsIn]. */
+    private val personPromptNumbers = ArrayList<Pair<AccountPrompt.NewPerson, Long>>()
+
+    /** The content the numbers of [personPromptNumbers] were given in; they go when another content is handed. */
+    private var personPromptsIn: GuardedContent? = null
+
+    /** The last number given to such a prompt object; never given twice in this model's life. */
+    private var personPromptCounted = 0L
+
+    /**
+     * The number of [prompt], a person another device made, for its rows' ids above the vault's pages: by the object
+     * itself, from a counter never used twice, let go once the object no longer stands ([followPromptsStanding]), at the
+     * model's lock and when another content is handed, and renewed at each ask for it ([renewPersonPromptNumber]). So a
+     * press kept from before a renewal of the prompt, a lock, a new content or an ask finds no row and asks nothing,
+     * and a press drawn for one object never acts for another. The ids never carry an account's id, a label or a
+     * device's name.
+     */
+    internal fun personPromptNumber(prompt: AccountPrompt.NewPerson): Long {
+        val shown = listedContent()
+        if (shown !== personPromptsIn) {
+            personPromptNumbers.clear()
+            personPromptsIn = shown
+        }
+        val standing = try {
+            api.snapshot.account?.prompts.orEmpty().filterIsInstance<AccountPrompt.NewPerson>()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            emptyList()
+        }
+        personPromptNumbers.removeAll { n -> n.first !== prompt && standing.none { it === n.first } }
+        for (p in standing + prompt) {
+            if (personPromptNumbers.none { it.first === p }) personPromptNumbers += p to ++personPromptCounted
+        }
+        return personPromptNumbers.first { it.first === prompt }.second
+    }
+
+    /** A new number for [prompt] as an answer for it is asked: no press drawn before the ask counts after it. */
+    private fun renewPersonPromptNumber(prompt: AccountPrompt.NewPerson) {
+        personPromptNumbers.removeAll { it.first === prompt }
+        personPromptNumbers += prompt to ++personPromptCounted
+    }
+
+    /** The numbers of the persons' prompts go, so that every press of theirs is new at the next drawing. */
+    private fun letGoPersonPrompts() {
+        personPromptNumbers.clear()
+        personPromptsIn = null
+    }
+
+    /**
+     * Try again on a connection whose answer could not be posted, [prompt], that very prompt object, by the road of
+     * [linkAct] with [LinkAct.retryConnection]: where this phone keeps no name, the question for the name opens first
+     * and nothing is posted until it is answered. Only where [prompt] can be sent again and its presses may be pressed
+     * ([connectionRetryAlone]); otherwise nothing is asked and null is answered. The answer is posted by the road of the
+     * section's answers ([promptRun]), so no other ask of the section, of the Sharing page or of Settings' card Recovery
+     * is taken meanwhile; the object's number is renewed as it is posted ([renewConnectionPromptNumber]). An answer that
+     * did not connect is said under that very prompt object ([connectionPromptSaid]), only while the content it was
+     * asked in is still handed and the object still stands, in the words the model has for that result ([wordsFor]).
+     */
+    internal fun retryConnectionAnswering(prompt: AccountPrompt.ConnectionNotMade, after: (ConnectResult) -> Unit): Job? =
+        startLinkAct(LinkAct.retryConnection(prompt), { r -> if (r is ConnectResult) after(r) }, true)
+
+    /**
+     * The content handed now while Try again of the prompt [act] names may be pressed: the act sends a connection's
+     * answer again, that prompt can be sent again, and its presses may be pressed ([operatorPromptAlone]: the section
+     * may be answered, no ask of the section, of the Sharing page or of Settings' card Recovery runs, and that very
+     * object stands); null otherwise.
+     */
+    private fun connectionRetryAlone(act: LinkAct): GuardedContent? {
+        val prompt = act.prompt?.takeIf { act.kind == LinkActKind.RETRY_CONNECTION && it.canRetry } ?: return null
+        return operatorPromptAlone(prompt)
+    }
+
+    /**
+     * Post the answer of the prompt [act] names, asked in [shown], by the road of the section's answers ([promptRun]),
+     * with nothing said above the page: an engine that needs the name asks it for that act ([askName]); an answer that
+     * did not connect is said under that very prompt object.
+     */
+    private fun connectionRetryRun(act: LinkAct, shown: GuardedContent, intent: suspend AppApi.() -> IntentResult, after: (IntentResult) -> Unit): Job? {
+        val prompt = act.prompt ?: return null
+        connectionPromptSaid.removeAll { it.prompt === prompt }
+        renewConnectionPromptNumber(prompt)
+        return promptRun(shown, intent, { null }) { r ->
+            if (nameNeeded(r)) {
+                val now = api.snapshot
+                current(act, now)?.let { askName(it, after, now, true) }
+            } else {
+                if (!r.done) {
+                    snapshotOrNull()?.takeIf { s -> s.account?.prompts.orEmpty().any { it === prompt } }?.let { s ->
+                        connectionPromptSaid.removeAll { it.prompt === prompt }
+                        connectionPromptSaid += ConnectionPromptSaid(prompt, shown, Said(placeOf(s), r, wordsFor(r) ?: Words.ofResult()))
+                    }
+                }
+                after(r)
+            }
+        }
+    }
+
+    /**
+     * Drop the connection [prompt] ([io.silencelen.andvari.core.app.LinksApi.dropConnection]): nothing is sent and the
+     * prompt closes; once, by the road of the section's answers ([promptRun]), only while its presses may be pressed
+     * ([operatorPromptAlone]); otherwise nothing is asked and null is answered. DONE once the engine took it.
+     */
+    internal fun dropConnectionAnswering(prompt: AccountPrompt.ConnectionNotMade, after: (PlainResult) -> Unit): Job? {
+        val shown = operatorPromptAlone(prompt) ?: return null
+        connectionPromptSaid.removeAll { it.prompt === prompt }
+        renewConnectionPromptNumber(prompt)
+        return promptRun(shown, {
+            links.dropConnection(prompt)
+            PlainResult.DONE
+        }, { null }, after)
+    }
+
+    /** Whether the presses of the connection [prompt] may be pressed now ([operatorPromptAlone]). */
+    internal fun connectionPromptFree(prompt: AccountPrompt.ConnectionNotMade): Boolean = operatorPromptAlone(prompt) != null
+
+    /** An answer of Try again that did not connect: the prompt object it was posted for, its content, what is said. */
+    private class ConnectionPromptSaid(val prompt: AccountPrompt.ConnectionNotMade, val content: GuardedContent, val said: Said)
+
+    /**
+     * What is said under each connection whose answer was not posted, by the prompt object itself: let go once its
+     * object no longer stands ([followPromptsStanding]), at a new ask for that object, at the model's lock, and on a
+     * read once its content is no longer handed.
+     */
+    private val connectionPromptSaid = ArrayList<ConnectionPromptSaid>()
+
+    /** What is said under [prompt], that very object, for a Try again that did not connect; null where nothing is. */
+    internal fun connectionPromptSaid(prompt: AccountPrompt.ConnectionNotMade): Said? {
+        val held = connectionPromptSaid.firstOrNull { it.prompt === prompt } ?: return null
+        val standing = snapshotOrNull()?.account?.prompts.orEmpty().any { it === prompt }
+        if (held.content !== listedContent() || !standing) {
+            connectionPromptSaid.remove(held)
+            return null
+        }
+        return held.said
+    }
+
+    /** The number of each connection prompt object, for its rows' ids, given in [connectionPromptsIn]. */
+    private val connectionPromptNumbers = ArrayList<Pair<AccountPrompt.ConnectionNotMade, Long>>()
+
+    /** The content the numbers of [connectionPromptNumbers] were given in; they go when another content is handed. */
+    private var connectionPromptsIn: GuardedContent? = null
+
+    /** The last number given to such a prompt object; never given twice in this model's life. */
+    private var connectionPromptCounted = 0L
+
+    /**
+     * The number of [prompt], a connection whose answer was not posted, for its rows' ids above the vault's pages, by
+     * the rule of [personPromptNumber]: by the object itself, from a counter never used twice, let go once the object no
+     * longer stands, at the model's lock and when another content is handed, and renewed at each ask for it. The ids
+     * never carry the person's name.
+     */
+    internal fun connectionPromptNumber(prompt: AccountPrompt.ConnectionNotMade): Long {
+        val shown = listedContent()
+        if (shown !== connectionPromptsIn) {
+            connectionPromptNumbers.clear()
+            connectionPromptsIn = shown
+        }
+        val standing = try {
+            api.snapshot.account?.prompts.orEmpty().filterIsInstance<AccountPrompt.ConnectionNotMade>()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            emptyList()
+        }
+        connectionPromptNumbers.removeAll { n -> n.first !== prompt && standing.none { it === n.first } }
+        for (p in standing + prompt) {
+            if (connectionPromptNumbers.none { it.first === p }) connectionPromptNumbers += p to ++connectionPromptCounted
+        }
+        return connectionPromptNumbers.first { it.first === prompt }.second
+    }
+
+    /** A new number for [prompt] as an answer for it is asked: no press drawn before the ask counts after it. */
+    private fun renewConnectionPromptNumber(prompt: AccountPrompt.ConnectionNotMade) {
+        connectionPromptNumbers.removeAll { it.first === prompt }
+        connectionPromptNumbers += prompt to ++connectionPromptCounted
+    }
+
+    /** The numbers of the connections' prompts go, so that every press of theirs is new at the next drawing. */
+    private fun letGoConnectionPrompts() {
+        connectionPromptNumbers.clear()
+        connectionPromptsIn = null
     }
 
     /** A copy of a stored move's late items that runs: the content it was asked in and the notice it was asked for. */
@@ -4189,6 +4668,203 @@ class IphoneTrustModel(
         if (saveElsewhereAskFor == vaultId) saveElsewhereAskFor = null
     }
 
+    /** The number of each change that waits on a shared vault's row, in the order the model first saw them stand. */
+    private val waitingChangeNumbers = ArrayList<Pair<WaitingChange, Long>>()
+
+    /** The last number given to such a change; never given twice in this model's life. */
+    private var waitingChangeCounted = 0L
+
+    /** The changes that wait on the rows of the snapshot now; empty where it cannot be read. */
+    private fun waitingChangesNow(): List<WaitingChange> = snapshotOrNull()?.account?.vaults.orEmpty().mapNotNull { it.waiting }
+
+    /**
+     * The number of [change] for the ids of its presses on the Sharing page, as [waitingNoticeNumber] numbers a notice: by
+     * the object itself, from a counter never used twice, let go once the object no longer stands on a row of the
+     * snapshot. The engine hands a new object for another change of the same vault, so a press drawn for the earlier one
+     * finds no row.
+     */
+    internal fun waitingChangeNumber(change: WaitingChange): Long {
+        val standing = waitingChangesNow()
+        waitingChangeNumbers.removeAll { n -> n.first !== change && standing.none { it === n.first } }
+        for (c in standing + change) {
+            if (waitingChangeNumbers.none { it.first === c }) waitingChangeNumbers += c to ++waitingChangeCounted
+        }
+        return waitingChangeNumbers.first { it.first === change }.second
+    }
+
+    /** The change of the number [number] while that very object stands on its vault's row in the snapshot now. */
+    private fun waitingChangeAt(number: Long): WaitingChange? {
+        val held = waitingChangeNumbers.firstOrNull { it.second == number }?.first ?: return null
+        return sharingRowNow(held.vaultId)?.waiting?.takeIf { it === held }
+    }
+
+    /**
+     * What the last act on a vault's change that waits said, by the vault's id: the content it was asked in, and what is
+     * said. Let go when no row stands for that vault in a snapshot the model is told of, at a new act on that vault's
+     * change, at the model's lock, and on a read once that content is no longer handed.
+     */
+    private val waitingChangeSaid = HashMap<String, Pair<GuardedContent, Said>>()
+
+    /**
+     * What an act on a vault's row said where that row went since (a vault deleted or withdrawn out of the list), by the
+     * vault's id: the content it was asked in, and what is said. Drawn at the top of the Sharing page while that content
+     * is handed; let go at the page's next ask, at the model's lock, and on a read once that content is no longer handed.
+     */
+    private val saidAbove = LinkedHashMap<String, Pair<GuardedContent, Said>>()
+
+    /** What is said under [vaultId]'s row for the last act on its change that waits or its stopped move; null where nothing is. */
+    internal fun waitingChangeSaid(vaultId: String): Said? {
+        val held = waitingChangeSaid[vaultId] ?: return null
+        if (held.first !== listedContent()) {
+            waitingChangeSaid.remove(vaultId)
+            return null
+        }
+        if (sharingRowNow(vaultId) == null) {
+            waitingChangeSaid.remove(vaultId)
+            saidAbove[vaultId] = held
+            return null
+        }
+        return held.second
+    }
+
+    /** A snapshot told to the model: what is said for a vault that no row stands for in it moves to the top of the page. */
+    private fun letGoWaitingChangeSaid(s: AppSnapshot) {
+        if (waitingChangeSaid.isEmpty()) return
+        val standing = s.account?.vaults.orEmpty().map { it.vaultId }.toSet()
+        for (vaultId in waitingChangeSaid.keys.filter { it !in standing }) {
+            waitingChangeSaid.remove(vaultId)?.let { saidAbove[vaultId] = it }
+        }
+    }
+
+    /**
+     * What the top of the Sharing page says, by vault id in the order it was said: an act's answer whose vault's row is
+     * gone, only for the content handed now. A line still kept under a row that no longer stands moves here first.
+     */
+    internal fun sharingSaidAbove(): List<Pair<String, Said>> {
+        for (vaultId in waitingChangeSaid.keys.toList()) {
+            if (sharingRowNow(vaultId) == null) waitingChangeSaid.remove(vaultId)?.let { saidAbove[vaultId] = it }
+        }
+        val shown = listedContent()
+        for (vaultId in saidAbove.keys.toList()) {
+            if (saidAbove[vaultId]?.first !== shown) saidAbove.remove(vaultId)
+        }
+        return saidAbove.map { it.key to it.value.second }
+    }
+
+    /**
+     * Withdraw, on the Sharing page, the change that waits of the number [number] ([WaitingChanges.withdrawWaiting]):
+     * Withdraw, or Keep the vault for a deletion, as [waitingChangeAct] asks it, only where the row offers it
+     * ([IphoneSharingRows.withdrawOffered]).
+     */
+    internal fun withdrawWaitingAnswering(number: Long, after: (WaitingResult) -> Unit): Job? =
+        waitingChangeAct(number, IphoneSharingRows::withdrawOffered, after) { acts, change -> acts.withdrawWaiting(change) }
+
+    /**
+     * Delete it now, on the Sharing page, for the deletion that waits of the number [number]
+     * ([WaitingChanges.deleteWaitingNow]), as [waitingChangeAct] asks it, only for a deletion whose row asks for the
+     * person's word ([IphoneSharingRows.deleteNowOffered]).
+     */
+    internal fun deleteWaitingNowAnswering(number: Long, after: (WaitingResult) -> Unit): Job? =
+        waitingChangeAct(number, IphoneSharingRows::deleteNowOffered, after) { acts, change -> acts.deleteWaitingNow(change) }
+
+    /**
+     * An act on a change that waits: with the very object of the number [number], once, only while that object stands on
+     * its vault's row in the snapshot now and [offered] holds for it, the page stands alone and nothing is busy
+     * ([sharingAlone]), no ask of the page runs, and the engine offers the acts on such a change ([waitingActs]). It is
+     * marked as the page's one ask while it runs, so every other press of the page is off. The result's own sentence
+     * (also where it means done), or a trouble's words, is said as [vaultRowAct] says it (under that vault, or at the
+     * page's top once its row is gone) while the page still stands as it was asked; STALE says nothing. Null is answered wherever nothing is launched.
+     */
+    private fun waitingChangeAct(
+        number: Long,
+        offered: (WaitingChange) -> Boolean,
+        after: (WaitingResult) -> Unit,
+        act: suspend (WaitingChanges, WaitingChange) -> WaitingResult,
+    ): Job? {
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val acts = waitingActs() ?: return null
+        val change = waitingChangeAt(number) ?: return null
+        if (!offered(change)) return null
+        return vaultRowAct(shown, change.vaultId, { act(acts, change) }, ::waitingResultWords, after)
+    }
+
+    /**
+     * An act of a vault's row on the Sharing page, marked as the page's one ask while it runs. What [words] makes of the
+     * answer is said, while the page still stands as it was asked: under that vault's row ([waitingChangeSaid]) while
+     * the row stands, else at the top of the page ([sharingSaidAbove]).
+     */
+    private fun <R : IntentResult> vaultRowAct(
+        shown: GuardedContent,
+        vaultId: String,
+        intent: suspend AppApi.() -> R,
+        words: (R) -> Words?,
+        after: (R) -> Unit,
+    ): Job {
+        waitingChangeSaid.remove(vaultId)
+        val asked = SharingAsk(shown, false)
+        sharingAsk = asked
+        val job = try {
+            runSaying(intent, { null }) { r ->
+                if (sharingAskHolds(asked)) {
+                    words(r)?.let { w ->
+                        snapshotOrNull()?.let { now ->
+                            val said = shown to Said(placeOf(now), r, w, retryAfterSeconds = api.retryAfterSeconds())
+                            if (sharingRowNow(vaultId) == null) saidAbove[vaultId] = said else waitingChangeSaid[vaultId] = said
+                        }
+                    }
+                    after(r)
+                }
+            }
+        } catch (t: Throwable) {
+            if (sharingAsk === asked) sharingAsk = null
+            throw t
+        }
+        job.invokeOnCompletion { if (sharingAsk === asked) sharingAsk = null }
+        return job
+    }
+
+    /**
+     * Close a move stopped on a frozen old vault, on the Sharing page ([WaitingChanges.closeFrozenMove]; nothing is sent):
+     * once, with the row that stands for [vaultId] now, only while that row offers it
+     * ([SharedVaultRow.frozenMoveClose]), the page stands alone and nothing is busy ([sharingAlone]), no ask of the page
+     * runs, and the engine offers the acts on such a vault ([waitingActs]). As Android says it: nothing for DONE (the line
+     * goes) and STALE (drawn again), else the result's words, under the vault. Null is answered wherever nothing is launched.
+     */
+    internal fun closeFrozenMoveAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? {
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val acts = waitingActs() ?: return null
+        val row = sharingRowNow(vaultId)?.takeIf { it.frozenMoveClose != null } ?: return null
+        return vaultRowAct(shown, vaultId, { acts.closeFrozenMove(row) }, ::frozenMoveCloseWords, after)
+    }
+
+    /** What closing a stopped move answered, as Android says it: nothing for DONE and STALE, else the result's words. */
+    private fun frozenMoveCloseWords(r: VaultActionResult): Words? = when (r) {
+        VaultActionResult.DONE, VaultActionResult.STALE -> null
+        else -> r.sentence?.let { Words.key(it) } ?: Words.ofResult()
+    }
+
+    /**
+     * Confirm on this device, on a vault's row of the Sharing page: the engine makes the sender the row names current here
+     * ([ContactsApi.confirmOnThisDevice]) with the contact the row that stands for [vaultId] now holds, once, by the road
+     * of the page's asks ([sharingPlainRun]), only while that row names the person [userId] the press was drawn for, the
+     * page stands alone with nothing busy ([sharingAlone]) and no ask of the page runs. Null is answered wherever nothing
+     * is launched.
+     */
+    internal fun confirmVaultSenderAnswering(vaultId: String, userId: String, after: (PlainResult) -> Unit): Job? {
+        if (sharingAsking()) return null
+        val shown = sharingAlone() ?: return null
+        val contact = sharingRowNow(vaultId)?.senderToConfirm?.takeIf { it.userId == userId } ?: return null
+        return sharingPlainRun(shown, { contacts.confirmOnThisDevice(contact) }, {}, after)
+    }
+
+    /** What an act on a change that waits answered, as Android says it: the result's sentence, a trouble's words, nothing for STALE. */
+    private fun waitingResultWords(r: WaitingResult): Words? = when {
+        r == WaitingResult.STALE -> null
+        else -> r.sentence?.let { Words.key(it) } ?: r.trouble?.let { Words.ofResult() }
+    }
+
     /**
      * The press Remove from this device on the Sharing page: the engine is asked nothing. Only where the page stands alone
      * and nothing is busy ([sharingAlone]), no ask of the page runs, a row stands for [vaultId] and it offers the removal,
@@ -4205,6 +4881,7 @@ class IphoneTrustModel(
         letGoRoleAsk()
         removeAskFor = vaultId
         removeAskShownAtMs = signOutHoldNow()
+        removeAskLost = maxOf(row.lostWithCopy, 0)
     }
 
     /** The question before a copy closes when the Sharing page is no longer alone on show or its row changed ([saveElsewhereAsked]). */
@@ -4215,18 +4892,31 @@ class IphoneTrustModel(
     /** The vault whose question before a removal from this device stands on the Sharing page, one at a time; null while none stands. */
     private var removeAskFor: String? = null
 
-    /** The model's clock as it read when [removeAskFor]'s question was opened (lowered where the clock went back since). */
+    /**
+     * The model's clock as it read when [removeAskFor]'s question was opened, or when the count it names last rose
+     * (lowered where the clock went back since).
+     */
     private var removeAskShownAtMs: Long? = null
+
+    /** How many changes the row of [removeAskFor] would lose with its copy, as last read for the question (0 or more). */
+    private var removeAskLost = 0
 
     /**
      * The vault whose question before a removal stands, while it may: the Sharing page stands with no other page over it
-     * and the row that stands for that vault still offers the removal. Otherwise the question closes here, and null is
-     * answered.
+     * and the row that stands for that vault still offers the removal. Where that row would now lose more changes than
+     * when last read, the question names the higher count and its hold starts again from now. Otherwise the question
+     * closes here, and null is answered.
      */
     internal fun removeFromThisDeviceAsked(): String? {
         val vaultId = removeAskFor ?: return null
         val covered = itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null
-        if (!covered && sharingOnShow() && sharingRowNow(vaultId)?.canRemoveFromDevice == true) return vaultId
+        val row = if (covered || !sharingOnShow()) null else sharingRowNow(vaultId)
+        if (row != null && row.canRemoveFromDevice) {
+            val lost = maxOf(row.lostWithCopy, 0)
+            if (lost > removeAskLost) removeAskShownAtMs = signOutHoldNow()
+            removeAskLost = lost
+            return vaultId
+        }
         removeAskFor = null
         removeAskShownAtMs = null
         return null
@@ -4253,14 +4943,20 @@ class IphoneTrustModel(
      * and said as such), and the question closes. Only while the question stands open for that vault
      * ([removeFromThisDeviceAsked]), the page stands alone and nothing is busy ([sharingAlone]), no ask of the page runs,
      * the row still offers the removal and the hold is over ([removeAskHoldOver]); a yes inside the hold does nothing and
-     * leaves the question open.
+     * leaves the question open. The row must also lose no more changes than [lost], the count the question showed when
+     * this yes was drawn ([lostNoMore]): where more would be lost now, nothing is done, the question stays open, drawn
+     * with the count that stands, and its hold starts again from now.
      */
-    internal fun confirmRemoveFromThisDevice(vaultId: String) {
+    internal fun confirmRemoveFromThisDevice(vaultId: String, lost: Int) {
         if (removeFromThisDeviceAsked() != vaultId) return
         if (sharingAsking()) return
         sharingAlone() ?: return
         val row = sharingRowNow(vaultId) ?: return
         if (!row.canRemoveFromDevice) return
+        if (!lostNoMore(row.lostWithCopy, lost)) {
+            removeAskShownAtMs = signOutHoldNow()
+            return
+        }
         if (!removeAskHoldOver()) return
         removeAskFor = null
         removeAskShownAtMs = null
@@ -4273,6 +4969,12 @@ class IphoneTrustModel(
         removeAskFor = null
         removeAskShownAtMs = null
     }
+
+    /**
+     * A removal's yes may act on a row that would lose [standing] changes with its copy: no more than [said], the count
+     * its question showed when the yes was drawn. A count of 0 or less is none, on either side.
+     */
+    private fun lostNoMore(standing: Int, said: Int): Boolean = maxOf(standing, 0) <= maxOf(said, 0)
 
     /**
      * Another page comes to stand over the Sharing page: the question before a removal closes, whichever vault it stood
@@ -5650,7 +6352,7 @@ class IphoneTrustModel(
         if (s == null || s.account?.opened !== opened || openedConnecting != null) return end()
         openedConnecting = opened
         val job = try {
-            startLinkAct(LinkAct.connect(opened)) {}
+            startLinkAct(LinkAct.connect(opened), {})
         } catch (t: Throwable) {
             end()
             throw t
@@ -5787,9 +6489,14 @@ class IphoneTrustModel(
 
     /**
      * The act the question for the name waited for, once the name is kept: a connect of an opened link is marked as
-     * awaited ([openedConnectAwaited]) as one asked from its page is, so that no Connect tap asks again meanwhile.
+     * awaited ([openedConnectAwaited]) as one asked from its page is, so that no Connect tap asks again meanwhile; a
+     * Try again of the section of prompts above the vault's pages ([section]) goes on by that section's road.
      */
-    private fun linkActAfterName(act: LinkAct, after: (IntentResult) -> Unit) {
+    private fun linkActAfterName(act: LinkAct, after: (IntentResult) -> Unit, section: Boolean = false) {
+        if (section) {
+            startLinkAct(act, after, true)
+            return
+        }
         val opened = act.opened?.takeIf { act.kind == LinkActKind.CONNECT && openedConnecting == null }
         if (opened == null) {
             linkAct(act, after)
@@ -10143,11 +10850,23 @@ class IphoneTrustModel(
         // And so does a refusal said under a notice of a change that waited, and under a contact's changed key.
         waitingNoticeSaid.clear()
         keyChangedSaid.clear()
+        // And what was said under a vault's change that waits on the Sharing page, or at its top.
+        waitingChangeSaid.clear()
+        saidAbove.clear()
         recoveryPromptSaid.clear()
         // And so does a refusal said under a changed recovery key or Keep that, with their numbers: their fields are new
         // after the unlock, so a text typed before the lock never counts after it.
         operatorPromptSaid.clear()
         letGoOperatorPrompts()
+        // And so does a refusal said under a list of people; its ticks stand, by their object, until it no longer stands.
+        peopleListSaid.clear()
+        // And so does a refusal said under a person another device made, with the numbers of those prompts, so that a
+        // press kept from before the lock never counts after it.
+        personPromptSaid.clear()
+        letGoPersonPrompts()
+        // And so does what is said under a connection whose answer was not posted, with the numbers of those prompts.
+        connectionPromptSaid.clear()
+        letGoConnectionPrompts()
         // The marks of a kit's retry awaited and of a kit moved on go too: an engine call of a kit from before the lock
         // never holds the press of a kit made after it.
         kitRetrying = null
@@ -11590,10 +12309,17 @@ class IphoneTrustModel(
     /** What the screen does once the act that waited for the name ran; dropped with the ask. */
     private var nameAskAfter: ((IntentResult) -> Unit)? = null
 
-    private fun askName(act: LinkAct, after: (IntentResult) -> Unit, s: AppSnapshot) {
+    /**
+     * Whether the open question for the name was opened by Try again of the section of prompts above the vault's
+     * pages: the act that waited then goes on by that road ([startLinkAct]). Set with every question.
+     */
+    private var nameAskForSection = false
+
+    private fun askName(act: LinkAct, after: (IntentResult) -> Unit, s: AppSnapshot, section: Boolean = false) {
         openAsk(AskKind.NAME, s)
         nameAskFlow.value = NameAsk(act, null)
         nameAskAfter = after
+        nameAskForSection = section
     }
 
     /**
@@ -11605,9 +12331,14 @@ class IphoneTrustModel(
         startLinkAct(act, after)
     }
 
-    /** [linkAct], answering the job of the act it launched; null where it launched none (the name asked first, a fault). */
-    private fun startLinkAct(act: LinkAct, after: (IntentResult) -> Unit): Job? {
+    /**
+     * [linkAct], answering the job of the act it launched; null where it launched none (the name asked first, a fault).
+     * [section]: Try again of the section of prompts above the vault's pages, taken only while [connectionRetryAlone]
+     * reads and posted by [connectionRetryRun]; the question for the name it opens keeps that road for the answer.
+     */
+    private fun startLinkAct(act: LinkAct, after: (IntentResult) -> Unit, section: Boolean = false): Job? {
         val s = snapshotOrNull() ?: return null
+        val shown = if (section) (connectionRetryAlone(act) ?: return null) else null
         val name = try {
             api.links.ownName()
         } catch (t: Throwable) {
@@ -11616,7 +12347,7 @@ class IphoneTrustModel(
             return null
         }
         if (name == null) {
-            contained { askName(act, after, s) }
+            contained { askName(act, after, s, section) }
             return null
         }
         val intent: suspend AppApi.() -> IntentResult = when (act.kind) {
@@ -11631,6 +12362,7 @@ class IphoneTrustModel(
                 { links.retryConnection(prompt) }
             }
         }
+        if (shown != null) return connectionRetryRun(act, shown, intent, after)
         // NAME_NEEDED is said by the question itself, not as a refusal under the screen's top.
         return runSaying(intent, { r -> if (nameNeeded(r)) null else wordsFor(r) }) { r ->
             if (nameNeeded(r)) {
@@ -11653,6 +12385,7 @@ class IphoneTrustModel(
     fun giveOwnName(name: String) {
         val ask = nameAskFlow.value ?: return
         val after = nameAskAfter ?: {}
+        val section = nameAskForSection
         if (!askHolds(AskKind.NAME) || snapshotOrNull()?.let { current(ask.act, it) } == null) {
             closeAsks()
             return
@@ -11671,7 +12404,7 @@ class IphoneTrustModel(
             r == OwnNameResult.DONE -> {
                 closeAsks()
                 val act = current(ask.act, api.snapshot)
-                if (act != null) linkActAfterName(act, after)
+                if (act != null) linkActAfterName(act, after, section)
             }
             r == OwnNameResult.NOT_A_NAME -> nameAskFlow.value = NameAsk(ask.act, CopyKey.LINK_NAME_NOT_A_NAME, name)
             else -> {
@@ -11743,6 +12476,7 @@ class IphoneTrustModel(
         }
         kitContained { followKitOnShow(s) }
         followKitRefusal(s)
+        letGoWaitingChangeSaid(s)
         followSaid(s)
         kitHold.follow(if (kitCoverFlow.value) null else kitUnderClock(s))
         if ((s.entry as? EntryScreen.SignIn)?.codeNeeded != true) codeSpentFlow.value = false

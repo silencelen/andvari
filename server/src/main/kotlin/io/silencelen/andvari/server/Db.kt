@@ -15,7 +15,7 @@ fun afterCommit(c: Connection, action: () -> Unit) {
 /**
  * Run [action] if the enclosing [Db.tx] rolls back (after the rollback, still under the lock); outside a transaction,
  * nothing. For what a transaction drew outside the database and must give back when nothing it decided was kept: a draw
- * on a limiter's budget made inside the transaction (decided on 2026-11-17: a recovery request whose transaction fails
+ * on a limiter's budget made inside the transaction (a recovery request whose transaction fails
  * gives its address's draw back).
  */
 @Suppress("UNUSED_PARAMETER")
@@ -327,7 +327,7 @@ class Db(path: String, durable: Boolean = true) : AutoCloseable {
          * (spec 03 §13) must remove every row that names the account before the user row goes.
          *
          * **The rule for changing it, until the server's first release (spec 02 §5.1).** This baseline is edited
-         * in place, and databases that development builds made exist (the owner's test server holds one). So
+         * in place, and databases that development builds made exist (a test server may hold one). So
          * every change to it does one of two things in the same commit, never neither:
          *  1. it changes [BASELINE], adds the outgoing marker to [EARLIER_BASELINES], and freezes the outgoing
          *     schema under the tests' `baseline-history/`: an older database is then refused at start with
@@ -421,7 +421,7 @@ class Db(path: String, durable: Boolean = true) : AutoCloseable {
             // chain of its own: every chain's first session, and every session made by a server that does not keep this
             // table. A table of its own, with no reference to `sessions`, so that a server of the version before, which
             // ignores tables it does not know, starts on a database this one has run on, and its deletes of sessions are
-            // never blocked (decided on 2026-11-17); a row whose session is gone is removed by the janitor.
+            // never blocked; a row whose session is gone is removed by the janitor.
             """CREATE TABLE session_chains(
                  sessionId TEXT PRIMARY KEY,
                  chainId TEXT NOT NULL

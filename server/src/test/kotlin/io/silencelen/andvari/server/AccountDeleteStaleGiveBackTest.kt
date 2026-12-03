@@ -12,7 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * An account deletion refused because a vault's log moved on costs the person nothing (decided on 2026-11-17): the try's
+ * An account deletion refused because a vault's log moved on costs the person nothing: the try's
  * draws on the limits per device, the deletion's own (5 an hour) and the two-step code's (5 a minute), are given back,
  * since nothing about the person was decided. Before, each such refusal spent one of each, so a person whose co-members
  * kept changing a shared vault while the browser tried again (three tries a press) met `429` at the sixth try and waited
@@ -61,7 +61,7 @@ class AccountDeleteStaleGiveBackTest {
     }
 
     /**
-     * The give-back opens no unlimited tries (decided on 2026-11-17). A member of a shared vault produces the refusal for a
+     * The give-back opens no unlimited tries. A member of a shared vault produces the refusal for a
      * moved log at will by leaving the leaf out, with the right password, and each try runs the password's hash. Forty
      * tries at one instant: the first twenty (the account's ceiling for deletions, never given back) are refused for the
      * moved log, each with one hash; the other twenty are `429` before any hashing. Before, all forty were refused for

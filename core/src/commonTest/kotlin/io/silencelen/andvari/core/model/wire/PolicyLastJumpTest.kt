@@ -8,8 +8,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * The number of the server's last jump of its change counter on the answer of `GET /client-policy` (`lastJumpRev`,
- * decided on 26 November 2026), as the shared code reads it: by the same rule as on the sync's answer, a whole number
+ * The number of the server's last jump of its change counter on the answer of `GET /client-policy` (`lastJumpRev`),
+ * as the shared code reads it: by the same rule as on the sync's answer, a whole number
  * from 0 to 2^53 - 1 is the number; absent is "not served" (an older server), and a value that cannot be one is read as
  * absent, never as a failure of the answer that carries it.
  *

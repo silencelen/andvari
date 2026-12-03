@@ -68,7 +68,7 @@ class LimiterGiveBackTest {
     }
 
     /**
-     * A give-back is good for one use (decided on 2026-11-17): a second give-back of the same draw does nothing. Before, two
+     * A give-back is good for one use: a second give-back of the same draw does nothing. Before, two
      * give-backs of one draw took two calls off the window, so with two counted against a limit of two, two more got in:
      * four against a limit of two.
      */
@@ -93,7 +93,7 @@ class LimiterGiveBackTest {
     }
 
     /**
-     * The account's ceiling is never given back (decided on 2026-11-17): a device whose every call is given back is still
+     * The account's ceiling is never given back: a device whose every call is given back is still
      * refused once the ceiling is spent, so a refusal the caller can produce at will does not open unlimited calls. Before,
      * the give-back reached the ceiling too, and every such call was free.
      */

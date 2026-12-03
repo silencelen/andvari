@@ -15,6 +15,8 @@ import io.silencelen.andvari.core.app.RoleInVault
 import io.silencelen.andvari.core.app.SharedVaultRow
 import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.VaultLogState
+import io.silencelen.andvari.core.app.WaitingChange
+import io.silencelen.andvari.core.app.WaitingKind
 import io.silencelen.andvari.core.app.content.ItemText
 import io.silencelen.andvari.core.trust.MemberRole
 
@@ -73,6 +75,39 @@ internal object IphoneSharingRows {
     const val READ_ONLY = "readOnly"
     const val OFFER = "offer"
     const val UNFINISHED_MOVE = "unfinishedMove"
+
+    /**
+     * The rows of a change that waits on a vault's row, each a part of its vault's row id: which change it is, the
+     * engine's line, the being-sent line, the deletion's question, Delete it now and Withdraw (each followed by the
+     * model's number of the change), and what the last act on it said.
+     */
+    const val WAITING_KIND = "waiting.kind"
+    const val WAITING_LINE = "waiting.line"
+    const val WAITING_SENDING = "waiting.sending"
+    const val WAITING_ASK = "waiting.ask"
+    const val WAITING_DELETE_NOW = "waiting.deleteNow"
+    const val WAITING_WITHDRAW = "waiting.withdraw"
+    const val WAITING_SAID = "waiting.said"
+
+    /** A move stopped on a frozen old vault: the engine's line and the press that closes it, each a part of its vault's row id. */
+    const val FROZEN_MOVE = "frozenMove"
+    const val FROZEN_MOVE_CLOSE = "frozenMove.close"
+
+    /** The press that confirms on this device the sender a vault's row names, the last part of its vault's row id. */
+    const val CONFIRM_SENDER = "confirmSender"
+
+    /** What a line at the top of the page carries before its vault's id: an act's answer whose vault's row is gone. */
+    const val PAGE_SAID = "vault.sharing.said"
+
+    /**
+     * The presses a change that waits offers, as Android's row offers them: for a deletion, only once its row asks for
+     * the person's word ([WaitingChange.asksForWord]), Delete it now and then Keep the vault where it may be withdrawn;
+     * for any other change, Withdraw where it may be withdrawn ([WaitingChange.withdrawLabel]).
+     */
+    internal fun deleteNowOffered(w: WaitingChange): Boolean = w.kind == WaitingKind.DELETION && w.asksForWord
+
+    internal fun withdrawOffered(w: WaitingChange): Boolean =
+        w.withdrawLabel != null && (w.kind != WaitingKind.DELETION || w.asksForWord)
 
     /** The presses that end or bring back a membership, each the last part of its vault's row id. */
     const val RESTORE = "restore"
@@ -187,6 +222,7 @@ internal object IphoneSharingRows {
         // Leaving the page asks nothing of the engine: the way back is never held.
         rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), true) { actions.closeSharing() }
         rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.SHARING), false, false)
+        rows += saidAboveRows(actions)
         rows += warningRows(form, account, actions)
         rows += membersRows(form, account, actions)
         // The offered vaults are drawn once, in the section of prompts above this page.
@@ -195,6 +231,7 @@ internal object IphoneSharingRows {
             rows += IphoneRow.Line(vaultRowId(v.vaultId, NAME), vaultName(v), IphoneLineLook.PLAIN)
             rows += IphoneRow.Line(vaultRowId(v.vaultId, ROLE), IphoneText.Plain(roleLine(v)), IphoneLineLook.QUIET)
             rows += stateLines(v)
+            rows += waitingRows(form, v, actions)
             rows += membersPress(form, v, actions)
             rows += offerRows(form, v, actions)
             rows += renameRows(form, v, actions)
@@ -237,6 +274,17 @@ internal object IphoneSharingRows {
                 actions.confirmUncomparedShare(number) { run.done() }
             },
         )
+    }
+
+    /**
+     * Under the page's title, what an act on a vault's row answered where that row is gone since
+     * ([IphoneActions.sharingSaidAbove]), so a finished deletion or withdrawal is still said: the plain look where it
+     * means done, else the error look. Each line's id carries its vault's id ([idPart]).
+     */
+    private fun saidAboveRows(actions: IphoneActions): List<IphoneRow> = actions.sharingSaidAbove().mapNotNull { (vaultId, said) ->
+        IphoneSentences.said(said)?.let {
+            IphoneRow.Line("$PAGE_SAID.${idPart(vaultId)}", it, if (said.result?.done == true) IphoneLineLook.PLAIN else IphoneLineLook.ERROR)
+        }
     }
 
     /** The press that opens the account's links, whose page ([IphoneLinksRows]) stands in this page's place while they stand. */
@@ -717,15 +765,16 @@ internal object IphoneSharingRows {
         val removeLabel = IphoneText.of(CopyKey.REMOVE_FROM_THIS_DEVICE)
         if (v.canRemoveFromDevice && actions.removeAsked == vaultId) {
             val at = vaultRowId(vaultId, REMOVE_ASK)
-            val yes = form.press("$at.$COPY_YES", removeLabel, null, IphonePressStyle.DANGER, free, false, emptyList()) { _, run ->
-                actions.confirmRemoveFromThisDevice(vaultId)
+            val lost = v.lostWithCopy
+            val yes = form.press(removeYesId(at, lost), removeLabel, null, IphonePressStyle.DANGER, free, false, emptyList()) { _, run ->
+                actions.confirmRemoveFromThisDevice(vaultId, lost)
                 run.done()
             }
             val no = form.press("$at.$COPY_NO", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
                 actions.cancelRemoveFromThisDevice(vaultId)
                 run.done()
             }
-            rows += IphoneRow.Ask(at, removeQuestion(v.lostWithCopy), emptyList(), yes, no, false)
+            rows += IphoneRow.Ask(at, removeQuestion(lost), emptyList(), yes, no, false)
         } else if (v.canRemoveFromDevice) {
             rows += form.press(vaultRowId(vaultId, REMOVE_FROM_DEVICE), removeLabel, null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
                 actions.removeFromThisDevice(vaultId)
@@ -743,6 +792,14 @@ internal object IphoneSharingRows {
     internal fun removeQuestion(lost: Int): IphoneText =
         if (lost <= 0) IphoneSentences.placeholder(IphonePlaceholder.HELD_REMOVE_CONFIRM)
         else counted(lost.toLong(), IphonePlaceholder.HELD_REMOVE_CONFIRM_WAITING, IphonePlaceholder.HELD_REMOVE_CONFIRM_WAITING_ONE)
+
+    /**
+     * The id of the yes of a question before a held copy's removal drawn at [at] for [lost] changes lost with the copy:
+     * the count is part of it ([lost] 0 or less is none), so a yes drawn under one count is a press the rows no longer
+     * offer once another count stands, and a tap of it does nothing while the rows are read again.
+     */
+    internal fun removeYesId(at: String, lost: Int): String =
+        if (lost <= 0) "$at.$COPY_YES" else "$at.$COPY_YES.$lost"
 
     /**
      * Android's name field and its press that creates a shared vault. The press sends the field's text
@@ -818,6 +875,89 @@ internal object IphoneSharingRows {
 
     /** The id of [vaultId]'s row of the recently deleted list that says [part], made from the vault's own id ([idPart]). */
     internal fun deletedRowId(vaultId: String, part: String): String = "$DELETED_LIST.${idPart(vaultId)}.$part"
+
+    /**
+     * The change that waits on [v] ([SharedVaultRow.waiting]), after its state lines, as Android draws it: which change it
+     * is (the member by the name the change itself gives them, and the role), the engine's line, the being-sent line while
+     * it is sent and the deletion's question while the row asks it, each plain; where the engine offers the acts on it
+     * ([IphoneActions.waitingChangeActs]), Delete it now and Withdraw (Keep the vault for a deletion) in the quiet look,
+     * each only where Android draws it ([deleteNowOffered], [withdrawOffered]), enabled while nothing is busy and no ask of
+     * the page runs; then a move stopped on a frozen old vault with its close ([IphoneActions.closeFrozenMove]) and the
+     * sender to confirm on this device ([IphoneActions.confirmVaultSender]), as Android's row answers them; and under
+     * them what the last act on that vault's change or move said ([IphoneActions.waitingChangeSaid]), also once the
+     * change is gone. The presses' ids carry the model's own number of the change object
+     * ([IphoneActions.waitingChangeNumber]), so a press drawn for one change never acts on a newer one.
+     */
+    private fun waitingRows(form: IphoneForm, v: SharedVaultRow, actions: IphoneActions): List<IphoneRow> {
+        val vaultId = v.vaultId
+        val rows = ArrayList<IphoneRow>()
+        fun add(part: String, text: IphoneText) {
+            rows += IphoneRow.Line(vaultRowId(vaultId, part), text, IphoneLineLook.PLAIN)
+        }
+        val w = v.waiting
+        if (w != null) {
+            waitingKindLine(w)?.let { add(WAITING_KIND, it) }
+            add(WAITING_LINE, line(w.line))
+            w.sendingLine?.let { add(WAITING_SENDING, line(it)) }
+            w.askLine?.let { add(WAITING_ASK, line(it)) }
+            // The engine's acts are reached for only where the row would draw a press.
+            if ((deleteNowOffered(w) || withdrawOffered(w)) && actions.waitingChangeActs) {
+                val number = actions.waitingChangeNumber(w)
+                val free = actions.sharingCreateFree
+                if (deleteNowOffered(w)) {
+                    rows += form.press(vaultRowId(vaultId, WAITING_DELETE_NOW) + "." + number, IphoneText.of(CopyKey.WAITING_DELETE_NOW), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                        actions.deleteWaitingNow(number) { run.done() }
+                    }
+                }
+                val withdraw = w.withdrawLabel
+                if (withdraw != null && withdrawOffered(w)) {
+                    rows += form.press(vaultRowId(vaultId, WAITING_WITHDRAW) + "." + number, IphoneText.of(withdraw), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                        actions.withdrawWaiting(number) { run.done() }
+                    }
+                }
+            }
+        }
+        // A move stopped on a frozen old vault, as Android draws it after the change: the engine's line, and where the
+        // engine offers the act the quiet press that closes it, acting on the row that stands for this vault at the tap.
+        v.frozenMoveClose?.let { closing ->
+            add(FROZEN_MOVE, line(closing))
+            if (actions.waitingChangeActs) {
+                rows += form.press(vaultRowId(vaultId, FROZEN_MOVE_CLOSE), IphoneSentences.placeholder(IphonePlaceholder.MOVE_FROZEN_CLOSE_BUTTON), null, IphonePressStyle.QUIET, actions.sharingCreateFree, false, emptyList()) { _, run ->
+                    actions.closeFrozenMove(vaultId) { run.done() }
+                }
+            }
+        }
+        // The sender to confirm on this device, in Android's second look; the press asks only while the row still names
+        // the same person, whose id stays in the press and never in its row id.
+        v.senderToConfirm?.let { sender ->
+            val userId = sender.userId
+            rows += form.press(vaultRowId(vaultId, CONFIRM_SENDER), IphoneText.of(CopyKey.CONFIRM_ON_THIS_DEVICE), null, IphonePressStyle.SECOND, actions.sharingCreateFree, false, emptyList()) { _, run ->
+                actions.confirmVaultSender(vaultId, userId) { run.done() }
+            }
+        }
+        actions.waitingChangeSaid(vaultId)?.let { said ->
+            IphoneSentences.said(said)?.let {
+                val look = if (said.result?.done == true) IphoneLineLook.PLAIN else IphoneLineLook.ERROR
+                rows += IphoneRow.Line(vaultRowId(vaultId, WAITING_SAID), it, look)
+            }
+        }
+        return rows
+    }
+
+    /** Which change waits, by Android's rule: the member it names and the role; null for a deletion and any other entry. */
+    private fun waitingKindLine(w: WaitingChange): IphoneText? {
+        val who = w.names?.let { personLine(it) } ?: return null
+        return when (w.kind) {
+            WaitingKind.ADD -> w.role?.let { IphoneText.ph(IphonePlaceholder.WAITING_KIND_ADD, who, roleWord(it)) }
+            WaitingKind.REMOVE -> IphoneText.ph(IphonePlaceholder.WAITING_KIND_REMOVE, who)
+            WaitingKind.ROLE -> w.role?.let { to ->
+                w.roleBack?.let { IphoneText.ph(IphonePlaceholder.WAITING_KIND_ROLE, who, roleWord(it), roleWord(to)) }
+                    ?: IphoneText.ph(IphonePlaceholder.WAITING_KIND_ROLE_TO, who, roleWord(to))
+            }
+            WaitingKind.OFFER -> IphoneText.ph(IphonePlaceholder.WAITING_KIND_OFFER, who)
+            WaitingKind.DELETION, WaitingKind.OTHER -> null
+        }
+    }
 
     /**
      * What a shared vault's row says, in Android's order and under Android's conditions: its owner, the line that its name

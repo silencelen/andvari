@@ -24,7 +24,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * `andvari admin backup [--keep N]` (decided on 2026-11-22): the nightly snapshot of the database, as a command of the
+ * `andvari admin backup [--keep N]`: the nightly snapshot of the database, as a command of the
  * server. It runs the way every admin command runs (in the server's image, as the server's user), and it keeps a
  * snapshot only where it finds the server's lock held for the database file it opens, before it opens it and again
  * before it names the snapshot; it opens the database for reading only. The host needs no program of its own for it, and nothing of

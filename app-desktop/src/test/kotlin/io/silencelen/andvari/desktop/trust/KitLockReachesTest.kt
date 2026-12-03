@@ -40,7 +40,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The check of 2026-11-18: a lock takes a recovery kit off the screen and out of memory on EVERY road. Two roads it did
+ * A lock takes a recovery kit off the screen and out of memory on EVERY road. Two roads it once did
  * not reach: a system print dialog left open still printed the kit after the lock, and three groups the person typed back
  * could be copied out of the confirm fields and stayed on the clipboard after a lock that left the phase as it was.
  */

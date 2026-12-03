@@ -9,8 +9,8 @@ import kotlin.test.assertTrue
 
 /**
  * This computer's own deletions of a copy at rest ([OptInCacheFiles]), over real SQLite files: no answer of the person
- * reaches them, so a copy whose mark says it is stopped at a jump of the server's change counter stays (decided on 24
- * November 2026), while every other copy goes as before. Each case shows first, in the same bed, that the same deletion
+ * reaches them, so a copy whose mark says it is stopped at a jump of the server's change counter stays,
+ * while every other copy goes as before. Each case shows first, in the same bed, that the same deletion
  * takes a copy that is not stopped.
  */
 class RestoredStopCacheFilesTest {

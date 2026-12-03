@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 /**
  * The refresh chain of a session is kept in a table of its own, `session_chains`, so that a server of the version before
- * starts on a database this one has run on (decided on 2026-11-17: a roll-back of the server is kept possible at every
+ * starts on a database this one has run on (a roll-back of the server is kept possible at every
  * deploy). A development build of 2026-11-17 kept it in a column `sessions.chainId`, and the version before refused to
  * start on a database that had it ("sessions has chainId, which the baseline no longer has").
  *

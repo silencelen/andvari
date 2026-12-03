@@ -163,22 +163,90 @@ extension UITestCase {
     /// Bring [element] of the new root's list where it can be tapped: the list is dragged a third of a screen at a time,
     /// down while the element is above the top fifth of the screen, up while it is below; one not built yet is taken to be
     /// further down, or further up where [unbuiltAbove]. Each drag waits for the element, not for a time.
+    ///
+    /// With a keyboard up, the middle of the window lies on the keys, where a drag moves nothing. Then each drag starts
+    /// and ends inside the part of the element's scroll view that shows (below a bar drawn over its top, above the
+    /// keyboard), half of that part at a time, and the drags stop once two in a row have left the element where it was.
     @discardableResult
     func reachNewRow(_ element: XCUIElement, tries: Int = 12, unbuiltAbove: Bool = false) -> Bool {
         let height = app.windows.firstMatch.frame.height
-        let at = { (y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)) }
+        let at = { (x: CGFloat, y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        var still = 0
         for _ in 0..<tries {
             if safelyHittable(element) { return true }
             let frame = element.exists ? (try? element.snapshot())?.frame : nil
+            if let keys = keyboardTop() {
+                guard let part = shownPartOfScrollView(holding: element, above: keys) else { break }
+                let above = frame.map { $0.midY < part.minY + part.height * 0.25 } ?? unbuiltAbove
+                // The app's frame is what its normalized offsets measure; the part's points are turned into them.
+                guard let whole = (try? app.snapshot())?.frame, whole.width >= 1, whole.height >= 1 else { break }
+                let point = { (y: CGFloat) in
+                    at((part.midX - whole.minX) / whole.width, (y - whole.minY) / whole.height)
+                }
+                let near = part.minY + part.height * 0.3
+                let far = part.minY + part.height * 0.8
+                if above {
+                    point(near).press(forDuration: 0.1, thenDragTo: point(far), withVelocity: .slow, thenHoldForDuration: 0.2)
+                } else {
+                    point(far).press(forDuration: 0.1, thenDragTo: point(near), withVelocity: .slow, thenHoldForDuration: 0.2)
+                }
+                if waitUntil(2, { self.safelyHittable(element) }) { return true }
+                let after = element.exists ? (try? element.snapshot())?.frame : nil
+                if let frame, let after, abs(after.midY - frame.midY) < 1 {
+                    still += 1
+                    if still >= 2 { break }
+                } else {
+                    still = 0
+                }
+                continue
+            }
+            still = 0
             let above = frame.map { $0.midY < height * 0.2 } ?? unbuiltAbove
             if above {
-                at(0.45).press(forDuration: 0.1, thenDragTo: at(0.75), withVelocity: .slow, thenHoldForDuration: 0.2)
+                at(0.5, 0.45).press(forDuration: 0.1, thenDragTo: at(0.5, 0.75), withVelocity: .slow, thenHoldForDuration: 0.2)
             } else {
-                at(0.7).press(forDuration: 0.1, thenDragTo: at(0.4), withVelocity: .slow, thenHoldForDuration: 0.2)
+                at(0.5, 0.7).press(forDuration: 0.1, thenDragTo: at(0.5, 0.4), withVelocity: .slow, thenHoldForDuration: 0.2)
             }
             if waitUntil(2, { self.safelyHittable(element) }) { return true }
         }
         return safelyHittable(element)
+    }
+
+    /// The top of the keyboard on show, with the bar of suggestions over its keys, or nil where no keyboard is up.
+    func keyboardTop() -> CGFloat? {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists, let frame = (try? keyboard.snapshot())?.frame,
+              frame.width >= 1, frame.height >= 1, frame.intersects(Screen.bounds) else { return nil }
+        var top = frame.minY
+        let bar = app.otherElements.matching(identifier: "SystemInputAssistantView").firstMatch
+        if bar.exists, let barFrame = (try? bar.snapshot())?.frame, barFrame.height >= 1,
+           barFrame.maxY <= frame.minY + 1, barFrame.minY < top {
+            top = barFrame.minY
+        }
+        return top
+    }
+
+    /// The part of the scroll view holding [element] that shows: its frame within the window, below a navigation bar
+    /// drawn over its top and above [keys]. Where the element is not built yet or no scroll view holds it, the window
+    /// stands in for the scroll view. Nil where that part is too low to drag in.
+    func shownPartOfScrollView(holding element: XCUIElement, above keys: CGFloat) -> CGRect? {
+        guard let window = (try? app.windows.firstMatch.snapshot())?.frame, !window.isEmpty else { return nil }
+        var part = window
+        if element.exists, let id = (try? element.snapshot())?.identifier, !id.isEmpty {
+            let holder = app.scrollViews.containing(.any, identifier: id).firstMatch
+            if holder.exists, let frame = (try? holder.snapshot())?.frame, frame.intersects(window) {
+                part = frame.intersection(window)
+            }
+        }
+        var top = part.minY
+        let bar = app.navigationBars.firstMatch
+        if bar.exists, let barFrame = (try? bar.snapshot())?.frame, barFrame.intersects(part),
+           barFrame.minY <= part.minY + 20, barFrame.maxY > top {
+            top = barFrame.maxY
+        }
+        let bottom = min(part.maxY, keys)
+        guard bottom - top >= 60 else { return nil }
+        return CGRect(x: part.minX, y: top, width: part.width, height: bottom - top)
     }
 
     /// Bring the vault list's entry [entry] where it can be tapped: the list builds its entries only near the screen, so

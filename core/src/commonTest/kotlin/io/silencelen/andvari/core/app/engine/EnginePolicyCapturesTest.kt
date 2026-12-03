@@ -57,8 +57,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Logins the Android app caught, on a phone whose server's policy forbids keeping data on the device (decided on
- * 2026-11-18: they stay on the phone, sealed, until the person answers them, whether caught before the policy or after
+ * Logins the Android app caught, on a phone whose server's policy forbids keeping data on the device:
+ * they stay on the phone, sealed, until the person answers them, whether caught before the policy or after
  * it). First the condition those decisions rest on: such a login cannot be opened without an unlock that the server
  * answers. Over the real engine and a server that answers as told.
  */
@@ -198,7 +198,7 @@ class EnginePolicyCapturesTest {
         ContentCapture.queue(store, crypto, site, "me", password, instance.now)
 
     /**
-     * The condition (the owner's decisions of 18 November rest on it): on a phone under a policy that forbids keeping
+     * The condition: on a phone under a policy that forbids keeping
      * data, a caught login, caught before the wipe or after it, cannot be opened without an unlock the server answers.
      * At rest for the list: the sealed entries (sealed boxes to the account's identity key), the public half of that
      * key (the queue's publication), and nothing else of it: the secret half comes from the identity seed, sealed under
@@ -344,7 +344,7 @@ class EnginePolicyCapturesTest {
         e.wipedWith()
         e.app.lock()
         // Filed for this account, with a seal it cannot open (an entry filed for another account is that account's, and is
-        // neither removed nor counted here: decided on 26 November 2026).
+        // neither removed nor counted here).
         val unopenable = io.silencelen.andvari.core.app.QueuedSave(origin = e.instance.origin, userId = e.account().userId, sealed = Bytes.toB64(ByteArray(64) { it.toByte() }))
         assertTrue(e.queue.add("s-0123456789abcdef0123456789abcdef", WireJson.json.encodeToString(io.silencelen.andvari.core.app.QueuedSave.serializer(), unopenable).encodeToByteArray()))
         assertEquals(VaultUnlockResult.DONE, e.app.unlockWith())

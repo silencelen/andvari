@@ -403,7 +403,7 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
         return app.working(body)
     }
 
-    // ---- "Forget the earlier account on this device" (decided on 2026-11-17) ----
+    // ---- "Forget the earlier account on this device" ----
 
     /** The offer of the forgetting, with the screen whose refusal raised it; null when none stands. */
     private var earlier: io.silencelen.andvari.core.app.EarlierAccountKnown? = null
@@ -649,7 +649,7 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
      */
     private fun keptStop(origin: String, email: String?): String? {
         val kept = app.keeper.session ?: return null
-        // An account held as its server's operator (the owner's decision of 2026-11-16) is opened by nothing here, the
+        // An account held as its server's operator is opened by nothing here, the
         // same account's sign-in, link or recovery included: nothing is sent until the person removes it.
         if (kept.heldAsOperator) return OPERATOR_ACCOUNT_HELD
         if (kept.origin != origin) return ANOTHER_SESSION_KEPT
@@ -2671,7 +2671,7 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
     private suspend fun askOperator(screen: EntryScreen.AskOperator, email: String, mailboxValue: String?): AskOperatorResult = step(screen) {
         val flow = flowOf(screen) ?: return AskOperatorResult.STALE
         if (TrustGrammar.emailNorm(email) == null) return AskOperatorResult.INVALID_EMAIL
-        // Decided on 2026-11-17: a value from a mail about a request the person did not make goes with the request. A text
+        // A value from a mail about a request the person did not make goes with the request. A text
         // that cannot be one is said as that before anything starts; blank is none.
         val value = mailboxValue?.takeIf { it.isNotBlank() }
         if (value != null && WireAssistedRecovery.mailboxValueOf(value) == null) return AskOperatorResult.NOT_A_MAILBOX_VALUE

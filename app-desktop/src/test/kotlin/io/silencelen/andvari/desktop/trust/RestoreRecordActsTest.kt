@@ -265,7 +265,7 @@ internal class RestoreRecordActsTest : RestoreTestKit() {
         assertEquals("gone", r.record)
     }
 
-    // ---- a policy that forbids a copy arriving while a restore runs over a copy at rest (decision of 23 November 2026) ----
+    // ---- a policy that forbids a copy arriving while a restore runs over a copy at rest ----
 
     @Test
     fun aPolicyThatForbidsACopyArrivingDuringARunOverACopyAtRestMovesTheRecordIntoMemoryAndTheSameFileStoresNothingTwice() {

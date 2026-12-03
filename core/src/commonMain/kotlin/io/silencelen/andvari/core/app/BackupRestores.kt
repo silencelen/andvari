@@ -9,7 +9,7 @@ import io.silencelen.andvari.core.client.restore.RestorePreview
 import io.silencelen.andvari.core.client.restore.RestoreResult
 
 /**
- * "Restore a backup" (decided on 21 and 22 November 2026, for the desktop app only): the shared restore ([BackupRestore])
+ * "Restore a backup" (for the desktop app only): the shared restore ([BackupRestore])
  * over the vault open on this device, as the command-line tool runs it. Only [DesktopAppApi] hands it out; the phone and
  * the web app have no restore.
  *

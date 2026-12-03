@@ -177,7 +177,7 @@ class EngineTwoStepTest {
         assertEquals(TwoStepResult.STALE, a.settings.confirmTwoStep(enrolment, e.totp.code))
         assertEquals(TwoStepResult.NOT_PENDING, a.settings.startTwoStep(on, strong), "it is on already")
 
-        // A code alone (decided on 2026-11-16): nothing is sent, and the answer says the password is needed.
+        // A code alone: nothing is sent, and the answer says the password is needed.
         val bodiesBefore = e.totp.bodies.size
         assertEquals(TwoStepResult.PASSWORD_NEEDED, a.settings.turnOffTwoStep(on, e.totp.code))
         assertEquals(io.silencelen.andvari.core.app.CopyKey.TWO_STEP_PASSWORD_NEEDED, TwoStepResult.PASSWORD_NEEDED.sentence)
@@ -201,8 +201,8 @@ class EngineTwoStepTest {
     }
 
     /**
-     * A new authenticator key while two-step sign-in is on: the current code and the master password (decided on
-     * 2026-11-16: the server checks the password first). The new key waits for its first code; the old one is in force
+     * A new authenticator key while two-step sign-in is on: the current code and the master password
+     * (the server checks the password first). The new key waits for its first code; the old one is in force
      * until then. Before, a code alone replaced the key.
      */
     @Test fun aNewKeyWhileItIsOnTakesTheCodeAndThePassword() = runBlocking<Unit> {

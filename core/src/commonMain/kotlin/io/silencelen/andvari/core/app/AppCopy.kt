@@ -12,19 +12,19 @@ package io.silencelen.andvari.core.app
  * carries only its typed reason, and the gap is listed in [AppApi].
  *
  * The exception is a **reserved** key ([reserved]): a screen the design gives no wording at all needs names for its
- * parts before it can be built, so those keys exist with an empty [english] until the owner approves their
- * sentences. The key, where it is shown and the values it takes are final; only the sentence is to come. A client
+ * parts before it can be built, so those keys exist with an empty [english] until their
+ * sentences are final. The key, where it is shown and the values it takes are final; only the sentence is to come. A client
  * shows its own placeholder for a reserved key and nothing a person is meant to rely on.
  */
 enum class CopyKey(
     val english: String,
     /**
-     * A PLACEHOLDER, not wording: a line the design requires where neither the design nor the owner has given words
+     * A PLACEHOLDER, not wording: a line the design requires where the design gives no words
      * yet. [english] is a gloss in `⟦…⟧` that says what the line must say, so it is visibly unfinished if a screen shows
-     * it. The key, where it is shown and its values are final; the owner's next wording page replaces the gloss.
+     * it. The key, where it is shown and its values are final; the final wording replaces the gloss.
      *
-     * A line the owner has worded that must gain a clause he has not worded yet is awaiting too: [english] is then his
-     * words with that clause as a gloss in `⟦…⟧` where it goes, and the whole line is shown as unfinished until his
+     * A line already worded that must gain a clause not worded yet is awaiting too: [english] is then its
+     * words with that clause as a gloss in `⟦…⟧` where it goes, and the whole line is shown as unfinished until the
      * words for it arrive.
      */
     val awaitingOwner: Boolean = false,
@@ -123,10 +123,10 @@ enum class CopyKey(
     /** §4.4: the gate a kit falls back to when its `card0Hash` no longer matches (N2). */
     GATE_KIT_IDENTITY_CHANGED("This server's identity changed since your kit was made. Continue only if you know why"),
 
-    /** The owner's approved words (copy page 2026-11-15, entry 9): the Trust Gate's title for a kit typed by hand. */
+    /** The Trust Gate's title for a kit typed by hand. */
     GATE_TITLE_KIT_TYPED("Is this the server on your kit?"),
 
-    /** Entry 9's body: {0} the address the person typed, {1} what the server calls itself. The buttons are [GATE_ITS_THE_SAME] and [CANCEL]. */
+    /** The body for a kit typed by hand: {0} the address the person typed, {1} what the server calls itself. The buttons are [GATE_ITS_THE_SAME] and [CANCEL]. */
     GATE_KIT_TYPED_BODY("{0} calls itself “{1}”. This device hasn't used it before. Your recovery kit shows your server's address: continue only if it is exactly the same."),
 
     /** §4.4: every screen that asks for an existing account's master password. {0} the email, {1} the name, {2} the origin. */
@@ -230,12 +230,12 @@ enum class CopyKey(
     OTHER_INSTANCE_SWITCH("Switch to {0}"),
 
     /**
-     * The owner's approved words (copy page 2026-11-15, entry 7) for [InviteResult.NOT_USABLE_SIGNED_IN] on a register
+     * The words for [InviteResult.NOT_USABLE_SIGNED_IN] on a register
      * link: {0} the server's name, {1} its address (the pinned card's, of the instance this app is signed in to).
      */
     ALREADY_SIGNED_IN_THERE("This link creates a new account on {0} ({1}). You're already signed in there. andvari didn't use the link, so it still works for whoever it was meant for. To connect with the person who sent it, ask them to choose Connect with someone and send you that link."),
 
-    /** The same for an enrol link: entry 7 without its last sentence (a host-minted link has no person to connect with). */
+    /** The same for an enrol link: [ALREADY_SIGNED_IN_THERE] without its last sentence (a host-minted link has no person to connect with). */
     ALREADY_SIGNED_IN_THERE_ENROL("This link creates a new account on {0} ({1}). You're already signed in there. andvari didn't use the link, so it still works for whoever it was meant for."),
 
     /** §6.7 dead end: {0} the creator's name, {1} the instance name. */
@@ -328,7 +328,7 @@ enum class CopyKey(
 
     /**
      * [AccountPrompt.RecoveryRequest.stoppedLine], under the alert's line on a copy stopped at a jump of the server's
-     * counter: the Cancel is the one ask such a copy still sends (decided on 26 November 2026). Approved wording.
+     * counter: the Cancel is the one ask such a copy still sends. Approved wording.
      */
     RECOVERY_REQUEST_CANCEL_OVER_STOP("You can still cancel it here, although andvari stopped using this server on this device."),
 
@@ -375,7 +375,7 @@ enum class CopyKey(
     SIGN_IN_FORGOT("Forgot your master password?"),
     SIGN_IN_SCAN_KIT("Scan your recovery kit"),
 
-    // ---- screens the design gives no wording: the owner's approved words (copy page 2026-11-15, entries 3, 4, 5, 14) ----
+    // ---- screens the design gives no wording: approved words ----
 
     /** [EntryScreen.Server], the first button: create an account on the server on show. Its name is left out on purpose: the heading carries it. */
     SERVER_CREATE_ACCOUNT("Create an account here"),
@@ -399,13 +399,13 @@ enum class CopyKey(
             "password and turns this setting off.",
     ),
 
-    /** Approved entry 27, under [OWNER_OUT_OF_SPACE] when the refused account owns the vault ([SharedVaultRow.outOfSpaceLine]). */
+    /** Under [OWNER_OUT_OF_SPACE] when the refused account owns the vault ([SharedVaultRow.outOfSpaceLine]). */
     OWNER_OUT_OF_SPACE_YOURS("This wasn't saved. You own this vault: remove items or attachments you no longer need, or ask the operator for more space."),
 
-    /** Approved entry 28, under [OWNER_OUT_OF_SPACE] when someone else owns the vault ([SharedVaultRow.outOfSpaceLine]). */
+    /** Under [OWNER_OUT_OF_SPACE] when someone else owns the vault ([SharedVaultRow.outOfSpaceLine]). */
     OWNER_OUT_OF_SPACE_THEIRS("This wasn't saved. Ask the vault's owner to free up space."),
 
-    // ---- awaiting the owner's next wording page ([awaitingOwner]): what each line must say, not its wording ----
+    // ---- Draft text; final wording to come ([awaitingOwner]): what each line must say, not its wording ----
 
     /**
      * [DevicesScreen.revokeLine], always on the Devices screen (§4.4): revoking a lost device stops it syncing and does
@@ -441,8 +441,8 @@ enum class CopyKey(
     ACCOUNT_DELETED_DONE("{0} on {1} ({2}) was deleted. Everything only that account held is gone from the server, and nothing of it is left on this device."),
 
     /**
-     * [AccountDeletedNotice.line] since a confirmed deletion leaves this device as new for that server (decided on
-     * 2026-11-18): the server is forgotten with the account, its pin and address included. {0} the account's address,
+     * [AccountDeletedNotice.line] since a confirmed deletion leaves this device as new for that server:
+     * the server is forgotten with the account, its pin and address included. {0} the account's address,
      * {1} the server's name, {2} its address, all as this device knew them before the deletion.
      */
     ACCOUNT_DELETED_SERVER_FORGOTTEN("⟦The first screen, once, after this device deleted the account: {0} on {1} ({2}) was deleted; everything only that account held is gone from the server; this device kept nothing of the account and has forgotten that server too, so using it again starts as on a new device, by its address⟧", awaitingOwner = true),
@@ -517,7 +517,7 @@ enum class CopyKey(
     ACCOUNT_DELETION_UNKNOWN("andvari can't tell yet whether {0} on {1} ({2}) was deleted. Sign in again to find out: if it opens, the account is still there."),
 
     /**
-     * [HeldOperatorAccount.line] (the owner's decision of 2026-11-16): the first screen of a phone whose account a
+     * [HeldOperatorAccount.line]: the first screen of a phone whose account a
      * handover made its server's operator. {0} the account's address, {1} the server's name, {2} its address.
      */
     OPERATOR_HELD_ON_PHONE("{0} is now the operator account of {1} ({2}), and the operator account can't be used on a phone. This phone stopped using it and sends nothing with it. Its copy stays here, locked, until you remove it. Use the account in the andvari desktop app."),
@@ -533,7 +533,7 @@ enum class CopyKey(
 
     /**
      * [HeldOperatorAccount.line] on a phone that keeps no copy ([HeldOperatorAccount.keptNoCopy]: the server's rules allow
-     * none on devices) and counted no change it had not sent. Approved on 26 November 2026. {0} the account's address,
+     * none on devices) and counted no change it had not sent. {0} the account's address,
      * {1} the server's name, {2} its address.
      */
     OPERATOR_HELD_ON_PHONE_NO_COPY("{0} is now the operator account of {1} ({2}), and the operator account can't be used on a phone. This phone stopped using it and sends nothing with it. This server doesn't allow a copy on devices, so this phone kept none. Use the account in the andvari desktop app."),
@@ -547,12 +547,12 @@ enum class CopyKey(
     /** As [OPERATOR_HELD_ON_PHONE_NO_COPY], where the phone could not count what it had not sent (it stopped while locked). */
     OPERATOR_HELD_ON_PHONE_NO_COPY_LOST_UNKNOWN("{0} is now the operator account of {1} ({2}), and the operator account can't be used on a phone. This phone stopped using it and sends nothing with it. This server doesn't allow a copy on devices, so this phone kept none. Anything made on this phone that wasn't sent yet was lost when it stopped, and this phone can't tell whether there was any. Use the account in the andvari desktop app."),
 
-    /** [HeldOperatorAccount.removeLine] on a phone that keeps no copy, whatever it counted. Approved on 26 November 2026. {0} the account's address. */
+    /** [HeldOperatorAccount.removeLine] on a phone that keeps no copy, whatever it counted. {0} the account's address. */
     OPERATOR_HELD_REMOVE_NO_COPY("This removes {0} from this phone. It kept no copy of it. The account itself and everything already on the server stay."),
 
     LIVE_UPDATES_NOT_CONNECTED("andvari isn't getting changes as they happen right now. Changes from your other devices show up the next time this vault syncs."),
 
-    // ---- §3.13 "Move everything to a new vault" (the web's walk, as decided on 16 November 2026) ----
+    // ---- §3.13 "Move everything to a new vault" (the web's walk) ----
 
     /** [OperatorConsole.serverSentBadRows]: one line above the console's lists. */
     OPERATOR_SERVER_SENT_BAD_ROWS("The server sent rows this computer won't show, because something in them isn't what it should be. A list may be missing entries, or show a name left blank. Nothing was done with them."),
@@ -678,7 +678,7 @@ enum class CopyKey(
 
     /**
      * [SignOutCheck.line] while the vault is locked, where the copy is stopped at a jump of the server's change counter:
-     * this device cannot count what the server does not have. Approved on 26 November 2026.
+     * this device cannot count what the server does not have.
      */
     RESTORED_UNSENT_UNKNOWN("While the vault is locked, andvari can't tell how many changes here the server doesn't have. Unlock first to see how many, and to make a backup file."),
 
@@ -714,33 +714,33 @@ enum class CopyKey(
 
     /**
      * [AccountSnapshot.restoredStop], first: this device's copy stopped at a jump of the server's change counter, as after
-     * a restore of the server from an earlier backup. Approved on 26 November 2026.
+     * a restore of the server from an earlier backup.
      */
     RESTORED_STOPPED("This server looks as if it was restored from an earlier backup, so andvari stopped using it on this device and took none of its items."),
 
     /**
      * [AccountSnapshot.restoredStop], second, and [SignOutCheck.restoredLine]: what to do before the sign-out that ends
-     * the stop. Approved on 26 November 2026.
+     * the stop.
      */
     RESTORED_KEEP_SAVES("This device may hold saves the server no longer has. To keep them, make a backup file before you sign out; it holds your items and the files you added here, but not files it would have to fetch from the server. Then sign out and sign in again to see what the server holds."),
 
     /**
-     * [AccountSnapshot.restoredStop], third. Approved on 26 November 2026.
+     * [AccountSnapshot.restoredStop], third.
      */
     RESTORED_ASK_OPERATOR("If nobody told you about a restore, ask the operator before you sign out: the server may be misbehaving."),
 
     /**
      * [KeepOffCheck.line] while the vault is open: asked on a computer before "Keep me signed in" goes off while its copy is
-     * stopped at a jump of the server's counter. Approved on 26 November 2026.
+     * stopped at a jump of the server's counter.
      */
     RESTORED_KEEP_OFF_OPEN("Turning this off deletes this computer's copy, with saves the server may no longer have. To keep them, make a backup file first. It holds your items and the files you added here."),
 
-    /** [KeepOffCheck.line] while the vault is locked, as [RESTORED_KEEP_OFF_OPEN]. Approved on 26 November 2026. */
+    /** [KeepOffCheck.line] while the vault is locked, as [RESTORED_KEEP_OFF_OPEN]. */
     RESTORED_KEEP_OFF_LOCKED("Turning this off deletes this computer's copy, with saves the server may no longer have. To keep them, cancel, unlock and make a backup file first."),
 
     /**
      * [ForgetServerCheck.restoredLine]: what to do before "Forget this server" ends the stop of a copy stopped at a jump of
-     * the server's counter. Approved on 26 November 2026.
+     * the server's counter.
      */
     RESTORED_KEEP_SAVES_FORGET("This device may hold saves the server no longer has. To keep them, make a backup file before you forget this server; it holds your items and the files you added here, but not files it would have to fetch from the server. Then sign in again to see what the server holds."),
 
@@ -752,7 +752,7 @@ enum class CopyKey(
 
     /**
      * The sentence of [Trouble.SERVER_STOPPED]: an ask this device did not send because its copy is stopped at a jump of the
-     * server's counter. Approved on 26 November 2026.
+     * server's counter.
      */
     RESTORED_NOT_ASKED("andvari didn't send this, because it stopped using this server on this device. Nothing was changed. You can do it after you sign out and sign in again."),
 
@@ -1021,7 +1021,7 @@ enum class CopyKey(
     /** §8.2: a device link whose pickup this device did not take, because it keeps another account's session. */
     DEVICE_LINK_ANOTHER_SESSION_KEPT("⟦After linking this device: nothing was linked, because this device keeps another account; sign out of that account on this device first (changes it has not sent go with it), then start a new link from your other device⟧", awaitingOwner = true),
 
-    /** "Ask the operator for help" (decided on 2026-11-17): the quiet line that opens the mailbox value's field. */
+    /** "Ask the operator for help": the quiet line that opens the mailbox value's field. */
     ASSIST_MAILBOX_VALUE_LINE("⟦A quiet line below the address on \"ask the operator for help\": have a value from a mail about a request you did not make?⟧", awaitingOwner = true),
 
     /** The mailbox value's field, once its line was opened. */
@@ -1060,7 +1060,7 @@ enum class CopyKey(
      */
     IDENTITY_FAULT_ADDRESS_KNOWN("⟦The identity fault: the account the server gave for this address does not match its own record, or is not the account this device knows under the address; nothing was changed on this device⟧", awaitingOwner = true),
 
-    // ---- An address this device knows under an earlier account: "Forget the earlier account on this device" (decided on 2026-11-17) ----
+    // ---- An address this device knows under an earlier account: "Forget the earlier account on this device" ----
 
     /** [EarlierAccountKnown.title]: the heading of the refusal that offers the forgetting. */
     REMADE_ACCOUNT_TITLE("⟦Heading of the refusal for an address this device knows as another account: this address belongs to another account on this device⟧", awaitingOwner = true),
@@ -1077,7 +1077,7 @@ enum class CopyKey(
     /** [EarlierAccountKnown.howToTell]: how the person tells the two apart. */
     REMADE_ACCOUNT_HOW_TO_TELL("⟦How to tell: the person knows which, because they, or the operator with their knowledge, deleted the account and made it again⟧", awaitingOwner = true),
 
-    /** [EarlierAccountKnown.forgetLabel]: the button that offers the forgetting, in the owner's own words of 2026-11-17. Never preselected. */
+    /** [EarlierAccountKnown.forgetLabel]: the button that offers the forgetting. Never preselected. */
     REMADE_ACCOUNT_FORGET("Forget the earlier account on this device"),
 
     /** [EarlierAccountKnown.confirmTitle]: the heading of the second confirmation. */
@@ -1192,7 +1192,7 @@ enum class CopyKey(
      */
     KIT_REGISTERED_IDENTITY_FAULT("⟦With the first kit of an account this device did not keep: the account was made, so save this kit now; but what the server answered about the new account does not match what this device knows of that address (the identity fault), so nothing of the account is kept or opened here; sign in to it on another device⟧", awaitingOwner = true),
 
-    // ---- a server's policy that forbids the offline copy (decided on 2026-11-17) ----
+    // ---- a server's policy that forbids the offline copy ----
     // Values of every line below: {0} the changes that could not be sent, {1} the server's name, {2} the changes that may
     // or may not have arrived. [PolicyWipeNotice.lines] gives the opening line, then the "may or may not" line if any.
 
@@ -1464,8 +1464,8 @@ enum class CopyKey(
 
     /**
      * A held vault's line when this account left it by its own leave, signed for a decline, that reached the server after
-     * the person accepted the same invitation (decided on 25 November 2026), in place of [HELD_ACCESS_REMOVED] and
-     * [HELD_LEFT]. {0} as above. Approved on 25 November 2026.
+     * the person accepted the same invitation, in place of [HELD_ACCESS_REMOVED] and
+     * [HELD_LEFT]. {0} as above.
      */
     HELD_DECLINED_AFTER_ACCEPT("You declined this vault earlier, and that answer reached the server after you accepted. Ask the vault's owner to add you again. {0}"),
 
@@ -1484,13 +1484,13 @@ enum class CopyKey(
     /**
      * The sentence a held vault's line ends with, in place of [HELD_KEPT_UNTIL], while its copy holds changes not saved
      * elsewhere (parked with it, a change the server refused for good and this device kept among them): such a copy has
-     * no end date (decided on 3 December 2026).
+     * no end date.
      */
     HELD_KEPT_UNSAVED("⟦After a held vault's reason: this device keeps the copy while it holds changes not saved anywhere else; it goes once they are saved elsewhere or you remove it from this device; names no day⟧", awaitingOwner = true),
 
     /**
-     * [HELD_ADDED_AGAIN] while the copy holds changes not saved elsewhere, so it has no end date (decided on
-     * 3 December 2026): {0} the vault.
+     * [HELD_ADDED_AGAIN] while the copy holds changes not saved elsewhere, so it has no end date:
+     * {0} the vault.
      */
     HELD_ADDED_AGAIN_UNSAVED("⟦A held vault's whole line: you were added to {0} again; until you answer, this device can't open the copy it kept; accept to get it back, or decline to open the copy again; the copy holds changes not saved anywhere else and stays on this device until they are saved elsewhere or you remove it; names no day⟧", awaitingOwner = true),
 
@@ -1942,7 +1942,7 @@ enum class CopyKey(
     NAME_THIS_ITEM("This item"),
     ;
 
-    /** The design gives this key no sentence yet: [english] is empty until the owner approves one. */
+    /** The design gives this key no sentence yet: [english] is empty until its sentence is final. */
     val reserved: Boolean get() = english.isEmpty()
 
     /**

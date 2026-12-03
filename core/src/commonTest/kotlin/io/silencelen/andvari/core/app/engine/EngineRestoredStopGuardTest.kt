@@ -32,8 +32,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * A copy stopped at a jump of the server's change counter is deleted only by its person's own end (decided on 24
- * November 2026): the sign-out after its question about the backup file was answered, "Keep me signed in" turned off
+ * A copy stopped at a jump of the server's change counter is deleted only by its person's own end:
+ * the sign-out after its question about the backup file was answered, "Keep me signed in" turned off
  * after its question was answered, and the forgetting of the server. Every other road leaves the copy at rest with its
  * mark, and nothing says that a copy was removed. Each case shows first that the same call deletes a copy that is not
  * stopped.

@@ -153,7 +153,7 @@ class Services(
     /**
      * True for the first refusal of [kind] under [key] in each period of [periodMs] (a window that starts at that
      * refusal), false for every other one: a refusal by a limit leaves one audit record an operator can see per period,
-     * never one per request (decided on 2026-11-17), so a flood of refused requests cannot fill the log. Kept in the
+     * never one per request, so a flood of refused requests cannot fill the log. Kept in the
      * limiter's memory like the limits themselves; a restart lets one more record through.
      */
     fun refusalTraceDue(kind: String, key: String, periodMs: Long): Boolean = limiter.allow("trace_$kind:$key", 1, periodMs)
