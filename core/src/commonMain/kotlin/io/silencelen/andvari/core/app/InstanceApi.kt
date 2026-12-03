@@ -192,22 +192,24 @@ interface InstanceApi {
      * forgotten is what the screen named: forgetting the server an opened invite named leaves this app signed in
      * where it is and only closes the invite.
      *
-     * Where a copy this device holds there is stopped at a jump of the server's change counter, the forgetting asks as the
-     * sign-out does (decided on 26 November 2026): this answers [PlainResult.UNSENT_NOT_CONFIRMED] and nothing is
-     * deleted; the screen shows [forgetServerCheck]'s lines and the person confirms with [forgetServerConfirmed].
+     * Where a copy this device holds there is stopped at a jump of the server's change counter (decided on 26 November
+     * 2026), or changes made on this device that never reached the server would go with a copy there, or this device
+     * cannot tell whether some would, the forgetting asks as the sign-out does: this answers
+     * [PlainResult.UNSENT_NOT_CONFIRMED] and nothing is deleted; the screen shows [forgetServerCheck]'s lines and the
+     * person confirms with [forgetServerConfirmed].
      */
     suspend fun forgetServer(instance: InstanceSnapshot): PlainResult
 
     /**
      * Before "Forget this server" for [instance] (one on show, as for [forgetServer]): whether the forgetting ends the stop
-     * of a copy held there, and how many changes made on this device go with it. Read it when the confirmation opens; it
-     * is the same object for as long as what it says holds. Null where [forgetServer] would answer STALE. Additive.
+     * of a copy held there, and how many changes made on this device go with the copies there, stopped or not. Read it
+     * when the confirmation opens; it is the same object for as long as what it says holds. Null where [forgetServer] would answer STALE. Additive.
      */
     fun forgetServerCheck(instance: InstanceSnapshot): ForgetServerCheck?
 
     /**
      * "Forget this server" after the person's confirmation of [check], which the screen showed with its lines: as
-     * [forgetServer], and over a stopped copy too. [PlainResult.STALE] where [check] is no longer what [forgetServerCheck]
+     * [forgetServer], and over a stopped copy or changes not sent too. [PlainResult.STALE] where [check] is no longer what [forgetServerCheck]
      * says for that server (a lock, more changes, the server no longer on show): nothing is deleted; show the new check.
      * Additive.
      */
@@ -215,10 +217,10 @@ interface InstanceApi {
 }
 
 /**
- * What "Forget this server" would delete that the server may no longer have ([InstanceApi.forgetServerCheck]): where a
- * copy this device holds there is stopped at a jump of the server's change counter, the forgetting is that stop's own end
- * and asks as the sign-out does ([SignOutCheck]). It carries the person's confirmation, so it is made only by the app
- * interface.
+ * What "Forget this server" would delete that the server does not have ([InstanceApi.forgetServerCheck]): the changes made
+ * on this device that never reached the server, in every copy held there, stopped or not; and where a copy this device
+ * holds there is stopped at a jump of the server's change counter, the forgetting is that stop's own end and asks as the
+ * sign-out does ([SignOutCheck]). It carries the person's confirmation, so it is made only by the app interface.
  */
 class ForgetServerCheck internal constructor(
     internal val origin: String,
@@ -228,16 +230,25 @@ class ForgetServerCheck internal constructor(
      */
     val restoredStop: Boolean,
     /**
-     * Where [restoredStop]: the changes made on this device that the server does not have and that go with the copy,
-     * counted as the sign-out counts them ([SignOutCheck.unsentChanges]); null where this device cannot tell (locked).
-     * 0 where the copy is not stopped (nothing is asked).
+     * The changes made on this device that the server does not have and that go with the copies held there, stopped or
+     * not, counted as the sign-out counts them ([SignOutCheck.unsentChanges]); null where this device cannot tell (a copy
+     * held there whose vault is not open: locked, or another account's; or a part that cannot be read now). Anything but 0
+     * needs the person's confirmation.
      */
     val unsentChanges: Int?,
     /** The vault of the stopped copy is open, so a backup file can be made now. */
     internal val open: Boolean,
+    /**
+     * The lock is the only thing that hides the count: the kept account's own copy at that server is the stopped one, its
+     * vault is not open, and no other copy is held or stopped there, so unlocking tells the count.
+     */
+    internal val onlyLockHidesCount: Boolean = false,
 ) {
-    /** The forgetting needs the person's confirmation of this check. */
-    val needsConfirmation: Boolean get() = restoredStop
+    /**
+     * The forgetting needs the person's confirmation of this check: a copy there is stopped, or changes not sent would go
+     * with the copies, or this device cannot tell whether some would.
+     */
+    val needsConfirmation: Boolean get() = restoredStop || unsentChanges != 0
 
     /** Where [restoredStop], first: [CopyKey.RESTORED_KEEP_SAVES_FORGET], the question about a backup file; null otherwise. */
     val restoredLine: CopyLine? get() = if (restoredStop) CopyLine.of(CopyKey.RESTORED_KEEP_SAVES_FORGET) else null
@@ -246,10 +257,18 @@ class ForgetServerCheck internal constructor(
     val backupOffered: Boolean get() = restoredStop && open
 
     /**
-     * Where [restoredStop], last: what goes with the copy, as the sign-out's check of a stopped copy says it
-     * ([SignOutCheck.line]), or that it cannot be counted while locked; null where nothing goes or nothing is asked.
+     * Last: what goes with the copies. A count, stopped or not, as the sign-out's check of a stopped copy says it
+     * ([CopyKey.RESTORED_UNSENT_ONE], [CopyKey.RESTORED_UNSENT_MANY]: changes made here that are not on the server and go
+     * with this device's copy). Where it cannot be counted, the line is chosen by why: where the lock is the only thing
+     * that hides it ([onlyLockHidesCount]), it says that it cannot be counted while locked ([CopyKey.RESTORED_UNSENT_UNKNOWN]);
+     * everywhere else unlocking would not tell it, so [CopyKey.FORGET_SERVER_UNSENT_UNKNOWN]. Null where nothing goes.
      */
-    val countLine: CopyLine? get() = if (restoredStop) stoppedCopyCountLine(unsentChanges) else null
+    val countLine: CopyLine?
+        get() = when {
+            unsentChanges != null -> stoppedCopyCountLine(unsentChanges)
+            onlyLockHidesCount -> CopyLine.of(CopyKey.RESTORED_UNSENT_UNKNOWN)
+            else -> CopyLine.of(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN)
+        }
 }
 
 /** What following a signed move came to (the engine's `InstanceTrust.followMove`). */

@@ -519,9 +519,10 @@ internal fun ForgetServerButton(model: TrustModel, s: AppSnapshot, instance: io.
 }
 
 /**
- * What the question of "Forget this server" says under the server's name over a copy stopped at a jump of the server's
- * counter, as the shared code hands it and in this order: the question about a backup file, then what goes with the copy
- * (where something does); and whether the way to the backup screen stands between them. Nothing for any other copy.
+ * What the question of "Forget this server" says under the server's name, as the shared code hands it and in this order:
+ * the question about a backup file over a copy stopped at a jump of the server's counter, then the changes that never
+ * reached the server and go with the copy (their count, or that it cannot be told, as over a locked copy); and whether
+ * the way to the backup screen stands between them. Nothing where the shared code needs no confirmation.
  */
 internal fun forgetCheckLines(check: io.silencelen.andvari.core.app.ForgetServerCheck?): Pair<List<io.silencelen.andvari.core.app.CopyLine>, Boolean> {
     if (check == null || !check.needsConfirmation) return emptyList<io.silencelen.andvari.core.app.CopyLine>() to false

@@ -2,6 +2,8 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.VaultActionResult
+import io.silencelen.andvari.core.app.DeletedVaultView
+import io.silencelen.andvari.core.app.SharedVaultsApi
 import io.silencelen.andvari.core.app.ItemVersionView
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
@@ -52,6 +54,10 @@ import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.MembersScreen
 import io.silencelen.andvari.core.app.MoveNote
 import io.silencelen.andvari.core.app.MoveNotes
+import io.silencelen.andvari.core.app.MoveStoredNotice
+import io.silencelen.andvari.core.app.WaitingChanges
+import io.silencelen.andvari.core.app.WaitingNotice
+import io.silencelen.andvari.core.app.WaitingUndo
 import io.silencelen.andvari.core.app.NewAccountRememberedNotice
 import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.OwnNameResult
@@ -182,6 +188,8 @@ class IphoneTrustModel(
             shutSettingsSignOutAsk()
             keepUnknownDeletion()
         }
+        // The question "Forget this server" was drawn over the content that goes, on Settings or above the vault.
+        shutVaultForgetServerAsk()
         letGoBackup()
         letGoDevicesOpen()
         letGoDeletionOpen()
@@ -501,6 +509,8 @@ class IphoneTrustModel(
         if (closed || adding != null || snapshotOrNull()?.account?.deviceLink != null) return
         val shown = contentFlow.value as? GuardedContent ?: return
         if (shown.itemDetail(itemId) == null) return
+        // The page stands over Settings where Settings is held, else over the vault's own page.
+        shutVaultForgetServerAsk()
         listKinds = false
         listVaults = false
         addKinds = false
@@ -511,6 +521,8 @@ class IphoneTrustModel(
         letGoHistory()
         pagesOpened++
         closeRemoveAskUnderCover()
+        if (settingsOnShow()) shutSettingsAsks()
+        letGoHeldAsk()
         itemFlow.value = ItemOnShow(itemId, shown.opening, emptyMap(), this)
     }
 
@@ -1858,9 +1870,13 @@ class IphoneTrustModel(
         if (trashOpening != null) return null
         val shown = listedContent() ?: return null
         if (itemFlow.value != null || adding != null) return null
+        // The Trash stands over Settings where Settings is held, else over the vault's own page.
+        shutVaultForgetServerAsk()
         trashSaidHeld = null
         val mark = Any()
         closeRemoveAskUnderCover()
+        if (settingsOnShow()) shutSettingsAsks()
+        letGoHeldAsk()
         trashOpening = mark
         return try {
             scope.launchOvertakable(onFault = { fault(null) }) {
@@ -2070,6 +2086,212 @@ class IphoneTrustModel(
     }
 
     /**
+     * The content handed now while the notices above the vault's list are on show: the rows draw them on every page of
+     * the open vault (the list, an item's page, an editor, the import, the export, the Trash, Password health, Settings
+     * and Sharing), so they stand wherever the vault's pages stand and a content is handed: unlocked, and none of the
+     * account's own pages that hide the vault (a recovery kit, a device link, an opened link, a comparison:
+     * [vaultPagesHidden]). The one gate of every act of those notices; null otherwise.
+     */
+    private fun aboveNoticesOnShow(): GuardedContent? {
+        val shown = listedContent() ?: return null
+        if (vaultPagesHidden()) return null
+        return shown
+    }
+
+    /**
+     * The question that stands before a copy of a vault no longer shared with this account is copied into the personal
+     * vault ([copy]) or removed from this device: the copy's vault id, never its row object (every state hands new rows),
+     * and the content it was asked on.
+     */
+    private class HeldAsk(val vaultId: String, val copy: Boolean, val content: GuardedContent)
+
+    /** One copy into the personal vault that runs, for the content it was asked on. */
+    private class HeldRun(val content: GuardedContent)
+
+    /**
+     * What the list of copies no longer shared holds: its question, the copy that runs ([HeldRun], held by the job alone),
+     * and the engine's message of the last copy or removal that was not done, with the content it was said in. The
+     * question goes in [followHeldVaults] and whenever the model itself puts another page in front of the list or locks
+     * ([letGoHeldAsk]); the message in [followHeldVaults]; the run's mark only at the end of its own job.
+     */
+    private var heldAskNow: HeldAsk? = null
+    private var heldRunning: HeldRun? = null
+    private var heldSaidNow: String? = null
+    private var heldSaidContent: GuardedContent? = null
+
+    /** Whether the model keeps the message of a copy or a removal of the list; never the message itself. */
+    internal val heldAnswerKept: Boolean get() = heldSaidNow != null
+
+    /**
+     * The content handed now while the list of copies no longer shared is drawn: the bare vault list is the page on
+     * show ([pendingListIn]) and its state holds at least one copy. The one gate of the list's drawing and of every act
+     * of its presses; null otherwise. A state that cannot be read counts as no list.
+     */
+    internal fun heldListOnShow(): GuardedContent? {
+        val shown = pendingListIn() ?: return null
+        val held = heldStateOf(shown)?.held ?: return null
+        return if (held.isEmpty()) null else shown
+    }
+
+    /** The state of [shown]; null where it cannot be read. */
+    private fun heldStateOf(shown: GuardedContent): ContentState? = try {
+        shown.state
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        null
+    }
+
+    /** Whether a copy of the list into the personal vault runs now for the content handed. */
+    internal val heldCopyRuns: Boolean get() = heldRunning?.content?.let { it === contentFlow.value } == true
+
+    /** Which question stands for the copy [vaultId] on the list on show: true before a copy, false before a removal, null for none. */
+    internal fun heldAsked(vaultId: String): Boolean? {
+        val ask = heldAskNow ?: return null
+        val shown = heldListOnShow() ?: return null
+        if (ask.content !== shown || ask.vaultId != vaultId) return null
+        return ask.copy
+    }
+
+    /** The engine's message of the last copy or removal of the list that was not done, while the list on show is of its content. */
+    internal fun heldSaid(): String? {
+        val shown = heldListOnShow() ?: return null
+        return if (heldSaidContent === shown) heldSaidNow else null
+    }
+
+    /**
+     * Each snapshot: the question goes once its copy is no longer held, its content is no longer handed or the list is
+     * no longer on show; the message goes once its content is no longer the one handed (a lock, a sign-out, a new
+     * content), and is kept while a cover stands in front of the same content.
+     */
+    private fun followHeldVaults() {
+        val listed = listedContent()
+        if (heldSaidContent != null && heldSaidContent !== listed) {
+            heldSaidNow = null
+            heldSaidContent = null
+        }
+        val ask = heldAskNow ?: return
+        val shown = heldListOnShow()
+        val held = if (shown != null && ask.content === shown) heldStateOf(shown)?.held.orEmpty() else emptyList()
+        if (held.none { it.vaultId == ask.vaultId }) heldAskNow = null
+    }
+
+    /**
+     * The list of copies no longer shared leaves view by the model's own act (another page of the vault comes in front of
+     * it, or the model locks), with no new snapshot to follow: its question goes at once, so that it never stands unseen
+     * and never comes back with the list, its yes ready to remove the copy.
+     */
+    private fun letGoHeldAsk() {
+        heldAskNow = null
+    }
+
+    /** The content on show, its state and the copy of [vaultId] it holds. */
+    private class HeldIn(val shown: GuardedContent, val state: ContentState, val row: io.silencelen.andvari.core.app.content.HeldVaultRow)
+
+    /**
+     * The content on show, its state and the copy [vaultId] it holds, only where the list is drawn ([heldListOnShow])
+     * and no copy of the list runs; null otherwise.
+     */
+    private fun heldRowIn(vaultId: String): HeldIn? {
+        if (heldCopyRuns) return null
+        val shown = heldListOnShow() ?: return null
+        val state = heldStateOf(shown) ?: return null
+        val row = state.held.firstOrNull { it.vaultId == vaultId } ?: return null
+        return HeldIn(shown, state, row)
+    }
+
+    /**
+     * The question before the copy [vaultId] is copied into the personal vault: only where its Copy press is drawn and
+     * enabled (a readable copy, something can be added, the content not busy). The message said before goes.
+     */
+    internal fun askHeldSave(vaultId: String) {
+        val at = heldRowIn(vaultId) ?: return
+        if (!at.row.readable || !IphoneVaultRows.canAdd(at.state) || at.state.busy) return
+        heldSaidNow = null
+        heldSaidContent = null
+        heldAskNow = HeldAsk(vaultId, true, at.shown)
+    }
+
+    /** The question before the copy [vaultId] is removed from this device: only where its press is drawn and enabled. */
+    internal fun askHeldRemove(vaultId: String) {
+        val at = heldRowIn(vaultId) ?: return
+        if (at.state.busy) return
+        heldSaidNow = null
+        heldSaidContent = null
+        heldAskNow = HeldAsk(vaultId, false, at.shown)
+    }
+
+    /** Back on the question of the copy [vaultId]: it goes, and nothing is asked. */
+    internal fun backFromHeldAsk(vaultId: String) {
+        val at = heldRowIn(vaultId) ?: return
+        val ask = heldAskNow ?: return
+        if (ask.vaultId == vaultId && ask.content === at.shown) heldAskNow = null
+    }
+
+    /**
+     * The yes of the question before a copy: the question goes and the content copies every item of [vaultId] into the
+     * personal vault, once ([VaultContent.saveVaultItemsToPersonal]), only while that question stands for that copy on
+     * the list drawn, something can be added and the content is not busy; otherwise nothing is launched and null is
+     * answered. Every press of the list is off until the answer has come.
+     */
+    internal fun saveHeldVaultAnswering(vaultId: String, after: (ActionResult) -> Unit): Job? {
+        val at = heldRowIn(vaultId) ?: return null
+        val shown = at.shown
+        val ask = heldAskNow ?: return null
+        if (!ask.copy || ask.vaultId != vaultId || ask.content !== shown) return null
+        if (!IphoneVaultRows.canAdd(at.state) || at.state.busy) return null
+        heldAskNow = null
+        val run = HeldRun(shown)
+        heldRunning = run
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = shown.saveVaultItemsToPersonal(vaultId)
+                    heldAnswered(shown, r)
+                    after(r)
+                } finally {
+                    if (heldRunning === run) heldRunning = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (heldRunning === run) heldRunning = null
+            throw t
+        }
+    }
+
+    /**
+     * The yes of the question before a removal: the question goes and the content drops this device's copy of
+     * [vaultId], once ([VaultContent.removeFromDevice]), only while that question stands for that copy on the list drawn.
+     */
+    internal fun removeHeldVault(vaultId: String) {
+        val shown = heldRowIn(vaultId)?.shown ?: return
+        val ask = heldAskNow ?: return
+        if (ask.copy || ask.vaultId != vaultId || ask.content !== shown) return
+        heldAskNow = null
+        heldAnswered(shown, shown.removeFromDevice(vaultId))
+    }
+
+    /**
+     * The answer [r] of a copy or a removal of the list asked on [shown], taken only while that content is still the one
+     * handed: the model's own contained failure is said by its line ([containedLine]); the message of a refusal or of
+     * one not done is held for the list with that content; done holds nothing.
+     */
+    private fun heldAnswered(shown: GuardedContent, r: ActionResult) {
+        if (closed || contentFlow.value !== shown || shown.retired) return
+        val line = containedLine(r)
+        if (line != null) {
+            say(line)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }?.takeIf { it.isNotEmpty() } ?: return
+        heldSaidNow = message
+        heldSaidContent = shown
+    }
+
+    /**
      * The opening of the vault's list while it is the page on show ([pendingListIn]); null otherwise, and then whatever
      * was shown or said for its captured logins goes ([letGoPendingSaves]). A shown password of another opening, or of
      * a login the content no longer lists, goes here too.
@@ -2274,11 +2496,19 @@ class IphoneTrustModel(
      * The answer [r] of a save, a discard or an undo asked on [shown] in [opening], taken only while that content is
      * handed and its list of that opening is on show: the model's own contained failure is said by its line
      * ([containedLine]); a message of the engine's is held for the list, said once above both of its groups; done, or no
-     * message, holds nothing.
+     * message, holds nothing, and nor does a message that comes once both groups of the state handed now are empty: it
+     * would not be drawn then, and would stand above a later list.
      */
     private fun pendingActAnswered(shown: GuardedContent, opening: Any, r: ActionResult) {
         if (closed || contentFlow.value !== shown || shown.retired) return
         if (pendingListIn() !== shown || shown.opening !== opening) return
+        val groupsEmpty = try {
+            val state = shown.state
+            state.pendingSaves.isEmpty() && state.appliedSaves.isEmpty()
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            true
+        }
         val line = containedLine(r)
         if (line != null) {
             say(line)
@@ -2289,6 +2519,7 @@ class IphoneTrustModel(
             is ActionResult.NotDone -> r.message
             else -> null
         }?.takeIf { it.isNotEmpty() } ?: return
+        if (groupsEmpty) return
         pendingSaidHeld = message
         pendingSaidOpening = opening
     }
@@ -2471,10 +2702,12 @@ class IphoneTrustModel(
             return
         }
         if (state.trash != null || state.busy || appBusy()) return
+        shutVaultForgetServerAsk()
         listKinds = false
         listVaults = false
         addKinds = false
         closeRemoveAskUnderCover()
+        letGoHeldAsk()
         settingsFor = shown
         letGoRecoveryWarning()
         backupPageOpens()
@@ -2483,8 +2716,9 @@ class IphoneTrustModel(
     /**
      * The Settings page's way back: the list stands again, its search, sort and filters as they were. The page's sign-out
      * question, where one is open, closes with the page, as a question drawn on a screen does when that screen goes; a
-     * switch's question, drawn elsewhere, stays. So does the forget question of the card Delete account
-     * ([keepUnknownDeletion]): it never stands undrawn and comes back with its hold spent.
+     * switch's question, drawn elsewhere, stays. So do the forget question of the card Delete account
+     * ([keepUnknownDeletion]) and the question "Forget this server" ([shutVaultForgetServerAsk]): neither stands
+     * undrawn and comes back with its hold spent.
      */
     internal fun closeSettings() {
         // The account's deletion under way ([deletionUnderWay]) and an awaited change of the master password
@@ -2493,8 +2727,27 @@ class IphoneTrustModel(
         letGoPasswordChange()
         settingsFor = null
         backupPageGoes()
+        shutSettingsAsks()
+    }
+
+    /**
+     * Settings is no longer the page drawn: its way back, or another page drawn over it. The page's sign-out question and
+     * the forget question of the card Delete account close, as a question drawn on a screen does when that screen goes,
+     * so that neither stands undrawn under a cover and comes back with its hold spent; a switch's question stays.
+     */
+    private fun shutSettingsAsks() {
         shutSettingsSignOutAsk()
+        shutVaultForgetServerAsk()
         keepUnknownDeletion()
+    }
+
+    /**
+     * On a snapshot: where Settings stands for the content handed now while the vault stays open, but another page stands
+     * over it (as [settingsDrawn] reads it, a page of the engine included), its questions close ([shutSettingsAsks]).
+     */
+    private fun followSettingsCovered(s: AppSnapshot) {
+        if (s.phase != AppPhase.UNLOCKED || !settingsOnShow()) return
+        if (settingsDrawn() == null) shutSettingsAsks()
     }
 
     /**
@@ -2539,9 +2792,11 @@ class IphoneTrustModel(
             return
         }
         if (state.trash != null || state.csvImport != null || state.busy || appBusy()) return
+        shutVaultForgetServerAsk()
         listKinds = false
         listVaults = false
         addKinds = false
+        letGoHeldAsk()
         sharingFor = shown
     }
 
@@ -2559,6 +2814,7 @@ class IphoneTrustModel(
         letGoRoleAsk()
         // An ask of the page still awaited is answered to a page that is gone: its answer says nothing and empties nothing.
         sharingAsk?.left = true
+        letGoDeletedVaultsOffPage()
         if (members) act { vaults.closeMembers() }
     }
 
@@ -2656,6 +2912,57 @@ class IphoneTrustModel(
         return sharingRun(shown, false, { if (accept) vaults.acceptIncoming(prompt) else vaults.declineIncoming(prompt) }, after)
     }
 
+    /** A copy of a stored move's late items that runs: the content it was asked in and the notice it was asked for. */
+    private class MoveStoredCopy(val content: GuardedContent, val number: Long, val notice: MoveStoredNotice)
+
+    /** The copy asked last, while it runs; null once it ended. One runs at a time, for every notice. */
+    private var moveStoredCopy: MoveStoredCopy? = null
+
+    /**
+     * Copy, above the vault's list, the items added or changed in a move's old vault after its copies into the new vault
+     * ([SharedVaultsApi.bringLateIntoMove]), for the notice of the number [number] ([moveStoredNumber]) as it stands in the
+     * snapshot at this call: once, only while the notices above the list are on show ([aboveNoticesOnShow]), nothing is
+     * busy, no other such copy and no undo of a notice of a change that waited ([undoWaitingNoticeAnswering]) runs, and
+     * that notice still offers a copy. A refusal is said under the notice that stands for the same old vault when the
+     * answer arrives ([moveStoredSaid]), also where the copy itself renewed the notice (it copied some items before it was
+     * refused), and only while the content it was asked in is still handed; a late answer says nothing. Otherwise
+     * nothing is launched and null is answered.
+     */
+    internal fun copyMoveStoredAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        if (noticeActRuns) return null
+        val shown = aboveNoticesOnShow() ?: return null
+        if (appBusy()) return null
+        val notice = moveStoredAt(number) ?: return null
+        if (!notice.canCopy || notice.copiedLine != null) return null
+        moveStoredSaid.remove(notice.oldVaultId)
+        val asked = MoveStoredCopy(shown, number, notice)
+        moveStoredCopy = asked
+        val job = try {
+            runSaying({ vaults.bringLateIntoMove(notice) }, { null }) { r ->
+                if (moveStoredCopyHolds(asked)) {
+                    if (!r.done) snapshotOrNull()?.let { s -> moveStoredSaid[notice.oldVaultId] = shown to Said(placeOf(s), r, wordsFor(r) ?: Words.ofResult()) }
+                    after(r)
+                }
+            }
+        } catch (t: Throwable) {
+            if (moveStoredCopy === asked) moveStoredCopy = null
+            throw t
+        }
+        job.invokeOnCompletion { if (moveStoredCopy === asked) moveStoredCopy = null }
+        return job
+    }
+
+    /**
+     * Whether the content [asked] was asked in is still handed and a notice still stands for the old vault it was asked
+     * for: the very notice, or the one the copy renewed.
+     */
+    private fun moveStoredCopyHolds(asked: MoveStoredCopy): Boolean =
+        !closed && listedContent() === asked.content && moveStoredFor(asked.notice.oldVaultId) != null
+
+    /** The notice of a move stored outside it that stands now for the old vault [oldVaultId]; null where none does. */
+    private fun moveStoredFor(oldVaultId: String): MoveStoredNotice? =
+        snapshotOrNull()?.account?.movesStoredOutside.orEmpty().firstOrNull { it.oldVaultId == oldVaultId }
+
     /** The number of each offered vault's prompt object, in the order the model first saw them stand. */
     private val incomingNumbers = ArrayList<Pair<AccountPrompt.IncomingVault, Long>>()
 
@@ -2681,6 +2988,238 @@ class IphoneTrustModel(
             if (incomingNumbers.none { it.first === p }) incomingNumbers += p to ++incomingCounted
         }
         return incomingNumbers.first { it.first === prompt }.second
+    }
+
+    /** The number of each notice of a move stored outside it, in the order the model first saw them stand. */
+    private val moveStoredNumbers = ArrayList<Pair<MoveStoredNotice, Long>>()
+
+    /** The last number given to such a notice; never given twice in this model's life. */
+    private var moveStoredCounted = 0L
+
+    /**
+     * The number of [notice] for its rows' ids above the vault's list, as [incomingNumber] numbers a prompt: by the object
+     * itself, from a counter never used twice, let go once the object no longer stands in the snapshot. The engine hands
+     * a new object whenever anything the notice shows changes, so a press drawn for the earlier one finds no row. The
+     * line said for an old vault that no notice stands for any more goes here.
+     */
+    internal fun moveStoredNumber(notice: MoveStoredNotice): Long {
+        val standing = snapshotOrNull()?.account?.movesStoredOutside.orEmpty()
+        moveStoredNumbers.removeAll { n -> n.first !== notice && standing.none { it === n.first } }
+        for (n in standing + notice) {
+            if (moveStoredNumbers.none { it.first === n }) moveStoredNumbers += n to ++moveStoredCounted
+        }
+        moveStoredSaid.keys.retainAll(standing.map { it.oldVaultId }.toSet())
+        return moveStoredNumbers.first { it.first === notice }.second
+    }
+
+    /** The number of each move's note, in the order the model first saw them stand. */
+    private val moveNoteNumbers = ArrayList<Pair<MoveNote, Long>>()
+
+    /** The last number given to a move's note; never given twice in this model's life. */
+    private var moveNoteCounted = 0L
+
+    /** The number of [note] for its rows' ids above the vault's list, as [moveStoredNumber] numbers a notice. */
+    internal fun moveNoteNumber(note: MoveNote): Long {
+        val standing = snapshotOrNull()?.account?.moveNotes.orEmpty()
+        moveNoteNumbers.removeAll { n -> n.first !== note && standing.none { it === n.first } }
+        for (n in standing + note) {
+            if (moveNoteNumbers.none { it.first === n }) moveNoteNumbers += n to ++moveNoteCounted
+        }
+        return moveNoteNumbers.first { it.first === note }.second
+    }
+
+    /** The number of each notice of a change that waited, in the order the model first saw them stand. */
+    private val waitingNoticeNumbers = ArrayList<Pair<WaitingNotice, Long>>()
+
+    /** The last number given to such a notice; never given twice in this model's life. */
+    private var waitingNoticeCounted = 0L
+
+    /**
+     * The number of [notice] for its rows' ids above the vault's list, as [moveStoredNumber] numbers a notice: by the
+     * object itself, from a counter never used twice, let go once the object no longer stands in the snapshot. The engine
+     * hands the same object while its line, its values and its undo are unchanged, and a new one otherwise, so a press
+     * drawn for the earlier one finds no row. The line said for a notice's id that no notice stands with any more goes
+     * here.
+     */
+    internal fun waitingNoticeNumber(notice: WaitingNotice): Long {
+        val standing = snapshotOrNull()?.account?.waitingNotices.orEmpty()
+        waitingNoticeNumbers.removeAll { n -> n.first !== notice && standing.none { it === n.first } }
+        for (n in standing + notice) {
+            if (waitingNoticeNumbers.none { it.first === n }) waitingNoticeNumbers += n to ++waitingNoticeCounted
+        }
+        waitingNoticeSaid.keys.retainAll(standing.map { it.noticeId }.toSet())
+        return waitingNoticeNumbers.first { it.first === notice }.second
+    }
+
+    /** The notice of a change that waited that stands now with the id [noticeId]; null where none does. */
+    private fun waitingNoticeFor(noticeId: String): WaitingNotice? =
+        snapshotOrNull()?.account?.waitingNotices.orEmpty().firstOrNull { it.noticeId == noticeId }
+
+    /** The notice of a change that waited of the number [number] while that very object stands in the snapshot now. */
+    private fun waitingNoticeAt(number: Long): WaitingNotice? {
+        val held = waitingNoticeNumbers.firstOrNull { it.second == number }?.first ?: return null
+        return snapshotOrNull()?.account?.waitingNotices.orEmpty().firstOrNull { it === held }
+    }
+
+    /** The acts on the notices of changes that waited, where the engine offers them; without them a notice is its lines only. */
+    internal fun waitingActs(): WaitingChanges? = try {
+        api.vaults as? WaitingChanges
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        null
+    }
+
+    /**
+     * What is said under a notice of a change that waited, by the notice's own id ([WaitingNotice.noticeId]): the content
+     * it was asked in, and what is said. The engine hands a new object for the same id when an undo changed the vault
+     * before it was refused, so the line stays under the notice that stands with that id. Let go as [moveStoredSaid] is:
+     * when no notice stands with that id, at Close, at a new undo of it, at the model's lock, and on a read once that
+     * content is no longer handed (a sign-out among them).
+     */
+    private val waitingNoticeSaid = HashMap<String, Pair<GuardedContent, Said>>()
+
+    /** What is said under [notice] for an undo refused for its id; null where nothing is, or where [notice] no longer stands. */
+    internal fun waitingNoticeSaid(notice: WaitingNotice): Said? {
+        val id = notice.noticeId
+        val held = waitingNoticeSaid[id] ?: return null
+        val standing = waitingNoticeFor(id)
+        if (held.first !== listedContent() || standing == null) {
+            waitingNoticeSaid.remove(id)
+            return null
+        }
+        return if (standing === notice) held.second else null
+    }
+
+    /** An undo of a notice of a change that waited that runs: the content it was asked in and the notice it was asked for. */
+    private class WaitingUndoRun(val content: GuardedContent, val number: Long, val notice: WaitingNotice)
+
+    /** The undo asked last, while it runs; null once it ended. One runs at a time, for every notice. */
+    private var waitingUndoRun: WaitingUndoRun? = null
+
+    /**
+     * Whether an undo of a notice of a change that waited or a copy of a stored move runs now: while one does, no other
+     * undo and no other copy is taken, and the rows draw their presses off by this same condition.
+     */
+    internal val noticeActRuns: Boolean get() = waitingUndoRun != null || moveStoredCopy != null
+
+    /**
+     * Whether the presses of the notices above the vault's list can act now: those notices are on show with a content
+     * handed ([aboveNoticesOnShow]), the gate every act of theirs takes. The rows draw the presses off otherwise.
+     */
+    internal val aboveNoticesAct: Boolean get() = aboveNoticesOnShow() != null
+
+    /**
+     * Undo, above the vault's list, what a notice of a change that waited offers to undo where it is one act on a vault, as
+     * Android undoes it: a deleted vault restored ([SharedVaultsApi.restoreVault]) or an ownership offer cancelled
+     * ([SharedVaultsApi.cancelOffer]), on the row of the notice's vault that stands in the snapshot at this call, found by
+     * the vault's id. Only for the notice of the number [number] ([waitingNoticeNumber]) as it stands now, while it still
+     * offers that undo, the notices above the list are on show ([aboveNoticesOnShow]), nothing is busy, the engine offers
+     * the acts on these notices ([waitingActs]), and no other such undo and no copy of a stored move runs. Where the
+     * notice's vault is no longer on this device, nothing is sent: that is said under the notice, and null is answered. A
+     * refusal is said under the notice that stands with the same id when the answer arrives ([waitingNoticeSaid]), also
+     * where the undo itself renewed it, and only while the content it was asked in is still handed; a late answer says
+     * nothing. The engine takes the notice away or changes it after an undo; nothing is dismissed here.
+     */
+    internal fun undoWaitingNoticeAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        if (noticeActRuns) return null
+        val shown = aboveNoticesOnShow() ?: return null
+        if (appBusy()) return null
+        if (waitingActs() == null) return null
+        val notice = waitingNoticeAt(number) ?: return null
+        val undo = notice.undo
+        if (undo != WaitingUndo.RESTORE_VAULT && undo != WaitingUndo.CANCEL_OFFER) return null
+        val s = snapshotOrNull() ?: return null
+        waitingNoticeSaid.remove(notice.noticeId)
+        val row = s.account?.vaults?.firstOrNull { it.vaultId == notice.vaultId }
+        if (row == null) {
+            waitingNoticeSaid[notice.noticeId] = shown to Said(placeOf(s), null, Words.ph(IphonePlaceholder.WAITING_UNDO_VAULT_GONE))
+            return null
+        }
+        val asked = WaitingUndoRun(shown, number, notice)
+        waitingUndoRun = asked
+        val job = try {
+            runSaying({ if (undo == WaitingUndo.RESTORE_VAULT) vaults.restoreVault(row) else vaults.cancelOffer(row) }, { null }) { r ->
+                if (waitingUndoHolds(asked)) {
+                    if (!r.done) snapshotOrNull()?.let { now -> waitingNoticeSaid[notice.noticeId] = shown to Said(placeOf(now), r, wordsFor(r) ?: Words.ofResult()) }
+                    after(r)
+                }
+            }
+        } catch (t: Throwable) {
+            if (waitingUndoRun === asked) waitingUndoRun = null
+            throw t
+        }
+        job.invokeOnCompletion { if (waitingUndoRun === asked) waitingUndoRun = null }
+        return job
+    }
+
+    /**
+     * Whether the content [asked] was asked in is still handed and a notice still stands with the id of the one it was
+     * asked for: that very notice, or the one the undo renewed.
+     */
+    private fun waitingUndoHolds(asked: WaitingUndoRun): Boolean =
+        !closed && listedContent() === asked.content && waitingNoticeFor(asked.notice.noticeId) != null
+
+    /**
+     * Close the notice of a change that waited of the number [number] ([WaitingChanges.dismissWaitingNotice]), the object
+     * that stands now, only while the notices above the list are on show ([aboveNoticesOnShow]); otherwise nothing.
+     */
+    internal fun dismissWaitingNoticeNumbered(number: Long) {
+        if (aboveNoticesOnShow() == null) return
+        val notice = waitingNoticeAt(number) ?: return
+        if (waitingActs() == null) return
+        waitingNoticeSaid.remove(notice.noticeId)
+        act { (vaults as? WaitingChanges)?.dismissWaitingNotice(notice) }
+    }
+
+    /** The notice of the number [number] while that very object stands in the snapshot now; null otherwise. */
+    private fun moveStoredAt(number: Long): MoveStoredNotice? {
+        val held = moveStoredNumbers.firstOrNull { it.second == number }?.first ?: return null
+        return snapshotOrNull()?.account?.movesStoredOutside.orEmpty().firstOrNull { it === held }
+    }
+
+    /** The note of the number [number] while that very object stands in the snapshot now; null otherwise. */
+    private fun moveNoteAt(number: Long): MoveNote? {
+        val held = moveNoteNumbers.firstOrNull { it.second == number }?.first ?: return null
+        return snapshotOrNull()?.account?.moveNotes.orEmpty().firstOrNull { it === held }
+    }
+
+    /**
+     * The refusal of a copy said under a notice, by the notice's old vault ([MoveStoredNotice.oldVaultId]): the content it
+     * was asked in, and what is said. A copy that copied some items before it was refused renews the notice, so the line
+     * stays under the notice that stands for that old vault. Let go when no notice stands for that old vault any more
+     * ([moveStoredNumber]), at Close, at a new Copy of it, at the model's lock ([lockNow]), and whenever it is read once
+     * that content is no longer handed (a sign-out among them, [moveStoredSaid]).
+     */
+    private val moveStoredSaid = HashMap<String, Pair<GuardedContent, Said>>()
+
+    /** What is said under [notice] for a copy refused for its old vault; null where nothing is, or where [notice] no longer stands. */
+    internal fun moveStoredSaid(notice: MoveStoredNotice): Said? {
+        val vaultId = notice.oldVaultId
+        val held = moveStoredSaid[vaultId] ?: return null
+        val standing = moveStoredFor(vaultId)
+        if (held.first !== listedContent() || standing == null) {
+            moveStoredSaid.remove(vaultId)
+            return null
+        }
+        return if (standing === notice) held.second else null
+    }
+
+    /**
+     * Close the notice of the number [number] ([SharedVaultsApi.dismissMoveStored]), the object that stands now, only while
+     * the notices above the list are on show ([aboveNoticesOnShow]); otherwise nothing.
+     */
+    internal fun dismissMoveStoredNumbered(number: Long) {
+        if (aboveNoticesOnShow() == null) return
+        val notice = moveStoredAt(number) ?: return
+        moveStoredSaid.remove(notice.oldVaultId)
+        act { vaults.dismissMoveStored(notice) }
+    }
+
+    /** Close the move's note of the number [number] ([dismissMoveNote]), as [dismissMoveStoredNumbered] closes a notice. */
+    internal fun dismissMoveNoteNumbered(number: Long) {
+        if (aboveNoticesOnShow() == null) return
+        val note = moveNoteAt(number) ?: return
+        dismissMoveNote(note)
     }
 
     /**
@@ -3490,6 +4029,17 @@ class IphoneTrustModel(
         compareContactNumbers.clear()
     }
 
+    /**
+     * No comparison stands in [s] (the engine ended it by itself, the vault open or not): the comparison's number and the
+     * comparison it was given to go. The numbers of the Sharing page's Compare codes presses stay, so that its presses keep
+     * their ids over the snapshots that follow.
+     */
+    private fun followCompareEnded(s: AppSnapshot) {
+        if (s.account?.comparing != null) return
+        compareNumberedScreen = null
+        compareNumberHeld = null
+    }
+
     /** The number of each contact the Sharing page offered Compare codes for, as the contact's user id and the number, in the order first seen. */
     private val compareContactNumbers = ArrayList<Pair<String, Long>>()
 
@@ -4086,8 +4636,12 @@ class IphoneTrustModel(
         renameSaidHeld = null
     }
 
-    /** The way out of [vaultId]'s name field: it closes, and what was said under it goes with it. */
+    /**
+     * The way out of [vaultId]'s name field: it closes, and what was said under it goes with it. Not while an ask of the
+     * page runs, as Android keeps it off while busy, so the answer of a Save awaited is still told under the field.
+     */
     internal fun cancelRename(vaultId: String) {
+        if (sharingAsking()) return
         if (renameFor == vaultId) letGoRename()
     }
 
@@ -4133,6 +4687,312 @@ class IphoneTrustModel(
     private fun letGoRename() {
         renameFor = null
         renameSaidHeld = null
+    }
+
+    /** What the content said when it did not open the recently deleted list, and the content it said it in; null while nothing is said. */
+    private var deletedSaidHeld: Pair<GuardedContent, String>? = null
+
+    /**
+     * The content of the Sharing page while it is the page drawn, for the list of recently deleted shared vaults: the page
+     * stands with nothing over it (no item's page, editor, Trash, Settings, Password health or import's page, and none of
+     * the account's own screens such as a recovery kit's page, a device link, an opened link, comparing or a move), the
+     * members list does not stand and no name field is open; null otherwise, and while locked.
+     */
+    private fun deletedVaultsPage(): GuardedContent? {
+        if (!sharingOnShow() || sharingCovered() || membersStand() || renameOpen() != null) return null
+        return listedContent()
+    }
+
+    /** The open list of recently deleted shared vaults of the content the Sharing page stands for; null while it is closed or the page does not stand. */
+    internal fun deletedVaultsShown(): List<DeletedVaultView>? {
+        if (!sharingOnShow()) return null
+        val shown = listedContent() ?: return null
+        return try {
+            shown.state.deletedVaults
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            null
+        }
+    }
+
+    /** What the content said when it did not open the list, while the Sharing page stands for the content it was said in. */
+    internal fun deletedVaultsSaid(): String? {
+        letGoDeletedVaultsOffPage()
+        return deletedSaidHeld?.second
+    }
+
+    /** Whether this device may restore a deleted shared vault, as Android offers Restore: the content's server is not stopped. */
+    internal fun deletedVaultsRestoreOffered(): Boolean {
+        val shown = listedContent() ?: return false
+        return try {
+            IphoneVaultRows.canAdd(shown.state)
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            false
+        }
+    }
+
+    /**
+     * The press that reads the shared vaults this account deleted recently: the content reads them once
+     * ([VaultContent.openDeletedVaults]), marked as the page's one ask. Only where the Sharing page is the page drawn
+     * ([deletedVaultsPage]), it stands alone and nothing is busy ([sharingAlone]), no ask of the page runs and the list is
+     * closed; otherwise nothing is launched and null is answered. The answer is taken, and handed to [after], only while
+     * the page still stands as it was asked: what a failed or not-done answer says is held for the list's line; a
+     * contained fault is said above the screen.
+     */
+    internal fun openDeletedVaultsAnswering(after: (ActionResult) -> Unit): Job? {
+        if (sharingAsking()) return null
+        val shown = deletedVaultsPage() ?: return null
+        if (sharingAlone() !== shown) return null
+        if (deletedVaultsShown() != null) return null
+        val asked = SharingAsk(shown, false)
+        sharingAsk = asked
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = shown.openDeletedVaults()
+                    if (sharingAskHolds(asked)) {
+                        deletedSaidHeld = when {
+                            r === Contained.FAILED -> null.also { fault(null) }
+                            r is ActionResult.Failed -> shown to r.message
+                            r is ActionResult.NotDone -> r.message?.let { shown to it }
+                            else -> null
+                        }
+                        after(r)
+                    }
+                } finally {
+                    if (sharingAsk === asked) sharingAsk = null
+                }
+            }
+        } catch (t: Throwable) {
+            if (sharingAsk === asked) sharingAsk = null
+            throw t
+        }
+    }
+
+    /**
+     * Back on the open list of recently deleted shared vaults: the content closes it ([VaultContent.closeDeletedVaults]),
+     * only where the Sharing page is the page drawn ([deletedVaultsPage]) and the list is open. As on Android, it is not
+     * held back by an answer the page awaits.
+     */
+    internal fun closeDeletedVaultsOnSharing() {
+        val shown = deletedVaultsPage() ?: return
+        if (deletedVaultsShown() == null) return
+        shown.closeDeletedVaults()
+    }
+
+    /**
+     * Restore on the open list of recently deleted shared vaults: the engine is handed the entry the list holds for
+     * [vaultId] now, that very object ([SharedVaultsApi.restoreDeletedVault]), once, by the road of every account's action
+     * ([sharingRun]). Only where the Sharing page is the page drawn ([deletedVaultsPage]), it stands alone and nothing is
+     * busy ([sharingAlone]), no ask of the page runs, this device may save ([deletedVaultsRestoreOffered]) and the list
+     * holds [vaultId]; otherwise nothing is launched and null is answered.
+     */
+    internal fun restoreDeletedVaultAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? {
+        if (sharingAsking()) return null
+        val shown = deletedVaultsPage() ?: return null
+        if (sharingAlone() !== shown) return null
+        if (!deletedVaultsRestoreOffered()) return null
+        val vault = deletedVaultsShown()?.firstOrNull { it.vaultId == vaultId } ?: return null
+        return sharingRun(shown, false, { vaults.restoreDeletedVault(vault) }, after)
+    }
+
+    /**
+     * What the model holds for the list of recently deleted shared vaults (what the content said when it did not open
+     * it) goes once the Sharing page no longer stands for the content it was said in. The list itself stays as the
+     * content holds it, as Android leaves it open when the person leaves the page; one ask of the page runs at a time
+     * through the page's own mark, which the page's way back lets go.
+     */
+    private fun letGoDeletedVaultsOffPage() {
+        val held = deletedSaidHeld ?: return
+        if (sharingOnShow() && held.first === sharingFor) return
+        deletedSaidHeld = null
+    }
+
+    /** The number of the opening of the move's page on show; null while none stands. */
+    private var moveNumberHeld: Long? = null
+
+    /** The vault the opening's number was given for. */
+    private var moveNumberedFor: String? = null
+
+    /** The last number given to an opening of the move's page; never given twice in this model's life. */
+    private var moveCounted = 0L
+
+    /**
+     * The move asked from the move's page that runs now, whichever opening it was asked in: one at a time. It belongs to
+     * the job, not to the opening: set when the job is launched and taken off only when that job has ended, so the page
+     * stepping aside and coming back, a lock or a new number never lets a second move or a Close through while the
+     * engine has not yet marked its own run. Null while none runs.
+     */
+    private var moveRun: Job? = null
+
+    /**
+     * The answer of a move asked from the move's page that left neither a stop nor a finish on the screen and came while
+     * that page did not stand: kept by the vault the move was asked for, never by an opening's number, and said once
+     * when the move's page next stands for that vault ([moveNumber]). It goes unsaid at a lock, once the vault is not
+     * open or is another account's, when the page stands for another vault, and when a new move of that vault is asked.
+     * Null while none is kept.
+     */
+    private var moveAnswerHeld: MoveAnswerHeld? = null
+
+    /** A move's answer kept for its page: the vault, the vault's opening and account it came in, and what is said. */
+    private class MoveAnswerHeld(val vaultId: String, val opening: Int?, val account: String?, val result: VaultActionResult, val words: Words)
+
+    /** The number of the opening of the move's page as last given, without looking again; null for none. */
+    internal val moveNumberNow: Long? get() = moveNumberHeld
+
+    /**
+     * The number of the opening of the move's page that stands now ([IphoneMoveRows.shows]): a new number whenever the
+     * page comes to stand where none stood, or stands for another vault than before; kept while it stands. Where the page
+     * no longer stands, the opening is let go ([letGoMoveEverything]) and null is answered; where the vault is not open
+     * either, a move's answer kept for the page goes too. A new number is where the page's coming back is noticed, by
+     * whatever looks first (the model's subscription or the rows): a move's answer kept for that vault is said there
+     * ([sayHeldMoveAnswer]), with no further snapshot needed.
+     */
+    internal fun moveNumber(): Long? {
+        val s = snapshotOrNull()
+        val screen = s?.account?.moving
+        if (s == null || screen == null || !IphoneMoveRows.shows(placeOf(s), s)) {
+            letGoMoveEverything()
+            if (s != null && s.phase != AppPhase.UNLOCKED) moveAnswerHeld = null
+            return null
+        }
+        val vaultId = screen.vault.vaultId
+        val held = moveNumberHeld
+        if (held != null && moveNumberedFor == vaultId) return held
+        moveNumberedFor = vaultId
+        val number = ++moveCounted
+        moveNumberHeld = number
+        sayHeldMoveAnswer(s, screen)
+        return number
+    }
+
+    /**
+     * The move's page stands as a new opening of [screen]'s vault in [s]: a move's answer kept for that vault is said
+     * above it, once, and let go; kept for another vault, or in an earlier opening of the vault or another account's, it
+     * is let go unsaid. Where the screen now shows a stop or a finish of its own, that says it, and nothing more is said.
+     */
+    private fun sayHeldMoveAnswer(s: AppSnapshot, screen: io.silencelen.andvari.core.app.MoveEverythingScreen) {
+        val held = moveAnswerHeld ?: return
+        moveAnswerHeld = null
+        if (held.vaultId != screen.vault.vaultId || held.account != accountKey(s) || held.opening != followOpening(s)) return
+        if (screen.stopped != null || screen.finished != null) return
+        saidFlow.value = Said(placeOf(s), held.result, held.words, journey = journeyOf(s))
+    }
+
+    /** Whether a move asked from the move's page runs now while that page stands, under whichever opening. */
+    internal fun moveAsking(): Boolean = moveRun != null && moveNumber() != null
+
+    /** Whether a move asked from the move's page runs now, its page standing or not. */
+    internal fun moveRuns(): Boolean = moveRun != null
+
+    /** The opening's number and the vault it was given for go together; a move that runs keeps its own mark ([moveRun]). */
+    private fun letGoMoveEverything() {
+        moveNumberHeld = null
+        moveNumberedFor = null
+    }
+
+    /** The move's screen of now, where its page stands as the opening [number] and nothing is busy; null otherwise. */
+    private fun movePageNow(number: Long): io.silencelen.andvari.core.app.MoveEverythingScreen? {
+        val s = snapshotOrNull() ?: return null
+        if (s.busy) return null
+        val screen = s.account?.moving ?: return null
+        if (moveNumber() != number) return null
+        return screen
+    }
+
+    /**
+     * Move everything to a new vault, from the Sharing page: the engine opens the move for the row that stands for
+     * [vaultId] at the tap, as [vaultEndAnswering] asks it, only while that row offers it
+     * ([IphoneSharingRows.moveEverythingOffered]), the members list does not stand, no name field is open and no move
+     * asked from the move's page runs ([moveRun]).
+     */
+    internal fun openMoveEverythingAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? {
+        if (moveRun != null || membersStand() || renameOpen() != null) return null
+        return vaultEndAnswering(vaultId, IphoneSharingRows::moveEverythingOffered, after) { vaults.openMoveEverything(it) }
+    }
+
+    /**
+     * Close on the move's page: the engine closes it, only for the opening [number] and while no move runs, neither the
+     * engine's own run nor one asked from the page ([moveRun]). The opening's number goes at once, so that a new opening
+     * gets a new one even where nothing was read between.
+     */
+    internal fun closeMoveEverythingOnPage(number: Long) {
+        val screen = movePageNow(number) ?: return
+        if (screen.running || moveRun != null) return
+        act { vaults.closeMoveEverything() }
+        letGoMoveEverything()
+    }
+
+    /**
+     * The main way on of the move's page, for the opening [number]: the name sent is the stop's own after a stop, else
+     * [name] trimmed, and a blank one runs nothing, as on Android. Where the engine offers ticks, each member LISTED now
+     * whose tick differs from [ticks] (the user ids the form held ticked at the tap) and who can be added is ticked or
+     * cleared, the screen is read afresh, and the move runs only when its ticked members are exactly [ticks]; otherwise
+     * nothing runs and the stale answer's words are said. Where ticks are not offered [ticks] is not read. One move at a
+     * time ([moveRun]). What the engine answers is shown by the screen's own stop or finish, whenever its page stands
+     * again; an answer that left neither is said above the screen where the move's page stands for that vault at the
+     * answer, in the opening it was asked in or a later one, and is kept for the page's next standing where it does not
+     * stand ([moveAnswerWords]). [after] is called only while the opening it was asked in still stands, read afresh at
+     * the answer: a page that stepped aside meanwhile came back as a new opening.
+     */
+    internal fun moveEverythingAnswering(number: Long, name: String, ticks: Set<String>, after: (VaultActionResult) -> Unit): Job? {
+        val screen = movePageNow(number) ?: return null
+        if (moveRun != null || screen.running || screen.finished != null) return null
+        val stop = screen.stopped
+        if (stop == null && name.isBlank()) return null
+        val sent = stop?.toVaultName ?: name.trim()
+        val vaultId = screen.vault.vaultId
+        if (screen.ticksOffered) {
+            val listed = screen.members
+            for (i in 0 until minOf(listed.size, MOVE_TICK_BOUND)) {
+                val now = movePageNow(number) ?: break
+                val m = now.members.firstOrNull { it.userId == listed[i].userId } ?: continue
+                val wanted = m.userId in ticks
+                if (m.ticked != wanted && m.canBeAdded) act { vaults.tickMember(now, m, wanted) }
+            }
+        }
+        val fresh = movePageNow(number)
+        val holds = fresh != null && fresh.vault.vaultId == vaultId && !fresh.running && fresh.finished == null &&
+            (fresh.stopped?.toVaultName ?: sent) == sent &&
+            (!fresh.ticksOffered || fresh.members.filter { it.ticked }.mapTo(HashSet()) { it.userId } == ticks)
+        if (fresh == null || !holds) {
+            val s = snapshotOrNull() ?: return null
+            wordsFor(VaultActionResult.STALE)?.let { saidFlow.value = Said(placeOf(s), VaultActionResult.STALE, it, journey = journeyOf(s)) }
+            return null
+        }
+        // A new move of the vault: an answer kept from its earlier one is not said over it.
+        if (moveAnswerHeld?.vaultId == vaultId) moveAnswerHeld = null
+        val job = runSaying({ vaults.moveEverything(fresh, sent) }, { r -> moveAnswerWords(number, vaultId, r) }) { r ->
+            if (moveNumber() == number) after(r)
+        }
+        // The mark goes only when the job has ended; a job that ended already takes it off at once.
+        moveRun = job
+        job.invokeOnCompletion { if (moveRun === job) moveRun = null }
+        return job
+    }
+
+    /**
+     * What is said now of [r], the answer of the move of [vaultId] asked in the opening [number]: its words where the
+     * move's page stands for that vault, as that opening or a later one; nothing where it stands for another vault. Where
+     * the page does not stand while the vault is open, the words are kept for the page's next standing
+     * ([moveAnswerHeld]) and nothing is said now. An answer the screen shows by its own stop or finish has no words.
+     */
+    private fun moveAnswerWords(number: Long, vaultId: String, r: VaultActionResult): Words? {
+        val words = movedWords(r) ?: return null
+        val now = moveNumber()
+        if (now != null) return if (now == number || moveNumberedFor == vaultId) words else null
+        val s = snapshotOrNull() ?: return null
+        if (s.phase != AppPhase.UNLOCKED) return null
+        moveAnswerHeld = MoveAnswerHeld(vaultId, followOpening(s), accountKey(s), r, words)
+        return null
+    }
+
+    /** The words of a move's answer: none where the screen shows it by its own stop or finish. */
+    private fun movedWords(r: VaultActionResult): Words? {
+        val now = snapshotOrNull()?.account?.moving
+        if (now != null && (now.stopped != null || now.finished != null)) return null
+        return wordsFor(r)
     }
 
     /**
@@ -4293,10 +5153,12 @@ class IphoneTrustModel(
             return
         }
         if (state.trash != null || state.csvImport != null || state.busy || appBusy() || !IphoneVaultRows.canAdd(state)) return
+        shutVaultForgetServerAsk()
         listKinds = false
         listVaults = false
         addKinds = false
         closeRemoveAskUnderCover()
+        letGoHeldAsk()
         importSource = ImportSourcePage(shown)
     }
 
@@ -4421,6 +5283,16 @@ class IphoneTrustModel(
         if (askKind == AskKind.SIGN_OUT && signOutAskOpen?.switching == false) closeAsks()
     }
 
+    /**
+     * The page the question "Forget this server" is drawn on while the vault is open (Settings, or the vault's own page
+     * with nothing over it for a stopped or damaged server's card) stops being the page drawn by a step of this model's
+     * own, which need not hand a new snapshot to follow, or the content it was drawn over goes: the question closes now,
+     * so that it never stands undrawn and comes back with its hold spent.
+     */
+    private fun shutVaultForgetServerAsk() {
+        if (askKind == AskKind.FORGET_SERVER) closeAsks()
+    }
+
     /** One opening of the Settings page: a later opening is another one, even for the same content; null while none stands. */
     private var backupOpening: Any? = null
 
@@ -4456,14 +5328,18 @@ class IphoneTrustModel(
      * A press of the section Vault backup: the engine opens an export of [kind], once ([VaultContent.openExport]), only
      * while the Settings page stands, neither the engine nor the content is busy, no export is open
      * ([IphoneVaultRows.backupEnabled]) and no other opening is awaited; otherwise nothing is launched and null is
-     * answered. The answer is said in the section's line, as Android says it, only while the same opening of the page
-     * stands for the same content; it is handed to [after]. The mark that refuses a second ask goes when the work ends,
-     * whatever its end, and with the content.
+     * answered. Also, for a backup file only, from the question "Forget this server" while it offers one over the vault's
+     * own page with nothing over it ([backupFromForgetQuestion]). The answer is said in the section's line, as Android
+     * says it, only while the same opening of the page stands for the same content; it is handed to [after]. The
+     * question "Forget this server" closes at the press, as the export stands over its page. The mark that refuses a
+     * second ask goes when the work ends, whatever its end, and with the content.
      */
     internal fun openExportAnswering(kind: io.silencelen.andvari.core.app.ExportKind, after: (ActionResult) -> Unit): Job? {
-        if (exportAsking != null || !settingsOnShow()) return null
+        if (exportAsking != null) return null
+        val fromSettings = settingsOnShow()
+        if (!fromSettings && !backupFromForgetQuestion(kind)) return null
         val shown = listedContent() ?: return null
-        val opening = backupOpening ?: return null
+        val opening = (if (fromSettings) backupOpening else Any()) ?: return null
         val state = try {
             shown.state
         } catch (t: Throwable) {
@@ -4471,6 +5347,9 @@ class IphoneTrustModel(
             return null
         }
         if (!IphoneVaultRows.backupEnabled(appBusy(), state)) return null
+        shutVaultForgetServerAsk()
+        // The export's page is drawn over Settings with no new snapshot: its questions go at the press.
+        shutSettingsAsks()
         exportAsking = shown
         val job = try {
             scope.launchOvertakable(onFault = { fault(null) }) {
@@ -5100,6 +5979,12 @@ class IphoneTrustModel(
     /** The number of the device link on show now, as last given; null for none. */
     internal val deviceLinkNumberNow: Long? get() = deviceLinkNumberHeld
 
+    /** Whether an approval of the device link on show is awaited, by the master password or by fingerprint or face. */
+    internal val deviceLinkApprovalAwaited: Boolean get() = deviceLinkApproving != null
+
+    /** Whether a Verify of the device link's digits is awaited. */
+    internal val deviceLinkVerifyAwaited: Boolean get() = deviceLinkVerifying != null
+
     /**
      * The number of the device link [host] for the key of its page: a link's first screen seen gets the next number, and
      * keeps it while it moves through its states; a new Shown state is a new link. No link lets the number go, as a lock
@@ -5249,6 +6134,38 @@ class IphoneTrustModel(
         return job
     }
 
+    /**
+     * Approve with fingerprint or face on the page of the device link of [number]: the system's prompt opens this
+     * device's quick unlock key, never a PIN, for that very state object of the link's standing step of approval, once
+     * ([io.silencelen.andvari.core.app.DevicesApi.approveWithBiometrics]), with the prompt's title built as Android
+     * builds it ([IphoneDeviceLinkRows.approvalReason]), by [runIn] under the link's section, so that an answer is said
+     * where the master password's answers are said, by the same rule; a cancelled prompt says the engine's own sentence
+     * for it and leaves the link as it is. Only while no Verify and no approval of either way is awaited, that link's
+     * page stands on its step of approval with fingerprint or face offered, and the engine is not busy; otherwise
+     * nothing is launched and null is answered. An answer is said only while its approval's mark stands and the same
+     * link is on show: after a lock or on another link's page it says nothing. The mark is the master password
+     * approval's own, so either way refuses the other while it is awaited, and it goes where that one's goes.
+     */
+    internal fun approveDeviceLinkWithBiometricsAnswering(number: Long, after: (ProofResult) -> Unit): Job? {
+        if (deviceLinkVerifying != null || deviceLinkApproving != null) return null
+        val host = deviceLinkOnShow(number) as? DeviceLinkHost.Approvable ?: return null
+        if (!host.biometricsOffered) return null
+        if (appBusy()) return null
+        val reason = IphoneDeviceLinkRows.approvalReason(host)
+        val mark = Any()
+        deviceLinkApproving = mark
+        val job = try {
+            runIn(SaidSection.DEVICE_LINK, { devices.approveWithBiometrics(host, reason) }, { r ->
+                if (deviceLinkApproving === mark && deviceLinkNumberHeld == number) deviceLinkProofWords(r) else null
+            }, after)
+        } catch (t: Throwable) {
+            if (deviceLinkApproving === mark) deviceLinkApproving = null
+            throw t
+        }
+        job.invokeOnCompletion { if (deviceLinkApproving === mark) deviceLinkApproving = null }
+        return job
+    }
+
     /** What an approval of the device link answered, in Android's words: two lines of their own, the result's otherwise. */
     private fun deviceLinkProofWords(r: ProofResult): Words = when (r) {
         ProofResult.WRONG_PASSWORD -> Words.ph(IphonePlaceholder.DEVICE_LINK_WRONG_PASSWORD)
@@ -5318,11 +6235,13 @@ class IphoneTrustModel(
         }
         if (state.trash != null || state.busy || appBusy()) return
         if (healthFor === shown && state.health != null) return
+        shutVaultForgetServerAsk()
         letGoHealth()
         listKinds = false
         listVaults = false
         addKinds = false
         closeRemoveAskUnderCover()
+        letGoHeldAsk()
         healthFor = shown
         shown.openHealth()
     }
@@ -6517,6 +7436,7 @@ class IphoneTrustModel(
         trashPageSaidHeld = null
         editorsOpened++
         closeRemoveAskUnderCover()
+        letGoHeldAsk()
         adding = AddingItem(kind, editorsOpened, shown.opening, null, false, false, null)
         // The engine's draft of the new item's files: its id is minted now.
         openEditorDraft(editorsOpened, shown, null)
@@ -7798,11 +8718,19 @@ class IphoneTrustModel(
     private fun lockNow() {
         // Every ask of the person's closes with the lock, and what it held goes, in this same call.
         closeAsks()
+        // The question of the list of copies no longer shared goes with them.
+        letGoHeldAsk()
         kitHold.wipe()
+        // A refusal said under a notice of a move stored outside it goes with the list it was said on.
+        moveStoredSaid.clear()
+        // And so does a refusal said under a notice of a change that waited.
+        waitingNoticeSaid.clear()
         // The marks of a kit's retry awaited and of a kit moved on go too: an engine call of a kit from before the lock
         // never holds the press of a kit made after it.
         kitRetrying = null
         kitProceeded = null
+        // A move's answer kept for its page is not said after the unlock.
+        moveAnswerHeld = null
         // The earlier versions read for the page, and the choices of another vault, go before the content does. A lock is
         // not a cancel: the engine keeps an unfinished move or copy's plan for a try again after the unlock ([letGoMove]).
         contained { letGoMove(cancel = false) }
@@ -8419,7 +9347,7 @@ class IphoneTrustModel(
         return runEndJob(false, null, { entry.removeHeldOperatorAccount(held) }, null, after)
     }
 
-    // ---- "Forget this server" for the server of the server-changed screen on show ----
+    // ---- "Forget this server" for the server of the server-changed screen, of the lock screen over a damaged record, or of Settings ----
     // The question is opened by the person's press and sends nothing; its yes takes the engine's road once the state on
     // show (the question as opened, with the check it shows) has been on show for the sign-out's second-step hold.
 
@@ -8438,9 +9366,73 @@ class IphoneTrustModel(
     /** The model's clock as it read when it first showed [forgetServerAsked]'s object (lowered where the clock went back since). */
     private var forgetServerShownAtMs: Long? = null
 
-    /** [instance] is the one of the server-changed screen [s] shows in the entry phase, told apart by identity. */
-    private fun forgetServerOnShow(s: AppSnapshot, instance: InstanceSnapshot): Boolean =
-        s.phase == AppPhase.ENTRY && (s.entry as? EntryScreen.ServerChanged)?.instance === instance
+    /**
+     * [instance] is the one of the question's screen [s] shows, told apart by identity: the server-changed screen in the
+     * entry phase, or the lock screen while the record of that server's identity is damaged (where the lock screen draws
+     * the question). An unlock, a sign-out or a card that is no longer damaged ends it, and the question closes. While the
+     * vault is open: the server on show, while its page is the page drawn ([forgetServerPage], with no screen of the
+     * account's in front of the vault's pages); Back, another page, a lock or a sign-out ends it.
+     */
+    private fun forgetServerOnShow(s: AppSnapshot, instance: InstanceSnapshot): Boolean = when (s.phase) {
+        AppPhase.ENTRY -> (s.entry as? EntryScreen.ServerChanged)?.instance === instance
+        AppPhase.LOCKED -> s.locked != null && s.instance === instance && instance.card is InstanceCardState.Damaged
+        AppPhase.UNLOCKED -> s.instance === instance && IphoneVaultRows.shows(placeOf(s), s) && forgetServerPage(instance) != null
+        else -> false
+    }
+
+    /**
+     * While the vault is open, the page "Forget this server" for [instance] is drawn on, with the content handed now and
+     * its state: for a card that is stopped or damaged, the vault's own page with nothing over it ([vaultPageDrawn]), where
+     * the card draws it; for any other card, the Settings page ([settingsDrawn]), whose server section draws it; null
+     * while that page is not the one drawn.
+     */
+    private fun forgetServerPage(instance: InstanceSnapshot): Pair<GuardedContent, ContentState>? =
+        if (instance.card is InstanceCardState.Stopped || instance.card is InstanceCardState.Damaged) vaultPageDrawn() else settingsDrawn()
+
+    /**
+     * The content handed now with its state, while the vault's own page stands with nothing over it: no item's page, no
+     * new item's editor, no Trash held or being opened, no Settings, Sharing, Password health or import's first page held,
+     * no export or import open in the content, and no screen of the engine over the vault's own pages; null otherwise.
+     */
+    private fun vaultPageDrawn(): Pair<GuardedContent, ContentState>? {
+        if (itemFlow.value != null || adding != null || trashOpening != null) return null
+        if (settingsOnShow() || sharingOnShow() || healthOnShow() || importSourceOnShow()) return null
+        val s = snapshotOrNull() ?: return null
+        if (!IphoneVaultRows.shows(placeOf(s), s)) return null
+        val shown = listedContent() ?: return null
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (state.trash != null || state.csvImport != null || state.exporting != null) return null
+        return shown to state
+    }
+
+    /**
+     * While "Forget this server" offers a backup file over the vault's own page with nothing over it, the press to that
+     * backup ([kind] a backup) may open the export from there.
+     */
+    private fun backupFromForgetQuestion(kind: io.silencelen.andvari.core.app.ExportKind): Boolean {
+        if (kind != io.silencelen.andvari.core.app.ExportKind.BACKUP || askKind != AskKind.FORGET_SERVER) return false
+        val asked = forgetServerAskFlow.value ?: return false
+        if (asked.check?.backupOffered != true) return false
+        val s = snapshotOrNull() ?: return false
+        return s.phase == AppPhase.UNLOCKED && forgetServerOnShow(s, asked.instance) && vaultPageDrawn() != null
+    }
+
+    /**
+     * The press "Forget this server" for [instance] would open its question now ([askToForgetServer]): the rows draw the
+     * press enabled from this answer.
+     */
+    internal fun forgetServerOpens(instance: InstanceSnapshot): Boolean {
+        val s = snapshotOrNull() ?: return false
+        return forgetServerOpens(s, instance)
+    }
+
+    private fun forgetServerOpens(s: AppSnapshot, instance: InstanceSnapshot): Boolean =
+        forgetServerOnShow(s, instance) && !forgetServerContentBusy(s, instance)
 
     /** Show [ask] as the question's state: its first sight is noted with the clock now. */
     private fun showForgetServer(ask: ForgetServerAsk) {
@@ -8461,19 +9453,26 @@ class IphoneTrustModel(
     }
 
     /**
-     * "Forget this server" pressed for [instance], the one of the server-changed screen on show: the question opens (every
+     * "Forget this server" pressed for [instance], the one of the question's screen on show: the question opens (every
      * other ask closes) with the engine's check read for it. Nothing is forgotten, and nothing is sent. Opened again, it
      * is a new state and its hold counts anew.
      */
     fun askToForgetServer(instance: InstanceSnapshot) {
         val s = snapshotOrNull() ?: return
-        if (!forgetServerOnShow(s, instance)) return
+        if (!forgetServerOpens(s, instance)) return
         val read = readForgetServerCheck(instance) ?: return
         contained {
             openAsk(AskKind.FORGET_SERVER, s)
             showForgetServer(ForgetServerAsk(instance, read.check))
         }
     }
+
+    /**
+     * With the vault open ([s]), the content the question's page for [instance] is drawn for ([forgetServerPage]) is busy,
+     * or that page is not the one drawn: the question's presses wait for it, as the page's own presses do.
+     */
+    private fun forgetServerContentBusy(s: AppSnapshot, instance: InstanceSnapshot): Boolean =
+        s.phase == AppPhase.UNLOCKED && forgetServerPage(instance)?.second?.busy != false
 
     /** The person backs out of the question: nothing is forgotten. */
     fun cancelForgetServer() {
@@ -8512,8 +9511,9 @@ class IphoneTrustModel(
     /**
      * The question's yes, for [ask], the state the person's row was drawn from: only while that is the state on show, its
      * instance is still the one on show, the check read now is the one it shows (another is shown as a new state and asks
-     * nothing), the hold is over, and no backup file could still be made ([ForgetServerCheck.backupOffered], which this
-     * phone cannot offer yet). Then the engine's road: the check confirmed where it needs confirmation, the plain
+     * nothing), the hold is over, with the vault open the content of the question's page is not busy, and, while the
+     * vault is not open, no backup file could still be made ([ForgetServerCheck.backupOffered]: with the vault open a
+     * press to the backup stands beside the yes, the other screens offer none). Then the engine's road: the check confirmed where it needs confirmation, the plain
      * forgetting otherwise, the person's end marked. An answer that the check no longer holds (STALE, or not confirmed)
      * forgets nothing: the question stays open with the check that holds now, as a new state. The engine's answer is
      * handed to [after]; the job is null when nothing was asked of the engine.
@@ -8529,6 +9529,7 @@ class IphoneTrustModel(
             closeAsks()
             return null
         }
+        if (forgetServerContentBusy(s, ask.instance)) return null
         val read = readForgetServerCheck(ask.instance) ?: return null
         if (read.check !== ask.check) {
             showForgetServer(ForgetServerAsk(ask.instance, read.check))
@@ -8536,7 +9537,7 @@ class IphoneTrustModel(
         }
         if (!forgetServerHoldOver()) return null
         val check = read.check
-        if (check != null && check.backupOffered) return null
+        if (check != null && check.backupOffered && s.phase != AppPhase.UNLOCKED) return null
         val confirmed = check?.takeIf { it.needsConfirmation }
         val instance = ask.instance
         return runEndJob(true, null, {
@@ -9205,6 +10206,8 @@ class IphoneTrustModel(
         kitHold.follow(if (kitCoverFlow.value) null else kitUnderClock(s))
         if ((s.entry as? EntryScreen.SignIn)?.codeNeeded != true) codeSpentFlow.value = false
         contained { followAsks(s) }
+        contained { followSettingsCovered(s) }
+        followCompareEnded(s)
         contained { followSwitchOnShow(s) }
         contained { followEarlierOnShow(s) }
         contained { followCheckAccountOnShow(s) }
@@ -9213,11 +10216,14 @@ class IphoneTrustModel(
         contained { roleChangeAsked() }
         contained { memberRemoveAsked() }
         contained { renameOpen() }
+        contained { letGoDeletedVaultsOffPage() }
+        contained { moveNumber() }
         contained { ownershipOfferAsked() }
         contained { followContactsUnderMembers() }
         followDeletion(s)
         // Each step reaches the shared code; a fault in one is contained and the others still run.
         contained { refreshContent(s) }
+        contained { followHeldVaults() }
         contained { refreshUnreadable(s) }
         contained { tryPendingLink(s) }
     }
@@ -9301,6 +10307,9 @@ class IphoneTrustModel(
 
         /** The default clipboard window, used while no account's policy is open. */
         const val DEFAULT_CLIPBOARD_CLEAR_S: Int = 30
+
+        /** The most members a move's main way on ticks or clears at one tap. */
+        private const val MOVE_TICK_BOUND = 256
 
         /** How long an item's page says that a copy was made, as Android's page says it: 3.5 seconds. */
         internal const val COPIED_LINE_MS: Long = 3_500L

@@ -17,7 +17,7 @@ import io.silencelen.andvari.core.app.content.ItemText
  * is busy, no scan runs and no check of the press waits for its answer; Check again ([IphoneActions.refreshHealth]),
  * enabled only while nothing is busy; the logins with a password under their title, in the view's order, each its name
  * as the vault's list shows it and its line ([passwordLine]), none a press; the copies ([duplicateRows]); the logins by
- * when they were last checked ([checkedRows]); and one quiet line for what is not drawn yet.
+ * when they were last checked ([checkedRows]).
  */
 internal object IphoneHealthRows {
     const val BACK = "vault.health.back"
@@ -26,7 +26,6 @@ internal object IphoneHealthRows {
     const val MESSAGE_CLOSE = "vault.health.message.close"
     const val TILE = "vault.health.tile"
     const val REFRESH = "vault.health.refresh"
-    const val MORE = "vault.health.more.notDrawn"
     const val SAID = "vault.health.said"
     const val SCAN = "vault.health.scan"
     const val CHECK_BREACHES = "vault.health.checkBreaches"
@@ -97,8 +96,6 @@ internal object IphoneHealthRows {
         }
         rows += duplicateRows(form, h, writable, actions)
         rows += checkedRows(form, h, writable, actions)
-        // The other lists are drawn later: one quiet line in their place.
-        rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
     }
 

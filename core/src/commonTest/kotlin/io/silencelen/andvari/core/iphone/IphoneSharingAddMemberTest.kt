@@ -293,7 +293,8 @@ class IphoneSharingAddMemberTest {
     @Test
     fun aHostileLabelStaysInItsPressAndReachesNoId() {
         val b = Bed()
-        val hostile = "Eve" + Char(0x202E) + "\n" + CLOSE + Char(0x2028) + "vault.sharing.members.add.1"
+        // A name no id of the page holds by itself: a vault's press id holds the letters of another name.
+        val hostile = "Zed" + Char(0x202E) + "\n" + CLOSE + Char(0x2028) + "vault.sharing.members.add.1"
         b.ready(listOf(contact("eve", hostile), contact("bob", "Bob")), person("ann", "Ann"))
         b.openContacts()
         val adds = b.adds()
@@ -302,7 +303,7 @@ class IphoneSharingAddMemberTest {
         for (id in b.ids()) {
             bounded += 1
             assertTrue(bounded <= 100, "the loop's bound")
-            assertFalse("Eve" in id, id)
+            assertFalse("Zed" in id, id)
             assertFalse('\n' in id, id)
         }
         val shown = b.press(adds[0]).label.shown()

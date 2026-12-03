@@ -10,12 +10,13 @@ import kotlin.test.assertTrue
 internal const val drawnVaultPrefix = "vault."
 
 /**
- * The open vault's list, or the page of a device link made from it, stands for [snapshot] at [place]: the places where
- * the not-drawn line no longer does.
+ * The open vault's list, or the page of a device link, an opened link, a kit or a move made from it, stands for
+ * [snapshot] at [place]: the places where the not-drawn line no longer does.
  */
 internal fun drawsOpenVault(place: Place, snapshot: AppSnapshot): Boolean =
     IphoneVaultRows.shows(place, snapshot) || IphoneDeviceLinkRows.shows(place, snapshot) || IphoneOpenedRows.shows(place, snapshot) ||
-        IphoneKitRows.showsInVault(place, snapshot) || IphoneCompareRows.shows(place, snapshot)
+        IphoneKitRows.showsInVault(place, snapshot) || IphoneCompareRows.shows(place, snapshot) ||
+            IphoneMoveRows.shows(place, snapshot)
 
 /** Every row of [list] but the frame's has an id of the open vault's list, and there is at least one. */
 internal fun assertOpenVaultRows(list: IphoneRowList, scene: Any) {
@@ -36,6 +37,7 @@ internal fun keyWithVault(form: IphoneForm, place: Place, snapshot: AppSnapshot,
         kit -> "@vault"
         IphoneOpenedRows.shows(place, snapshot) -> "+opened"
         IphoneCompareRows.shows(place, snapshot) -> "+compare"
+        IphoneMoveRows.shows(place, snapshot) -> "+move"
         IphoneDeviceLinkRows.shows(place, snapshot) -> "+deviceLink"
         else -> "@vault"
     }

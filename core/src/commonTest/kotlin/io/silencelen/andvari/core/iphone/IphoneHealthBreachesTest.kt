@@ -161,7 +161,6 @@ class IphoneHealthBreachesTest {
         const val TITLE = "vault.health.title"
         const val TILE = "vault.health.tile."
         const val REFRESH = "vault.health.refresh"
-        const val MORE = "vault.health.more.notDrawn"
         const val SAID = "vault.health.said"
         const val SCAN = "vault.health.scan"
         const val CHECK = "vault.health.checkBreaches"
@@ -208,7 +207,7 @@ class IphoneHealthBreachesTest {
     fun thePageDrawsItsRowsInAndroidsOrder() {
         val plain = Bed()
         plain.open()
-        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + CHECKED + MORE, page(plain))
+        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + CHECKED, page(plain))
         assertEquals(IphonePlaceholder.HEALTH_TAB_PASSWORDS, ph(assertIs<IphoneRow.Title>(plain.all().single { it.id == PASSWORDS }).text, "title").placeholder)
         assertEquals(IphonePlaceholder.HEALTH_CHECK_BREACHES, ph(plain.press(CHECK).label, "press").placeholder)
         plain.crashes.none()
@@ -221,7 +220,7 @@ class IphoneHealthBreachesTest {
         b.api.view = view(listOf(login("a", "k9-one"), login("b", "k9-two")), ScanProgressView(2, 5))
         b.seen()
         val logins = listOf("${LOGIN_ROW}a", "${LOGIN_ROW}a.line", "${LOGIN_ROW}b", "${LOGIN_ROW}b.line")
-        assertEquals(listOf(BACK, TITLE, SAID) + TILES + listOf(SCAN, CHECK, REFRESH, PASSWORDS) + logins + listOf(DUPLICATES) + CHECKED + MORE, page(b))
+        assertEquals(listOf(BACK, TITLE, SAID) + TILES + listOf(SCAN, CHECK, REFRESH, PASSWORDS) + logins + listOf(DUPLICATES) + CHECKED, page(b))
         val scan = ph(b.line(SCAN).text, "scan")
         assertEquals(IphonePlaceholder.HEALTH_CHECKING, scan.placeholder)
         assertEquals(listOf("2", "5"), scan.args)

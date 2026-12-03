@@ -173,7 +173,7 @@ class IphoneDeviceLinkApproveTest {
         const val BACK = "vault.deviceLink.back"
         const val TITLE = "vault.deviceLink.title"
         const val TIME = "vault.deviceLink.timeLeft"
-        const val STEP = "vault.deviceLink.step.notDrawn"
+        const val BIOMETRIC = "vault.deviceLink.approveBiometric."
         const val DONE = "vault.deviceLink.done"
         const val DISMISS = "vault.deviceLink.dismiss"
         const val SAID = "vault.deviceLink.said"
@@ -224,12 +224,11 @@ class IphoneDeviceLinkApproveTest {
         assertTrue(press.enabled, "free: enabled")
         assertFalse(b.press(approve, b.busyPage()).enabled, "busy: not enabled")
 
-        // Offered: one quiet line under the press, and no other press.
+        // Offered: the press of fingerprint or face under this one, and no quiet line.
         b.offer(true)
-        assertEquals(listOf(BACK, TITLE, TIME, APPROVE_LINE, FIELD, approve, STEP, CANCEL), b.page())
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, b.ph(STEP).placeholder)
-        assertEquals(IphoneLineLook.QUIET, b.line(STEP).look)
-        assertEquals(listOf(approve, CANCEL), b.all().filterIsInstance<IphoneRow.Press>().map { it.id }.filter { it.startsWith(PAGE) })
+        val bio = BIOMETRIC + b.number()
+        assertEquals(listOf(BACK, TITLE, TIME, APPROVE_LINE, FIELD, approve, bio, CANCEL), b.page())
+        assertEquals(listOf(approve, bio, CANCEL), b.all().filterIsInstance<IphoneRow.Press>().map { it.id }.filter { it.startsWith(PAGE) })
         b.offer(false)
 
         // A hostile name and platform: text in their line, never in an id.
@@ -509,12 +508,12 @@ class IphoneDeviceLinkApproveTest {
         assertEquals(IphonePlaceholder.DEVICE_LINK_WRONG_PASSWORD, w.m.saidIn(w.api.snapshot, SaidSection.DEVICE_LINK)?.words?.placeholder)
         assertEquals(listOf(BACK, TITLE, TIME, APPROVE_LINE, FIELD, SAID, w.approve(), CANCEL), w.page())
 
-        // No road reaches fingerprint or face, offered or not.
+        // No road of the master password reaches fingerprint or face, offered or not.
         val f = Bed()
         f.start()
         for (on in listOf(true, false)) {
             f.offer(on)
-            for (p in f.all().filterIsInstance<IphoneRow.Press>()) if (p.id.startsWith(PAGE) && p.id != CANCEL) p.tap.press(mapOf(FIELD to WRONG_WORD))
+            for (p in f.all().filterIsInstance<IphoneRow.Press>()) if (p.id.startsWith(PAGE) && p.id != CANCEL && !p.id.startsWith(BIOMETRIC)) p.tap.press(mapOf(FIELD to WRONG_WORD))
             f.seen()
             f.asks.answer = null
         }
@@ -559,7 +558,7 @@ class IphoneDeviceLinkApproveTest {
         c.type(WRONG_WORD)
         val ids = c.ids()
         assertEquals(ids.size, ids.toSet().size, "once: $ids")
-        assertTrue(APPROVE_LINE in ids && FIELD in ids && c.approve() in ids && STEP in ids, "the bed: the new rows")
+        assertTrue(APPROVE_LINE in ids && FIELD in ids && c.approve() in ids && BIOMETRIC + c.number() in ids, "the bed: the new rows")
         c.to(FakeHostStep.APPROVED)
         val after = c.ids()
         assertEquals(after.size, after.toSet().size, "once: $after")

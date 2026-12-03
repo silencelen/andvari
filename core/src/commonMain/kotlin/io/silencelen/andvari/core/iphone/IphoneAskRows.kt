@@ -5,9 +5,11 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EarlierAccountKnown
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.KeptWayOut
+import io.silencelen.andvari.core.app.content.ContentState
 
 /**
  * Questions of the person's drawn as rows: one [IphoneRow.Ask] each, built from the state the model shows when the list
@@ -152,15 +154,31 @@ internal object IphoneAskRows {
      * check's lines in the engine's order ([io.silencelen.andvari.core.app.ForgetServerCheck.restoredLine], then
      * [io.silencelen.andvari.core.app.ForgetServerCheck.countLine]) in the error look; the yes, for the very state drawn
      * ([IphoneActions.forgetServer]); and cancel ([IphoneActions.cancelForgetServer]). Where the check offers a backup
-     * file, which this phone cannot make yet, there is no yes at all: the not-drawn line stands in its place and only
-     * cancel can be pressed. Every press is enabled only while [s] is not busy.
+     * file: drawn with the vault open ([settings], the state of the content the page is drawn for: Settings, or the
+     * vault's own page for a stopped or damaged server's card), the press "Export an encrypted backup" stands under the
+     * first line, as Android draws it, and opens the export Settings' own Backup press opens ([IphoneActions.openExport];
+     * the question closes with it), and the yes stays; anywhere else there is no yes at all: the not-drawn line stands in
+     * its place and only cancel can be pressed. Every press is enabled only while [s] is not busy, and with the vault
+     * open while its content is not busy either. Where [quiet], the press that opens the
+     * question is drawn in the quiet style instead, as Android draws it in Settings. Where not [opens] (the model would
+     * not open the question now), the press that opens it is drawn off.
      */
-    fun forgetServer(instance: InstanceSnapshot, s: AppSnapshot, id: String, form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
-        val enabled = !s.busy
+    fun forgetServer(
+        instance: InstanceSnapshot,
+        s: AppSnapshot,
+        id: String,
+        form: IphoneForm,
+        actions: IphoneActions,
+        quiet: Boolean = false,
+        settings: ContentState? = null,
+        opens: Boolean = true,
+    ): List<IphoneRow> {
+        val enabled = !s.busy && settings?.busy != true
         val label = IphoneText.of(CopyKey.FORGET_THIS_SERVER)
+        val opening = if (quiet) IphonePressStyle.QUIET else IphonePressStyle.SECOND
         val asked = actions.forgetServerAsked?.takeIf { it.instance === instance }
             ?: return listOf(
-                form.press("$id.forget", label, null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+                form.press("$id.forget", label, null, opening, enabled && opens, false, emptyList()) { _, run ->
                     actions.askToForgetServer(instance)
                     run.done()
                 },
@@ -170,10 +188,17 @@ internal object IphoneAskRows {
         rows += IphoneRow.Line("$id.name", IphoneText.Plain(instance.label.name.ifEmpty { instance.label.origin }), IphoneLineLook.PLAIN)
         rows += IphoneEntryRows.instanceRows(id, instance.label).filter { it.id == "$id.origin" }
         val check = asked.check
+        val backupBeside = settings != null && check != null && check.backupOffered
         listOfNotNull(check?.restoredLine, check?.countLine).forEachIndexed { i, line ->
             rows += IphoneRow.Line("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.ERROR)
+            if (i == 0 && backupBeside && settings != null) {
+                val backupEnabled = IphoneVaultRows.backupEnabled(s.busy, settings)
+                rows += form.press("$id.backup", IphoneSentences.placeholder(IphonePlaceholder.EXPORT_BACKUP), null, IphonePressStyle.SECOND, backupEnabled, false, emptyList()) { _, run ->
+                    actions.openExport(ExportKind.BACKUP) { run.done() }
+                }
+            }
         }
-        if (check != null && check.backupOffered) {
+        if (check != null && check.backupOffered && !backupBeside) {
             rows += IphoneRow.Line("$id.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         } else {
             rows += form.press("$id.yes", label, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->

@@ -100,6 +100,7 @@ class IphoneRowsEveryKindTest {
                 IphoneKitRows.showsInVault(m.placeOf(s), s) -> ""
                 IphoneOpenedRows.shows(m.placeOf(s), s) -> "+opened"
                 IphoneCompareRows.shows(m.placeOf(s), s) -> "+compare"
+                IphoneMoveRows.shows(m.placeOf(s), s) -> "+move"
                 IphoneDeviceLinkRows.shows(m.placeOf(s), s) -> "+deviceLink"
                 else -> "@vault"
             }

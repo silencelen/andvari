@@ -13,8 +13,9 @@ import io.silencelen.andvari.core.app.content.ItemText
  * that a new device picked the link up; on the step of the new device's six digits, the engine's line, the field, what
  * was said under the link and Verify, which sends a ready text once ([IphoneActions.submitDeviceDigits]); the lines of a
  * on the step of approval, the line that names the new device, the master password field, what was said under the link
- * and the press that approves with that password ([IphoneActions.approveDeviceLink]), then one quiet line where
- * fingerprint or face is offered, which this page does not draw; once approved, the two lines and Done; the lines of a
+ * and the press that approves with that password ([IphoneActions.approveDeviceLink]), then, where fingerprint or face
+ * is offered, the press that approves by the system's prompt ([IphoneActions.approveDeviceLinkWithBiometrics]), both off
+ * while an approval is awaited; once approved, the two lines and Done; the lines of a
  * link that ended and the press that closes it; and, while the link runs, what was said under the link (where neither
  * Verify nor the approval stands) and Cancel last.
  */
@@ -29,7 +30,6 @@ internal object IphoneDeviceLinkRows {
     const val LINK = "$ROOT.link"
     const val COPY = "$ROOT.copy"
     const val CLAIMED = "$ROOT.claimed"
-    const val STEP = "$ROOT.step.notDrawn"
     const val DONE = "$ROOT.done"
     const val ENDED = "$ROOT.ended"
     const val DISMISS = "$ROOT.dismiss"
@@ -44,6 +44,9 @@ internal object IphoneDeviceLinkRows {
     const val APPROVE_LINE = "$ROOT.approve.line"
     const val MASTER_FIELD = "$ROOT.password"
     const val APPROVE = "$ROOT.approve"
+
+    /** The press that approves with fingerprint or face, whose id carries the link's number after it too. */
+    const val APPROVE_BIOMETRIC = "$ROOT.approveBiometric"
 
     /** The lines once the new device is approved. */
     const val APPROVED_LINE = "$ROOT.approved.line"
@@ -142,13 +145,19 @@ internal object IphoneDeviceLinkRows {
                 rows += form.input(MASTER_FIELD, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, approve)
                 said(model, s)?.let { rows += it }
                 val sent = listOf(MASTER_FIELD)
-                rows += form.press(approve, IphoneSentences.placeholder(IphonePlaceholder.DEVICE_LINK_APPROVE_BUTTON), null, IphonePressStyle.MAIN, !s.busy, false, sent) { texts, run ->
+                // One ask at a time: while an approval (by either way) or a Verify of digits is awaited, both presses are off.
+                val free = !s.busy && !model.deviceLinkApprovalAwaited && !model.deviceLinkVerifyAwaited
+                rows += form.press(approve, IphoneSentences.placeholder(IphonePlaceholder.DEVICE_LINK_APPROVE_BUTTON), null, IphonePressStyle.MAIN, free, false, sent) { texts, run ->
                     val typed = texts[MASTER_FIELD].orEmpty()
                     // An empty field asks nothing; a sent password is forgotten by the field at the ask's end, whatever it is.
                     if (typed.isNotEmpty()) actions.approveDeviceLink(number, typed) { run.answered(sent) } else run.done()
                 }
-                // Fingerprint or face is not drawn here: one quiet line where the standing state offers it.
-                if (host.biometricsOffered) rows += notDrawn()
+                // Fingerprint or face, only where the standing state offers it: the system prompt names the new device.
+                if (host.biometricsOffered) {
+                    rows += form.press("$APPROVE_BIOMETRIC.$number", IphoneSentences.placeholder(IphonePlaceholder.DEVICE_LINK_APPROVE_BIOMETRIC), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+                        actions.approveDeviceLinkWithBiometrics(number) { run.done() }
+                    }
+                }
             }
             is DeviceLinkHost.Approved -> {
                 rows += IphoneRow.Line(APPROVED_LINE, IphoneText.ph(IphonePlaceholder.DEVICE_LINK_APPROVED, ItemText.label(host.deviceName)), IphoneLineLook.PLAIN)
@@ -169,8 +178,13 @@ internal object IphoneDeviceLinkRows {
         return rows
     }
 
-    /** One quiet line where a step of the link stands that this page does not draw. */
-    private fun notDrawn(): IphoneRow = IphoneRow.Line(STEP, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+    /**
+     * The title of the system prompt that approves the new device of [host] with fingerprint or face, as Android builds
+     * it: the device's name cleaned as this page's lines clean it ([ItemText.label]), so that no direction mark or line
+     * break of it reaches the prompt raw, and the platform's wire name.
+     */
+    fun approvalReason(host: DeviceLinkHost.Approvable): String =
+        fillTemplate(IphoneDesignWords.DEVICE_APPROVAL_PROMPT, listOf(ItemText.label(host.deviceName), host.platform.wireName))
 
     /** What was said under the link's section on this page. */
     private fun said(model: IphoneTrustModel, s: AppSnapshot): IphoneRow? =

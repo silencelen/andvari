@@ -514,6 +514,15 @@ internal class IphoneForm(
     fun tickRow(id: String, label: IphoneText, enabled: Boolean): IphoneRow.Tick = IphoneRow.Tick(id, label, ticked(id), enabled, IphoneTickTap(this, key, generation, id))
 
     /**
+     * A tick row whose state starts as [first] until the person ticks or clears it under this form's key; from then on
+     * the form holds it ([ticked] reads it so).
+     */
+    fun tickRow(id: String, label: IphoneText, enabled: Boolean, first: Boolean): IphoneRow.Tick {
+        if (id !in ticks) ticks[id] = first
+        return IphoneRow.Tick(id, label, ticked(id), enabled, IphoneTickTap(this, key, generation, id))
+    }
+
+    /**
      * An input with this form's reset number for [id]; a secret [kind] is never echoed ([IphoneRow.Input.echo]). With a
      * [start], the row gets an [IphoneStartTap] and the form keeps [start] for [id] of the list being built: it is called
      * only at an ask of that tap ([start]), never here. With [lines] the input is of many lines ([IphoneRow.Input.lines])

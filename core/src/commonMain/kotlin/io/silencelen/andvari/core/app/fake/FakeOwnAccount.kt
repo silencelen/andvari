@@ -159,7 +159,8 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
     }
 
     override suspend fun forgetServer(instance: InstanceSnapshot): PlainResult {
-        // As the engine: a stopped copy there goes only after the person confirmed the check (decided on 26 November 2026).
+        // As the engine: a stopped copy there (decided on 26 November 2026), or changes not sent that would go with the copy,
+        // go only after the person confirmed the check.
         if (forgetServerCheck(instance)?.needsConfirmation == true) return PlainResult.UNSENT_NOT_CONFIRMED
         return forgetServerNow(instance)
     }
@@ -194,18 +195,23 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
     private var forgetShown: io.silencelen.andvari.core.app.ForgetServerCheck? = null
 
     /**
-     * As the engine: where the kept account's copy at that server is stopped at a jump of the server's counter, the check
-     * carries the stop and the count as the sign-out counts it (null while locked); otherwise it asks nothing.
+     * As the engine: the check counts the kept account's changes not sent at that server as the sign-out counts them
+     * (null while locked), whether its copy is stopped or not, and carries a stop at a jump of the server's counter; it
+     * asks where a copy is stopped or something would go or cannot be counted, and otherwise asks nothing. Where another
+     * account's records are kept at that server ([io.silencelen.andvari.core.app.fake.FakeScript.anotherAccountKnownAtServer]),
+     * its copy among them cannot be counted, so the count cannot be told.
      */
     override fun forgetServerCheck(instance: InstanceSnapshot): io.silencelen.andvari.core.app.ForgetServerCheck? {
         if (onShow().none { it === instance }) return null
         val origin = instance.label.origin
-        val stopped = app.storedSession?.first?.origin == origin && app.keptCopyStoppedAtJump()
-        val count = if (stopped) app.unsentHere() else 0
+        val here = app.storedSession?.first?.origin == origin
+        val stopped = here && app.keptCopyStoppedAtJump()
+        val count = if (!here) 0 else if (app.script.anotherAccountKnownAtServer) null else app.unsentHere()
         val open = stopped && app.phase == AppPhase.UNLOCKED
+        val onlyLock = stopped && app.phase != AppPhase.UNLOCKED && !app.script.anotherAccountKnownAtServer
         val s = forgetShown
-        if (s != null && s.origin == origin && s.restoredStop == stopped && s.unsentChanges == count && s.open == open) return s
-        return io.silencelen.andvari.core.app.ForgetServerCheck(origin, stopped, count, open).also { forgetShown = it }
+        if (s != null && s.origin == origin && s.restoredStop == stopped && s.unsentChanges == count && s.open == open && s.onlyLockHidesCount == onlyLock) return s
+        return io.silencelen.andvari.core.app.ForgetServerCheck(origin, stopped, count, open, onlyLock).also { forgetShown = it }
     }
 
     /** As the engine: only the check on show, for a server on show, lets a stopped copy there go. */

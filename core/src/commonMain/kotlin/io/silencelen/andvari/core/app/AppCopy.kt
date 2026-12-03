@@ -456,6 +456,16 @@ enum class CopyKey(
     /** [ForgetUnknownDeletion.unsentLine] where every change made here was sent. */
     DELETION_UNKNOWN_FORGET_ALL_SENT("⟦Same place: every change made on this device was sent; none is lost⟧", awaitingOwner = true),
 
+    /**
+     * [ForgetServerCheck.countLine] where this device cannot count the changes made here that never reached the server,
+     * save where the lock of the account's own stopped copy is the only thing that hides it ([RESTORED_UNSENT_UNKNOWN]
+     * then): another copy is held there (another account's, or a second one of the same account's: a copy at rest beside a
+     * vault held in memory, or one kept from a former address of the server), a part of what this device keeps cannot be
+     * read now, or, with no copy there stopped, the vault is locked. Forgetting the server deletes any there are with the
+     * copies. This line offers no backup file.
+     */
+    FORGET_SERVER_UNSENT_UNKNOWN("⟦Under the question before forgetting a server, where this device cannot tell now how many changes made here never reached the server (another copy is kept here: another account's, or a second one of this account's, such as a copy at rest beside a vault held in memory or one kept from a former address of the server; a part of what this device keeps cannot be read now; or the vault is locked while no copy there is stopped); forgetting the server deletes any there are with this device's copies⟧", awaitingOwner = true),
+
     /** [ForgetUnknownDeletion.unsentLine] where this device cannot count them (its copy is not open). */
     DELETION_UNKNOWN_FORGET_UNSENT_CANNOT_TELL("⟦Same place: this device cannot tell now whether changes made here were not sent; any that were not go with it⟧", awaitingOwner = true),
 
@@ -672,10 +682,13 @@ enum class CopyKey(
      */
     RESTORED_UNSENT_UNKNOWN("While the vault is locked, andvari can't tell how many changes here the server doesn't have. Unlock first to see how many, and to make a backup file."),
 
-    /** [SignOutCheck.line] over a stopped copy: {0} changes made on this device that the server does not have. */
+    /**
+     * [SignOutCheck.line] over a stopped copy, and [ForgetServerCheck.countLine] over any copy, stopped or not: {0} changes
+     * made on this device that the server does not have, which go with this device's copy.
+     */
     RESTORED_UNSENT_MANY("{0} changes made on this device aren't on the server. They go with this device's copy."),
 
-    /** As [RESTORED_UNSENT_MANY], for one change. */
+    /** As [RESTORED_UNSENT_MANY], for one change, over any copy too. */
     RESTORED_UNSENT_ONE("1 change made on this device isn't on the server. It goes with this device's copy."),
 
     /** [SignOutCheck.sendFirstLabel]: the button. */

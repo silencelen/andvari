@@ -2379,13 +2379,16 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         open != null && !open.keptAtRest && (origin to userId) in held() && copyStopRead(origin, userId) == null
 
     /**
-     * For "Forget this server" at [origin] ([EngineInstance.forgetServerCheck]), which deletes every copy held there: whether
-     * one of them is stopped at a jump of the server's change counter (the kept account's as the sign-out's check reads it;
-     * another account's by its mark, a mark that cannot be read counting as a stop); the changes that go with them as the
-     * sign-out counts them (0 where none is stopped; null where this device cannot tell: the kept account's vault is not
-     * open there, or another account's copy there is stopped); and whether the kept account's stopped vault is open there.
+     * For "Forget this server" at [origin] ([EngineInstance.forgetServerCheck]), which deletes every copy held there with
+     * what waits in it: whether one of them is stopped at a jump of the server's change counter (the kept account's as the
+     * sign-out's check reads it; another account's by its mark, a mark that cannot be read counting as a stop); the changes
+     * made here and not sent that go with them, for every copy there, stopped or not, as the sign-out counts them (null
+     * where this device cannot tell: the kept account's copy is held and its vault is not open, another account's copy is
+     * held there, or another account's copy there is stopped); whether the kept account's stopped vault is open there; and
+     * whether the lock is the only thing that hides the count: the kept account's own copy is the stopped one, its vault is
+     * not open, and no other copy is held or stopped there, so unlocking tells it.
      */
-    internal fun stopForForgetting(origin: String): Triple<Boolean, Int?, Boolean> {
+    internal fun stopForForgetting(origin: String): ForgetStop {
         val kept = if (keeperReady) keeper.session?.takeIf { it.origin == origin } else null
         val open = kept?.let { k -> vault?.takeIf { !it.closed && it.origin == origin && it.userId == k.userId } }
         val keptStopped = kept != null && restoredStopOf(origin, kept.userId, open)
@@ -2393,12 +2396,37 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // the copy at rest too, so it counts as another copy's stop.
         val besides = open?.takeIf { !it.keptAtRest }?.userId
         val othersStopped = heldAt(origin).any { u -> (u != kept?.userId || u == besides) && (copyStopRead(origin, u) ?: true) }
-        if (!keptStopped && !othersStopped) return Triple(false, 0, false)
+        // Changes wait in a copy that is not stopped too (a save made while the server did not answer, one kept across a
+        // lock or after the server ended the session), and the forgetting deletes them: they are counted for every copy.
         // The forgetting removes what is kept by the account's id, its signed changes waiting among them, where the sweep at
         // its end no longer knows the account ([knownAfterItsEnd]): they are counted there, as the earlier account's forget
-        // counts them, and only there.
-        val count = if (othersStopped || kept == null) null else unsentUnderTie(origin, kept.userId, knownAfterItsEnd(kept.userId, origin, null))
-        return Triple(true, count, keptStopped && open != null)
+        // counts them, and only there. Another account's copy held here cannot be counted ([unsentForForgetting] says
+        // "cannot tell"), and a part that cannot be counted makes the whole "cannot tell", never a smaller number.
+        val count: Int? = if (othersStopped) null else {
+            val own = if (kept == null) 0 else unsentGoingWithForget(origin, kept.userId, knownAfterItsEnd(kept.userId, origin, null))
+            val others = heldAt(origin).filter { it != kept?.userId }.map { unsentForForgetting(origin, it) }
+            if (own == null || others.any { it == null }) null else own + others.sumOf { it ?: 0 }
+        }
+        val onlyLock = keptStopped && open == null && !othersStopped && heldAt(origin).all { it == kept?.userId }
+        return ForgetStop(keptStopped || othersStopped, count, keptStopped && open != null, onlyLock)
+    }
+
+    /** What [stopForForgetting] found at a server, as [io.silencelen.andvari.core.app.ForgetServerCheck] carries it. */
+    internal data class ForgetStop(val stopped: Boolean, val count: Int?, val open: Boolean, val onlyLockHidesCount: Boolean)
+
+    /**
+     * The kept account [userId]'s changes at [origin] that "Forget this server" deletes: as the sign-out counts them
+     * ([unsentUnderTie]), plus those a lock or the server's end kept in memory for a copy held in memory only
+     * ([waitingAcrossLock]), which the forgetting drops too. Null where this device cannot tell, among them kept saves held
+     * in memory and sealed while no vault is open.
+     */
+    private fun unsentGoingWithForget(origin: String, userId: String, tied: Boolean?): Int? {
+        val counted = unsentUnderTie(origin, userId, tied) ?: return null
+        // An open vault counts its own queue and kept records; what a lock kept is taken back into it at its opening.
+        if (vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId } != null) return counted
+        if (stores.holdsKeptInMemory(origin, userId)) return null
+        val across = waitingAcrossLock?.takeIf { it.origin == origin && it.userId == userId }?.let { unsentOf(it) } ?: 0
+        return counted + across
     }
 
     /** The account [userId]'s copies at [origin] and its former addresses go by [road] ([dropHeld]): a deletion finished at a start. */

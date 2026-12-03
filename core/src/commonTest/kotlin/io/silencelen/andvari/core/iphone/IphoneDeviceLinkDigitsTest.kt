@@ -484,7 +484,7 @@ class IphoneDeviceLinkDigitsTest {
         for (step in listOf(FakeHostStep.APPROVABLE, FakeHostStep.APPROVED)) {
             f.to(step)
             kept.tap.press(mapOf(DIGITS to f.code()))
-            for (p in f.all().filterIsInstance<IphoneRow.Press>()) if (p.id.startsWith(PAGE) && p.id != CANCEL && p.id != DONE) p.tap.press(mapOf(DIGITS to f.code()))
+            for (p in f.all().filterIsInstance<IphoneRow.Press>()) if (p.id.startsWith(PAGE) && p.id != CANCEL && p.id != DONE && !p.id.startsWith("vault.deviceLink.approveBiometric.")) p.tap.press(mapOf(DIGITS to f.code()))
             assertNull(f.direct(f.number(), f.code()), "$step: nothing asked")
             f.seen()
         }

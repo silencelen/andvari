@@ -203,7 +203,6 @@ class IphoneHealthRunTest {
         const val TITLE = "vault.health.title"
         const val TILE = "vault.health.tile."
         const val REFRESH = "vault.health.refresh"
-        const val MORE = "vault.health.more.notDrawn"
         const val SAID = "vault.health.said"
         const val CHECK = "vault.health.checkBreaches"
         const val PASSWORDS = "vault.health.passwords.title"
@@ -291,7 +290,7 @@ class IphoneHealthRunTest {
             "${CHECKED}y", "${CHECKED}y.state", "${CHECKED}y.check", "${CHECKED}y.unsnooze",
             "${CHECKED}z", "${CHECKED}z.state", "${CHECKED}z.check",
         )
-        assertEquals(listOf(BACK, TITLE) + TAIL + listOf(RUN_ALL, RUN_NEVER) + logins + MORE, page(b))
+        assertEquals(listOf(BACK, TITLE) + TAIL + listOf(RUN_ALL, RUN_NEVER) + logins, page(b))
         assertEquals(IphonePlaceholder.HEALTH_RUN_ALL, ph(b.press(RUN_ALL).label, "all").placeholder)
         assertEquals(IphonePlaceholder.HEALTH_RUN_NEVER_CHECKED, ph(b.press(RUN_NEVER).label, "never").placeholder)
         assertEquals(IphonePlaceholder.HEALTH_CHECK_THIS, ph(b.press("${CHECKED}x.check").label, "this").placeholder)
@@ -365,7 +364,7 @@ class IphoneHealthRunTest {
             "${CHECKED}y", "${CHECKED}y.state", "${CHECKED}y.unsnooze",
             "${CHECKED}z", "${CHECKED}z.state",
         )
-        assertEquals(listOf(BACK, TITLE, SAID) + runRows(2, "x", site = true, copy = true) + TAIL + logins + MORE, page(b))
+        assertEquals(listOf(BACK, TITLE, SAID) + runRows(2, "x", site = true, copy = true) + TAIL + logins, page(b))
         val a = at(2, "x")
         val pos = ph(b.line("$a.position").text, "position")
         assertEquals(IphonePlaceholder.HEALTH_RUN_POSITION, pos.placeholder)
@@ -384,7 +383,7 @@ class IphoneHealthRunTest {
         assertEquals(IphonePlaceholder.HEALTH_STOP, ph(b.press("$a.stop").label, "stop").placeholder)
 
         b.runOn(CheckRunView("z", "k9-run-z", "", null, false, 1, 1))
-        assertEquals(listOf(BACK, TITLE, SAID) + runRows(1, "z", site = false, copy = false) + TAIL + logins + MORE, page(b))
+        assertEquals(listOf(BACK, TITLE, SAID) + runRows(1, "z", site = false, copy = false) + TAIL + logins, page(b))
         assertEquals("k9-run-z", plain(b.line("${at(1, "z")}.name").text, "a name with no username"))
         b.crashes.none()
     }

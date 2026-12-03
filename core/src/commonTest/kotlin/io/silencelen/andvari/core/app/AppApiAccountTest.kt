@@ -1027,7 +1027,11 @@ class AppApiAccountTest {
         assertIs<InstanceCardState.Damaged>(blocked.instance.card)
         assertSame(blocked.instance, app.snapshot.instance)
 
-        assertEquals(PlainResult.DONE, await { app.instance.forgetServer(blocked.instance) })
+        // The copy kept there is locked: what waits in it cannot be counted, so the forgetting asks first.
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, await { app.instance.forgetServer(blocked.instance) })
+        val forget = assertNotNull(app.instance.forgetServerCheck(blocked.instance))
+        assertNull(forget.unsentChanges)
+        assertEquals(PlainResult.DONE, await { app.instance.forgetServerConfirmed(forget) })
         assertNull(app.snapshot.instance)
         app.entry.openSignIn(app.on())
         app.entry.openPasswordSignIn(app.on())

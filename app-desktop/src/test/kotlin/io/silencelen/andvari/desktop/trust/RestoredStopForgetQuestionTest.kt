@@ -181,24 +181,28 @@ class RestoredStopForgetQuestionTest {
     }
 
     @Test
-    fun theTwinNotStoppedAsksNothingNewAndForgetsAtOnce() {
+    fun theTwinNotStoppedAsksOnlyForTheCountAndItsConfirmationForgets() {
         val a = unlocked()
         a.savedOffline("Bank")
-        val check = a.m.forgetCheck(a.instance)
-        assertTrue(check == null || !check.needsConfirmation)
+        val check = a.checked()
+        assertTrue(check.needsConfirmation, "a change waits")
+        assertNull(check.restoredLine)
+        assertFalse(check.backupOffered)
+        assertEquals(listOf<Any>(CopyKey.RESTORED_UNSENT_ONE), partsOf(check, contentOpen = true))
         val lines = a.question()
-        assertTrue(UiText.ph(Placeholder.FORGET_DELETES_COPY).shown() in lines, lines.toString())
         assertFalse(shownAs(CopyKey.RESTORED_KEEP_SAVES_FORGET) in lines)
         assertFalse(backupLabel in lines)
-        a.m.forgetServer(a.instance)
+        assertEquals(listOf(UiText.of(assertNotNull(check.countLine)).shown()), a.drawnOfTheCheck())
+        var answered: PlainResult? = null
+        a.m.forgetServerConfirmed(check) { answered = it }
         a.m.onSnapshot(a.api.snapshot)
+        assertEquals(PlainResult.DONE, answered)
         assertEquals(AppPhase.ENTRY, a.api.snapshot.phase)
     }
 
     @Test
     fun theCopyStoppingAfterTheCheckWasReadSaysNothingForgetsNothingAndAnswersNotConfirmed() {
         val a = unlocked()
-        a.savedOffline("Bank")
         val before = a.m.forgetCheck(a.instance)
         assertTrue(before == null || !before.needsConfirmation, "not stopped when read")
         a.stop()
@@ -217,7 +221,6 @@ class RestoredStopForgetQuestionTest {
     @Test
     fun theTwinNotStoppedForgetsAtOnceAndAnswersDone() {
         val a = unlocked()
-        a.savedOffline("Bank")
         var answered: PlainResult? = null
         a.m.forgetServer(a.instance) { answered = it }
         a.m.onSnapshot(a.api.snapshot)
@@ -229,7 +232,6 @@ class RestoredStopForgetQuestionTest {
     @Test
     fun aFailingAnswerThatIsNotTheQuestionsIsStillSaid() {
         val a = unlocked()
-        a.savedOffline("Bank")
         a.api.script.forceNext(PlainResult.FAILED)
         var answered: PlainResult? = null
         a.m.forgetServer(a.instance) { answered = it }

@@ -240,14 +240,13 @@ class IphoneHealthPageTest {
 
         b.open()
         assertEquals(1, b.api.opens, "asked once")
-        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + CHECKED + MORE, page(b))
+        assertEquals(listOf(BACK, TITLE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + CHECKED, page(b))
         for (id in LIST_ONLY) assertFalse(id in b.ids(), "not on the page: $id")
         val back = assertIs<IphoneRow.Back>(b.all().single { it.id == BACK })
         assertEquals(IphonePlaceholder.ITEM_BACK, ph(back.label, "back").placeholder)
         assertEquals(IphonePlaceholder.HEALTH, ph(assertIs<IphoneRow.Title>(b.all().single { it.id == TITLE }).text, "title").placeholder)
         assertEquals(IphonePlaceholder.HEALTH_REFRESH, ph(b.press(REFRESH).label, "refresh").placeholder)
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, ph(b.line(MORE).text, "more").placeholder)
-        assertEquals(IphoneLineLook.QUIET, b.line(MORE).look)
+        assertFalse(MORE in b.ids(), "every list is drawn: no quiet line for more")
         b.crashes.none()
     }
 
@@ -341,7 +340,7 @@ class IphoneHealthPageTest {
 
         b.api.view = view(tiles(1, 2, 3, 4, 5, 6, 7), "k9-message")
         b.seen()
-        assertEquals(listOf(BACK, TITLE, MESSAGE, MESSAGE_CLOSE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + CHECKED + MORE, page(b))
+        assertEquals(listOf(BACK, TITLE, MESSAGE, MESSAGE_CLOSE) + TILES + listOf(CHECK, REFRESH, PASSWORDS, DUPLICATES) + CHECKED, page(b))
         assertEquals("k9-message", assertIs<IphoneText.Plain>(b.line(MESSAGE).text).text)
         assertEquals(IphoneLineLook.PLAIN, b.line(MESSAGE).look)
         val close = b.press(MESSAGE_CLOSE)

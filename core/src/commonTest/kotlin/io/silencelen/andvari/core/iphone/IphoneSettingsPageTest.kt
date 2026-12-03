@@ -126,6 +126,7 @@ class IphoneSettingsPageTest {
         const val LEFT_OUT = "vault.settings.askingLeftOut"
         const val POLICY = "vault.settings.policy."
         const val MORE = "vault.settings.more.notDrawn"
+        const val SERVER = "vault.settings.server."
         const val LOCK = "vault.settings.lock"
         const val SIGN_OUT = "vault.settings.signOut"
 
@@ -168,7 +169,9 @@ class IphoneSettingsPageTest {
         assertEquals((0 until policyIds.size).map { "$POLICY$it" }, policyIds, "numbered in order")
         assertTrue(policyIds.isNotEmpty(), "the policy's lines")
         val backup = listOf(IphoneVaultRows.SETTINGS_BACKUP_TITLE, IphoneVaultRows.SETTINGS_BACKUP_BACKUP, IphoneVaultRows.SETTINGS_BACKUP_CSV)
-        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + policyIds + backup + listOf(IphoneQuickUnlockRows.TITLE, IphoneQuickUnlockRows.LINE, IphoneQuickUnlockRows.TURN_OFF, IphoneTwoStepRows.TITLE, IphoneTwoStepRows.OPEN, IphoneDevicesRows.OPEN, MORE, IphonePassChangeRows.OPEN, IphoneRecoveryRows.OPEN, IphoneDeletionRows.OPEN, LOCK, SIGN_OUT), page(b))
+        val server = b.ids().filter { it.startsWith(SERVER) }
+        assertTrue(server.isNotEmpty(), "the server's section")
+        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + server + policyIds + backup + listOf(IphoneQuickUnlockRows.TITLE, IphoneQuickUnlockRows.LINE, IphoneQuickUnlockRows.TURN_OFF, IphoneTwoStepRows.TITLE, IphoneTwoStepRows.OPEN, IphoneDevicesRows.OPEN, MORE, IphonePassChangeRows.OPEN, IphoneRecoveryRows.OPEN, IphoneDeletionRows.OPEN, LOCK, SIGN_OUT), page(b))
         for (id in LIST_ONLY) assertFalse(id in b.ids(), "not on the page: $id")
 
         val back = assertIs<IphoneRow.Back>(b.all().single { it.id == BACK })
@@ -228,11 +231,12 @@ class IphoneSettingsPageTest {
         val email = b.line(EMAIL)
         assertEquals(account.email, assertIs<IphoneText.Plain>(email.text).text)
         assertEquals(IphoneLineLook.PLAIN, email.look)
-        // Nothing else of the account is drawn: every other row is a placeholder or the policy's own lines.
+        // Nothing else of the account is drawn: every other row is a placeholder or the policy's own lines (the server's
+        // section draws the server's own values and is pinned by its own cases).
         val shown = assertNotNull(b.api.snapshot.account).policy
         val policyTexts = IphoneVaultRows.policyLines(shown).map { it.shown() }
         assertEquals(policyTexts, b.all().filter { it.id.startsWith(POLICY) }.map { assertIs<IphoneRow.Line>(it).text.shown() }, "the policy's lines")
-        for (r in b.all().filter { it.id in page(b) && it.id != EMAIL && it.id != ID_VALUE && !it.id.startsWith(POLICY) }) {
+        for (r in b.all().filter { it.id in page(b) && it.id != EMAIL && it.id != ID_VALUE && !it.id.startsWith(POLICY) && !it.id.startsWith(SERVER) }) {
             val text = when (r) {
                 is IphoneRow.Line -> r.text
                 is IphoneRow.Title -> r.text
@@ -279,7 +283,8 @@ class IphoneSettingsPageTest {
         assertTrue(assertNotNull(c.api.snapshot.account).restoredStop.isNotEmpty(), "the bed: stopped")
         c.open()
         val ids = page(c)
-        assertEquals(ids.indexOf(ID_VALUE) + 1, ids.indexOf(LEFT_OUT), "after the ID: $ids")
+        val server = ids.filter { it.startsWith(SERVER) }
+        assertEquals(ids.indexOf(ID_VALUE) + 1 + server.size, ids.indexOf(LEFT_OUT), "after the ID and the server's section: $ids")
         assertEquals(ids.indexOf(LEFT_OUT) + 1, ids.indexOf("${POLICY}0"), "before the policy: $ids")
         val note = c.line(LEFT_OUT)
         assertEquals(IphonePlaceholder.SETTINGS_ASKING_LEFT_OUT, ph(note.text, "note").placeholder)

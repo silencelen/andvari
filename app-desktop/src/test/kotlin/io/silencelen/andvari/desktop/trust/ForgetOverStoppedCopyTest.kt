@@ -300,7 +300,6 @@ class ForgetOverStoppedCopyTest {
     @Test
     fun theDrawnPlainQuestionStaysUpWhenTheCopyStoppedAfterItWasDrawn() {
         val a = unlocked()
-        a.savedOffline("Bank")
         var closed = 0
         val d = RestoreTestKit.Drawn { ForgetServerQuestion(a.m, a.instance) { closed++ } }
         try {

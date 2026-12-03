@@ -75,6 +75,19 @@ internal object BackupFixture {
 
     fun newFolder(name: String): File = Files.createTempDirectory(Path.of(System.getProperty("java.io.tmpdir")), name).toFile()
 
+    /**
+     * The SQLite driver unpacks its native library into a temporary folder and, at its start, deletes older copies it finds
+     * there; two processes that share that folder can both try to delete the same copy, and the second one prints an error
+     * line. So this JVM keeps its copy in a folder of its own (set before the first connection, where the driver is not
+     * loaded yet), and every process a test starts gets one of its own through [sqliteFlag].
+     */
+    init {
+        if (System.getProperty("org.sqlite.tmpdir") == null) System.setProperty("org.sqlite.tmpdir", newFolder("sqlite").path)
+    }
+
+    /** The driver's temporary-folder setting for one process a test starts: a new folder, never shared with another process. */
+    fun sqliteFlag(): String = "-Dorg.sqlite.tmpdir=" + newFolder("sqlite").path
+
     /** A server folder with an instance of this build in it (one row of the fixture's own besides), its clock at [NIGHT_1]. */
     fun server(): Server {
         val s = Server(newFolder("backup"))
@@ -236,7 +249,7 @@ internal object BackupFixture {
         hold(s)
         val java = File(System.getProperty("java.home"), "bin/java").path
         val pb = ProcessBuilder(
-            java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"),
+            java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), sqliteFlag(), "-cp", System.getProperty("java.class.path"),
             HeldRun::class.java.name, s.env.path,
         ).redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
         pb.environment().keys.removeIf { it.startsWith("ANDVARI_") }
@@ -294,7 +307,7 @@ internal object BackupFixture {
         val out = File(dir, "out")
         val err = File(dir, "err")
         val pb = ProcessBuilder(
-            before + listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.server.MainKt") +
+            before + listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), sqliteFlag(), "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.server.MainKt") +
                 argv,
         ).redirectOutput(out).redirectError(err).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
         pb.environment().keys.removeIf { it.startsWith("ANDVARI_") }
@@ -366,7 +379,7 @@ internal object BackupFixture {
     fun startServer(s: Server, vararg set: Pair<String, String>, before: List<String> = emptyList(), until: String = LISTENING, dir: File? = null): Started {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val pb = ProcessBuilder(
-            before + listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.server.MainKt"),
+            before + listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), sqliteFlag(), "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.server.MainKt"),
         ).redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
         if (dir != null) pb.directory(dir)
         pb.environment().keys.removeIf { it.startsWith("ANDVARI_") }
@@ -385,7 +398,7 @@ internal object BackupFixture {
     fun startServerAtOnce(s: Server, vararg set: Pair<String, String>): Started {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val pb = ProcessBuilder(
-            listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.server.MainKt"),
+            listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), sqliteFlag(), "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.server.MainKt"),
         ).redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
         pb.environment().keys.removeIf { it.startsWith("ANDVARI_") }
         pb.environment().putAll(HostCli.readEnvFile(s.env))

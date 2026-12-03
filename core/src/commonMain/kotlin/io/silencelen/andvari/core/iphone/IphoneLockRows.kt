@@ -7,7 +7,7 @@ import io.silencelen.andvari.core.app.LockedScreen
 
 /**
  * The rows of the lock screen ([AppSnapshot.locked]), drawn in the phone's order: the title; the server's card where it is
- * stopped or its record damaged; the line of the session's end, the line of keys kept at the server, the line of a
+ * stopped or its record damaged, with "Forget this server" under a damaged record; the line of the session's end, the line of keys kept at the server, the line of a
  * previous password that still opens the copy, the deletion's line; the password field and its unlock; the second ways
  * on; the sign-out. The master password typed here is read only at the unlock press and handed to the engine once per
  * press; the field is emptied after every answer of the engine, and kept after a throw. Every press acts only for the lock
@@ -32,8 +32,8 @@ internal object IphoneLockRows {
             is InstanceCardState.Damaged -> {
                 rows += IphoneRow.Title("lock.card.title", IphoneText.Plain(IphoneApproved.CARD_RECORD_DAMAGED_TITLE), false, false)
                 rows += IphoneRow.Line("lock.card.body", IphoneText.approved(IphoneApproved.CARD_RECORD_DAMAGED_BODY, instance.label.origin), IphoneLineLook.PLAIN)
-                // Forgetting the server is asked on another screen today: one quiet line in its place.
-                rows += notDrawn("lock.forget.notDrawn")
+                // The way out of a damaged record while locked: the same question as on the screen of a changed server.
+                rows += IphoneAskRows.forgetServer(instance, s, "lock.forget", form, actions)
             }
             else -> Unit
         }
@@ -119,6 +119,4 @@ internal object IphoneLockRows {
             },
         )
     }
-
-    private fun notDrawn(id: String): IphoneRow = IphoneRow.Line(id, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
 }

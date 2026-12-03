@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.app
 
 import io.silencelen.andvari.core.app.engine.EngineDesktopAppApi
+import io.silencelen.andvari.core.app.engine.EngineVault
 import io.silencelen.andvari.core.app.engine.RestoredStopRig
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.EMAIL
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.STRONG
@@ -73,6 +74,9 @@ abstract class RestoredStopEndsContract {
 
         /** The server's change counter jumps again, and the open vault syncs. */
         abstract suspend fun jumpAgain()
+
+        /** This device also holds another account's copy at the session's server, not stopped. */
+        abstract fun anotherAccountsCopyHere()
     }
 
     /**
@@ -121,6 +125,100 @@ abstract class RestoredStopEndsContract {
     }
 
     /**
+     * A change saved while the server did not answer waits in a copy that is not stopped, the vault open: the forgetting
+     * would delete it, so the check asks and counts it as the sign-out counts it, and the forgetting asked for at once
+     * deletes nothing. No backup file is asked about: the copy is not stopped.
+     */
+    @Test fun forgetThisServerOverACopyNotStoppedWithAChangeWaitingAsksAndCountsIt() = runBlocking<Unit> {
+        val b = stoppedOpen(jump = false, waiting = true)
+        val ids = assertNotNull(b.app.content).state.items.map { it.itemId }
+        assertTrue(ids.size >= 2, "the copy holds its item and the one saved: $ids")
+        val check = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertFalse(check.restoredStop, "the copy is not stopped")
+        assertTrue(check.needsConfirmation, "the change waiting is asked about")
+        assertEquals(1, check.unsentChanges, "and counted")
+        assertEquals(assertNotNull(b.app.signOutCheck()).unsentChanges, check.unsentChanges, "as the sign-out counts it")
+        assertEquals(CopyKey.RESTORED_UNSENT_ONE, check.countLine?.key)
+        assertNull(check.restoredLine, "no question about a backup file")
+        assertFalse(check.backupOffered)
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, b.app.instance.forgetServer(assertNotNull(b.app.snapshot.instance)), "not forgotten at once")
+        assertEquals(AppPhase.UNLOCKED, b.app.snapshot.phase, "nothing ended")
+        assertEquals(ids, assertNotNull(b.app.content).state.items.map { it.itemId }, "the item saved is still there")
+        assertEquals(1, assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance))).unsentChanges, "it still waits")
+    }
+
+    /**
+     * The same change across a lock: the forgetting still asks, and its count is the true number or "cannot tell", never
+     * none; the forgetting asked for at once deletes nothing.
+     */
+    @Test fun acrossALockAChangeWaitingInACopyNotStoppedIsStillAskedAbout() = runBlocking<Unit> {
+        val b = stoppedOpen(jump = false, waiting = true)
+        b.app.lock()
+        assertEquals(AppPhase.LOCKED, b.app.snapshot.phase)
+        val check = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertFalse(check.restoredStop)
+        assertTrue(check.needsConfirmation, "asked")
+        assertTrue(check.unsentChanges == null || check.unsentChanges == 1, "the true number or unknown, never none: ${check.unsentChanges}")
+        assertNotNull(check.countLine, "a line says what goes")
+        assertNull(check.restoredLine)
+        assertFalse(check.backupOffered)
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, b.app.instance.forgetServer(assertNotNull(b.app.snapshot.instance)), "not forgotten at once")
+        assertEquals(AppPhase.LOCKED, b.app.snapshot.phase, "nothing ended")
+    }
+
+    /**
+     * Nothing waits and the copy is not stopped: open, nothing is asked and the forgetting goes at once; locked, the check
+     * asks exactly where it cannot tell (never says none for what it cannot count), and goes at once where it counts none.
+     */
+    @Test fun withNothingWaitingTheForgettingAsksOnlyWhereItCannotTell() = runBlocking<Unit> {
+        val open = stoppedOpen(jump = false)
+        val o = assertNotNull(open.app.instance.forgetServerCheck(assertNotNull(open.app.snapshot.instance)))
+        assertEquals(0, o.unsentChanges, "open: counted, none")
+        assertFalse(o.needsConfirmation, "open: nothing is asked")
+        assertNull(o.countLine)
+        assertEquals(PlainResult.DONE, open.app.instance.forgetServer(assertNotNull(open.app.snapshot.instance)), "open: at once")
+        val locked = stoppedOpen(jump = false)
+        locked.app.lock()
+        val l = assertNotNull(locked.app.instance.forgetServerCheck(assertNotNull(locked.app.snapshot.instance)))
+        assertFalse(l.restoredStop)
+        assertEquals(l.unsentChanges != 0, l.needsConfirmation, "locked: asked exactly where it cannot tell (${l.unsentChanges})")
+        assertEquals(l.unsentChanges != 0, l.countLine != null, "locked: a line exactly where it asks")
+        assertFalse(l.backupOffered)
+        val answer = locked.app.instance.forgetServer(assertNotNull(locked.app.snapshot.instance))
+        assertEquals(if (l.needsConfirmation) PlainResult.UNSENT_NOT_CONFIRMED else PlainResult.DONE, answer, "locked")
+    }
+
+    /**
+     * After the yes over a copy not stopped with a change waiting, the forgetting goes as before: the server is forgotten,
+     * the yes holds once, and no check is left there.
+     */
+    @Test fun theYesOverACopyNotStoppedWithAChangeWaitingForgetsAsBefore() = runBlocking<Unit> {
+        val b = stoppedOpen(jump = false, waiting = true)
+        val instance = assertNotNull(b.app.snapshot.instance)
+        val check = assertNotNull(b.app.instance.forgetServerCheck(instance))
+        assertTrue(check.needsConfirmation)
+        assertSame(check, b.app.instance.forgetServerCheck(instance), "the same check while it holds")
+        assertEquals(PlainResult.DONE, b.app.instance.forgetServerConfirmed(check))
+        assertEquals(AppPhase.ENTRY, b.app.snapshot.phase, "the server is forgotten")
+        assertEquals(PlainResult.STALE, b.app.instance.forgetServerConfirmed(check), "the yes holds once")
+        assertNull(b.app.instance.forgetServerCheck(instance), "nothing is left there to ask about")
+    }
+
+    /** A stopped copy with nothing waiting: the check asks about the backup file, offers it, and counts none, as before. */
+    @Test fun forgetThisServerOverAStoppedCopyWithNothingWaitingIsAsBefore() = runBlocking<Unit> {
+        val b = stoppedOpen()
+        val check = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertTrue(check.restoredStop)
+        assertTrue(check.needsConfirmation)
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET, check.restoredLine?.key)
+        assertTrue(check.backupOffered)
+        assertEquals(0, check.unsentChanges)
+        assertNull(check.countLine, "nothing goes")
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, b.app.instance.forgetServer(assertNotNull(b.app.snapshot.instance)))
+        assertEquals(AppPhase.UNLOCKED, b.app.snapshot.phase)
+    }
+
+    /**
      * A lock between the forgetting's check and its confirmation: the confirmation of the check shown while open is STALE
      * and nothing is deleted; the check while locked cannot count, says so, and offers no backup file; confirmed, it forgets.
      */
@@ -139,6 +237,115 @@ abstract class RestoredStopEndsContract {
         assertFalse(locked.backupOffered, "locked: no backup file")
         assertEquals(PlainResult.DONE, b.app.instance.forgetServerConfirmed(locked))
         assertEquals(AppPhase.ENTRY, b.app.snapshot.phase)
+    }
+
+    /**
+     * A stopped copy, its vault open, beside another account's copy held at that server: the count cannot be told, and
+     * unlocking would not tell it, so the line is the one for a count that cannot be told while open, never the one that
+     * asks to unlock first; the backup file is still offered.
+     */
+    @Test fun aStoppedOpenCopyBesideAnotherAccountsCopySaysTheCountCannotBeToldWithoutTheLock() = runBlocking<Unit> {
+        val b = stoppedOpen()
+        b.anotherAccountsCopyHere()
+        assertEquals(AppPhase.UNLOCKED, b.app.snapshot.phase)
+        val check = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertTrue(check.restoredStop)
+        assertTrue(check.needsConfirmation, "asked")
+        assertNull(check.unsentChanges, "cannot be told")
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET, check.restoredLine?.key)
+        assertEquals(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN, check.countLine?.key, "not the line of a locked vault")
+        assertTrue(check.backupOffered, "open: the way to the backup file")
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, b.app.instance.forgetServer(assertNotNull(b.app.snapshot.instance)), "not forgotten at once")
+    }
+
+    /**
+     * The twin: the same copy locked. Unlocking would not tell the count either (the other account's copy stays), so the
+     * line is the one for a count that cannot be told, never the one that asks to unlock first; no backup file while locked.
+     */
+    @Test fun aStoppedLockedCopyBesideAnotherAccountsCopyDoesNotAskToUnlockFirst() = runBlocking<Unit> {
+        val b = stoppedOpen()
+        b.anotherAccountsCopyHere()
+        b.app.lock()
+        assertEquals(AppPhase.LOCKED, b.app.snapshot.phase)
+        val check = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertTrue(check.restoredStop)
+        assertTrue(check.needsConfirmation)
+        assertNull(check.unsentChanges)
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET, check.restoredLine?.key)
+        assertEquals(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN, check.countLine?.key, "not the line that asks to unlock first")
+        assertFalse(check.backupOffered, "locked: no backup file")
+        b.unlockAgain()
+        assertEquals(AppPhase.UNLOCKED, b.app.snapshot.phase)
+        val open = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertNull(open.unsentChanges, "unlocked: still cannot be told")
+        assertEquals(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN, open.countLine?.key)
+    }
+
+    /**
+     * A stopped copy, locked, alone at that server: only the lock hides the count, so the line asks to unlock first, as
+     * before; unlocked, the number and its line, and the backup file.
+     */
+    @Test fun aStoppedLockedCopyAloneAsksToUnlockFirstAndUnlockedGivesTheNumber() = runBlocking<Unit> {
+        val b = stoppedOpen(waiting = true)
+        b.app.lock()
+        assertEquals(AppPhase.LOCKED, b.app.snapshot.phase)
+        val locked = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertTrue(locked.restoredStop)
+        assertNull(locked.unsentChanges, "locked: it cannot count")
+        assertEquals(CopyKey.RESTORED_UNSENT_UNKNOWN, locked.countLine?.key)
+        assertFalse(locked.backupOffered)
+        b.unlockAgain()
+        assertEquals(AppPhase.UNLOCKED, b.app.snapshot.phase)
+        val open = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertTrue(open.restoredStop)
+        assertEquals(1, open.unsentChanges, "unlocked: counted")
+        assertEquals(CopyKey.RESTORED_UNSENT_ONE, open.countLine?.key)
+        assertTrue(open.backupOffered)
+    }
+
+    /** A check read while locked is not accepted after the unlock: the yes with it is STALE and nothing is forgotten. */
+    @Test fun aForgetCheckReadWhileLockedIsStaleAfterTheUnlock() = runBlocking<Unit> {
+        val b = stoppedOpen(waiting = true)
+        b.app.lock()
+        val locked = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        b.unlockAgain()
+        assertEquals(PlainResult.STALE, b.app.instance.forgetServerConfirmed(locked), "the check read while locked")
+        assertEquals(AppPhase.UNLOCKED, b.app.snapshot.phase, "nothing is forgotten")
+        assertNotSame(locked, b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+    }
+
+    /**
+     * Locked over a stopped copy alone, then another account's copy comes to be held at that server: the stop, the count
+     * that cannot be told and the absent backup file stay as they were, and only the reason differs, so the check is a new
+     * one with the other line, and the yes with the earlier one is STALE.
+     */
+    @Test fun anotherAccountsCopyArrivingWhileLockedMakesTheEarlierCheckStale() = runBlocking<Unit> {
+        val b = stoppedOpen(waiting = true)
+        b.app.lock()
+        val first = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertEquals(CopyKey.RESTORED_UNSENT_UNKNOWN, first.countLine?.key)
+        b.anotherAccountsCopyHere()
+        val second = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertEquals(first.restoredStop, second.restoredStop)
+        assertEquals(first.unsentChanges, second.unsentChanges)
+        assertEquals(first.backupOffered, second.backupOffered)
+        assertNotSame(first, second, "a new check")
+        assertEquals(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN, second.countLine?.key)
+        assertEquals(PlainResult.STALE, b.app.instance.forgetServerConfirmed(first), "the earlier check")
+        assertEquals(AppPhase.LOCKED, b.app.snapshot.phase, "nothing is forgotten")
+    }
+
+    /** A copy not stopped, open, beside another account's copy: asked, the count cannot be told, and no backup file. */
+    @Test fun anOpenCopyNotStoppedBesideAnotherAccountsCopySaysTheCountCannotBeTold() = runBlocking<Unit> {
+        val b = stoppedOpen(jump = false)
+        b.anotherAccountsCopyHere()
+        val check = assertNotNull(b.app.instance.forgetServerCheck(assertNotNull(b.app.snapshot.instance)))
+        assertFalse(check.restoredStop)
+        assertTrue(check.needsConfirmation)
+        assertNull(check.unsentChanges)
+        assertNull(check.restoredLine)
+        assertEquals(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN, check.countLine?.key)
+        assertFalse(check.backupOffered)
     }
 
     /**
@@ -356,6 +563,12 @@ class RestoredStopEndsOnEngineTest : RestoredStopEndsContract() {
         val e = RestoredStopRig.env(crypto, desktop = desktop)
         if (!jump) {
             e.copyAtRest()
+            if (waiting) {
+                // A save made while the server does not answer waits in the copy, which is not stopped.
+                e.server.down = true
+                assertEquals(ActionResult.Ok, assertNotNull(e.app.content).saveLogin(null, RestoredStopRig.login("Shop"), null))
+                e.server.down = false
+            }
         } else if (waiting) {
             // A save made while the server does not answer waits; then the stop's mark, written while locked.
             e.copyAtRest()
@@ -428,6 +641,12 @@ class RestoredStopEndsOnEngineTest : RestoredStopEndsContract() {
                 e.server.lastJumpRev = e.server.rev
                 assertNotNull(e.app.content).syncQuietly()
             }
+
+            override fun anotherAccountsCopyHere() {
+                val other = "11111111-2222-4333-8444-555555555555"
+                e.app.noteHeld(o, other)
+                e.files.open(EngineVault.cacheName(e.app, o, other), other)
+            }
         }
     }
 }
@@ -483,6 +702,10 @@ class RestoredStopEndsOnFakeTest : RestoredStopEndsContract() {
             }
 
             override suspend fun jumpAgain() = f.script.jumpStopsTheCopy()
+
+            override fun anotherAccountsCopyHere() {
+                f.script.anotherAccountKnownAtServer = true
+            }
         }
     }
 }

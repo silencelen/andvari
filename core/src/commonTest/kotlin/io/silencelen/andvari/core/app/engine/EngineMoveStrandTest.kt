@@ -133,7 +133,11 @@ class EngineMoveStrandTest {
         // A request with the session's bearer needs a pin in force at the session's address.
         b.keeper.clientFor(home).call(WireRoute.ACCOUNT_STATE_GET, authenticated = true) { it }
         assertTrue(e.transport.sent.none { it.bearer != null }, "a bearer went out: ${e.transport.sent.map { it.origin to it.route }}")
-        assertEquals(PlainResult.DONE, b.instance.forgetServer(instance))
+        // The copy kept there is locked: what waits in it cannot be counted, so the forgetting asks first.
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, b.instance.forgetServer(instance))
+        val forget = assertNotNull(b.instance.forgetServerCheck(instance))
+        assertNull(forget.unsentChanges)
+        assertEquals(PlainResult.DONE, b.instance.forgetServerConfirmed(forget))
         assertEquals(AppPhase.ENTRY, b.snapshot.phase)
         assertNull(b.keeper.session)
         assertTrue(e.logouts().isEmpty(), "the server was told nothing")

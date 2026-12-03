@@ -146,7 +146,15 @@ internal class RestoreRecordActsTest : RestoreTestKit() {
     fun forgettingThisServerTakesTheRecord() {
         val w = kept("acts-forget")
         val r = row("forget this server", w, backup(401)) {
-            runBlocking { assertEquals(PlainResult.DONE, w.api.instance.forgetServer(assertNotNull(w.api.snapshot.instance))) }
+            val here = assertNotNull(w.api.snapshot.instance)
+            val check = assertNotNull(w.api.instance.forgetServerCheck(here), "the check")
+            if (check.needsConfirmation) {
+                // Where it asks, the plain call forgets nothing; only the confirmation does.
+                runBlocking { assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, w.api.instance.forgetServer(here)) }
+                runBlocking { assertEquals(PlainResult.DONE, w.api.instance.forgetServerConfirmed(check)) }
+            } else {
+                runBlocking { assertEquals(PlainResult.DONE, w.api.instance.forgetServer(here)) }
+            }
             w.m.onSnapshot(w.api.snapshot)
             assertEquals(emptyList(), restoreFiles(w), "forgetting the server took the record")
             runBlocking { signIn(w.api, w.instance) }

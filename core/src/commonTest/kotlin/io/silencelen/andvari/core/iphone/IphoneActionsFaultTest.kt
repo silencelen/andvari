@@ -379,6 +379,25 @@ private val unknownDeletion: (FaultBed) -> Unit = { b -> b.api.fake.script.delet
 /** The question to forget that account open. */
 private val forgetUnknownOpen: (FaultBed) -> Unit = { b -> b.actions.askToForgetUnknownDeletion() }
 
+/** A notice of a move stored outside it that no snapshot of the bed holds. */
+private val storedNotice = io.silencelen.andvari.core.app.MoveStoredNotice(
+    "k9-old", "Old", null, "New", 1, 0, true,
+    io.silencelen.andvari.core.app.CopyLine(io.silencelen.andvari.core.app.CopyKey.MOVE_STORED_OUTSIDE, emptyList()),
+)
+
+/** A move's note that no snapshot of the bed holds. */
+private val moveNote = io.silencelen.andvari.core.app.MoveNote(
+    "k9-old", null,
+    listOf(io.silencelen.andvari.core.app.CopyLine(io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_FROZEN, emptyList())), null,
+)
+
+/** A notice of a change that waited that no snapshot of the bed holds. */
+private val waitingNotice = io.silencelen.andvari.core.app.WaitingNotice(
+    "k9-found", "k9-vault", io.silencelen.andvari.core.app.WaitingKind.OTHER, null,
+    io.silencelen.andvari.core.app.CopyLine(io.silencelen.andvari.core.app.CopyKey.WAITING_FOUND_MADE_AFTER_ALL, emptyList()),
+    io.silencelen.andvari.core.app.WaitingUndo.RESTORE_VAULT, null, null,
+)
+
 /** A link of the open account's own server opened while signed in: the engine says it was not used. */
 private val linkNotUsed: (FaultBed) -> Unit = { b ->
     val link = b.api.fake.script.enrolLink(b.api.fake.script.publicInstance, null)
@@ -490,6 +509,16 @@ private fun signOut(name: String, open: Boolean = true, f: (SignOutAsk) -> Unit)
 internal val faultRows: List<FaultRow> = listOf(
     plain("actions.lock", FakeScene.VAULTS) { it.actions.lock() },
     move("actions.dismissLinkNotUsed", FakeScene.VAULTS, linkNotUsed) { b -> val l = assertNotNull(b.api.snapshot.account?.inviteNotUsed); { b.actions.dismissLinkNotUsed(l) } },
+    FaultRow("actions.bringLateIntoMove", FakeScene.VAULTS) { b -> { _ -> b.actions.bringLateIntoMove(1L) {} } },
+    move("actions.dismissMoveStored", FakeScene.VAULTS) { b -> { b.actions.dismissMoveStored(1L) } },
+    move("actions.dismissMoveNote", FakeScene.VAULTS) { b -> { b.actions.dismissMoveNote(1L) } },
+    move("actions.dismissWaitingNotice", FakeScene.VAULTS) { b -> { b.actions.dismissWaitingNotice(1L) } },
+    FaultRow("actions.undoWaitingNotice", FakeScene.VAULTS) { b -> { _ -> b.actions.undoWaitingNotice(1L) {} } },
+    move("actions.askHeldVaultSave", FakeScene.VAULTS) { b -> { b.actions.askHeldVaultSave("k9-held") } },
+    move("actions.askHeldVaultRemove", FakeScene.VAULTS) { b -> { b.actions.askHeldVaultRemove("k9-held") } },
+    move("actions.backFromHeldVaultAsk", FakeScene.VAULTS) { b -> { b.actions.backFromHeldVaultAsk("k9-held") } },
+    FaultRow("actions.saveHeldVaultItems", FakeScene.VAULTS) { b -> { _ -> b.actions.saveHeldVaultItems("k9-held") {} } },
+    move("actions.removeHeldVaultCopy", FakeScene.VAULTS) { b -> { b.actions.removeHeldVaultCopy("k9-held") } },
     move("actions.dismissContentError", FakeScene.VAULTS) { b -> { b.actions.dismissContentError() } },
     move("actions.dismissVaultNotice", FakeScene.VAULTS) { b -> { b.actions.dismissVaultNotice("k9-notice") } },
     move("actions.toggleListSort", FakeScene.VAULTS) { b -> { b.actions.toggleListSort() } },
@@ -581,6 +610,9 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.acceptIncomingVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.acceptIncomingVault(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) {} } },
     FaultRow("actions.declineIncomingVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.declineIncomingVault(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) {} } },
     FaultRow("actions.incomingNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.incomingNumber(AccountPrompt.IncomingVault("vault", "Ann", "Team", 1L)) } },
+    FaultRow("actions.moveStoredNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.moveStoredNumber(storedNotice) } },
+    FaultRow("actions.moveNoteNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.moveNoteNumber(moveNote) } },
+    FaultRow("actions.waitingNoticeNumber", FakeScene.VAULTS) { b -> { _ -> b.actions.waitingNoticeNumber(waitingNotice) } },
     FaultRow("actions.restoreVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.restoreVault("vault") {} } },
     FaultRow("actions.deleteVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.deleteVault("vault") {} } },
     FaultRow("actions.leaveVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.leaveVault("vault") {} } },
@@ -629,6 +661,16 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.renameVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.renameVault("vault", "Team") {} } },
     getter("actions.renameOpen") { it.renameOpen },
     getter("actions.renameSaid") { it.renameSaid },
+    FaultRow("actions.openDeletedVaults", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.openDeletedVaults {} } },
+    move("actions.closeDeletedVaults", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.closeDeletedVaults() } },
+    FaultRow("actions.restoreDeletedVault", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.restoreDeletedVault("vault") {} } },
+    getter("actions.deletedVaults") { it.deletedVaults },
+    getter("actions.deletedVaultsSaid") { it.deletedVaultsSaid },
+    getter("actions.deletedVaultsRestoreOffered") { it.deletedVaultsRestoreOffered },
+    getter("actions.moveRuns") { it.moveRuns },
+    FaultRow("actions.openMoveEverything", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.openMoveEverything("vault") {} } },
+    move("actions.closeMoveEverything", FakeScene.MOVE_EVERYTHING) { b -> { b.actions.closeMoveEverything(1L) } },
+    FaultRow("actions.moveEverything", FakeScene.MOVE_EVERYTHING) { b -> { _ -> b.actions.moveEverything(1L, "Team", emptySet()) {} } },
     move("actions.acknowledgeKeyChange", FakeScene.OPENED_KEY_CHANGED) { b ->
         val opened = assertIs<io.silencelen.andvari.core.app.OpenedInvite.KeyChanged>(b.shown.account?.opened);
         { b.actions.acknowledgeKeyChange(opened) }
@@ -710,6 +752,7 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.leaveDeviceLink", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.leaveDeviceLink() } },
     FaultRow("actions.submitDeviceDigits", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.submitDeviceDigits(1L, "") {} } },
     FaultRow("actions.approveDeviceLink", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.approveDeviceLink(1L, "") {} } },
+    FaultRow("actions.approveDeviceLinkWithBiometrics", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.approveDeviceLinkWithBiometrics(1L) {} } },
     asking("actions.retryKit", FakeScene.KIT_NOT_MADE) { b ->
         val k = b.entry<EntryScreen.Kit>().kit; { cb -> b.actions.retryKit(k, FakeScenes.PASSWORD) { cb(it) } }
     },

@@ -194,7 +194,6 @@ class IphoneHealthCheckedTest {
         const val TITLE = "vault.health.title"
         const val TILE = "vault.health.tile."
         const val REFRESH = "vault.health.refresh"
-        const val MORE = "vault.health.more.notDrawn"
         const val SAID = "vault.health.said"
         const val CHECK = "vault.health.checkBreaches"
         const val PASSWORDS = "vault.health.passwords.title"
@@ -269,7 +268,7 @@ class IphoneHealthCheckedTest {
             "${CHECKED}y", "${CHECKED}y.state", "${CHECKED}y.dates", "${CHECKED}y.check", "${CHECKED}y.unsnooze",
             "${CHECKED}z", "${CHECKED}z.state", "${CHECKED}z.check",
         )
-        assertEquals(HEAD + listOf(CHECKED_TITLE, CHECKED_LINE, SHOW, "${CHECKED}runAll") + logins + MORE, page(b))
+        assertEquals(HEAD + listOf(CHECKED_TITLE, CHECKED_LINE, SHOW, "${CHECKED}runAll") + logins, page(b))
         assertEquals(IphonePlaceholder.HEALTH_TAB_STALENESS, ph(assertIs<IphoneRow.Title>(b.all().single { it.id == CHECKED_TITLE }).text, "title").placeholder)
         assertEquals(IphonePlaceholder.HEALTH_STALENESS, ph(b.line(CHECKED_LINE).text, "line").placeholder)
         assertEquals(IphonePlaceholder.HEALTH_SHOW_SNOOZED, ph(b.choice().label, "choice").placeholder)
@@ -287,13 +286,13 @@ class IphoneHealthCheckedTest {
         val none = Bed()
         none.api.view = view(emptyList())
         none.open()
-        assertEquals(HEAD + listOf(CHECKED_TITLE, CHECKED_LINE, SHOW, MORE), page(none))
+        assertEquals(HEAD + listOf(CHECKED_TITLE, CHECKED_LINE, SHOW), page(none))
         none.crashes.none()
 
         val all = Bed()
         all.api.view = view(emptyList(), allSnoozed = true)
         all.open()
-        assertEquals(HEAD + listOf(CHECKED_TITLE, CHECKED_LINE, SHOW, ALL, MORE), page(all))
+        assertEquals(HEAD + listOf(CHECKED_TITLE, CHECKED_LINE, SHOW, ALL), page(all))
         assertEquals(IphonePlaceholder.HEALTH_ALL_SNOOZED, ph(all.line(ALL).text, "all snoozed").placeholder)
         all.crashes.none()
     }

@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.DeletedVaultView
 import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.ContactsScreen
 import io.silencelen.andvari.core.app.MembersScreen
@@ -23,8 +24,9 @@ import io.silencelen.andvari.core.trust.MemberRole
  * with Accept and Decline, the section's title, then each shared vault of the account
  * ([AccountSnapshot.vaults]) in the snapshot's order, with its name, its role line, its state lines, the press of an open
  * ownership offer (Become the owner, Cancel the offer) and the presses that end or bring back the membership (Restore,
- * Delete, Leave), the name field and the press that creates a shared vault, while the contacts are open the press
- * Compare codes of each contact whose codes can be compared ([compareRows]),
+ * Delete, Leave), the name field and the press that creates a shared vault, the shared vaults this account deleted
+ * recently with Restore, while the contacts are open the press Compare codes of each contact whose codes can be
+ * compared ([compareRows]),
  * and one quiet line for what the page does not draw yet. Those presses are the only ones on it that act; the vaults'
  * other rows change nothing. Every row is made from the snapshot
  * of this drawing, so a vault that leaves the account's list leaves the page. A name a person or a server chose is shown
@@ -37,6 +39,15 @@ internal object IphoneSharingRows {
     const val MORE = "vault.sharing.more.notDrawn"
     const val CREATE_NAME = "vault.sharing.create.name"
     const val CREATE = "vault.sharing.create"
+
+    /** The rows of the shared vaults this account deleted recently; a row of one vault carries [DELETED_LIST] and its id. */
+    private const val DELETED_LIST = "vault.sharing.deleted"
+    const val DELETED_OPEN = "vault.sharing.deleted.open"
+    const val DELETED_SAID = "vault.sharing.deleted.said"
+    const val DELETED_BACK = "vault.sharing.deleted.back"
+    const val DELETED_TITLE = "vault.sharing.deleted.title"
+    const val DELETED_NONE = "vault.sharing.deleted.none"
+    const val DELETED_LINE = "line"
 
     /** What a row of one vault carries before the vault's id. */
     private const val VAULT = "vault.sharing.vault"
@@ -97,6 +108,17 @@ internal object IphoneSharingRows {
 
     /** Rename is offered, as on Android: this account owns the vault, it may be written, and it is not deleted. */
     internal fun renameOffered(v: SharedVaultRow): Boolean = v.role == RoleInVault.OWNER && v.writable && !v.deleted
+
+    /** The press that opens the move of everything in a vault to a new vault, the last part of its vault's row id. */
+    const val MOVE_EVERYTHING = "moveEverything"
+
+    /**
+     * Moving everything to a new vault is offered, as on Android: this account owns the vault, it is not deleted, this
+     * device can copy its items, and its history is verified, frozen or failed.
+     */
+    internal fun moveEverythingOffered(v: SharedVaultRow): Boolean =
+        v.role == RoleInVault.OWNER && !v.deleted && v.canSaveElsewhere &&
+            (v.log == VaultLogState.VERIFIED || v.log == VaultLogState.FROZEN || v.log == VaultLogState.FAILED)
 
     /** The presses that keep what a vault holds, and the question before a copy with its two answers, each a part of a row id. */
     const val COPY_ITEMS = "copyItems"
@@ -174,9 +196,11 @@ internal object IphoneSharingRows {
             rows += membersPress(form, v, actions)
             rows += offerRows(form, v, actions)
             rows += renameRows(form, v, actions)
+            rows += moveRows(form, v, actions)
             rows += endRows(form, v, actions)
         }
         rows += createRows(form, actions)
+        rows += deletedRows(form, actions)
         rows += compareRows(form, account, actions)
         rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
@@ -556,11 +580,29 @@ internal object IphoneSharingRows {
         rows += form.press(vaultRowId(vaultId, RENAME_SAVE), IphoneSentences.placeholder(IphonePlaceholder.VAULT_RENAME_SAVE), null, IphonePressStyle.QUIET, free, false, listOf(field)) { typed, run ->
             actions.renameVault(vaultId, typed[field].orEmpty()) { r -> if (r == ActionResult.Ok) run.answered(listOf(field)) else run.done() }
         }
-        rows += form.press(vaultRowId(vaultId, RENAME_CANCEL), IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+        // The way out is off while the Save is awaited, as Android turns it off while busy: its answer is still told.
+        rows += form.press(vaultRowId(vaultId, RENAME_CANCEL), IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
             actions.cancelRename(vaultId)
             run.done()
         }
         return rows
+    }
+
+    /**
+     * Move everything to a new vault, under [v] where Android offers it ([moveEverythingOffered]), in the quiet look: the
+     * engine opens the move's page for the row that stands for that vault at the tap ([IphoneActions.openMoveEverything]),
+     * and a refusal is said as the page's other answers are. Enabled while nothing is busy, no ask of the page runs, no
+     * name field stands open and no move asked from the move's page runs ([IphoneActions.moveRuns]).
+     */
+    private fun moveRows(form: IphoneForm, v: SharedVaultRow, actions: IphoneActions): List<IphoneRow> {
+        if (!moveEverythingOffered(v)) return emptyList()
+        val vaultId = v.vaultId
+        val enabled = actions.sharingCreateFree && actions.renameOpen == null && !actions.moveRuns
+        return listOf(
+            form.press(vaultRowId(vaultId, MOVE_EVERYTHING), IphoneText.of(CopyKey.MOVE_EVERYTHING), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+                actions.openMoveEverything(vaultId) { run.done() }
+            },
+        )
     }
 
     /**
@@ -664,6 +706,58 @@ internal object IphoneSharingRows {
     }
 
     /**
+     * The shared vaults this account deleted that are still in their grace, as Android's Sharing page ends with them.
+     * Closed: one press in the quiet look that reads them ([IphoneActions.openDeletedVaults]), and under it, in the error
+     * look, what the content said when it did not open them. Open: Back in the quiet look
+     * ([IphoneActions.closeDeletedVaults]), the title, a line where the list is empty, and per vault, by its own id, its
+     * name as one safe line, the line of its grace ([deletedListLine]) and Restore in the quiet look
+     * ([IphoneActions.restoreDeletedVault]), which acts on the vault the list holds for that id at the tap. The opening
+     * press and Restore are enabled while nothing is busy, no ask of the page runs and no name field stands open; Restore
+     * also only while this device may save, as on Android.
+     */
+    private fun deletedRows(form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
+        val free = actions.sharingCreateFree && actions.renameOpen == null
+        val rows = ArrayList<IphoneRow>()
+        val listed = actions.deletedVaults
+        if (listed == null) {
+            rows += form.press(DELETED_OPEN, IphoneSentences.placeholder(IphonePlaceholder.RECENTLY_DELETED), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.openDeletedVaults { run.done() }
+            }
+            actions.deletedVaultsSaid?.let { rows += IphoneRow.Line(DELETED_SAID, IphoneText.Plain(label(it)), IphoneLineLook.ERROR) }
+            return rows
+        }
+        rows += form.press(DELETED_BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), null, IphonePressStyle.QUIET, actions.renameOpen == null, false, emptyList()) { _, run ->
+            actions.closeDeletedVaults()
+            run.done()
+        }
+        rows += IphoneRow.Title(DELETED_TITLE, IphoneSentences.placeholder(IphonePlaceholder.RECENTLY_DELETED), true, false)
+        if (listed.isEmpty()) rows += IphoneRow.Line(DELETED_NONE, IphoneSentences.placeholder(IphonePlaceholder.RECENTLY_DELETED_NONE), IphoneLineLook.PLAIN)
+        val restoreOn = free && actions.deletedVaultsRestoreOffered
+        for (v in listed) {
+            val vaultId = v.vaultId
+            rows += IphoneRow.Line(deletedRowId(vaultId, NAME), IphoneText.Plain(label(v.name)), IphoneLineLook.PLAIN)
+            deletedListLine(v)?.let { rows += IphoneRow.Line(deletedRowId(vaultId, DELETED_LINE), it, IphoneLineLook.QUIET) }
+            rows += form.press(deletedRowId(vaultId, RESTORE), IphoneSentences.placeholder(IphonePlaceholder.VAULT_RESTORE), null, IphonePressStyle.QUIET, restoreOn, false, emptyList()) { _, run ->
+                actions.restoreDeletedVault(vaultId) { run.done() }
+            }
+        }
+        return rows
+    }
+
+    /**
+     * A row of the recently deleted list, by Android's rule: nothing for a vault not marked deleted; the day its grace
+     * ends only where the server served one; else the shared code's line that names no day.
+     */
+    private fun deletedListLine(v: DeletedVaultView): IphoneText? = when {
+        !v.deleted -> null
+        v.purgeAtMs > 0 -> IphoneText.ph(IphonePlaceholder.VAULT_DELETED_IN_GRACE, daySlot(v.purgeAtMs))
+        else -> v.deletedNoDayLine?.let { line(it) }
+    }
+
+    /** The id of [vaultId]'s row of the recently deleted list that says [part], made from the vault's own id ([idPart]). */
+    internal fun deletedRowId(vaultId: String, part: String): String = "$DELETED_LIST.${idPart(vaultId)}.$part"
+
+    /**
      * What a shared vault's row says, in Android's order and under Android's conditions: its owner, the line that its name
      * comes once it is accepted, its history's state (in the error look for a history that failed or a key that was
      * refused), the history hint, the owner's lack of space and whose space it is, its deletion, the copy this device
@@ -732,7 +826,7 @@ internal object IphoneSharingRows {
     }
 
     /** A person as Android names them: a contact's label, the server's word marked as such, or this account. */
-    private fun personLine(p: PersonName): String = when (p) {
+    internal fun personLine(p: PersonName): String = when (p) {
         is PersonName.Contact -> label(p.label)
         is PersonName.Unverified -> CopyKey.MEMBER_UNVERIFIED.english + (p.serverName?.let { ": " + label(it) } ?: "")
         is PersonName.You -> IphoneText.ph(IphonePlaceholder.VAULT_YOU).shown()
@@ -764,7 +858,7 @@ internal object IphoneSharingRows {
      * A vault's id as part of a row's id, as the import's page makes it: letters, digits and the dash as they are, every
      * other character as an underscore, its code in hex and an underscore, so two ids never give the same part.
      */
-    private fun idPart(id: String): String = buildString {
+    internal fun idPart(id: String): String = buildString {
         for (c in id) {
             if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-') append(c) else append('_').append(c.code.toString(16)).append('_')
         }

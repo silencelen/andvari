@@ -1,0 +1,201 @@
+package io.silencelen.andvari.core.app.engine
+
+import io.silencelen.andvari.core.app.ActionResult
+import io.silencelen.andvari.core.app.AppPhase
+import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.PlainResult
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.Env
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.account
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.cacheName
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.copyAtRest
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.login
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.unlock
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.writeMark
+import io.silencelen.andvari.core.client.items.ItemStore
+import io.silencelen.andvari.core.client.net.WireResult
+import io.silencelen.andvari.core.client.session.BearerTransport
+import io.silencelen.andvari.core.crypto.createCryptoProvider
+import io.silencelen.andvari.core.model.Mutation
+import io.silencelen.andvari.core.model.wire.WireError
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * "Forget this server" deletes every copy this device holds there with what waits in it, so its check counts what waits in
+ * every copy, stopped or not, as the sign-out counts it, and asks wherever something would go or cannot be counted: a copy
+ * the server signed out and this device kept, another account's copy at the same server. After the yes, what went is gone
+ * and nothing is left waiting.
+ */
+class EngineForgetServerCountsUnsentTest {
+    private val crypto = createCryptoProvider()
+
+    /** A copy at rest, open, not stopped, with one save waiting that the server never received. */
+    private suspend fun oneWaiting(): Env {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        e.server.down = true
+        assertEquals(ActionResult.Ok, assertNotNull(e.app.content).saveLogin(null, login("Shop"), null))
+        e.server.down = false
+        assertEquals(1, assertNotNull(e.app.vault).queued().pending.size, "the save waits")
+        return e
+    }
+
+    /**
+     * The server ends the session at the device's next contact; the copy and its waiting change are kept. The check asks,
+     * and its count is the true number or "cannot tell", never none; the forgetting asked for at once deletes nothing.
+     */
+    @Test fun aCopyTheServerSignedOutWithAChangeWaitingIsAskedAbout() = runBlocking<Unit> {
+        val e = oneWaiting()
+        val name = e.cacheName()
+        // The server ended every session of the device: its next contact meets a refused refresh.
+        val transport = assertIs<BearerTransport>(e.app.engine.transport)
+        transport.expired += "at-${assertNotNull(e.app.keeper.session).deviceId}"
+        transport.refreshAnswer = { WireResult.Refused(401, WireError("refresh_reuse", "x")) }
+        runCatching { e.app.content?.refresh() }
+        assertTrue(e.app.keeper.session?.endedByServer == true, "the server ended the session")
+        assertEquals(1, assertNotNull(e.files.caches[name], "the copy is kept").pending().size, "its change is kept")
+        val instance = assertNotNull(e.app.snapshot.instance)
+        val check = assertNotNull(e.app.instance.forgetServerCheck(instance))
+        assertFalse(check.restoredStop)
+        assertTrue(check.needsConfirmation, "asked")
+        assertTrue(check.unsentChanges == null || check.unsentChanges == 1, "the true number or unknown, never none: ${check.unsentChanges}")
+        assertNotNull(check.countLine)
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, e.app.instance.forgetServer(instance), "not forgotten at once")
+        assertFalse(name in e.files.deleted, "the copy is not deleted")
+        assertEquals(1, assertNotNull(e.files.caches[name]).pending().size, "its change still waits")
+    }
+
+    /**
+     * Two accounts' copies at the same server, the other account's with a change waiting: what waits there cannot be
+     * counted here, so the count is unknown and the forgetting asks; at once it deletes neither copy.
+     */
+    @Test fun anotherAccountsCopyWithAChangeWaitingMakesTheCountUnknownAndAsks() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val (origin, _) = e.account()
+        val other = "11111111-2222-4333-8444-555555555555"
+        e.app.noteHeld(origin, other)
+        val name2 = EngineVault.cacheName(e.app, origin, other)
+        e.files.open(name2, other).enqueue(Mutation("m-other", "delete", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "other-vault", 3))
+        assertEquals(1, assertNotNull(e.files.caches[name2]).pending().size, "the other account's change waits")
+        val instance = assertNotNull(e.app.snapshot.instance)
+        val check = assertNotNull(e.app.instance.forgetServerCheck(instance))
+        assertFalse(check.restoredStop, "neither copy is stopped")
+        assertNull(check.unsentChanges, "unknown, never none")
+        assertTrue(check.needsConfirmation)
+        assertNotNull(check.countLine)
+        assertFalse(check.backupOffered)
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, e.app.instance.forgetServer(instance))
+        assertFalse(name2 in e.files.deleted, "the other account's copy stays")
+        assertFalse(e.cacheName() in e.files.deleted, "and the kept account's own")
+        assertEquals(PlainResult.DONE, e.app.instance.forgetServerConfirmed(assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))))
+        assertTrue(name2 in e.files.deleted, "the yes deletes it")
+    }
+
+    /**
+     * After the yes over a copy not stopped with a change waiting, the forgetting removes what it removed before: the copy's
+     * file with its queue, and nothing of the account waits here any more.
+     */
+    @Test fun theYesDeletesTheCopyWithItsQueueAndNothingWaitsAfter() = runBlocking<Unit> {
+        val e = oneWaiting()
+        val (origin, userId) = e.account()
+        val name = e.cacheName()
+        val check = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertEquals(1, check.unsentChanges)
+        assertEquals(PlainResult.DONE, e.app.instance.forgetServerConfirmed(check))
+        assertEquals(AppPhase.ENTRY, e.app.snapshot.phase)
+        assertTrue(name in e.files.deleted, "the copy's file goes, its queue with it")
+        assertTrue(e.app.heldAt(origin).isEmpty(), "no copy is held there")
+        assertEquals(0, e.app.unsentForForgetting(origin, userId), "nothing waits")
+    }
+
+    /**
+     * A change waits in a copy held in memory only (the copy at rest went when keeping it was switched off), and the vault
+     * locks: the change is kept across the lock, and the forgetting would drop it, so the check asks, with the true number
+     * or "cannot tell", never none, and the line that fits it.
+     */
+    @Test fun aChangeKeptAcrossALockInACopyHeldInMemoryOnlyIsAskedAbout() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto, desktop = true)
+        e.copyAtRest()
+        val name = e.cacheName()
+        e.server.down = true
+        assertNotNull(e.files.caches[name]).enqueue(Mutation("m-waiting", "delete", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", assertNotNull(e.app.vault).personalVaultId, 3))
+        e.consent.on = false
+        assertIs<EngineDesktopAppApi>(e.app).atRestConsentChanged()
+        assertFalse(assertNotNull(e.app.vault).keptAtRest, "held in memory only")
+        assertEquals(1, e.app.waitingInMemory(), "one change waits in memory")
+        e.app.lock()
+        assertEquals(AppPhase.LOCKED, e.app.snapshot.phase)
+        assertEquals(1, e.app.waitingInMemory(), "kept across the lock")
+        val check = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertFalse(check.restoredStop)
+        assertTrue(check.unsentChanges == null || check.unsentChanges == 1, "the true number or unknown, never none: ${check.unsentChanges}")
+        assertTrue(check.needsConfirmation)
+        assertEquals(if (check.unsentChanges == null) CopyKey.FORGET_SERVER_UNSENT_UNKNOWN else CopyKey.RESTORED_UNSENT_ONE, check.countLine?.key)
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, e.app.instance.forgetServer(assertNotNull(e.app.snapshot.instance)))
+    }
+
+    /**
+     * The kept account's copy, not stopped, locked, beside another account's copy at that server stopped by its mark: the
+     * count cannot be told and unlocking would not tell it, so the check asks with the line for a count that cannot be
+     * told, never the one that asks to unlock first; unlocked, the same.
+     */
+    @Test fun aLockedCopyBesideAnotherAccountsStoppedCopyDoesNotAskToUnlockFirst() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val (origin, _) = e.account()
+        val other = "11111111-2222-4333-8444-555555555555"
+        e.app.noteHeld(origin, other)
+        ItemStore(e.files.open(EngineVault.cacheName(e.app, origin, other), other)).setRestoredStop(0, RestoredStopRig.JUMP)
+        e.app.lock()
+        assertEquals(AppPhase.LOCKED, e.app.snapshot.phase)
+        val locked = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertTrue(locked.restoredStop, "the other account's copy is stopped")
+        assertTrue(locked.needsConfirmation, "asked")
+        assertNull(locked.unsentChanges, "cannot be told")
+        assertFalse(locked.backupOffered)
+        assertEquals(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN, locked.countLine?.key, "not the line that asks to unlock first")
+        e.unlock()
+        assertEquals(AppPhase.UNLOCKED, e.app.snapshot.phase)
+        val open = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertNull(open.unsentChanges, "unlocked: still cannot be told")
+        assertEquals(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN, open.countLine?.key)
+    }
+
+    /** A healthy copy with one change waiting: the number and its line are what they were. */
+    @Test fun aHealthyCopyWithOneChangeWaitingGivesTheNumberAndItsLine() = runBlocking<Unit> {
+        val e = oneWaiting()
+        val check = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertFalse(check.restoredStop)
+        assertEquals(1, check.unsentChanges)
+        assertEquals(CopyKey.RESTORED_UNSENT_ONE, check.countLine?.key)
+        assertNull(check.restoredLine)
+        assertFalse(check.backupOffered)
+    }
+
+    /** A stopped copy with two changes waiting, open: the number, its line with the number, and the backup file. */
+    @Test fun aStoppedCopyWithTwoChangesWaitingGivesTheNumberAndItsLine() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        e.server.down = true
+        assertEquals(ActionResult.Ok, assertNotNull(e.app.content).saveLogin(null, login("Shop"), null))
+        assertEquals(ActionResult.Ok, assertNotNull(e.app.content).saveLogin(null, login("Mail"), null))
+        e.app.lock()
+        e.writeMark()
+        e.server.down = false
+        e.unlock()
+        val check = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
+        assertTrue(check.restoredStop)
+        assertEquals(2, check.unsentChanges)
+        assertEquals(CopyKey.RESTORED_UNSENT_MANY, check.countLine?.key)
+        assertEquals(listOf("2"), check.countLine?.values)
+        assertEquals(CopyKey.RESTORED_KEEP_SAVES_FORGET, check.restoredLine?.key)
+        assertTrue(check.backupOffered)
+    }
+}

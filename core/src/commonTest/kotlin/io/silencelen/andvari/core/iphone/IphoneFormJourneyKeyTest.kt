@@ -239,6 +239,7 @@ class IphoneFormJourneyKeyTest {
                         IphoneKitRows.showsInVault(place, s) -> "@vault"
                         IphoneOpenedRows.shows(place, s) -> "+opened"
                         IphoneCompareRows.shows(place, s) -> "+compare"
+                        IphoneMoveRows.shows(place, s) -> "+move"
                         IphoneDeviceLinkRows.shows(place, s) -> "+deviceLink"
                         else -> "@vault"
                     }

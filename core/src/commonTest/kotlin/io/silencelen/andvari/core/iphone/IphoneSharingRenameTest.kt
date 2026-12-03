@@ -40,11 +40,13 @@ class IphoneSharingRenameTest {
         val asked = ArrayList<Pair<String, String>>()
         var gate: CompletableDeferred<ActionResult>? = null
         var answer: ActionResult = ActionResult.Ok
+        var throws = false
         private var wrapped: Wrapped? = null
 
         inner class Wrapped(val inner: VaultContent) : VaultContent by inner {
             override suspend fun renameSharedVault(vaultId: String, name: String): ActionResult {
                 asked += vaultId to name
+                if (throws) throw IllegalStateException("k9-thrown")
                 return gate?.await() ?: answer
             }
         }
@@ -406,6 +408,47 @@ class IphoneSharingRenameTest {
         assertNull(b.screens.actions.renameSaid)
         assertNull(b.m.said.value, "Ok says nothing")
         assertTrue(renameId(VAULT_A) in b.ids())
+        b.crashes.none()
+    }
+
+    /** Attack: a way out of the field that stays on while its Save is awaited, so a refusal after it is told nowhere. */
+    @Test
+    fun cancelIsOffWhileTheSaveIsAwaited() {
+        val b = Bed()
+        b.ready()
+        b.tap(renameId(VAULT_A))
+        assertTrue(b.press(cancelId(VAULT_A)).enabled, "on while nothing is awaited")
+        val kept = b.press(cancelId(VAULT_A)).tap
+        val gate = b.api.hold()
+        b.save(VAULT_A, "Gamma")
+        assertFalse(b.press(cancelId(VAULT_A)).enabled, "off while the Save is awaited")
+        kept.press(emptyMap())
+        b.seen()
+        b.screens.actions.cancelRename(VAULT_A)
+        assertEquals(VAULT_A, b.screens.actions.renameOpen, "the field stays while awaited")
+        gate.complete(ActionResult.NotDone("k9-not-done"))
+        b.seen()
+        assertEquals("k9-not-done", assertNotNull(b.said(VAULT_A)).text.shown(), "the refusal is told under the field")
+        assertTrue(b.press(cancelId(VAULT_A)).enabled, "on again")
+        b.tap(cancelId(VAULT_A))
+        assertNull(b.screens.actions.renameOpen)
+        b.crashes.none()
+    }
+
+    /** Attack: the model's own contained failure drawn as an empty line under the field instead of above the screen. */
+    @Test
+    fun aContainedFailureOfTheRenameIsSaidAboveTheScreenAndLeavesNoLineUnderTheField() {
+        val b = Bed()
+        b.ready()
+        b.tap(renameId(VAULT_A))
+        b.api.throws = true
+        assertNull(b.m.wentWrong.value, "the bed: nothing said yet")
+        b.save(VAULT_A, "Gamma")
+        assertEquals(1, b.api.asked.size, "the bed: the content was asked")
+        assertNotNull(b.m.wentWrong.value, "said above the screen")
+        assertNull(b.said(VAULT_A), "no line under the field")
+        assertNull(b.screens.actions.renameSaid)
+        assertEquals(VAULT_A, b.screens.actions.renameOpen, "the field stays")
         b.crashes.none()
     }
 

@@ -146,12 +146,18 @@ class EngineUnreadableStopEndsTest {
         assertEquals(AppPhase.ENTRY, e.app.snapshot.phase)
     }
 
-    /** The twin: another account's copy whose mark reads "not stopped" is forgotten at once, as before. */
-    @Test fun anotherAccountsCopyThatIsNotStoppedIsForgottenAtOnce() = runBlocking<Unit> {
+    /**
+     * The twin: another account's copy whose mark reads "not stopped" is not asked about as a stop; what waits in it cannot
+     * be counted here, so the forgetting asks about that, and the confirmation forgets it.
+     */
+    @Test fun anotherAccountsCopyThatIsNotStoppedIsForgottenOnTheConfirmation() = runBlocking<Unit> {
         val (e, name2) = withAnotherAccountsCopy(marked = false)
         val fc = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
-        assertFalse(fc.restoredStop, "nothing is asked")
-        assertEquals(PlainResult.DONE, e.app.instance.forgetServer(assertNotNull(e.app.snapshot.instance)))
+        assertFalse(fc.restoredStop, "not asked about as a stop")
+        assertNull(fc.unsentChanges, "what waits in it cannot be counted here")
+        assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, e.app.instance.forgetServer(assertNotNull(e.app.snapshot.instance)))
+        assertFalse(name2 in e.files.deleted, "nothing goes unasked")
+        assertEquals(PlainResult.DONE, e.app.instance.forgetServerConfirmed(fc))
         assertTrue(name2 in e.files.deleted, "the other account's copy goes")
         assertEquals(AppPhase.ENTRY, e.app.snapshot.phase)
     }

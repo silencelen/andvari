@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.app.ComparisonResult
 import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.CreateAccountResult
+import io.silencelen.andvari.core.app.DeletedVaultView
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.DeviceRow
 import io.silencelen.andvari.core.app.DigitsResult
@@ -452,6 +453,70 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun dismissLinkNotUsed(line: CopyLine) = model.act { if (snapshot.account?.inviteNotUsed === line) links.dismissOpened() }
 
+    /**
+     * Copy into the new vault the items added or changed in a move's old vault after its copies, for the notice of the
+     * number [number] ([moveStoredNumber]) as it stands at this call ([IphoneTrustModel.copyMoveStoredAnswering]): once,
+     * only where the notices above the vault's list are on show, nothing is busy, no such copy runs and that notice offers
+     * a copy. [answer] gets the engine's answer while that content and a notice for that old vault still stand, or null
+     * where nothing was asked or the answer came late. Its name does not begin with the word copy, which the iPhone's
+     * export would rename.
+     */
+    fun bringLateIntoMove(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.copyMoveStoredAnswering(number, after) }
+
+    /** Close the notice of the number [number], the object that stands now, only where the notices above the list are on show. */
+    fun dismissMoveStored(number: Long) = model.dismissMoveStoredNumbered(number)
+
+    /** Close the move's note of the number [number] ([moveNoteNumber]), as [dismissMoveStored] closes a notice. */
+    fun dismissMoveNote(number: Long) = model.dismissMoveNoteNumbered(number)
+
+    /**
+     * Close the notice of a change that waited of the number [number] ([waitingNoticeNumber]), the object that stands now,
+     * only where the notices above the vault's list are on show.
+     */
+    fun dismissWaitingNotice(number: Long) = model.dismissWaitingNoticeNumbered(number)
+
+    /**
+     * Undo, for the notice of a change that waited of the number [number] ([waitingNoticeNumber]) as it stands at this call,
+     * the deletion of a vault (a restore) or an ownership offer (its cancel), on the vault's row that stands for the
+     * notice's vault now ([IphoneTrustModel.undoWaitingNoticeAnswering]): once, only where the notices above the vault's
+     * list are on show, nothing is busy, no other such undo and no copy of a stored move runs, and that notice still
+     * offers it. [answer] gets the engine's answer while that content and a notice of that id still stand, or null where
+     * nothing was asked (the notice's vault gone from this device among them) or the answer came late.
+     */
+    fun undoWaitingNotice(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.undoWaitingNoticeAnswering(number, after) }
+
+    /**
+     * Ask before the items of the copy [vaultId], a vault no longer shared with this account, are copied into the
+     * personal vault ([IphoneTrustModel.askHeldSave]): only where the list of such copies is drawn and its Copy press is
+     * enabled. Nothing is copied yet.
+     */
+    fun askHeldVaultSave(vaultId: String) = model.askHeldSave(vaultId)
+
+    /**
+     * Ask before this device's copy [vaultId] is removed ([IphoneTrustModel.askHeldRemove]): only where the list of such
+     * copies is drawn and its press is enabled. Nothing is removed yet: the copy can be the only one left.
+     */
+    fun askHeldVaultRemove(vaultId: String) = model.askHeldRemove(vaultId)
+
+    /** Back on the question of the copy [vaultId]: it goes and nothing is asked ([IphoneTrustModel.backFromHeldAsk]). */
+    fun backFromHeldVaultAsk(vaultId: String) = model.backFromHeldAsk(vaultId)
+
+    /**
+     * The yes of the question before a copy: every item of [vaultId] is copied into the personal vault, once, only while
+     * that question stands for that copy ([IphoneTrustModel.saveHeldVaultAnswering]). [answer] gets the engine's answer,
+     * or null where nothing was asked. Its name does not begin with the word copy, which the iPhone's export would rename.
+     */
+    fun saveHeldVaultItems(vaultId: String, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.saveHeldVaultAnswering(vaultId, after) }
+
+    /**
+     * The yes of the question before a removal: this device's copy [vaultId] is removed, once, only while that question
+     * stands for that copy ([IphoneTrustModel.removeHeldVault]).
+     */
+    fun removeHeldVaultCopy(vaultId: String) = model.removeHeldVault(vaultId)
+
     /** Put away the open content's error ([VaultContent.dismissError]): only on the content the model hands now; with none, nothing. */
     fun dismissContentError() {
         model.content.value?.dismissError()
@@ -866,6 +931,15 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** The number of [prompt] for its rows' ids on the Sharing page ([IphoneTrustModel.incomingNumber]). */
     fun incomingNumber(prompt: AccountPrompt.IncomingVault): Long = model.incomingNumber(prompt)
 
+    /** The number of [notice] for its rows' ids above the vault's list ([IphoneTrustModel.moveStoredNumber]). */
+    fun moveStoredNumber(notice: io.silencelen.andvari.core.app.MoveStoredNotice): Long = model.moveStoredNumber(notice)
+
+    /** The number of [note] for its rows' ids above the vault's list ([IphoneTrustModel.moveNoteNumber]). */
+    fun moveNoteNumber(note: io.silencelen.andvari.core.app.MoveNote): Long = model.moveNoteNumber(note)
+
+    /** The number of [notice] for its rows' ids above the vault's list ([IphoneTrustModel.waitingNoticeNumber]). */
+    fun waitingNoticeNumber(notice: io.silencelen.andvari.core.app.WaitingNotice): Long = model.waitingNoticeNumber(notice)
+
     /**
      * Restore, on the Sharing page, the deleted shared vault [vaultId] ([IphoneTrustModel.restoreVaultAnswering]): once,
      * with the row that stands for it now, only while that row offers the restore, the page stands with no other page
@@ -1098,6 +1172,58 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /** What the content answered the last Save name of the open field, when it was not done, or null ([IphoneTrustModel.renameSaid]). */
     val renameSaid: ActionResult? get() = model.renameSaid()
+
+    /**
+     * The press that reads the shared vaults this account deleted recently, on the Sharing page
+     * ([IphoneTrustModel.openDeletedVaultsAnswering]): the content reads them once, only while the page is the one drawn,
+     * nothing is busy, no other ask of the page runs and no name field stands open. [answer] gets the content's answer
+     * while the page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun openDeletedVaults(answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openDeletedVaultsAnswering(after) }
+
+    /** Back on the open list of recently deleted shared vaults ([IphoneTrustModel.closeDeletedVaultsOnSharing]). */
+    fun closeDeletedVaults() = model.closeDeletedVaultsOnSharing()
+
+    /**
+     * Restore on the open list of recently deleted shared vaults ([IphoneTrustModel.restoreDeletedVaultAnswering]): the
+     * engine is handed the entry the list holds for [vaultId] at the tap, once, as the page's other answers are asked.
+     * [answer] gets the engine's answer while the page still stands as it was asked, or null where nothing was asked.
+     */
+    fun restoreDeletedVault(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.restoreDeletedVaultAnswering(vaultId, after) }
+
+    /** The open list of recently deleted shared vaults on the Sharing page, or null while it is closed ([IphoneTrustModel.deletedVaultsShown]). */
+    val deletedVaults: List<DeletedVaultView>? get() = model.deletedVaultsShown()
+
+    /** What the content said when it did not open the list, or null ([IphoneTrustModel.deletedVaultsSaid]). */
+    val deletedVaultsSaid: String? get() = model.deletedVaultsSaid()
+
+    /** Whether this device may restore a deleted shared vault now, as Android offers Restore ([IphoneTrustModel.deletedVaultsRestoreOffered]). */
+    val deletedVaultsRestoreOffered: Boolean get() = model.deletedVaultsRestoreOffered()
+
+    /**
+     * Move everything to a new vault, under [vaultId] on the Sharing page ([IphoneTrustModel.openMoveEverythingAnswering]):
+     * the engine opens the move's page for the row that stands for that vault at the tap, only while it offers the move
+     * and the page stands alone with nothing busy. [answer] gets the engine's answer while the page still stands as it
+     * was asked, or null where nothing was asked or the answer came late.
+     */
+    fun openMoveEverything(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openMoveEverythingAnswering(vaultId, after) }
+
+    /** A move asked from the move's page runs now, its page standing or not ([IphoneTrustModel.moveRuns]). */
+    val moveRuns: Boolean get() = model.moveRuns()
+
+    /** Close on the move's page of the opening [number] ([IphoneTrustModel.closeMoveEverythingOnPage]), not while it runs. */
+    fun closeMoveEverything(number: Long) = model.closeMoveEverythingOnPage(number)
+
+    /**
+     * The main way on of the move's page of the opening [number] ([IphoneTrustModel.moveEverythingAnswering]): with the
+     * typed [name] and the user ids [ticks] the form held ticked at the tap. [answer] gets the engine's answer while the
+     * opening still stands, or null where nothing ran or the answer came late.
+     */
+    fun moveEverything(number: Long, name: String, ticks: Set<String>, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.moveEverythingAnswering(number, name, ticks, after) }
 
     /**
      * Continue on the page of a link opened while signed in ([IphoneTrustModel.acknowledgeOpenedKeyChange]): the engine
@@ -1356,6 +1482,15 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun approveDeviceLink(number: Long, password: String, answer: (ProofResult?) -> Unit) =
         answerOnce(answer) { after -> model.approveDeviceLinkAnswering(number, password, after) }
+
+    /**
+     * Approve with fingerprint or face on the page of the device link of [number]
+     * ([IphoneTrustModel.approveDeviceLinkWithBiometricsAnswering]): the system's prompt names the new device, once, only
+     * while that link stands on its step of approval with fingerprint or face offered and no approval is awaited.
+     * [answer] gets the engine's answer, or null where nothing was asked of the engine.
+     */
+    fun approveDeviceLinkWithBiometrics(number: Long, answer: (ProofResult?) -> Unit) =
+        answerOnce(answer) { after -> model.approveDeviceLinkWithBiometricsAnswering(number, after) }
 
     /**
      * Make the kit again on its step NOT_MADE ([IphoneTrustModel.retryKitAnswering]): the engine takes the master

@@ -722,6 +722,34 @@ class IphoneCompareCodesTest {
         b.crashes.none()
     }
 
+    /** Attack: the number of a comparison the engine ended by itself kept while the vault stays open, or the Sharing presses renumbered for it. */
+    @Test
+    fun aComparisonTheEngineEndsLeavesNoNumberAndTheSharingPressesKeepTheirIds() {
+        val b = Bed(FakeScene.VAULTS)
+        b.sharingWithContacts()
+        val gone = b.addReady("Aaron", "314159")
+        b.addReady("Abby", "271828")
+        val before = b.compareTaps()
+        assertTrue(before.size >= 2, "the bed: two presses: $before")
+        b.openByEngine(gone.userId)
+        b.ready()
+        assertTrue(IphoneCompareRows.CLOSE in b.page(), "the bed: the comparison is drawn")
+        b.number()
+        val row =assertNotNull(b.api.snapshot.account?.contacts?.contacts?.firstOrNull { it.userId == gone.userId }, "the bed: listed")
+        b.m.run({ contacts.removeContact(row) })
+        b.seen()
+        assertNull(b.comparing(), "the bed: the engine ended the comparison")
+        assertNotNull(b.api.snapshot.account, "the bed: the vault stays open")
+        assertNull(b.m.compareNumberNow, "no number held for an ended comparison")
+        val stays = b.compareIdOf("Abby")
+        repeat(3) {
+            b.seen()
+            assertEquals(stays, b.compareIdOf("Abby"), "snapshot ${it + 1}: the press keeps its id")
+        }
+        assertNull(b.m.compareNumberNow, "still none")
+        b.crashes.none()
+    }
+
     private companion object {
         const val COMPARE_AT = "vault.sharing.compare"
         const val COMPARE_TITLE = "vault.sharing.compare.title"

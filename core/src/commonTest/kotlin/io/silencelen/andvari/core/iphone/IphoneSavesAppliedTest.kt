@@ -546,6 +546,27 @@ class IphoneSavesAppliedTest {
         b.crashes.none()
     }
 
+    /** Attack: an answer with a message that arrives once both groups went is held and stands above a later list. */
+    @Test
+    fun aLateFailureAfterBothGroupsWentHoldsNothing() {
+        val b = Bed()
+        b.api.applied = listOf(A)
+        b.seen()
+        val g = CompletableDeferred<ActionResult>()
+        b.api.gate = g
+        b.tap(b.undo(0))
+        b.api.applied = emptyList()
+        b.api.pending = emptyList()
+        g.complete(ActionResult.Failed("k9-refused"))
+        b.api.gate = null
+        b.api.pending = CHECK
+        b.api.fake.fakeContent!!.seedNote(FakeVaultContent.PERSONAL_VAULT_ID, "k9-emit-one", "k9-body")
+        b.seen()
+        assertTrue(b.ids().any { it.startsWith("$PENDING.") }, "the bed: a later list")
+        assertTrue(SAID !in b.ids(), "no line above the later list")
+        b.crashes.none()
+    }
+
     /** Attack: the said line let go while one group still has a login, or by drawing the rows. */
     @Test
     fun theSaidLineStandsWhileOneGroupHasALogin() {

@@ -120,7 +120,7 @@ private class LockBed(scene: FakeScene = FakeScene.LOCKED) {
         const val END = "lock.end"
         const val SIGN_IN_AGAIN = "lock.signInAgain"
         const val SIGN_OUT = "lock.signOut"
-        const val FORGET = "lock.forget.notDrawn"
+        const val FORGET = "lock.forget.forget"
         const val DELETION = "lock.deletion.notDrawn"
     }
 }
@@ -181,9 +181,6 @@ class IphoneLockRowsTest {
         assertEquals(IphonePressStyle.SECOND, again.style, "a second-style press")
         ended.crashes.none()
 
-        val quiet: List<Triple<String, String, (LockBed) -> Unit>> = listOf(
-            Triple("damaged record", LockBed.FORGET) { c -> c.lockWith(c.other(), card = InstanceCardState.Damaged()) },
-        )
         // The offer to forget after an unknown deletion is drawn now: where the engine gives no check, nothing stands in its place.
         val unknown = LockBed()
         unknown.lockWith(unknown.other(deletion = true))
@@ -192,20 +189,15 @@ class IphoneLockRowsTest {
         assertTrue(uids.none { it == LockBed.DELETION || it.endsWith(".notDrawn") || it.startsWith("lock.deletionForget") }, "no offer and no quiet line: $uids")
         assertEquals(plainPresses, unknown.presses(ul).map { it.id }, "unknown deletion: no press of its own")
         unknown.crashes.none()
-        for ((what, id, make) in quiet) {
-            val c = LockBed()
-            make(c)
-            val ql = c.list()
-            val qids = c.ids(ql)
-            assertEquals(1, qids.count { it == id }, "$what: its one quiet line: $qids")
-            assertEquals(1, qids.count { it.endsWith(".notDrawn") }, "$what: no other quiet line: $qids")
-            val line = c.row<IphoneRow.Line>(id, ql)
-            assertEquals(IphoneLineLook.QUIET, line.look, "$what: quiet")
-            assertSame(IphonePlaceholder.SCREEN_NOT_DRAWN, placeholderOf(line.text, what))
-            assertEquals(plainPresses, c.presses(ql).map { it.id }, "$what: no press of its own")
-            assertEquals(qids.distinct(), qids, "$what: no id twice")
-            c.crashes.none()
-        }
+        // A damaged record: no quiet line; the forget press stands where Android draws its button.
+        val damaged = LockBed()
+        damaged.lockWith(damaged.other(), card = InstanceCardState.Damaged())
+        val dl = damaged.list()
+        val dids = damaged.ids(dl)
+        assertTrue(dids.none { it.endsWith(".notDrawn") }, "damaged record: no quiet line: $dids")
+        assertEquals(listOf(LockBed.UNLOCK, LockBed.FORGET, LockBed.SIGN_OUT).sorted(), damaged.presses(dl).map { it.id }.sorted(), "damaged record: the forget press beside the plain ones")
+        assertEquals(dids.distinct(), dids, "damaged record: no id twice")
+        damaged.crashes.none()
         b.crashes.none()
     }
 

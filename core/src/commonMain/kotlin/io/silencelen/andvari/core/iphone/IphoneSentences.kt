@@ -313,6 +313,18 @@ internal object IphoneApproved {
     const val MEMBERS_MAY_BE_INCOMPLETE_WHY = "An item in this vault mentions history the server hasn't shown, so there may be members this device can't see."
 }
 
+/**
+ * Words the design itself gives where the shared code's copy has no key for them, which an iPhone screen says as the
+ * Android app does (a plain constant there too). They are the design's, not words approved beside it.
+ */
+internal object IphoneDesignWords {
+    /**
+     * {0} the new device's name, {1} its platform. The title of the system prompt that approves a new device with
+     * fingerprint or face, in design §8.2 step 5's words; a system prompt cannot show the placeholder style.
+     */
+    const val DEVICE_APPROVAL_PROMPT = "Add {0} ({1})?"
+}
+
 /** A line with a count before its noun: [one], whose words carry the 1 and the noun for one, when [n] is 1; otherwise [many] with [slots] and then the count, which is its last value. */
 internal fun counted(n: Long, many: IphonePlaceholder, one: IphonePlaceholder, vararg slots: String): IphoneText =
     if (n == 1L) IphoneText.ph(one, *slots) else IphoneText.ph(many, *slots, n.toString())
@@ -402,6 +414,8 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     BACK("back", words = "Back"),
     START_OVER("start over", words = "Start over"),
     DISMISS("dismiss", words = "Close"),
+    MOVE_STORED_COPY("copy them into the new vault", words = "Copy them into the new vault"),
+    WAITING_UNDO_VAULT_GONE("this vault is not on this device now; nothing was changed"),
     RESUME_OPERATOR_HELP("resume the request for the operator's help", words = "Check on your request for help"),
     NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "The server signed this device out. That happens when this device is removed from your account, when your master password is changed or reset on another device, or when the operator turns your account off. To use your account here, sign in again."),
     NOTICE_OPERATOR_NEEDS_COMPUTER("notice: this account now runs the server, so this phone signed it out; use the desktop app or the command-line tool", words = "This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),
@@ -473,6 +487,8 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     VAULT_OWNER("owner", words = "Owner: {0}"),
     VAULT_REMOVED_BY_OWNER("the owner removed you from this vault", words = "The owner removed you from this vault."),
     VAULT_DELETED_IN_GRACE("deleted; can be restored until", words = "Deleted. It can be restored until {0}."),
+    RECENTLY_DELETED("recently deleted shared vaults", words = "Recently deleted shared vaults"),
+    RECENTLY_DELETED_NONE("no shared vault deleted recently", words = "No shared vault was deleted recently."),
     VAULT_HELD_UNTIL("this device keeps a copy until", words = "This device keeps a copy until {0}."),
     VAULT_OFFER("ownership offered to", words = "{0} has been asked to become this vault's owner."),
     VAULT_OFFER_TO_YOU("you were offered this vault's ownership", words = "You've been asked to become this vault's owner. As its owner you would manage its members, and only you could rename it, hand it over or delete it."),
@@ -483,6 +499,16 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     VAULT_RENAME("rename this vault", words = "Rename"),
     VAULT_RENAME_SAVE("save the new name", words = "Save name"),
     VAULT_RENAME_NOT_DONE("the vault was not renamed", words = "The vault wasn't renamed."),
+    MOVE_CONNECT_FIRST("connect with this person first", words = "Connect with this person first."),
+    MOVE_PROGRESS("copied (n) of (total)", words = "Copied {0} of {1}"),
+    MOVE_REMOVING("being removed, and not added to the new vault", words = "{0} is removed from the old vault first, and isn't added to the new vault."),
+    MOVE_STOPPED_REMOVING_MEMBER("the move stopped while removing the member from the old vault", words = "The move stopped while removing the member from the old vault."),
+    MOVE_STOPPED_MAKING_VAULT("the move stopped while making the new vault", words = "The move stopped while making the new vault."),
+    MOVE_STOPPED_COPYING("the move stopped while copying the items", words = "The move stopped while copying the items."),
+    MOVE_STOPPED_ADDING_MEMBERS("the move stopped while adding the members to the new vault", words = "The move stopped while adding the members to the new vault."),
+    MOVE_STOPPED_DELETING_OLD("the move stopped while deleting the old vault", words = "The move stopped while deleting the old vault."),
+    MOVE_FINISHED_INTO("moved into the new vault (vault), items copied (n)", words = "Done. {1} items are in “{0}” now."),
+    MOVE_FINISHED_INTO_ONE("done: one item is in the new vault now (vault)"),
     VAULT_CREATE("create a shared vault", words = "Create a shared vault"),
     PROMPTS("waiting for your answer", words = "Waiting for your answer"),
     VAULT_RESTORE("restore", words = "Restore"),
@@ -492,6 +518,10 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     VAULT_CANCEL_OFFER("cancel the offer", words = "Cancel the offer"),
     VAULT_SAVE_ELSEWHERE("save its items in my own vault", words = "Copy its items to your personal vault"),
     HELD_REMOVE_CONFIRM("remove this device's copy? the server is not told", words = "Remove this vault's copy from this device? Nothing is sent to the server."),
+    RECENTLY_REMOVED("recently removed", words = "No longer shared with you"),
+    COPYING("copying items"),
+    HELD_ITEM_COUNT("items"),
+    HELD_COPY_TO_PERSONAL("copy its items to your personal vault", words = "Copy its items to your personal vault"),
     VAULT_MEMBERS("members", words = "Members"),
     VAULT_MEMBERS_OF("members of", words = "Members of “{0}”"),
     LINK_ROLE_SWITCH("switch between reader and writer", words = "Change role"),
@@ -591,6 +621,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     DEVICE_LINK_CHANGED_ELSEWHERE("the master password was changed on another device meanwhile; nothing was approved", words = "Your master password was changed on another device meanwhile. Nothing was approved."),
     DEVICE_LINK_APPROVE("approve adding (name, platform)"),
     DEVICE_LINK_APPROVE_BUTTON("approve", words = "Add this device"),
+    DEVICE_LINK_APPROVE_BIOMETRIC("approve with fingerprint or face", words = "Approve with fingerprint or face"),
     DEVICE_LINK_APPROVED("approved, waiting for the new device's password", words = "Approved. Now enter your master password on {0}."),
     DEVICE_LINK_APPROVED_NEXT("the new device now asks for your master password; it shows in Your devices once it has signed in", words = "The new device shows in Your devices once it has signed in."),
     KIT_MAKING("making your recovery kit", words = "Making your recovery kit…"),
@@ -797,6 +828,8 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- the Trust Gate ----
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
     OPERATOR_KEY("operator key", words = "Operator key"),
+    SERVER_SECTION("server", words = "Server"),
+    CARD_SEQ("the server's identity card, number (n) in its chain", words = "Identity card number {0}"),
     FOLLOW_MOVE("follow the move", words = "Use the new address"),
     FORGET_OTHER_SERVER("forget the server at the new address", words = "Forget the server at the new address"),
     KIND_CHANGE_PUT_OFF("put off: andvari asks about this server's change again the next time you unlock; until then the server's old kind stays in force", words = "andvari asks about this server's change again the next time you unlock. Until then, the server's old kind stays in force."),

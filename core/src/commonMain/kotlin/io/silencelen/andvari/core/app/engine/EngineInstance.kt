@@ -201,10 +201,10 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
     override fun forgetServerCheck(instance: InstanceSnapshot): io.silencelen.andvari.core.app.ForgetServerCheck? {
         if (app.phase == AppPhase.STARTING || onShow().none { it === instance }) return null
         val origin = instance.label.origin
-        val (stopped, count, open) = app.stopForForgetting(origin)
+        val (stopped, count, open, onlyLock) = app.stopForForgetting(origin)
         val s = forgetShown
-        if (s != null && s.origin == origin && s.restoredStop == stopped && s.unsentChanges == count && s.open == open) return s
-        return io.silencelen.andvari.core.app.ForgetServerCheck(origin, stopped, count, open).also { forgetShown = it }
+        if (s != null && s.origin == origin && s.restoredStop == stopped && s.unsentChanges == count && s.open == open && s.onlyLockHidesCount == onlyLock) return s
+        return io.silencelen.andvari.core.app.ForgetServerCheck(origin, stopped, count, open, onlyLock).also { forgetShown = it }
     }
 
     /** [forgetServerConfirmed]: only the check on show for a server on show lets a stopped copy there go. */
@@ -413,7 +413,8 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
 
     private suspend fun forgetServerAsked(instance: InstanceSnapshot): PlainResult {
         if (app.phase == AppPhase.STARTING || onShow().none { it === instance }) return PlainResult.STALE
-        // A stopped copy held there goes only after the person confirmed the check that asked about the backup file.
+        // A stopped copy held there, or changes not sent that would go with a copy there (counted or not), go only after the
+        // person confirmed the check that asked about them.
         if (forgetServerCheck(instance)?.needsConfirmation != false) return PlainResult.UNSENT_NOT_CONFIRMED
         return forgetServerNow(instance)
     }

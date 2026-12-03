@@ -137,17 +137,23 @@ class IphoneVaultAboveRowsTest {
         else -> emptyList()
     }
 
-    /** Where the phone has a press for [card] above its open vault. */
-    private fun hasPress(card: InstanceCardState): Boolean =
-        card is InstanceCardState.Stopped || card is InstanceCardState.Damaged || card is InstanceCardState.Moved || card is InstanceCardState.KindChanged
+    /** Where the changed-server screen has a press for [card] that the open vault does not draw yet. */
+    private fun hasPress(card: InstanceCardState): Boolean = card is InstanceCardState.Moved || card is InstanceCardState.KindChanged
+
+    /** Where the open vault with nothing over it draws "Forget this server" for [card]. */
+    private fun forgets(card: InstanceCardState): Boolean = card is InstanceCardState.Stopped || card is InstanceCardState.Damaged
 
     private fun text(r: IphoneRow): String = when (r) {
         is IphoneRow.Line -> shown(r.text)
         is IphoneRow.Title -> shown(r.text)
+        is IphoneRow.Press -> shown(r.label)
         else -> error("not a line: ${r.id}")
     }
 
-    /** Attack: a card above the open vault draws a press or a question, other texts or looks, or no word where a press stands. */
+    /**
+     * Attack: a card above the open vault draws a press or a question other than the closed "Forget this server" of a
+     * stopped or damaged server, other texts or looks, or no word where a press stands.
+     */
     @Test
     fun everyCardIsDrawnAsItsLinesOnly() {
         val scenes = listOf(
@@ -161,12 +167,16 @@ class IphoneVaultAboveRowsTest {
             val instance = assertNotNull(s.instance, "$scene: the bed: a server")
             val card = instance.card
             val above = b.above()
-            assertTrue(above.none { it is IphoneRow.Press }, "$scene: no press above the search")
+            val forgetPress = "vault.card.forget.forget"
+            assertEquals(if (forgets(card)) listOf(forgetPress) else emptyList(), above.filter { it is IphoneRow.Press }.map { it.id }, "$scene: the presses above the search")
             val cardRows = above.filter { it.id.startsWith("vault.card.") }
-            val want = cardWords(card, instance.label.origin) + if (hasPress(card)) listOf("vault.card.notDrawn" to shown(IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN))) else emptyList()
+            val quiet = if (hasPress(card)) listOf("vault.card.notDrawn" to shown(IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN))) else emptyList()
+            val forget = if (forgets(card)) listOf(forgetPress to shown(IphoneText.of(CopyKey.FORGET_THIS_SERVER))) else emptyList()
+            val want = cardWords(card, instance.label.origin) + quiet + forget
             assertEquals(want, cardRows.map { it.id to text(it) }, "$scene")
             for (r in cardRows) {
                 when {
+                    r.id == forgetPress -> assertTrue(assertIs<IphoneRow.Press>(r).enabled, "$scene: the press is drawn on")
                     r.id == "vault.card.notDrawn" -> notDrawn(assertIs(r))
                     r is IphoneRow.Line && card is InstanceCardState.Stopped -> assertEquals(IphoneLineLook.ERROR, r.look, "$scene ${r.id}")
                     r is IphoneRow.Line -> assertEquals(IphoneLineLook.PLAIN, r.look, "$scene ${r.id}")
@@ -318,8 +328,9 @@ class IphoneVaultAboveRowsTest {
             if (!c.shows()) continue
             shown++
             val a = assertNotNull(c.snapshot().account)
-            val rest = a.kitAfterMove != null || a.unfinishedMoves.isNotEmpty() || a.movesStoredOutside.isNotEmpty() || a.moveNotes.isNotEmpty() ||
-                a.waitingNotices.isNotEmpty() || a.prompts.isNotEmpty()
+            // The notices of a move stored outside it, a move's notes and the notices of changes that waited are drawn:
+            // they hold no quiet line.
+            val rest = a.kitAfterMove != null || a.unfinishedMoves.isNotEmpty() || a.prompts.isNotEmpty()
             assertEquals(if (rest) 1 else 0, c.above(l).count { it.id == "vault.above.notDrawn" }, "$scene")
         }
         assertTrue(shown > 0, "some scene opens the vault")
