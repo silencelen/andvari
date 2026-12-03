@@ -41,6 +41,9 @@ enum class IphoneScreenPart {
     /** The second of a device link's page ([IphoneTrustModel.deviceLinkBeat]): its time left is read again. */
     DEVICE_LINK_BEAT,
 
+    /** Whether a move asked from the move's page runs ([IphoneTrustModel.moveRunOut]): its end redraws the presses it drew off. */
+    MOVE_RUN,
+
     /**
      * The form of the list on show changed (a tick, a pick, an echoed text, a reset number, a press that became busy or
      * free, a line the form says): the list is read again, and the model's snapshot is as it was. It names no flow of
@@ -70,6 +73,7 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
     IphoneScreenPart.FORGET_UNKNOWN_ASKED to model.forgetUnknownAsked,
     IphoneScreenPart.NAME_ASK to model.nameAsk,
     IphoneScreenPart.DEVICE_LINK_BEAT to model.deviceLinkBeat,
+    IphoneScreenPart.MOVE_RUN to model.moveRunOut,
 )
 
 /**

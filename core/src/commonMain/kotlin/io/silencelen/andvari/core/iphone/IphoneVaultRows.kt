@@ -1039,11 +1039,12 @@ internal object IphoneVaultRows {
      * A notice of a change that waited, as Android draws it: its line and the member it names, plain; where the engine
      * offers no acts on these notices ([IphoneTrustModel.waitingActs]), nothing more. Otherwise the refusal of an undo
      * said under it ([IphoneTrustModel.waitingNoticeSaid]); where Android draws an undo ([undoDrawn]), the quiet press of a
-     * restore or of an offer's cancel ([IphoneActions.undoWaitingNotice]), or, for an undo that needs the members' page,
-     * one quiet line in its place; and Close ([IphoneActions.dismissWaitingNotice]). The presses are enabled while nothing
-     * is busy and a content is handed ([acts]); the undo also only while no undo or copy of a notice runs ([free]). Neither
-     * asks first, as on Android. The ids carry the notice's own number ([IphoneActions.waitingNoticeNumber]), never its
-     * place.
+     * restore or of an offer's cancel ([IphoneActions.undoWaitingNotice]), which acts at once as on Android, or of a
+     * member's removal or role back, which only asks ([IphoneActions.askWaitingUndo]) and whose question then stands in
+     * the press's place ([waitingUndoAskRow]); for the addition back, one quiet line in its place; and Close
+     * ([IphoneActions.dismissWaitingNotice]). The presses are enabled while nothing is busy, a content is handed and no
+     * undo or copy of a notice runs ([free]). The ids carry the notice's own number
+     * ([IphoneActions.waitingNoticeNumber]), never its place.
      */
     private fun waitingNoticeRows(form: IphoneForm, model: IphoneTrustModel, n: WaitingNotice, s: AppSnapshot, actions: IphoneActions, acts: Boolean, free: Boolean): List<IphoneRow> {
         val number = actions.waitingNoticeNumber(n)
@@ -1057,21 +1058,52 @@ internal object IphoneVaultRows {
             val label = when (n.undo) {
                 WaitingUndo.RESTORE_VAULT -> IphonePlaceholder.VAULT_RESTORE
                 WaitingUndo.CANCEL_OFFER -> IphonePlaceholder.VAULT_CANCEL_OFFER
+                WaitingUndo.REMOVE_MEMBER -> IphonePlaceholder.VAULT_REMOVE_MEMBER
+                WaitingUndo.CHANGE_ROLE_BACK -> IphonePlaceholder.ROLE_CHANGE_CONFIRM
                 else -> null
             }
-            if (label != null) {
-                rows += form.press("$at.undo", IphoneSentences.placeholder(label), null, IphonePressStyle.QUIET, !s.busy && free, false, emptyList()) { _, run ->
-                    actions.undoWaitingNotice(number) { run.done() }
-                }
-            } else {
+            val asks = n.undo == WaitingUndo.REMOVE_MEMBER || n.undo == WaitingUndo.CHANGE_ROLE_BACK
+            if (label == null) {
                 rows += IphoneRow.Line("$at.undo.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+            } else if (asks && model.waitingUndoAsked(n)) {
+                rows += waitingUndoAskRow(form, n, "$at.undo.ask", IphoneSentences.placeholder(label), number, actions, !s.busy && free)
+            } else {
+                rows += form.press("$at.undo", IphoneSentences.placeholder(label), null, IphonePressStyle.QUIET, !s.busy && free, false, emptyList()) { _, run ->
+                    if (asks) {
+                        actions.askWaitingUndo(number)
+                        run.done()
+                    } else {
+                        actions.undoWaitingNotice(number) { run.done() }
+                    }
+                }
             }
         }
-        rows += form.press("$at.close", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, !s.busy && acts, false, emptyList()) { _, run ->
+        rows += form.press("$at.close", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, !s.busy && free, false, emptyList()) { _, run ->
             actions.dismissWaitingNotice(number)
             run.done()
         }
         return rows
+    }
+
+    /**
+     * The question an undo on a member asks first, as Android asks it, in the place of the undo's press, its id [at]: for
+     * a removal the engine's warning, for a role back the person [n] names and the role it names with what that role
+     * allows, as the Sharing page asks them; its yes with the undo's own [label] ([IphoneActions.confirmWaitingUndo]),
+     * enabled by [free], and its Cancel ([IphoneActions.cancelWaitingUndo]).
+     */
+    private fun waitingUndoAskRow(form: IphoneForm, n: WaitingNotice, at: String, label: IphoneText, number: Long, actions: IphoneActions, free: Boolean): IphoneRow {
+        val yes = form.press("$at.${IphoneSharingRows.COPY_YES}", label, null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+            actions.confirmWaitingUndo(number) { run.done() }
+        }
+        val no = form.press("$at.${IphoneSharingRows.COPY_NO}", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+            actions.cancelWaitingUndo(number)
+            run.done()
+        }
+        val back = n.roleBack
+        if (n.undo != WaitingUndo.CHANGE_ROLE_BACK || back == null) return IphoneRow.Ask(at, IphoneSharingRows.memberRemoveQuestion(), emptyList(), yes, no, false)
+        val who = n.names?.let { IphoneSharingRows.personLine(it) } ?: CopyKey.MEMBER_UNVERIFIED.english
+        val (question, allows) = IphoneSharingRows.roleChangeQuestion(who, back, "$at.${IphoneSharingRows.ROLE_ALLOWS}")
+        return IphoneRow.Ask(at, question, listOf(allows), yes, no, false)
     }
 
     /**

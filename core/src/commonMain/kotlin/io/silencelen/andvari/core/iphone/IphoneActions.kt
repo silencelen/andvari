@@ -488,6 +488,25 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         answerOnce(answer) { after -> model.undoWaitingNoticeAnswering(number, after) }
 
     /**
+     * The undo press of the notice of a change that waited of the number [number] where it removes a member again or
+     * changes a role back ([IphoneTrustModel.askWaitingUndo]): its question opens under that notice, in place of any other
+     * such question, and its hold starts. The engine is asked nothing.
+     */
+    fun askWaitingUndo(number: Long) = model.askWaitingUndo(number)
+
+    /**
+     * The yes of that question ([IphoneTrustModel.confirmWaitingUndoAnswering]): after the hold, once, while the question
+     * stands for that very notice, the member's removal or role change on the vault's members list. [answer] gets the
+     * engine's answer while that content and a notice of that id still stand, or null where nothing was asked (the member
+     * not listed among them) or the answer came late.
+     */
+    fun confirmWaitingUndo(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmWaitingUndoAnswering(number, after) }
+
+    /** The question's Cancel: the question of the notice of the number [number] closes, and nothing is asked ([IphoneTrustModel.cancelWaitingUndo]). */
+    fun cancelWaitingUndo(number: Long) = model.cancelWaitingUndo(number)
+
+    /**
      * Ask before the items of the copy [vaultId], a vault no longer shared with this account, are copied into the
      * personal vault ([IphoneTrustModel.askHeldSave]): only where the list of such copies is drawn and its Copy press is
      * enabled. Nothing is copied yet.

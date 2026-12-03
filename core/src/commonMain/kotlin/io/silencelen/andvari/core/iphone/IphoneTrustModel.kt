@@ -2176,12 +2176,14 @@ class IphoneTrustModel(
     }
 
     /**
-     * The list of copies no longer shared leaves view by the model's own act (another page of the vault comes in front of
-     * it, or the model locks), with no new snapshot to follow: its question goes at once, so that it never stands unseen
-     * and never comes back with the list, its yes ready to remove the copy.
+     * The bare vault list leaves view by the model's own act (another page of the vault comes in front of it, the app goes
+     * away, or the model locks), with no new snapshot to follow: the question of its list of copies no longer shared and
+     * the question of an undo on a member of a notice above it ([waitingUndoAskNow]) go at once, so that neither stands
+     * unseen nor comes back with the list, its yes ready to act.
      */
     private fun letGoHeldAsk() {
         heldAskNow = null
+        waitingUndoAskNow = null
     }
 
     /** The content on show, its state and the copy of [vaultId] it holds. */
@@ -3129,6 +3131,7 @@ class IphoneTrustModel(
         val undo = notice.undo
         if (undo != WaitingUndo.RESTORE_VAULT && undo != WaitingUndo.CANCEL_OFFER) return null
         val s = snapshotOrNull() ?: return null
+        waitingUndoAskNow = null
         waitingNoticeSaid.remove(notice.noticeId)
         val row = s.account?.vaults?.firstOrNull { it.vaultId == notice.vaultId }
         if (row == null) {
@@ -3160,14 +3163,199 @@ class IphoneTrustModel(
         !closed && listedContent() === asked.content && waitingNoticeFor(asked.notice.noticeId) != null
 
     /**
+     * The question an undo on a member asks first, as Android asks it: by the notice's own id, never its place or its
+     * number alone, with the undo it offered, the content it was asked in, and the model's clock when it opened (lowered
+     * where the clock went back since).
+     */
+    private class WaitingUndoAsk(val noticeId: String, val undo: WaitingUndo, val content: GuardedContent, var shownAtMs: Long)
+
+    /**
+     * The one question of an undo on a member that stands, for every notice; null while none does. It goes at its Cancel,
+     * at its notice's Close, when a run of a notice's undo starts, in [followWaitingUndoAsk], and whenever the model
+     * itself takes the bare vault list out of view or locks ([letGoHeldAsk]).
+     */
+    private var waitingUndoAskNow: WaitingUndoAsk? = null
+
+    /**
+     * Whether [notice] offers an undo that asks first, as Android's: the member's removal or the change of their role back
+     * to a role a member can be given, with the member named.
+     */
+    private fun memberUndoOffered(notice: WaitingNotice): Boolean = notice.memberId != null && when (notice.undo) {
+        WaitingUndo.REMOVE_MEMBER -> true
+        WaitingUndo.CHANGE_ROLE_BACK -> notice.roleBack == RoleInVault.WRITER || notice.roleBack == RoleInVault.READER
+        else -> false
+    }
+
+    /**
+     * The undo press of a notice whose undo asks first: the engine is asked nothing. Only for the notice of the number
+     * [number] as it stands now, while the notices above the list are on show, nothing is busy, the engine offers the acts
+     * on these notices and no undo of a notice or copy of a stored move runs, its question opens in place of any other
+     * such question, and its hold starts anew. The undo is asked only at its yes ([confirmWaitingUndoAnswering]).
+     */
+    internal fun askWaitingUndo(number: Long) {
+        if (noticeActRuns) return
+        val shown = aboveNoticesOnShow() ?: return
+        if (appBusy()) return
+        if (waitingActs() == null) return
+        val notice = waitingNoticeAt(number) ?: return
+        val undo = notice.undo ?: return
+        if (!memberUndoOffered(notice)) return
+        waitingUndoAskNow = WaitingUndoAsk(notice.noticeId, undo, shown, signOutHoldNow())
+    }
+
+    /**
+     * Whether the question [ask] may stand: the model is not closed, the notices above the list are on show in the
+     * content it was asked in, and a notice stands with its id that still offers the same undo.
+     */
+    private fun waitingUndoAskStands(ask: WaitingUndoAsk): Boolean {
+        if (closed) return false
+        val shown = aboveNoticesOnShow() ?: return false
+        if (ask.content !== shown) return false
+        val standing = waitingNoticeFor(ask.noticeId) ?: return false
+        return standing.undo == ask.undo && memberUndoOffered(standing)
+    }
+
+    /**
+     * Whether the question of an undo on a member stands for [notice], the very notice that stands with its id now, while
+     * no undo of a notice or copy of a stored move runs. A question that may no longer stand goes here.
+     */
+    internal fun waitingUndoAsked(notice: WaitingNotice): Boolean {
+        val ask = waitingUndoAskNow ?: return false
+        if (noticeActRuns || !waitingUndoAskStands(ask)) {
+            waitingUndoAskNow = null
+            return false
+        }
+        return ask.noticeId == notice.noticeId && waitingNoticeFor(ask.noticeId) === notice
+    }
+
+    /** Each snapshot: the question goes once its notice is closed, no longer stands with that id and that undo, or its content went. */
+    private fun followWaitingUndoAsk() {
+        val ask = waitingUndoAskNow ?: return
+        if (!waitingUndoAskStands(ask)) waitingUndoAskNow = null
+    }
+
+    /** The question [ask] has been on show for at least [SIGN_OUT_SECOND_YES_HOLD_MS], as [memberRemoveAskHoldOver] counts it. */
+    private fun waitingUndoAskHoldOver(ask: WaitingUndoAsk): Boolean {
+        val t = signOutHoldNow()
+        if (t < ask.shownAtMs) {
+            ask.shownAtMs = t
+            return false
+        }
+        return t - ask.shownAtMs >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /** The question's Cancel: the question of the notice of the number [number] closes, and nothing is asked. */
+    internal fun cancelWaitingUndo(number: Long) {
+        val ask = waitingUndoAskNow ?: return
+        val notice = waitingNoticeAt(number) ?: return
+        if (notice.noticeId == ask.noticeId) waitingUndoAskNow = null
+    }
+
+    /** The answer of an undo on a member that the members list of the notice's vault does not hold: nothing was sent. */
+    private object MemberNotListed : IntentResult {
+        override val done: Boolean get() = false
+        override val trouble: Trouble? get() = null
+        override val sentence: CopyKey? get() = null
+    }
+
+    /**
+     * The question's yes: inside the hold it does nothing and leaves the question open. After the hold the question
+     * closes, and the undo runs as Android runs it, in one run under [waitingUndoRun]: on the row of the notice's vault
+     * that stands now, found by the vault's id (gone: said under the notice, nothing sent); the vault's members list is
+     * opened where the engine holds none for that vault ([undoOnMember]), and the member it lists with the account id the
+     * notice names is removed ([SharedVaultsApi.removeMember]) or given the role the notice names back
+     * ([SharedVaultsApi.changeRole]), that very row object. Only for the notice of the number [number] as it stands now,
+     * while the question stands for that notice ([waitingUndoAskStands]), nothing is busy, the engine offers the acts on
+     * these notices and no other undo and no copy of a stored move runs. A member not listed and an answer not done are
+     * said under the notice that stands with the same id, while the content it was asked in is still handed. Null is
+     * answered wherever nothing is launched.
+     */
+    internal fun confirmWaitingUndoAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        val ask = waitingUndoAskNow ?: return null
+        val notice = waitingNoticeAt(number) ?: return null
+        if (ask.noticeId != notice.noticeId) return null
+        if (!waitingUndoAskStands(ask)) {
+            waitingUndoAskNow = null
+            return null
+        }
+        if (!waitingUndoAskHoldOver(ask)) return null
+        if (noticeActRuns) return null
+        val shown = aboveNoticesOnShow() ?: return null
+        if (appBusy()) return null
+        if (waitingActs() == null) return null
+        val memberId = notice.memberId ?: return null
+        val back = when (notice.undo) {
+            WaitingUndo.REMOVE_MEMBER -> null
+            WaitingUndo.CHANGE_ROLE_BACK -> when (notice.roleBack) {
+                RoleInVault.WRITER -> MemberRole.WRITER
+                RoleInVault.READER -> MemberRole.READER
+                else -> return null
+            }
+            else -> return null
+        }
+        val s = snapshotOrNull() ?: return null
+        waitingUndoAskNow = null
+        waitingNoticeSaid.remove(notice.noticeId)
+        val row = s.account?.vaults?.firstOrNull { it.vaultId == notice.vaultId }
+        if (row == null) {
+            waitingNoticeSaid[notice.noticeId] = shown to Said(placeOf(s), null, Words.ph(IphonePlaceholder.WAITING_UNDO_VAULT_GONE))
+            return null
+        }
+        val asked = WaitingUndoRun(shown, number, notice)
+        waitingUndoRun = asked
+        val job = try {
+            runSaying<IntentResult>({ undoOnMember(row, memberId, back) }, { null }) { r ->
+                if (waitingUndoHolds(asked)) {
+                    val now = snapshotOrNull()
+                    if (r === MemberNotListed) {
+                        now?.let { waitingNoticeSaid[notice.noticeId] = shown to Said(placeOf(it), null, Words.ph(IphonePlaceholder.WAITING_UNDO_MEMBER_NOT_LISTED)) }
+                    } else if (r is VaultActionResult) {
+                        if (!r.done) now?.let { waitingNoticeSaid[notice.noticeId] = shown to Said(placeOf(it), r, wordsFor(r) ?: Words.ofResult()) }
+                        after(r)
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            if (waitingUndoRun === asked) waitingUndoRun = null
+            throw t
+        }
+        job.invokeOnCompletion { if (waitingUndoRun === asked) waitingUndoRun = null }
+        return job
+    }
+
+    /**
+     * The undo on a member as Android's: the members list of [row]'s vault is opened where the engine holds none for that
+     * vault (an answer not done ends it here); the member it lists with the account id [memberId] is removed, or given
+     * the role [back] where one is named; none listed: [MemberNotListed], nothing sent. At the end, whatever the answer,
+     * a list this run opened is closed again, unless the Sharing page is on show then: a list that stood before, or that
+     * the Sharing page shows now, is never closed here.
+     */
+    private suspend fun AppApi.undoOnMember(row: SharedVaultRow, memberId: String, back: MemberRole?): IntentResult {
+        val opened = snapshot.account?.members?.let { it.vault.vaultId } != row.vaultId
+        if (opened) {
+            val o = vaults.openMembers(row)
+            if (!o.done) return o
+        }
+        try {
+            val screen = snapshot.account?.members?.takeIf { it.vault.vaultId == row.vaultId }
+            val member = screen?.members?.firstOrNull { it.userId == memberId } ?: return MemberNotListed
+            return if (back == null) vaults.removeMember(member) else vaults.changeRole(member, back)
+        } finally {
+            if (opened && !sharingOnShow() && snapshot.account?.members != null) vaults.closeMembers()
+        }
+    }
+
+    /**
      * Close the notice of a change that waited of the number [number] ([WaitingChanges.dismissWaitingNotice]), the object
      * that stands now, only while the notices above the list are on show ([aboveNoticesOnShow]); otherwise nothing.
      */
     internal fun dismissWaitingNoticeNumbered(number: Long) {
+        if (noticeActRuns) return
         if (aboveNoticesOnShow() == null) return
         val notice = waitingNoticeAt(number) ?: return
         if (waitingActs() == null) return
         waitingNoticeSaid.remove(notice.noticeId)
+        if (waitingUndoAskNow?.noticeId == notice.noticeId) waitingUndoAskNow = null
         act { (vaults as? WaitingChanges)?.dismissWaitingNotice(notice) }
     }
 
@@ -4826,6 +5014,12 @@ class IphoneTrustModel(
      */
     private var moveRun: Job? = null
 
+    /** True while a move asked from the move's page runs ([moveRun]); its change redraws what the run drew off. */
+    private val moveRunOutFlow = MutableStateFlow(false)
+
+    /** Whether a move asked from the move's page runs: read-only; a change is a redraw where no snapshot follows. */
+    val moveRunOut: StateFlow<Boolean> get() = moveRunOutFlow
+
     /**
      * The answer of a move asked from the move's page that left neither a stop nor a finish on the screen and came while
      * that page did not stand: kept by the vault the move was asked for, never by an opening's number, and said once
@@ -4968,7 +5162,13 @@ class IphoneTrustModel(
         }
         // The mark goes only when the job has ended; a job that ended already takes it off at once.
         moveRun = job
-        job.invokeOnCompletion { if (moveRun === job) moveRun = null }
+        moveRunOutFlow.value = true
+        job.invokeOnCompletion {
+            if (moveRun === job) {
+                moveRun = null
+                moveRunOutFlow.value = false
+            }
+        }
         return job
     }
 
@@ -8647,6 +8847,8 @@ class IphoneTrustModel(
     fun wentAway(): Boolean {
         var covered = false
         closeAsks()
+        // The questions of the bare vault list go with every other ask.
+        letGoHeldAsk()
         kitContained {
             away = true
             contained { api.wentAway() }
@@ -10224,6 +10426,7 @@ class IphoneTrustModel(
         // Each step reaches the shared code; a fault in one is contained and the others still run.
         contained { refreshContent(s) }
         contained { followHeldVaults() }
+        contained { followWaitingUndoAsk() }
         contained { refreshUnreadable(s) }
         contained { tryPendingLink(s) }
     }

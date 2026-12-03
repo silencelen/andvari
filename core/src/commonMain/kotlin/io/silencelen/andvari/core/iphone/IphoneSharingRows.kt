@@ -401,9 +401,8 @@ internal object IphoneSharingRows {
                 actions.cancelRoleChange(number)
                 run.done()
             }
-            val allows = IphoneSentences.placeholder(if (next == MemberRole.WRITER) IphonePlaceholder.ROLE_WRITER_ALLOWS else IphonePlaceholder.ROLE_READER_ALLOWS)
-            val question = IphoneText.ph(IphonePlaceholder.ROLE_CHANGE_ASK, personLine(m.who), roleWord(nextRole))
-            return listOf(IphoneRow.Ask(at, question, listOf(IphoneRow.Line("$at.$ROLE_ALLOWS", allows, IphoneLineLook.QUIET)), yes, no, false))
+            val (question, allows) = roleChangeQuestion(personLine(m.who), nextRole, "$at.$ROLE_ALLOWS")
+            return listOf(IphoneRow.Ask(at, question, listOf(allows), yes, no, false))
         }
         return listOf(
             form.press(at, IphoneSentences.placeholder(IphonePlaceholder.LINK_ROLE_SWITCH), null, IphonePressStyle.QUIET, free && m.role != RoleInVault.OWNER, false, emptyList()) { _, run ->
@@ -435,7 +434,7 @@ internal object IphoneSharingRows {
                 run.done()
             }
             val more = IphoneRow.Line("$at.$MOVE_EVERYTHING_NOT_DRAWN", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
-            return listOf(IphoneRow.Ask(at, IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING), listOf(more), yes, no, false))
+            return listOf(IphoneRow.Ask(at, memberRemoveQuestion(), listOf(more), yes, no, false))
         }
         return listOf(
             form.press(at, IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
@@ -443,6 +442,18 @@ internal object IphoneSharingRows {
                 run.done()
             },
         )
+    }
+
+    /** The question before a member's removal, as Android asks it: the engine's warning. */
+    internal fun memberRemoveQuestion(): IphoneText = IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING)
+
+    /**
+     * The question before a change of the role of [who] (a person's line) to [role], as Android asks it: the person and
+     * the role they would hold, and the quiet line of id [allowsId] of what that role allows.
+     */
+    internal fun roleChangeQuestion(who: String, role: RoleInVault, allowsId: String): Pair<IphoneText, IphoneRow.Line> {
+        val allows = IphoneSentences.placeholder(if (role == RoleInVault.WRITER) IphonePlaceholder.ROLE_WRITER_ALLOWS else IphonePlaceholder.ROLE_READER_ALLOWS)
+        return IphoneText.ph(IphonePlaceholder.ROLE_CHANGE_ASK, who, roleWord(role)) to IphoneRow.Line(allowsId, allows, IphoneLineLook.QUIET)
     }
 
     /**

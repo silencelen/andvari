@@ -50,6 +50,9 @@ class IphoneMoveEverythingTest {
         var gate: CompletableDeferred<Unit>? = null
         var retry: Int? = null
 
+        /** An account id shown in place of the fake's own, as another account's snapshot would carry. */
+        var otherAccount: String? = null
+
         /** What the engine answers a move with, in place of the fake's own run, leaving its screen as it stands. */
         var answer: VaultActionResult? = null
         private val inner: SharedVaultsApi = fake.vaults
@@ -89,7 +92,7 @@ class IphoneMoveEverythingTest {
                 val s = fake.snapshot
                 val a = s.account
                 val screen = if (hideMoving) null else moving ?: a?.moving
-                val account = if (a != null) withParts(a, screen, opened ?: a.opened) else null
+                val account = if (a != null) withParts(a, screen, opened ?: a.opened, otherAccount) else null
                 return AppSnapshot(s.phase, s.entry, s.locked, account, s.instance, s.oldData, busy || s.busy)
             }
 
@@ -260,9 +263,9 @@ class IphoneMoveEverythingTest {
             assertTrue(b.press(b.part("main")).enabled, "$way: main on once the run ended")
         }
 
-        fun withParts(a: AccountSnapshot, moving: MoveEverythingScreen?, opened: OpenedInvite?) = AccountSnapshot(
+        fun withParts(a: AccountSnapshot, moving: MoveEverythingScreen?, opened: OpenedInvite?, accountId: String? = null) = AccountSnapshot(
             email = a.email,
-            accountId = a.accountId,
+            accountId = accountId ?: a.accountId,
             operatorAccount = a.operatorAccount,
             serverStopped = a.serverStopped,
             prompts = a.prompts,
@@ -1036,5 +1039,116 @@ class IphoneMoveEverythingTest {
         assertTrue(b.api.ticks.none { it.first == addable.userId && it.second }, "${b.api.ticks}")
         assertEquals(emptySet<String>(), b.api.tickedAtMove.single())
         b.crashes.none()
+    }
+
+    /**
+     * Attack: a run ends with an answer that publishes no snapshot while the Sharing page is drawn, and nothing the
+     * phone watches changes, so the presses drawn off for the run stay off.
+     */
+    @Test
+    fun aRunsEndWithNoSnapshotMakesTheWatcherCallForTheRunsPart() {
+        val b = Bed()
+        assertNotNull(b.api.fake.session).account.addVault(HOME, RoleInVault.OWNER)
+        b.api.fake.script.changed()
+        b.seen()
+        b.sharing()
+        b.openFor(FAMILY)
+        b.api.answer = VaultActionResult.FAILED
+        val gate = b.runHeld("Run")
+        b.api.fake.vaults.closeMoveEverything()
+        b.seen()
+        assertTrue(b.m.sharingOnShow(), "the bed: the Sharing page")
+        val id = IphoneSharingRows.vaultRowId(b.rowOf(HOME).vaultId, "moveEverything")
+        assertFalse(b.press(id).enabled, "off while the run is out")
+        val calls = ArrayList<IphoneScreenPart>()
+        IphoneScreens(b.m, b.crashes.scope, { calls += it })
+        assertTrue(calls.isEmpty(), "the bed: nothing called yet: $calls")
+        gate.complete(Unit)
+        assertTrue(IphoneScreenPart.MOVE_RUN in calls, "the watcher is called for the run's part: $calls")
+        assertFalse(IphoneScreenPart.SNAPSHOT in calls, "no snapshot was handed: $calls")
+        assertTrue(calls.size <= BOUND, "$calls")
+        assertFalse(b.actions.moveRuns, "the run's mark went with its end")
+        assertTrue(b.press(id).enabled, "rows built anew draw the press on")
+        b.crashes.none()
+    }
+
+    /** Attack: the run's flow is true before a move, stays true after the end, or is not true again for a second move. */
+    @Test
+    fun theRunsFlowIsTrueOnlyWhileARunIsOut() {
+        val b = Bed(FakeScene.MOVE_EVERYTHING)
+        assertFalse(b.m.moveRunOut.value, "false before any move")
+        b.api.answer = VaultActionResult.FAILED
+        val first = b.runHeld("Run")
+        assertTrue(b.m.moveRunOut.value, "true while the run is out")
+        first.complete(Unit)
+        b.seen()
+        assertFalse(b.m.moveRunOut.value, "false after its end")
+        val second = b.runHeld("Again")
+        assertEquals(2, b.api.moves.size, "the bed: a second move")
+        assertTrue(b.m.moveRunOut.value, "true again for a second move")
+        second.complete(Unit)
+        b.seen()
+        assertFalse(b.m.moveRunOut.value, "false after the second end")
+        b.crashes.none()
+    }
+
+    /** Attack: the held answer is said only when a snapshot follows the page's coming back, not by the rows' own look. */
+    @Test
+    fun aHeldAnswerIsSaidByTheRowsLookAlone() {
+        val b = Bed(FakeScene.MOVE_EVERYTHING)
+        b.api.answer = VaultActionResult.FAILED
+        val gate = b.runHeld("Run")
+        b.aside()
+        gate.complete(Unit)
+        assertNull(b.m.said.value, "held while the page stands aside")
+        b.api.opened = null
+        val ids = b.ids()
+        assertTrue(ids.isNotEmpty(), "the bed: rows were built")
+        val said = b.m.said.value
+        assertEquals(VaultActionResult.FAILED, said?.result, "the rows' look says it")
+        b.seen()
+        assertTrue(b.m.said.value === said, "the snapshot after does not say it again")
+        b.m.clearSaid()
+        b.seen()
+        b.all()
+        assertNull(b.m.said.value, "nothing later")
+        b.crashes.none()
+    }
+
+    /**
+     * Attack: an answer held for a vault is said on the page of a vault with the same id under another account, or after
+     * a sign-out. The bed signs no second account in: another account is shown by the snapshot's own account id.
+     */
+    @Test
+    fun aHeldAnswerIsNotSaidUnderAnotherAccountOrAfterASignOut() {
+        val b = Bed(FakeScene.MOVE_EVERYTHING)
+        b.api.answer = VaultActionResult.FAILED
+        val gate = b.runHeld("Run")
+        b.aside()
+        gate.complete(Unit)
+        assertNull(b.m.said.value, "held while the page stands aside")
+        b.api.otherAccount = "other-account"
+        b.api.opened = null
+        b.seen()
+        assertTrue(b.shown(), "the bed: the page stands under the other account")
+        assertTrue(b.ids().isNotEmpty())
+        assertNull(b.m.said.value, "nothing said under another account")
+        b.api.otherAccount = null
+        b.aside()
+        b.back()
+        assertNull(b.m.said.value, "and the held answer is gone")
+
+        val c = Bed(FakeScene.MOVE_EVERYTHING)
+        c.api.answer = VaultActionResult.FAILED
+        val held = c.runHeld("Run")
+        c.aside()
+        held.complete(Unit)
+        c.m.run({ signOut() })
+        c.seen()
+        assertTrue(c.api.snapshot.phase != AppPhase.UNLOCKED, "the bed: signed out")
+        assertNull(c.m.moveNumber(), "no page after the sign-out")
+        assertNull(c.m.said.value, "nothing said after the sign-out")
+        b.crashes.none()
+        c.crashes.none()
     }
 }

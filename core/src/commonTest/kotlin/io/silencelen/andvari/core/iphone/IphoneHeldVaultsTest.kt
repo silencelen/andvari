@@ -43,6 +43,10 @@ class IphoneHeldVaultsTest {
         var stateBusy = false
         var copying: CopyProgressView? = null
         var extra: List<HeldVaultRow> = emptyList()
+
+        /** While set, the Trash is refused; the opens asked are counted. */
+        var trashRefused = false
+        var trashOpens = 0
         private var handed: Content? = null
 
         inner class Content(val inner: VaultContent) : VaultContent by inner {
@@ -64,6 +68,11 @@ class IphoneHeldVaultsTest {
                     return ActionResult.Ok
                 }
                 return inner.removeFromDevice(vaultId)
+            }
+
+            override suspend fun openTrash(): ActionResult {
+                trashOpens++
+                return if (trashRefused) ActionResult.NotDone(null) else inner.openTrash()
             }
         }
 
@@ -551,6 +560,50 @@ class IphoneHeldVaultsTest {
             assertTrue(at(A, kind) !in b.heldIds(), "$kind: in the presses' place")
             b.tap(at(A, "ask.yes"))
             if (kind == "remove") assertEquals(listOf(A), b.api.removes, "the yes removes that copy") else assertEquals(listOf(A), b.api.saves, "the yes copies that copy")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: the Trash refused by the engine leaves the question standing, or keeps the next question from opening at once. */
+    @Test
+    fun aRefusedTrashLeavesTheListWithNoQuestionAndAsksAgain() {
+        val b = Bed()
+        b.api.trashRefused = true
+        b.pressUnseen(at(A, "remove"))
+        assertTrue(at(A, "ask.yes") in b.heldIds(), "the bed: the question stands")
+        val kept = b.press(at(A, "ask.yes"))
+        b.actions.openTrash {}
+        assertEquals(1, b.api.trashOpens, "the bed: the Trash was asked")
+        assertTrue(b.m.content.value?.state?.trash == null, "the bed: the Trash did not open")
+        assertTrue(b.heldIds().isNotEmpty(), "the list stays in view")
+        b.noQuestion("after the refused Trash")
+        kept.tap.press(emptyMap())
+        b.actions.removeHeldVaultCopy(A)
+        assertEquals(emptyList(), b.api.removes, "a kept yes removes nothing")
+        assertTrue(b.press(at(A, "remove")).enabled, "Remove is on again at once")
+        b.pressUnseen(at(A, "remove"))
+        assertTrue(at(A, "ask.yes") in b.heldIds(), "asked again at once")
+        b.pressUnseen(at(A, "ask.yes"))
+        b.actions.removeHeldVaultCopy(A)
+        assertEquals(listOf(A), b.api.removes, "the new yes removes that copy, once")
+        b.crashes.none()
+    }
+
+    /** Attack: a question outlives the app going away and coming back with no snapshot handed, its yes ready to act. */
+    @Test
+    fun aQuestionGoesWhenTheAppGoesAway() {
+        for (kind in listOf("remove", "copy")) {
+            val b = Bed()
+            b.pressUnseen(at(A, kind))
+            assertTrue(at(A, "ask.yes") in b.heldIds(), "$kind: the bed: the question stands")
+            val kept = b.press(at(A, "ask.yes"))
+            b.m.wentAway()
+            b.m.returnedToForeground()
+            b.noQuestion("$kind: on return")
+            kept.tap.press(emptyMap())
+            b.actions.removeHeldVaultCopy(A)
+            b.actions.saveHeldVaultItems(A) {}
+            b.nothingCalled("$kind: a kept yes")
             b.crashes.none()
         }
     }

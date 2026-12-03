@@ -372,9 +372,10 @@ class IphoneActionsTest {
         val watched = watchedOf(b.m)
         val modelParts = IphoneScreenPart.entries.filter { it != IphoneScreenPart.FORM }.toSet()
         assertEquals(modelParts, watched.map { it.first }.toSet(), "every part of the model's is watched")
-        // The one-time code's beat and a device link's are parts only to build the page again; a screen reads no value of them.
-        assertEquals(modelParts - IphoneScreenPart.CODE_BEAT - IphoneScreenPart.DEVICE_LINK_BEAT, parts.keys, "every other part of the model's has a getter")
-        for ((part, flow) in watched.filter { it.first != IphoneScreenPart.CODE_BEAT && it.first != IphoneScreenPart.DEVICE_LINK_BEAT }) {
+        // The one-time code's beat, a device link's and the move run's flag are parts only to build the page again; a screen reads no value of them here.
+        val redrawOnly = setOf(IphoneScreenPart.CODE_BEAT, IphoneScreenPart.DEVICE_LINK_BEAT, IphoneScreenPart.MOVE_RUN)
+        assertEquals(modelParts - redrawOnly, parts.keys, "every other part of the model's has a getter")
+        for ((part, flow) in watched.filter { it.first !in redrawOnly }) {
             val v = flow.value
             if (v is Boolean) assertEquals(v, parts[part], "$label: $part") else assertSame(v, parts[part], "$label: $part")
         }
