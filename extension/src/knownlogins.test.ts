@@ -1,5 +1,4 @@
-// node --test. Pins the known-logins digest (the locked save-prompt check, owner decision
-// 2026-08-18): the derivation carries NO password material, the pair key is the same authority
+// node --test. Pins the known-logins digest (the locked save-prompt check): the derivation carries NO password material, the pair key is the same authority
 // notion as autofill/duplicates (eTLD+1, unresolvable hosts as themselves), and the re-offer
 // verdict orders TTL-expiry above everything (plaintext never outlives its bound). The storage
 // wiring (KLKEY rebuild/retention/wipe) lives in background.ts, shaped by these leaves.

@@ -373,8 +373,8 @@ class Mail(
 class MailDevice(val platform: String?, val name: String?, val how: String?, val addedAt: Long, val isNew: Boolean)
 
 /**
- * What a mail says of a device: what the server itself knows of it, and the name the device gave itself (decided on 22
- * November 2026). That name is chosen by whoever signs in on the device, claims a device link or applies a recovery, and
+ * What a mail says of a device: what the server itself knows of it, and the name the device gave itself.
+ * That name is chosen by whoever signs in on the device, claims a device link or applies a recovery, and
  * the notices that speak of a device go to the account's person to warn of exactly such an event; so a mail shows it only
  * in the narrow form of [name]: in quotation marks, cut to forty characters, marked as the device's own words, and made of
  * nothing but letters and digits of any alphabet, spaces, apostrophes and hyphens. It can then hold no sentence's

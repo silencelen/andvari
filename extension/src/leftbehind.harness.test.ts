@@ -42,7 +42,7 @@ async function enrolledWithAPage() {
  *  this browser's device record for the account (keyed by email; it carries the device id), the account's item homes
  *  and personal-wrap cache (trust records, A8), the remembered email (a convenience, spec 05 A15 (c)), the session-seal
  *  key, and the tab records' page-known facts (a tab's own top origin and form kinds). Also the records of which account
- *  the address is and of that account's identity key (accountmemory.ts, decided on 2026-11-17): they outlive every end
+ *  the address is and of that account's identity key (accountmemory.ts): they outlive every end
  *  on purpose, and go only with the server. */
 const TRUST = [
   "idb:andvari-session-seal/kv:sealKey",

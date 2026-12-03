@@ -124,7 +124,7 @@ export function releaseWordingPlaceholders(sources: readonly SourceFile[]): Word
 /**
  * Why this tree cannot be released while any line a person reads still waits for its approved words (the first 50 named,
  * then the count), or null. package.mjs refuses to package then; not under `--check`, as the tree carries placeholders
- * until the wording tool writes the approved words in.
+ * until the approved words are written in.
  */
 export function releaseWordingProblem(sources: readonly SourceFile[]): string | null {
   const found = releaseWordingPlaceholders(sources);

@@ -1,4 +1,4 @@
-// node --test. The sign-in's back-off has a line of its own (the wording page's FX3): the server answers a sign-in, whose
+// node --test. The sign-in's back-off has a line of its own: the server answers a sign-in, whose
 // caller has proven nothing, with a fixed 60 seconds, so the line says "at least a minute" and never the number. Before,
 // a back-off at the password's sign-in folded into "the server had a problem answering", through the real background.ts.
 import { strict as assert } from "node:assert";

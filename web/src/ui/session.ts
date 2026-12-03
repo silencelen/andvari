@@ -13,7 +13,7 @@ import type { CopyKeeper, CopyWrite, SessionKeys } from "../vault/settingsflow";
  * NEVER persisted — a reload always re-prompts for the master password (spec 01 §8: web has no
  * quick-unlock).
  *
- * WHERE THE TOKENS LIVE (security review 2026-10, A14 F5 — owner decision: "a browser not opted
+ * WHERE THE TOKENS LIVE (security review 2026-10, A14 F5 — the rule: "a browser not opted
  * into the offline copy keeps no token once locked"):
  *  - offline copy ON for this user on this browser ({@link webCacheEnabled}): today's behaviour —
  *    the pair rides the localStorage session, shared by every tab (the F25 Web Lock + re-read
@@ -624,7 +624,7 @@ export async function pendingSyncCount(userId: string): Promise<number> {
 }
 
 /**
- * Design §4.4 (decided on 2026-11-17): how many changes made in this browser were not sent, for the line said before an
+ * Design §4.4: how many changes made in this browser were not sent, for the line said before an
  * act that deletes this browser's copy of [userId]'s account. Counted as the shared code counts them: the queue's
  * pending and refused rows, and every change parked with a vault held back (never the number of held vaults, which
  * would say too few). The same count a server's policy wipe says afterwards (vault/policywipe.ts). Read while locked too: the
@@ -696,8 +696,7 @@ export function heldSharedChanges(userId: string): number | null {
 }
 
 /**
- * What the second confirmation of "Forget the earlier account on this device" says of [userId]'s copy (decided on
- * 2026-11-17): whether this browser keeps one (any copy at all, also one it cannot read), and how many changes in it were
+ * What the second confirmation of "Forget the earlier account on this device" says of [userId]'s copy: whether this browser keeps one (any copy at all, also one it cannot read), and how many changes in it were
  * not sent, counted as {@link unsentChangeCount} counts them for a sign-out; and the changes to shared vaults it holds for
  * that account outside the copy ({@link heldSharedChanges}), which go with the forgetting too. Asking creates nothing.
  */
@@ -728,7 +727,7 @@ export type ForgetEarlierResult =
   | { readonly kind: "no_longer_holds" };
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17), called only from the person's own click on the
+ * "Forget the earlier account on this device", called only from the person's own click on the
  * second confirmation, with what that confirmation said ([shown]). It removes the record that ties [email] to the earlier
  * account [userId], that account's copy in this browser, and everything this browser keeps under that account's id at
  * this origin but the record of its identity key (its id-keyed pin, kept so that the account never comes back here under
@@ -779,7 +778,7 @@ export async function forgetEarlierAccount(email: string, userId: string, shown:
 export type HeldForgetting = { readonly refreshToken: string | null; readonly dropPair: () => void };
 
 /**
- * The first screen's way out of a copy stopped after a jump of its server's counter (decided on 26 November 2026), the
+ * The first screen's way out of a copy stopped after a jump of its server's counter, the
  * person's "Remove the copy" under the refusal of a kit's recovery or a sign-up for the address bound to [userId]: what
  * the person's sign-out removes of it, in "Forget this server"'s order (Welcome.tsx forgetHeldSession): the copy's wipe,
  * then its stop. The address's binding and the device record stay, and nothing is sent. Under the account's lock, as a
@@ -1098,7 +1097,7 @@ export function declineCacheNudge(): void {
  * creation stays with the gated unlock/sign-in paths. Called from App.loadPolicy on every successful
  * ClientPolicy fetch.
  *
- * Decided on 2026-11-17: before the wipe, the changes that wait in the copy are sent ONCE ([sent.send], null when no live
+ * Before the wipe, the changes that wait in the copy are sent ONCE ([sent.send], null when no live
  * session of the account is held: then nothing is sent and the wipe follows at once), and how many could not be sent is
  * kept apart from the copy with [sent.server]'s name, to be said once the copy is gone (vault/policywipe.ts
  * removeCopyForPolicy: one run per copy across tabs, the session checked at every request, one limit for the whole
@@ -1132,8 +1131,7 @@ export async function applyOrgOfflineCachePolicy(
   // From this moment only THIS account's copy is closed for new changes (a tab of another account goes on as before).
   markCopyBeingRemoved(userId);
   if (sent === null) {
-    // A copy stopped after a jump of the server's counter is left as it is, as on the road below (decided on 23 November
-    // 2026: no copy goes without its person): this browser's own stop, else the copy's own mark.
+    // A copy stopped after a jump of the server's counter is left as it is, as on the road below (no copy goes without its person): this browser's own stop, else the copy's own mark.
     if (restoreStopped(userId) || (await offlineCopyStopped(userId))) {
       clearCopyBeingRemoved(userId);
       return null;
@@ -1146,8 +1144,7 @@ export async function applyOrgOfflineCachePolicy(
 }
 
 /**
- * The question the one attempt before a policy's wipe asks of each change of [userId]'s copy (decided on 22 November
- * 2026). Where this tab has that account open ([open]) and a pull of this session has run the removal's rule, its
+ * The question the one attempt before a policy's wipe asks of each change of [userId]'s copy. Where this tab has that account open ([open]) and a pull of this session has run the removal's rule, its
  * store's `mayWrite`, asked at each change: the verified log says there whether the vault's key still works. Before that
  * first pull (an unlock: the policy is read beside it), what the store knows of a log is what was verified at rest, which
  * a removal made while this browser was away has not reached: only the open account's personal vault may be written.

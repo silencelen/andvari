@@ -13,8 +13,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The sixty-second grace for a refresh that is repeated (spec 03 §2, decided for 0.30.0 on 2026-11-15 and for this line
- * on 2026-11-17), on a driven clock. A refresh whose answer was lost leaves the client holding only the token the server
+ * The sixty-second grace for a refresh that is repeated (spec 03 §2), on a driven
+ * clock. A refresh whose answer was lost leaves the client holding only the token the server
  * has replaced; before, presenting it again was taken for a reuse at once, every session of the device ended, and the
  * person was signed out with a reuse on record that was no theft. Now, within sixty seconds of the replacement (inclusive),
  * on its own device row, while the pair that replaced it is untouched, the repeat is answered with that same pair. After

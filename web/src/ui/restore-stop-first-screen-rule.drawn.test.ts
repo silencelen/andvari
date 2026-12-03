@@ -54,7 +54,7 @@ import { accountOpenLockName, clearSession, loadSession, removeStoppedCopy, SESS
 import { type TabLocks, useTabLocks, webLockRegistry } from "./weblocks.testkit";
 
 /**
- * The first screen's road under a rule of the server that forbids copies (decided on 23 November 2026: "no copy goes
+ * The first screen's road under a rule of the server that forbids copies ("no copy goes
  * without its person"; on 24 November: the sign-in from the first screen of a stopped account opens its copy). This
  * browser holds no session; its own record binds the typed address to an account whose copy here is stopped and holds
  * the account's keys and items. App is drawn whole, as the page's start, over the real transport, its gate, the pin
@@ -313,7 +313,7 @@ describe("the first screen's read of the server's rules, refused by the stop of 
 });
 
 /**
- * The first screen's way out of a stopped copy (decided on 26 November 2026): under the refusal of the kit's recovery or
+ * The first screen's way out of a stopped copy: under the refusal of the kit's recovery or
  * of the sign-up for the address of an account whose copy here is stopped, "Remove this browser's copy". It asks first,
  * with the address and today's count; "Keep it" removes nothing; "Remove the copy" removes the copy and its stop and
  * sends nothing, and the form then works as for any address.

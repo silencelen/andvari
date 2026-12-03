@@ -25,7 +25,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * Under a server's policy that forbids a copy on devices (decided on 2026-11-17: try once to send what waits, then wipe,
+ * Under a server's policy that forbids a copy on devices (try once to send what waits, then wipe,
  * and say afterwards how many could not be sent), over the shared code's fake, which plays the engine's run: while the
  * copy is being removed the screen says so where a stopped server's line would be, keeps Save offered, and a change made
  * then is refused with that line while what was typed stays; afterwards the notice says the shared code's lines in its

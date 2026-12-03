@@ -1,5 +1,4 @@
-// The backup panel of a browser whose copy stopped after a jump of the server's counter (vault/restorestop.ts; decided
-// on 24 November 2026): a backup file can be made from it, holding its items and not their attached files, which would
+// The backup panel of a browser whose copy stopped after a jump of the server's counter (vault/restorestop.ts): a backup file can be made from it, holding its items and not their attached files, which would
 // have to be fetched from the server the copy asks nothing of. Over the real store and its real IndexedDB copy, drawn
 // by React into a happy-dom page. A server that serves another page is out of reach of every case here.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

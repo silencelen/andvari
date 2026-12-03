@@ -1873,7 +1873,7 @@ export class ApiClient {
    * consumers use it to `/sync` and catch bells missed while the socket was down (the
    * notifier has no replay).
    *
-   * "Open" means REGISTERED, not merely upgraded (gate fix, audit 2026-09-13 wave 3): the
+   * "Open" means REGISTERED, not merely upgraded (gate fix, audit 2026-09-13): the
    * browser's `onopen` fires on the 101, but the server registers the socket with its
    * notifier only when the route handler body runs — a window of a few ms in which a bell
    * for a change that has just committed goes to nobody, and the notifier has no replay.

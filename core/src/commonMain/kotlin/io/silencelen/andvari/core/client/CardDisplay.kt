@@ -16,7 +16,7 @@ import io.silencelen.andvari.core.client.autofill.CardNormalize
  */
 object CardDisplay {
     /**
-     * Option A rollout gate (design 2026-07-09, "the one owner decision") for the NATIVE
+     * Option A rollout gate (design 2026-07-09) for the NATIVE
      * clients: card CREATION was held dark until the fielded 0.2.x desktop MSI was retired —
      * that client rebuilds docs field-by-field, so any card it could touch became ghost
      * rows + denied writes. That trigger has now fired (0.2.x MSI retired; fleet manifest

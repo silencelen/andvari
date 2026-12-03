@@ -18,8 +18,8 @@ import { endSessionByServer, sessionEndLine } from "./sessionend";
 /**
  * An end of the session that the server orders (App's endByServer: a refused renewing of the tokens), over an open copy
  * stopped after a jump of the server's counter, under a rule that forbids copies, so that the pair of tokens is kept per
- * tab and such an end would be the ordinary sign-out, which deletes the copy. Only its person's sign-out ends a stop
- * (decided on 23 November 2026): the tab's session ends and the copy stays.
+ * tab and such an end would be the ordinary sign-out, which deletes the copy. Only its person's sign-out ends a stop:
+ * the tab's session ends and the copy stays.
  *
  * No screen of an open stopped copy sends a request that can be answered with a refused renewing (its reads are the
  * keys' read, the logout and the session's end, and none of its screens reads the keys). So the case sends the keys'

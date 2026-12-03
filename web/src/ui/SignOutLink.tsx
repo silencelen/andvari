@@ -24,8 +24,8 @@ import { offlineCopyStamp, offlineCopyStopped, unsentChangeCount } from "./sessi
  *
  * The gate: the count and the durable-copy probe are read at CLICK time (never a mount-time
  * snapshot — another tab may have queued edits since), and a device with neither queued work nor
- * a durable copy still signs out on one click, because there is nothing to lose. Design §4.4
- * (decided on 2026-11-17): the confirmation says how many changes made here were not sent, or
+ * a durable copy still signs out on one click, because there is nothing to lose. Design §4.4:
+ * the confirmation says how many changes made here were not sent, or
  * that this browser cannot tell (a count that failed is never said as none), and how to try
  * sending them first; the second click counts again, and a count that moved since the first
  * arms the confirmation again with the new number instead of signing out.
@@ -98,7 +98,7 @@ export async function signOutAsk(
   }
   if (unsent === 0 && !durable && !durableFailed) return null;
   const line = unsentLine(unsent);
-  // A stopped copy asks about the backup file first (decided on 24 November 2026).
+  // A stopped copy asks about the backup file first.
   const parts = stopped ? [RESTORED_KEEP_SAVES, SIGN_OUT_QUESTION, line] : [SIGN_OUT_QUESTION, line];
   // A stopped copy never sends its changes, so it is not told how to try sending them first.
   if (!stopped && line !== undefined) parts.push(sendFirst);

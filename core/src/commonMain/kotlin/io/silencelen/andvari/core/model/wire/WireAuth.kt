@@ -60,7 +60,7 @@ data class ClientPolicy(
     /** DECORATIVE: rendered as a raw https URL only. */
     val selfHostDocsUrl: String? = null,
     /**
-     * The number the server's restore command last moved its change counter to (decided on 26 November 2026, additive):
+     * The number the server's restore command last moved its change counter to (additive):
      * the same number, from the same record and by the same rule as [SyncResponse.lastJumpRev], 0 where the command never
      * ran on that database. It rides this answer, which needs no session, so that a device sees a jump before it follows
      * a rule of this answer that forbids copies, also after the restore ended every session. Null when an older server
@@ -426,7 +426,7 @@ data class TotpCodeRequest(val code: String)
 
 /**
  * `POST /account/totp/disable` (†): a current code and a fresh master-password proof. The server checks the proof first,
- * on its own back-off, and looks at the code only after a right one (decided on 2026-11-16): a session alone can no
+ * on its own back-off, and looks at the code only after a right one: a session alone can no
  * longer remove the second factor by guessing codes. [currentAuthKey] is sent only to the session's own origin.
  */
 @Serializable

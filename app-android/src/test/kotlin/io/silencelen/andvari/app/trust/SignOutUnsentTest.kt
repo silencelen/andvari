@@ -24,8 +24,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * No copy on this phone is deleted over changes that were not sent without the person being told how many (rule of
- * 2026-11-17), at every place the phone signs out: Settings, the lock screen, the account its server signed out and the
+ * No copy on this phone is deleted over changes that were not sent without the person being told how many, at every place the phone signs out: Settings, the lock screen, the account its server signed out and the
  * phone kept, and the switch to another server's invitation. Each place, each state, against the fake's switches.
  */
 class SignOutUnsentTest {

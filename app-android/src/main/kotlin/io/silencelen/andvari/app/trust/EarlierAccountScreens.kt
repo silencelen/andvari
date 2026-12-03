@@ -15,7 +15,7 @@ import io.silencelen.andvari.core.app.EarlierAccountKnown
 import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.NewAccountRememberedNotice
 
-// "Forget the earlier account on this device" (decided on 2026-11-17). This phone remembers, for an address at a
+// "Forget the earlier account on this device". This phone remembers, for an address at a
 // server, which account it is; a person who deleted their account and made it again under the same address is refused
 // for good. The shared code says so in AppSnapshot.earlierAccount, on the refused screen only, and this app draws it
 // exactly as it comes: the refusal with both possibilities, the offer, its second step, and the result's line. Never

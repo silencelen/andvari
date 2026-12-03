@@ -13,7 +13,7 @@ import { knownIdentity } from "./opensession";
 import { earlierCopyOf, forgetEarlierAccount, saveSession, wipeLocalAccountState } from "./session";
 
 /**
- * After the forgetting (decided on 2026-11-17): the next sign-in, registration or recovery under the address is taken as
+ * After the forgetting: the next sign-in, registration or recovery under the address is taken as
  * in a browser that never knew it, and the person is told once that this browser now remembers the new account, by a
  * notice kept until dismissed, also across a reload, a lock and a closed tab in between.
  */

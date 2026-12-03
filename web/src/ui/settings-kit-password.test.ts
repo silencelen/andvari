@@ -71,13 +71,13 @@ describe("Settings: the kit card and the password change's own keys", () => {
     expect(kitRotateText({ kind: "session_ended" })).toBe(KIT_ROTATE_SESSION_ENDED);
     const copyTs = readFileSync(here("./copy.ts"), "utf8");
     for (const name of ["KIT_ROTATE_WRONG_PASSWORD", "KIT_ROTATE_SESSION_ENDED", "KIT_ROTATE_UNKNOWN"]) {
-      expect(copyTs).toMatch(new RegExp(`/\\*\\* (?:PLACEHOLDER|Approved wording \\(decided on [0-9-]+\\)): [^\\n]*\\*/\\nexport const ${name} = `));
+      expect(copyTs).toMatch(new RegExp(`/\\*\\* (?:PLACEHOLDER|Approved wording): [^\\n]*\\*/\\nexport const ${name} = `));
     }
     const kitText = spanBetween(readFileSync(here("./reauthtext.ts"), "utf8"), "export function kitRotateText(", "\n}\n");
     expect(kitText).not.toMatch(/return "/);
     // The read-only copy's refusal (vault/store.ts) is marked the same way, and is what the error says.
     const storeTs = readFileSync(here("../vault/store.ts"), "utf8");
-    expect(storeTs).toMatch(/\/\*\*\n \* (?:PLACEHOLDER |Approved wording \(decided on [0-9-]+\): )[^]*?\*\/\nexport const READ_ONLY_COPY_REFUSED = /);
+    expect(storeTs).toMatch(/\/\*\*\n \* (?:PLACEHOLDER |Approved wording: )[^]*?\*\/\nexport const READ_ONLY_COPY_REFUSED = /);
     expect(new ReadOnlyCopyError().message).toBe(READ_ONLY_COPY_REFUSED);
     // Its neighbour, a stopped copy's refusal after a jump of the server's counter: defined in vault/store.ts by its name.
     expect(storeTs).toContain("export const READ_ONLY_RESTORED_REFUSED = ");

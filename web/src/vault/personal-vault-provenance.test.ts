@@ -107,7 +107,7 @@ describe("H64 — the personal vault is never a server-relabelled shared vault",
     // A grant row cannot make it personal either: the account applies only its own personal row.
     expect(() => device.addGrant({ vaultId: sharedId, userId: victim.userId, role: "owner", wrappedVk: "", rev: 3 })).toThrow();
     expect(device.personalVaultId).toBe("");
-    // Fail-closed per the owner's decision: no personal vault means no ledger, which callers
+    // Fail-closed: no personal vault means no ledger, which callers
     // already render as "—". Silently keying the ledger from the housemates' VK is the bug.
     await expect(device.sealUsage(utf8("{}"))).rejects.toThrow();
 

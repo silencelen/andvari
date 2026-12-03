@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Row 11's limit (spec 03 §0.2, §2, rule of 2026-11-17): a refresh whose token names a live session draws that
+ * Row 11's limit (spec 03 §0.2, §2): a refresh whose token names a live session draws that
  * session's device (`refresh_session`, 30 a minute per device, with its ceiling per account of 120), a consumed token's
  * reuse draws nothing and is never refused by a bucket, and every other refresh draws the caller's address (`refresh`,
  * 30 a minute per IP). Drawn per address for everyone, the people behind one address shared thirty a minute, and anyone

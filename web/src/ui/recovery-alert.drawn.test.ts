@@ -33,8 +33,7 @@ import { friendlyError } from "./Sharing";
 /**
  * The alert of a request for the operator's help (design §9.3 step 2) with its Cancel, drawn by the vault above every view,
  * with App drawn whole over its own transport, its gate and the real IndexedDB copy. A copy stopped after a jump of the
- * server's counter still reads the account's list of requests and still sends the Cancel of one (decided on 26 November
- * 2026), and nothing else more.
+ * server's counter still reads the account's list of requests and still sends the Cancel of one, and nothing else more.
  */
 const LIST = "GET /api/v1/account/recovery-requests";
 const KEYS = "GET /api/v1/account/keys";

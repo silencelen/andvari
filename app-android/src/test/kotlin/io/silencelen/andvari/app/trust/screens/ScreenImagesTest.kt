@@ -974,7 +974,7 @@ internal object Shots {
         val settings = "8 Settings"
         fun se(scene: FakeScene, caption: String) = s(settings, scene.name.lowercase().replace('_', '-'), caption, at(scene, SignedInPage.SETTINGS))
         s(settings, "settings", "Settings: the account, quick unlock, two-step, devices, recovery, password, autofill, deletion.", at(FakeScene.VAULTS, SignedInPage.SETTINGS))
-        // What opens from Sign out (the rule of 2026-11-17 on changes not sent), drawn open at each step.
+        // What opens from Sign out (the rule on changes not sent), drawn open at each step.
         val settingsSignOut = { prep: (FakeAppApi) -> Unit, walk: (SignOutAsk) -> Unit ->
             asking(FakeScene.VAULTS, SignedInPage.SETTINGS, prep) { _, m -> m.signOutAsk().also { it.open(); walk(it) } }
         }

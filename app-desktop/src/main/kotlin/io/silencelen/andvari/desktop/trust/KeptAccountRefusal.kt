@@ -29,8 +29,8 @@ import io.silencelen.andvari.core.app.SignUpStartResult
 // its code step, registration, a device link's password and a kit recovery can each answer ANOTHER_ACCOUNT_KEPT; every
 // one of those screens shows what was said through [SaidHere], which shows this refusal instead of the bare result.
 //
-// The session keeper's other reasons are each said as what they are, with their own way out (the check of
-// 2026-11-17): a damaged copy of the kept account is removed (its sign-out, which counts what was not sent first); an
+// The session keeper's other reasons are each said as what they are, with their own way out:
+// a damaged copy of the kept account is removed (its sign-out, which counts what was not sent first); an
 // operator's account held here is removed from this computer, never signed out; an answer that names another account
 // than the one kept offers nothing.
 

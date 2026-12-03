@@ -1,7 +1,7 @@
-// node --test. The card test pages (extension/test-pages/) come from review rounds 5 to 10: a skimmer's fields over,
+// node --test. The card test pages (extension/test-pages/) come from earlier reviews: a skimmer's fields over,
 // under or beside a payment provider's frame, hidden by a trick (an invisible overlay, blending, covers the hit test
 // cannot see, a frame with no src that a form posts into or a script navigates, a frame in a closed shadow root or in a
-// srcdoc frame), and first-party forms beside frames and marks. Since the owner's decision of 2026-11-14 they all come
+// srcdoc frame), and first-party forms beside frames and marks. They all come
 // to one answer, for one reason: their fields are the page's own, in documents of the page's origin (or of no origin:
 // srcdoc, about:blank), and a card goes only into a payment provider's card document (cardrelease.ts). This pins that
 // each page says so, carries the trick it was built for, and that no page's own document is a provider's.

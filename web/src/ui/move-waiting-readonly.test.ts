@@ -13,7 +13,7 @@ import { friendlyError } from "./Sharing";
 import { Detail } from "./Vault";
 
 /**
- * Design §3.13 as decided on 2026-11-17: from the moment a move's deletion of the old vault is signed and until the move
+ * Design §3.13: from the moment a move's deletion of the old vault is signed and until the move
  * is finished, the vault is read-only in this browser (the store refuses every road, store.move-everything.test.ts). The
  * screens offer nothing that would be refused, and one line says why and points to finishing the move.
  */
@@ -60,7 +60,7 @@ describe("a vault whose move's deletion waits is read-only on the screens", () =
 });
 
 /**
- * Decided on 23 November 2026: a shared vault whose log is frozen or withheld here can be read, and no device writes to
+ * A shared vault whose log is frozen or withheld here can be read, and no device writes to
  * it. The store refuses every item write (VaultStore.mayWrite, store.closed-vault-writes.test.ts); the screens ask the
  * same question beside the conditions they already have for a member who may only read and for a move's wait.
  */
@@ -74,7 +74,7 @@ describe("a shared vault whose log lets nobody write is read-only on the screens
     expect(vault.match(/store\.mayWrite\(/g)).toHaveLength(4);
   });
 
-  // Decided on 23 November 2026 with the rule: people copy such a vault's items into a new vault, so copying an item out
+  // People copy such a vault's items into a new vault, so copying an item out
   // stays open on the screen for a member whose role may write. A member whose role may only read is offered what the
   // screen offers such a member on any shared vault: no Edit, no Delete, no Move and no "Copy to vault…".
   it("an item of it offers a member whose role may write \"Copy to vault…\" and nothing that writes into it", () => {

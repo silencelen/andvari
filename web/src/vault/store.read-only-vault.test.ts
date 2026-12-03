@@ -1,6 +1,6 @@
 // A shared vault that the account recorded further than the server now serves, opened in a browser that never held its
 // key: the server was put back from a backup, so its log ends below the account's record (withheld), or went on beside
-// it (frozen). Decided on 23 November 2026, for every device of the account: such a vault opens read-only where it was
+// it (frozen). For every device of the account, such a vault opens read-only where it was
 // refused before, no device writes to it, and the account's record is never lowered. A record of another beginning
 // gives no key. Driven through the real VaultStore, SharedLogSession, VaultLogStore and offline copy against the shared
 // fake server.

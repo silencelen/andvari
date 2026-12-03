@@ -1,5 +1,5 @@
 /**
- * Web route structure (owner dev-note 2026-08-19; ROADMAP "Web route structure") — the
+ * Web route structure (ROADMAP "Web route structure") — the
  * top-level views' hash fragments. The vault was a single route: every view lived at `/`, so a
  * refresh or a bookmark always landed back on the home list. Now the CURRENT VIEW is mirrored
  * into `location.hash` and read back at mount, which runs AFTER the unlock gate — so a refresh

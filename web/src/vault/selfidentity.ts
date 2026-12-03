@@ -66,7 +66,7 @@ function putOnce(k: string, v: string): boolean {
 }
 
 /**
- * After a forgetting (decided on 2026-11-17; the notice survives a reload, a lock and a closed tab): the addresses whose
+ * After a forgetting (the notice survives a reload, a lock and a closed tab): the addresses whose
  * next account is still to be taken, and those whose new account was taken and whose one-time notice is not yet dismissed.
  * Two device-wide keys holding addresses only.
  */
@@ -178,7 +178,7 @@ export function boundAccountAt(email: string): string | null {
 }
 
 /**
- * The earlier account behind a refusal that is this browser's own record of [email] (decided on 2026-11-17, "Forget the
+ * The earlier account behind a refusal that is this browser's own record of [email] ("Forget the
  * earlier account on this device"): the address's record names an account, and that account's id-keyed pin, where one
  * is kept, agrees with it. Null where no record names the address, and where its two records disagree: a record that
  * disagrees with itself is not this case, and nothing is offered on it.
@@ -193,7 +193,7 @@ export function earlierAccountAt(email: string): string | null {
 }
 
 /**
- * A forgetting of an earlier account that was begun (decided on 2026-11-17): written before anything of it is removed and
+ * A forgetting of an earlier account that was begun: written before anything of it is removed and
  * taken away only when the removal is complete, so that a forgetting stopped part-way (a tab closed, a store that threw)
  * is finished at the next start or the next click, and never answered as "nothing to forget". One key for the browser,
  * not scoped to an account; it holds the address and the earlier account's id, nothing else.

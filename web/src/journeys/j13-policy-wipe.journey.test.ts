@@ -12,7 +12,7 @@ import { journeysUnavailable, type SharePeerProcess, TestInstance } from "./harn
 import { HOOK } from "./wait";
 
 /**
- * Journey 13: a server's policy that forbids the offline copy (decided on 2026-11-17: try once to send what waits, then
+ * Journey 13: a server's policy that forbids the offline copy (try once to send what waits, then
  * wipe as specified, and say afterwards how many changes could not be sent). Against the real server, with the operator
  * switching the policy while the journey runs (PolicyPeer.java, the shared code's own operator call): a change waits in
  * this browser's copy, the operator forbids the copy, the browser reads the policy and does what the app does with it

@@ -16,7 +16,7 @@ import { SessionWrap } from "./sessionwrap";
 import { PROOF_REFUSED, type SettingsSession, setUpTwoStep, turnOffTwoStep, type TwoStepOff, type TwoStepSetup } from "./settingsflow";
 
 /**
- * Turning two-step sign-in off (server rule of 2026-11-16, spec 03 §0.1 row 16): the request carries the password proof
+ * Turning two-step sign-in off (server rule, spec 03 §0.1 row 16): the request carries the password proof
  * beside the code. The password is proven on this device first, so a wrong one is said here and nothing is sent; every
  * answer of the server then says what it is.
  *
@@ -101,7 +101,7 @@ class TotpServer {
   pendingSecret: string | null = null;
 
   /**
-   * The server's `POST /account/totp/setup` for an account with no factor yet, by the rule of 2026-11-17: the proof is
+   * The server's `POST /account/totp/setup` for an account with no factor yet, by the rule: the proof is
    * asked at every setup (no exemption for a fresh session). The session, its own per-minute bucket (5), the proof
    * (missing, its back-off, wrong), then a new pending secret.
    */

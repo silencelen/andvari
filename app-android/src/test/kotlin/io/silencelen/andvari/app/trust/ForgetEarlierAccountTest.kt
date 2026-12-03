@@ -22,7 +22,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17), drawn as the shared code hands it: the refusal
+ * "Forget the earlier account on this device", drawn as the shared code hands it: the refusal
  * with both possibilities as sentences of their own and neither preferred; the offer; the second step with every line
  * the confirmation carries; the call only from the person's own tap; a call that throws leaves the second step on show
  * and is never tried again by the app; the results' lines; the notice at the next sign-in under the address. Over the

@@ -10,7 +10,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * One app, one key (decided on 2026-11-16): a release build of the app's own id refuses any keystore whose certificate
+ * One app, one key: a release build of the app's own id refuses any keystore whose certificate
  * is not the one spec/public-instance.json records. Two throwaway keystores, made here with keytool, stand in for the
  * app's key and for any other; no real key is read.
  */

@@ -342,7 +342,7 @@ describe("after a change to a shared vault, the outcome said is the outcome know
           server.gate = null;
           server.readsFail = false;
           // A deletion is sent again only at the person's word (the unlock asks): turned round from "sent again at the
-          // next unlock" by the rule of 18 November 2026 that a vault's deletion waits for its owner's say.
+          // next unlock" by the rule that a vault's deletion waits for its owner's say.
           const again = kind === "delete" ? await sentAtTheirWord(logs, server, id) : await logs.retryPending();
           expect(again.map((o) => o.kind)).toEqual(["appended"]);
           expect(server.count(id, entryKind(kind))).toBe(1);
@@ -619,7 +619,7 @@ describe("a change kept to be sent again: shown as waiting, withdrawn, given up,
     const out = await logs.append(vaultId, ACTION.remove);
     expect(lineFor(out, "remove")).toBe(LOG_UNKNOWN);
     // Shown as waiting where the members are. It may already be made, and it can still be withdrawn (not done here):
-    // turned round from "it cannot be withdrawn" by the rule of 18 November 2026 that a change can be withdrawn in both states.
+    // turned round from "it cannot be withdrawn" by the rule that a change can be withdrawn in both states.
     const waiting = logs.heldChange(vaultId!);
     expect(waiting).toMatchObject({ kind: "remove", member: B, memberLabel: "Bea", known: "unknown", withdrawable: true });
     expect(heldWaitingText(waiting)).toBe(fill(RESEND_WAITING_REMOVE_UNKNOWN, "Bea"));

@@ -96,13 +96,13 @@ async function renderCurrent(): Promise<void> {
   // A fork or a damaged record stops everything (§4.4); "Forget this server" is the only way on.
   const stop = block?.kind === "fork" || block?.kind === "pin_damaged" ? block : null;
   serverStop.hidden = stop === null;
-  // Entry 12: a damaged record has its approved title, and its two paragraphs stay two (each set as text).
+  // A damaged record has its approved title, and its two paragraphs stay two (each set as text).
   serverStopHeading.textContent = stop?.kind === "pin_damaged" ? CARD_RECORD_DAMAGED_TITLE : T.SERVER_CANT_BE_USED;
   if (stop?.kind === "pin_damaged") renderBlocks(serverStopBody, messageBlocks(null, cardRecordDamagedCopy(stop.origin)));
   else serverStopBody.textContent = stop?.kind === "fork" ? `${stop.origin} — ${SERVER_FORK}` : "";
   // No extension store here (Firefox "Never remember history"): say so before the person tries to connect.
   storeNote.hidden = info === null || info.trustedStore;
-  // Rendered run 2026-11-16: with no server chosen there is no "server shown above" to remove data for.
+  // With no server chosen there is no "server shown above" to remove data for.
   const danger = purgeBtn.closest("section");
   if (danger) danger.hidden = info === null || info.url === "";
 }
@@ -161,7 +161,7 @@ async function openGate(): Promise<void> {
     const r = await send({ type: "chooseServer", choice: "own", origin: canonical });
     if (!r?.ok) {
       hideGate();
-      // Entry 8 names both addresses, from the worker's answer (the card's from the chain it verified), with its title.
+      // The mismatch line names both addresses, from the worker's answer (the card's from the chain it verified), with its title.
       const m = chooseServerMessage(r, PUBLIC_INSTANCE.origin);
       setLiveMsgBlocks(serverMsg, "msg err", "status", m.title, m.body);
       return;
@@ -276,7 +276,7 @@ themeChoices.addEventListener("click", (e) => {
 });
 
 continueBtn.addEventListener("click", () => void openGate());
-// §12.3 "Forget this server": the way out of a fork or a damaged record. Design §4.4 (decided on 2026-11-17): it deletes
+// §12.3 "Forget this server": the way out of a fork or a damaged record. Design §4.4: it deletes
 // the logins and cards this browser captured on pages and has not saved, so with any waiting, or when the worker does not
 // answer the count, the first click says how many (or that andvari cannot tell) and the second forgets.
 let forgetArmed: number | null = null;

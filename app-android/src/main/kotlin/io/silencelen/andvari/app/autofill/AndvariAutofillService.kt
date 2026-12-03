@@ -134,8 +134,8 @@ class AndvariAutofillService : AutofillService() {
         } else {
             PendingIntent.FLAG_CANCEL_CURRENT
         }
-        // Android review 1, ruling 1: a nonce in the base intent, retired when the unlock delivers a result, so the
-        // requesting app cannot fire the same sender again for a second result (UnlockNonces).
+        // A nonce in the base intent, retired when the unlock delivers a result, so the requesting app cannot
+        // fire the same sender again for a second result (UnlockNonces).
         val pi = PendingIntent.getActivity(
             this, nextRequestCode(), FillBinding.bake(UnlockNonces.bake(Intent(this, AutofillUnlockActivity::class.java)), form), flags,
         )

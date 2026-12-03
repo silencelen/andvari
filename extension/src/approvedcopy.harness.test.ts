@@ -1,5 +1,5 @@
-// node --test. The real background.ts (testing/bgharness.ts) for the two approved-wording entries that needed the worker
-// to carry more: entry 8 names the address the verified card names, and entry 10's "Not now" closes the kind change
+// node --test. The real background.ts (testing/bgharness.ts) for the two approved lines that needed the worker
+// to carry more: the mismatch line names the address the verified card names, and the "Not now" of the kind change closes the kind change
 // notice until the next unlock with the old kind kept.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";

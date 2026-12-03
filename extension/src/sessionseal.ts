@@ -66,7 +66,7 @@ export type SealKind = (typeof SEALED_KINDS)[number];
  *  (design 2026-11-15 §4.4): it keeps the origin stopped across worker restarts for the rest of the
  *  browser session. A write by anyone else can only stop an origin, never start one. `capturesLost` (a number, one
  *  global slot like the idle-lock notice) is how many captured logins and cards a lock nobody was asked about deleted
- *  unsaved, for the popup's next render to say (design §4.4, decided on 2026-11-17): only the number, never what they
+ *  unsaved, for the popup's next render to say (design §4.4): only the number, never what they
  *  held. A write by anyone else can at most show a false count. */
 export const PLAIN_KINDS = ["lockNotice", "updateCheckedAt", "updateChannelQuiet", "forkSeen", "capturesLost"] as const;
 export type PlainKind = (typeof PLAIN_KINDS)[number];

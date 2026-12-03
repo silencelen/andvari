@@ -7,7 +7,7 @@ import io.silencelen.andvari.core.client.autofill.UriMatch
 
 /**
  * Duplicate-entry detection + the guided-merge plan — the Kotlin twin of
- * `web/src/ui/duplicates.ts` (owner-requested 2026-08-12; ported to the native clients by
+ * `web/src/ui/duplicates.ts` (ported to the native clients by
  * `docs/design/2026-08-23-android-vault-health.md`).
  *
  * Two ways the vault legitimately grows duplicates, both by DESIGN elsewhere: the extension's

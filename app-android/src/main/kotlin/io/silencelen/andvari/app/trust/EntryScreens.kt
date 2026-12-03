@@ -83,7 +83,8 @@ internal fun EntryScreens(model: TrustModel, s: AppSnapshot, screen: EntryScreen
 
 /**
  * The first screen's notice after a deletion done on this device: the shared code's line
- * ([io.silencelen.andvari.core.app.AccountDeletedNotice.line]); while its key awaits the owner it shows as a placeholder.
+ * ([io.silencelen.andvari.core.app.AccountDeletedNotice.line]);
+ * while its words are still to come it shows as a placeholder.
  */
 internal fun accountDeletedLine(screen: EntryScreen.FirstRun): UiText? = screen.accountDeleted?.let { UiText.of(it.line) }
 
@@ -186,7 +187,7 @@ internal fun FirstRunScreen(model: TrustModel, s: AppSnapshot, screen: EntryScre
 }
 
 /**
- * The account a hand-over made its server's operator, on a phone (decided on 2026-11-16, §9.1): the phone stopped using
+ * The account a hand-over made its server's operator, on a phone (§9.1): the phone stopped using
  * it and keeps its copy locked; the shared code's line says so for as long as it stands (it has no dismiss), in a card
  * of the current app's notice style, as information rather than a warning. "Remove from this phone" asks first, with
  * the shared code's sentence of what is lost ([io.silencelen.andvari.core.app.HeldOperatorAccount.removeLine]); only the
@@ -246,7 +247,7 @@ internal fun firstRunChoices(screen: EntryScreen.FirstRun): List<FirstRunChoice>
     if (screen.offersPublicInstance) {
         val signup = screen.signup
         // JoinMode.NOT_KNOWN is never shown as closed (IF-3 author note 9): the button stays and the intent asks.
-        // When more than one state applies: closed, then full, then invitation-only (copy page, entries 1 and 2).
+        // When more than one state applies: closed, then full, then invitation-only.
         val line = UiText.of(CopyKey.FIRST_CREATE_ACCOUNT_LINE)
         val (label, enabled, under) = when {
             signup.mode == JoinMode.CLOSED -> Triple(UiText.Plain(Approved.FIRST_SIGNUP_CLOSED), false, UiText.Plain(Approved.FIRST_SIGNUP_CLOSED_LINE))
@@ -391,7 +392,7 @@ internal val DEBUG_ALLOWS_LOCALHOST: Boolean get() = isDebugBuild
 
 /**
  * Connected to a typed server, signed out (§12.1): create an account when its mode allows, or sign in. The design
- * gives this screen no wording; its keys carry the owner's approved words (entries 3, 4, 5) in the shared code itself.
+ * gives this screen no wording; its keys carry the approved words in the shared code itself.
  */
 @Composable
 internal fun ServerScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen.Server) {
@@ -491,7 +492,7 @@ internal fun KindChangeGate(model: TrustModel, s: AppSnapshot, card: InstanceCar
     Main(trustGateConfirmLabel(card.gate), enabled = !s.busy, busy = s.busy) { model.run({ this.instance.acceptKindChange(card) }) }
 }
 
-/** This device's record of the server at [origin] does not decode (approved copy, entry 12): the title and two paragraphs. */
+/** This device's record of the server at [origin] does not decode (approved copy): the title and two paragraphs. */
 @Composable
 internal fun CardRecordDamaged(origin: String) {
     Say(UiText.Plain(Approved.CARD_RECORD_DAMAGED_TITLE), style = MaterialTheme.typography.titleSmall)
@@ -574,7 +575,7 @@ internal fun addressMismatchLine(screen: EntryScreen.AddressMismatch): UiText =
 
 /**
  * §2.4 `origin_mismatch`: the address dialed served a card made for another address. Both addresses are shown whole.
- * The approved title and sentence (copy page, entry 8) say it; for the baked public instance the API's own sentence
+ * The approved title and sentence say it; for the baked public instance the API's own sentence
  * ([CopyKey.CARD_MOVED_UPDATE]) stands instead of them.
  */
 @Composable

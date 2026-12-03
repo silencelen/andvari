@@ -3,7 +3,7 @@ import { decodeClientPolicy } from "./wire";
 
 /**
  * The server's rules (`GET /client-policy`) carry the number of the server's last jump of its change counter too
- * (`lastJumpRev`, decided on 23 November 2026: a device looks for the jump before it reads the server's rules), in the
+ * (`lastJumpRev`: a device looks for the jump before it reads the server's rules), in the
  * form a sync answer serves it: a whole number from 0 to 2^53 - 1. A server older than this serves none, and the rules
  * are read as before. Anything else is "not served", by the sync's own rule, and never refuses the answer that carries it.
  */

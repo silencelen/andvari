@@ -22,7 +22,7 @@ function overText(s: Shortfall): string {
 }
 
 /**
- * The check before a move or an import found the account short: the approved out-of-space entry, then which limits and
+ * The check before a move or an import found the account short: the out-of-space line, then which limits and
  * by how much, and that the operator can raise them. Nothing started.
  */
 export function quotaShortText(limits: readonly Shortfall[]): string {

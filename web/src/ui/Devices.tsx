@@ -45,7 +45,7 @@ export interface DownloadsManifest {
   /** Audit F09: the phone platform. Self-hosters are told (README) to serve an APK from their
    *  instance's /downloads — with no key here there was nothing to advertise it with, and the
    *  card silently had no Android row at all while every other platform got an honest
-   *  "isn't published yet". Wave 3 carries the same key into the desktop twin (Platform.kt). */
+   *  "isn't published yet". The desktop twin (Platform.kt) carries the same key. */
   android?: PlatformBuild | null;
   browserExtension?: ExtensionBuild | null;
 }
@@ -247,7 +247,7 @@ export function DevicesCard({ origin, canonicalOrigin, client }: { origin?: stri
           self-hoster who drops an APK in ANDVARI_DOWNLOADS_DIR and lists it can advertise it,
           and until then a phone user gets the SAME honest "isn't published yet" every other
           platform gets — instead of no row at all, which reads as "not supported".
-          (Wave 3 keeps the manifest-driven artifact list + install QR from design §5.4.4.) */}
+          (The manifest-driven artifact list + install QR from design §5.4.4 stays.) */}
       {/* H106: the Android row's no-artifact sentence is NOT the other platforms' "isn't published
           yet". That sentence is a claim about the PRODUCT, and on any instance whose phone builds
           are handed out out-of-band — the reference instance's own app store is exactly that — it

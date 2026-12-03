@@ -395,7 +395,7 @@ export class WireApi {
    * checks the proof before it looks at the code, and sends the `two_step_off` mail. Answers the plain-text `ok`.
    */
   /**
-   * `POST /account/totp/setup` with the password proof (server rule of 2026-11-17: asked at every setup, also on an
+   * `POST /account/totp/setup` with the password proof (server rule: asked at every setup, also on an
    * account that has none and right after a sign-in). Answers the new pending secret and its enrolment link.
    */
   totpSetup(currentAuthKey: string): Promise<TotpSetupResponse> {

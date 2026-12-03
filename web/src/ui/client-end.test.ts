@@ -9,7 +9,7 @@ import { loadSession, makeClient, saveSession, SESSION_STORAGE_KEY, setOfflineCo
 import { clientEndLine, endByClientDecision, endedByServer } from "./sessionend";
 
 /**
- * Design §4.4 (decided on 2026-11-17): a sign-in that this browser ends by itself (the recovery kit was not confirmed in
+ * Design §4.4: a sign-in that this browser ends by itself (the recovery kit was not confirmed in
  * time; the account turned out to be the operator's, which the web does not take) says the number of unsent changes
  * BEFORE anything is deleted, with the same two steps as every other way out. It used to go straight through the
  * sign-out, which deleted the copy and its queue and only then said how many changes had gone.

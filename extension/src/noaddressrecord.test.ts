@@ -1,4 +1,4 @@
-// "Forget the earlier account on this device" (decided on 2026-11-17) belongs where a client refuses because an address is
+// "Forget the earlier account on this device" belongs where a client refuses because an address is
 // known on it under another account or key. Until 19 November the extension kept no record of either, and this file
 // pinned that absence. It now keeps both (accountmemory.ts, the web app's two records ported: no build path from
 // extension/ to web/src exists), and this file pins where they are read and written, and what the other record kept under

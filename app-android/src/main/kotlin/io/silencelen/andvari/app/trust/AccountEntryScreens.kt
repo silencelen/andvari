@@ -92,7 +92,7 @@ internal fun SignUpCodeScreen(model: TrustModel, s: AppSnapshot, screen: EntrySc
         InstanceName(screen.instance)
         Quiet(UiText.Plain(screen.email))
         Quiet(UiText.of(CopyKey.EMAIL_CHECK_SPAM))
-        // Above the code field: where the code comes from (awaiting the owner's words).
+        // Above the code field: where the code comes from. Draft text; final wording to come.
         Quiet(UiText.of(screen.codeLine))
         Field(UiText.ph(Placeholder.CODE_FIELD), code, KeyboardType.Number, mono = true) { code = it }
         Main(UiText.ph(Placeholder.VERIFY_CODE), enabled = code.isNotBlank() && !s.busy, busy = s.busy) {
@@ -244,7 +244,7 @@ internal fun SignInScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen
 internal fun signInTitle(screen: EntryScreen.SignIn, typedEmail: String): UiText =
     if (typedEmail.isBlank()) UiText.of(CopyKey.SIGN_IN_PASSWORD) else UiText.of(screen.prompt.titleFor(typedEmail.trim()))
 
-/** §8.7: the account requires new devices to be linked. Core's keys are reserved; they show the owner's approved words. */
+/** §8.7: the account requires new devices to be linked. Core's keys are reserved; they show the approved words. */
 @Composable
 internal fun LinkRequiredScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen.LinkRequired) {
     AuthColumn {

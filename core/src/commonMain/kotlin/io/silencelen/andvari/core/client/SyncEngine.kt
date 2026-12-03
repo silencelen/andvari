@@ -532,7 +532,7 @@ class SyncEngine(
      * FIRST (refuse-not-degrade); an empty working set here plans as if the vault were
      * empty, which is only correct once that gate has passed.
      *
-     * S2 (owner dev-note 2026-07-10): [vaultId] is the import destination — null keeps
+     * S2: [vaultId] is the import destination — null keeps
      * the personal-vault behavior. The SAME vaultId MUST feed [importAll], or the F75
      * dedupe fingerprints against one vault while the rows land in another.
      */
@@ -932,7 +932,7 @@ class SyncEngine(
     fun redesignationChoices(): List<VaultInfo> = vaultInfos().filter { account.keyFromOwnUvkWrap(it.vaultId) }
 
     /**
-     * Settings → "This is my personal vault" (owner decision Q9), confirmed: re-designation with a FRESH
+     * Settings → "This is my personal vault", confirmed: re-designation with a FRESH
      * master-password reauth. The authKey is derived here from [password] and the account's own salt/params,
      * and the server refuses the replacement without it.
      */
@@ -1109,7 +1109,7 @@ class SyncEngine(
     fun legacyReviewVaults(): List<LegacyVaultReview> {
         // A6 review LOW-2: vaults whose v2 field failed or awaits verification are not offered for trust on first use.
         val ids = (account.legacyReadOnlyVaultIds() - account.grantAnomalies().keys - account.pendingGrants().map { it.vaultId }.toSet())
-            .filterNot { account.heldKeyContradictsVouch(it) }.toSet() // round 3: the vouch gate
+            .filterNot { account.heldKeyContradictsVouch(it) }.toSet() // the vouch gate
         if (ids.isEmpty()) return emptyList()
         val counts = items().groupingBy { it.vaultId }.eachCount()
         return cache.vaults().filter { it.vaultId in ids }.map { v ->
@@ -2869,7 +2869,7 @@ class SyncEngine(
             // A13 review RF4 (web q54's core twin): the seal is the step that can still refuse here — INV-WRITE-KEY, a
             // home that moved, or a key a pull dropped during the upload awaits above. The folded rows are dequeued only
             // once it has succeeded, so a refusal leaves the item's offline backlog queued exactly as it was.
-            // [baseItemRev]: a save finished after a lock (owner decision 2026-11-12) goes from the revision it was edited from,
+            // [baseItemRev]: a save finished after a lock goes from the revision it was edited from,
             // so a change someone made since is kept as a conflict copy, as a queued offline put's would be (H37).
             val m = putMutation(provenance, id, doc, folded?.base ?: baseItemRev ?: existing?.rev ?: 0)
             if (folded != null) dequeueFolded(folded)
@@ -2880,7 +2880,7 @@ class SyncEngine(
 
     /**
      * Upload one attachment already encrypted under its own key (the header and the ciphertext, as [saveWithUploads]
-     * sends it) for [itemId] in [vaultId]: what a kept save sends after a lock cut it short (owner decision 2026-11-12).
+     * sends it) for [itemId] in [vaultId]: what a kept save sends after a lock cut it short.
      * The id was minted once, so "taken" can only mean an earlier attempt of this same save landed: that is success.
      */
     suspend fun uploadEncryptedAttachment(attachmentId: String, itemId: String, vaultId: String, sealed: ByteArray) {

@@ -1,4 +1,4 @@
-// node --test. Design §4.4 (decided on 2026-11-17): a lock that nobody is there for deletes nothing a person has not
+// node --test. Design §4.4: a lock that nobody is there for deletes nothing a person has not
 // been told about. The logins and cards this browser captured on pages and had not saved are deleted by the idle lock
 // (a page's password is never kept past a lock) and by the full sign-out that follows a session the server ended for
 // good; the popup now says how many the next time it opens, once, and only the number was kept. "Forget this server" on

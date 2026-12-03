@@ -5,11 +5,10 @@ import { deleteCopy, markCopyStopped, readWaiting, type WaitingRead } from "./id
 import { counterJumped, markRestoreStop, restoreStopped } from "./restorestop";
 
 /**
- * A server's policy that forbids the offline copy (decided on 2026-11-17): before this browser wipes the copy it keeps of
+ * A server's policy that forbids the offline copy: before this browser wipes the copy it keeps of
  * an account, it tries ONCE to send the changes that wait in it, then wipes as specified, whatever the attempt brought,
  * and says afterwards how many changes could not be sent. A change is sent only where this browser may write to its
- * vault at that moment ({@link MayWrite}); where no account is open in this tab, that is the personal vault alone
- * (narrowed on 22 November 2026), and every other change counts as one that could not be sent.
+ * vault at that moment ({@link MayWrite}); where no account is open in this tab, that is the personal vault alone, and every other change counts as one that could not be sent.
  *
  * Once means one run through what waits, in the server's batches, no second try, no waiting for a connection, no
  * question to the person. Every request is sent only while this tab still holds the copy's own account's session,
@@ -436,7 +435,7 @@ export function keepPolicyWipeNotice(copy: string, n: PolicyWipeNotice, gone: bo
 }
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17) removed [copy]'s account and its copy: a notice kept
+ * "Forget the earlier account on this device" removed [copy]'s account and its copy: a notice kept
  * for it, a word owed to the person about changes that were lost, stays, but no longer names the account: it moves under a
  * key of its own (an opaque token), as gone, since the copy is. It is said once at the next start, whatever the policy says
  * by then, and no held wipe is run again for an account this browser forgot. A store that fails throws.
@@ -584,8 +583,7 @@ async function runOnce(userId: string, server: string, send: SendOnce | null, ma
 }
 
 /**
- * A copy stopped after a jump of the server's counter (vault/restorestop.ts) is left as it is (decided on 23 November
- * 2026: the stop comes first, no copy goes without its person, and the operator's rule waits for the sign-out): nothing
+ * A copy stopped after a jump of the server's counter (vault/restorestop.ts) is left as it is (the stop comes first, no copy goes without its person, and the operator's rule waits for the sign-out): nothing
  * of it is sent, it is not deleted, and no notice is kept or said. A removal of it held from an earlier run ends with
  * its notice (nothing of the copy was lost), and so does the mark of a removal under way; a deletion this tab already
  * asked of the browser cannot be taken back. The next policy read that forbids the copy meets the stop again.
@@ -600,8 +598,7 @@ type JumpInRules = "as_today" | "stopped" | "cannot_tell";
 
 /**
  * The number of the server's last jump of its change counter that came with the rules' answer ([jump]; null where the
- * answer carried none), held against [userId]'s copy's own cursor as [w] read it, without the vault's key (decided on 23
- * November 2026: a device looks for the jump before it reads the server's rules). Above the cursor, the copy takes its
+ * answer carried none), held against [userId]'s copy's own cursor as [w] read it, without the vault's key (a device looks for the jump before it reads the server's rules). Above the cursor, the copy takes its
  * stop by the road of a jump met at a sync: the mark outside the copy (held for the tab where the storage refuses it),
  * then the copy's own mark; it answers `stopped`. Where the copy cannot be read, or its cursor is not a number, and the
  * number says the restore command ran, it cannot be told: the safe side is that the copy stays, not stopped

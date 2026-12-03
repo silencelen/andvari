@@ -140,7 +140,7 @@ export interface ClientPolicyResponse {
  *  `web/src/policy-clamps.test.ts`; bump all three together. The fields are CLIENT-FLOOR-ONLY: a
  *  hostile server may make the client safer, never laxer — a 0/absent/oversized `autoLockSeconds`
  *  clamps to the ceiling, so a server cannot disable auto-lock or pin the clipboard for hours.
- *  Applied by the clamp helpers below at the background.ts policy consumers (wave 2). */
+ *  Applied by the clamp helpers below at the background.ts policy consumers. */
 export const AUTO_LOCK_MAX_SECONDS = 900;
 export const CLIPBOARD_CLEAR_MAX_SECONDS = 300;
 

@@ -13,7 +13,7 @@ import { browserStorages } from "./forget-earlier.testkit";
 import { earlierCopyOf, forgetEarlierAccount, saveSession, SESSION_STORAGE_KEY, settleForgettings, TAB_TOKENS_KEY } from "./session";
 
 /**
- * The forgetting itself (decided on 2026-11-17): it removes the record that ties the address to the earlier account, that
+ * The forgetting itself: it removes the record that ties the address to the earlier account, that
  * account's copy, and everything kept under its id at this origin, by what each key is keyed with; it leaves other
  * accounts and everything known of the server; it sends nothing; a forgetting that was begun is finished.
  */

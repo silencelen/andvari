@@ -206,7 +206,7 @@ fun parseInviteField(raw: String, currentBaseUrl: String): InviteFieldParse {
 
 /**
  * HOW the enroll link reached this device — the only thing that can make a link's `rfp` mean
- * anything (audit 2026-09-13 H66; owner decision: align Android with desktop).
+ * anything (audit 2026-09-13 H66; Android is aligned with desktop).
  *
  * §F.1's required-affirm posture is not "a fingerprint arrived", it is "a human scanned this
  * fingerprint off their admin's screen, in person". Web can claim that because its rfp arrives by

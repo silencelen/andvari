@@ -818,7 +818,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
 
   it("a removal an earlier run stored: a next run that is not carried on does not say the old vault \"wasn't changed\" either", async () => {
     const { server, alice, old } = await family();
-    // Run 1 removes carol (stored), adds bob, and stops at its delete step: the read before the delete fails.
+    // The first run removes carol (stored), adds bob, and stops at its delete step: the read before the delete fails.
     server.beforeAppend = async (kind, vaultId) => {
       if (kind === "add" && vaultId !== old) server.offline = true;
     };
@@ -826,7 +826,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
     server.beforeAppend = null;
     server.offline = false;
     expect([first.stage, first.deleteWaiting, first.oldChanged]).toEqual(["delete", false, true]);
-    // Run 2 leaves bob out, so it is not carried on (bob holds the half-made vault's key); it stops while copying.
+    // The second run leaves bob out, so it is not carried on (bob holds the half-made vault's key); it stops while copying.
     server.putsBeforeDrop = 1;
     const e = (await alice.store.moveEverything(old, { name: "Family 3", add: [] }).catch((x: unknown) => x)) as MoveStoppedError;
     server.putsBeforeDrop = null;
@@ -1319,7 +1319,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
     server.noAnswer = null;
     server.offline = false;
     await alice.store.sync();
-    // Design §3.13 as decided on 2026-11-17: a move's delete stored outside a run of the move is never quiet. The copy
+    // Design §3.13: a move's delete stored outside a run of the move is never quiet. The copy
     // is held (as this account's own deletion, never "deleted by its owner"), and the notice says nothing was left out.
     const notes = alice.store.notices().filter((n) => n.vaultId === old);
     expect(notes.map((n) => [n.kind, n.lateAdded, n.lateChanged, n.newVaultName])).toEqual([["move-stored", 0, 0, "Family 2"]]);
@@ -1656,7 +1656,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
     // An ordinary run from there, with the old vault's members read again (bob is gone): bob holds the half-made vault's
     // key and is not in the move any more, so a fresh vault is made, carol added, and a NEW delete signed once
     // every condition held. The half-made vault (bob still holds its key) is read and deleted first, before anything is
-    // copied (design §3.13 as decided on 2026-11-18; it went last before that decision).
+    // copied (design §3.13; it went last before that decision).
     expect(r.newVaultId).not.toBe(target);
     expect(r.oldDeleted).not.toBeNull();
     expect(r.discarded).toMatchObject({ vaultId: target, deleted: true });
@@ -2628,7 +2628,7 @@ describe("a refusal that comes from a freeze says so, by what happened (a vault 
     expect(rosterNoteText({ rows: [], mayBeIncomplete: false, stale: false, frozen: false })).toBeNull();
   });
 
-  // A record that names another genesis is not this vault's chain (decided on 23 November 2026): the session that froze
+  // A record that names another genesis is not this vault's chain: the session that froze
   // it keeps the key it held, and a reload takes none. Nothing is sent by either reload.
   for (const offline of [false, true]) {
     it(`a vault frozen by a record of another genesis is not listed after a reload (${offline ? "with" : "without"} the offline copy): no key is taken, and still frozen`, async () => {

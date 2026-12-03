@@ -40,7 +40,7 @@ import io.silencelen.andvari.core.client.VaultItem
 import io.silencelen.andvari.core.client.autofill.AppFillGate
 
 /**
- * Android review 1, ruling 1: the confirm before a payment card fills an app that is not a verified browser. Launched
+ * The confirm before a payment card fills an app that is not a verified browser. Launched
  * by a card row's authentication IntentSender ([DatasetBuilder]); the row itself carried no value.
  *
  * It names the app (label, package, installer and signer, as [AppFillConfirmActivity] shows them) and the card (its

@@ -88,7 +88,7 @@ describe("App lock — a browser WITH the offline copy never revokes", () => {
   it("the lock path keeps the session server-side (spec 05 T3)", () => {
     // Locking drops this tab's KEYS only; the persisted session and its tokens survive so the
     // user comes back through the master-password-only Unlock card. Revoking here would turn
-    // every auto-lock into a full sign-out on every device. A14 (F5, owner decision): that is the
+    // every auto-lock into a full sign-out on every device. A14 (F5): that is the
     // offline-copy-ON browser. Without the offline copy lockLocal hands over to lockPerTab, which
     // revokes THIS tab's pair and drops it (pinned in session.tokens.test.ts).
     expect(closure(appTsx, "lockLocal", "lock")).not.toContain("revokeSessionBestEffort");

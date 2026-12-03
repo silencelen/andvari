@@ -123,15 +123,15 @@ export type CardFillFailCode =
   | "no_form"
   | "no_fields"
   | "unreachable"
-  | "no_focus" //    no card field was chosen in a payment provider's card box: the fill does not guess which is meant (round-5 C1)
+  | "no_focus" //    no card field was chosen in a payment provider's card box: the fill does not guess which is meant (C1)
   | "not_visible" // the chosen field cannot be seen in its box (hidden, transparent, tiny, off screen, covered)
-  | "closed_form" // the box keeps its card form in a closed shadow root, where no field can be chosen (round-6 M2)
-  | "page_form" //   the page takes the card in its own fields: andvari fills a card only into a payment provider's box (owner decision 2026-11-14)
+  | "closed_form" // the box keeps its card form in a closed shadow root, where no field can be chosen (M2)
+  | "page_form" //   the page takes the card in its own fields: andvari fills a card only into a payment provider's box
   | "provider_not_allowed" // a payment provider's box is there, but andvari may not run in it (Safari asks per site)
-  | "duplicate_fields" // two provider card frames in the tab ask for the same card detail: nothing is filled (round-11 review)
+  | "duplicate_fields" // two provider card frames in the tab ask for the same card detail: nothing is filled
   | "changed" //       the frames to fill are not the ones the popup showed: the page changed since
-  | "fill_off" //      this build has no in-page card fill (cardfillflag.ts; owner decision 2026-11-14)
-  | "mixed_forms" //   the person tapped card fields in two different payment forms: they start over and tap one (round-13 review)
+  | "fill_off" //      this build has no in-page card fill (cardfillflag.ts)
+  | "mixed_forms" //   the person tapped card fields in two different payment forms: they start over and tap one
   | "no_frame_origin"; // this browser does not say which site a frame comes from (Firefox before 126): no card in a frame
 
 /** The content script's honest card-fill outcome (F9, Tier 1 §5) — `card` = EVERY declared kind
@@ -143,7 +143,7 @@ export interface CardFillOutcome {
   filled: "card" | "partial" | "nothing";
   filledKinds: CardFieldKind[];
   missedKinds: CardFieldKind[];
-  /** Of [missedKinds], those left empty because their field cannot be seen (round-6 review H1: a fill writes only
+  /** Of [missedKinds], those left empty because their field cannot be seen (review H1: a fill writes only
    *  into fields that pass the visibility rules, never into a hidden one). */
   unseenKinds?: CardFieldKind[];
   code?: CardFillFailCode;
@@ -391,13 +391,13 @@ export type Req =
   /** Popup + options: "Forget this server" (§12.3) — the way out of a fork or a damaged pin: removes the current
    *  server's pin and data and leaves no server chosen. */
   | { type: "forgetServer" }
-  /** Popup: "Forget the earlier account on this device" (decided on 2026-11-17), after its second confirmation, for the
+  /** Popup: "Forget the earlier account on this device", after its second confirmation, for the
    *  address of the refusal "another account under a known address". Keeps that account's key record and the pin. */
   | { type: "forgetEarlierAccount"; email: string }
   /** Popup: the person confirmed the pending move or `kind` change the card notice named (never the baked
    *  instance's). `hash` is the pending card's. */
   | { type: "followServerChange"; hash: string }
-  /** Popup: "Not now" at the `kind` change notice (approved wording, entry 10). The notice for that card (named by its
+  /** Popup: "Not now" at the `kind` change notice. The notice for that card (named by its
    *  hash) stays closed until the next unlock, and the old `kind` stays in force; nothing is written. */
   | { type: "deferServerChange"; hash: string }
   | { type: "unlock"; email: string; password: string }
@@ -583,14 +583,14 @@ export type Req =
   | {
       type: "cardFormInfo";
       forms: CardFieldKind[][];
-      /** Round-6 review M2: the index in [forms] of the form holding the field the person chose (a press on it, or a
-       *  Tab onto it), or null. Only a payment provider's card document chooses (owner decision 2026-11-14): a fill's
+      /** review M2: the index in [forms] of the form holding the field the person chose (a press on it, or a
+       *  Tab onto it), or null. Only a payment provider's card document chooses: a fill's
        *  grant is built from that form's kinds and sent to the frame that chose. */
       anchor?: number | null;
-      /** Round-7 review L7: the person chose a field again since the last report (the worker stamps the time). */
+      /** The person chose a field again since the last report (the worker stamps the time). */
       choseNow?: boolean;
       /** Top frame only: the payment providers' origins of the frames this page shows, by their src. The page's own
-       *  word: it can refuse a fill (a provider frame that has not reported, round-12 review) and name the site to allow
+       *  word: it can refuse a fill (a provider frame that has not reported) and name the site to allow
        *  andvari on, never release a card. */
       providerOrigins?: string[];
       /** The origins of the documents this frame is nested in, nearest first, as the browser lists them for it
@@ -598,7 +598,7 @@ export type Req =
        *  them (cardrelease.ts chosenCardFrames). */
       ancestors?: string[] | null;
       /** Firefox, which lists no ancestor origins: the frameId of this frame's parent, as the browser gives it to the
-       *  content script (`runtime.getFrameId(window.parent)`); absent where it could not say (round-13 review). */
+       *  content script (`runtime.getFrameId(window.parent)`); absent where it could not say. */
       parentFrameId?: number;
       /** A provider's card document only: the merchant account its own URL names, read as it loaded
        *  (cardproviders.ts providerAccountOf); absent where it names none. Two accounts are two payment forms. */
@@ -610,8 +610,8 @@ export type Req =
   /** Content (C1 chip, design 2026-07-26 §C2): may THIS frame render the offer chip? EXACTLY this
    *  literal — **no `host`, no `kinds`, no `frameId` member** ([A2]/[S7]). A page-controlled member
    *  would be an offer-manufacture input; the gate reads only browser-reported sender fields (the
-   *  frame's origin is a payment provider's card-entry origin, and that frame reported a card form:
-   *  owner decision 2026-11-14). Answers two booleans, nothing else. [S3]: `fillable`
+   *  frame's origin is a payment provider's card-entry origin, and that frame reported a card form).
+   *  Answers two booleans, nothing else. [S3]: `fillable`
    *  carries NO vault condition — chip presence is a function only of facts the page already has,
    *  or a hit-test on the closed-shadow host would become a live vault-state monitor. [K13]: joins
    *  PASSIVE_MSGS — page script can fire *trusted* focus at frame rate, so this stream is not user
@@ -635,14 +635,14 @@ export type Req =
    *  active tab, and to which origin? `fillable` iff a payment provider's card document (by the
    *  origin the browser reports for the frame) with a card form is in the tab. */
   | { type: "cardFillOffers" }
-  /** Popup ONLY: "Start over" (round-13 review): every frame of the active tab lets its chosen card field go, so the
+  /** Popup ONLY: "Start over": every frame of the active tab lets its chosen card field go, so the
    *  person can tap the one payment form they mean. */
   | { type: "clearCardChoices" }
   /** Popup ONLY: user clicked Fill on a card row → the SW mints one one-shot CARD grant per frame the
    *  fill reaches (a store SEPARATE from login `grants`, [A5]): every provider frame where the person
    *  chose a card field, each bound to (tabId,itemId,frameId,origin) with the form holding its chosen
    *  field; and sends {type:"fillCard"} to each. [frames]: the frames and origins the popup showed
-   *  (cardFillOffers): the fill goes to exactly those, or to none (round-11 review). */
+   *  (cardFillOffers): the fill goes to exactly those, or to none. */
   | { type: "fillCardFromPopup"; itemId: string; frames: { frameId: number; origin: string; kinds: CardFieldKind[]; ancestors?: readonly string[] | null }[] }
   /** Content (S3 redemption): a granted frame redeems ITS card grant. The SW verifies, all
    *  fail-closed-on-undefined ([A3]): a live card grant for (tabId, sender.frameId, itemId); the
@@ -691,12 +691,12 @@ export type Res<T extends Req["type"]> = T extends "status"
       /** A15: while LOCKED, the email this browser last signed in with (non-secret; prefills the form). Kept by the
        *  worker in its trusted store — the popup no longer writes storage.local. Null while unlocked. */
       rememberedEmail: string | null;
-      /** Design §4.4 (decided on 2026-11-17): the logins and cards this browser captured on pages and has not saved to
+      /** Design §4.4: the logins and cards this browser captured on pages and has not saved to
        *  the vault (each tab's pending save, and each tab's pending card save). The extension keeps no queue of changes:
        *  everything else it changes is sent at once, or refused. A sign-out deletes these, and so does a lock of an open
        *  vault (a page's password is not kept past a lock), so the popup says how many first. */
       unsavedCaptures: number;
-      /** Design §4.4 (decided on 2026-11-17): how many such captures a lock or sign-out that nobody was asked about (the
+      /** Design §4.4: how many such captures a lock or sign-out that nobody was asked about (the
        *  idle lock; the full sign-out after the server ended the session for good, or after the card named the account
        *  as the operator) deleted unsaved, since the popup last said so. Taken by a `takeLost` read while locked; 0
        *  otherwise. Only the number is kept: never a page's password. */
@@ -709,7 +709,7 @@ export type Res<T extends Req["type"]> = T extends "status"
         gate?: TrustGateCardWire;
         url?: string;
         /** With `origin_mismatch` only: the origin the worker dialed, and the one the newest card of the chain it
-         *  verified names (approved wording, entry 8). */
+         *  verified names. */
         mismatch?: { dialed: string; named: string };
         /** With `redirected` only, when the browser let the worker read it: the address the redirect points to. */
         redirectTo?: string;
@@ -836,7 +836,7 @@ export type Res<T extends Req["type"]> = T extends "status"
                                                *  cards from the andvari app. */
                                               fillOff?: boolean;
                                               /** The person tapped card fields in two different payment forms: no Fill; the
-                                               *  popup says so and offers Start over (round-13 review). */
+                                               *  popup says so and offers Start over. */
                                               mixed?: boolean;
                                               /** Two provider card frames ask for the same card detail: no Fill, and the popup
                                                *  says why. */
@@ -901,7 +901,7 @@ export type TabMsg =
    *  (`kinds.join(",")` of the form holding the field the person chose in this frame), which must
    *  still be that form's CURRENT signature; no match → `no_form`, NEVER an index fallback. */
   | { type: "fillCard"; itemId: string; sig: string }
-  /** SW → content (round-11 review): a newer choice in another frame covers a kind of this frame's chosen form, so this
+  /** SW → content: a newer choice in another frame covers a kind of this frame's chosen form, so this
    *  frame lets its choice go. */
   | { type: "dropCardChoice" }
   /** SW → content (S3 §7, broadcast to ALL frames — [T5] popup fast-path — or sent to the ONE
@@ -937,7 +937,7 @@ export type ServerDiag = {
   vaultSecret: string | null;
   /** Safari: where pages' origins came from — the browser's `origin`, the frame's own URL, or none (L8). */
   pageOrigin: string | null;
-  /** Whether the browser set `sender.origin` for the last payment provider frame that reported (round-13 review):
+  /** Whether the browser set `sender.origin` for the last payment provider frame that reported:
    *  the device tells whether Safari names a frame's site. */
   providerFrame: string | null;
 };

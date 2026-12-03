@@ -165,7 +165,7 @@ object Escrow {
      * The v1 (legacy) escrow seal: canonical JSON with a sha256 self-check, sealed anonymously. No
      * client seals this since the escrow v2 branch (security review 2026-10, root cause A): enrolment,
      * re-seal and migration all call [sealUvkV2]. It stays for the vector generator and for tests that
-     * need a legacy blob, because v1 blobs remain recoverable indefinitely (owner decision Q3) through
+     * need a legacy blob, because v1 blobs remain recoverable indefinitely through
      * [open]'s mandatory identity check.
      */
     fun sealUvkV1(crypto: CryptoProvider, recoveryPub: ByteArray, userId: String, uvk: ByteArray): ByteArray {
@@ -269,7 +269,7 @@ object Escrow {
 
     // ---- open (spec 04 §4; design §2.2–§2.3) -------------------------------------------------------
 
-    /** The typed acknowledgment an admin gives for an UNANCHORED recovery (owner decision Q2). */
+    /** The typed acknowledgment an admin gives for an UNANCHORED recovery. */
     const val UNANCHORED_ACK = "I understand this recovery is UNANCHORED"
 
     private val UUID_RE = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -285,7 +285,7 @@ object Escrow {
      * - [expectedUserId] (REQUIRED, lowercase uuid): the account the admin named. No overload without it.
      * - [expectedIdentityFpPrefix]: >= 32 lowercase hex of `SHA-256(identityPub)`, from a human (the
      *   admin's own pin, the member's sheet, a co-member's pin). `null` ONLY in unanchored mode, which
-     *   also needs [unanchoredAcknowledgment] == [UNANCHORED_ACK] (owner decision Q2).
+     *   also needs [unanchoredAcknowledgment] == [UNANCHORED_ACK].
      * - [identityCheck] (REQUIRED): the server-supplied `{encryptedIdentitySeed, identityPub}` from the
      *   admin download. It is used only as something to check against: the anchor must vouch for its
      *   identityPub, and the escrowed UVK must open its seed to that same key.

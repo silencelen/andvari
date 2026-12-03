@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decodeSync } from "./wire";
 
 /**
- * The number of the server's last jump of its change counter, served with every sync answer (decided on 24 November
- * 2026): `lastJumpRev`, a whole number from 0 to 2^53 - 1. Anything else is "not served", and never refuses the answer
+ * The number of the server's last jump of its change counter, served with every sync answer: `lastJumpRev`, a whole number from 0 to 2^53 - 1. Anything else is "not served", and never refuses the answer
  * that carries it.
  */
 

@@ -3,7 +3,7 @@ import { TOTP_OFF_DONE, TOTP_OFF_DONE_REQUIRED } from "./copy";
 import { twoStepOffText } from "./reauthtext";
 
 /**
- * The two lines after two-step sign-in is turned off carry the approved words (decided on 2026-11-17), in the product's
+ * The two lines after two-step sign-in is turned off carry the approved words, in the product's
  * term: "two-step sign-in", never "two-factor".
  */
 describe("the two-step card after turning it off", () => {

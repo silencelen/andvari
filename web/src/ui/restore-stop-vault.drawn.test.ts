@@ -1,5 +1,4 @@
-// The vault screen of a browser whose copy stopped after a jump of the server's counter (vault/restorestop.ts; decided on
-// 24 November 2026): it says why and what to do, its status says that nothing is synced, and it offers nothing that
+// The vault screen of a browser whose copy stopped after a jump of the server's counter (vault/restorestop.ts): it says why and what to do, its status says that nothing is synced, and it offers nothing that
 // writes or asks the server. Over the real store and its real IndexedDB copy, drawn by React into a happy-dom page.
 // These cases are about what the honest app shows with a server's data: a server that serves another page is out of
 // reach of every one of them.

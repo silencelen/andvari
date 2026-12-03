@@ -11,7 +11,7 @@
 
 /** Approved wording (the design's own words, §12.3): the title at first use. */
 export const TRUST_GATE_HEADING = "Connect to this server?";
-/** Approved wording (decided on 2026-11-17): the title when a server is already set. */
+/** Approved wording: the title when a server is already set. */
 export const TRUST_GATE_HEADING_SWITCH = "Switch to a different server?";
 /** Approved wording (the design's own words, §12.3): what the server will see. */
 export const TRUST_GATE_BODY =
@@ -31,17 +31,17 @@ export function quotedCardName(name: string): string {
 }
 
 /**
- * Approved wording (the design's own words, §4.4, as every other client shows them; the wording page's PQ10): the
+ * Approved wording (the design's own words, §4.4, as every other client shows them): the
  * typed-address card line, with a full stop; {0} the card's name. Its words do not change; only its mark did.
  */
 export const TRUST_GATE_CARD_LINE = "It calls itself “{0}” — nobody you know has vouched for it.";
 
 /** Approved wording (the design's own words, §4.4): the password label; {0} the email, {1} the server. */
 export const MASTER_PASSWORD_FOR_ON = "Master password for {0} on {1}";
-/** Approved wording (decided on 2026-11-17): the password label while no email is typed yet; {0} the server. */
+/** Approved wording: the password label while no email is typed yet; {0} the server. */
 export const MASTER_PASSWORD_ON = "Master password on {0}";
 
-/** Approved wording (decided on 2026-11-17): the operator key's short form, for anyone who wants to check it; {0} the key in groups of eight. */
+/** Approved wording: the operator key's short form, for anyone who wants to check it; {0} the key in groups of eight. */
 export const OPERATOR_KEY_LINE = "Operator key: {0}";
 
 /** `{0}`, `{1}`, … in [template] replaced by [values] in one pass (errors.ts fillApproved's twin; this module is a leaf). */

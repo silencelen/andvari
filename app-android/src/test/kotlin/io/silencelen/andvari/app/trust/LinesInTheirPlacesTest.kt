@@ -16,7 +16,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Each approved line stands where its label on the wording page puts it, and nowhere else: the line that says a
+ * Each approved line stands where its label puts it, and nowhere else: the line that says a
  * master password change was made, the name field's label and the line under it, and each state of "New devices must
  * be linked" under the setting's own name and explanation. Each test walks the fake to the state and names the line
  * by its key, so another state's line standing there turns it red.

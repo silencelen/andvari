@@ -30,7 +30,7 @@ import { fmtDate } from "./format";
 import { Announcer, Msg } from "./Msg";
 
 /** The sentence for a revoke's outcome; null for `done`. */
-/** The removal's confirmation, naming the device: filled with the common fill (the page's line has `{0}`). */
+/** The removal's confirmation, naming the device: filled with the common fill (the shared code's line has `{0}`). */
 export function revokeConfirmText(deviceName: string): string {
   return fill(DEVICES_REVOKE_CONFIRM, deviceName);
 }

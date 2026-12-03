@@ -40,7 +40,7 @@ export const SYNCED = ["alpha-login", "beta-login"];
 export const TAKEN = "taken-last-login";
 export const WAITING = "waiting-change-login";
 export const ALL = [...SYNCED, TAKEN, WAITING].sort();
-/** The routes a stopped copy may send (nothing else may leave over it): the read of the reset requests and a Cancel of one among them (decided on 26 November 2026). */
+/** The routes a stopped copy may send (nothing else may leave over it): the read of the reset requests and a Cancel of one among them. */
 export const ALLOWED = new Set(["GET /api/v1/account/keys", "POST /api/v1/auth/refresh", "POST /api/v1/auth/logout", "POST /api/v1/auth/end-session", "GET /api/v1/account/recovery-requests"]);
 export const notAllowed = (routes: string[]): string[] => routes.filter((r) => !ALLOWED.has(r) && !/^POST \/api\/v1\/recovery\/requests\/[A-Za-z0-9_-]{22}\/veto$/.test(r));
 

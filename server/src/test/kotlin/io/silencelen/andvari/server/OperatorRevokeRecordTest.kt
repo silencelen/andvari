@@ -22,7 +22,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Index row 78 (spec 03 §7.1, rule of 2026-11-17): the record of an operator's removal of a device names the operator
+ * Index row 78 (spec 03 §7.1): the record of an operator's removal of a device names the operator
  * (userId), the removed device (deviceId) and, in its details, the account that device belonged to and the operator's own
  * device (`target=<account>,by=<operator's device>`), so that every record of a removal says who did it and from which
  * device, as the owner's own removal (`account_device_revoke`, deviceId = the removing device) already does. What the

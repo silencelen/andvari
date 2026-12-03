@@ -4,8 +4,8 @@ import io.silencelen.andvari.core.model.wire.TokenPair
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The sixty-second grace for a refresh that is repeated (spec 03 §2; decided for 0.30.0 on 2026-11-15, and for this line
- * on 2026-11-17). A refresh token is single-use, and a replaced one presented again is taken for the reuse of a stolen
+ * The sixty-second grace for a refresh that is repeated (spec 03 §2).
+ * A refresh token is single-use, and a replaced one presented again is taken for the reuse of a stolen
  * token: every session of the device ends. A client whose answer was lost (a dropped connection, a request that timed out
  * after the server answered) still holds only the replaced token, so its next try used to sign the person out, with a
  * reuse on record that was no theft.

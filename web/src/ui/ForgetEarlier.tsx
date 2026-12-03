@@ -35,7 +35,7 @@ import { Announcer, Msg } from "./Msg";
 import { earlierCopyOf, type EarlierCopy, forgetEarlierAccount, isAccountScopedKey, loadSession, SESSION_STORAGE_KEY } from "./session";
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17): offered under a refusal whose cause is this
+ * "Forget the earlier account on this device": offered under a refusal whose cause is this
  * browser's own record of the address, the identity fault `self_identity_mismatch`, and only where that record names an
  * account and agrees with itself. Never under any other fault (a damaged key, the server's card, a served key that is not
  * the seed's, a record that disagrees with itself). Built only from a refused flow's own result: no server answer, timer,

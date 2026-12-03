@@ -26,8 +26,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The sign-out of a copy stopped at a jump of the server's change counter asks about the backup file first (decided on
- * 23 November 2026): the shared code's line stands first in every first confirmation, unlocked and locked, with the way to
+ * The sign-out of a copy stopped at a jump of the server's change counter asks about the backup file first: the shared code's line stands first in every first confirmation, unlocked and locked, with the way to
  * the backup screen while the vault is open; where the stop is all it asks about, that one confirmation signs out.
  */
 class RestoredStopSignOutTest {

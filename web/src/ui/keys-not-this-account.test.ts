@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { SIGN_IN_KEYS_NOT_THIS_ACCOUNT, UNSENT_SEND_FIRST_SIGN_IN } from "./copy";
 
 /**
- * The screens say the way out (decided on 2026-11-17). Where a sign-in is refused because the server's keys are not this
+ * The screens say the way out. Where a sign-in is refused because the server's keys are not this
  * account's as this browser knows them, the line SIGN_IN_KEYS_NOT_THIS_ACCOUNT says what the person can do: nothing
  * changed here; ask whoever runs the server; and, if sure, sign out of this browser's copy, which says first how many
  * changes were not sent, then sign in again. The rule pinned here is that the way out it names is on the same card:

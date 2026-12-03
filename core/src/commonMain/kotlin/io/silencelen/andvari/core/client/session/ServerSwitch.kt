@@ -45,7 +45,7 @@ sealed interface PolicyProbe {
 }
 
 /**
- * The manual server switch (design 2026-07-15 §4, Wave 3) and the policy probe of the origin the client
+ * The manual server switch (design 2026-07-15 §4) and the policy probe of the origin the client
  * dials. The invite-driven pending switch is not here: a foreign invite goes through the manual gate first.
  */
 class ServerSwitch(

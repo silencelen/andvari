@@ -96,7 +96,7 @@ describe("OfflineCopyBody — state rendering", () => {
 
   it("demoted shows the §D.1 storage-error state", () => {
     const html = render(model({ demoted: true, durable: false }));
-    // Named by its constant, never by its words (the line awaits the owner's words): the drawn page holds the whole
+    // Named by its constant, never by its words (the line's final wording is still to come): the drawn page holds the whole
     // constant, escaped as the server renderer escapes text.
     const escaped = OFFLINE_COPY_KEPT_NOT_USED.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
@@ -278,7 +278,7 @@ describe("queueLossQuestion after the browser closed the copy's database under a
 });
 
 /**
- * Design §4.4 (decided on 2026-11-17): turning the copy off or removing it, with changes not sent, offers to try sending
+ * Design §4.4: turning the copy off or removing it, with changes not sent, offers to try sending
  * them first (the vault is open here) and acts only on the second click over the count it said; the count includes the
  * vaults held back, as the shared code counts them.
  */

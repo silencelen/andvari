@@ -89,7 +89,7 @@ internal fun DevicesSection(model: TrustModel, s: AppSnapshot, account: AccountS
     }
     var password by remember { mutableStateOf("") }
     Say(Placeholder.DEVICES, style = sectionTitleStyle())
-    // Always on Devices (§4.4): revoking a lost device stops it syncing, it does not wipe it (awaiting the owner's words).
+    // Always on Devices (§4.4): revoking a lost device stops it syncing, it does not wipe it. Draft text; final wording to come.
     Quiet(UiText.of(screen.revokeLine))
     for (row in devicesInOrder(screen)) {
         Text(row.name + "  ·  " + row.platform.wireName + (if (row.current) "  ·  " + UiText.ph(Placeholder.DEVICE_THIS_ONE).shown() else ""), style = MaterialTheme.typography.bodyMedium)

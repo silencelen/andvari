@@ -1,5 +1,4 @@
-// The store's roads on a copy stopped after a jump of the server's counter (restorestop.ts; decided on 24 November
-// 2026), with a shared vault frozen or withheld here: a save, "Copy all to Personal", "Move everything", the copy-only
+// The store's roads on a copy stopped after a jump of the server's counter (restorestop.ts), with a shared vault frozen or withheld here: a save, "Copy all to Personal", "Move everything", the copy-only
 // copy out and the late copy into a move each answer the stop's refusal, and the stop is asked before the write gate of
 // the shared vault. Built as store.restore-stop-write-gate.test.ts is built: the real store, copy and log store over
 // the shared fake server. A server that serves another page is out of reach of every case here.

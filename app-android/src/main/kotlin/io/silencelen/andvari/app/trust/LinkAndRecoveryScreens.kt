@@ -164,7 +164,7 @@ internal fun KitEntryScreen(model: TrustModel, s: AppSnapshot, screen: EntryScre
 internal fun KitRecoverScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen.KitRecover) {
     AuthColumn {
         Title(UiText.of(screen.title))
-        // Under the title: this sets a new master password for that existing account (awaiting the owner's words).
+        // Under the title: this sets a new master password for that existing account. Draft text; final wording to come.
         Quiet(UiText.of(screen.setsPasswordLine))
         InstanceName(screen.instance)
         Main(UiText.ph(Placeholder.CONTINUE), enabled = !s.busy, busy = s.busy) { model.run({ entry.confirmKitRecovery(screen) }) }
@@ -332,7 +332,7 @@ private fun KeyChangedWarning(model: TrustModel, s: AppSnapshot, screen: EntrySc
 
 /**
  * §9.3 step 4: the delivered account's ID, checked by the person against an earlier email before any new password.
- * Three explicit choices, in the approved words (copy page, entry 16): the title above the ID, and below it the shared
+ * Three explicit choices, in the approved words: the title above the ID, and below it the shared
  * code's line that names the kit first (the approved body, which names only an email, is no longer shown, §9.3 step 4).
  */
 /**

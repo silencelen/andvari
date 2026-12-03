@@ -73,7 +73,7 @@ class SharedCodeOffersTest {
     fun aMoveThatStartsFreshSaysTheSharedCodesSentenceBeforeItStarts() {
         val code = src("VaultScreens.kt")
         assertTrue(code.contains("screen.startsFresh?.let { out += UiText.of(it) }"))
-        // The line is the shared code's key, shown as a placeholder exactly while that key awaits its words.
+        // The line is the shared code's key, shown as a placeholder exactly while that key holds draft text.
         assertEquals(CopyKey.MOVE_STARTS_FRESH.awaitingOwner, UiText.of(CopyKey.MOVE_STARTS_FRESH).isPlaceholder)
     }
 }

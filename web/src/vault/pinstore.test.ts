@@ -40,7 +40,7 @@ describe("PinStore", () => {
         if (r.kind === "pinned") expect({ ...r.pin, root: undefined }, row.name).toEqual({ ...row.expect.pinned, root: undefined });
         if (r.kind === "pinned") expect(r.pin.root, row.name).toBe(baked ? "baked" : "trust_gate");
       } else {
-        // An origin_mismatch also carries the address the newest card names (approved entry 8 shows both).
+        // An origin_mismatch also carries the address the newest card names (the dialog shows both).
         const { cardOrigin, ...rest } = r as { cardOrigin?: string };
         expect(rest, row.name).toEqual({ kind: "refused", verdict: row.expect.verdict });
         if (row.expect.verdict === "origin_mismatch") {

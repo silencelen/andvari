@@ -1,7 +1,7 @@
 // node --test (see version.test.ts). Every sentence a person reads in the extension is an exported, named constant
-// with its own doc comment marked as the web marks its copy: `PLACEHOLDER` (the words await the owner's) or `Approved
-// wording`. The wording tool places the owner's words by the constant's name and only into a marked constant, so a
-// sentence anywhere else is one the tool cannot reach. This walks every source file and fails on such a sentence.
+// with its own doc comment marked as the web marks its copy: `PLACEHOLDER` (draft text; final wording to come) or
+// `Approved wording`. The final words are placed by the constant's name and only into a marked constant, so a
+// sentence anywhere else is one that cannot be reached. This walks every source file and fails on such a sentence.
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";

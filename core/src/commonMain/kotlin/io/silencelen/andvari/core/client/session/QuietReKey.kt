@@ -228,7 +228,7 @@ internal object QuietReKey {
 
     private fun due(record: WrapRecord, target: KdfParams): Boolean {
         val own = record.ownParams() ?: return false
-        // Due when the account is below the served cost on ANY figure (decided on 2026-11-17); before, only where the served
+        // Due when the account is below the served cost on ANY figure; before, only where the served
         // cost dominated on both, so an account above it on one figure and below on the other was never raised.
         return KdfUpgrade.belowServed(own, target)
     }

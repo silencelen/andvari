@@ -14,7 +14,7 @@ import { copyAsLeft, copyWithItems, INSTANCE_READ, install, LINES, net, notAllow
  * The ordinary unlock card of a kept session, drawn while its copy was not stopped, and the copy stopped by another tab
  * meanwhile in a browser whose storage refuses the stop's localStorage mark: that tab holds its stop in its own memory,
  * which this tab does not share, so only the copy's own mark tells it here. The card's submit reads the copy's stop again
- * before it unlocks (decided on 23 November 2026: a stopped device asks that server nothing more).
+ * before it unlocks (a stopped device asks that server nothing more).
  */
 let drawn: Drawn[] = [];
 
@@ -100,7 +100,7 @@ describe("the ordinary unlock card's submit over a copy that another tab stopped
     await settle(1200);
     const after = net.traffic.slice(before);
     expect(armed, "the stop landed at the instance's read").toBe(false);
-    // The open stopped vault then reads the account's reset requests, which a stopped copy still sends (decided on 26 November 2026).
+    // The open stopped vault then reads the account's reset requests, which a stopped copy still sends.
     expect(after, "what leaves in this order").toEqual([INSTANCE_READ, "GET /api/v1/account/keys", "GET /api/v1/account/recovery-requests"]);
     expect(after.filter((r) => r === SYNC || r === PUSH || r === POLICY_READ)).toEqual([]);
     expect(app.page.textContent ?? "", "the vault opens").toContain(TAKEN);

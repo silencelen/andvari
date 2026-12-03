@@ -43,7 +43,7 @@ vi.mock("./session", async (real) => {
 import { saveSession } from "./session";
 
 /**
- * The race at an unlock after the server was put back from a backup (decided on 23 November 2026: "the stop comes
+ * The race at an unlock after the server was put back from a backup ("the stop comes
  * first: no copy goes without its person"). Before the unlock the server's rules allowed copies; at the unlock they
  * forbid them and carry the number of the server's last jump, above the copy's cursor, and its sync answer carries the
  * same number. Two things then start beside each other: the first cycle of the unlocked store (the pin's refresh, the
@@ -61,7 +61,7 @@ const INSTANCE_READ = "GET /api/v1/instance";
 const KEYS_READ = "GET /api/v1/account/keys";
 const SYNC = "GET /api/v1/sync";
 const PUSH = "POST /api/v1/sync/push";
-/** The routes a stopped copy may send (nothing else may leave over it): the read of the reset requests and a Cancel of one among them (decided on 26 November 2026). */
+/** The routes a stopped copy may send (nothing else may leave over it): the read of the reset requests and a Cancel of one among them. */
 const ALLOWED = new Set([KEYS_READ, "POST /api/v1/auth/refresh", "POST /api/v1/auth/logout", "POST /api/v1/auth/end-session", "GET /api/v1/account/recovery-requests"]);
 const notAllowed = (routes: string[]): string[] => routes.filter((r) => !ALLOWED.has(r) && !/^POST \/api\/v1\/recovery\/requests\/[A-Za-z0-9_-]{22}\/veto$/.test(r));
 

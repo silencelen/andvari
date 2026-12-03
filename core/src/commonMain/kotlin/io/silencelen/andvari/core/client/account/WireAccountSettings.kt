@@ -127,7 +127,7 @@ class WireAccountSettings(
                 // The re-authentication was a wait: a lock that came during it reads nothing and sends nothing.
                 account.guard.check()
                 // The cost of the new wrap: figure by figure the higher of the account's own (the caller's [kdfParams]) and
-                // what the server serves now, inside the fence (spec 01 §7; decided on 2026-11-17). Read only now that the
+                // what the server serves now, inside the fence (spec 01 §7). Read only now that the
                 // typed password has been proved here, so a wrong password sends nothing at all.
                 val cost = KdfUpgrade.wrapCost(ServedCost.read(client), kdfParams)
                 val keys = PasswordKeys.derive(crypto, newPassword, crypto.randomBytes(KdfParams.SALT_BYTES), cost, served = false)

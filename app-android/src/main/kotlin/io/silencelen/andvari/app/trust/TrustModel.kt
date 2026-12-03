@@ -791,7 +791,7 @@ class TrustModel(
         (api.vaults as? io.silencelen.andvari.core.app.MoveNotes)?.dismissMoveNote(note)
     }
 
-    // ---- "Forget the earlier account on this device" (decided on 2026-11-17) ----
+    // ---- "Forget the earlier account on this device" ----
     // Each step reads the offer from the snapshot at the person's tap: the app keeps, makes and caches none, so a lock,
     // a screen change or a restart (which the shared code answers by taking the confirmation back) can never be crossed.
 
@@ -1186,7 +1186,7 @@ class TrustModel(
             // STALE: the app could not take it after all (a kit came up meanwhile); keep it for the next chance.
             if (r != InviteResult.STALE) {
                 pendingLink = null
-                // The already-signed-in refusal is said by the account screen in the owner's words (inviteNotUsed).
+                // The already-signed-in refusal is said by the account screen in its own words (inviteNotUsed).
                 if (r == InviteResult.NOT_USABLE_SIGNED_IN && api.snapshot.account?.inviteNotUsed != null) note(place, r, null) else note(place, r)
             }
         }

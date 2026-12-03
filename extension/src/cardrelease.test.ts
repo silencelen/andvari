@@ -1,4 +1,4 @@
-// node --test. The card-release rule (owner decision 2026-11-14, round-11 review): card data goes only to a document
+// node --test. The card-release rule: card data goes only to a document
 // whose origin, as the browser reports it for that frame, is a payment provider's card-entry origin, and only into a
 // frame where the person chose a card field. A shop's top frame and its same-origin frames never receive it, whatever
 // frames or fields their pages show; a frame is never filled because of where it sits; and no fill happens while two
@@ -29,7 +29,7 @@ test("the origin is the browser's: sender.origin, else the top frame's own URL; 
   assert.equal(frameOriginOf({ origin: "null", url: "https://js.stripe.com/x", frameId: 3 }), null, "a sandboxed document has no origin, whatever its URL");
   assert.equal(frameOriginOf({ origin: "", url: "https://js.stripe.com/x", frameId: 0 }), null);
   assert.equal(frameOriginOf({ url: "https://checkout.stripe.com/c/pay/x", frameId: 0 }), "https://checkout.stripe.com", "Safari: the top frame's own URL");
-  // Round-12 review: a sandboxed sub-frame keeps its URL but has no origin, so a sub-frame's URL is never one.
+  // A sandboxed sub-frame keeps its URL but has no origin, so a sub-frame's URL is never one.
   assert.equal(frameOriginOf({ url: "https://js.stripe.com/v3/elements-inner-card-0a.html", frameId: 3 }), null);
   assert.equal(frameOriginOf({ url: "https://js.stripe.com/v3/elements-inner-card-0a.html" }), null, "no frameId: no top frame");
   assert.equal(frameOriginOf({ url: "about:blank", frameId: 0 }), null);
@@ -111,7 +111,7 @@ test("a new choice of a kind lets go of the older choices of that kind in the ot
   assert.deepEqual(supersededChoices(records, 2, ["cardexpiry"], NOW), []);
   // Should the worker not have heard of it yet, a newer choice still outranks an older one of the same kind.
   assert.deepEqual(chosenCardFrames(records, NOW).map((c) => c.frameId), [3, 2]);
-  // Round-13 review: a choice in another payment form (another chain of documents, another merchant account, another
+  // A choice in another payment form (another chain of documents, another merchant account, another
   // provider) is never let go by a new one; it stands, and the fill refuses until the person starts over.
   assert.deepEqual(supersededChoices({ ...records, 5: rec(BRAINTREE, [["cardnumber"]], 0, NOW - 6_000, [WIDGET, SHOP]) }, 3, ["cardnumber", "cardcvv"], NOW), [1]);
   const keyed = (r: CardFrameRecord, account: string | null): CardFrameRecord => ({ ...r, account });
@@ -129,10 +129,10 @@ test("the round-12 and round-13 lures: card fields tapped in two payment forms f
   const code = (at: number): CardFrameRecord => rec(STRIPE, [["cardcvv"]], 0, at); // the shop's code
   const lureNumber = (at: number): CardFrameRecord => rec(STRIPE, [["cardnumber"]], 0, at, [WIDGET, SHOP]); // "Rewards number"
   const lureExpiry = (at: number): CardFrameRecord => rec(STRIPE, [["cardexpiry"]], 0, at, [WIDGET, SHOP]); // "Valid thru"
-  // Round 12: the lures typed into first, the shop's code tapped last.
+  // The lures typed into first, the shop's code tapped last.
   assert.equal(plan({ 1: code(NOW - 1_000), 5: lureNumber(NOW - 90_000), 6: lureExpiry(NOW - 80_000) }), "mixed_forms");
   assert.equal(plan({ 1: code(NOW - 1_000), 5: lureNumber(NOW - 3_000), 6: lureExpiry(NOW - 2_000) }), "mixed_forms");
-  // Round 13: the shop's code tapped first, the lures after. The newest choice used to decide, and sent the card to the
+  // The shop's code tapped first, the lures after. The newest choice used to decide, and sent the card to the
   // widget's frames; now no order of taps decides between two forms.
   assert.equal(plan({ 1: code(NOW - 20_000), 5: lureNumber(NOW - 3_000), 6: lureExpiry(NOW - 2_000) }), "mixed_forms");
   assert.equal(plan({ 1: code(NOW - 100_000), 5: lureNumber(NOW - 1_000) }), "mixed_forms", "however long before, while the older choice stands");

@@ -258,7 +258,7 @@ private fun AccountLines(model: TrustModel, s: AppSnapshot, account: AccountSnap
         // A copy stopped at a jump of the server's counter: the shared code's three lines, where neither line above holds.
         for (line in restoredStopLines(s, account)) Say(line, color = MaterialTheme.colorScheme.error)
         SaidHere(model, s)
-        // A link for the server this account is on was not used (NOT_USABLE_SIGNED_IN): the owner's words (entry 7), in
+        // A link for the server this account is on was not used (NOT_USABLE_SIGNED_IN): said in
         // place, until dismissed.
         account.inviteNotUsed?.let { line ->
             Say(UiText.of(line))

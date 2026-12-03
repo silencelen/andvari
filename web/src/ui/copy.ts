@@ -43,34 +43,34 @@ export const GATE_KIND_CHANGE = "{0} ({1}) now says it is a {2} server. This cha
 export const MASTER_PASSWORD_FOR = "Master password for {0} on {1} ({2})";
 export const CARD_FORK = "This server's identity changed in a way andvari can't verify. Don't continue. If you trust the operator, ask them what happened.";
 export const FORGET_THIS_SERVER = "Forget this server";
-/** Approved wording (decided on 2026-11-17): §4.4 "'Forget this server' says plainly that it deletes this copy". */
+/** §4.4 "'Forget this server' says plainly that it deletes this copy". */
 export const FORGET_DELETES_COPY = "What andvari has in this browser stays readable until you forget this server. Forget this server removes it from this browser, including changes that haven't synced. Your account on the server is not affected.";
-/** Approved wording (decided on 2026-11-17): §4.4, the copy under a fork stays readable. */
+/** §4.4, the copy under a fork stays readable. */
 export const FORKED_COPY_READ = "This browser still has a copy of your vault. You can open it to read, copy and export what's in it. Nothing is sent to this server, and nothing can be changed.";
-/** Approved wording (decided on 2026-11-17): the button that opens that copy. */
+/** The button that opens that copy. */
 export const FORKED_COPY_OPEN = "Open the copy in this browser";
-/** Approved wording (decided on 2026-11-17): there is no copy to open. */
+/** There is no copy to open. */
 export const FORKED_NO_COPY = "There's no copy of this account in this browser to open.";
 /**
- * Approved wording (decided on 26 November 2026): the first line of a browser whose copy stopped after a jump of the
+ * The first line of a browser whose copy stopped after a jump of the
  * server's counter (vault/restorestop.ts), above the vault and on the unlock card, and the first screen's refusal of the
  * kit's recovery and of the sign-up for its address.
  */
 export const RESTORED_STOPPED = "This server looks as if it was restored from an earlier backup, so andvari stopped using it on this device and took none of its items.";
 /**
- * Approved wording (decided on 26 November 2026): the second line of a stopped copy, under {@link RESTORED_STOPPED}, and
+ * The second line of a stopped copy, under {@link RESTORED_STOPPED}, and
  * the first line of its sign-out ask. The browser's backup file holds the items, not their attached files.
  */
 export const RESTORED_KEEP_SAVES = "This device may hold saves the server no longer has. To keep them, make a backup file before you sign out; it holds your items, not their attached files. Then sign out and sign in again to see what the server holds.";
-/** Approved wording (decided on 26 November 2026): the third line of a stopped copy, under {@link RESTORED_KEEP_SAVES}. */
+/** The third line of a stopped copy, under {@link RESTORED_KEEP_SAVES}. */
 export const RESTORED_ASK_OPERATOR = "If nobody told you about a restore, ask the operator before you sign out: the server may be misbehaving.";
 /**
- * Approved wording (decided on 26 November 2026): the app bar's status of a stopped copy, in place of the sync's own
+ * The app bar's status of a stopped copy, in place of the sync's own
  * states: it syncs nothing, and sends only the routes a stopped copy still sends (api/sends.ts).
  */
 export const RESTORED_STATUS = "andvari stopped using this server on this device";
 /**
- * Approved wording (decided on 26 November 2026): where the stop of a copy after a jump of the server's counter kept a
+ * Where the stop of a copy after a jump of the server's counter kept a
  * change from leaving (a rename, a sharing action of the signed vault log), in place of {@link LOG_NOT_SENT}, whose way
  * on, loading the page again, does not help there.
  */
@@ -78,39 +78,39 @@ export const RESTORED_NOT_ASKED = "andvari didn't send this, because it stopped 
 
 // ---- The first screen's way out of a stopped copy: under the refusal of the kit's recovery or of the sign-up ----
 
-/** Approved wording (decided on 26 November 2026): the button under {@link RESTORED_STOPPED} where the first screen refuses the kit's recovery or the sign-up of a stopped account's address. */
+/** The button under {@link RESTORED_STOPPED} where the first screen refuses the kit's recovery or the sign-up of a stopped account's address. */
 export const STOPPED_COPY_REMOVE = "Remove this browser's copy";
 /**
- * Approved wording (decided on 26 November 2026): that button's question, first paragraph. {0} the address that was
+ * That button's question, first paragraph. {0} the address that was
  * typed. The count of changes not sent follows it ({@link unsentLine}), then {@link STOPPED_COPY_REMOVE_KEEP_HINT}.
  */
 export const STOPPED_COPY_REMOVE_ASK = "Remove this browser's copy of {0}? Without your master password, andvari can't open it, so no backup file can be made from it. What only this copy holds is lost, such as saves the server may no longer have. Nothing is sent to the server.";
-/** Approved wording (decided on 26 November 2026): the question's last paragraph. */
+/** The question's last paragraph. */
 export const STOPPED_COPY_REMOVE_KEEP_HINT = "If you may still remember your password, keep the copy: it opens with your master password, and then you can make a backup file.";
-/** Approved wording (decided on 26 November 2026): the question's first button, which closes it and removes nothing. */
+/** The question's first button, which closes it and removes nothing. */
 export const STOPPED_COPY_KEEP = "Keep it";
-/** Approved wording (decided on 26 November 2026): the question's second button, which removes the copy. */
+/** The question's second button, which removes the copy. */
 export const STOPPED_COPY_REMOVE_CONFIRM = "Remove the copy";
 /**
- * Approved wording (decided on 26 November 2026): after "Remove the copy", where the removal can't run because another
+ * After "Remove the copy", where the removal can't run because another
  * tab of this browser has the account open. Nothing is removed and nothing is sent.
  */
 export const STOPPED_COPY_NOT_REMOVED_OPEN = "This browser's copy wasn't removed, because andvari has this account open in another tab of this browser. Nothing was sent to the server. Close that tab, then try again.";
 /**
- * Approved wording (decided on 26 November 2026): after "Remove the copy", where the removal can't run because this
+ * After "Remove the copy", where the removal can't run because this
  * browser can't tell whether another tab has the account open (it has no Web Locks). Nothing is removed and nothing is sent.
  */
 export const STOPPED_COPY_NOT_REMOVED_CANNOT_TELL = "This browser's copy wasn't removed, because this browser can't tell whether andvari has this account open in another tab. Nothing was sent to the server. To remove it, clear this site's data in the browser; that removes every account andvari keeps in this browser.";
-/** Approved wording (decided on 26 November 2026): after the removal. On "Create an account" its first two sentences only ({@link withoutLastSentence}). */
+/** After the removal. On "Create an account" its first two sentences only ({@link withoutLastSentence}). */
 export const STOPPED_COPY_REMOVED = "This browser's copy is removed. Nothing was sent to the server. You can go on with your recovery kit.";
 
 // ---- The alert of a request for the operator's help (design §9.3 step 2), drawn above every view of the vault ----
 
-/** Approved wording (decided on 26 November 2026): the alert's line, while the account has a request the person did not mark as theirs. */
+/** The alert's line, while the account has a request the person did not mark as theirs. */
 export const RECOVERY_ALERT = "Someone asked the operator to reset your account. If this wasn't you, cancel it.";
-/** Approved wording (decided on 26 November 2026): the button under each request of the alert, which sends that request's Cancel. */
+/** The button under each request of the alert, which sends that request's Cancel. */
 export const RECOVERY_ALERT_CANCEL = "Cancel";
-/** Approved wording (decided on 26 November 2026): directly under {@link RECOVERY_ALERT}, on a copy stopped after a jump of the server's counter only. */
+/** Directly under {@link RECOVERY_ALERT}, on a copy stopped after a jump of the server's counter only. */
 export const RECOVERY_ALERT_STOPPED = "You can still cancel it here, although andvari stopped using this server on this device.";
 /**
  * The shared code's `CopyKey.RECOVERY_REQUEST_DETAILS`, word for word: the phone's words as they stand, not yet put to the
@@ -133,37 +133,37 @@ export const RECOVERY_REQUEST_CANCEL_NOT_TAKEN = "The server said this request w
  */
 export const RECOVERY_REQUEST_WAS_ME = "This was me";
 /**
- * Approved wording (decided on 26 November 2026): under the alert's line, with no button, where a request is listed with
+ * Under the alert's line, with no button, where a request is listed with
  * a state or a kind of device this browser doesn't know, or a row of the list could not be read, or the last sync counted
  * more requests than the list holds.
  */
 export const RECOVERY_REQUEST_UNREADABLE_HERE = "The server says someone asked the operator to reset this account, but this device couldn't read the request, so it can't cancel it. Ask the operator to stop it.";
 /**
- * Approved wording (decided on 26 November 2026): under the alert's line, in place of {@link RECOVERY_REQUEST_UNREADABLE_HERE},
+ * Under the alert's line, in place of {@link RECOVERY_REQUEST_UNREADABLE_HERE},
  * where a read of the list failed while a request is listed or after a sync counted one, a Cancel's own read included;
  * the requests shown before keep their Cancel.
  */
 export const RECOVERY_REQUESTS_NOT_READ = "The server says someone asked the operator to reset this account, but this device couldn't read the list of requests just now. If a request shown here wasn't you, cancel it. If none is shown and it wasn't you, ask the operator to stop it.";
 /**
- * PLACEHOLDER (26 November 2026): under the alert, after a Cancel the server answered 404 `request_unknown`. Must say:
+ * PLACEHOLDER: under the alert, after a Cancel the server answered 404 `request_unknown`. Must say:
  * the server says it doesn't know this request, so nothing was cancelled; if it is still shown here, ask the operator
  * to stop it.
  */
 export const RECOVERY_CANCEL_REQUEST_UNKNOWN = "⟦The server says it doesn't know this request, so nothing was cancelled. If it is still shown here, ask the operator to stop it.⟧";
 /**
- * PLACEHOLDER (26 November 2026): under the alert, after a Cancel refused as `bad_statement` (the server's 400 for the
+ * PLACEHOLDER: under the alert, after a Cancel refused as `bad_statement` (the server's 400 for the
  * signed statement, or this browser's own failure to sign it). Must say: this device's cancel was refused, so the request
  * wasn't cancelled; ask the operator to stop it.
  */
 export const RECOVERY_CANCEL_REFUSED = "⟦This device's cancel was refused, so the request wasn't cancelled. Ask the operator to stop it.⟧";
 /**
- * PLACEHOLDER (26 November 2026): under the alert, after a Cancel the server answered 426. Must say: this version of
+ * PLACEHOLDER: under the alert, after a Cancel the server answered 426. Must say: this version of
  * andvari is too old for this server, so the request wasn't cancelled; load the page again to update andvari, then
  * cancel it.
  */
 export const RECOVERY_CANCEL_UPDATE_REQUIRED = "⟦This version of andvari is too old for this server, so the request wasn't cancelled. Load this page again to update andvari, then cancel it.⟧";
 /**
- * Approved entry 12 (CARD_RECORD_DAMAGED), title and body: this browser's pin record of the origin does not decode, and
+ * CARD_RECORD_DAMAGED, title and body: this browser's pin record of the origin does not decode, and
  * (as core's engine shows its orphan) a kept session whose origin holds no pin record. {0} the origin. Two paragraphs,
  * split at the line break. Its one button is {@link FORGET_THIS_SERVER}.
  */
@@ -171,22 +171,22 @@ export const CARD_RECORD_DAMAGED_TITLE = "andvari can't read its record of this 
 export const CARD_RECORD_DAMAGED =
   "The record this device keeps of the identity of {0} is damaged, or comes from a newer version of andvari. Without it andvari can't tell whether this is still the same server, so it has stopped using it on this device.\nIf you went back to an older version of andvari, update it. Otherwise choose Forget this server and connect again. That removes this server's data from this device, including changes that hadn't synced. Your account on the server is not affected.";
 /**
- * Approved entry 8 (CARD_OTHER_ADDRESS), title and body: a first pin refused with `origin_mismatch`. {0} the address
+ * CARD_OTHER_ADDRESS, title and body: a first pin refused with `origin_mismatch`. {0} the address
  * this browser dialed (the one that served it), {1} the address the card names. No buttons.
  */
 export const CARD_OTHER_ADDRESS_TITLE = "This address doesn't match the server's identity card";
 export const CARD_OTHER_ADDRESS =
   "The server at {0} showed an identity card made for a different address, {1}. andvari didn't connect, and nothing of yours was sent. The address may be wrong, the server may have moved, or someone may be imitating it. Check the address with the person who runs the server.";
-/** Approved entry 11 (CARD_NOT_VERIFIED): under a pin, a newer card failed verification. A notice where CARD_WITHHELD shows. */
+/** CARD_NOT_VERIFIED: under a pin, a newer card failed verification. A notice where CARD_WITHHELD shows. */
 export const CARD_NOT_VERIFIED =
   "This server showed an update to its identity card that andvari can't verify. andvari ignored it and kept the card it had already checked. If this message stays, ask the operator what happened.";
-/** Approved entry 10 (GATE_TITLE_KIND_CHANGE): the kind-change gate's title and its two buttons. The body is GATE_KIND_CHANGE. */
+/** GATE_TITLE_KIND_CHANGE: the kind-change gate's title and its two buttons. The body is GATE_KIND_CHANGE. */
 export const GATE_TITLE_KIND_CHANGE = "This server says it changed";
 export const GATE_KIND_CONTINUE = "Continue";
 export const GATE_KIND_NOT_NOW = "Not now";
-/** Core's CARD_MOVED_UPDATE: entry 8 says the baked public instance shows this in its place. */
+/** Core's CARD_MOVED_UPDATE: CARD_OTHER_ADDRESS says the baked public instance shows this in its place. */
 export const CARD_MOVED_UPDATE = "This server says it moved. Update andvari.";
-/** Approved wording (decided on 2026-11-17): §4.4, the unlock card of a session the server ended, with the offline copy kept. */
+/** Approved wording: §4.4, the unlock card of a session the server ended, with the offline copy kept. */
 export const SESSION_ENDED_HELD = "The server signed this browser out. Your master password still opens the copy in this browser, to read only. Sign in again to sync and make changes.";
 /**
  * PLACEHOLDER: a session this browser could not confirm (a refresh whose answer never came had no try left, spec 03 §2),
@@ -249,53 +249,53 @@ export const RENEWAL_NOT_SAVED ="⟦This browser could not save what it needs to
  */
 export const SESSION_NOT_CONFIRMED_COPY =
   "⟦This browser could not confirm its session with the server in time and ended it. You're reading the copy in this browser: nothing is sent, and nothing can be changed. To sync again, lock, then sign in.⟧";
-/** Approved wording (decided on 2026-11-17): §4.4, the line above the read-only open of that copy. */
+/** Approved wording: §4.4, the line above the read-only open of that copy. */
 export const ENDED_COPY_READ = "You can open the copy in this browser with your master password to read, copy and export what's in it. Nothing is sent, and nothing can be changed until you sign in again.";
-/** Approved wording (decided on 2026-11-17): the button that opens it. */
+/** Approved wording: the button that opens it. */
 export const ENDED_COPY_OPEN = "Open the copy";
-/** Approved wording (decided on 2026-11-17): §4.4 "with a notice in view", the vault's notice while that copy is open. */
+/** Approved wording: §4.4 "with a notice in view", the vault's notice while that copy is open. */
 export const SESSION_ENDED_COPY = "The server signed this browser out. You're reading the copy in this browser: nothing is sent, and nothing can be changed. To sync again, lock, then sign in.";
-/** Approved wording (decided on 2026-11-17): the changes the queue still holds when the server ended the session. {0} the count. */
+/** Approved wording: the changes the queue still holds when the server ended the session. {0} the count. */
 export const KEPT_CHANGES_ONE = "1 change hasn't been sent yet. It stays in this browser and is sent when you sign in again.";
-/** Approved wording (decided on 2026-11-17): as above, more than one. {0} the count. */
+/** Approved wording: as above, more than one. {0} the count. */
 export const KEPT_CHANGES_MANY = "{0} changes haven't been sent yet. They stay in this browser and are sent when you sign in again.";
 
-// Design §4.4 (decided on 2026-11-17): this browser's copy is never deleted over changes that were not sent without the
+// Design §4.4: this browser's copy is never deleted over changes that were not sent without the
 // person having been told how many. Said before "Sign out", "Forget this server" and turning the offline copy off or
 // removing it; the act then needs a second click. Filled by unsentLine (session.ts counts them).
-/** Approved wording (decided on 2026-11-17): before an act that deletes this browser's copy, when one change made here was not sent. */
+/** Before an act that deletes this browser's copy, when one change made here was not sent. */
 export const UNSENT_LOST_ONE = "1 change made in this browser hasn't been sent to the server yet. It is lost with this browser's copy.";
-/** Approved wording (decided on 2026-11-17): as above, more than one. {0} the count. */
+/** As above, more than one. {0} the count. */
 export const UNSENT_LOST_MANY = "{0} changes made in this browser haven't been sent to the server yet. They are lost with this browser's copy.";
-/** Approved wording (decided on 2026-11-17): as above, when this browser cannot read its copy to count them. Never said as none. */
+/** As above, when this browser cannot read its copy to count them. Never said as none. */
 export const UNSENT_UNKNOWN = "This browser can't tell whether changes made in it haven't been sent to the server yet. Any that haven't are lost with this browser's copy.";
-/** Approved wording (decided on 2026-11-17): under that line on the unlock card, where sending them needs the vault open: the way to send them first. */
+/** Under that line on the unlock card, where sending them needs the vault open: the way to send them first. */
 export const UNSENT_SEND_FIRST_UNLOCK = "To try sending them first, unlock instead: they're sent once the vault is open and the server answers.";
-/** Approved wording (decided on 2026-11-17): under that line where the server ended the session, or a sign-in is asked for: the way to send them first. */
+/** Under that line where the server ended the session, or a sign-in is asked for: the way to send them first. */
 export const UNSENT_SEND_FIRST_SIGN_IN = "To try sending them first, sign in again instead: they're sent once the server answers.";
 /**
- * Approved wording (decided on 2026-11-17): after the browser itself ended a sign-in (the recovery kit was not confirmed in time; the account is the
+ * After the browser itself ended a sign-in (the recovery kit was not confirmed in time; the account is the
  * operator's) while its copy holds changes not sent, or it cannot tell: said after the count line, on the card the
  * person lands on. Nothing is deleted until they sign out there.
  */
 export const SIGN_IN_ENDED_KEPT = "No session is open in this browser now. Its copy of your account, with anything not sent yet, stays here until you sign out of it below.";
-/** Approved wording (decided on 2026-11-17): the button beside that line in Settings, where the vault is open. */
+/** The button beside that line in Settings, where the vault is open. */
 export const UNSENT_SEND_FIRST = "Try sending them first";
-/** Approved wording (decided on 2026-11-17): after that button, when every change was sent: nothing is lost now, and the act needs one click again. */
+/** After that button, when every change was sent: nothing is lost now, and the act needs one click again. */
 export const UNSENT_ALL_SENT = "Every change was sent to the server.";
-/** Approved wording (decided on 2026-11-17): after that button, when not every change could be sent now; the line above says how many remain. */
+/** After that button, when not every change could be sent now; the line above says how many remain. */
 export const UNSENT_SEND_FIRST_FAILED = "Not every change could be sent. The ones that weren't are still only in this browser.";
-/** Approved wording (decided on 2026-11-17): the "Forget this server" button once armed by unsent changes; the second click forgets. */
+/** The "Forget this server" button once armed by unsent changes; the second click forgets. */
 export const FORGET_ARMED_LABEL = "Forget and lose unsent changes";
-/** Approved wording (decided on 2026-11-17): beside it, the button that leaves things as they are. */
+/** Beside it, the button that leaves things as they are. */
 export const FORGET_KEEP = "Keep this server";
 
-// ---- "Forget this server" over a copy stopped after a jump of the server's counter (decided on 26 November 2026: it
+// ---- "Forget this server" over a copy stopped after a jump of the server's counter (it
 // first asks, with the way to a backup file and the count of the changes not sent). The sign-out's own question names
 // signing out, so it is not said here. The count follows each question ({@link unsentLine}) where there are any.
 
 /**
- * PLACEHOLDER (26 November 2026): the first click of "Forget this server" on the fork card, where this browser keeps a
+ * PLACEHOLDER: the first click of "Forget this server" on the fork card, where this browser keeps a
  * session and its copy stopped after a jump of the server's counter, and the copy can be opened here read-only. Must
  * say: this browser's copy may hold saves the server no longer has; to keep them, make a backup file first, and the way
  * to it (open the copy in this browser with the button above, then export); the file holds the items, not their
@@ -303,7 +303,7 @@ export const FORGET_KEEP = "Keep this server";
  */
 export const FORGET_STOPPED_EXPORT_FIRST = "⟦This browser's copy may hold saves the server no longer has. To keep them, make a backup file before you forget this server: open the copy in this browser, then export it; the file holds your items, not their attached files. Forget this server then removes the copy from this browser. Nothing is sent to the server.⟧";
 /**
- * PLACEHOLDER (26 November 2026): the first click of "Forget this server" under a damaged record of the server, or a
+ * PLACEHOLDER: the first click of "Forget this server" under a damaged record of the server, or a
  * kept session with no record of it, where this browser keeps a session whose copy stopped after a jump of the server's
  * counter. No copy can be opened there. Must say: this browser's copy may hold saves the server no longer has; it can't
  * be opened from this screen, so no backup file can be made from it here; forgetting this server removes the copy from
@@ -311,20 +311,20 @@ export const FORGET_STOPPED_EXPORT_FIRST = "⟦This browser's copy may hold save
  */
 export const FORGET_STOPPED_NO_BACKUP = "⟦This browser's copy may hold saves the server no longer has. It can't be opened from this screen, so no backup file can be made from it here. Forget this server removes the copy from this browser, and what only the copy holds is lost. Nothing is sent to the server.⟧";
 /**
- * PLACEHOLDER (26 November 2026): the "Forget this server" button once armed over such a stopped copy, where no change
+ * PLACEHOLDER: the "Forget this server" button once armed over such a stopped copy, where no change
  * was counted as not sent (or this browser can't tell), in place of {@link FORGET_ARMED_LABEL}, which names unsent
  * changes. Must say: the second click forgets the server and removes this browser's copy.
  */
 export const FORGET_STOPPED_ARMED_LABEL = "⟦Forget and remove the copy⟧";
 /**
- * PLACEHOLDER (26 November 2026): on the fork card where this browser keeps no session, in place of
+ * PLACEHOLDER: on the fork card where this browser keeps no session, in place of
  * {@link FORGET_DELETES_COPY}: forgetting the server there removes this browser's record of it only. Must say: Forget
  * this server removes this browser's record of the server, so that it can be connected to again; what andvari keeps in
  * this browser for accounts on it stays; the account on the server is not affected.
  */
 export const FORGET_KEEPS_COPIES = "⟦Forget this server removes this browser's record of it, so that you can connect again. What andvari keeps in this browser for accounts on this server stays. Your account on the server is not affected.⟧";
 /**
- * PLACEHOLDER (26 November 2026): the second paragraph of approved entry 12 ({@link CARD_RECORD_DAMAGED}) where this
+ * PLACEHOLDER: the second paragraph of {@link CARD_RECORD_DAMAGED} where this
  * browser keeps no session, in its place: forgetting the server there removes this browser's record of it only, so the
  * entry's "removes this server's data from this device, including changes that hadn't synced" is not said. Must say:
  * what the entry's second paragraph says of an older version (update it) and of Forget this server (choose it, then
@@ -356,23 +356,23 @@ export const CARD_CHANGED_UPDATE = "This server says it changed. Update andvari.
  */
 export const CARD_KIND_CHANGED_RELOAD = "This server's identity card says the server changed. Nothing of yours was sent. Load this page again to see the change before you go on.";
 export const AS_THE_SERVER_NAMES_ITSELF = "(as the server names itself)";
-/** Approved wording (decided on 2026-11-17): the label beside the operator key's short form on the Trust Gate (§4.4 names the value, not its label). */
+/** The label beside the operator key's short form on the Trust Gate (§4.4 names the value, not its label). */
 export const GATE_OPERATOR_KEY = "Operator key";
-/** Approved wording (decided on 2026-11-17): the gate's confirm and cancel buttons (§12.3 gives none for the typed-address wording). */
+/** The gate's confirm and cancel buttons (§12.3 gives none for the typed-address wording). */
 export const GATE_CONTINUE = "Connect";
 export const GATE_CANCEL = "Cancel";
-/** Approved wording (decided on 2026-11-17): the served card chain failed to verify, or does not belong to this address. */
+/** The served card chain failed to verify, or does not belong to this address. */
 export const CARD_REFUSED = "andvari couldn't verify this server's identity card, so it didn't connect. Nothing of yours was sent.";
 /**
- * PLACEHOLDER (the wording page's proposal PQ15): the password rule refused an act of a signed-in person because this
+ * PLACEHOLDER: the password rule refused an act of a signed-in person because this
  * browser must confirm the server first (the Trust Gate). No identity card failed: CARD_REFUSED is not true here.
  */
 export const CONFIRM_SERVER_REFUSED = "This browser needs you to confirm this server first, so nothing was sent. Sign in again to see it.";
-/** PLACEHOLDER (PQ15): the same, when this browser has stopped using the server (the rule refuses entry). */
+/** PLACEHOLDER: the same, when this browser has stopped using the server (the rule refuses entry). */
 export const SERVER_STOPPED_REFUSED = "andvari has stopped using this server in this browser, so nothing was sent.";
 
 /**
- * PLACEHOLDER (decided on 2026-11-17): the password rule refused a recovery with the kit because this browser must
+ * PLACEHOLDER: the password rule refused a recovery with the kit because this browser must
  * confirm the server first (the Trust Gate). The person forgot their master password, so "sign in again" is not open to
  * them. Must say: nothing was sent (the old kit and password still stand); load this page again, confirm the server
  * there, and start the recovery with the kit again.
@@ -398,9 +398,9 @@ export const AGE_13_OR_OLDER = "I am 13 or older";
 export const MAIL_UNAVAILABLE = "We can't send email right now. Try again in a while.";
 export const EMAIL_CHECK_SPAM = "If no email arrives in a few minutes, check spam or try again.";
 /**
- * Approved wording (decided on 2026-11-17): , OPEN: the line above the emailed-code field. {0} the address. Not true as it stands for an address that
- * already has an account: the server answers alike and mails that address a different email, on purpose. The owner is
- * being shown a replacement; do not ship this one.
+ * Draft text; final wording to come: the line above the emailed-code field. {0} the address. Not true as it stands for an
+ * address that already has an account: the server answers alike and mails that address a different email, on purpose.
+ * A replacement is being drafted; do not ship this one.
  */
 export const CODE_SENT = "If {0} can be used for a new account, a 6-digit code is on its way there. If you already have an account with it, you'll get an email that says so instead.";
 /**
@@ -408,7 +408,7 @@ export const CODE_SENT = "If {0} can be used for a new account, a 6-digit code i
  * address (and answers alike every time), so a second start that day for such an address sends nothing. {0} the address.
  */
 export const CODE_SENT_DAILY = "If {0} can be used for a new account, a 6-digit code is on its way there. If you already have an account with it, you'll get an email that says so instead (at most one such email a day).";
-/** Approved wording (decided on 2026-11-17): the proof-of-work progress line. */
+/** The proof-of-work progress line. */
 export const POW_PROGRESS = "Getting ready to send your code…";
 
 // §7.7: recovery at sign-up (the only choice the web offers there; operator recovery is turned on in Settings).
@@ -422,27 +422,27 @@ export const KIT_ACCOUNT_ID = "Your account ID: {0}";
 export const KIT_HOW_TO_RECOVER = "To recover: open andvari → Sign in → Forgot your master password? → Scan your recovery kit";
 export const KIT_TYPE_GROUPS = "Type groups {0}, {1} and {2}";
 export const KIT_RECOVER = "Recover {0} on {1} ({2})";
-/** Approved wording (decided on 2026-11-17): what the recovery screen says this does (§10 asks for it, gives no words). */
+/** What the recovery screen says this does (§10 asks for it, gives no words). */
 export const KIT_RECOVER_SETS_PASSWORD = "This sets a new master password for that account, signs it out on its other devices and turns off two-step sign-in. You'll save a new recovery kit afterwards.";
-/** Approved wording (decided on 2026-11-17): the field for a typed or pasted kit on the web (the web has no scanner). */
+/** The field for a typed or pasted kit on the web (the web has no scanner). */
 export const KIT_PASTE_LABEL = "Your kit's text";
-/** Approved wording (decided on 2026-11-17): the three tries are used up: the kit is shown again. */
+/** The three tries are used up: the kit is shown again. */
 export const KIT_SHOWN_AGAIN = "Those groups don't match your kit, so here it is again. Check what you saved, then type the groups again.";
-/** Approved wording (decided on 2026-11-17): a kit made for another server or another identity card than this one. */
+/** A kit made for another server or another identity card than this one. */
 export const KIT_WRONG_SERVER = "This kit was made for a different server.";
-/** Approved wording (decided on 2026-11-17): the kit was replaced (409 recovery_piece_stale). */
+/** The kit was replaced (409 recovery_piece_stale). */
 export const KIT_REPLACED = "A newer recovery kit was made on another of your devices, so the one shown here doesn't work. Make a new one here, and throw away any copy of the old one.";
 
 // §8.7, spec 03 §16.8: an account that allows only linked devices.
-/** `403 link_required` on the web, which cannot be linked (§13). The owner's approved wording of 2026-11-15
+/** `403 link_required` on the web, which cannot be linked (§13). The approved wording
  *  (copy key `LINK_REQUIRED_CANNOT_LINK`): a title, and a body whose {0} is the account's email. */
 export const LINK_REQUIRED_WEB_TITLE = "This account only allows linked devices";
 export const LINK_REQUIRED_WEB =
   "{0} has “New devices must be linked” turned on, and andvari in a browser can't be linked. Your master password was right. To sign in here, open andvari on one of your devices → Settings → Your devices, and turn that setting off. You can turn it on again once this browser has signed in.";
-/** Approved wording (decided on 2026-11-17): the web never signs in as the operator account (§9.1, §13). */
+/** The web never signs in as the operator account (§9.1, §13). */
 export const OPERATOR_NOT_ON_WEB = "This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, not in a browser.";
 /**
- * Approved wording (decided on 2026-11-17): an operator's kit recovery refused after its commit (a pin behind a handover): the password was reset
+ * An operator's kit recovery refused after its commit (a pin behind a handover): the password was reset
  * and the kit replaced without being shown here, so the operator signs in natively and makes a new kit there.
  */
 export const OPERATOR_KIT_RESET_NOT_ON_WEB =
@@ -523,7 +523,7 @@ export const SIGNUP_UNKNOWN_KIT_GONE =
   "The recovery kit was taken off the screen after 5 minutes without activity, so it was not saved. Try to sign in with this email and master password: if the account exists, andvari asks you to make a new kit. If there's no such account, nothing was made.";
 
 /**
- * PLACEHOLDER (decided on 2026-11-17): said once, after a server's policy that forbids the offline copy made this browser
+ * PLACEHOLDER: said once, after a server's policy that forbids the offline copy made this browser
  * remove its copy, when every change that waited in it was sent first. {0}: the server's name. Must say: the copy was
  * removed because this server asks for it; nothing was lost.
  */
@@ -542,14 +542,14 @@ export const POLICY_WIPE_UNSENT_MANY =
 export const POLICY_WIPE_UNSENT_UNKNOWN =
   "This browser removed its offline copy of your vault, because {0} asks browsers not to keep one. It could not read the copy first, so it cannot tell whether changes made here were lost.";
 /**
- * PLACEHOLDER (decided on 2026-11-17): the notice's opening when no change was lost and some may or may not have arrived
+ * PLACEHOLDER: the notice's opening when no change was lost and some may or may not have arrived
  * (followed by the sentence below). {0}: the server's name. Must say: the copy was removed because this server asks for
  * it; the browser tried once to send what waited in it first. Must not say that nothing was lost.
  */
 export const POLICY_WIPE_TRIED =
   "This browser removed its offline copy of your vault, because {0} asks browsers not to keep one. It tried once to send the changes waiting in it first.";
 /**
- * PLACEHOLDER (decided on 2026-11-17): a sentence of its own after the notice, for one change whose request went out and
+ * PLACEHOLDER: a sentence of its own after the notice, for one change whose request went out and
  * whose answer did not come in time. {0}: the server's name. Must say: it may or may not have arrived at the server;
  * how to find out (look for it there, from this or another device).
  */
@@ -578,7 +578,7 @@ export function policyWipeText(n: { server: string; unsent: number | null; unsur
 }
 
 /**
- * PLACEHOLDER (decided on 2026-11-17): a change refused because the server's policy is removing this browser's offline
+ * PLACEHOLDER: a change refused because the server's policy is removing this browser's offline
  * copy at that moment. Must say: the change was not made, because this server asks browsers not to keep an offline copy
  * and this browser is removing it now; make the change again in a moment.
  */
@@ -586,7 +586,7 @@ export const SAVE_COPY_BEING_REMOVED =
   "This change wasn't made: this server asks browsers not to keep an offline copy, and this browser is removing its copy now. Make the change again in a moment.";
 
 /**
- * PLACEHOLDER (decided on 2026-11-17): a change refused because the server's policy is removing this browser's offline
+ * PLACEHOLDER: a change refused because the server's policy is removing this browser's offline
  * copy and the removal is held up: another tab of andvari in this browser keeps the copy open. Must say: the change was
  * not made; this browser can't finish removing its offline copy while andvari is open in another tab; close andvari's
  * other tabs in this browser, then make the change again.
@@ -595,14 +595,14 @@ export const SAVE_COPY_REMOVAL_BLOCKED =
   "This change wasn't made: this browser can't finish removing its offline copy while andvari is open in another tab. Close andvari's other tabs in this browser, then make the change again.";
 
 /**
- * PLACEHOLDER (decided on 2026-11-17): an answer whose size grows with the vault or a file (a sync, a file's upload or
+ * PLACEHOLDER: an answer whose size grows with the vault or a file (a sync, a file's upload or
  * download, an import) was ended because nothing came from the server for 30 seconds. Must say: the server stopped
  * answering in the middle; what it was doing may or may not have been done; try again (it is not the person's password).
  */
 export const ANSWER_STALLED =
   "The server stopped answering: nothing came from it for 30 seconds, so andvari stopped waiting. What was under way may or may not have been done. Try again in a moment.";
 /**
- * PLACEHOLDER (decided on 2026-11-17): an answer that is small by its nature took longer than its limit of one minute.
+ * PLACEHOLDER: an answer that is small by its nature took longer than its limit of one minute.
  * Must say: this took too long, so andvari stopped waiting; it may or may not have been done; try again.
  */
 export const ANSWER_TOO_LONG =
@@ -624,20 +624,17 @@ export const RECOVERY_UNSIGNED_BODY =
   "This can mean the operator lost the old key. It can also mean someone has taken over this server's identity. Keep operator recovery only if the operator has told you why it changed.";
 export const RECOVERY_KEEP_NEW_KEY = "Keep it with the new key";
 
-/** Approved wording (decided on 2026-11-17): the operator-recovery choice at sign-up was refused before anything was sent (stale offer, box not ticked). */
+/** The operator-recovery choice at sign-up was refused before anything was sent (stale offer, box not ticked). */
 export const RECOVERY_CHOICE_REFUSED = "andvari couldn't use your recovery choice, so nothing was sent. Check your choice and try again.";
 
 // ---- The account's own devices (design §8.6) ----
 
-/** Approved wording (decided on 2026-11-17): the devices card's heading. */
+/** The devices card's heading. */
 export const DEVICES_TITLE = "Your devices";
-/** Approved wording (decided on 2026-11-17): */
 export const DEVICES_CURRENT = "This browser";
-/** Approved wording (decided on 2026-11-17): */
 export const DEVICES_REVOKE = "Sign this device out";
-/** PLACEHOLDER: {0} is the device's name as plain text (filled with the common `fill`, as the wording page's line has it). */
+/** PLACEHOLDER: {0} is the device's name as plain text (filled with the common `fill`). */
 export const DEVICES_REVOKE_CONFIRM = "Enter your master password to remove “{0}”. It will have to sign in again, and it will count as a new device.";
-/** Approved wording (decided on 2026-11-17): */
 export const DEVICES_REVOKED = "The device was signed out.";
 /** PLACEHOLDER: the mark on a device that was removed (no longer live); it stays listed. */
 export const DEVICES_REMOVED_TAG = "Removed";
@@ -663,15 +660,13 @@ export const DEVICES_PLATFORM: Record<string, string> = {
   cli: "Command line",
   extension: "Browser extension",
 };
-/** Approved wording (decided on 2026-11-17): a platform this version does not know. */
+/** A platform this version does not know. */
 export const DEVICES_PLATFORM_OTHER = "Another kind of device";
-/** Approved wording (decided on 2026-11-17): {0} the date and time the device was last seen. */
+/** {0} the date and time the device was last seen. */
 export const DEVICES_LAST_SEEN = "Last seen {0}";
-/** Approved wording (decided on 2026-11-17): */
 export const DEVICES_WRONG_PASSWORD = "That master password isn't right. Nothing was changed.";
-/** Approved wording (decided on 2026-11-17): no clear answer to the revoke. */
+/** No clear answer to the revoke. */
 export const DEVICES_UNKNOWN = "andvari couldn't tell whether the device was signed out. Check the list again in a moment.";
-/** Approved wording (decided on 2026-11-17): */
 export const DEVICES_UNAVAILABLE = "Your devices couldn't be loaded or changed right now. Nothing changed.";
 /** PLACEHOLDER: after a revoke the server confirmed, the list could not be loaded again (the device WAS signed out). */
 export const DEVICES_RELOAD_FAILED = "The list couldn't be loaded again just now.";
@@ -693,7 +688,7 @@ export const ONE_TAP_LATER = "Later";
  *  "New person from your *iPhone*: *label* — Use on this device?", which needs the device that made the contact: the
  *  web does not resolve `madeOn` to a device name yet, so this line is still open. */
 export const CONTACT_PROMPT = "{name} was added as a contact on another of your devices. Is this someone you know?";
-/** The owner's approved button (copy entry 18, PERSON_FROM_OTHER_DEVICE_HINT's first button). */
+/** PERSON_FROM_OTHER_DEVICE_HINT's first button. */
 export const CONTACT_PROMPT_YES = "Use on this device";
 /** §3.6, the design's words: the acceptance prompt of a shared vault. `{name}` and `{vault}` are plain text. */
 export const SHARE_ASK = "{name} wants to share “{vault}” with you.";
@@ -707,7 +702,7 @@ export const SHARE_ASK_WAITING = "⟦{0} changes you made in “{1}” before yo
 export const SHARE_ASK_WAITING_ONE = "⟦1 change you made in “{0}” before you were removed waits on this browser. If you accept, it is sent to the vault.⟧";
 export const SHARE_ACCEPT = "Accept";
 export const SHARE_DECLINE = "Decline";
-/** Approved wording (decided on 2026-11-17): an answer the account state could not record: nothing changed. */
+/** An answer the account state could not record: nothing changed. */
 export const SHARE_NOT_RECORDED = "Your answer wasn't saved. Nothing changed. Try again.";
 /**
  * PLACEHOLDER: an answer to an incoming share whose write to the account state got no answer, an answer cut off, a 5xx
@@ -838,9 +833,9 @@ export const RENAME_UNKNOWN = "andvari can't tell whether the server stored the 
 /** §3.6, the design's words: a share from someone who is not a current contact here. {0} the sender's name as the
  *  server reports it; [SHARE_CONNECT_FIRST_UNNAMED] when the server gave none. */
 export const SHARE_CONNECT_FIRST = "{0} wants to share a vault with you. Connect with them first.";
-/** Approved wording (decided on 2026-11-17): the same when the server reported no name for the sender. */
+/** The same when the server reported no name for the sender. */
 export const SHARE_CONNECT_FIRST_UNNAMED = "Someone wants to share a vault with you. Connect with them first.";
-// ---- §3 ownership offer: the owner's approved entry 26 (OWNERSHIP_OFFER), word for word ----
+// ---- §3 ownership offer (OWNERSHIP_OFFER), word for word ----
 /** {0} the member's label, {1} the vault's name. */
 export const OWNERSHIP_OFFER_TITLE = "Make {0} the owner of “{1}”?";
 export const OWNERSHIP_OFFER_BODY = "Nothing changes until they accept in their app. They have 14 days, and you can cancel until then. Afterwards they manage the vault's members, and only they can rename it, hand it over or delete it. You stay in it as a writer.";
@@ -849,11 +844,11 @@ export const OWNERSHIP_OFFER_ASK = "Ask {0} to take over";
 /** The note on the vault while the offer is open: {0} the member's label, {1} the vault's name, {2} the day the offer ends. */
 export const OWNERSHIP_OFFER_OPEN = "You asked {0} to take over “{1}”. They can accept until {2}.";
 
-/** Approved wording (decided on 2026-11-17): the Settings card holding §7.7's recovery choice after sign-up. */
+/** The Settings card holding §7.7's recovery choice after sign-up. */
 export const POSTURE_TITLE = "Who can recover your account";
-/** Approved wording (decided on 2026-11-17): the choice was saved (account state, mirror and escrow). */
+/** The choice was saved (account state, mirror and escrow). */
 export const POSTURE_SAVED = "Saved.";
-/** Approved wording (decided on 2026-11-17): the offer could not be made now (the card chain did not verify, the key did not match, or no answer). */
+/** The offer could not be made now (the card chain did not verify, the key did not match, or no answer). */
 export const POSTURE_UNAVAILABLE = "This server's recovery setting can't be checked right now, so it can't be changed here. Nothing changed.";
 
 /**
@@ -863,52 +858,49 @@ export const POSTURE_UNAVAILABLE = "This server's recovery setting can't be chec
  */
 export const SIGNIN_BACKOFF = "Too many tries. Wait a little and try again.";
 /**
- * PLACEHOLDER: the sign-in's own back-off (the wording page's FX3), apart from a wait a signed-in session is told. The
+ * PLACEHOLDER: the sign-in's own back-off, apart from a wait a signed-in session is told. The
  * server answers a sign-in, whose caller has proven nothing, with a fixed 60 seconds, which says nothing about the tries
  * made for the address; so the line says "at least a minute", never "a minute", and never the number.
  */
 export const SIGN_IN_WAIT = "Too many tries. Wait at least a minute, then sign in again.";
 /**
- * Approved wording (decided on 2026-11-17): sign-up, the display name has a character the server refuses in a name (spec 03 §0.1 `text`), found before
+ * Sign-up, the display name has a character the server refuses in a name (spec 03 §0.1 `text`), found before
  * anything was sent, said by its kind (crypto/trust/grammar.ts RefusedCharacterKind): a control character. {0} the code
  * point ("U+0009").
  */
 export const NAME_BAD_CONTROL = "This name has a control character ({0}), such as a tab or a line break, which andvari can't use in a name. Type it again without it.";
-/** Approved wording (decided on 2026-11-17): as above, a line or paragraph separator. {0} the code point. */
+/** As above, a line or paragraph separator. {0} the code point. */
 export const NAME_BAD_LINE_BREAK = "This name has a line or paragraph separator ({0}), which andvari can't use in a name. Type it again on one line.";
-/** Approved wording (decided on 2026-11-17): as above, a mark that changes the direction of the text. {0} the code point. */
+/** As above, a mark that changes the direction of the text. {0} the code point. */
 export const NAME_BAD_DIRECTION = "This name has an invisible character that changes the direction of the text ({0}), which andvari can't use in a name. Type it again without it.";
-/** Approved wording (decided on 2026-11-17): as above, any other invisible character (a zero-width space or joiner, a soft hyphen…). {0} the code point. */
+/** As above, any other invisible character (a zero-width space or joiner, a soft hyphen…). {0} the code point. */
 export const NAME_BAD_INVISIBLE = "This name has an invisible character ({0}), such as a zero-width space, which andvari can't use in a name. Type it again without it.";
-/** Approved wording (decided on 2026-11-17): as above, a broken character (half of a pair the keyboard or a paste left behind). */
+/** As above, a broken character (half of a pair the keyboard or a paste left behind). */
 export const NAME_BAD_BROKEN = "This name has a broken character, half of one that didn't paste whole. Type it again.";
-/** Approved wording (decided on 2026-11-17): as above, a name longer than 256 characters. */
+/** As above, a name longer than 256 characters. */
 export const NAME_TOO_LONG = "This name is too long. Use 256 characters or fewer.";
 /**
- * Approved wording (decided on 2026-11-17): the account-deletion preview, one line per vault the person already deleted that is still restorable
+ * The account-deletion preview, one line per vault the person already deleted that is still restorable
  * (spec 03 §13, 2026-11-16). {0} its name, {1} the day it could be restored until.
  */
 export const DELETE_ALREADY_DELETED = "“{0}”, which you already deleted: it could still be restored until {1}, and it goes for good with your account now.";
-/** Approved wording (decided on 2026-11-17): as above, for one whose name this browser could not read. {0} the day. */
+/** As above, for one whose name this browser could not read. {0} the day. */
 export const DELETE_ALREADY_DELETED_UNNAMED = "A vault you already deleted: it could still be restored until {0}, and it goes for good with your account now.";
-/** Approved wording (decided on 2026-11-17): no clear answer to a password change: it may have landed. */
+/** No clear answer to a password change: it may have landed. */
 export const PASSWORD_CHANGE_UNKNOWN = "andvari couldn't tell whether your master password changed. Next time you sign in, try the new one. If it doesn't work, the old one still does.";
 /**
- * Approved wording (decided on 2026-11-17): after a change the server made, when this browser's offline copy could not take the new keys (a failed
+ * After a change the server made, when this browser's offline copy could not take the new keys (a failed
  * write is said, never swallowed). The next online unlock writes them.
  */
 export const PASSWORD_CHANGED_COPY_STALE = "This browser's offline copy couldn't be updated just now, so until you next unlock andvari online, it may still open with your old master password.";
 
-/** Approved wording (decided on 2026-11-17): the add-member list of a log-governed vault (design §6.9: current contacts only). */
+/** The add-member list of a log-governed vault (design §6.9: current contacts only). */
 export const LOG_ADD_TITLE = "Add someone you're connected with";
-/** Approved wording (decided on 2026-11-17): */
 export const LOG_ADD_NONE = "Nobody you're connected with can be added from this browser. Connect with someone in the andvari app first.";
 
-/** Approved wording (decided on 2026-11-17): a sharing action the signed vault log did not take (design §3.7), by outcome. Nothing changed in each. */
+/** A sharing action the signed vault log did not take (design §3.7), by outcome. Nothing changed in each. */
 export const LOG_NOT_CURRENT_CONTACT = "You can only add someone you've confirmed in this browser. Connect with them in the andvari app first.";
-/** Approved wording (decided on 2026-11-17): */
 export const LOG_NOT_COMPARED = "You haven't compared codes with this person yet. Compare codes in the andvari app first.";
-/** Approved wording (decided on 2026-11-17): */
 export const LOG_READ_ONLY = "This vault's history can't be checked in this browser right now, so nothing can be changed in it here. Nothing changed.";
 /**
  * PLACEHOLDER: a change to a shared vault ended because the vault froze on this browser after the change was sent and
@@ -943,15 +935,14 @@ export const LOG_LEAVE_FROZEN_REFUSED = "⟦The server refused your leave. The s
  * browser can no longer check this vault's history. Never that it is sent again, never "nothing changed".
  */
 export const LOG_LEAVE_FROZEN_UNKNOWN = "⟦andvari can't tell whether the server took your leave. This browser can no longer check this vault's history.⟧";
-/** Approved wording (decided on 2026-11-17): */
 export const LOG_HEAD_MOVED = "Someone else changed this vault at the same moment. Nothing changed. Try again.";
 /** §3.3, the design's words: a vault change refused because this device's clock is ahead of the server's. */
 export const LOG_CLOCK_AHEAD ="Your device's clock is ahead. Set the correct time and try again.";
-/** Approved wording (decided on 2026-11-17): a change still waiting to reach the server is held; nothing new is signed until it does. */
+/** A change still waiting to reach the server is held; nothing new is signed until it does. */
 export const LOG_APPEND_PENDING = "An earlier change to this vault hasn't reached the server yet. Try again once it has.";
-/** Approved wording (decided on 2026-11-17): this change was signed but the server never answered: it is held and sent again, and is not shown as made. */
+/** This change was signed but the server never answered: it is held and sent again, and is not shown as made. */
 export const LOG_NOT_STORED = "The server didn't confirm this change, so it isn't made yet. andvari sends it again the next time you unlock.";
-/** Approved wording (decided on 2026-11-17): any other refusal; {0} is the reason code. */
+/** Any other refusal; {0} is the reason code. */
 export const LOG_NOT_TAKEN = "This change wasn't made ({0}). Nothing changed.";
 /**
  * PLACEHOLDER: a signed change to a shared vault whose outcome cannot be told (no answer, an answer cut off, a 5xx, an
@@ -1156,116 +1147,116 @@ export const ESCROW_UNSIGNED_BODY = "This can mean the operator lost the old key
 export const ESCROW_UNSIGNED_OFF = "Turn off operator recovery";
 export const ESCROW_UNSIGNED_KEEP = "Keep it with the new key";
 export const ESCROW_LATER = "Later";
-/** Approved wording (decided on 2026-11-17): the answer to either prompt was saved. */
+/** The answer to either prompt was saved. */
 export const ESCROW_SAVED = "Saved.";
 
-/** Approved wording (decided on 2026-11-17): the Settings card that rotates the kit (spec 03 §12; §10 names the action, not the card). */
+/** The Settings card that rotates the kit (spec 03 §12; §10 names the action, not the card). */
 export const KIT_ROTATE_TITLE = "Recovery kit";
-/** Approved wording (decided on 2026-11-17): what rotating does. */
+/** What rotating does. */
 export const KIT_ROTATE_BODY = "Make a new recovery kit if yours is lost or someone else may have seen it. Your current kit stops working as soon as the new one is made.";
-/** Approved wording (decided on 2026-11-17): the master password typed to make a new kit is wrong (nothing was rotated). */
+/** Approved wording: the master password typed to make a new kit is wrong (nothing was rotated). */
 export const KIT_ROTATE_WRONG_PASSWORD = "That master password isn't right. Nothing was changed.";
-/** Approved wording (decided on 2026-11-17): the session ended before the new kit was made (nothing was rotated). */
+/** Approved wording: the session ended before the new kit was made (nothing was rotated). */
 export const KIT_ROTATE_SESSION_ENDED = "You were signed out before the new kit was made. Sign in again, then make a new kit. Your current kit still works.";
-/** Approved wording (decided on 2026-11-17): the rotation's outcome is not known (no answer, or a 5xx). */
+/** Approved wording: the rotation's outcome is not known (no answer, or a 5xx). */
 export const KIT_ROTATE_UNKNOWN = "The server didn't answer, so your old kit may already have stopped working. Make a new kit again, so you have one that works.";
-/** Approved wording (decided on 2026-11-17): the new kit was confirmed. */
+/** The new kit was confirmed. */
 export const KIT_ROTATE_DONE = "Your new recovery kit is saved. The old one no longer works.";
 
 /**
- * Turning two-factor sign-in off (server rule of 2026-11-16: the master password as well as a current code). The card
+ * Turning two-factor sign-in off (server rule: the master password as well as a current code). The card
  * keeps its own name for the feature, "two-factor sign-in", in these lines too.
  */
 /** The card's existing sentences (not placeholders), kept here so the flow's text and the card say the same. */
 export const TOTP_WRONG_CODE = "That code is wrong or expired — try the current one.";
 export const TOTP_WRONG_PASSWORD = "That master password isn't right — try again.";
-/** Approved wording (decided on 2026-11-17): two-step sign-in turned off. Was "Two-factor sign-in is off. …". */
+/** Two-step sign-in turned off. Was "Two-factor sign-in is off. …". */
 export const TOTP_OFF_DONE = "Two-step sign-in is off. Signing in now asks only for your master password.";
-/** Approved wording (decided on 2026-11-17): the same, on a server that requires it. Was "Two-factor sign-in is off. This server requires it, …". */
+/** The same, on a server that requires it. Was "Two-factor sign-in is off. This server requires it, …". */
 export const TOTP_OFF_DONE_REQUIRED = "Two-step sign-in is off. This server requires it, so your next sign-in asks you to set it up again.";
-/** Approved wording (decided on 2026-11-17): the master-password field beside the code, on the card while two-factor sign-in is on. */
+/** The master-password field beside the code, on the card while two-factor sign-in is on. */
 export const TOTP_OFF_PASSWORD_LABEL = "Master password, to turn it off";
-/** Approved wording (decided on 2026-11-17): the server answered that the code was refused for the wait it names. {0} the wait (TOTP_WAIT_* below). */
+/** The server answered that the code was refused for the wait it names. {0} the wait (TOTP_WAIT_* below). */
 export const TOTP_OFF_WAIT = "Too many tries. Wait {0} and try again.";
-/** Approved wording (decided on 2026-11-17): the wait's words. {0} the number. */
+/** The wait's words. {0} the number. */
 export const TOTP_WAIT_SECOND = "1 second";
 export const TOTP_WAIT_SECONDS = "{0} seconds";
 export const TOTP_WAIT_MINUTE = "1 minute";
 export const TOTP_WAIT_MINUTES = "{0} minutes";
 // The two-step card's own lines, in the design's term ("two-step sign-in"; they said "two-factor" before 2026-11-17).
-/** Approved wording (decided on 2026-11-17): the card's heading. Was "Two-factor sign-in (server)". */
+/** The card's heading. Was "Two-factor sign-in (server)". */
 export const TWO_STEP_TITLE = "Two-step sign-in";
-/** Approved wording (decided on 2026-11-17): the card could not read whether two-step sign-in is on. Was "Couldn't check two-factor sign-in — reload to try again." */
+/** The card could not read whether two-step sign-in is on. Was "Couldn't check two-factor sign-in — reload to try again." */
 export const TWO_STEP_CHECK_FAILED = "andvari couldn't check two-step sign-in. Reload this page to try again.";
-/** Approved wording (decided on 2026-11-17): two-step sign-in was just turned on. Was "Two-factor sign-in is on. Every sign-in now also asks for a code from your authenticator app." */
+/** Two-step sign-in was just turned on. Was "Two-factor sign-in is on. Every sign-in now also asks for a code from your authenticator app." */
 export const TWO_STEP_TURNED_ON = "Two-step sign-in is on. Every sign-in now also asks for a code from your authenticator app.";
-/** Approved wording (decided on 2026-11-17): the server's policy requires it. Was "This server requires two-factor sign-in for every account." */
+/** The server's policy requires it. Was "This server requires two-factor sign-in for every account." */
 export const TWO_STEP_REQUIRED_HERE = "This server requires two-step sign-in for every account.";
-/** Approved wording (decided on 2026-11-17): the setup QR code's accessible name. Was "Two-factor enrollment QR code". */
+/** The setup QR code's accessible name. Was "Two-factor enrollment QR code". */
 export const TWO_STEP_QR_LABEL = "QR code for setting up two-step sign-in";
-/** Approved wording (decided on 2026-11-17): under the setup link and code; {0} the seconds. Was "Both of these are your second factor — copying one clears it from your clipboard again after {0} seconds." */
+/** Under the setup link and code; {0} the seconds. Was "Both of these are your second factor — copying one clears it from your clipboard again after {0} seconds." */
 export const TWO_STEP_SECRET_CLEARS = "Both of these are your two-step sign-in's secret: keep them to yourself. A copied one is cleared from your clipboard after {0} seconds.";
-/** Approved wording (decided on 2026-11-17): the button that turns it on. Was "Turn on two-factor sign-in". */
+/** The button that turns it on. Was "Turn on two-factor sign-in". */
 export const TWO_STEP_TURN_ON = "Turn on two-step sign-in";
-/** Approved wording (decided on 2026-11-17): the import report's group of logins whose one-time-code secret differs. Was "Same login as your vault, but a different 2FA secret — imported separately (renamed) for review:". */
+/** The import report's group of logins whose one-time-code secret differs. Was "Same login as your vault, but a different 2FA secret — imported separately (renamed) for review:". */
 export const IMPORT_TOTP_DIFFERS = "The same login as one in your vault, but with a different one-time code. Imported separately, under a new name, for you to check:";
 /** PLACEHOLDER: the same group on the import's PREVIEW, before anything is imported: what will be done. */
 export const IMPORT_TOTP_DIFFERS_PREVIEW = "The same login as one in your vault, but with a different one-time code. Will be imported separately, under a new name, for you to check:";
-/** Approved wording (decided on 2026-11-17): the session ended before two-factor sign-in was turned off (nothing changed). */
+/** The session ended before two-factor sign-in was turned off (nothing changed). */
 export const TOTP_OFF_SESSION_ENDED = "Your session ended, so two-step sign-in is still on. Sign in again, then turn it off.";
-/** Approved wording (decided on 2026-11-17): the two-factor card, when the session ended as two-step sign-in was being set up. */
+/** The two-factor card, when the session ended as two-step sign-in was being set up. */
 export const TOTP_SETUP_SESSION_ENDED = "Your session ended before two-step sign-in was set up. Sign in again, then turn it on.";
-/** Approved wording (decided on 2026-11-17): the two-factor card, when setting it up got no answer or a server error: nothing is set up yet. */
+/** The two-factor card, when setting it up got no answer or a server error: nothing is set up yet. */
 export const TOTP_SETUP_UNKNOWN = "The server didn't answer, so two-step sign-in isn't set up. Try again.";
 /**
  * PLACEHOLDER: the two-factor card, when the server's setup named another account or another product than this one in
  * the label an authenticator app files the key under: nothing of it was shown, and two-step sign-in is not set up.
  */
 export const TOTP_SETUP_NOT_THIS_ACCOUNT = "The server's answer couldn't be used: it didn't name this account, so nothing of it is shown and two-step sign-in isn't set up.";
-/** Approved wording (decided on 2026-11-17): no answer, or a 5xx: it may or may not be off. */
+/** No answer, or a 5xx: it may or may not be off. */
 export const TOTP_OFF_UNKNOWN = "The server didn't answer, so andvari can't tell whether two-step sign-in is off. Reload this page to see.";
 
-/** Approved wording (decided on 2026-11-17): §5.3's "no personal vault" anomaly (a withheld or unopenable personal wrap); there is no question. */
+/** §5.3's "no personal vault" anomaly (a withheld or unopenable personal wrap); there is no question. */
 export const NO_PERSONAL_VAULT = "The server didn't send your personal vault this time, or sent one andvari can't open. Until it does, choose a vault each time you save or import. If this keeps happening, tell the person who runs this server.";
 
 /** §3.9 "Member lists": a member whose log key is not a current contact's key here (the design's own words). */
 export const ROSTER_UNVERIFIED = "unverified member (as the server names them)";
 /** §3.9, FC-10: an item head mentioned history the server has not shown (the design's own words). */
 export const ROSTER_MAY_BE_INCOMPLETE = "This list may be incomplete. An item mentions history the server hasn't shown.";
-/** Approved wording (decided on 2026-11-17): this browser holds no verified history for the vault yet, so it shows no members. */
+/** This browser holds no verified history for the vault yet, so it shows no members. */
 export const ROSTER_NONE = "andvari hasn't checked this vault's history yet, so it can't show who is in it.";
-/** Approved wording (decided on 2026-11-17): the log does not verify now; the list is the last one this browser verified. */
+/** The log does not verify now; the list is the last one this browser verified. */
 export const ROSTER_STALE = "This shared vault's history doesn't check out right now. These are the members andvari last checked.";
 /**
  * The status line of the members panel of a shared vault that is frozen in this browser because the server's record of it
  * contradicts itself; it shows in place of ROSTER_STALE and tells the person that andvari has stopped for good.
  */
 export const ROSTER_FROZEN = "The server's record of this vault contradicts itself, so andvari has stopped checking and changing it in this browser, for good. These are the members andvari last checked.";
-/** Approved wording (decided on 2026-11-17): the incoming-offer card; the offer is the owner's signed log entry (§3.5). {0} the owner's label. */
+/** The incoming-offer card; the offer is the owner's signed log entry (§3.5). {0} the owner's label. */
 export const OFFER_SIGNED = "The offer is signed by {0} in this vault's history. As its owner you would manage its members, and only you could rename it, hand it over or delete it.";
-/** Approved wording (decided on 2026-11-17): the generator over an existing password asks first ("tap" said nothing to a mouse or a keyboard). */
+/** The generator over an existing password asks first ("tap" said nothing to a mouse or a keyboard). */
 export const GENERATE_REPLACE_ASK = "This replaces the current password. To go ahead, choose Replace. To keep it, change the field instead.";
 
 /** A save refused for the vault owner's quota (`quota_exceeded`): core AppCopy's OWNER_OUT_OF_SPACE, byte for byte. */
 export const OWNER_OUT_OF_SPACE = "This vault's owner is out of space on this server.";
-/** The owner's approved entry 27, under OWNER_OUT_OF_SPACE when this account owns the vault (the personal vault included). */
+/** Under OWNER_OUT_OF_SPACE when this account owns the vault (the personal vault included). */
 export const OWNER_OUT_OF_SPACE_YOURS = "This wasn't saved. You own this vault: remove items or attachments you no longer need, or ask the operator for more space.";
-/** The owner's approved entry 28, under OWNER_OUT_OF_SPACE when someone else owns the vault. */
+/** Under OWNER_OUT_OF_SPACE when someone else owns the vault. */
 export const OWNER_OUT_OF_SPACE_THEIRS = "This wasn't saved. Ask the vault's owner to free up space.";
 /**
- * Approved wording (decided on 2026-11-17): VaultKeyNotVerifiedError's message (vault/account.ts), shown where a save, a move or an import into a
+ * VaultKeyNotVerifiedError's message (vault/account.ts), shown where a save, a move or an import into a
  * shared vault this account may not write to is refused (the editor's and the import's error lines). The old text named
  * a "Shared vaults" review that no longer exists.
  */
 export const VAULT_KEY_NOT_VERIFIED = "This wasn't saved. andvari can't confirm that you may change this shared vault, so it's read-only in this browser.";
 /**
- * Approved wording (decided on 2026-11-17). A lock or a sign-out overtook work still on its way (a save, the rest of an import, an
+ * A lock or a sign-out overtook work still on its way (a save, the rest of an import, an
  * upload, a password change, a kit rotation): the unlock card or the first screen, under its other notices.
  */
 export const LOCK_INTERRUPTED_WORK =
   "andvari locked while a change was still being sent, so it may not have reached the server. After you unlock, check your last change, and make it again if it's missing.";
 /**
- * Approved wording (decided on 2026-11-17). A sync answer said the personal vault was removed; nothing was changed. The vault's notice
+ * A sync answer said the personal vault was removed; nothing was changed. The vault's notice
  * area, in the vault list.
  */
 export const PERSONAL_REMOVAL_REFUSED =
@@ -1273,30 +1264,30 @@ export const PERSONAL_REMOVAL_REFUSED =
 
 /** §3.13 (T-R6): the remove dialog, in the design's own words. */
 export const REMOVE_MEMBER_DOES_NOT = "Removing someone stops the server from giving them this vault. It doesn't change the vault's key: if they kept a copy and the server helps them, they could still read and change what's in it. To be sure, move everything to a new vault.";
-/** Approved wording (decided on 2026-11-17): the incoming-offer card's title. {0} the vault's name. */
+/** The incoming-offer card's title. {0} the vault's name. */
 export const OFFER_IN_TITLE = "Become the owner of “{0}”?";
-/** Approved wording (decided on 2026-11-17): the incoming-offer card's first line. {0} the owner's label, {1} the vault's name. */
+/** The incoming-offer card's first line. {0} the owner's label, {1} the vault's name. */
 export const OFFER_IN_BODY = "{0} asked you to take over “{1}”.";
-/** Approved wording (decided on 2026-11-17): , NEW (the 2026-11-16 walk: the card never said how long the offer stands). {0} the day the offer ends. */
+/** How long the offer stands, which the card never said. {0} the day the offer ends. */
 export const OFFER_IN_UNTIL = "You can accept until {0}.";
-/** Approved wording (decided on 2026-11-17): the incoming-offer card's buttons, and the accept button while it runs. */
+/** The incoming-offer card's buttons, and the accept button while it runs. */
 export const OFFER_IN_ACCEPT = "Become the owner";
 export const OFFER_IN_ACCEPTING = "Taking over…";
 export const OFFER_IN_DECLINE = "Decline";
-/** Approved wording (decided on 2026-11-17): the owner's name when this browser's verified list has no owner row to name them. */
+/** The owner's name when this browser's verified list has no owner row to name them. */
 export const OFFER_IN_OWNER_UNKNOWN = "The vault's owner";
 
-/** Approved wording (decided on 2026-11-17): the owner's vault settings, after the person an ownership offer was made to refused it (their signed `cancel`, §3.3). {0} their name, {1} the vault's name. */
+/** The owner's vault settings, after the person an ownership offer was made to refused it (their signed `cancel`, §3.3). {0} their name, {1} the vault's name. */
 export const OFFER_REFUSED = "{0} declined to take over “{1}”. You're still the owner.";
-/** Approved wording (decided on 2026-11-17): the confirming step of a role change (the drop-down alone signs nothing). {0} the member's name, {1} the new role. */
+/** The confirming step of a role change (the drop-down alone signs nothing). {0} the member's name, {1} the new role. */
 export const ROLE_CHANGE_ASK = "Make {0} a {1}?";
-/** Approved wording (decided on 2026-11-17): what a reader and a writer may do, under ROLE_CHANGE_ASK. */
+/** What a reader and a writer may do, under ROLE_CHANGE_ASK. */
 export const ROLE_CHANGE_READER = "A reader can see the items in this vault but can't change them.";
 export const ROLE_CHANGE_WRITER = "A writer can add, change and delete the items in this vault.";
-/** Approved wording (decided on 2026-11-17): the confirming button, and while it runs. */
+/** The confirming button, and while it runs. */
 export const ROLE_CHANGE_CONFIRM = "Change role";
 export const ROLE_CHANGE_RUNNING = "Changing…";
-/** Approved wording (decided on 2026-11-17): the note after deleting a vault that had no other members. {0} the vault's name, {1} the day it can be restored until. */
+/** The note after deleting a vault that had no other members. {0} the vault's name, {1} the day it can be restored until. */
 export const DELETED_NOTE_ALONE = "“{0}” is deleted. You can restore it until {1} (the trash icon above).";
 /**
  * PLACEHOLDER: the note after deleting a vault where the server did not serve the day until which it can be restored
@@ -1310,73 +1301,73 @@ export const DELETED_NOTE_ALONE_NO_DAY = "“{0}” is deleted. You can restore 
 // ---- What the save screen says when a save could not be made (the 2026-11-16 walk) ----
 
 /**
- * Approved wording (decided on 2026-11-17): the one-time question after the first unlock. The web ships no offline app shell: the page itself comes
+ * The one-time question after the first unlock. The web ships no offline app shell: the page itself comes
  * from the server, so the copy serves only a tab that is already open, and a reload without the server cannot load.
  */
 export const OFFLINE_COPY_OFFER = "Keep an encrypted offline copy of your vault on this device? It is made the next time you unlock or sign in here; from then on, a tab you already have open can unlock it even when the server can't be reached. A reload or a fresh tab still needs the server: without it, the page itself can't load.";
 /**
- * Approved wording (decided on 2026-11-17): the vault opened from this browser's offline copy while the server can't be reached (spec 02 §8), above
+ * The vault opened from this browser's offline copy while the server can't be reached (spec 02 §8), above
  * every view until a sync reaches the server.
  */
 export const OFFLINE_OPENED = "You opened this browser's offline copy, because the server can't be reached. Items you save wait here and are sent when it can be. Sharing, Settings, the trash and earlier versions need the server, and say so if you try them now.";
-/** Approved wording (decided on 2026-11-17): the top bar's retry while the vault is the offline copy (in place of "Sync now"). */
+/** The top bar's retry while the vault is the offline copy (in place of "Sync now"). */
 export const OFFLINE_TRY_SERVER = "Try the server again";
 /**
  * Settings → Offline copy, when this browser could not open or keep its offline copy up to date this session: the copy
  * is kept in the browser as it was, with any changes in it that have not reached the server, and is not used until it
- * can be opened again. Awaiting the owner's words.
+ * can be opened again. Draft text; final wording to come.
  */
 export const OFFLINE_COPY_KEPT_NOT_USED = "⟦Settings, offline copy: this browser couldn't open or update its offline copy, so this session doesn't use it; the copy and any changes in it that haven't reached the server are kept in this browser, and it is used again once it can be opened⟧";
-/** Approved wording (decided on 2026-11-17): Settings → Offline copy, what the copy is. */
+/** Settings → Offline copy, what the copy is. */
 export const OFFLINE_COPY_ABOUT = "An encrypted copy of your vault kept in this browser, so you can open it in a tab you already have open, even when the server can't be reached. Only your master password can open it, and your password itself is never stored.";
-/** Approved wording (decided on 2026-11-17): Settings → Offline copy, what it cannot do (no offline app shell; stated by mechanism, as the web app can be installed to a home screen). */
+/** Settings → Offline copy, what it cannot do (no offline app shell; stated by mechanism, as the web app can be installed to a home screen). */
 export const OFFLINE_COPY_LIMIT = "A fresh tab still needs the server, and so does a reload: without the server the page itself can't load, so this copy keeps only a tab that is already open working, a home-screen shortcut for this site included. The andvari apps you install for your computer and phone do open offline from cold.";
 /**
- * Approved wording (decided on 2026-11-17): the unlock card's line when this browser holds an offline copy of the account that it cannot read (its
+ * The unlock card's line when this browser holds an offline copy of the account that it cannot read (its
  * keys are not a usable set, or the browser's database does not open). In place of "Offline copy on this device — last
  * synced …", which would speak of a copy nothing here can open.
  */
 export const OFFLINE_COPY_UNREADABLE = "This browser has an offline copy of your vault, but can't read it.";
-/** Approved wording (decided on 2026-11-17): the one line above Settings' cards that need the server, while the vault is the offline copy. */
+/** The one line above Settings' cards that need the server, while the vault is the offline copy. */
 export const OFFLINE_SETTINGS_WAIT = "The server can't be reached, so the settings below that need it can't be changed until it can.";
-/** Approved wording (decided on 2026-11-17): the one line at the top of Sharing, same condition. */
+/** The one line at the top of Sharing, same condition. */
 export const OFFLINE_SHARING_WAIT = "The server can't be reached, so vaults can't be made, shared, changed or restored until it can.";
-/** Approved wording (decided on 2026-11-17): the server can't be reached and this browser keeps no offline copy, so the change could not wait here. */
+/** The server can't be reached and this browser keeps no offline copy, so the change could not wait here. */
 export const SAVE_OFFLINE_NO_COPY = "This wasn't saved. The server can't be reached, and this browser keeps no offline copy, so the change can't wait here. Try again once you're back online. To let a change wait in this browser next time, turn on Settings → Offline copy.";
-/** Approved wording (decided on 2026-11-17): the server can't be reached and the browser has not granted lasting storage, so a waiting change could be lost. */
+/** The server can't be reached and the browser has not granted lasting storage, so a waiting change could be lost. */
 export const SAVE_OFFLINE_NOT_PERSISTENT = "This wasn't saved. The server can't be reached, and this browser hasn't allowed andvari to keep data for good, so a change waiting here could be lost. Try again once you're back online.";
-/** Approved wording (decided on 2026-11-17): files go up only while the server answers. */
+/** Files go up only while the server answers. */
 export const SAVE_OFFLINE_ATTACHMENTS = "This wasn't saved. Attachments can be added only while the server can be reached. Try again once you're back online, or save without the new attachment for now.";
-/** Approved wording (decided on 2026-11-17): after an anomaly the personal vault is named but its key isn't held here. */
+/** After an anomaly the personal vault is named but its key isn't held here. */
 export const SAVE_VAULT_NOT_OPEN = "This wasn't saved. This browser can't open your personal vault right now. Choose a shared vault for this item, or lock and unlock to try again.";
 
 // ---- The holding area's copy-out (design §3.8, §3.12: "items can still be copied out") ----
 
-/** Approved wording (decided on 2026-11-17): the button on a vault in "Recently removed". */
+/** The button on a vault in "Recently removed". */
 export const HELD_COPY = "Copy its items to your personal vault";
 /**
- * Approved wording (decided on 2026-11-17): the holding area's line for a vault this account deleted itself (design §3.8 keeps its copy too, once the
+ * The holding area's line for a vault this account deleted itself (design §3.8 keeps its copy too, once the
  * deletion is verified; it is listed here once it can no longer be restored). {0} the day the copy leaves this device.
  */
 export const HELD_DELETED_BY_ME = "you deleted it · kept sealed until {0}";
-/** Approved wording (decided on 2026-11-17): under it, before copying: what happens to attachments. */
+/** Under it, before copying: what happens to attachments. */
 export const HELD_COPY_ATTACHMENTS = "Attachments are copied only if the server still sends them to this browser, which it usually doesn't once you've lost the vault.";
-/** Approved wording (decided on 2026-11-17): done. {0} the count with its noun ("1 item", "3 items"), as for every count below. */
+/** Done. {0} the count with its noun ("1 item", "3 items"), as for every count below. */
 export const HELD_COPIED = "Copied {0} to your personal vault.";
-/** Approved wording (decided on 2026-11-17): after HELD_COPIED, attachments left out. {0} the count ("1 attachment"). */
+/** After HELD_COPIED, attachments left out. {0} the count ("1 attachment"). */
 export const HELD_COPIED_NO_FILES = "Not copied: {0}, which the server no longer sends to this browser.";
-/** Approved wording (decided on 2026-11-17): after HELD_COPIED, items that could not be opened. {0} the count ("1 item"). */
+/** After HELD_COPIED, items that could not be opened. {0} the count ("1 item"). */
 export const HELD_COPIED_UNREADABLE = "Not copied: {0} that this browser can't open.";
 /**
- * Approved wording (decided on 24 November 2026): the intro of "Recently removed", above its list. A vault added back
+ * The intro of "Recently removed", above its list. A vault added back
  * comes back only once the person accepts, and an item deleted or moved in the vault meanwhile can stay out.
  */
 export const HELD_INTRO = "Vaults this account lost access to. A sealed copy is kept on this device for a while in case of a mistake. If the vault is restored, or you are added again and accept, its items come back with your unsynced edits; an item deleted or moved in the vault meanwhile can stay out.";
-/** Approved wording (decided on 2026-11-17): a held vault whose key this browser no longer holds (kept before the key was), so nothing can be copied out. */
+/** A held vault whose key this browser no longer holds (kept before the key was), so nothing can be copied out. */
 export const HELD_NO_KEY = "This browser no longer has this vault's key, so its items can't be copied out here.";
 /**
- * Approved wording (approved on 22 November 2026 and changed on 24 November 2026; core AppCopy.HELD_ADDED_AGAIN, byte
- * for byte, "this device" included): the line of a vault in "Recently removed" while this browser shows an invitation
+ * Core AppCopy.HELD_ADDED_AGAIN, byte
+ * for byte, "this device" included: the line of a vault in "Recently removed" while this browser shows an invitation
  * to it that its person can answer, so the copy is closed. {0} the vault's name as the invitation names it, {1} the day
  * the copy leaves this device. Filled by {@link heldAddedAgainLine}.
  */
@@ -1402,13 +1393,13 @@ export function heldAddedAgainLine(vaultName: string | undefined, day: string): 
  */
 export const HELD_KEPT_UNSAVED = "⟦This copy stays in this browser while it holds changes that aren't saved anywhere else. It goes once they're saved elsewhere, or when you remove it.⟧";
 /**
- * PLACEHOLDER (the wording page's proposal PQ7): copying a held vault's items into the personal vault refused because the
+ * PLACEHOLDER: copying a held vault's items into the personal vault refused because the
  * person's account is out of space. Never OWNER_OUT_OF_SPACE's "this vault's owner": the held vault may be someone else's.
  */
 export const HELD_COPY_OUT_OF_SPACE = "Not copied: your account is out of space on this server. Remove items or attachments you no longer need, or ask the operator for more space.";
 /** The design's own words (§3.8, spec 02 §10.6; core AppCopy.REMOVE_FROM_THIS_DEVICE): the person drops a held copy. */
 export const REMOVE_FROM_THIS_DEVICE = "Remove from this device";
-/** Approved wording (decided on 2026-11-17): the confirmation before REMOVE_FROM_THIS_DEVICE on a vault in "Recently removed". {0} the vault's name. */
+/** The confirmation before REMOVE_FROM_THIS_DEVICE on a vault in "Recently removed". {0} the vault's name. */
 export const HELD_REMOVE_CONFIRM = "Remove this browser's copy of “{0}”? Any changes to it that were never sent are lost with it. Nothing is sent to the server.";
 
 // ---- "Move everything to a new vault" (design §3.13) ----
@@ -1417,27 +1408,27 @@ export const HELD_REMOVE_CONFIRM = "Remove this browser's copy of “{0}”? Any
 export const MOVE_EVERYTHING = "Move everything to a new vault";
 /** §3.6, T2-R-k: the copy dialog on a frozen or failed vault, in the design's own words (core AppCopy CHECK_WHAT_YOU_COPY). */
 export const CHECK_WHAT_YOU_COPY = "Items in this vault may have been changed by someone the server let in. Check what you copy.";
-/** Approved wording (decided on 2026-11-17): what the move does, on a vault in good standing. {0} the old vault's name. */
+/** What the move does, on a vault in good standing. {0} the old vault's name. */
 export const MOVE_INTRO = "andvari makes a new vault with a new key, copies every item into it, adds the people below to it with the same role, and then deletes “{0}”. Each of them is asked to accept the new vault. Until the move ends, everything stays in “{0}” as well.";
-/** Approved wording (decided on 2026-11-17): what the move does on a frozen or failed vault (§3.13, FS-R3). {0} the old vault's name. */
+/** What the move does on a frozen or failed vault (§3.13, FS-R3). {0} the old vault's name. */
 export const MOVE_INTRO_STAYS = "andvari makes a new vault with a new key and copies every item into it. “{0}” stays as it is. This browser can't be sure its list of members is current, and it could include someone who was removed, so nobody is added unless you tick them.";
-/** Approved wording (decided on 2026-11-17, on design §3.13): what does not move, on a vault in good standing. {0} the old vault's name. */
+/** What does not move, on a vault in good standing. {0} the old vault's name. */
 export const MOVE_NOT_MOVED = "Only the items move. Items in the trash and earlier versions of items stay with “{0}”, and go when it is erased for good.";
-/** Approved wording (decided on 2026-11-17, on design §3.13): what does not move, on a frozen or failed vault, which stays. {0} the old vault's name. */
+/** What does not move, on a frozen or failed vault, which stays. {0} the old vault's name. */
 export const MOVE_NOT_MOVED_STAYS = "Only the items move. Items in the trash and earlier versions of items stay in “{0}”.";
-/** Approved wording (decided on 2026-11-17): the move opened from the remove dialog. {0} the old vault's name, {1} the member's name (the entry numbers its slots across all three lines). */
+/** The move opened from the remove dialog. {0} the old vault's name, {1} the member's name (the entry numbers its slots across all three lines). */
 export const MOVE_REMOVING = "{1} is removed from “{0}” first, and isn't added to the new vault.";
-/** Approved wording (decided on 2026-11-17): the new vault's name field. */
+/** The new vault's name field. */
 export const MOVE_NAME = "Name of the new vault";
-/** Approved wording (decided on 2026-11-17): the old vault has no other member to add. */
+/** The old vault has no other member to add. */
 export const MOVE_NOBODY = "Nobody else is in this vault.";
-/** Approved wording (decided on 2026-11-17): beside a member this browser can't add (not a current contact here, or codes never compared). */
+/** Beside a member this browser can't add (not a current contact here, or codes never compared). */
 export const MOVE_CANNOT_ADD = "This browser can't add them.";
-/** Approved wording (decided on 2026-11-17): why the old vault will be kept when someone can't be added. {0} the old vault's name. */
+/** Why the old vault will be kept when someone can't be added. {0} the old vault's name. */
 export const MOVE_KEEPS_OLD = "Because not everyone can be added from this browser, “{0}” won't be deleted. Add them to the new vault from another of your devices, then delete “{0}” yourself.";
-/** Approved wording (decided on 2026-11-17): the old vault kept because someone holds the new vault's key who isn't in the move. {0} the old vault's name. */
+/** The old vault kept because someone holds the new vault's key who isn't in the move. {0} the old vault's name. */
 export const MOVE_KEPT_MEMBERS_DIFFER = "Someone who isn't part of this move can open the new vault, so “{0}” won't be deleted.";
-/** Approved wording (decided on 2026-11-17): items changed in the old vault while the move ran. {0} the count ("1 item"), {1} the old vault's name. */
+/** Items changed in the old vault while the move ran. {0} the count ("1 item"), {1} the old vault's name. */
 export const MOVE_CHANGED_MEANWHILE = "{0} in “{1}” changed after it was copied, so “{1}” won't be deleted. Check the new vault against it, then delete “{1}” yourself.";
 /**
  * PLACEHOLDER: every check passed but the old vault's history moved on before its deletion was signed (a member left,
@@ -1452,38 +1443,38 @@ export const MOVE_CHANGED_MOVED_ON = "“{1}” changed while the move ran, so i
  * against it and deletes the old one themselves. Must not give a count of items (none is known), nor say who changed it.
  */
 export const MOVE_CHANGED_AFTER_READ = "Something in “{1}” changed after it was copied, so it won't be deleted. Move everything again to bring that over, or check the new vault against it and delete “{1}” yourself.";
-/** Approved wording (decided on 2026-11-17): a stopped earlier move's new vault was replaced and deleted. {0} that vault's name. */
+/** A stopped earlier move's new vault was replaced and deleted. {0} that vault's name. */
 export const MOVE_DISCARDED = "The new vault an earlier, stopped move made, “{0}”, held only copies and someone who isn't part of this move could open it, so it was deleted and this move made a fresh one.";
 /**
- * Approved wording (decided on 2026-11-17): as MOVE_DISCARDED, when the fresh vault has the same name as the one deleted (finishing a move keeps
+ * As MOVE_DISCARDED, when the fresh vault has the same name as the one deleted (finishing a move keeps
  * its name), so the note does not read as "everything is in “X”" and "“X” was deleted" at once. {0} the name both share.
  */
 export const MOVE_DISCARDED_SAME_NAME = "The “{0}” an earlier, stopped move made held only copies and someone who isn't part of this move could open it, so that one was deleted and this move made a new “{0}”.";
 /**
- * PLACEHOLDER (design §3.13 as decided on 2026-11-18): as MOVE_DISCARDED, said when the move stopped before it made its
+ * PLACEHOLDER (design §3.13): as MOVE_DISCARDED, said when the move stopped before it made its
  * own new vault (the half-made one is dealt with before anything is copied). {0} that vault's name. Must not say this
  * move made a fresh one.
  */
 export const MOVE_DISCARDED_BEFORE_START = "The new vault an earlier, stopped move made, “{0}”, held only copies and someone who isn't part of this move could open it, so it was deleted.";
-/** Approved wording (decided on 2026-11-17): as above, when that delete didn't go through. {0} that vault's name. */
+/** As above, when that delete didn't go through. {0} that vault's name. */
 export const MOVE_DISCARD_FAILED = "The new vault an earlier, stopped move made, “{0}”, holds only copies and someone who isn't part of this move can open it. It couldn't be deleted just now. Delete it yourself.";
-/** Approved wording (decided on 2026-11-17): items this browser can't read, so can't copy. {0} the count ("1 item"), {1} the old vault's name. */
+/** Items this browser can't read, so can't copy. {0} the count ("1 item"), {1} the old vault's name. */
 export const MOVE_UNCOPYABLE = "This browser can't read {0} in “{1}”. Those aren't copied, so “{1}” won't be deleted.";
-/** Approved wording (decided on 2026-11-17): the progress line. {0} items copied, {1} all of them. */
+/** The progress line. {0} items copied, {1} all of them. */
 export const MOVE_PROGRESS = "Copying {0} of {1}…";
-/** Approved wording (decided on 2026-11-17): a move this session started and that stopped. {0} the new vault's name, {1} the count copied so far ("1 item"). */
+/** A move this session started and that stopped. {0} the new vault's name, {1} the count copied so far ("1 item"). */
 export const MOVE_RESUME = "A move into “{0}” stopped after copying {1}. Moving everything again carries on from there.";
-/** Approved wording (decided on 2026-11-17): the move stopped before anything was made. {0} the old vault's name. */
+/** The move stopped before anything was made. {0} the old vault's name. */
 export const MOVE_STOPPED_START = "Nothing was moved, and “{0}” wasn't changed.";
-/** Approved wording (decided on 2026-11-17): stopped while copying. {0} copied, {1} all with its noun ("7 items"), {2} the new vault's name, {3} the old vault's name. */
+/** Stopped while copying. {0} copied, {1} all with its noun ("7 items"), {2} the new vault's name, {3} the old vault's name. */
 export const MOVE_STOPPED_COPY = "The move stopped after copying {0} of {1} into “{2}”. Everything is still in “{3}”, which wasn't changed. Move everything again to carry on from there.";
-/** Approved wording (decided on 2026-11-17): stopped while adding members. {2} the new vault's name, {3} the old vault's name. */
+/** Stopped while adding members. {2} the new vault's name, {3} the old vault's name. */
 export const MOVE_STOPPED_ADD = "Every item is in “{2}”, but not everyone has been added to it yet. “{3}” wasn't changed. Move everything again to carry on from there.";
-/** Approved wording (decided on 2026-11-17): stopped at the last step. {2} the new vault's name, {3} the old vault's name. */
+/** Stopped at the last step. {2} the new vault's name, {3} the old vault's name. */
 export const MOVE_STOPPED_DELETE = "Everything is in “{2}” and everyone has been added, but “{3}” couldn't be deleted. Move everything again to delete it.";
 /**
- * Approved wording (decided on 2026-11-17): stopped at the last step because the server never answered the old vault's delete (signed, held, not known
- * to be stored; design §3.13 as decided on 2026-11-16: never "kept", never "deleted"). {2} the new vault's name, {3} the
+ * Stopped at the last step because the server never answered the old vault's delete (signed, held, not known
+ * to be stored; design §3.13: never "kept", never "deleted"). {2} the new vault's name, {3} the
  * old vault's name.
  */
 export const MOVE_STOPPED_DELETE_HELD = "Everything is in “{2}” and everyone is added. The deletion of “{3}” is signed and waiting for the server, and it can't be taken back. Finish the move to complete it.";
@@ -1549,7 +1540,7 @@ export const ITEM_BROUGHT_BACK_MANY = "{0} of your changes in “{1}” brought 
  */
 export const MOVE_KEEPS_OLD_WAITING = "Not everyone can be added from this browser. The deletion of “{0}” is already signed and waiting: add them to the new vault from another of your devices, then finish the move.";
 /**
- * PLACEHOLDER (design §3.13 as decided on 2026-11-18): the new vault an earlier, stopped move made was due for deletion,
+ * PLACEHOLDER (design §3.13): the new vault an earlier, stopped move made was due for deletion,
  * and as read from the server it holds items that move did not make (an item someone saved there, a copy changed since,
  * an item this browser can't read, an item in its trash that isn't one of the move's copies) or a copy whose revision
  * at the server is not known, so it was NOT deleted: it stays a vault of its own. Shown after the move and, when the
@@ -1560,7 +1551,7 @@ export const MOVE_KEEPS_OLD_WAITING = "Not everyone can be added from this brows
  */
 export const MOVE_DISCARD_KEPT = "The new vault an earlier, stopped move made, “{0}”, may hold items that move didn't make, in it or in its trash, so it wasn't deleted. It stays a vault of its own, and someone who isn't part of this move can open it. Check what's in it, its trash too, and who's in it.";
 /**
- * PLACEHOLDER (design §3.13 as decided on 2026-11-18): that vault could not be read from the server just now, so it was
+ * PLACEHOLDER (design §3.13): that vault could not be read from the server just now, so it was
  * not deleted, and what it holds is not known. andvari reads it again at its next sync and deletes it only if it holds
  * nothing but the move's copies. {0} its name. Must say: its name; not deleted; it couldn't be checked; checked again
  * later. Must not say what it holds.
@@ -1574,7 +1565,7 @@ export const MOVE_DISCARD_UNREAD = "The new vault an earlier, stopped move made,
  */
 export const MOVE_DISCARD_WAITING = "The new vault an earlier, stopped move made, “{0}”, holds only copies and someone who isn't part of this move can open it. andvari asked the server to delete it and has no confirmation yet. The next time you unlock, andvari checks it again and asks again only if it still holds nothing but that move's copies.";
 /**
- * PLACEHOLDER (design §3.13 as decided on 2026-11-18): said after MOVE_DISCARD_KEPT, MOVE_DISCARD_UNREAD,
+ * PLACEHOLDER (design §3.13): said after MOVE_DISCARD_KEPT, MOVE_DISCARD_UNREAD,
  * MOVE_DISCARD_WAITING or MOVE_DISCARD_FAILED when a move that leaves people out dealt with the half-made vault of an
  * earlier, stopped run before copying anything, and that vault was not deleted: the people this move leaves out (the
  * person being removed among them) can still open it, and what is in it. {0} their names ("Carol", "Carol, Dan"),
@@ -1607,33 +1598,32 @@ export const MOVE_DISCARD_HOLDERS_FOUND_UNREAD_UNNAMED = "Someone this move leav
  */
 export const MOVE_DISCARD_NOT_HELD = "The new vault an earlier, stopped move made, “{0}”, is no longer among your vaults, so andvari didn't delete it.";
 /**
- * Approved wording (decided on 2026-11-17): a run finishing such a move stopped before it re-posted the deletion (a copy of what changed in the old vault
+ * A run finishing such a move stopped before it re-posted the deletion (a copy of what changed in the old vault
  * could not be made, or something is left that this browser can't settle). {2} the new vault's name, {3} the old vault's
  * name. The reason follows.
  */
 export const MOVE_STOPPED_DELETE_WAITING = "The move into “{2}” isn't finished. The deletion of “{3}” is signed and waiting for the server, and it can't be taken back. Finish the move once this is sorted out:";
 /**
- * Approved wording (decided on 2026-11-17): a vault's name where another vault in the same list bears it too (the vault lists, the vault pickers and
+ * A vault's name where another vault in the same list bears it too (the vault lists, the vault pickers and
  * a move's sentences). {0} the name, {1} when it was made ("November 16, 9:31 PM").
  */
 export const SAME_NAME_MADE = "{0} (made {1})";
-/** Approved wording (decided on 2026-11-17): the Sharing list's second line for a vault whose name another vault bears too, after "shared vault · ". {0} when it was made. */
+/** The Sharing list's second line for a vault whose name another vault bears too, after "shared vault · ". {0} when it was made. */
 export const SAME_NAME_MADE_LINE = "made {0}";
-/** Approved wording (decided on 2026-11-17): {1} of SAME_NAME_MADE when the server gave no time the vault was made. */
+/** {1} of SAME_NAME_MADE when the server gave no time the vault was made. */
 export const SAME_NAME_UNDATED = "at a time this browser wasn't told";
 /**
- * Approved wording (decided on 2026-11-17): the one line at the top of the old vault's panel while its deletion waits (design §3.13), in place of the
+ * The one line at the top of the old vault's panel while its deletion waits (design §3.13), in place of the
  * owner's line; renaming, roles, removing, adding, an ownership offer and deleting are not offered then. {0} the old name.
  */
 export const MOVE_WAITING_LOCKED = "While its deletion waits, “{0}” can't be renamed, shared differently, handed over or deleted.";
 /**
- * Approved wording (decided on 2026-11-17): a change refused because the vault's deletion, signed by a move, waits for the server (design §3.13 as
- * decided on 2026-11-17): an item saved, deleted, restored, imported or moved into or out of it, a rename, or any
+ * A change refused because the vault's deletion, signed by a move, waits for the server (design §3.13): an item saved, deleted, restored, imported or moved into or out of it, a rename, or any
  * sharing action on it. Shown where the change was tried (the editor, a dialog, a panel).
  */
 export const MOVE_WAITING_REFUSED = "This vault's deletion is signed and waiting for the server, so it can't be changed until its move is finished. Finish the move first.";
 /**
- * Approved wording (decided on 2026-11-17): the one line above an item of such a vault, and above the list filtered to it: nothing in it can be added
+ * The one line above an item of such a vault, and above the list filtered to it: nothing in it can be added
  * or changed. {0} the vault's name. The banner "Moving … isn't finished" with "Finish the move" sits above it.
  */
 export const MOVE_WAITING_READ_ONLY = "“{0}” is read-only while its deletion waits for the server. Finish the move to go on.";
@@ -1679,16 +1669,16 @@ export const BACKUP_NOT_MADE_CHANGED = "⟦What you can read here changed while 
  * no longer one you can save into; choose another; nothing was saved.
  */
 export const EDITOR_VAULT_GONE = "⟦The vault you chose for this item is no longer one you can save into. Choose another one. Nothing was saved.⟧";
-/** Approved wording (decided on 2026-11-17): the mark on each member's role on that panel (its tooltip, and read after the role). */
+/** The mark on each member's role on that panel (its tooltip, and read after the role). */
 export const ROLE_LOCKED_NOW = "Can't be changed while the deletion waits";
-/** Approved wording (decided on 2026-11-17): the old vault's own panel while its move's deletion waits. {0} the old vault's name, {1} the new vault's name. */
+/** The old vault's own panel while its move's deletion waits. {0} the old vault's name, {1} the new vault's name. */
 export const MOVE_WAITING_PANEL = "The deletion of “{0}” is signed and waiting for the server, and it can't be taken back. Its move into “{1}” needs to be finished.";
 /**
- * Approved wording (decided on 2026-11-17): the first screen after an unlock, for each move whose deletion waits (design §3.13: the unlock's re-posting
+ * The first screen after an unlock, for each move whose deletion waits (design §3.13: the unlock's re-posting
  * leaves it alone). {0} the old vault's name, {1} the new vault's name.
  */
 export const MOVE_UNFINISHED = "Moving “{0}” into “{1}” isn't finished. The deletion of “{0}” is signed and waiting for the server, and it can't be taken back.";
-/** Approved wording (decided on 2026-11-17): the button that finishes such a move (the banner and the old vault's panel). */
+/** The button that finishes such a move (the banner and the old vault's panel). */
 export const MOVE_FINISH = "Finish the move";
 /**
  * PLACEHOLDER: a move whose deletion of the old vault was dropped because the old vault froze on this browser (the
@@ -1705,8 +1695,8 @@ export const MOVE_OLD_FROZEN = "⟦The server's record of “{0}” contradicts 
  */
 export const DELETED_PARKED_ONE = "⟦One of your edits hadn't synced; it will be recovered if the vault is restored this week.⟧";
 /**
- * Approved wording (decided on 2026-11-17): the notice when the server stored a move's signed deletion of the old vault outside a run of the move
- * (design §3.13 as decided on 2026-11-17). {0} the old vault's name, {1} the new vault's name. Followed by
+ * The notice when the server stored a move's signed deletion of the old vault outside a run of the move
+ * (design §3.13). {0} the old vault's name, {1} the new vault's name. Followed by
  * MOVE_STORED_LATE or MOVE_STORED_NOTHING_LATE, then MOVE_STORED_UNSEEN.
  */
 export const MOVE_STORED_OUTSIDE = "The server deleted “{0}” before its move into “{1}” was finished.";
@@ -1716,41 +1706,41 @@ export const MOVE_STORED_OUTSIDE = "The server deleted “{0}” before its move
  */
 export const MOVE_DELETED_OUTSIDE = "“{0}” was deleted before its move into “{1}” was finished.";
 /**
- * Approved wording (decided on 2026-11-17): after MOVE_STORED_OUTSIDE. {0} how many ("2 items"), {1} how many of them were added, {2} how many were
+ * After MOVE_STORED_OUTSIDE. {0} how many ("2 items"), {1} how many of them were added, {2} how many were
  * changed after their copy, {3} the new vault's name.
  */
 export const MOVE_STORED_LATE = "This browser kept {0} that the move hadn't copied: {1} added and {2} changed after their copy. You can copy them into “{3}”.";
-/** Approved wording (decided on 2026-11-17): after MOVE_STORED_OUTSIDE when everything this browser held had been copied. {0} the new vault's name. */
+/** After MOVE_STORED_OUTSIDE when everything this browser held had been copied. {0} the new vault's name. */
 export const MOVE_STORED_NOTHING_LATE = "Everything this browser had of it was already copied into “{0}”.";
-/** Approved wording (decided on 2026-11-17): the last sentence of that notice. */
+/** The last sentence of that notice. */
 export const MOVE_STORED_UNSEEN = "Anything another member added that this browser never received can't be saved here.";
-/** Approved wording (decided on 2026-11-17): the button under that notice. {0} the new vault's name. */
+/** The button under that notice. {0} the new vault's name. */
 export const MOVE_STORED_COPY = "Copy them into “{0}”";
-/** Approved wording (decided on 2026-11-17): after that button did its work. {0} how many ("2 items"), {1} the new vault's name. */
+/** After that button did its work. {0} how many ("2 items"), {1} the new vault's name. */
 export const MOVE_STORED_COPIED = "Copied {0} into “{1}”.";
-/** Approved wording (decided on 2026-11-17): a new vault's name this browser can't read (a move's banner after a reload). */
+/** A new vault's name this browser can't read (a move's banner after a reload). */
 export const MOVE_UNNAMED_VAULT = "the new vault";
-/** Approved wording (decided on 2026-11-17): an old vault's name this browser can't read (a move's banner). */
+/** An old vault's name this browser can't read (a move's banner). */
 export const MOVE_UNNAMED_OLD = "a shared vault";
-/** Approved wording (decided on 2026-11-17): under OWNER_OUT_OF_SPACE when the move ran out of space (§3.13: it needs room for a second copy). */
+/** Under OWNER_OUT_OF_SPACE when the move ran out of space (§3.13: it needs room for a second copy). */
 export const MOVE_NEEDS_SPACE = "While both vaults exist, the move needs space for a second copy of this vault. Remove items you no longer need, or ask the operator for more space.";
 /**
- * Approved wording (decided on 2026-11-17): under OWNER_OUT_OF_SPACE when the check before a move or an import found the account short (spec 03 §14.4):
+ * Under OWNER_OUT_OF_SPACE when the check before a move or an import found the account short (spec 03 §14.4):
  * nothing started. {0} each limit passed and by how much, joined with "and" (QUOTA_OVER_*).
  */
 export const QUOTA_SHORT = "Nothing was started: this would go {0}. The server's operator can raise this account's limits.";
-/** Approved wording (decided on 2026-11-17): one limit passed. {0} by how much ("2.1 KiB"), {1} the limit ("100 MiB"). */
+/** One limit passed. {0} by how much ("2.1 KiB"), {1} the limit ("100 MiB"). */
 export const QUOTA_OVER_BYTES = "{0} of space over the limit of {1}";
-/** Approved wording (decided on 2026-11-17): as above for items. {0} by how many ("3 items"), {1} the limit ("5000 items"). */
+/** As above for items. {0} by how many ("3 items"), {1} the limit ("5000 items"). */
 export const QUOTA_OVER_ITEMS = "{0} over the limit of {1}";
-/** Approved wording (decided on 2026-11-17): as above for shared vaults. {0} "1 shared vault", {1} the limit ("50 shared vaults"). */
+/** As above for shared vaults. {0} "1 shared vault", {1} the limit ("50 shared vaults"). */
 export const QUOTA_OVER_VAULTS = "{0} over the limit of {1}";
 /**
- * Approved wording (decided on 2026-11-17): Settings, the account's own use and limits on this server (spec 03 §14.4), shown only when the server
+ * Settings, the account's own use and limits on this server (spec 03 §14.4), shown only when the server
  * served them. {0}/{1} space used/limit, {2}/{3} items, {4}/{5} shared vaults, {6}/{7} open links.
  */
 export const QUOTA_LINE = "On this server this account uses {0} of its {1} of space, {2} of {3} items, {4} of {5} shared vaults and {6} of {7} open links.";
-/** Approved wording (decided on 2026-11-17): done, the old vault deleted. {0} the new name, {1} the old name, {2} the day it can be restored until. */
+/** Done, the old vault deleted. {0} the new name, {1} the old name, {2} the day it can be restored until. */
 export const MOVE_DONE = "Everything is in “{0}” now. “{1}” is deleted, and you can restore it until {2} (the trash icon above). The people you added are asked to accept “{0}”.";
 /**
  * MOVE_DONE when the move added nobody (everyone else had left), so no one is asked anything: MOVE_DONE less its last
@@ -1776,22 +1766,22 @@ export const MOVE_DONE_ALONE_NO_DAY = withoutLastSentence(MOVE_DONE_NO_DAY);
 export const MOVE_DONE_BANNER_NO_DAY = "Everything is in “{0}” now. “{1}” is deleted, and you can restore it from your deleted vaults in Sharing (the trash icon at its top), which show until when. The people you added are asked to accept “{0}”.";
 /** PLACEHOLDER: MOVE_DONE_BANNER_NO_DAY when the move added nobody: less its last sentence. Same slots. */
 export const MOVE_DONE_ALONE_BANNER_NO_DAY = withoutLastSentence(MOVE_DONE_BANNER_NO_DAY);
-/** Approved wording (decided on 2026-11-17): done, the old vault kept. {0} the new name, {1} the old name. Followed by why. */
+/** Done, the old vault kept. {0} the new name, {1} the old name. Followed by why. */
 export const MOVE_DONE_KEPT = "Everything this browser could copy is in “{0}” now. “{1}” is still there.";
-/** Approved wording (decided on 2026-11-17): why it was kept, for a frozen or failed vault. */
+/** Why it was kept, for a frozen or failed vault. */
 export const MOVE_KEPT_STAYS = "Its history doesn't check out, so andvari leaves it as it is.";
 
 /**
- * Approved wording (decided on 2026-11-17): the server refused a recovery copy as a form it no longer stores (`escrow_wrong_form`), at sign-up, at the
+ * Approved wording: the server refused a recovery copy as a form it no longer stores (`escrow_wrong_form`), at sign-up, at the
  * recovery settings and at the silent re-seal after a signed rotation. Never shown as the raw code.
  */
 export const ESCROW_WRONG_FORM_TEXT = "This version of andvari made a recovery copy in a form this server no longer takes, so nothing was changed. Reload this page to get the newest version, then try again. If it happens again, tell the operator.";
 /** PLACEHOLDER: a served key failed an identity check (the old IDENTITY_MISMATCH sentence names the old trust model). */
 export const IDENTITY_FAULT = "This account's keys failed a security check, so andvari won't open the vault. Don't enter your password again here; contact the person who runs this server.";
 
-// ---- Forget the earlier account on this device (decided on 2026-11-17): the shared code's REMADE_ACCOUNT_* lines ----
+// ---- Forget the earlier account on this device: the shared code's REMADE_ACCOUNT_* lines ----
 // Each line is the shared code's key of the same name, in the same words; every one but the button is a PLACEHOLDER that
-// says what the line must say (the wording page has an entry for each).
+// says what the line must say.
 /** PLACEHOLDER (the shared code's REMADE_ACCOUNT_TITLE): heading of the refusal for an address this browser knows as another account. */
 export const REMADE_ACCOUNT_TITLE = "⟦Heading of the refusal for an address this device knows as another account: this address belongs to another account on this device⟧";
 /** PLACEHOLDER (REMADE_ACCOUNT_REFUSAL): {0} the address, {1} the server. Must say: known as another account, stopped, nothing changed. */
@@ -1802,7 +1792,7 @@ export const REMADE_ACCOUNT_IF_REMADE = "⟦The first possibility, a sentence of
 export const REMADE_ACCOUNT_IF_SERVER = "⟦The second possibility, a sentence of its own: the server is not giving this device the account it knows; then something is wrong with the server, and nothing should be forgotten⟧";
 /** PLACEHOLDER (REMADE_ACCOUNT_HOW_TO_TELL): how to tell which. */
 export const REMADE_ACCOUNT_HOW_TO_TELL = "⟦How to tell: the person knows which, because they, or the operator with their knowledge, deleted the account and made it again⟧";
-/** Approved wording (decided on 2026-11-17, the owner's own words): the offer's button (REMADE_ACCOUNT_FORGET). */
+/** The offer's button (REMADE_ACCOUNT_FORGET). */
 export const REMADE_ACCOUNT_FORGET = "Forget the earlier account on this device";
 /** PLACEHOLDER (REMADE_ACCOUNT_CONFIRM_TITLE): heading of the second confirmation. */
 export const REMADE_ACCOUNT_CONFIRM_TITLE = "⟦Heading of the second confirmation: forget the earlier account?⟧";
@@ -1863,41 +1853,41 @@ export const REMADE_ACCOUNT_CONFIRM_HELD_ONE_UNSENT = "⟦One change to a shared
  */
 export const REMADE_ACCOUNT_CONFIRM_HELD_CANNOT_TELL = "⟦Changes to shared vaults made on this device under the earlier account are deleted with it; andvari cannot tell whether they reached the server, and any that did not are lost⟧";
 /**
- * Approved wording (decided on 2026-11-17): the unlock card, when the account's keys the server serves are not the ones this browser knows and nothing
+ * The unlock card, when the account's keys the server serves are not the ones this browser knows and nothing
  * here opened to compare them with (spec 01 §7): the password opens the server's keys and not this browser's copy, or the
  * copy cannot be read. Nothing is opened or changed; a "Sign in" button follows. Never said as a wrong password.
  */
 export const SERVER_KEYS_NOT_KNOWN_SIGN_IN = "The server's keys for this account aren't the ones this browser knows, so nothing was opened or changed here. That isn't a wrong password. Sign in again to go on.";
 /**
- * Approved wording (decided on 2026-11-17): the line above every view of a vault opened from this browser's copy while the server serves keys this
+ * The line above every view of a vault opened from this browser's copy while the server serves keys this
  * browser does not know (spec 01 §7, "leaves both"). It stays for the session.
  */
 export const SERVER_KEYS_NOT_KNOWN_OPENED = "The server's keys for this account aren't the ones this browser knows, so this vault was opened from this browser's copy, and nothing that asks for your master password works here. If your master password was changed on another device, lock and unlock with the new one. If it wasn't, the server may be misbehaving: don't change anything until you've checked with the operator.";
 /**
- * Approved wording (decided on 2026-11-17): a proof the server refused while that line is shown: said as the keys not being known, never as a wrong
+ * A proof the server refused while that line is shown: said as the keys not being known, never as a wrong
  * password.
  */
 export const SERVER_KEYS_NOT_KNOWN_REFUSED = "The server didn't accept your master password here, because its keys for this account aren't the ones this browser knows. That isn't a wrong password. Nothing changed.";
 /**
- * Approved wording (decided on 2026-11-17): the one line above Settings' cards while that line is shown: every one of them asks for the master
+ * The one line above Settings' cards while that line is shown: every one of them asks for the master
  * password (a new password, a new kit, recovery settings, devices, two-step sign-in, deleting the account), so they are
  * shown unavailable for the session instead of offered and then refused.
  */
 export const SERVER_KEYS_NOT_KNOWN_SETTINGS = "The settings below ask for your master password, and the server's keys for this account aren't the ones this browser knows, so they're turned off until you sign in again.";
 /**
- * Approved wording (decided on 2026-11-17): the unlock, when the typed master password opens none of this browser's own keys and the server also sent
+ * The unlock, when the typed master password opens none of this browser's own keys and the server also sent
  * a password-hashing cost this app does not take (nothing was derived at it): both are so, and both are said.
  */
 export const WRONG_PASSWORD_KDF_NOT_USABLE = "That master password doesn't open this browser's copy of your vault. This server also sent settings for your master password that andvari can't use, so nothing was opened or sent. Tell the operator.";
 /**
- * Approved wording (decided on 2026-11-17): the unlock, when the typed master password is the new one of a change made in this browser that got no
+ * The unlock, when the typed master password is the new one of a change made in this browser that got no
  * answer and never reached the server: the earlier password is still the account's. {0} the day the change was made.
  */
 export const CHANGE_NOT_STORED = "The master password change made in this browser on {0} didn't reach the server, so your earlier master password is still the one. Unlock with it.";
-/** Approved wording (decided on 2026-11-17): as above, for a change this browser kept before it recorded the day. */
+/** As above, for a change this browser kept before it recorded the day. */
 export const CHANGE_NOT_STORED_UNDATED = "A master password change made in this browser didn't reach the server, so your earlier master password is still the one. Unlock with it.";
 /**
- * Approved wording (decided on 2026-11-17): the server refused a proof of the master password that was made in this browser (the password opened the
+ * The server refused a proof of the master password that was made in this browser (the password opened the
  * account here first; a wrong password is found here and sends nothing), while this browser does not know the server's
  * keys to be other than its own. Never said as a wrong password, on every action that asks for the password again.
  */
@@ -1913,17 +1903,17 @@ export const PASSWORD_CHANGE_NOT_CONFIRMED = "A change of your master password w
 /**
  * PLACEHOLDER: a sign-in on a browser that holds a copy of this account, where the account key the server's keys open does
  * not open that copy (spec 01 §7): nothing was opened or written, the copy stays as it was, and the session is ended. It
- * says the way out (decided on 2026-11-17): ask whoever runs the server; and, if the person is sure, sign out of this
+ * says the way out: ask whoever runs the server; and, if the person is sure, sign out of this
  * browser's copy (its Sign out, on the same card, says first how many changes were not sent) and sign in again.
  */
 export const SIGN_IN_KEYS_NOT_THIS_ACCOUNT = "The server's keys for this account aren't this account's keys as this browser knows them, so nothing was opened or changed here, and this browser's copy stays as it was. Ask the person who runs this server what changed. If you're sure the server is right, sign out of this browser's copy, then sign in again: Sign out first says how many changes made here weren't sent, and those are lost with the copy.";
 /**
- * Approved wording (decided on 2026-11-17): the one line above every view after a sign-in over a copy of the same account (the same account key) that
+ * The one line above every view after a sign-in over a copy of the same account (the same account key) that
  * the typed master password does not open: the copy now follows the server's keys. It goes at the next lock.
  */
 export const COPY_FOLLOWS_SERVER = "This browser's copy of your vault was locked with a different master password than the one you just typed. It now uses the one on the server, the one you typed.";
 /**
- * Approved wording (decided on 2026-11-17): the server sent a password-hashing cost this app does not take (outside the floor or the ceiling, not a
+ * The server sent a password-hashing cost this app does not take (outside the floor or the ceiling, not a
  * whole number, or a memory cost that is not a whole number of KiB). Nothing was derived at it. The server's fault,
  * never a wrong password.
  */

@@ -17,8 +17,7 @@ import { clearSession, isAccountScopedKey, saveSession, SESSION_STORAGE_KEY, wip
 
 /**
  * Where this browser refuses because an address is known here under another account or key, and what it keeps under an
- * account's id and under an address (the groundwork of "Forget the earlier account on this device", decided on
- * 2026-11-17). Each test states a fact of the code as it stands.
+ * account's id and under an address (the groundwork of "Forget the earlier account on this device"). Each test states a fact of the code as it stands.
  */
 const EMAIL = "alice@example.com";
 const PASSWORD = "alice correct horse 1";

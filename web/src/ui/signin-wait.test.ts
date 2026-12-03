@@ -7,7 +7,7 @@ import { waitText } from "./reauthtext";
 import { refusalText, signInRefusalText } from "./Welcome";
 
 /**
- * The sign-in's back-off has a line of its own (the wording page's FX3), apart from the wait a signed-in session is told.
+ * The sign-in's back-off has a line of its own, apart from the wait a signed-in session is told.
  * The server answers a sign-in, whose caller has proven nothing, with a fixed 60 seconds: the line says "at least a
  * minute" and shows no number. A signed-in session is told its own device's real wait, and that line shows the number.
  */

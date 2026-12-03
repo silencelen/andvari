@@ -13,7 +13,7 @@ import { type ItemWire, ReadOnlyCopyError, ServerCounterJumpedError, SyncIntegri
 
 /**
  * A browser with its offline copy stops at a sync whose answer serves `lastJumpRev`, the number of the server's last run
- * of its restore command, above the copy's cursor (decided on 24 November 2026), and only then: the size of a step of
+ * of its restore command, above the copy's cursor, and only then: the size of a step of
  * the server's counter is no way to stop. Over the real store, the real IndexedDB copy and the shared fake server.
  *
  * Each case that shows a browser going on first shows its twin stopping: a browser of another account on a server of its

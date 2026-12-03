@@ -37,7 +37,7 @@ import {
 } from "./policywipe";
 
 /**
- * Decided on 2026-11-17: before a server's policy wipes the offline copy, the browser tries ONCE to send what waits, then
+ * Before a server's policy wipes the offline copy, the browser tries ONCE to send what waits, then
  * wipes as specified whatever the attempt brought, and says afterwards how many changes could not be sent. Each request
  * goes out only with the copy's own account's session, checked at that request; the whole attempt has one limit; one run
  * per copy across tabs; the number is read at the wipe and is true (sent, may or may not have arrived, not sent); and

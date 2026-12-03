@@ -164,7 +164,7 @@ body {
     radial-gradient(120% 50% at 50% 115%, rgba(208, 169, 74, 0.05), transparent 55%);
   -webkit-font-smoothing: antialiased;
 }
-/* Rendered run 2026-11-16: Chrome caps the popup at 600px, and a card notice or a message above the 400px vault
+/* Chrome caps the popup at 600px, and a card notice or a message above the 400px vault
    pushed the message, Lock and Sign out below the fold, where nobody saw them. The popup (the page with .pop-head;
    options and the connector share this file) is now one column capped at 600: everything keeps its height except the
    unlocked vault, which gives up rows (its list scrolls) to make room. */
@@ -222,9 +222,9 @@ body:has(#msg:not([hidden])) #locked .hero { display: none; }
 /* A15 review F1: the pending-server card shown instead of the sign-in form (reuses the locked card's padding). */
 .confirm-server-h { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .confirm-server-body { margin: 0 0 10px; font-size: 12.5px; color: var(--ink-dim); }
-/* Rendered run 2026-11-16: the two choices of the first popup touched. */
+/* The two choices of the first popup touched. */
 .confirm-server .primary + .primary { margin-top: 8px; }
-/* Rendered run: in the two stops "Forget this server" is the only way on, and it was an 11px dim link with a
+/* In the two stops "Forget this server" is the only way on, and it was an 11px dim link with a
    2px ring around it. It is a whole-width button now, plain (not gold: it deletes this browser's copy). */
 .confirm-server .confirm-server-forget { width: 100%; font-size: 13px; color: var(--ink); padding: 9px 12px; }
 /* The password label names an email and an origin: never uppercased, which would hide the letters an origin is told
@@ -522,7 +522,7 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
 /* ---- quick unlock Tier B (spec 01 §8.4): PIN entry, one-time offer card, Settings row ---- */
 /* A visual seam above the PIN entry / enroll form so the popup-only PIN affordance reads as ours. */
 .qu-block { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--edge); }
-/* Rendered run: the rule divides the quick unlock from the hero above it. Where a message takes the hero's
+/* The rule divides the quick unlock from the hero above it. Where a message takes the hero's
    room (above), nothing is left to divide from, and the rule stood alone as a blank ruled strip over the PIN. */
 body:has(#msg:not([hidden])) #locked .qu-block { margin-top: 0; padding-top: 0; border-top: 0; }
 #qu-master-form { margin-top: 4px; }
@@ -533,7 +533,7 @@ body:has(#msg:not([hidden])) #locked .qu-block { margin-top: 0; padding-top: 0; 
   margin: 0 0 12px; padding: 10px 12px; border-radius: var(--radius);
   background: color-mix(in oklab, var(--gold) 10%, transparent); border: 1px solid color-mix(in oklab, var(--gold) 32%, transparent);
 }
-/* Rendered run 2026-11-16: in the unlocked view the offer and the enroll form ran edge to edge. */
+/* In the unlocked view the offer and the enroll form ran edge to edge. */
 #unlocked > .qu-offer { margin: 10px 16px 2px; }
 #unlocked > #qu-enroll { margin: 4px 16px 0; }
 .qu-offer p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.4; color: var(--ink); }

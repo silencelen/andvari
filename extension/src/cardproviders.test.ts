@@ -1,4 +1,4 @@
-// node --test. The card-entry origins andvari fills a card into (owner decision 2026-11-14, round-11 review): exact https
+// node --test. The card-entry origins andvari fills a card into: exact https
 // origins, each with its source, no wildcards; nothing that only serves buttons, controllers, fraud checks or 3-D
 // Secure, nothing that is also a whole web app or takes a site owner's scripts, no vault whose owner decides where the
 // raw card goes; and the UI-test origin only in the UI-test build.
@@ -23,7 +23,7 @@ test("every entry is an https origin with a source, listed once", () => {
   for (const name of ["Stripe", "Braintree", "Adyen", "Checkout.com", "Square", "Worldpay", "Cybersource", "Authorize.net", "Recurly"]) {
     assert.ok(CARD_PROVIDER_ORIGINS.some((p) => p.provider === name), `${name} is listed`);
   }
-  // Round-11 review: a host that is also a whole web app (PayPal, NMI's merchant portal), pages a site owner can add
+  // A host that is also a whole web app (PayPal, NMI's merchant portal), pages a site owner can add
   // scripts to (Chargebee's hosted pages), a vault whose owner decides where the raw card goes (VGS, Spreedly), and a
   // host no provider page documents (Shopify) are not card-entry origins here.
   for (const name of ["PayPal", "NMI", "Chargebee", "VGS", "Spreedly", "Shopify"]) {
@@ -89,7 +89,7 @@ test("a release build lists no provider's sandbox or test host (round-12 review)
     assert.ok(!isCardProviderOrigin(o), `${o}: not without the build's define (as in a release build)`);
   }
   const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf-8");
-  // Round-13 review: a build is a release build unless DEBUG=1 says otherwise, and only DEBUG=1 or UITEST=1 lists them.
+  // A build is a release build unless DEBUG=1 says otherwise, and only DEBUG=1 or UITEST=1 lists them.
   assert.match(build, /const debug = process\.env\.DEBUG === "1";\s*const release = !debug;/);
   assert.ok(!/process\.env\.RELEASE/.test(build), "RELEASE=1 is no longer what makes a release build");
   assert.match(build, /__ANDVARI_PROVIDER_TEST_HOSTS__: JSON\.stringify\(debug \|\| uitest\)/);

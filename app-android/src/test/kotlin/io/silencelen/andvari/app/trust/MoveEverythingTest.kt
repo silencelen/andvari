@@ -26,7 +26,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * "Move everything to a new vault" on the rules of 2026-11-16 (design §3.13, as the shared code plays them),
+ * "Move everything to a new vault" (design §3.13, as the shared code plays them),
  * over the fake. What reaches the new vault is read from the fake's own state, never from the screen.
  */
 class MoveEverythingTest {
@@ -235,7 +235,7 @@ class MoveEverythingTest {
     @Test
     fun keysWithValuesAreFilledAndShownAsTheOwnersPlaceholders() {
         val stopped = UiText.of(CopyKey.MOVE_STOPPED, "New", "Old", "2", "5")
-        // Shown as a placeholder exactly while the key awaits its words; filled either way.
+        // Shown as a placeholder exactly while the key holds draft text; filled either way.
         assertEquals(CopyKey.MOVE_STOPPED.awaitingOwner, stopped.isPlaceholder)
         val shown = stopped.shown()
         assertTrue(shown.contains("2 of 5") && shown.contains("New") && shown.contains("Old") && !shown.contains("{"), shown)

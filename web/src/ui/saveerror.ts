@@ -22,7 +22,7 @@ export function saveErrorText(err: unknown, ownsTarget: boolean): string {
   // A push that the client's limit ended: the server stopped answering (or took too long); it may have arrived.
   const limit = answerLimitText(err);
   if (limit !== null) return limit;
-  // The owner's quota (spec 03 §14.4, a per-row `quota_exceeded`): approved entries 27 and 28 under OWNER_OUT_OF_SPACE,
+  // The owner's quota (spec 03 §14.4, a per-row `quota_exceeded`): OWNER_OUT_OF_SPACE_YOURS or OWNER_OUT_OF_SPACE_THEIRS under OWNER_OUT_OF_SPACE,
   // chosen by whose space is full, that is, who owns the vault the item was saved into.
   if (err instanceof ApiError && err.code === "quota_exceeded") return `${OWNER_OUT_OF_SPACE} ${ownsTarget ? OWNER_OUT_OF_SPACE_YOURS : OWNER_OUT_OF_SPACE_THEIRS}`;
   // H03 → recheck R38: a per-row `rejected` is PERMANENT — the referenced attachment is gone — so it gets core's
@@ -39,7 +39,7 @@ export function saveErrorText(err: unknown, ownsTarget: boolean): string {
   }
   // The refusals after an anomaly carry their own sentences (each a core twin or a marked placeholder).
   if (err instanceof VaultNotOpenError) return SAVE_VAULT_NOT_OPEN;
-  // Decided on 2026-11-17: nothing new is queued into a copy a server's policy is removing.
+  // Nothing new is queued into a copy a server's policy is removing.
   if (err instanceof CopyBeingRemovedError) return copyRemovalText(err);
   if (err instanceof MoveWaitingError) return MOVE_WAITING_REFUSED;
   if (err instanceof VaultKeyNotVerifiedError || err instanceof NoPersonalVaultError || err instanceof ReadOnlyCopyError) return err.message;

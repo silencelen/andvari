@@ -4,7 +4,7 @@ import io.silencelen.andvari.core.client.TerminalText
 import io.silencelen.andvari.core.crypto.Fingerprint
 
 /**
- * Security review 2026-10, A14 (F7) — owner decision: gate package-only app-URI fills by installer.
+ * Security review 2026-10, A14 (F7): gate package-only app-URI fills by installer.
  *
  * A saved `androidapp://<pkg>` login matches on the requesting package name alone ([UriMatch]), and a
  * package name is only unique per device: on a phone where the real app is not installed, anything

@@ -74,7 +74,7 @@ test("instancecard.json roots: the first pin from the baked and the typed root, 
     const got = firstPin(cards, root, r.dialedOrigin);
     assert.equal(got.verdict, r.expect.verdict, `${r.name}: ${r.why}`);
     if (got.verdict === "ok") assert.deepEqual(got.pin, r.expect.pinned, r.name);
-    // Entry 8's second address: the origin the newest verified card names, never the dialed one.
+    // The mismatch line's second address: the origin the newest verified card names, never the dialed one.
     if (got.verdict === "origin_mismatch") {
       assert.equal(got.cardOrigin, cards[cards.length - 1]!.origin, r.name);
       assert.notEqual(got.cardOrigin, r.dialedOrigin, r.name);

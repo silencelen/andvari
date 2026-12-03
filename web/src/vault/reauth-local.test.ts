@@ -35,7 +35,7 @@ import { kitAtSignInText, refusalText } from "../ui/Welcome";
 import type { Reauthed } from "./settingsflow";
 
 /**
- * Spec 01 §7 ("the proof runs against the device's own wrap"), as decided for the web on 16 November 2026: before any
+ * Spec 01 §7 ("the proof runs against the device's own wrap"): before any
  * re-authentication leaves this browser, the typed password is proven against the wrap the session keeps, under that
  * wrap's own salt and cost. A wrong password sends no request of any kind; a server that names another salt, a weaker
  * cost or another wrap at that moment changes nothing that is sent.
@@ -164,9 +164,9 @@ function actions(w: World): Record<string, (password: string) => Promise<unknown
     "the unlock's escrow question: keep": (p) => keepOperatorRecovery(s, w.state, w.storage, p, true, NOW),
     "delete the account": (p) => deleteAccount(s, { typedEmail: EMAIL, password: p, verifiedState: () => null, nowMs: NOW }),
     "delete the account (the card's old path)": (p) => runAccountDeletion(client, account, { email: EMAIL, password: p, totp: "", totpRequired: false }),
-    // Server rule of 2026-11-17: every setup carries the proof, also on an account with no factor yet.
+    // Server rule: every setup carries the proof, also on an account with no factor yet.
     "turn two-step sign-in on": (p) => setUpTwoStep(s, p),
-    // Server rule of 2026-11-16: turning it off carries the proof beside the code (spec 03 §0.1 row 16).
+    // Server rule: turning it off carries the proof beside the code (spec 03 §0.1 row 16).
     "turn two-step sign-in off": (p) => turnOffTwoStep(s, "123456", p),
     "the kit at sign-in": async (p) => rotateKit(s.wire, s.opened, await currentAuthKey(s.pins, { origin: ORIGIN, account: EMAIL }, p, s.opened, s.wrap.current!)),
   };
@@ -593,7 +593,7 @@ describe("spec 01 §7: every re-authentication is proven on this device against 
 });
 
 /**
- * Design §8 (decided on 2026-11-17), as the shared code's WireTwoStep checks it: a two-step setup is shown only when its
+ * Design §8, as the shared code's WireTwoStep checks it: a two-step setup is shown only when its
  * label names this account under the product's name. An authenticator app files a key under its label, and some replace
  * an entry with the same one; before, the browser showed the setup as served. The lies are the shared code's test's.
  */

@@ -61,7 +61,7 @@ sealed interface FillRow<I> {
 enum class ChooserKind { LOGINS, CARDS }
 
 /**
- * The fill rules (Android review 1, ruling 1). One fact decides them: whatever an authentication activity returns
+ * The fill rules. One fact decides them: whatever an authentication activity returns
  * travels through the requesting app's own process, which can read every value in it without the person picking
  * anything. So a value rides a row only where the requesting app is entitled to it, and the same rows serve the
  * service's direct response and the unlock's result:
@@ -76,7 +76,7 @@ enum class ChooserKind { LOGINS, CARDS }
  *   ([FormOf.cardFillFrame]), and only the focused field's frame is planned.
  */
 internal object FillPlan {
-    /** Who is asking, as ruling 1 sorts it. */
+    /** Who is asking, as the fill rules sort it. */
     sealed interface Asker {
         data object VerifiedBrowser : Asker
         data object UnverifiedBrowser : Asker
@@ -331,7 +331,7 @@ internal object FillPlan {
     /**
      * Whether a login with addresses [uris] may fill [field]. The match is the usual one against the field's target
      * ([targetFor]: its frame's web domain only in a verified browser, the requesting package always), with one more
-     * condition (Android review 1, ruling 3): in an app that is not a verified browser, a field that carries a web
+     * condition: in an app that is not a verified browser, a field that carries a web
      * domain is a web page shown inside that app (an in-app browser, a sign-in web view). An `androidapp://` login
      * matches it only when that domain ALSO matches one of the same login's own web addresses under the usual rule.
      * So an app whose own sign-in screen is a web page keeps working when the login holds both addresses, and the

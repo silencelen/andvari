@@ -15,7 +15,7 @@ import { SIGN_OUT_ARMED_LABEL, SIGN_OUT_LABEL, SIGN_OUT_QUESTION, SignOutLink, s
 
 /**
  * The sign-out of a browser whose copy stopped after a jump of the server's counter (vault/restorestop.ts) asks about
- * the backup file first (decided on 24 November 2026): its text begins with the line that says how to keep what only
+ * the backup file first: its text begins with the line that says how to keep what only
  * this device may hold, then the sign-out's own question and the line of changes not sent. It does not say how to send
  * those changes first: a stopped copy never sends them. Everything else of the two-step sign-out stays.
  */

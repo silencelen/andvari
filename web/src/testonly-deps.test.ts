@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * The library that draws pages inside the tests (decided on 2026-11-19: for the tests only, pinned by version and
+ * The library that draws pages inside the tests (for the tests only, pinned by version and
  * checksum) never reaches what the web app ships. What ships is what the build bundles: the module the page loads
  * (index.html) and every module it reaches through an import or a worker's URL. Not one of them may import the library
  * or a package it brought, and none of them is a test or a test kit.

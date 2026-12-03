@@ -187,8 +187,7 @@ describe("G22 — Trash Restore/Delete-forever are reader-gated and a 403 is a p
   });
 
   it("a reader-role tombstone renders view-only with NO Restore / Delete forever controls", () => {
-    // The reader gate, (design §3.13 as decided on 2026-11-17) a vault whose move's deletion waits, and (decided on
-    // 23 November 2026) a shared vault whose log is frozen or withheld here.
+    // The reader gate, (design §3.13) a vault whose move's deletion waits, and a shared vault whose log is frozen or withheld here.
     expect(trash).toContain('const readOnly = roleFor(d.vaultId) === "reader" || store.moveDeleteWaiting(d.vaultId) || !store.mayWrite(d.vaultId);');
     expect(trash).toContain('{readOnly && " · view only"}');
     // The action block is gated as a whole — both the purge confirm arm and the two buttons.

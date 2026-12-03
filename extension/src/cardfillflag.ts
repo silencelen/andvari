@@ -1,5 +1,5 @@
 /**
- * In-page card fill, per build (owner decision 2026-11-14: the first App Store version ships without it; it keeps being
+ * In-page card fill, per build (the first App Store version ships without it; it keeps being
  * reviewed and comes in a later update). build.mjs defines __ANDVARI_CARDFILL__ for every target: the Safari build has
  * it off unless built with CARDFILL=1 (the UI tests and the card-preview build); the Chrome and Firefox builds keep it
  * on unless built with CARDFILL=0.

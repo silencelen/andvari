@@ -19,7 +19,7 @@ import { type Adoption, type GrantRowView, type LogHost, type LogStatus, type Lo
 export type SharedAsk = Extract<Adoption, { kind: "ask" }> & {
   /**
    * How many changes this person made to the vault before a removal wait on this browser (kept with the vault's sealed
-   * copy): a yes sends them, so the question says so before it is answered (decided on 22 November 2026).
+   * copy): a yes sends them, so the question says so before it is answered.
    */
   readonly waiting: number;
 };
@@ -68,8 +68,7 @@ export class SharedLogSession {
   private readonly metas = new Map<string, string>();
   private readonly outcomes = new Map<string, Adoption>();
   /**
-   * The `add` of each vault whose invitation was answered in this session in a way that opens the kept copy (decided on
-   * 23 and 24 November 2026): a decline, from the moment it is given, whatever became of its record, of its leave and
+   * The `add` of each vault whose invitation was answered in this session in a way that opens the kept copy: a decline, from the moment it is given, whatever became of its record, of its leave and
    * of this browser's storage; an accept whose write the server refused to record (a refused write, or one that kept
    * meeting newer writes); or an accept whose outcome this browser cannot tell (it went out and no answer told, or it
    * never left). The invitation may stand to be answered again, but it no longer closes the kept copy
@@ -305,8 +304,7 @@ export class SharedLogSession {
   }
 
   /**
-   * Whether this browser shows an invitation to [vaultId] that its person can answer now (decided on 23 and 24 November
-   * 2026): the last outcome this session handed out for the vault asks; it asks about this account's latest `add` in the
+   * Whether this browser shows an invitation to [vaultId] that its person can answer now: the last outcome this session handed out for the vault asks; it asks about this account's latest `add` in the
    * vault's verified log, so an invitation shown for an earlier add closes nothing for a later one; this account is a
    * member there; no answer to that add in this session opened the copy (a decline, an accept the server refused, or
    * an accept whose outcome this browser cannot tell: {@link answerOpens}); and the
@@ -342,8 +340,7 @@ export class SharedLogSession {
    * remembered for that add ({@link answerOpens}) before anything of it is written or sent, so one that throws (storage
    * that refuses the write) opens the copy too, and the error is thrown on. An accept that was not recorded is
    * remembered for that add: one whose write the server refused (a refusal, or a write that kept meeting newer ones),
-   * and one whose outcome cannot be told (it went out and no answer told, or it never left; decided on 24 November
-   * 2026), so the copy stays open while the next pulls ask again. One that throws is not, and an accept throws whenever
+   * and one whose outcome cannot be told (it went out and no answer told, or it never left), so the copy stays open while the next pulls ask again. One that throws is not, and an accept throws whenever
    * this browser's storage refuses a write of it, also the write that keeps the record after the server took it: the
    * copy stays closed, and a decline opens it. A pull that reads the stored accept then takes the vault back. A copy
    * that stopped after a jump of the server's counter sends neither answer: {@link beforeAnswer} refuses both before
@@ -355,7 +352,7 @@ export class SharedLogSession {
     await this.beforeAnswer();
     const a = await this.logs.answerIncoming({ vaultId: ask.vaultId, addSeq: ask.addSeq, owner: ask.owner }, accept);
     if (a.kind === "not_recorded" && writeRefused(a)) this.answerOpens.set(ask.vaultId, ask.addSeq);
-    // An accept whose outcome cannot be told (no answer, or it never left) opens the copy too (decided on 24 November 2026).
+    // An accept whose outcome cannot be told (no answer, or it never left) opens the copy too.
     if (a.kind === "not_recorded" && a.outcomeNotKnown === true) this.answerOpens.set(ask.vaultId, ask.addSeq);
     this.note(ask.vaultId, a);
     return a;

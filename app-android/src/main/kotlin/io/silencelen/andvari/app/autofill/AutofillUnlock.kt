@@ -102,7 +102,7 @@ object AutofillUnlock {
     private fun landed(r: UnlockResult): VaultSession.Unlocked = when (r) {
         is UnlockResult.Adopted -> r.unlocked
         is UnlockResult.Unlocked -> r.unlocked
-        // Review round 2: a definitive rejection during the first sync ended the session (the coordinator
+        // A definitive rejection during the first sync ended the session (the policy code
         // purged it). Never hand a dead session to the fill: the overlay says to open andvari.
         UnlockResult.EndedBeforeLanding -> throw ApiException(401, "session_ended", "the session ended during its first sync")
         // Review 3: the stored session ended or changed hands while this overlay waited: open andvari.

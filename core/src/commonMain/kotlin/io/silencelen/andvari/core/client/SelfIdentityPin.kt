@@ -8,8 +8,7 @@ import io.silencelen.andvari.core.crypto.Bytes
  * [Account.unlock] / [Account.unlockWithUvk] on every later unlock. If the identity seed ever derives
  * a different key, unlock hard-fails with the spec 01 §5 security-fault copy.
  *
- * Why it exists: an org recovery for a member whose admin had no identity anchor (owner decision Q2,
- * `--no-identity-anchor`) cannot tell a genuine escrow blob from a server-minted one with a matching
+ * Why it exists: an org recovery for a member whose admin had no identity anchor (`--no-identity-anchor`) cannot tell a genuine escrow blob from a server-minted one with a matching
  * forged seed. A forged recovery must change the identity seed, and every device that knew the real
  * key refuses it.
  *

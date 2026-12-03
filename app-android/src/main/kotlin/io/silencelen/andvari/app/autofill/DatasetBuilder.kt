@@ -38,8 +38,8 @@ import io.silencelen.andvari.core.client.autofill.UriMatch
  * so login rows can't consume every slot on a card-eligible form: every `type=="card"` item is offered
  * (deliberately NOT UriMatch-bound — wallet posture), values planned by the pure core
  * [CardFill.plan] (focused-frame-only fill + type-pinning), gated by an EXPLICIT browser-trust
- * check (a known-but-untrusted browser gets ZERO card datasets). Since Android review 1 (ruling 1)
- * WHAT each row holds is [FillPlan]'s: card values ride a row only in a verified browser; in any
+ * check (a known-but-untrusted browser gets ZERO card datasets). WHAT each row holds
+ * is [FillPlan]'s: card values ride a row only in a verified browser; in any
  * other app a card row carries no value and leads to [CardFillConfirmActivity]. Provides a dropdown
  * (RemoteViews) menu presentation always, plus an inline presentation when an
  * InlineSuggestionsRequest is present (API 30+). Item plaintext is read only from the
@@ -288,7 +288,7 @@ object DatasetBuilder {
         // A14 (F7): a non-browser app can only match `androidapp://` logins (package-only); whether
         // they fill silently is decided once, here, from PackageManager (never the host's structure).
         val appGate = appGateFor(context, form)
-        // Android review 1, ruling 1: WHAT each row holds is FillPlan's (pure, JVM-tested); this only
+        // WHAT each row holds is FillPlan's (pure, JVM-tested); this only
         // turns each row into a Dataset. A result that travels through the app gets
         // FillPlan.resultRows (generic rows for an app that is not a verified browser); the direct response FillPlan.rows.
         val asker = FillPlan.asker(form.appPackage, trusted, appGate?.verdict)
@@ -480,7 +480,7 @@ object DatasetBuilder {
     )
 
     /**
-     * Android review 1, ruling 1: a card row in any app that is not a verified browser. No value; the tap opens
+     * A card row in any app that is not a verified browser. No value; the tap opens
      * [CardFillConfirmActivity], whose base intent carries the parsed form, the service's identity verdict for the
      * app and the one card it names (root cause G: nothing the host app delivers is read).
      */

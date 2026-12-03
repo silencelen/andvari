@@ -252,9 +252,9 @@ describe("design §4.4: only the person's own acts delete the copy", () => {
       // Only a wipe one of these acts already asked for, whose tab closed while it waited (the mark names the copy):
       "./session.ts: await Promise.all(owedWipes().map((u) => wipeVaultCache(u).catch(() => {})));", // finishOwedWipes, at a start
       "./session.ts: await wipeVaultCache(userId);", // wipeLocalAccountState: account deletion
-      // removeStoppedCopy: the first screen's "Remove the copy" of a stopped account's copy, its second click (decided on 26 November 2026)
+      // removeStoppedCopy: the first screen's "Remove the copy" of a stopped account's copy, its second click
       "./session.ts: await wipeVaultCache(userId).catch(() => {});",
-      "./session.ts: await wipeVaultCache(userId);", // Forget the earlier account on this device: the second confirmation's click (decided on 2026-11-17)
+      "./session.ts: await wipeVaultCache(userId);", // Forget the earlier account on this device: the second confirmation's click
       "./session.ts: await wipeVaultCache(userId);", // setOfflineCopyEnabled(false)
       "./session.ts: await wipeVaultCache(userId);", // applyOrgOfflineCachePolicy(false), after its one attempt to send
       "./opensession.ts: if (wipeIsOwed(userId)) await wipeVaultCache(userId);", // before the copy is opened again
@@ -306,9 +306,9 @@ describe("design §4.4: only the person's own acts delete the copy", () => {
   it("its sentences are defined under their mark, a placeholder or approved wording (the design gives the rule, not the wording)", () => {
     const copy = read("./copy.ts");
     for (const [name, value] of Object.entries({ SESSION_ENDED_HELD, ENDED_COPY_READ, ENDED_COPY_OPEN, SESSION_ENDED_COPY, KEPT_CHANGES_ONE, KEPT_CHANGES_MANY })) {
-      expect(copy, name).toMatch(new RegExp(`/\\*\\* (?:PLACEHOLDER|Approved wording \\(decided on [0-9-]+\\))[^\\n]*\\*/\\nexport const ${name} = `));
+      expect(copy, name).toMatch(new RegExp(`/\\*\\* (?:PLACEHOLDER|Approved wording:)[^\\n]*\\*/\\nexport const ${name} = `));
       expect(value.length).toBeGreaterThan(0);
     }
-    expect(read("../vault/store.ts")).toMatch(/\/\*\*\n \* (?:PLACEHOLDER |Approved wording \(decided on [0-9-]+\): )[^]*?\*\/\nexport const READ_ONLY_ENDED_REFUSED = /);
+    expect(read("../vault/store.ts")).toMatch(/\/\*\*\n \* (?:PLACEHOLDER |Approved wording: )[^]*?\*\/\nexport const READ_ONLY_ENDED_REFUSED = /);
   });
 });

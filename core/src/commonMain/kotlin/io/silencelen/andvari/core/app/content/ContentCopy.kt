@@ -198,8 +198,8 @@ object ContentCopy {
     /**
      * Fills [key]'s slots where some hold names. A sentence that has its words quotes a name's slot itself (“{0}”), so a
      * name goes in as it is and is quoted once, by the sentence. Where no name is known, the plain words stand there and
-     * the sentence's quotes around that slot go: "an item with no name" is not a name to quote. A key that still awaits
-     * its words has no quotes in its gloss, and both kinds go in as they are. One pass over the template, as
+     * the sentence's quotes around that slot go: "an item with no name" is not a name to quote. A key still in draft
+     * text has no quotes in its gloss, and both kinds go in as they are. One pass over the template, as
      * [CopyKey.fill] makes it, so a name that itself reads "{0}" is copied and never filled in again.
      */
     internal fun fillNames(key: CopyKey, vararg slots: Slot): String {

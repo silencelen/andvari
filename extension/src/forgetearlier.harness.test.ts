@@ -1,4 +1,4 @@
-// "Forget the earlier account on this device" in the extension (decided on 2026-11-17): offered only at the refusal of
+// "Forget the earlier account on this device" in the extension: offered only at the refusal of
 // another account under a known address, behind the popup's second confirmation. It removes the address's record and
 // the earlier account's own records here, keeps the record of that account's identity key and everything of the server,
 // and the next sign-in under the address is taken and said once. Driven through the real background.ts.

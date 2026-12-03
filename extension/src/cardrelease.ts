@@ -1,11 +1,11 @@
 /**
- * The card-release rule (owner decision 2026-11-14, round-11 review; docs/design/2026-11-09-ios-app.md, "Card fill
+ * The card-release rule (review; docs/design/2026-11-09-ios-app.md, "Card fill
  * threat model"): which documents may receive card data, and which of them one fill reaches.
  *
  * A card goes only into a payment provider's card document, and only into a frame where the person chose a card field
  * themselves: the newest choice, and with it only the quick taps of the same split card form (same provider origin,
- * same chain of documents, each within 30 s of the next; round-12 review). No frame is ever filled because of where it
- * sits. No fill happens while the person's choices sit in more than one payment form (round-13 review: another
+ * same chain of documents, each within 30 s of the next). No frame is ever filled because of where it
+ * sits. No fill happens while the person's choices sit in more than one payment form (another
  * provider origin, another chain of documents, or another merchant account), nor while more than one provider card
  * frame in the tab asks for the same card detail (an invisible frame over the real one, or an extra one beside it),
  * nor while a provider frame the page shows has not reported.
@@ -25,8 +25,7 @@ import { webOriginOfUrl } from "./senderorigin.ts";
 /**
  * The origin the browser reports for the frame a message came from: `sender.origin` when the engine sets one (an opaque
  * "null", a sandboxed document's, is no origin). Without it, the origin of the frame's own `sender.url`, for the top
- * frame only (Safari does not promise `origin`): a sandboxed sub-frame keeps its URL but has no origin (round-12
- * review), so a sub-frame with no `sender.origin` has none. Null for anything but an http(s) document.
+ * frame only (Safari does not promise `origin`): a sandboxed sub-frame keeps its URL but has no origin, so a sub-frame with no `sender.origin` has none. Null for anything but an http(s) document.
  */
 export function frameOriginOf(sender: { origin?: unknown; url?: unknown; frameId?: unknown }): string | null {
   if (sender.origin !== undefined) {
@@ -64,7 +63,7 @@ export interface CardFrameRecord {
 }
 
 /**
- * Whether a provider's card frame counts (round-13 review, rule 5): once it has shown in the top-level viewport with a
+ * Whether a provider's card frame counts (rule 5): once it has shown in the top-level viewport with a
  * size, it keeps counting wherever the page is scrolled, until it has no size (or is removed, which ends its script).
  * Before it has shown it is collapsed: a second payment method's frame, or a stored card's, kept out of sight.
  */
@@ -72,15 +71,15 @@ export function frameCounts(everShown: boolean, width: number, height: number): 
   return everShown && width > 0 && height > 0;
 }
 
-/** How long a choice stands (round-12 review: 2 minutes): a fill later than that is a new decision, and asks for a new press. */
+/** How long a choice stands (2 minutes): a fill later than that is a new decision, and asks for a new press. */
 export const CHOICE_TTL_MS = 2 * 60 * 1000;
 
-/** How far apart two choices of one fill may be (round-12 review): a split card form is a chain of quick taps. */
+/** How far apart two choices of one fill may be: a split card form is a chain of quick taps. */
 export const CHOICE_CHAIN_MS = 30 * 1000;
 
 /**
  * Whether the frame a record came from may receive card data: a provider's card document with a card form, not
- * collapsed (round-12 review: a frame of zero size, or nowhere in the viewport, neither counts nor can be chosen).
+ * collapsed (a frame of zero size, or nowhere in the viewport, neither counts nor can be chosen).
  */
 export function mayReceiveCard(r: CardFrameRecord | undefined): r is CardFrameRecord {
   return r !== undefined && isCardProviderOrigin(r.origin) && Array.isArray(r.forms) && r.forms.length > 0 && r.shown !== false;
@@ -119,7 +118,7 @@ function liveChoice(r: CardFrameRecord, now: number): CardFieldKind[] | null {
 }
 
 /**
- * The payment form a provider frame belongs to (round-13 review): its provider origin, its chain of documents (its
+ * The payment form a provider frame belongs to: its provider origin, its chain of documents (its
  * ancestor origins, or on Firefox its parent frame) and the merchant account its URL names. [chainKnown] is false
  * where the browser said neither ancestors nor parent: then nothing tells two such frames' forms apart.
  */
@@ -144,7 +143,7 @@ function liveChoices(records: Readonly<Record<string, CardFrameRecord>>, now: nu
 }
 
 /**
- * Whether the person's live choices sit in more than one payment form (round-13 review): another provider origin,
+ * Whether the person's live choices sit in more than one payment form: another provider origin,
  * another chain of documents, or another merchant account. A choice is never let go for being older or for being in
  * the other form: the person says which form they meant by tapping it again (after Start over). Where the browser says
  * no chain for a frame, choices in two frames are taken as two forms.
@@ -157,7 +156,7 @@ export function choicesSpanForms(records: Readonly<Record<string, CardFrameRecor
 }
 
 /**
- * The provider frames one fill reaches, newest first (round-12 review), when the person's choices sit in one payment
+ * The provider frames one fill reaches, newest first, when the person's choices sit in one payment
  * form ([choicesSpanForms]; none otherwise): the frame of the newest choice, and with it the choices made within
  * [CHOICE_CHAIN_MS] of the next newer choice kept, the quick taps of one split card form. A choice that covers a kind a
  * newer one covers is dropped. A choice made in any other document is never one.
@@ -187,7 +186,7 @@ export function chosenCardFrame(records: Readonly<Record<string, CardFrameRecord
 /**
  * The frames whose choice a new choice in [frameId] of [kinds] replaces: every other frame of the same payment form
  * ([formGroupOf]) with a choice whose form covers any of the same kinds. The worker clears them, and tells each frame to
- * let its choice go. A choice in another form is left standing (round-13 review): the fill then refuses until the person
+ * let its choice go. A choice in another form is left standing: the fill then refuses until the person
  * starts over, rather than the newest tap deciding which form gets the card.
  */
 export function supersededChoices(records: Readonly<Record<string, CardFrameRecord>>, frameId: number, kinds: readonly CardFieldKind[], now: number): number[] {
@@ -200,7 +199,7 @@ export function supersededChoices(records: Readonly<Record<string, CardFrameReco
     .map(([fid]) => Number(fid));
 }
 
-/** The frames of a tab holding a choice: what "Start over" lets go (round-13 review). */
+/** The frames of a tab holding a choice: what "Start over" lets go. */
 export function framesWithChoices(records: Readonly<Record<string, CardFrameRecord>>): number[] {
   return Object.entries(records)
     .filter(([, r]) => typeof r.anchor === "number")
@@ -238,9 +237,9 @@ export type CardFillPlan =
 /**
  * The frames one fill reaches ([chosenCardFrames]), each with the form holding its chosen field. None while a provider
  * frame the page shows has not reported ([unreported]: its origin, from the page's own srcs, which can only refuse,
- * never release; round-12 review), so that a card kind it might offer cannot be counted; none while any card kind is
+ * never release), so that a card kind it might offer cannot be counted; none while any card kind is
  * offered by more than one provider card frame ([kindsOfferedTwice]); and none while the person's choices sit in more
- * than one payment form ([choicesSpanForms], round-13 review).
+ * than one payment form ([choicesSpanForms]).
  */
 export function cardFillPlan(records: Readonly<Record<string, CardFrameRecord>>, now: number, unreported: string | null = null): CardFillPlan {
   if (unreported !== null) return { ok: false, reason: "unreported", origin: unreported };
@@ -252,7 +251,7 @@ export function cardFillPlan(records: Readonly<Record<string, CardFrameRecord>>,
 }
 
 /**
- * Where a fill goes, in words (round-13 review): each target's provider host, with the documents it sits in below the
+ * Where a fill goes, in words: each target's provider host, with the documents it sits in below the
  * top one ("js.stripe.com inside rewards.example"), so a provider frame inside another site's widget says so. Ancestors
  * are nearest first; the last is the top document, which the popup does not repeat.
  */

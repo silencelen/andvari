@@ -1,18 +1,18 @@
 /**
- * Where andvari fills a card (owner decision 2026-11-14; the card-fill threat model, docs/design/2026-11-09-ios-app.md,
+ * Where andvari fills a card (the card-fill threat model, docs/design/2026-11-09-ios-app.md,
  * "Card fill threat model"): only into a document whose origin, as the browser reports it for that frame, is one of
  * these payment providers' card-entry origins, or into a top-level page on one (a hosted checkout). Every other
  * document, a shop's own top frame and its same-origin frames included, never receives card data.
  *
  * Exact origins, no wildcards, each a host that serves the provider's own card-entry pages and nothing a merchant or
- * anyone else can put a script into. Not here (round-11 review): origins that serve only buttons, wallets,
+ * anyone else can put a script into. Not here: origins that serve only buttons, wallets,
  * controllers, fraud checks or 3-D Secure (Stripe's m.stripe.network and hooks.stripe.com, Google Pay, Apple Pay);
  * hosts that are also a whole web app (PayPal's card fields come from www.paypal.com, NMI's Collect.js from the same
  * host as its merchant portal); pages a site owner can add scripts to (Chargebee's hosted pages, *.chargebee.com);
  * vaults whose owner decides where the raw card goes (VGS, Spreedly: an attacker's own vault would get a readable
  * number); and hosts no provider page documents (Shopify's checkout card fields). Each entry names where the origin is
  * documented (checked 2026-11-14). A release build lists the production hosts only: the sandbox and test hosts are in
- * the debug and UI-test builds (round-12 review). Where a provider serves several kinds of element from one origin, only
+ * the debug and UI-test builds. Where a provider serves several kinds of element from one origin, only
  * its card-entry documents count, by their own path ([isCardEntryDocument]).
  *
  * LEAF module: no chrome import, so node --test loads it directly.
@@ -27,7 +27,7 @@ export interface CardProviderOrigin {
   /** Where the origin is documented: the provider's guidance on where its card fields are served from. */
   source: string;
   /**
-   * Where the provider serves several kinds of element from this origin (round-12 review: Stripe's Address Element is
+   * Where the provider serves several kinds of element from this origin (Stripe's Address Element is
    * no card frame, and its postal code is a shipping one): the paths of its card-entry documents, as the document's own
    * `location.pathname`. A document of this origin on any other path is no card document. Absent: every document of
    * the origin is one.
@@ -79,7 +79,7 @@ export const CARD_PROVIDER_ORIGINS: readonly CardProviderOrigin[] = [
 ];
 
 /**
- * The providers' sandbox and test hosts (round-12 review). Only the debug and UI-test builds list them (build.mjs
+ * The providers' sandbox and test hosts. Only the debug and UI-test builds list them (build.mjs
  * defines `__ANDVARI_PROVIDER_TEST_HOSTS__`); a release build fails if any is left in it. test.authorize.net in
  * particular is the whole sandbox gateway, with hosted forms a merchant writes.
  */
@@ -147,7 +147,7 @@ export function isCardEntryDocument(origin: string | null | undefined, pathname:
 }
 
 /**
- * The merchant account a provider's card document works for, where its own URL names one (round-13 review): two card
+ * The merchant account a provider's card document works for, where its own URL names one: two card
  * documents of one provider that name two accounts are two payment forms, never one fill. Read by the content script
  * inside the provider's document, from that document's own URL as it loaded. The page that made the frame wrote that
  * URL, so this is the page's word: two different accounts can only keep two forms apart (a refusal), and the same

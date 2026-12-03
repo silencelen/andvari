@@ -54,7 +54,7 @@ export function Sharing({ account, store, client, onSynced, onBackup, settingsVa
     <fieldset key={`${key}-${offline ? "offline" : "online"}`} className="needs-server" disabled={offline}>{children}</fieldset>
   );
   const [tick, setTick] = useState(0);
-  // Owner dev-note 2026-08-19: the vault ids RecentlyDeleted currently offers to RESTORE.
+  // The vault ids RecentlyDeleted currently offers to RESTORE.
   // The deleter's own device holds a sealed copy too, so the same vault showed in BOTH lists —
   // two rows telling one story. The Restore row is strictly more actionable, so the holding
   // area hides its twin; members who merely lost access still see theirs (they get no Restore).
@@ -522,7 +522,7 @@ export function MemberPanel({ vault, store, client, onChanged, onBackup, copying
           }}
         />
       ) : store.moveDeleteWaiting(vault.vaultId) ? (
-        // §3.13 as decided on 2026-11-16: the old vault's own panel says its deletion waits and the move must be finished.
+        // §3.13: the old vault's own panel says its deletion waits and the move must be finished.
         // On a phone the sentence beside its button was squeezed into a column of one or two words a line: it takes a
         // line of its own when the row is narrow, and the button wraps under it.
         <div className="msg info" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginTop: 14 }} role="status">
@@ -596,7 +596,7 @@ export function deletedNoteText(n: { name: string; purgeAt: number | null; alone
 
 /**
  * What the move's panel says when "Move everything" did not finish: short of space before it started (spec 03 §14.4:
- * the approved out-of-space entry, which limits and by how much, nothing started), stopped part-way, or another failure.
+ * the out-of-space line, which limits and by how much, nothing started), stopped part-way, or another failure.
  */
 export function moveErrorText(e: unknown, oldName: string): string {
   if (e instanceof QuotaShortError) return quotaShortText(e.limits);
@@ -673,7 +673,7 @@ export function moveResultText(r: MoveResult, oldName: string, newName: string =
 }
 
 /**
- * What became of the half-made vault of an earlier, stopped run (design §3.13 as decided on 2026-11-18), with a space in
+ * What became of the half-made vault of an earlier, stopped run (design §3.13), with a space in
  * front, or "" when there was none. "only copies" is said only of a vault read from the server and found so. Where it
  * was dealt with before the run copied anything and not deleted, who the move leaves out that can still open it, and the
  * copies in it, follow. [made]: this move has made its own new vault (finished, or stopped after that step).
@@ -713,7 +713,7 @@ export function discardText(d: DiscardOutcome | null, runName: string, name: str
 }
 
 /**
- * The first screen after an unlock (design §3.13 as decided on 2026-11-16): each move whose old vault's deletion is
+ * The first screen after an unlock (design §3.13): each move whose old vault's deletion is
  * signed and waiting for the server is named as unfinished, with a button that finishes it. The unlock's own re-posting
  * of held changes leaves that deletion alone; only finishing the move re-posts it.
  */
@@ -1134,7 +1134,7 @@ function TransferOfferControl({ vault, store, targets, onOffered, onHeld }: { va
       {err && <Msg kind="err">{err}</Msg>}
       {confirming && targetMember ? (
         <>
-          {/* The owner's approved entry 26 (OWNERSHIP_OFFER), word for word. */}
+          {/* The ownership offer's text (OWNERSHIP_OFFER), word for word. */}
           <p style={{ marginTop: 0 }}><strong>{fill(OWNERSHIP_OFFER_TITLE, targetMember.name, vault.name)}</strong></p>
           <p className="muted">{OWNERSHIP_OFFER_BODY}</p>
           <div className="actions">
@@ -1318,14 +1318,14 @@ function IncomingTransferCard({ offer, store, client, onChanged }: { offer: Inco
  *  Derived from store.heldVaults() each render. Its one action is the copy-out of §3.8. */
 export function RecentlyRemoved({ store, hide }: { store: VaultStore; hide: string[] }) {
   // A vault the deleter can still RESTORE (RecentlyDeleted, above) hides its sealed-copy twin
-  // here — one story, one row (owner dev-note 2026-08-19).
+  // here — one story, one row.
   const [, setRemovedTick] = useState(0);
   const held = store.heldVaults().filter((h) => !hide.includes(h.vaultId));
   if (held.length === 0) return null;
   // Design §3.8: every line of a copy with nothing unsaved names the day the copy leaves this device (30 days from the verification), never the
   // vault's purge time. While the copy is closed for an invitation its person can answer, the line says so, with the
-  // vault's name as the invitation names it, filled as plain text (decided on 22 and 23 November 2026), and with the
-  // plain words of the phone and the computer where it names none (decided on 24 November 2026).
+  // vault's name as the invitation names it, filled as plain text, and with the
+  // plain words of the phone and the computer where it names none.
   // A copy that holds changes not saved elsewhere is not removed at its date, so its line names none.
   const line = (h: { reason: string; verified: boolean; byMe: boolean; expungeAt: number; keepsUnsaved?: boolean; addedAgain?: boolean; invitationName?: string }): string => {
     if (h.keepsUnsaved === true) return HELD_KEPT_UNSAVED;

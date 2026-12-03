@@ -276,7 +276,7 @@ internal fun policyWipeLines(notice: io.silencelen.andvari.core.app.PolicyWipeNo
 internal fun kitWipedLines(notice: io.silencelen.andvari.core.app.KitWipedNotice): List<UiText> =
     listOfNotNull(UiText.of(notice.line), notice.whyHere?.let { UiText.of(it) })
 
-/** §12.4: an old store could not be removed. Tell once, in the approved words (copy page, entry 6), then acknowledge. */
+/** §12.4: an old store could not be removed. Tell once, in the approved words, then acknowledge. */
 @Composable
 private fun OldDataNotice(model: TrustModel, notice: io.silencelen.andvari.core.app.OldDataLeft) {
     Column(Modifier.windowInsetsPadding(WindowInsets(16, 8, 16, 8))) {

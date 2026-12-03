@@ -6,12 +6,12 @@ import type { WireApi } from "./wireclient";
 
 /**
  * Which function of the item wire, the log wire and the api client changes something of a vault on the server, written
- * down once (decided on 22 November 2026). Each table is typed over every function of its interface or class, so a
+ * down once. Each table is typed over every function of its interface or class, so a
  * function added to one of them does not pass the type check until it has a row here. A row that changes a vault names
  * what it changes; one that does not says why.
  *
  * Every row also says whether its request leaves a copy stopped after a jump of the server's counter
- * (vault/restorestop.ts; decided on 26 November 2026, as for the phone and the computer): allowed, with the route it
+ * (vault/restorestop.ts;, as for the phone and the computer): allowed, with the route it
  * sends, or refused. A row cannot be written without that class. The transport's gate (ui/opensession.ts) lets through
  * nothing but the routes of the allowed rows ({@link leavesStoppedCopy}).
  *
@@ -91,7 +91,7 @@ export const WIRE_API_ROWS: RowsOf<WireApi> = {
   totpSetup: not(ACCOUNT, REFUSED),
   totpDisable: not(ACCOUNT, REFUSED),
   // A stopped copy still warns its person that someone asked the operator to reset the account, and still lets them cancel
-  // it (decided on 26 November 2026): the list's read and the Cancel of one request leave it, and no other request of the
+  // it: the list's read and the Cancel of one request leave it, and no other request of the
   // recovery. The Cancel's id is exactly one path segment that, decoded, is a request's id (`b64_16`).
   recoveryRequests: not(READ, allowed("GET /account/recovery-requests")),
   vetoRecoveryRequest: not(ACCOUNT, allowed("POST /recovery/requests/:id/veto")),
@@ -206,7 +206,7 @@ export function namesThatChangeAVault(): string[] {
 export const RENEWAL_ROUTE = "POST /auth/refresh";
 
 /**
- * The person's own sign-in (decided on 26 November 2026): its prelogin and its login leave a stopped copy only from a
+ * The person's own sign-in: its prelogin and its login leave a stopped copy only from a
  * sign-in flow begun with the address this browser binds to the stopped account (ui/tabsession.ts beginSignIn); the copy
  * stays stopped after it, and nothing but the allowed rows' routes follows. Their rows stay refused.
  */

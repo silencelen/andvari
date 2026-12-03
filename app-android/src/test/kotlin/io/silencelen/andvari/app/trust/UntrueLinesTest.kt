@@ -138,8 +138,8 @@ class UntrueLinesTest {
         assertEquals(AutofillSave.Outcome.NOT_SIGNED_IN, o1)
         assertEquals(Placeholder.SAVE_NOT_SIGNED_IN, key(saveWords(o1)))
 
-        // Signed in, locked, and no key: never the server's policy (the list of caught logins is outside it, decided on
-        // 2026-11-18), only "not saved".
+        // Signed in, locked, and no key: never the server's policy (the list of caught logins is outside it),
+        // only "not saved".
         val (locked, _) = at(FakeScene.LOCKED)
         val o2 = AutofillSave.capture(unpublished(), crypto, creds, false, AutofillSave.saveSession(locked.snapshot), 1_000L)
         assertEquals(AutofillSave.Outcome.REFUSED, o2)

@@ -24,8 +24,7 @@ import kotlinx.serialization.json.long
  * A contact exists only because a human compared a fingerprint: a full-hash identity QR scan
  * ([METHOD_QR]), a typed 32-hex match against SHA-256 of the served key ([METHOD_TYPED]), or the
  * in-person enrolment link's `ifp` under the in-person code ([METHOD_ENROL]). [ContactPin] is the only
- * constructor callers should use; nothing pins a key just because the server served it. Pairwise only
- * (owner decision Q4): there are no admin-signed introductions.
+ * constructor callers should use; nothing pins a key just because the server served it. Pairwise only: there are no admin-signed introductions.
  */
 @Serializable
 data class Contact(

@@ -117,7 +117,7 @@ class KeptPolicy internal constructor(
     /**
      * `lastJumpRev`, the number of the server's last jump of its change counter, served with these rules: null where the
      * answer carried none (a server older than the field) or served it as no whole number. Before a rule that forbids
-     * copies acts on a copy, this number is held against the copy's own cursor (decided on 23 November 2026).
+     * copies acts on a copy, this number is held against the copy's own cursor.
      */
     val lastJumpRev: Long? = null,
 )

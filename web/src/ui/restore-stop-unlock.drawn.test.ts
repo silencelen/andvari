@@ -40,8 +40,7 @@ import { Vault } from "./Vault";
 import { Welcome, WRONG_PASSWORD } from "./Welcome";
 
 /**
- * The way into a browser's copy that stopped after a jump of the server's counter (vault/restorestop.ts; decided on
- * 24 November 2026), after a reload: its session record still holds its tokens. The copy's own mark is read from the
+ * The way into a browser's copy that stopped after a jump of the server's counter (vault/restorestop.ts), after a reload: its session record still holds its tokens. The copy's own mark is read from the
  * copy, the vault opens in the stopped copy's own mode (read-only, nothing recorded, written or sent), and the unlock
  * card of an account that is not stopped, or whose pin is forked, is today's. Over the real card, the real IndexedDB
  * copy, the real transport and its gate, with a server double that counts every request and socket. These cases are
@@ -55,7 +54,7 @@ const KDF = { v: 1, alg: "argon2id13", ops: 3, memBytes: 67_108_864 } as const;
 const PASSWORD = "correct horse battery";
 const EMAIL = "alice@example.org";
 const LINES = [RESTORED_STOPPED, RESTORED_KEEP_SAVES, RESTORED_ASK_OPERATOR];
-/** The open vault's read of the account's reset requests: a stopped copy still sends it (decided on 26 November 2026). */
+/** The open vault's read of the account's reset requests: a stopped copy still sends it. */
 const ALERT_READ = `GET ${ORIGIN}/api/v1/account/recovery-requests`;
 
 /** The server double: every request and socket the web client makes. */

@@ -130,15 +130,14 @@ interface VaultKeySource {
 
     /**
      * True while the copy held of [vaultId] does not open because the vault's verified log names this account a member
-     * again and this device holds an invitation to it that its person can answer now (decided on 22 and 23 November
-     * 2026: closed for that stretch only). Reads only.
+     * again and this device holds an invitation to it that its person can answer now (closed for that stretch
+     * only). Reads only.
      */
     fun heldClosedAsMemberAgain(vaultId: String): Boolean = false
 
     /**
      * True when this account left [vaultId] by its own leave, signed for a decline, that reached the server after the
-     * person accepted the same invitation (decided on 25 November 2026). Reads only. Nothing in this version produces it
-     * (decided on 26 November 2026).
+     * person accepted the same invitation. Reads only. Nothing in this version produces it.
      */
     fun declinedAfterAccept(vaultId: String): Boolean = false
 

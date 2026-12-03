@@ -22,7 +22,7 @@ import type { LogStatus } from "./logstore";
  * - (e) the account's vault record agrees: the same genesis, and the served chain holds its hash at its seq.
  *   No record passes (T2-R-d). When (e) alone fails and the record names the served chain's genesis, the key is
  *   still taken read-only where the log store's status ([log]) calls the vault withheld with the record above the
- *   served head, or frozen at a place after the genesis ({@link readOnlyStanding}, decided on 23 November 2026); in
+ *   served head, or frozen at a place after the genesis ({@link readOnlyStanding}); in
  *   every other way (e) can fail it refuses. Nothing lowers the record: it stays the account's lower bound.
  *
  * A key from a grant (§3.6 (d) third bullet) is {@link checkGrant}: it needs the `add`'s actor to be a contact

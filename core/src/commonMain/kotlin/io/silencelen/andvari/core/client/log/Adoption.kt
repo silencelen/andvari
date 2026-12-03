@@ -18,7 +18,7 @@ enum class AdoptCondition(val letter: String) { LOG("a"), MEMBER("b"), COMMIT("c
 
 /**
  * How the account's vault record stands against the served chain when (e) fails in one of the two ways that still give a
- * read-only key (design §3.6 (e), decided on 23 November 2026). Both need the record to name the served chain's own
+ * read-only key (design §3.6 (e)). Both need the record to name the served chain's own
  * genesis.
  *
  * - [AHEAD]: the record is above the served head, and nothing the device holds contradicts the served chain (the log

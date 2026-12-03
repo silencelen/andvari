@@ -1,6 +1,6 @@
 import type { VaultItem } from "../vault/store";
 
-/** Owner dev-note 2026-08-18: sort + facet controls for the vault list. Pure and in its own
+/** Sort + facet controls for the vault list. Pure and in its own
  *  module so the node-only test setup can pin the ordering/filtering directly (the
  *  format.ts/strength.ts idiom) — the Vault component only wires selects to these values.
  *

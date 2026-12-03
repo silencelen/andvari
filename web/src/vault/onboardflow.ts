@@ -41,8 +41,7 @@ export type PinOutcome =
 
 /**
  * The pin this browser works under for [origin] (§4.4). With a pin: the chain is refreshed against it. A fork
- * or a damaged record stops; a shorter chain, a chain that fails verification (the pin stays, nothing is followed:
- * approved entry 11), a move or a kind change keeps working under the existing pin with a notice (the web cannot
+ * or a damaged record stops; a shorter chain, a chain that fails verification (the pin stays, nothing is followed), a move or a kind change keeps working under the existing pin with a notice (the web cannot
  * follow a move; a kind change waits for its gate). With no pin: the baked root, or the Trust Gate for the UI to show.
  */
 export async function settlePin(pins: PinStore, origin: string): Promise<PinOutcome> {
@@ -725,8 +724,7 @@ export async function completeSignup(params: {
 }): Promise<SignupCompleteResult> {
   const decision = decide({ purpose: "register", origin: params.origin, account: emailNorm(params.email), pins: gatePinsOf(params.origin, params.pins.state(params.origin)), session: null });
   if (decision !== "proceed") return { kind: "password_rule", decision };
-  // The shared code's keeper refuses a registration under an address bound to another account before it is made (decided
-  // on 2026-11-17): here too, before the server makes an account this browser would refuse at its next opening.
+  // The shared code's keeper refuses a registration under an address bound to another account before it is made: here too, before the server makes an account this browser would refuse at its next opening.
   if (params.boundHere?.(params.email) != null) return { kind: "identity_fault", reason: SELF_IDENTITY_MISMATCH };
   // Spec 03 §0.1 `text`, with the shared code's list: a name the server would refuse is never sent.
   for (const field of ["displayName", "deviceName"] as const) {

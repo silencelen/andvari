@@ -162,8 +162,8 @@ class ItemEngine(
 
     /**
      * The number of the server's last jump of its change counter, served with the server's rules (`GET /client-policy`),
-     * held against this copy's cursor before a rule that forbids copies acts on the copy (decided on 23 November 2026: "A
-     * device looks for the jump before it reads the server's rules"). Where it lies above the cursor (by the test a pull
+     * held against this copy's cursor before a rule that forbids copies acts on the copy (a
+     * device looks for the jump before it reads the server's rules). Where it lies above the cursor (by the test a pull
      * uses), the copy stops as at a pull that met the jump: the mark first, in its own transaction, then the halt. True
      * where the copy is stopped now (or was before); false where the number is not above the cursor (a cursor of 0, a copy
      * that never had an answer, included); null where the cursor cannot be read.
@@ -1332,7 +1332,7 @@ class ItemEngine(
                         displacedFromHistory(m, nr)?.let { displaced += it }
                     }
                     // Any other definitive outcome, a status this client does not know included, removes the row. A
-                    // version the server took is written into the store in the same transaction (decided on 2026-11-23):
+                    // version the server took is written into the store in the same transaction:
                     // a save taken just before the server failed, or before it was put back from a backup, is then
                     // still held on this device.
                     store.atomically {

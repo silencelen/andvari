@@ -51,8 +51,7 @@ async function ask<T extends Req["type"]>(req: Extract<Req, { type: T }>): Promi
 
 /** The active tab's origin, as the worker is told it (F4: its scheme decides which addresses match). */
 let tabPage: string | null = null;
-/** S3: whether the active tab has a payment provider's card form we may Fill into, and to which origin (owner decision
- *  2026-11-14: andvari fills a card only there). Fetched once per unlocked render — the active tab can't change while
+/** S3: whether the active tab has a payment provider's card form we may Fill into, and to which origin (andvari fills a card only there). Fetched once per unlocked render — the active tab can't change while
  *  the popup is open. When it is not fillable, `allowOrigin` (a provider's form, shown by the page, on a site andvari may
  *  not run on), `pageFormOnly` (the page takes the card in its own fields) or `allowEverywhere` (Safari: andvari is not
  *  running on this page) gives the one line that says why the rows copy instead. */
@@ -60,7 +59,7 @@ let cardFill: {
   fillable: boolean;
   origin: string | null;
   /** The provider frames a Fill reaches, with the card details it fills there: shown as the Fill's destination (the
-   *  details by name, round-12 review), and sent back with it. */
+   *  details by name), and sent back with it. */
   frames: { frameId: number; origin: string; kinds: CardFieldKind[]; ancestors?: readonly string[] | null }[];
   pageFormOnly: boolean;
   allowOrigin?: string;
@@ -69,7 +68,7 @@ let cardFill: {
   noFrameOrigin?: boolean;
   /** This build has no in-page card fill (cardfillflag.ts). */
   fillOff?: boolean;
-  /** The person tapped card fields in two different payment forms (round-13 review): Start over. */
+  /** The person tapped card fields in two different payment forms: Start over. */
   mixed?: boolean;
 } = { fillable: false, origin: null, frames: [], pageFormOnly: false };
 let totpTimer: number | undefined;
@@ -227,7 +226,7 @@ async function refresh(): Promise<void> {
   el("open-vault").hidden = false;
   // takeLost: this render says the captures a lock nobody was asked about deleted unsaved, once (the read takes them).
   const s = await ask({ type: "status", takeLost: true });
-  // Design §4.4 (decided on 2026-11-17): kept for this popup's life while it stays locked, in its own line, so an error
+  // Design §4.4: kept for this popup's life while it stays locked, in its own line, so an error
   // the popup shows meanwhile (a refused PIN unlock) is not replaced by it.
   const lostNow = capturesLostLine(s?.capturesLost ?? 0);
   if (lostNow !== null) capturesLostShown = lostNow;
@@ -420,14 +419,14 @@ function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
     el("confirm-server-lead").hidden = true;
     origin.hidden = false;
     origin.textContent = block.origin;
-    // Entry 12's two paragraphs stay two paragraphs: one element per line, each set as text.
+    // The damaged record's two paragraphs stay two paragraphs: one element per line, each set as text.
     if (block.kind === "fork") el("confirm-server-body").textContent = `${SERVER_FORK} ${FORGET_DELETES_COPY}`;
     else renderBlocks(el("confirm-server-body"), messageBlocks(null, cardRecordDamagedCopy(block.origin)));
     open.hidden = true;
     notMine.hidden = false;
     notMine.textContent = T.FORGET_THIS_SERVER;
     forgetArms.delete(notMine); // a fresh render starts unarmed
-    // Rendered run: not focused at open (it drew a heavy ring at rest, and Enter would have deleted this
+    // Not focused at open (it drew a heavy ring at rest, and Enter would have deleted this
     // browser's copy of the vault: the first screen's no-preselection rule). Tab still reaches it.
     return;
   }
@@ -443,7 +442,7 @@ function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
   open.hidden = false;
   open.textContent = T.YOUR_OWN_SERVER;
   notMine.hidden = true;
-  // Rendered run 2026-11-16: neither choice is preselected (§12.1's first-screen rule, the safer reading for this one):
+  // Neither choice is preselected (§12.1's first-screen rule, the safer reading for this one):
   // a focused "andvari" made Enter pick the public server.
   if (document.activeElement === pub) pub.blur();
 }
@@ -484,7 +483,7 @@ function renderCardNotice(n: Res<"status">["cardNotice"]): void {
     follow.dataset["to"] = n.to;
     follow.dataset["hash"] = n.hash;
   } else {
-    // The kind change gate (§12.3; approved wording, entry 10): the title, §12.3's sentence, Continue and Not now.
+    // The kind change gate (§12.3): the title, §12.3's sentence, Continue and Not now.
     title.hidden = false;
     title.textContent = GATE_TITLE_KIND_CHANGE;
     text.textContent = fillApproved(T.KIND_CHANGE_NOTICE, n.name, n.origin, n.to);
@@ -498,15 +497,14 @@ function renderCardNotice(n: Res<"status">["cardNotice"]): void {
   }
 }
 
-// Entry 10: "Not now" closes the kind change notice until the next unlock; the old kind stays in force.
+// "Not now" closes the kind change notice until the next unlock; the old kind stays in force.
 el("card-notice-later").addEventListener("click", async () => {
   const hash = el<HTMLButtonElement>("card-notice-later").dataset["hash"] ?? "";
   await ask({ type: "deferServerChange", hash });
   await refresh();
 });
 
-// §12.3 "Forget this server" on the popup's own stop card and fork notice, as on the options page (design §4.4, decided
-// on 2026-11-17): it deletes the logins and cards this browser captured on pages and has not saved, so with any waiting,
+// §12.3 "Forget this server" on the popup's own stop card and fork notice, as on the options page (design §4.4): it deletes the logins and cards this browser captured on pages and has not saved, so with any waiting,
 // or when the worker does not answer the count, the first click says how many (or that andvari cannot tell) and the
 // second forgets; with none it forgets at once. Leaving the button cancels a half-armed Forget (the first click's own
 // move of the focus to its line excepted).
@@ -1059,7 +1057,7 @@ function flash(btn: HTMLElement): void {
 }
 
 /**
- * Whether this popup copies a password, a card number or a security code (round-5 review C4). Not in the Safari build:
+ * Whether this popup copies a password, a card number or a security code (review C4). Not in the Safari build:
  * a copy from a web page goes to the general pasteboard, which Universal Clipboard carries to the person's other
  * devices, and nothing clears it (the popup's timer dies with the sheet, and the worker cannot write the clipboard
  * there). Apple's documentation does not say that the extension's native handler may write the pasteboard (where the
@@ -1272,7 +1270,7 @@ async function tickTotp(): Promise<void> {
 /* ---- cards: copy group beneath the logins (cards design 2026-07-09; S3 in-page fill 2026-07-10)
  * Rows reuse the login-row styling. The row shows the masked identity line only; number/expiry/CVV
  * go straight from the SW to the clipboard (copyPassword's exact path), never into this DOM. When
- * the active tab holds a payment provider's card form (cardFillOffers; owner decision 2026-11-14),
+ * the active tab holds a payment provider's card form (cardFillOffers),
  * each row also offers a Fill button that shows the provider's origin — the trusted, unspoofable
  * surface for the egress grant ([A2]/R1). */
 
@@ -1283,14 +1281,14 @@ cardsLabel.hidden = true;
 const cardsList = document.createElement("div");
 cardsList.className = "list";
 cardsList.hidden = true;
-/** The one line that says why the rows copy instead of filling (owner decision 2026-11-14): a payment provider's form
+/** The one line that says why the rows copy instead of filling: a payment provider's form
  *  the page shows, on a site andvari may not run on (its origin, to allow); the page takes the card in its own fields;
  *  or (Safari) andvari is not running on the page at all (allow it on Every Website). Shown only while the SW reports
  *  one of them; the Fill button never renders then (cardRow gates Fill on `fillable` alone). */
 const cardsPspNote = document.createElement("div");
 cardsPspNote.className = "empty slim";
 cardsPspNote.hidden = true;
-/** Round-13 review: card fields tapped in two payment forms fill neither; Start over lets every choice go, and the person
+/** Card fields tapped in two payment forms fill neither; Start over lets every choice go, and the person
  *  taps the one form they mean. */
 const cardsStartOver = document.createElement("button");
 cardsStartOver.type = "button";
@@ -1365,12 +1363,12 @@ function cardRow(it: CardItem): HTMLElement {
   body.append(name, sub);
   // S3: show exactly where the card will go — the browser-provided origin, under the row body.
   if (cardFill.fillable && cardFill.origin) {
-    // Where the card goes, and exactly which details (round-12 review): the provider origin of the frames where the
+    // Where the card goes, and exactly which details: the provider origin of the frames where the
     // person chose a field, and the details the fill writes there, by name; or the provider's own origin when none is
     // chosen yet (the Fill then asks for a tap).
     const dest = document.createElement("div");
     dest.className = "card-fill-dest";
-    // Round-13 review: and the documents a frame sits in below the top one ("js.stripe.com inside rewards.example").
+    // And the documents a frame sits in below the top one ("js.stripe.com inside rewards.example").
     dest.textContent =
       cardFill.frames.length > 0
         ? fillApproved(T.FILL_DESTINATION_DETAILS, fillDestination(cardFill.frames), cardDetailNames(cardFill.frames.flatMap((f) => f.kinds)))
@@ -1401,7 +1399,7 @@ function cardRow(it: CardItem): HTMLElement {
   return r;
 }
 
-/** The card details a fill writes, by name, for the line that says where a Fill goes (round-12 review). */
+/** The card details a fill writes, by name, for the line that says where a Fill goes. */
 const CARD_DETAIL_WORDS: Record<CardFieldKind, string> = {
   cardnumber: T.CARD_DETAIL_NUMBER,
   cardexpiry: T.CARD_DETAIL_EXPIRY,
@@ -1448,7 +1446,7 @@ function cardLabels(kinds: CardFieldKind[]): string[] {
  *  buttons, right beneath, are the remedy); anything else renders the canon seam copy. */
 async function fillCardRow(itemId: string, btn: HTMLButtonElement): Promise<void> {
   btn.disabled = true;
-  // Round-11 review: the fill goes to exactly the frames this popup showed, or to none.
+  // The fill goes to exactly the frames this popup showed, or to none.
   const r = await ask({ type: "fillCardFromPopup", itemId, frames: cardFill.frames });
   btn.disabled = false;
   const filled = r?.outcome?.filled;
@@ -1460,7 +1458,7 @@ async function fillCardRow(itemId: string, btn: HTMLButtonElement): Promise<void
     const missed = cardLabels(r.outcome.missedKinds);
     const landed = cardLabels(r.outcome.filledKinds).filter((l) => !missed.includes(l));
     const remedy = copiesLongLivedSecrets() ? T.CARD_COPY_INSTEAD : T.CARD_COPY_MISSING_IN_APP;
-    // Round-6 review H1: a field that can't be seen is left empty, never filled; scrolling it into view and filling
+    // review H1: a field that can't be seen is left empty, never filled; scrolling it into view and filling
     // again is the first remedy.
     const unseen = cardLabels(r.outcome.unseenKinds ?? []);
     const why = unseen.length > 0 ? ` ${fillApproved(T.CARD_FIELDS_UNSEEN, unseen.join(", "))}` : "";
@@ -1623,7 +1621,7 @@ function showSignInNotice(notice: UnlockNotice | undefined): void {
   else if (notice === "account_remembered") showMsg("info", ACCOUNT_REMEMBERED);
 }
 
-/* ---- "Forget the earlier account on this device" (decided on 2026-11-17): at the refusal, two steps ---- */
+/* ---- "Forget the earlier account on this device": at the refusal, two steps ---- */
 
 /**
  * The second step is taken only from a press (or, where no press came with the click, a click) this long after the
@@ -2000,7 +1998,7 @@ el("qu-toggle").addEventListener("click", async () => {
  *  dialog surface and shouldn't grow one for this, so the confirm is the house's OWN inline idiom:
  *  the options page's two-click arm, disarmed on blur, with the consequence stated in the live
  *  message region (which the SR user hears, per a11y 2a). */
-// Design §4.4 (decided on 2026-11-17): both say first how many captured logins and cards were not saved, which they
+// Design §4.4: both say first how many captured logins and cards were not saved, which they
 // delete (unsavedarm.ts), and a count that moved between the two clicks arms again with the new number.
 let signOutArmed: number | null = null;
 const signOutLabel = T.SIGN_OUT;

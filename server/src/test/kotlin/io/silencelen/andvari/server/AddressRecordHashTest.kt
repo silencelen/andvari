@@ -17,8 +17,8 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * What the server's records keep of an address a person typed is a hash keyed with a secret of the server's (decided on
- * 2026-11-17). Before, the audit rows of a sign-up's first steps carried the first characters of a plain SHA-256 of the
+ * What the server's records keep of an address a person typed is a hash keyed with a secret of the server's.
+ * Before, the audit rows of a sign-up's first steps carried the first characters of a plain SHA-256 of the
  * address, printed to the journal too, and the rows bound to an address (sign-up codes and tickets, an enrol link minted
  * for an address) kept the plain hash: whoever read them could confirm a guessed address, of people with no account too.
  * Each value still ties the rows of one address together, and two addresses still differ.

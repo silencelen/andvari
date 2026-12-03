@@ -1,5 +1,4 @@
-// node --test. The card-fill threat model (docs/design/2026-11-09-ios-app.md, "Card fill threat model"; owner decision
-// 2026-11-14): a card goes only into a payment provider's card document, by the origin the browser reports for it
+// node --test. The card-fill threat model (docs/design/2026-11-09-ios-app.md, "Card fill threat model"): a card goes only into a payment provider's card document, by the origin the browser reports for it
 // (cardrelease.ts, cardproviders.ts, pinned in their own tests). Inside that document, the fill's visibility rules keep
 // the box's own hidden fields out: only the field the person chose and can see, and only the fields of its form that
 // pass. The rules are pure where they can be (detect.ts visibilityOf and its helpers); the DOM probe that feeds them and
@@ -137,12 +136,12 @@ test("too small to use, or off the page; on the page means inside the page or th
   assert.equal(visibilityOf(facts({ rect: { left: 20, top: 1800, width: 240, height: 36 } })), "ok");
   // Scrolled: the box and the extents are both in viewport coordinates.
   assert.equal(visibilityOf(facts({ rect: { left: 20, top: -100, width: 240, height: 36 }, extents: [{ left: 0, top: -600, width: 390, height: 2400 }] })), "ok");
-  // Round-6 M2: a field low in a scrolling modal is in that container's extent, though past the page's own height.
+  // A field low in a scrolling modal is in that container's extent, though past the page's own height.
   const viewportPage = { left: 0, top: 0, width: 390, height: 844 };
   const modal = { left: 0, top: 40, width: 390, height: 3000 };
   assert.equal(visibilityOf(facts({ rect: { left: 20, top: 2600, width: 240, height: 36 }, extents: [viewportPage, modal] })), "ok");
   assert.equal(visibilityOf(facts({ rect: { left: 20, top: 3100, width: 240, height: 36 }, extents: [viewportPage, modal] })), "offpage");
-  // Round-7 regression 1: a fixed login modal's field outside a smaller scroller is still on the page.
+  // A fixed login modal's field outside a smaller scroller is still on the page.
   const smallScroller = { left: 0, top: 600, width: 390, height: 200 };
   assert.equal(visibilityOf(facts({ rect: { left: 20, top: 100, width: 240, height: 36 }, extents: [viewportPage, smallScroller] })), "ok");
 });
@@ -184,7 +183,7 @@ test("a cover is something that paints: an opaque background, an image, a backdr
   assert.equal(p({ backdrop: "blur(8px)" }), true);
   assert.equal(p({ replaced: true }), true, "an image or a frame over it");
   assert.equal(p({ pseudo: [{ background: "rgb(0, 0, 0)", backgroundImage: "none" }] }), true, "a ::before that paints over it");
-  // Round-7 regression 5: a filled text field's ripple (::before at opacity 0) and a hairline (::after, 1px high) are no cover.
+  // A filled text field's ripple (::before at opacity 0) and a hairline (::after, 1px high) are no cover.
   assert.equal(p({ pseudo: [{ background: "rgb(0, 0, 0)", backgroundImage: "none", opacity: "0" }] }), false);
   assert.equal(p({ pseudo: [{ background: "rgb(0, 0, 0)", backgroundImage: "none", width: "240px", height: "1px" }] }), false);
   assert.equal(p({ pseudo: [{ background: "rgb(0, 0, 0)", backgroundImage: "none", opacity: "1", width: "240px", height: "36px" }] }), true);
@@ -217,13 +216,13 @@ test("the hit test looks at nine points: the field itself at the centre; elsewhe
 });
 
 test("only the person chooses the card field, only in a provider's card document, held to the fill rules (round-7 H1, M2-tab, regression 6)", () => {
-  // Round-12 review: a provider's card document by its origin and, where the provider serves several kinds of element,
+  // A provider's card document by its origin and, where the provider serves several kinds of element,
   // its own path; a provider's other documents (an address element) report no card form at all.
   // A build without in-page card fill (cardfillflag.ts) has no card document at all.
   assert.match(content, /const cardBox = __ANDVARI_CARDFILL__ && isCardEntryDocument\(location\.origin, location\.pathname\);/);
   assert.match(content, /const providerNonCardDocument = __ANDVARI_CARDFILL__ && !cardBox && isCardProviderOrigin\(location\.origin\);/);
   assert.match(content, /const all = providerNonCardDocument \? \[\] : allCardForms\(\);/);
-  // A collapsed card frame says so (an IntersectionObserver on its own document, implicit root). Round-13 review: once it
+  // A collapsed card frame says so (an IntersectionObserver on its own document, implicit root). Once it
   // has shown with a size it keeps counting wherever the page is scrolled, until it has no size (cardrelease.ts
   // frameCounts); the latch is never set back.
   assert.match(content, /if \(e\.isIntersecting && e\.intersectionRect\.width > 0 && e\.intersectionRect\.height > 0\) everShown = true;\s*noteFrameShown\(\);/);
@@ -233,7 +232,7 @@ test("only the person chooses the card field, only in a provider's card document
   assert.equal(content.match(/\beverShown = true;/g)?.length, 1, "...set once it shows, and never back");
   assert.match(content, /\}\)\.observe\(document\.documentElement\);\s*\/\/[^\n]*\n\s*window\.addEventListener\("resize", noteFrameShown\);/);
   assert.match(content, /ancestors: ancestorChain,/);
-  // Round-13 review: which payment form the frame belongs to, as read inside the provider's own document: on Firefox its
+  // Which payment form the frame belongs to, as read inside the provider's own document: on Firefox its
   // parent's frameId (where the browser lists no ancestors), and the merchant account its own URL names, read once.
   assert.match(content, /if \(ancestorChain !== null \|\| isTop \|\| !cardBox\) return null;[\s\S]{0,250}?const id = rt\?\.getFrameId\?\.\(window\.parent\);/);
   assert.match(content, /const providerAccount: string \| null = __ANDVARI_CARDFILL__ && cardBox \? providerAccountOf\(location\.href\) : null;/);
@@ -243,14 +242,14 @@ test("only the person chooses the card field, only in a provider's card document
   assert.match(choose, /const onField = press !== null && press\.target === t && now - press\.at < CHOOSE_PRESS_MS;/, "a press on that very field");
   assert.match(choose, /const nearField = press !== null && press\.sameTask && target !== null && \(labels\.some\(\(l\) => l === target \|\| l\.contains\(target\)\) \|\| \(wrapper !== null && wrapper\.contains\(target\)\)\);/, "or on its label or wrapper, focusing it in the same task");
   assert.match(choose, /const tabbed = focus !== undefined && tab !== null && now - tab\.at < CHOOSE_TAB_MS && tab\.moves === focusMoves && from !== null && from === tab\.from;/, "a Tab from the field focused at keydown, nothing moved in between");
-  // Round-8 L: whether the page prevented the Tab is read once the keydown is done, with focus still there and moved nowhere else.
+  // Whether the page prevented the Tab is read once the keydown is done, with focus still there and moved nowhere else.
   assert.match(choose, /setTimeout\(\(\) => \{\s*if \(tab\.event\.defaultPrevented \|\| focusMoves !== moves \|\| deepActiveElement\(\) !== t\) return;\s*chooseIfFits\(t\);\s*\}, 0\);/);
   assert.ok(choose.indexOf("tab.event.defaultPrevented") > choose.indexOf("setTimeout("), "never read while the keydown may still be dispatching");
   assert.match(choose, /if \(onField \|\| nearField\) \{\s*chooseIfFits\(t\);/);
   const fits = content.slice(content.indexOf("function chooseIfFits("), content.indexOf("/** The innermost element focus is on"));
   assert.match(fits, /if \(filling \|\| !cardBox \|\| !userActivated\(\)\) return;/);
   assert.match(fits, /if \(!chosenFieldSeen\(t\)\) return;/, "a field that cannot be seen is not chosen");
-  // Round-11 review: nor one that does not show in the top-level viewport (asked of the browser, from inside this frame).
+  // Nor one that does not show in the top-level viewport (asked of the browser, from inside this frame).
   assert.match(fits, /void shownInTopViewport\(t\)\.then\(\(shown\) => \{\s*if \(!shown \|\| filling \|\| !t\.isConnected \|\| deepActiveElement\(\) !== t\) return;\s*setCardFocus\(t\);/);
   assert.ok(!/cardFocus = t/.test(choose + fits), "a focus alone never sets it");
   assert.match(content, /return ua\?\.isActive === true;/, "no activation API, no choice");
@@ -259,7 +258,7 @@ test("only the person chooses the card field, only in a provider's card document
   assert.match(content, /lastTab = \{ event: e, from: document\.activeElement, moves: focusMoves, at: performance\.now\(\) \};/);
   assert.match(content, /noteCardFocus\(t, e\);\s*maybeOpen\(t\);/, "every trusted focusin is looked at");
   assert.match(content, /try \{\s*chooseIfPersonPut\(t, focus\);\s*\} finally \{\s*if \(focus !== undefined\) focusMoves\+\+;\s*\}/, "and counted after it is looked at");
-  // Owner decision 2026-11-14: the choice is let go only when ANOTHER element of this document takes focus; focus going
+  // The choice is let go only when ANOTHER element of this document takes focus; focus going
   // to the body (iOS's keyboard Done) or out of the window (the popup) keeps it, and so does nothing but its expiry.
   const left = content.slice(content.indexOf("function noteFocusLeft("), content.indexOf("/** [U12] a FRESH scan"));
   assert.match(left, /if \(filling \|\| cardFocus === null \|\| !document\.hasFocus\(\)\) return;/);
@@ -273,7 +272,7 @@ test("a card fill: only in a provider's card document, only where the person cho
   assert.match(fill, /if \(typeof sig !== "string" \|\| !cardBox\) return nothing\("no_form"\);/);
   assert.match(fill, /const anchor = chosenField\(\);/);
   assert.match(fill, /if \(anchor === null\) return nothing\(cardFormsAllClosed\(\) \? "closed_form" : "no_focus"\);/);
-  // Round-11 review: no frame is filled for where it sits; there is no path without the person's choice.
+  // No frame is filled for where it sits; there is no path without the person's choice.
   assert.ok(!fill.includes("forms.length === 1"), "no sibling path");
   assert.equal(fill.match(/cardFormHolding\(anchor\)/g)?.length, 2, "the form holding the chosen field, before and after the round trip");
   const sig = fill.indexOf('if (!form || cardSigOf(form) !== sig) return nothing("no_form");');
@@ -285,7 +284,7 @@ test("a card fill: only in a provider's card document, only where the person cho
   const shownAfter = fill.indexOf("const shown = await fieldsShown(seen);");
   const write = fill.indexOf("return applyCardFill(now, r.fields, shown);");
   assert.ok(sig > 0 && sig < before && before < shownBefore && shownBefore < reveal && reveal < sigAfter && sigAfter < after && after < shownAfter && shownAfter < write, "checked before the card is asked for and again before it is written");
-  // Round-12 review: EVERY field that would be written is asked of the top-level viewport, not only the chosen one; one
+  // EVERY field that would be written is asked of the top-level viewport, not only the chosen one; one
   // that does not show is not written (applyCardFill writes only [seen]) and is named as not filled.
   assert.match(content, /async function fieldsShown\(fields: ReadonlySet<FillableControl>\): Promise<Set<FillableControl>> \{\s*const list = \[\.\.\.fields\];\s*const shown = await Promise\.all\(list\.map\(\(f\) => shownInTopViewport\(f\)\)\);/);
   // The top-level viewport is asked with the implicit root (no `root`), at least half the field in it, and Chrome's
@@ -309,12 +308,12 @@ test("a card fill: only in a provider's card document, only where the person cho
   assert.equal(content.match(/findCardForms\(s, \{ numberless: cardBox, hintsOnly: hostedCardPage \}\)/g)?.length, 2);
   assert.ok(!/findCardForms\(s, \{ numberless: cardBox \}\)/.test(content));
   assert.match(detect, /if \(!numberless && !fields\.some\(\(f\) => f\.cardKind === "cardnumber"\)\) return null;/);
-  // Round-13 review: a provider's hosted page (its card document as the top-level page) takes card fields by their
+  // A provider's hosted page (its card document as the top-level page) takes card fields by their
   // autocomplete hint only, one per kind, never by name or label.
   assert.match(content, /const hostedCardPage = cardBox && isTop;/);
   assert.match(detect, /const built = opts\.hintsOnly === true \? buildHostedCardForm\(g\.form, g\.container, g\.fields\) : buildCardForm\(g\.form, g\.container, g\.fields, opts\.numberless === true\);/);
   assert.match(detect, /const kinds = hostedCardKinds\(fields\.map\(\(f\) => f\.input\.getAttribute\("autocomplete"\)\)\);/);
-  // The page-geometry rules the owner's decision replaced are gone, not left unused.
+  // The page-geometry rules that were replaced are gone, not left unused.
   for (const gone of ["framesAgainst", "cardFillAgainst", "framesUpChain", "frameChainSeen", "frameContentMapping", "providerCardFramesHere", "cardEntryHost", "styleDigest", "remeasureAfterBlur", "refusedChoice", "everyElement", "paymentProvider"]) {
     assert.ok(!content.includes(gone), `content.ts: ${gone}`);
   }
@@ -329,13 +328,13 @@ test("the worker: a card only to a provider's card document, by the origin the b
   assert.match(info, /const index = typeof a === "number" && Number\.isInteger\(a\) && a >= 0 && a < msg\.forms\.length \? a : null;/, "an index out of range is no choice");
   // L7: every new choice is stamped; a later report keeps a choice the record holds and never brings one back.
   assert.match(info, /const anchorAt = index === null \? undefined : msg\.choseNow === true \? Date\.now\(\) : typeof was\?\.anchor === "number" \? was\.anchorAt : undefined;/);
-  // Round-11 review: a new choice of a kind lets go of that kind's choices in the other frames of its payment form (round
-  // 13: never another form's), which are told.
+  // A new choice of a kind lets go of that kind's choices in the other frames of its payment form (never another
+  // form's), which are told.
   assert.match(info, /for \(const other of supersededChoices\(reg, frameId, msg\.forms\[anchor\]!, anchorAt\)\) letChoiceGo\(tabId, reg, other\);/);
   const letGo = background.slice(background.indexOf("function letChoiceGo("), background.indexOf("async function clearCardChoices("));
   assert.match(letGo, /const \{ anchorAt: _gone, \.\.\.kept \} = r;\s*reg\[frameId\] = \{ \.\.\.kept, anchor: null \};/);
   assert.match(letGo, /const drop: TabMsg = \{ type: "dropCardChoice" \};\s*void chrome\.tabs\.sendMessage\(tabId, drop, \{ frameId \}\)/);
-  // Round-13 review: Start over, from the popup only, lets every choice in the active tab go.
+  // Start over, from the popup only, lets every choice in the active tab go.
   const clear = background.slice(background.indexOf("async function clearCardChoices("), background.indexOf("/**", background.indexOf("async function clearCardChoices(")));
   assert.match(clear, /if \(sender\.tab !== undefined\) return \{ ok: false \};/);
   assert.match(clear, /for \(const frameId of framesWithChoices\(reg\)\) letChoiceGo\(tab\.id, reg, frameId\);/);
@@ -343,7 +342,7 @@ test("the worker: a card only to a provider's card document, by the origin the b
   // a fill reads; the frames' ancestor origins are each frame's own report of what the browser lists for it.
   assert.match(info, /if \(frameId === 0\) \{\s*heard\.top = true;[\s\S]*?heard\.hints = /);
   assert.match(info, /reg\[frameId\] = \{\s*origin, forms: msg\.forms, anchor, \.\.\.\(anchorAt !== undefined \? \{ anchorAt \} : \{\}\),[\s\S]*?ancestors: ancestorsOf\(msg\.ancestors\), parent: parentOf\(msg\.parentFrameId\), account: accountOf\(msg\.account\),\s*\.\.\.\(typeof msg\.shown === "boolean" \? \{ shown: msg\.shown \} : \{\}\),\s*\};/);
-  // Round-13 review, Safari: whether the browser set sender.origin for the last provider frame, for the popup's Details
+  // review, Safari: whether the browser set sender.origin for the last provider frame, for the popup's Details
   // only. The frame's own URL is read for that line and nothing else.
   assert.match(info, /const byUrl = webOriginOfUrl\(sender\.url\);\s*if \(byUrl !== null && isCardProviderOrigin\(byUrl\)\) providerFrameDiag = /);
   assert.equal(background.match(/providerFrameDiag/g)?.length, 3, "declared, set there, and read by serverDiag only");
@@ -360,7 +359,7 @@ test("the worker: a card only to a provider's card document, by the origin the b
   assert.match(chip, /if \(!isCardProviderOrigin\(origin\)\) return no;/);
   assert.match(chip, /if \(rec\.origin !== origin \|\| !mayReceiveCard\(rec\)\) return no;/);
   const fill = background.slice(background.indexOf("async function fillCardFromPopup("), background.indexOf("async function revealCardForFill("));
-  // Round-12 review: a provider frame the page shows that has not reported refuses (the page's hint can only refuse).
+  // A provider frame the page shows that has not reported refuses (the page's hint can only refuse).
   assert.match(fill, /let plan = cardFillPlan\(records\(\), Date\.now\(\), providerFrameNotAllowed\(tabId\)\);/);
   assert.match(fill, /if \(plan\.reason === "unreported"\) \{[\s\S]{0,250}?return \{ ok: false, code: "provider_not_allowed", allowOrigin: plan\.origin,/);
   assert.match(fill, /if \(plan\.reason === "duplicate_kind"\) return \{ ok: false, code: "duplicate_fields",/, "two provider frames offering one kind: no fill at all");

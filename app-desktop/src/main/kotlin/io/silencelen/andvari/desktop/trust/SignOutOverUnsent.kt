@@ -23,8 +23,8 @@ import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignOutCheck
 import kotlinx.coroutines.Job
 
-// No copy on this computer is deleted over changes that were not sent without the person being told how many (the rule
-// of 2026-11-17, design §4.4: a sign-out deletes this computer's copy). Every place that signs an account out here
+// No copy on this computer is deleted over changes that were not sent without the person being told how many (design
+// §4.4: a sign-out deletes this computer's copy). Every place that signs an account out here
 // (Settings, the lock screen, an account its server signed out and this computer kept, the invitation for another
 // server, whose switch signs out) asks through one [SignOutAsk]: it reads the shared code's check when its confirmation
 // opens; with changes waiting it shows how many are lost, offers to send them first, and only a second confirmation

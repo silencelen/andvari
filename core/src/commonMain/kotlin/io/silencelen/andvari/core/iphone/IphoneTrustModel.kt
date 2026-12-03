@@ -11504,7 +11504,12 @@ class IphoneTrustModel(
      * engine gave none). The model makes a new object at every opening and for every check it reads that is not the one
      * shown, so that the object on show is the very state the person reads, and the hold counts from its first sight.
      */
-    class ForgetServerAsk internal constructor(val instance: InstanceSnapshot, val check: ForgetServerCheck?)
+    class ForgetServerAsk internal constructor(
+        val instance: InstanceSnapshot,
+        val check: ForgetServerCheck?,
+        /** The opened link whose page the question was opened from; null for every other place. */
+        internal val link: OpenedInvite.ServerChanged? = null,
+    )
 
     private val forgetServerAskFlow = MutableStateFlow<ForgetServerAsk?>(null)
 
@@ -11521,14 +11526,30 @@ class IphoneTrustModel(
      * vault is open: the server on show, while its page is the page drawn ([forgetServerPage], with no screen of the
      * account's in front of the vault's pages: Settings, or the vault's own page with nothing over it for a stopped or
      * damaged card and for a move to an address this device already holds); Back, another page, a lock, a sign-out or
-     * another card ends it.
+     * another card ends it. Where [link] is given, the question belongs to the page of that opened link, whose server
+     * changed: it stands only while that very link, with [instance] its server, is the page drawn
+     * ([openedChangedOnShow]); a lock, the link put away or another link on show ends it.
      */
-    private fun forgetServerOnShow(s: AppSnapshot, instance: InstanceSnapshot): Boolean = when (s.phase) {
-        AppPhase.ENTRY -> (s.entry as? EntryScreen.ServerChanged)?.instance === instance
-        AppPhase.LOCKED -> s.locked != null && s.instance === instance && instance.card is InstanceCardState.Damaged
-        AppPhase.UNLOCKED -> s.instance === instance && IphoneVaultRows.shows(placeOf(s), s) && forgetServerPage(instance) != null
+    private fun forgetServerOnShow(s: AppSnapshot, instance: InstanceSnapshot, link: OpenedInvite.ServerChanged?): Boolean = when (s.phase) {
+        AppPhase.ENTRY -> link == null && (s.entry as? EntryScreen.ServerChanged)?.instance === instance
+        AppPhase.LOCKED -> link == null && s.locked != null && s.instance === instance && instance.card is InstanceCardState.Damaged
+        AppPhase.UNLOCKED -> if (link != null) {
+            link.instance === instance && openedChangedOnShow(s) === link
+        } else {
+            s.instance === instance && IphoneVaultRows.shows(placeOf(s), s) && forgetServerPage(instance) != null
+        }
         else -> false
     }
+
+    /** The opened link whose server changed, while its page is the page drawn over [s]; null otherwise. */
+    private fun openedChangedOnShow(s: AppSnapshot): OpenedInvite.ServerChanged? {
+        if (s.phase != AppPhase.UNLOCKED || !IphoneOpenedRows.shows(placeOf(s), s)) return null
+        return s.account?.opened as? OpenedInvite.ServerChanged
+    }
+
+    /** The opened link on show whose page draws [instance]'s card, where a question for [instance] opens on that page. */
+    private fun openedLinkOf(s: AppSnapshot, instance: InstanceSnapshot): OpenedInvite.ServerChanged? =
+        openedChangedOnShow(s)?.takeIf { it.instance === instance }
 
     /**
      * While the vault is open, the page "Forget this server" for [instance] is drawn on, with the content handed now and
@@ -11576,7 +11597,7 @@ class IphoneTrustModel(
         val asked = forgetServerAskFlow.value ?: return false
         if (asked.check?.backupOffered != true) return false
         val s = snapshotOrNull() ?: return false
-        return s.phase == AppPhase.UNLOCKED && forgetServerOnShow(s, asked.instance) && vaultPageDrawn() != null
+        return s.phase == AppPhase.UNLOCKED && asked.link == null && forgetServerOnShow(s, asked.instance, null) && vaultPageDrawn() != null
     }
 
     /**
@@ -11588,8 +11609,10 @@ class IphoneTrustModel(
         return forgetServerOpens(s, instance)
     }
 
-    private fun forgetServerOpens(s: AppSnapshot, instance: InstanceSnapshot): Boolean =
-        forgetServerOnShow(s, instance) && !forgetServerContentBusy(s, instance)
+    private fun forgetServerOpens(s: AppSnapshot, instance: InstanceSnapshot): Boolean {
+        val link = openedLinkOf(s, instance)
+        return forgetServerOnShow(s, instance, link) && !forgetServerContentBusy(s, instance, link)
+    }
 
     /** Show [ask] as the question's state: its first sight is noted with the clock now. */
     private fun showForgetServer(ask: ForgetServerAsk) {
@@ -11617,19 +11640,21 @@ class IphoneTrustModel(
     fun askToForgetServer(instance: InstanceSnapshot) {
         val s = snapshotOrNull() ?: return
         if (!forgetServerOpens(s, instance)) return
+        val link = openedLinkOf(s, instance)
         val read = readForgetServerCheck(instance) ?: return
         contained {
             openAsk(AskKind.FORGET_SERVER, s)
-            showForgetServer(ForgetServerAsk(instance, read.check))
+            showForgetServer(ForgetServerAsk(instance, read.check, link))
         }
     }
 
     /**
      * With the vault open ([s]), the content the question's page for [instance] is drawn for ([forgetServerPage]) is busy,
-     * or that page is not the one drawn: the question's presses wait for it, as the page's own presses do.
+     * or that page is not the one drawn: the question's presses wait for it, as the page's own presses do. The page of
+     * an opened [link] draws no content: only the engine's own busy holds its presses there.
      */
-    private fun forgetServerContentBusy(s: AppSnapshot, instance: InstanceSnapshot): Boolean =
-        s.phase == AppPhase.UNLOCKED && forgetServerPage(instance)?.second?.busy != false
+    private fun forgetServerContentBusy(s: AppSnapshot, instance: InstanceSnapshot, link: OpenedInvite.ServerChanged?): Boolean =
+        s.phase == AppPhase.UNLOCKED && link == null && forgetServerPage(instance)?.second?.busy != false
 
     /** The person backs out of the question: nothing is forgotten. */
     fun cancelForgetServer() {
@@ -11642,13 +11667,13 @@ class IphoneTrustModel(
      */
     private fun followForgetServer(s: AppSnapshot, refresh: Boolean) {
         val asked = forgetServerAskFlow.value ?: return
-        if (askKind != AskKind.FORGET_SERVER || !forgetServerOnShow(s, asked.instance)) {
+        if (askKind != AskKind.FORGET_SERVER || !forgetServerOnShow(s, asked.instance, asked.link)) {
             closeAsks()
             return
         }
         if (!refresh) return
         val read = readForgetServerCheck(asked.instance) ?: return
-        if (read.check !== asked.check) showForgetServer(ForgetServerAsk(asked.instance, read.check))
+        if (read.check !== asked.check) showForgetServer(ForgetServerAsk(asked.instance, read.check, asked.link))
     }
 
     /**
@@ -11687,25 +11712,29 @@ class IphoneTrustModel(
             return null
         }
         val s = snapshotOrNull() ?: return null
-        if (!forgetServerOnShow(s, ask.instance)) {
+        val link = ask.link
+        if (!forgetServerOnShow(s, ask.instance, link)) {
             closeAsks()
             return null
         }
-        if (forgetServerContentBusy(s, ask.instance)) return null
+        if (forgetServerContentBusy(s, ask.instance, link)) return null
         val read = readForgetServerCheck(ask.instance) ?: return null
         if (read.check !== ask.check) {
-            showForgetServer(ForgetServerAsk(ask.instance, read.check))
+            showForgetServer(ForgetServerAsk(ask.instance, read.check, link))
             return null
         }
         if (!forgetServerHoldOver()) return null
         val check = read.check
-        if (check != null && check.backupOffered && s.phase != AppPhase.UNLOCKED) return null
+        // The page of an opened link draws no backup press beside the yes, as the screens of a closed vault draw none.
+        if (check != null && check.backupOffered && (s.phase != AppPhase.UNLOCKED || link != null)) return null
         val confirmed = check?.takeIf { it.needsConfirmation }
         val instance = ask.instance
-        return runEndJob(true, null, {
+        // Forgetting the server of an opened link leaves the session at its own server: not the person's own end.
+        val personsEnd = link == null
+        return runEndJob(personsEnd, null, {
             if (confirmed != null) this.instance.forgetServerConfirmed(confirmed) else this.instance.forgetServer(instance)
         }, { r -> if (SignOutAsk.notConfirmed(r)) null else wordsFor(r) }) { r ->
-            personEndAnswered(r.done)
+            if (personsEnd) personEndAnswered(r.done)
             if (r.done) {
                 if (forgetServerAskFlow.value?.instance === instance) closeAsks()
             } else if (r == PlainResult.STALE || SignOutAsk.notConfirmed(r)) {
@@ -11717,14 +11746,15 @@ class IphoneTrustModel(
 
     /** After a refusal: the question for [instance], where it is still open, shows the check that holds now as a new state. */
     private fun forgetServerAgain(instance: InstanceSnapshot) {
-        if (askKind != AskKind.FORGET_SERVER || forgetServerAskFlow.value?.instance !== instance) return
+        val asked = forgetServerAskFlow.value ?: return
+        if (askKind != AskKind.FORGET_SERVER || asked.instance !== instance) return
         val s = snapshotOrNull()
-        if (s == null || !askHolds(AskKind.FORGET_SERVER) || !forgetServerOnShow(s, instance)) {
+        if (s == null || !askHolds(AskKind.FORGET_SERVER) || !forgetServerOnShow(s, instance, asked.link)) {
             closeAsks()
             return
         }
         val read = readForgetServerCheck(instance) ?: return
-        showForgetServer(ForgetServerAsk(instance, read.check))
+        showForgetServer(ForgetServerAsk(instance, read.check, asked.link))
     }
 
     // ---- "Forget the server at the new address", for a move to an address this device already pins ----
@@ -11738,7 +11768,12 @@ class IphoneTrustModel(
      * server there ([check]; null where the engine gave none). The model makes a new object at every opening and for every
      * check it reads that is not the one shown, so that the object on show is the very state the person reads.
      */
-    class ForgetOtherServerAsk internal constructor(val card: InstanceCardState.Moved, val check: ForgetServerCheck?)
+    class ForgetOtherServerAsk internal constructor(
+        val card: InstanceCardState.Moved,
+        val check: ForgetServerCheck?,
+        /** The opened link whose page the question was opened from; null for every other place. */
+        internal val link: OpenedInvite.ServerChanged? = null,
+    )
 
     private val forgetOtherAskFlow = MutableStateFlow<ForgetOtherServerAsk?>(null)
 
@@ -11752,20 +11787,31 @@ class IphoneTrustModel(
      * [card] is a move to an address this device pins, and the card on show, told apart by identity: of the
      * server-changed screen [s] shows in the entry phase; or, while the vault is open, of the server on show while the
      * vault's own page stands with nothing over it ([vaultPageDrawn]), where the card draws the question. Another page, a
-     * lock, a sign-out or another card ends it.
+     * lock, a sign-out or another card ends it. Where [link] is given, the question belongs to the page of that opened
+     * link, whose server changed: it stands only while that very link, with [card] its server's card, is the page drawn
+     * ([openedChangedOnShow]); a lock, the link put away or another link on show ends it.
      */
-    private fun forgetOtherOnShow(s: AppSnapshot, card: InstanceCardState.Moved): Boolean = card.alreadyPinnedThere && when (s.phase) {
-        AppPhase.ENTRY -> (s.entry as? EntryScreen.ServerChanged)?.instance?.card === card
-        AppPhase.UNLOCKED -> s.instance?.card === card && IphoneVaultRows.shows(placeOf(s), s) && vaultPageDrawn() != null
+    private fun forgetOtherOnShow(s: AppSnapshot, card: InstanceCardState.Moved, link: OpenedInvite.ServerChanged?): Boolean = card.alreadyPinnedThere && when (s.phase) {
+        AppPhase.ENTRY -> link == null && (s.entry as? EntryScreen.ServerChanged)?.instance?.card === card
+        AppPhase.UNLOCKED -> if (link != null) {
+            link.instance.card === card && openedChangedOnShow(s) === link
+        } else {
+            s.instance?.card === card && IphoneVaultRows.shows(placeOf(s), s) && vaultPageDrawn() != null
+        }
         else -> false
     }
 
+    /** The opened link on show whose page draws [card], where the question for [card] opens on that page. */
+    private fun openedLinkOf(s: AppSnapshot, card: InstanceCardState.Moved): OpenedInvite.ServerChanged? =
+        openedChangedOnShow(s)?.takeIf { it.instance.card === card }
+
     /**
      * With the vault open ([s]), the content of the vault's own page is busy, or that page is not the one drawn: the
-     * question's presses wait for it, as the page's own presses do.
+     * question's presses wait for it, as the page's own presses do. The page of an opened [link] draws no content: only
+     * the engine's own busy holds its presses there.
      */
-    private fun forgetOtherContentBusy(s: AppSnapshot): Boolean =
-        s.phase == AppPhase.UNLOCKED && vaultPageDrawn()?.second?.busy != false
+    private fun forgetOtherContentBusy(s: AppSnapshot, link: OpenedInvite.ServerChanged?): Boolean =
+        s.phase == AppPhase.UNLOCKED && link == null && vaultPageDrawn()?.second?.busy != false
 
     /**
      * The press "Forget the server at the new address" for [card] would open its question now
@@ -11776,8 +11822,10 @@ class IphoneTrustModel(
         return forgetOtherOpens(s, card)
     }
 
-    private fun forgetOtherOpens(s: AppSnapshot, card: InstanceCardState.Moved): Boolean =
-        forgetOtherOnShow(s, card) && !forgetOtherContentBusy(s)
+    private fun forgetOtherOpens(s: AppSnapshot, card: InstanceCardState.Moved): Boolean {
+        val link = openedLinkOf(s, card)
+        return forgetOtherOnShow(s, card, link) && !forgetOtherContentBusy(s, link)
+    }
 
     /** Show [ask] as that question's state: its first sight is noted with the clock now. */
     private fun showForgetOther(ask: ForgetOtherServerAsk) {
@@ -11806,10 +11854,11 @@ class IphoneTrustModel(
     fun askToForgetOtherServer(card: InstanceCardState.Moved) {
         val s = snapshotOrNull() ?: return
         if (!forgetOtherOpens(s, card)) return
+        val link = openedLinkOf(s, card)
         val read = readForgetOtherCheck(card) ?: return
         contained {
             openAsk(AskKind.FORGET_OTHER_SERVER, s)
-            showForgetOther(ForgetOtherServerAsk(card, read.check))
+            showForgetOther(ForgetOtherServerAsk(card, read.check, link))
         }
     }
 
@@ -11824,13 +11873,13 @@ class IphoneTrustModel(
      */
     private fun followForgetOther(s: AppSnapshot, refresh: Boolean) {
         val asked = forgetOtherAskFlow.value ?: return
-        if (askKind != AskKind.FORGET_OTHER_SERVER || !forgetOtherOnShow(s, asked.card)) {
+        if (askKind != AskKind.FORGET_OTHER_SERVER || !forgetOtherOnShow(s, asked.card, asked.link)) {
             closeAsks()
             return
         }
         if (!refresh) return
         val read = readForgetOtherCheck(asked.card) ?: return
-        if (read.check !== asked.check) showForgetOther(ForgetOtherServerAsk(asked.card, read.check))
+        if (read.check !== asked.check) showForgetOther(ForgetOtherServerAsk(asked.card, read.check, asked.link))
     }
 
     /** As [forgetServerHoldOver], for the state of this question. */
@@ -11868,14 +11917,14 @@ class IphoneTrustModel(
             return null
         }
         val s = snapshotOrNull() ?: return null
-        if (!forgetOtherOnShow(s, ask.card)) {
+        if (!forgetOtherOnShow(s, ask.card, ask.link)) {
             closeAsks()
             return null
         }
-        if (forgetOtherContentBusy(s)) return null
+        if (forgetOtherContentBusy(s, ask.link)) return null
         val read = readForgetOtherCheck(ask.card) ?: return null
         if (read.check !== ask.check) {
-            showForgetOther(ForgetOtherServerAsk(ask.card, read.check))
+            showForgetOther(ForgetOtherServerAsk(ask.card, read.check, ask.link))
             return null
         }
         if (!forgetOtherHoldOver()) return null
@@ -11895,14 +11944,15 @@ class IphoneTrustModel(
 
     /** After a refusal: the question for [card], where it is still open, shows the check that holds now as a new state. */
     private fun forgetOtherAgain(card: InstanceCardState.Moved) {
-        if (askKind != AskKind.FORGET_OTHER_SERVER || forgetOtherAskFlow.value?.card !== card) return
+        val asked = forgetOtherAskFlow.value ?: return
+        if (askKind != AskKind.FORGET_OTHER_SERVER || asked.card !== card) return
         val s = snapshotOrNull()
-        if (s == null || !askHolds(AskKind.FORGET_OTHER_SERVER) || !forgetOtherOnShow(s, card)) {
+        if (s == null || !askHolds(AskKind.FORGET_OTHER_SERVER) || !forgetOtherOnShow(s, card, asked.link)) {
             closeAsks()
             return
         }
         val read = readForgetOtherCheck(card) ?: return
-        showForgetOther(ForgetOtherServerAsk(card, read.check))
+        showForgetOther(ForgetOtherServerAsk(card, read.check, asked.link))
     }
 
     /**

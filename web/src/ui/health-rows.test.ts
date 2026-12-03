@@ -121,7 +121,7 @@ describe("Health duplicates — every row names its vault, and so does the confi
 });
 
 /**
- * The differs resolution + dismissal (owner decisions 2026-08-18) — rendering obligations that
+ * The differs resolution + dismissal — rendering obligations that
  * go with the planKeep/planDismiss pins in duplicates.test.ts.
  */
 describe("Health duplicates — the differs resolution keeps its promises on screen", () => {

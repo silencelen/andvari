@@ -1,5 +1,5 @@
 // node --test (see version.test.ts). Each code a surface renders reads the line named for it in errors.ts (E1-3/E1-5/
-// E1-7). Lines are named by their constants, never by their words: the owner's words go into those constants by a tool
+// E1-7). Lines are named by their constants, never by their words: the final words go into those constants by a tool
 // at any time, and a test that pinned a placeholder's words would turn red that day although nothing is wrong.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";

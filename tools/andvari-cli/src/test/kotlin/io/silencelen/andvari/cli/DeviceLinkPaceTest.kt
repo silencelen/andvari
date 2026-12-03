@@ -32,9 +32,12 @@ class DeviceLinkPaceTest {
 
     /**
      * `link-device show` on [me], whose person types the code after [typing] returns, and `link-device` on a new device
-     * through [p]: both runs, the new device's first.
+     * through [p], going by [newClock]: both runs, the new device's first, each within [boundMs].
      */
-    private fun link(w: CliWorld, p: LyingProxy, me: File, showDial: String? = null, typing: () -> Unit): Pair<CliRun, CliRun> {
+    private fun link(
+        w: CliWorld, p: LyingProxy, me: File, showDial: String? = null, newClock: () -> Long = w.s::now, boundMs: Long = 6 * 60_000L,
+        typing: () -> Unit,
+    ): Pair<CliRun, CliRun> {
         val shown = ByteArrayOutputStream()
         val joined = ByteArrayOutputStream()
         val shownEnv: (String) -> String? = { n ->
@@ -54,10 +57,10 @@ class DeviceLinkPaceTest {
             val linkFile = File(w.tmp, "device-link-paced.txt").also { it.writeText(url) }
             val joining = pool.submit<CliRun> {
                 CliRun.run(w.s, File(w.tmp, "new"), "link-device", "--link-file", linkFile.path, "--trust-card", w.card0, origin = null,
-                    out = joined, dial = p.address)
+                    out = joined, dial = p.address, clock = newClock)
             }
-            val n = joining.get(6, TimeUnit.MINUTES)
-            return n to show.get(6, TimeUnit.MINUTES)
+            val n = joining.get(boundMs, TimeUnit.MILLISECONDS)
+            return n to show.get(boundMs, TimeUnit.MILLISECONDS)
         } finally {
             slow.close()
             pool.shutdownNow()
@@ -145,10 +148,7 @@ class DeviceLinkPaceTest {
                     Await.until("the new device's next check to be refused", 60_000, { "the proxy: ${p.timed}" }) {
                         synchronized(p.timed) { p.timed.lastOrNull()?.takeIf { it.endsWith("-> 429") } }
                     }
-                    // The time the server named passes, on the clock the server and both devices go by.
-                    val named = synchronized(p.retryAfters) { p.retryAfters.last { it.first.contains("/poll") }.second.trim().toLong() }
-                    s.advance((named + 1) * 1000)
-                    Unit
+                    waitOutTheNamedTime(s, p)
                 }
                 assertNotNull(waits, "the address's checks were used up")
                 val named = synchronized(p.retryAfters) { p.retryAfters.first { it.first.contains("/poll") }.second.trim().toLong() }
@@ -159,6 +159,81 @@ class DeviceLinkPaceTest {
                 assertFalse(n.err.contains("be reached") || n.err.contains(KEY_LINK_TOO_MANY), n.err)
             }
         }
+    }
+
+    /**
+     * The same refusal, read by the new device only after the server's clock has moved on: the proxy has sent the 429, and
+     * the new device takes its wait from the clock once that clock has gone past the moment of the refusal (on a busy
+     * machine its thread can come to the answer that late). The link still waits only the time the server named and then
+     * finishes.
+     */
+    @Test fun aRefusalReadAfterTheClockMovedOnStillEndsItsWait() {
+        TestServer().use { s ->
+            LyingProxy(s).use { p ->
+                val w = CliWorld(s)
+                val me = w.account("me@example.org")
+                val http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
+                val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+                val refusedAt = java.util.concurrent.atomic.AtomicLong(-1)
+                // The proxy notes the server's clock as it passes the new device's refused check on.
+                p.retryAfterAs = { v -> if (armed.get()) refusedAt.compareAndSet(-1, s.now()); v }
+                // The new device's clock: past that refusal, it gives no reading before the server's clock has moved on.
+                val lateClock: () -> Long = {
+                    val at = refusedAt.get()
+                    if (at >= 0) Await.until("the server's clock to move past the refusal", 120_000, { "the clock: ${s.now()}" }) { s.now().takeIf { it > at } }
+                    s.now()
+                }
+                val (n, e) = link(w, p, me, newClock = lateClock, boundMs = 150_000) {
+                    val linkId = synchronized(p.seen) { p.seen.firstNotNullOf { Regex("/device-links/([^/?]+)/poll").find(it)?.groupValues?.get(1) } }
+                    for (i in 1..80) {
+                        val r = http.send(HttpRequest.newBuilder(URI.create("${s.origin}/api/v1/device-links/$linkId/poll"))
+                            .POST(HttpRequest.BodyPublishers.ofString("{}")).header("Content-Type", "application/json").build(),
+                            HttpResponse.BodyHandlers.ofString())
+                        if (r.statusCode() == 429) break
+                    }
+                    armed.set(true)
+                    Await.until("the new device's next check to be refused", 60_000, { "the proxy: ${p.timed}" }) {
+                        synchronized(p.timed) { p.timed.lastOrNull()?.takeIf { it.endsWith("-> 429") } }
+                    }
+                    waitOutTheNamedTime(s, p)
+                }
+                assertTrue(refusedAt.get() >= 0, "the new device's check was refused: ${p.timed}")
+                val named = synchronized(p.retryAfters) { p.retryAfters.last { it.first.contains("/poll") }.second.trim().toLong() }
+                assertEquals(0, n.code, n.out + n.err)
+                assertTrue(n.out.contains("linked: this device is"), n.out)
+                assertTrue(e.out.contains("approved"), e.out)
+                assertTrue(n.err.contains(fill(LINK_WAITS, s.origin, seconds(named))), n.err)
+            }
+        }
+    }
+
+    /**
+     * The time the server named for the new device's refused check (the 429 the proxy passed last) passes on the clock the
+     * server and both devices go by: the clock moves a second at a time until the new device asks again. Never one move of
+     * the named time: the proxy shows the 429 once its answer is sent, which can be before the new device has read it and
+     * taken its wait from the clock, and a move made then falls inside that wait, which then never ends. The clock moves
+     * a second every [Await.POLL_MS] times [PROBES_A_SECOND] of real time (a minute's wait in about fifteen seconds), and
+     * at most [MOST_MOVED_MS], within the link's own time.
+     */
+    private fun waitOutTheNamedTime(s: TestServer, p: LyingProxy) {
+        val passed = synchronized(p.timed) { p.timed.size }
+        var moved = 0L
+        var probes = 0
+        Await.until("the new device to ask again once the server's wait had passed", 120_000, { "the clock moved $moved ms; the proxy: ${p.timed}" }) {
+            if (synchronized(p.timed) { p.timed.size > passed }) Unit
+            else {
+                if (probes++ % PROBES_A_SECOND == 0 && moved < MOST_MOVED_MS) { s.advance(1000); moved += 1000 }
+                null
+            }
+        }
+    }
+
+    private companion object {
+        /** How far [waitOutTheNamedTime] moves the clock at most: past any wait the server names for a check (a minute). */
+        const val MOST_MOVED_MS = 200_000L
+
+        /** How many of [Await]'s probes go by for each second [waitOutTheNamedTime] moves the clock. */
+        const val PROBES_A_SECOND = 5
     }
 
     /**

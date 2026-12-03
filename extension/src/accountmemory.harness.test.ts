@@ -1,5 +1,4 @@
-// Which account an address is, and each account's identity key, as the extension knows them at a server (decided on
-// 2026-11-17; accountmemory.ts). Before, the extension kept neither: at a fresh sign-in it took the same account under
+// Which account an address is, and each account's identity key, as the extension knows them at a server (accountmemory.ts). Before, the extension kept neither: at a fresh sign-in it took the same account under
 // another key, and another account under a known address, without a word. Driven through the real background worker
 // (testing/bgharness.ts) against a fake server that can delete an account and make it again, or serve it under another key.
 import { strict as assert } from "node:assert";

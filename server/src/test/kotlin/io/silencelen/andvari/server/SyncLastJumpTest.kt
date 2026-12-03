@@ -14,8 +14,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 /**
- * The sync answer serves the number of the last jump of `andvari admin restored` on this database (decided on
- * 24 November 2026): `lastJumpRev`, on every sync, full or delta, is the value of one row of the server's own settings
+ * The sync answer serves the number of the last jump of `andvari admin restored` on this database:
+ * `lastJumpRev`, on every sync, full or delta, is the value of one row of the server's own settings
  * (`meta`), which only that command writes, and 0 where the command never ran on this database.
  */
 class SyncLastJumpTest {

@@ -59,8 +59,7 @@ export type CardStatus =
   /** The newest card changed `kind`: never followed silently. `mustUpdate` for the baked instance (no gate). */
   | { readonly kind: "kind_changed"; readonly pinned: WebPin; readonly newest: WebPin; readonly mustUpdate: boolean }
   /**
-   * Under a pin in force, the served chain failed verification (core `InstanceCardState.NotVerified`, approved entry
-   * 11): the pin stays exactly as it was and nothing stops; `verdict` names the failure, for logs only, never shown.
+   * Under a pin in force, the served chain failed verification (core `InstanceCardState.NotVerified`): the pin stays exactly as it was and nothing stops; `verdict` names the failure, for logs only, never shown.
    */
   | { readonly kind: "not_verified"; readonly pinned: WebPin; readonly verdict: string }
   /** The origin is blocked or has no pin, or a prompt is stale: `verdict` names why; the pin stays. */
@@ -80,7 +79,7 @@ export type FirstPin =
   | { readonly kind: "needs_trust_gate"; readonly origin: string; readonly name: string; readonly operatorShortFp: string; readonly ticket: TrustGateTicket }
   /**
    * The served chain failed, or an anchor did not match (`withheld`, `origin_mismatch`, `card0_mismatch`, a card verdict).
-   * For `origin_mismatch`, [cardOrigin] is the origin the newest card names (approved entry 8 shows it beside the dialed one).
+   * For `origin_mismatch`, [cardOrigin] is the origin the newest card names (shown beside the dialed one).
    */
   | { readonly kind: "refused"; readonly verdict: string; readonly cardOrigin?: string }
   /** Under an existing pin the chain moved or changed kind: handled as that first. */
@@ -192,7 +191,7 @@ export function operatorShortFp(operatorSignKey: string): string {
   return x === null ? "" : shortForm(toHexLower(sha256Sync(x)));
 }
 
-/** A first pin refused with [verdict]; an `origin_mismatch` carries the origin the newest card names (approved entry 8). */
+/** A first pin refused with [verdict]; an `origin_mismatch` carries the origin the newest card names. */
 function refusedFirst(verdict: string, cards: readonly VerifiedCard[]): FirstPin {
   const newest = cards[cards.length - 1];
   return verdict === "origin_mismatch" && newest !== undefined ? { kind: "refused", verdict, cardOrigin: newest.fields.origin } : { kind: "refused", verdict };
@@ -300,7 +299,7 @@ export class PinStore {
     const f = await this.fetch(origin);
     if (f.kind === "unreachable") return { kind: "unreachable", error: f.error };
     // A served chain that does not verify changes nothing: the pin stays, nothing is followed and nothing stops (core
-    // EngineInstance maps `CardStatus.Refused` to `NotVerified`; approved entry 11).
+    // EngineInstance maps `CardStatus.Refused` to `NotVerified`).
     if (f.kind === "refused") return f.verdict === "withheld" ? { kind: "withheld", pinned: st.pin } : { kind: "not_verified", pinned: st.pin, verdict: f.verdict };
     const status = judgeChain(st.pin, f.cards, this.baked);
     if (status.kind === "fork") this.put(st.pin, true);

@@ -5,7 +5,7 @@ import * as C from "./copy";
 import { fill, LINK_REQUIRED_WEB, LINK_REQUIRED_WEB_TITLE } from "./copy";
 
 /**
- * The wording the owner approved on 2026-11-15 (the copy page's entries), as the web shows it. Each entry the web held
+ * The approved wording, as the web shows it. Each line the web held
  * as a PLACEHOLDER carries the approved title and body word for word, and no longer carries the mark.
  */
 

@@ -314,7 +314,7 @@ test("cards are listed masked, and a card ask keeps only the fields that were as
 test("the Safari worker fills a card only into a payment provider's box, only by the popup's grants, and asks the app only for each frame's fields", () => {
   const bg = readFileSync(new URL("./background.ts", import.meta.url), "utf8");
   const fill = bg.slice(bg.indexOf("async function fillCardFromPopup("), bg.indexOf("async function revealCardForFill("));
-  // Owner decision 2026-11-14, round-11 review: grants are minted only for the provider frames holding the person's
+  // Grants are minted only for the provider frames holding the person's
   // choices, and only when they are the frames the popup showed. Every provider origin is https (cardproviders.test.ts),
   // so no card goes to a plain-http page.
   const plan = fill.indexOf("let plan = cardFillPlan(records(), Date.now(), providerFrameNotAllowed(tabId));");

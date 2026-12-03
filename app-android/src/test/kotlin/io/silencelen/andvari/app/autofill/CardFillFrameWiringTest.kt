@@ -34,7 +34,7 @@ class CardFillFrameWiringTest {
 
     @Test
     fun everyCardPlanIsScopedToTheFocusedFrame() {
-        // Android review 1, ruling 1: the card rows (and so the headroom count) and the card confirm's result are
+        // The card rows (and so the headroom count) and the card confirm's result are
         // planned in FillPlan, the one place CardFill.plan is called.
         val plan = code("FillPlan.kt")
         val calls = Regex("CardFill\\.plan\\(([^)]*)\\)").findAll(plan).map { it.groupValues[1] }.toList()

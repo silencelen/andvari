@@ -133,7 +133,7 @@ test("A16: every storage.session write in the worker goes through the seal or th
     const keys = [...arg.matchAll(/\[\s*([A-Za-z_]+)\s*\]\s*:/g)].map((k) => k[1]!);
     assert.ok(keys.length > 0, l.trim());
     // kFork: the per-origin `forkSeen` marker. LOST_KEY: `capturesLost`, the number of
-    // captures a lock nobody was asked about deleted (design §4.4, decided on 2026-11-17).
+    // captures a lock nobody was asked about deleted (design §4.4).
     for (const k of keys) assert.ok(["NKEY", "kQuiet", "kLast", "kFork", "LOST_KEY"].includes(k), `plainSession.set writes ${k}, which is not in the plain inventory`);
   }
   assert.equal((bg.match(/plainSession\s*\.\s*set\(/g) ?? []).length, plainSets.length, "one plain write per line");

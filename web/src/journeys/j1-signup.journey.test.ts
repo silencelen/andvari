@@ -121,7 +121,7 @@ describe.skipIf(skip !== null)("journey 1: sign-up and sign-in on a public insta
     expect(devices.map((d) => d.how).sort()).toEqual(["password", "registered"]);
     expect(devices.find((d) => d.current)?.deviceId).toBe(fresh.session.deviceId);
     // The mail names the kind of app in the server's own words and, after them, the name the browser gave itself, in
-    // quotation marks and marked as the device's own words (decided on 22 November 2026).
+    // quotation marks and marked as the device's own words.
     const row = 'Device: Web browser (as the device reported it), "Safari on a Mac" (as the device named itself)';
     await inst.awaitMail(EMAIL, "new_device", 0, { containing: row });
     // The sender worker sends the outbox in the order it was queued, so a mail for the known device's sign-in, queued

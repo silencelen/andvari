@@ -182,7 +182,7 @@ async function trustedGet(key: string): Promise<unknown> {
 // known-logins digest ("knownLogins", KLKEY) — read and written only through the seal, which owns their slot names; and
 // three plain ones (NKEY, ULAST, UQUIET), through plainSession. sessionseal.ts says why each is sealed or plain.
 const NKEY = "lockNotice"; // storage.session, plain: { kind:"idle"; seconds } — F26 reason line (E1-7); { kind:"operator" } — §12.2 rule 7; { kind:"not_confirmed" } — a quick unlock that found the session unconfirmed
-// storage.session, plain: a number. Design §4.4 (decided on 2026-11-17): how many captured logins and cards a lock or a
+// storage.session, plain: a number. Design §4.4: how many captured logins and cards a lock or a
 // sign-out nobody asked for deleted unsaved (the idle lock; the full sign-out after a session the server ended for good,
 // or after the card named the account as the operator). Only the number, never a page's password; the popup says it
 // the next time it opens, once (the status read takes it).
@@ -196,7 +196,7 @@ const LOST_KEY = "capturesLost";
 // update-channel state describes ONE origin's /downloads channel (an unscoped USEQ would let one
 // origin's seq numbering poison another's anti-rollback). Every read/write goes through nsk().
 const QKEY = "quickUnlock"; // storage.session, namespaced, sealed: QuRecord (blob + counter + locked-token stash)
-// Known-logins digest (owner decision 2026-08-18; spec 01 §8.4 amendment): truncated HMACs over
+// Known-logins digest (spec 01 §8.4 amendment): truncated HMACs over
 // (site key, username) pairs — NO password material — so the LOCKED capture path can tell "a
 // re-login to something we already hold" from "a genuinely new login" (knownlogins.ts has the
 // derivation + the disclosure bound). Same compartment posture as QKEY: its own storage.session
@@ -487,7 +487,7 @@ interface TabState {
    *  the record, and a browser restart drops storage.session and the approval with it. Only ever
    *  set on a LOCKED-capture pending — doLock's [S3-lock] allow-list drops pendings wholesale, so
    *  an approval can never straddle a lock of a live session.
-   *  Locked-capture posture (owner decisions 2026-08-18): `lockedAt` stamps a pending minted
+   *  Locked-capture posture: `lockedAt` stamps a pending minted
    *  WHILE locked — it holds a plaintext page password in storage.session, so it expires
    *  unoffered after LOCKED_PENDING_TTL_MS. `quiet` marks a locked capture whose (site, user)
    *  pair the known-logins digest recognized: no banner while locked; the unlock-time dedupe in
@@ -499,7 +499,7 @@ interface TabState {
   /** S3 per-frame card-form registry: frameId → { the origin the browser reports for the frame (cardrelease.ts
    *  frameOriginOf), ALL its card forms' kinds in document order (Tier 2 §2), the form holding the field the person
    *  chose there and when }. METADATA ONLY (never card values). Only a frame whose origin is a payment provider's
-   *  card-entry origin (cardproviders.ts) ever receives a card (owner decision 2026-11-14); the others' records only
+   *  card-entry origin (cardproviders.ts) ever receives a card; the others' records only
    *  let the popup say why it copies instead. Cleared with the tab (onRemoved / lock). [U14]: a persisted pre-update
    *  `{fields}` record is DISCARDED on read (ensureLoaded) — fail-closed, the rescan broadcast restores fresh records. */
   cardForms?: Record<number, { origin: string; forms: CardFieldKind[][]; anchor?: number | null; anchorAt?: number; ancestors?: string[] | null; parent?: number | null; account?: string | null; shown?: boolean }>;
@@ -1223,7 +1223,7 @@ atLoad("runtime.onMessage", () => chrome.runtime.onMessage.addListener((msg: Req
 /** Safari: how often each source gave a page's origin, and the last message that needed one (the popup's Details). */
 const pageOriginSeen: Record<OriginSource, number> = { origin: 0, url: 0, none: 0 };
 let pageOriginLast: string | null = null;
-/** Safari Details (round-13 review): whether the browser set `sender.origin` for the last payment provider frame. */
+/** Safari Details: whether the browser set `sender.origin` for the last payment provider frame. */
 let providerFrameDiag: string | null = null;
 
 /**
@@ -1439,7 +1439,7 @@ let cardWithheld = false;
  *  a bad signer or signature, a broken link). Not a stop: the pin stays at the last card checked, and the popup says so
  *  (before, a session's refresh swallowed this and nothing reached the popup). */
 let cardInvalid = false;
-/** "Not now" at a `kind` change (approved wording, entry 10): the notice for this card at this origin stays closed until
+/** "Not now" at a `kind` change: the notice for this card at this origin stays closed until
  *  the next unlock, and the old `kind` stays in force. Memory only: a worker restart shows the notice again, which is the
  *  side to err on. */
 let kindDeferred: { origin: string; hash: string } | null = null;
@@ -1544,7 +1544,7 @@ async function chooseServer(msg: Extract<Req, { type: "chooseServer" }>): Promis
   const served = await servedCards(origin);
   if (!served.ok) return refusedServe(served);
   const first = firstPin(served.cards, root, origin);
-  // Entry 8's wording names both addresses: the one dialed, and the one the newest card of the chain that just verified
+  // The refusal's wording names both addresses: the one dialed, and the one the newest card of the chain that just verified
   // names (never one from the page or an unverified answer).
   if (first.verdict === "origin_mismatch") return { ok: false, code: "origin_mismatch", mismatch: { dialed: origin, named: first.cardOrigin } };
   if (first.verdict !== "ok") return { ok: false, code: first.verdict };
@@ -1590,7 +1590,7 @@ async function confirmServer(msg: Extract<Req, { type: "confirmServer" }>): Prom
 }
 
 /** "Forget this server" (§12.3): remove the current server's pin and data, and choose none. The way out of a fork.
- *  The remembered email goes too (decided on 2026-11-16): after it, nothing in the browser names the account.
+ *  The remembered email goes too: after it, nothing in the browser names the account.
  *  It is one key for the whole browser, not one per server, so it goes whichever account it names; a sign-out keeps it
  *  (spec 05 A15 (c), a kept convenience). */
 async function forgetServer(): Promise<Res<"forgetServer">> {
@@ -1672,7 +1672,7 @@ async function followServerChange(msg: Extract<Req, { type: "followServerChange"
   return out;
 }
 
-/** "Not now" at the `kind` change notice (entry 10; §4.4 "until the person confirms, the client keeps using the old
+/** "Not now" at the `kind` change notice (§4.4 "until the person confirms, the client keeps using the old
  *  kind"): the notice for that pending card closes until the next unlock. Nothing is written; the pin is untouched. */
 function deferServerChange(msg: Extract<Req, { type: "deferServerChange" }>): Res<"deferServerChange"> {
   if (BUILD_TARGET === "safari") return { ok: false };
@@ -2007,7 +2007,7 @@ function syncAppServer(): Promise<Res<"appServer">> {
 
 /** One adoption at a time: the worker's own ask and an answer the popup relays can arrive together. */
 let appAdoptChain: Promise<unknown> = Promise.resolve();
-/** When the newest answer handled so far was asked for (round-5 review L8): an answer asked for earlier is stale. */
+/** When the newest answer handled so far was asked for: an answer asked for earlier is stale. */
 let newestAppAnswerAt = 0;
 
 /**
@@ -2470,7 +2470,7 @@ function gateReoffer(tabId: number, st: TabState): (PendingSave & { password: st
   return p;
 }
 
-/** Design §4.4 (decided on 2026-11-17): the captures not saved to the vault (Res<"status">.unsavedCaptures): every
+/** Design §4.4: the captures not saved to the vault (Res<"status">.unsavedCaptures): every
  *  tab's pending login save, captured while unlocked or while locked, and every tab's pending card save. */
 function unsavedCaptures(): number {
   let n = pendingCardSave.size;
@@ -2542,7 +2542,7 @@ async function doLock(reason: "idle" | "manual" | "signout" = "manual", seen?: {
   clearPendingTotp(); // and any in-flight TOTP challenge (covers sign-out; a normal lock has none)
   autoLockSeconds = DEFAULT_AUTOLOCK_SECONDS;
   clipboardClearSeconds = DEFAULT_CLIPBOARD_CLEAR_SECONDS;
-  // Design §4.4 (decided on 2026-11-17): which captures this lock deletes unsaved, counted before they go (only which
+  // Design §4.4: which captures this lock deletes unsaved, counted before they go (only which
   // tabs held one, and how many cards: nothing of what they held).
   const capturedTabs = new Set<number>();
   for (const [tabId, st] of tabs) if (st.pending !== undefined) capturedTabs.add(tabId);
@@ -2689,7 +2689,7 @@ async function doLock(reason: "idle" | "manual" | "signout" = "manual", seen?: {
   } else {
     await plainSession.remove(NKEY);
   }
-  // Design §4.4 (decided on 2026-11-17): a lock or sign-out nobody was asked about says what it deleted unsaved.
+  // Design §4.4: a lock or sign-out nobody was asked about says what it deleted unsaved.
   if (sayLost && lostCaptures > 0) await addLostCaptures(lostCaptures);
   clearAlarm("autolock");
   clearAlarm("resync");
@@ -3282,7 +3282,7 @@ async function dispatch(msg: Req, sender: chrome.runtime.MessageSender): Promise
   }
   switch (msg.type) {
     case "ping": {
-      // Rendered run 2026-11-16: with no server in force the api refuses to dial and threw, so the popup got a bare
+      // With no server in force the api refuses to dial and threw, so the popup got a bare
       // error and called the server "unreachable"; the code it reads says "no server confirmed".
       if (dialBlock !== null) return { ok: false, code: "confirm_server" } satisfies Res<"ping">;
       const p = await api.clientPolicy(); // host_permissions + reachability
@@ -3563,7 +3563,7 @@ async function dispatch(msg: Req, sender: chrome.runtime.MessageSender): Promise
     }
     case "updateStatus":
       return updateStatus();
-    // In-page card fill, per build (cardfillflag.ts; owner decision 2026-11-14). Each entry point of the card path is
+    // In-page card fill, per build (cardfillflag.ts). Each entry point of the card path is
     // gated on the build's define itself, so a build without card fill answers the fixed refusal and does not even
     // bundle the handler: nothing records a card choice, offers a chip, mints a card grant or releases a card's fields.
     case "cardFormInfo":
@@ -3666,7 +3666,7 @@ async function checkKnownAccount(email: string | null, userId: string, verifiedP
 }
 
 /** The account the last "another account under a known address" refusal named, for its address at its server: what
- *  "Forget the earlier account on this device" may forget (decided on 2026-11-17). Memory only; set by no other refusal
+ *  "Forget the earlier account on this device" may forget. Memory only; set by no other refusal
  *  (not the same account under another key, not a quick unlock, not records that could not be read). */
 let earlierOffer: { originKey: string; email: string; earlier: string; gen: number } | null = null;
 /** After a forgetting, the address whose next taken sign-in says once that the extension now remembers that account. */
@@ -3681,7 +3681,7 @@ const rememberNoticeName = (email: string): string => nsk(`accountRemembered:${a
 const rememberSaid = new Set<string>();
 
 /**
- * "Forget the earlier account on this device" (decided on 2026-11-17; the person's own act, behind the popup's second
+ * "Forget the earlier account on this device" (the person's own act, behind the popup's second
  * confirmation). Only for the address and server of a refusal that named another account than the one served, and never
  * while a session of the earlier account is open. Removes, at this server only: the address's record (which account the
  * address is), the earlier account's own records (item homes, personal wrap, account-state memory), the device record
@@ -4125,7 +4125,7 @@ async function hydrateSession(
     const seed = open(uvk, seedEnvelope, adIdkey(s.userId));
     const identity = boxKeypairFromSeed(seed);
     verifyServerIdentity(identity.publicKey, s.accountKeys.identityPub); // before ANY vault material is synced/persisted
-    // Decided on 2026-11-17: the account this extension knows the address as, and the key it knows the served account
+    // The account this extension knows the address as, and the key it knows the served account
     // by, at this server. The same account under another key is the identity fault; another account under a known
     // address is refused with both possibilities said. Before anything is synced or kept.
     await checkKnownAccount(email, s.userId, identity.publicKey);
@@ -4176,7 +4176,7 @@ async function hydrateSession(
     const stillOpen = () => session === installed;
     await fetchPolicyInto(stillOpen);
     if (!stillOpen()) return { ok: false, code: "aborted" };
-    // Decided on 2026-11-17: the address now names this account, and the account's key is the one it was taken under
+    // The address now names this account, and the account's key is the one it was taken under
     // (accountmemory.ts). Each only where none is kept: a kept key is never replaced by a sign-in (one transaction). A
     // write that fails leaves the records as they were (the next sign-in writes them again).
     const records = recordsFor(email, s.userId, toB64(identity.publicKey)); // the verified 32 bytes, canonical: not the served text
@@ -4200,7 +4200,7 @@ async function hydrateSession(
     if (!stillOpen()) return { ok: false, code: "aborted" };
     if (!recordUpdated) stashOwed = installed; // the record may still hold the stash of the session before this one
     void plainSession.remove(NKEY).catch(() => {}); // a fresh unlock clears the F26 idle-lock notice (E1-7)
-    kindDeferred = null; // entry 10: a deferred kind change asks again at the next unlock
+    kindDeferred = null; // a deferred kind change asks again at the next unlock
     void startResyncAlarm();
     void ensureSocket(true); // T2: live bell up within ~1 s of unlock
     armAutoLock();
@@ -4662,7 +4662,7 @@ async function finishRedeem(begin: BeginRedeemOk, gen: number): Promise<RedeemDa
           if (!stillOpen()) return { ok: false, code: "aborted" };
           if (!recordUpdated) stashOwed = installed; // the record may still hold the pair stashed for this redeem
           void plainSession.remove(NKEY).catch(() => {}); // the idle-lock line of the last lock; the next lock rewrites it
-          kindDeferred = null; // entry 10: a deferred kind change asks again at the next unlock
+          kindDeferred = null; // a deferred kind change asks again at the next unlock
           void startResyncAlarm();
           void ensureSocket(true);
           armAutoLock();
@@ -4730,7 +4730,7 @@ async function dismissQuickUnlockOffer(): Promise<Res<"dismissQuickUnlockOffer">
   return { ok: true };
 }
 
-/** Design §4.4 (decided on 2026-11-17): [n] more captures deleted unsaved by a lock or sign-out nobody was asked about,
+/** Design §4.4: [n] more captures deleted unsaved by a lock or sign-out nobody was asked about,
  *  added to any the popup has not said yet. Plain: only the number. Best-effort (storage.session unavailable: unsaid). */
 async function addLostCaptures(n: number): Promise<void> {
   try {
@@ -5310,8 +5310,8 @@ async function appVaultDispatch(msg: Req, sender: chrome.runtime.MessageSender):
     case "revealCardField": {
       // The popup's copy of ONE field of one card: only that field is asked of the app.
       if (sender.tab !== undefined) return { ok: false, error: "not allowed from a page" } satisfies Res<"revealCardField">;
-      // The card number and the security code are never copied in this build (round-5 C4: the popup has no copy
-      // button for them), and the worker does not release them to an extension page either (round-6 review): they
+      // The card number and the security code are never copied in this build (the popup has no copy
+      // button for them), and the worker does not release them to an extension page either: they
       // are filled into a page, or copied in the app.
       if (msg.field === "number" || msg.field === "cvv") return { ok: false, error: "not in this build" } satisfies Res<"revealCardField">;
       if (!vault.unlocked) return { ok: false, error: "locked" } satisfies Res<"revealCardField">;
@@ -5628,7 +5628,7 @@ async function cardFormInfo(
   const origin = frameOriginOf(sender);
   if (tabId === undefined || frameId === undefined) return { ok: false };
   if (frameId !== 0) {
-    // Round-13 review: whether the browser named this provider frame's site, for the popup's Details (display only: the
+    // Whether the browser named this provider frame's site, for the popup's Details (display only: the
     // frame's own URL is looked at here for that and nothing else).
     const byUrl = webOriginOfUrl(sender.url);
     if (byUrl !== null && isCardProviderOrigin(byUrl)) providerFrameDiag = `${byUrl}: sender.origin ${sender.origin === undefined ? "not set" : sender.origin === byUrl ? "set" : "set, to another origin"}`;
@@ -5641,7 +5641,7 @@ async function cardFormInfo(
     heard.hints = Array.isArray(msg.providerOrigins) ? msg.providerOrigins.filter((o): o is string => typeof o === "string" && isCardProviderOrigin(o) && new URL(o).origin === o).slice(0, 8) : [];
   }
   if (origin === null) {
-    // Round-12 review: a sub-frame whose message carries no origin (Firefox before 126) is never a card frame; the popup
+    // A sub-frame whose message carries no origin (Firefox before 126) is never a card frame; the popup
     // says that this browser fills no card in a payment frame.
     if (frameId !== 0 && sender.origin === undefined) heard.originless = true;
     return { ok: false };
@@ -5666,15 +5666,15 @@ async function cardFormInfo(
     const anchor = anchorAt === undefined ? null : index;
     reg[frameId] = {
       origin, forms: msg.forms, anchor, ...(anchorAt !== undefined ? { anchorAt } : {}),
-      // Round-12 review: the frame's own report of its ancestor origins (a fill's chain of choices must share them) and
-      // whether it is collapsed (then it neither counts nor can be chosen). Round-13 review: on Firefox, its parent's
+      // The frame's own report of its ancestor origins (a fill's chain of choices must share them) and
+      // whether it is collapsed (then it neither counts nor can be chosen). On Firefox, its parent's
       // frameId in their place; and the merchant account its URL names. Together with the origin they say which payment
       // form the frame belongs to.
       ancestors: ancestorsOf(msg.ancestors), parent: parentOf(msg.parentFrameId), account: accountOf(msg.account),
       ...(typeof msg.shown === "boolean" ? { shown: msg.shown } : {}),
     };
-    // Round-11 review: a new choice of a kind clears the choices of that kind in the other frames of its payment form,
-    // which are told. Round-13 review: never in another form; the fill then refuses until the person starts over.
+    // A new choice of a kind clears the choices of that kind in the other frames of its payment form,
+    // which are told. Never in another form; the fill then refuses until the person starts over.
     if (msg.choseNow === true && anchor !== null && anchorAt !== undefined && mayReceiveCard(reg[frameId])) {
       for (const other of supersededChoices(reg, frameId, msg.forms[anchor]!, anchorAt)) letChoiceGo(tabId, reg, other);
     }
@@ -5738,7 +5738,7 @@ function ancestorsOf(v: unknown): string[] | null {
   return v.every((o) => typeof o === "string" && o.length <= 2048) ? (v as string[]) : null;
 }
 
-/** Firefox: the parent frameId a frame's content script reported (round-13 review); null for anything else. */
+/** Firefox: the parent frameId a frame's content script reported; null for anything else. */
 function parentOf(v: unknown): number | null {
   return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
 }
@@ -5760,7 +5760,7 @@ function letChoiceGo(tabId: number, reg: Record<string, CardFrameRecord>, frameI
 }
 
 /**
- * Popup ONLY: "Start over" (round-13 review). Every frame of the active tab lets its chosen card field go, so the person
+ * Popup ONLY: "Start over". Every frame of the active tab lets its chosen card field go, so the person
  * taps the one payment form they mean before filling.
  */
 async function clearCardChoices(sender: chrome.runtime.MessageSender): Promise<Res<"clearCardChoices">> {
@@ -5790,7 +5790,7 @@ function providerFrameNotAllowed(tabId: number): string | null {
 /** V4 (design §V4): the tab's SINGLE badge authority, so the login count and the card discovery dot
  *  never clobber each other. Login precedence — matchesFor(top origin) > 0 paints the count (the
  *  pre-V4 behavior, unchanged); ONLY when there is no login match does a payment provider's card
- *  form (owner decision 2026-11-14) paint CARD_BADGE_TEXT. Both signals are trusted-chrome metadata
+ *  form paint CARD_BADGE_TEXT. Both signals are trusted-chrome metadata
  *  (host match; browser-set per-frame origins against the provider list) — zero card data. `topOrigin` reads `tab.url`, which is
  *  visible under the host permission that content injection already required (no new permission).
  *  Locked → early return: doLock clears every tab's badge wholesale, and a late in-flight message
@@ -5867,7 +5867,7 @@ function repairCardRecord(tabId: number, frameId: number, now: number): void {
  *
  *   1. `sender.frameId` is a number (any frame: a provider's card fields are usually in a sub-frame).
  *   2. The origin the browser reports for this frame (cardrelease.ts frameOriginOf) is a payment provider's card-entry
- *      origin (owner decision 2026-11-14): the only documents that ever receive a card are the only ones that show
+ *      origin: the only documents that ever receive a card are the only ones that show
  *      the chip. A shop's top frame and its same-origin frames never show it, whatever their page does.
  *   3. the tab is not mid-navigation with a known-stale record ([S2] `topOriginPendingClear`).
  *   4. this frame has a recorded card form, reported from that same origin.
@@ -6011,7 +6011,7 @@ async function openPopupForSearch(sender: chrome.runtime.MessageSender): Promise
  *  card document with a card form is in the tab (cardrelease.ts providerCardFrames: the origin the browser reports for
  *  each frame, never the page's word) and no card kind is offered by two provider card frames ([doubled] otherwise).
  *  [frames]: the provider frames where the person chose a card field, with their origins: what a Fill will reach, and
- *  what the popup sends back so the fill goes to exactly those (round-11 review). Otherwise the popup copies instead,
+ *  what the popup sends back so the fill goes to exactly those. Otherwise the popup copies instead,
  *  and says why: a provider's frame the page shows, from a site this extension may not run on ([allowOrigin], from the
  *  page's own srcs: a hint only); the page takes the card in its own fields ([pageFormOnly]); or, in Safari, this
  *  extension is not running on the page at all ([allowEverywhere]). Refuses tab senders. [T5]: answers off the
@@ -6028,14 +6028,14 @@ async function cardFillOffers(sender: chrome.runtime.MessageSender): Promise<Res
   broadcastRescanCardForms(tabId);
   const records = tabs.get(tabId)?.cardForms ?? {};
   const provider = providerCardFrames(records);
-  // Round-12 review: a provider frame the page shows that has not reported refuses every fill (its card kinds cannot
+  // A provider frame the page shows that has not reported refuses every fill (its card kinds cannot
   // be counted); the hint can only refuse, never release. Where the browser names no sub-frame's origin, that is why.
   const originless = cardReports.get(tabId)?.originless === true;
   const allow = providerFrameNotAllowed(tabId);
   if (allow !== null) return originless ? { ...none, noFrameOrigin: true } : { ...none, allowOrigin: allow };
   if (provider.length > 0) {
     if (kindsOfferedTwice(records).length > 0) return { ...none, doubled: true };
-    // Round-13 review: card fields tapped in two payment forms fill neither; the popup offers Start over.
+    // Card fields tapped in two payment forms fill neither; the popup offers Start over.
     if (choicesSpanForms(records, Date.now())) return { ...none, mixed: true };
     const frames = chosenCardFrames(records, Date.now()).map(({ frameId, origin, kinds, ancestors }) => ({ frameId, origin, kinds, ancestors: ancestors ?? null }));
     return { fillable: true, origin: frames[0]?.origin ?? provider[0]!.origin, frames, pageFormOnly: false };
@@ -6066,8 +6066,7 @@ function asCardFillOutcome(v: unknown): CardFillOutcome | null {
 }
 
 /**
- * Popup ONLY: fill the card into the payment provider's card frames where the person chose a field (owner decision
- * 2026-11-14, round-11 review). The fill reaches every provider frame holding a live choice of the person's, each with
+ * Popup ONLY: fill the card into the payment provider's card frames where the person chose a field. The fill reaches every provider frame holding a live choice of the person's, each with
  * the form holding its chosen field (cardrelease.ts cardFillPlan): one tap for a provider's single card frame, one in
  * each frame of a split one, then one Fill. Nothing is filled while two provider card frames offer the same kind, and
  * nothing unless the frames are exactly the ones the popup showed ([shown]: their frameIds and origins). One one-shot
@@ -6107,7 +6106,7 @@ async function fillCardFromPopup(itemId: string, shown: unknown, sender: chrome.
     if (pageCardFormsOnly(records())) return { ok: false, code: "page_form", error: "andvari fills a card only into a payment provider's card box" };
     return { ok: false, code: "no_form", error: "the payment provider's card box is gone" };
   }
-  // Round-11 review: exactly the frames, at the origins, the popup showed; anything else is a page that changed since.
+  // Exactly the frames, at the origins, the popup showed; anything else is a page that changed since.
   if (!sameFrames(shown, plan.targets)) return { ok: false, code: "changed", error: "the payment form changed since andvari showed it" };
   const targets = plan.targets;
   const expiresMs = Date.now() + GRANT_TTL_MS;
@@ -6381,7 +6380,7 @@ async function capturedCredential(
   if (earlier?.lost !== undefined && earlier.host === pending.host && earlier.username === pending.username && earlier.password === pending.password && (earlier.uri ?? `https://${earlier.host}`) === pending.uri && pending.updatesItemId === null) {
     (pending as typeof pending & { lost?: LostPut }).lost = earlier.lost;
   }
-  // Locked-capture posture (owner decisions 2026-08-18). A pending minted while locked holds a
+  // Locked-capture posture. A pending minted while locked holds a
   // plaintext page password in storage.session, so it carries a TTL stamp (LOCKED_PENDING_TTL_MS,
   // enforced by every re-offer gate + the unlock re-offer). If the known-logins digest recognizes
   // the (site, username) pair — a re-login to something we already hold — the pending is recorded

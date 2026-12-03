@@ -15,8 +15,7 @@ import { createWebContext, type WebContext } from "./opensession";
 import { cardNoticeText, KindChangeGate, PinStop } from "./Welcome";
 
 /**
- * Every state of a server's identity card that design §4.4, §12.3 and §13 give the web, with the owner's approved words
- * (copy page 2026-11-15, entries 8, 10, 11 and 12). For each state, three pins: the words, what the person can choose,
+ * Every state of a server's identity card that design §4.4, §12.3 and §13 give the web, with the approved words. For each state, three pins: the words, what the person can choose,
  * and what may leave this browser while the state stands.
  *
  * The chains are spec/test-vectors/instancecard.json's: chain `base` (card 0 and the rename at https://vault.example.org,
@@ -110,7 +109,7 @@ describe("the identity card's states on the web (design §4.4, §12.3, §13; app
       const doc = COPY.slice(COPY.lastIndexOf("/**", at), at);
       expect(doc, k).not.toContain("PLACEHOLDER");
     }
-    // The placeholder entry 12 replaces is gone.
+    // The placeholder CARD_RECORD_DAMAGED replaces is gone.
     expect(COPY).not.toContain("HELD_NO_PIN");
   });
 
@@ -199,8 +198,8 @@ describe("the identity card's states on the web (design §4.4, §12.3, §13; app
     expect(cardNoticeText(s.kind === "pinned" ? s.notice : null)).toBe("This server says it moved to https://vault2.example.org:8443");
     expect(ctx.pins.pinFor(ORIGIN)).toEqual(before);
     expect(ctx.pins.state(ORIGIN2).kind).toBe("none");
-    // The web has no way to follow a move (another origin serves its own web client), so entry 13 (a followed move
-    // refused) never arises here: the pin store has no follow call at all.
+    // The web has no way to follow a move (another origin serves its own web client), so a followed move
+    // refused never arises here: the pin store has no follow call at all.
     expect(Object.getOwnPropertyNames(PinStore.prototype).filter((n) => /move|follow/i.test(n))).toEqual([]);
     expect(server.requests).toEqual(["GET /api/v1/instance"]);
     expect(server.credentialed).toEqual([]);
@@ -299,7 +298,7 @@ describe("the identity card's states on the web (design §4.4, §12.3, §13; app
     expect(buttons(html)).toEqual([C.FORGET_THIS_SERVER]);
     expect(html).not.toContain("<input"); // no read-only copy: a record that checks nothing stays blocked (§4.4)
     expect(html).not.toContain(C.CARD_FORK);
-    expect(html).not.toContain(C.FORGET_DELETES_COPY); // entry 12's own body says what forgetting removes
+    expect(html).not.toContain(C.FORGET_DELETES_COPY); // CARD_RECORD_DAMAGED's own body says what forgetting removes
     expect((await signInOf(ctx)).kind).toBe("pin");
     await expect(ctx.wire.accountKeys()).rejects.toBeInstanceOf(TrafficStoppedError);
     await expect(ctx.wire.instance()).rejects.toBeInstanceOf(TrafficStoppedError);

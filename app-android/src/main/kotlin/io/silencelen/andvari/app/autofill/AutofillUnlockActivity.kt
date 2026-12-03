@@ -158,7 +158,7 @@ class AutofillUnlockActivity : FragmentActivity() {
             trace.finish(applicationContext, AutofillDebugLog.FillReason.BINDING_REFUSED)
             finish(); return
         }
-        // Ruling 1: a sender that already delivered a result (or one this process never minted) shows nothing and
+        // A sender that already delivered a result (or one this process never minted) shows nothing and
         // returns nothing. A cancelled prompt left its nonce live, so the same row can be tried again.
         nonce = UnlockNonces.of(intent)
         if (!UnlockNonces.tokens.isLive(nonce)) {
@@ -344,7 +344,7 @@ class AutofillUnlockActivity : FragmentActivity() {
     }
 
     private fun finishWithResponse(response: android.service.autofill.FillResponse?) {
-        // Ruling 1: the sender is used up by its first result. Retired before anything is set, and only the call that
+        // The sender is used up by its first result. Retired before anything is set, and only the call that
         // retires it may deliver: a second launch racing this one gets nothing.
         if (!UnlockNonces.tokens.retire(nonce)) {
             setResult(RESULT_CANCELED)

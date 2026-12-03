@@ -16,7 +16,7 @@ import { aliceAfterBackup, login, RESTORE_JUMP, stoppedByMarks, webStorage } fro
 
 /**
  * The hold App asks of its current screen (opensession.ts endedCopyHold), for a vault screen whose store is the copy
- * stopped after a jump of the server's counter (vault/restorestop.ts; decided on 24 November 2026): where the browser's
+ * stopped after a jump of the server's counter (vault/restorestop.ts): where the browser's
  * storage refused the localStorage mark, the transport's gate does not see the stop, and the hold is what keeps that
  * tab's calls from leaving once its store froze, Settings' calls included. Over the real transport and its gate, with
  * a server double that counts every request. A server that serves another page is out of reach of every case here.

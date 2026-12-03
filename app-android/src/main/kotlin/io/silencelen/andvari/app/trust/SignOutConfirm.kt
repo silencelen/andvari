@@ -22,7 +22,7 @@ import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignOutCheck
 
 // A sign-out deletes this phone's copy of the account, and with it every change made here that the server does not
-// have (design §4.4). Rule of 2026-11-17: no copy on a device is deleted over changes that were not sent without the
+// have (design §4.4). The rule: no copy on a device is deleted over changes that were not sent without the
 // person being told how many. Every place the phone signs out (Settings, the lock screen, the account its server signed
 // out and the phone kept, and the switch to another server's invitation) asks through one [SignOutAsk]:
 //
@@ -33,8 +33,8 @@ import io.silencelen.andvari.core.app.SignOutCheck
 //   button opens a second confirmation, and only that one signs out ([AppApi.signOutConfirmed] with the check it
 //   showed, or [io.silencelen.andvari.core.app.LinksApi.switchInstanceConfirmed]).
 // - Locked: the line says this phone cannot tell, and the second confirmation is still asked.
-// - A copy stopped at a jump of the server's counter: the confirmation asks about the backup file first (decided on
-//   23 November 2026), unlocked and locked ([SignOutCheck.restoredLine]), and offers the backup screen while the vault
+// - A copy stopped at a jump of the server's counter: the confirmation asks about the backup file first,
+//   unlocked and locked ([SignOutCheck.restoredLine]), and offers the backup screen while the vault
 //   is open. Where that is all it asks about, its sign-out button signs out with the check it showed.
 // - A check that no longer holds when the person confirms (another change, a lock): the shared code answers
 //   UNSENT_NOT_CONFIRMED, nothing is deleted, and the first confirmation opens again with the new check.

@@ -6,8 +6,8 @@
  * names every line by its constant under node --test.
  *
  * Every sentence is an exported, named constant with its own doc comment, marked as the web marks its copy:
- * `PLACEHOLDER` (the words await the owner's) or `Approved wording` (the owner's words, or the design's own). The
- * wording tool places the owner's words by the constant's name; copy-walk.test.ts fails on a sentence outside one.
+ * `PLACEHOLDER` (draft text; final wording to come) or `Approved wording` (the final words, or the design's own). The
+ * final words are placed by the constant's name; copy-walk.test.ts fails on a sentence outside one.
  */
 
 // Structural twins of the messages.ts seam types (the pinned E1 contract). Deliberately
@@ -92,7 +92,7 @@ type EnrollBioCode = "locked" | "must_change_password" | "need_full_unlock" | "b
 export const QUICK_UNLOCK_UNAVAILABLE =
   "Quick unlock isn't available in this browser mode — andvari has no private storage here to keep it in (Firefox does this when it never remembers history).";
 
-/** Approved wording (decided on 2026-11-17): the refusal while no usable server is chosen (serverstate.ts). The popup shows the server choice (or the
+/** Approved wording: the refusal while no usable server is chosen (serverstate.ts). The popup shows the server choice (or the
  *  stop notice) instead of any sign-in form, so this is the fallback line only (a stale popup). */
 export const CONFIRM_SERVER_FIRST = "Choose your server first. andvari signs in nowhere until you do.";
 
@@ -108,30 +108,28 @@ export interface TitledCopy {
   body: string;
 }
 
-/** §8.7: a password login answered `link_required`, after the password and any code verified. Approved wording
- *  (copy page 2026-11-15, entry 15): the title. */
+/** §8.7: a password login answered `link_required`, after the password and any code verified. Approved wording: the title. */
 export const LINK_REQUIRED_CANNOT_LINK_TITLE = "This account only allows linked devices";
-/** Approved wording (copy page 2026-11-15, entry 15): the body, with {0} the account's email. */
+/** Approved wording: the body, with {0} the account's email. */
 export const LINK_REQUIRED_CANNOT_LINK =
   "{0} has “New devices must be linked” turned on, and andvari in a browser can't be linked. Your master password was right. To sign in here, open andvari on one of your devices → Settings → Your devices, and turn that setting off. You can turn it on again once this browser has signed in.";
 export function linkRequiredCopy(email: string): string {
   return fillApproved(LINK_REQUIRED_CANNOT_LINK, email);
 }
 
-/** InstanceCardState.Damaged in the extension: the origin's pin record does not decode. Approved wording (entry 12):
+/** InstanceCardState.Damaged in the extension: the origin's pin record does not decode. Approved wording:
  *  the title. */
 export const CARD_RECORD_DAMAGED_TITLE = "andvari can't read its record of this server";
-/** Approved wording (entry 12): two paragraphs with {0} the server's address. */
+/** Approved wording: two paragraphs with {0} the server's address. */
 export const CARD_RECORD_DAMAGED =
   "The record this device keeps of the identity of {0} is damaged, or comes from a newer version of andvari. Without it andvari can't tell whether this is still the same server, so it has stopped using it on this device.\nIf you went back to an older version of andvari, update it. Otherwise choose Forget this server and connect again. That removes this server's data from this device, including changes that hadn't synced. Your account on the server is not affected.";
 export function cardRecordDamagedCopy(origin: string): string {
   return fillApproved(CARD_RECORD_DAMAGED, origin);
 }
 
-/** A move tapped while this browser already holds a pin for the new origin (`pin_conflict`). Approved wording
- *  (entry 13): the title. */
+/** A move tapped while this browser already holds a pin for the new origin (`pin_conflict`). Approved wording: the title. */
 export const CARD_MOVE_NOT_FOLLOWED_TITLE = "andvari didn't follow this move";
-/** Approved wording (entry 13): the body, with {0} the address the server says it moved to. */
+/** Approved wording: the body, with {0} the address the server says it moved to. */
 export const CARD_MOVE_NOT_FOLLOWED =
   "This device already knows {0} as a server, and a move never replaces a server this device already knows. Nothing changed. If you set it up on this device yourself, as this server's new address, sign out and sign in there. If you didn't, ask this server's operator what happened.";
 export function moveNotFollowedCopy(to: string): string {
@@ -139,22 +137,22 @@ export function moveNotFollowedCopy(to: string): string {
 }
 
 /** A first pin refused because the newest verified card names another address than the one dialed (`origin_mismatch`).
- *  Approved wording (entry 8): the title. */
+ *  Approved wording: the title. */
 export const CARD_OTHER_ADDRESS_TITLE = "This address doesn't match the server's identity card";
-/** Approved wording (entry 8): {0} the address dialed, whole; {1} the address the card names. */
+/** Approved wording: {0} the address dialed, whole; {1} the address the card names. */
 export const CARD_OTHER_ADDRESS =
   "The server at {0} showed an identity card made for a different address, {1}. andvari didn't connect, and nothing of yours was sent. The address may be wrong, the server may have moved, or someone may be imitating it. Check the address with the person who runs the server.";
 
-/** Approved wording (entry 8, core CARD_MOVED_UPDATE): the baked public instance's chain says it moved; store builds
+/** Approved wording (core CARD_MOVED_UPDATE): the baked public instance's chain says it moved; store builds
  *  never follow it (§4.4). */
 export const SERVER_MOVED_UPDATE = "This server says it moved. Update andvari.";
 
-/** The `kind` change gate's title. Approved wording (entry 10); its body is §12.3's sentence, its buttons Continue and
+/** The `kind` change gate's title. Approved wording; its body is §12.3's sentence, its buttons Continue and
  *  Not now. */
 export const GATE_TITLE_KIND_CHANGE = "This server says it changed";
 
 /**
- * A refused `chooseServer` → what the popup or options page shows. `origin_mismatch` takes entry 8's words, with both
+ * A refused `chooseServer` → what the popup or options page shows. `origin_mismatch` takes its own words, with both
  * addresses from the worker's answer: the one it dialed, and the one the verified card names (`mismatch`, set only from
  * a chain that verified). At the baked public instance it is the store builds' "Update andvari" sentence instead (the
  * entry's own rule). Every other code is [chooseServerCopy], with no title.
@@ -173,7 +171,7 @@ export function chooseServerMessage(
   return { title: null, body: chooseServerCopy(r?.code) };
 }
 
-/** A sign-in failure with the title its approved words carry: `link_required` (entry 15); every other code has none. */
+/** A sign-in failure with the title its approved words carry: `link_required`; every other code has none. */
 export function unlockErrorMessage(code: UnlockCode | undefined, email?: string): TitledCopy {
   return { title: code === "link_required" ? LINK_REQUIRED_CANNOT_LINK_TITLE : null, body: unlockErrorCopy(code, email) };
 }
@@ -182,18 +180,18 @@ export function unlockErrorMessage(code: UnlockCode | undefined, email?: string)
 export const SERVER_FORK =
   "This server's identity changed in a way andvari can't verify. Don't continue. If you trust the operator, ask them what happened.";
 
-/** PLACEHOLDER: `remade_account` (decided on 2026-11-17), the sign-in refused because this extension knows the address
+/** PLACEHOLDER: `remade_account`, the sign-in refused because this extension knows the address
  *  {0} at this server as another account. Must say: andvari stopped and nothing was changed; the two possibilities in
  *  plain words (the account under this address was deleted and made again, and the extension still remembers the earlier
  *  one; or the server is not giving this extension the account it knows, and then something is wrong with the server
  *  and nothing should be forgotten); how to tell (the person knows whether they, or the operator with their knowledge,
  *  deleted the account and made it again); that if it was, "Forget the earlier account on this device" (offered below
- *  the line) lets this extension take the new account; and (the owner's decision of 2026-11-17) if the account was NOT
+ *  the line) lets this extension take the new account; and, if the account was NOT
  *  deleted and made again, forgetting means trusting whatever account the server serves under this address from now on. */
 export const REMADE_ACCOUNT =
   "⟦This extension knows {0} on this server as another account, so andvari stopped and nothing was changed. Either the account was deleted and made again, and the extension still remembers the earlier one; or the server isn't giving this extension the account it knows, and then something is wrong with the server and nothing should be forgotten. You know which: you, or the operator with your knowledge, deleted the account and made it again. If it was, forget the earlier account on this device. If it wasn't, forgetting means trusting whatever account the server gives under this address from now on.⟧";
 
-/** PLACEHOLDER: the offer's button below REMADE_ACCOUNT (decided on 2026-11-17). Must say: Forget the earlier account on
+/** PLACEHOLDER: the offer's button below REMADE_ACCOUNT. Must say: Forget the earlier account on
  *  this device. */
 export const FORGET_EARLIER_OFFER = "⟦Forget the earlier account on this device⟧";
 /** PLACEHOLDER: the second confirmation of FORGET_EARLIER_OFFER; {0} the address. Must say: this extension forgets the
@@ -246,11 +244,11 @@ export const FORGET_DELETES_COPY = "What andvari already has here stays readable
  *  OPERATOR_NOT_ON_WEB twin). */
 export const OPERATOR_NOT_IN_EXTENSION = "The operator account can't be used in the browser extension. Use the andvari desktop app or andvari-cli.";
 
-/** Approved wording (decided on 2026-11-17): the locked popup's "Forgot your master password?": the extension
+/** Approved wording: the locked popup's "Forgot your master password?": the extension
  *  recovers nothing, so it says where recovery happens. */
 export const RECOVER_IN_APP = "The browser extension can't recover an account. Open the andvari app, choose Sign in, then Forgot your master password?";
 
-/** Approved wording (decided on 2026-11-17): the server ended this session (§4.4), the notice beside the vault. */
+/** Approved wording: the server ended this session (§4.4), the notice beside the vault. */
 export const SERVER_ENDED_NOTICE = "The server signed this browser out. You're reading the copy in this browser: nothing is sent, and nothing can be changed. To sync again, lock, then sign in.";
 /**
  * PLACEHOLDER: SERVER_ENDED_NOTICE where this browser holds logins or cards it caught on pages and has not saved: a lock
@@ -263,7 +261,7 @@ export const SERVER_ENDED_NOTICE_UNSAVED_ONE = "The server signed this browser o
 export const SERVER_ENDED_NOTICE_UNSAVED_MANY = "The server signed this browser out. You're reading the copy in this browser: nothing is sent, and nothing can be changed. {0} logins or cards caught on pages and not saved yet would be deleted by a lock, and signing in again starts with one: keep what you need from them first.";
 /** PLACEHOLDER: the same where the number of such captures cannot be told. */
 export const SERVER_ENDED_NOTICE_UNSAVED_UNKNOWN = "The server signed this browser out. You're reading the copy in this browser: nothing is sent, and nothing can be changed. Logins or cards caught on pages and not saved yet would be deleted by a lock, and signing in again starts with one: keep what you need from them first.";
-/** Approved wording (decided on 2026-11-17): a save refused because the server ended this session (§4.4). */
+/** Approved wording: a save refused because the server ended this session (§4.4). */
 export const SAVE_REFUSED_SERVER_ENDED = "Not saved: the server signed this browser out. Lock, then sign in again to save.";
 /**
  * PLACEHOLDER: the save banner's line for a save refused because the server ended this session: the banner is about a
@@ -329,46 +327,45 @@ export function serverEndedNotice(unsaved: number | null): string {
   if (unsaved === null || !Number.isSafeInteger(unsaved) || unsaved < 0) return SERVER_ENDED_NOTICE_UNSAVED_UNKNOWN;
   return unsaved === 1 ? SERVER_ENDED_NOTICE_UNSAVED_ONE : SERVER_ENDED_NOTICE_UNSAVED_MANY.replace("{0}", String(unsaved));
 }
-/** Approved wording (decided on 2026-11-17): §4.4, a save refused while the server is stopped by a fork (2026-11-15). */
+/** Approved wording: §4.4, a save refused while the server is stopped by a fork (2026-11-15). */
 export const SAVE_REFUSED_FORK ="Not saved: this server's identity changed in a way andvari can't verify, so nothing is sent to it.";
 
-/** Approved wording (decided on 2026-11-17): §4.4, the baked public instance's chain says it moved or changed kind; store builds never follow either. */
+/** Approved wording: §4.4, the baked public instance's chain says it moved or changed kind; store builds never follow either. */
 export const SERVER_CHANGED_UPDATE = "This server says it changed. Update andvari.";
 
-/** Approved wording (decided on 2026-11-17): §4.4, the served chain ends below the pinned card. */
+/** Approved wording: §4.4, the served chain ends below the pinned card. */
 export const CARD_WITHHELD = "This server is showing an older version of its identity card.";
-/** A session's refresh found a newer card that does not verify (the pin stays where it was). Approved wording
- *  (copy page 2026-11-15, entry 11). */
+/** A session's refresh found a newer card that does not verify (the pin stays where it was). Approved wording. */
 export const CARD_REFUSED_KEPT =
   "This server showed an update to its identity card that andvari can't verify. andvari ignored it and kept the card it had already checked. If this message stays, ask the operator what happened.";
 
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `invalid`: the address is not an https address with a domain name. */
+/** Approved wording: choosing a server refused, `invalid`: the address is not an https address with a domain name. */
 export const SERVER_ADDRESS_INVALID = "andvari needs an https address with a domain name for this server.";
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `no_permission`: the browser declined access to the server's address. */
+/** Approved wording: choosing a server refused, `no_permission`: the browser declined access to the server's address. */
 export const SERVER_ACCESS_NOT_ALLOWED = "The browser didn't allow andvari to reach that server. Nothing changed.";
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `card_invalid`: the server's card chain does not verify. */
+/** Approved wording: choosing a server refused, `card_invalid`: the server's card chain does not verify. */
 export const SERVER_CARD_NOT_CHECKED = "andvari couldn't verify this server's identity card, so it didn't connect. Nothing of yours was sent.";
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `chain_too_long`: a first pin over
+/** Approved wording: choosing a server refused, `chain_too_long`: a first pin over
  *  MAX_FIRST_PIN_CARDS. */
 export const SERVER_CHAIN_TOO_LONG = "This server's identity card has a longer history than the browser extension can check, so andvari won't connect to it here. Use this server in the andvari app instead.";
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `withheld`: the server shows no identity card yet. */
+/** Approved wording: choosing a server refused, `withheld`: the server shows no identity card yet. */
 export const SERVER_NO_CARD_YET = "This server isn't set up yet, so andvari can't connect to it. Ask the person who runs it.";
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `origin_mismatch` without the two addresses. */
+/** Approved wording: choosing a server refused, `origin_mismatch` without the two addresses. */
 export const SERVER_CARD_OTHER_ADDRESS = "This server's identity card names a different address than the one you entered, so andvari didn't connect. Check the address with the person who runs the server.";
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `card0_mismatch` or `instance_mismatch`: not the public server this version
+/** Approved wording: choosing a server refused, `card0_mismatch` or `instance_mismatch`: not the public server this version
  *  knows. */
 export const SERVER_NOT_THE_KNOWN_ONE = "That server isn't the andvari server this version knows, so andvari won't use it. Update andvari, or check the address.";
-/** Approved wording (decided on 2026-11-17): choosing the public server refused, `no_public_instance`: this build knows none yet. */
+/** Approved wording: choosing the public server refused, `no_public_instance`: this build knows none yet. */
 export const NO_PUBLIC_INSTANCE = "This version of andvari doesn't know the public server yet. Update andvari, or use your own server.";
 /** PLACEHOLDER: following a move refused, `pin_conflict`: this browser already holds a record for the new address. */
 export const SERVER_MOVE_PIN_CONFLICT = "andvari already has a record for the new address, so it can't follow the move. Forget that server first.";
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `pin_damaged`: this browser's record of it does not decode. */
+/** Approved wording: choosing a server refused, `pin_damaged`: this browser's record of it does not decode. */
 export const SERVER_PIN_DAMAGED = "andvari can't read its record of this server, so it won't use it. Forget this server and choose it again.";
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `stale`: the check the person answered is out of date. */
+/** Approved wording: choosing a server refused, `stale`: the check the person answered is out of date. */
 export const SERVER_CHECK_STALE = "That check is out of date. Continue again.";
-/** Approved wording (decided on 2026-11-17): choosing a server refused, `storage`: the browser gives andvari no storage of its own in this mode. */
+/** Approved wording: choosing a server refused, `storage`: the browser gives andvari no storage of its own in this mode. */
 export const SERVER_CHOICE_NO_STORAGE = "This browser gives andvari no storage of its own in this mode, so it can't keep a server choice. Nothing changed.";
-/** Approved wording (decided on 2026-11-17): choosing a server failed for any other reason. */
+/** Approved wording: choosing a server failed for any other reason. */
 export const SERVER_CHOICE_FAILED = "andvari couldn't choose that server. Nothing changed. Try again.";
 
 /**
@@ -424,7 +421,7 @@ export function chooseServerCopy(code: string | undefined): string {
   }
 }
 
-/** Approved wording (decided on 2026-11-17): the served card chain does not verify (not a fork: nothing validly signed disagrees with the pin). */
+/** Approved wording: the served card chain does not verify (not a fork: nothing validly signed disagrees with the pin). */
 export const CARD_INVALID = "andvari couldn't verify this server's identity card, so it didn't sign in. Try again later, or ask the operator.";
 
 /** Approved wording (the released extension's own words): the web's UNREACHABLE, word for word — the one "can't reach the server" sentence, duplicated as a const
@@ -438,16 +435,14 @@ export const TOTP_ENTER_CODE = "Enter the 6-digit code from your authenticator a
 /** Approved wording (the released extension's own words): the one-time-code field, `totp_bad_code`. */
 export const TOTP_BAD_CODE = "That code didn’t work — codes change every 30 seconds, so try the current one.";
 /**
- * Approved wording (decided on 2026-11-17): the sign-in's back-off, `totp_rate_limited` and `rate_limited`, in the wording
- * page's PQ1 first line, put in by hand: FX3's earlier line said "with this email address", which is untrue when the
- * server counted the tries of one network address (it answers both the same way). The server answers a sign-in, whose
+ * Approved wording: the sign-in's back-off, `totp_rate_limited` and `rate_limited`, put in by hand: an earlier line said "with this
+ * email address", which is untrue when the server counted the tries of one network address (it answers both the same way). The server answers a sign-in, whose
  * caller has proven nothing, with a fixed 60 seconds, so the line says "at least a minute", never "a minute".
  */
 export const SIGN_IN_TOO_MANY_TRIES = "Too many tries to sign in. Wait at least a minute, then try again.";
 /** Approved wording (the released extension's own words): the one-time-code step took too long, `totp_expired`. */
 export const TOTP_EXPIRED = "That took too long — sign in again.";
-/** Approved wording (decided on 2026-11-17): `totp_enroll_required`, a server that requires two-step sign-in for an account without it (the wording
- *  page's NW1 names it). */
+/** Approved wording: `totp_enroll_required`, a server that requires two-step sign-in for an account without it. */
 export const TOTP_ENROLL_REQUIRED = "This server requires two-step sign-in. Set it up in andvari on the web, then sign in here.";
 /** Approved wording (the released extension's own words): `aborted`, a switch or lock landed mid-sign-in; the popup re-renders, so this is a fallback only. */
 export const SIGN_IN_INTERRUPTED = "Sign-in was interrupted — try again.";
@@ -553,12 +548,12 @@ export function unlockErrorCopy(code: UnlockCode | undefined, email?: string): s
 /** Approved wording (the released extension's own words): Safari on iOS, the save was handed to the andvari app. */
 export const SAVE_SENT_TO_APP = "Sent to andvari. Open the app to finish saving.";
 
-/** Approved wording (decided on 2026-11-17): a Save (or a Save approved while
+/** Approved wording: a Save (or a Save approved while
  *  locked) landed in the account that was open when it was made, and another account was open by the time it answered.
  *  The in-page toast after the save, in place of "Saved to the hoard." It names no account (the page reads the toast). */
 export const SAVED_IN_OTHER_ACCOUNT = "Saved, in the andvari account that was open when you chose Save. The account open now doesn't have it.";
 
-/** Approved wording (decided on 2026-11-17): a save refused, `shared_vault` (§12.2 rule 4: the extension writes only to the personal vault). */
+/** Approved wording: a save refused, `shared_vault` (§12.2 rule 4: the extension writes only to the personal vault). */
 export const SAVE_SHARED_VAULT = "This login is in a shared vault. Update it in the andvari app.";
 /** Approved wording (the released extension's own words): Safari on iOS, a save refused because the andvari app has no account signed in. */
 export const SAVE_APP_NO_ACCOUNT = "Could not save — open the andvari app and sign in first.";
@@ -747,7 +742,7 @@ export function fillErrorCopy(code: FillFailCode | undefined): string {
   }
 }
 
-/** Approved wording (the released extension's own words): why a card is not filled into this page (owner decision 2026-11-14): andvari fills a card only into a
+/** Approved wording (the released extension's own words): why a card is not filled into this page: andvari fills a card only into a
  *  payment provider's card form, and this page takes the card in its own fields. One line; the popup adds the remedy
  *  (the copy buttons, or the andvari app in Safari). */
 export const CARD_PAGE_FORM = "andvari fills a card only into a payment provider's card form, and this page takes the card itself.";
@@ -779,16 +774,15 @@ export function cardProviderNotAllowedCopy(origin: string | undefined, safari: b
   return fillApproved(safari ? CARD_PROVIDER_NOT_ALLOWED_SAFARI : CARD_PROVIDER_NOT_ALLOWED, host);
 }
 
-/** Approved wording (the released extension's own words): two provider card frames on the page ask for the same card detail (round-11 review): an invisible one
+/** Approved wording (the released extension's own words): two provider card frames on the page ask for the same card detail: an invisible one
  *  laid over the real one, or an extra one beside it, looks exactly like this, so andvari fills none of them. */
 export const CARD_DUPLICATE_FIELDS = "This page shows more than one payment form asking for the same card detail, so andvari fills none of them.";
 
-/** Approved wording (the released extension's own words): this browser does not say which site a frame comes from (Firefox before 126, round-12 review), so a card
+/** Approved wording (the released extension's own words): this browser does not say which site a frame comes from (Firefox before 126), so a card
  *  is never filled into a payment form inside a frame. */
 export const CARD_NO_FRAME_ORIGIN = "This browser doesn't tell andvari which site a payment form's frame comes from, so andvari fills no card into one. Update the browser to fill cards here.";
 
-/** Approved wording (the released extension's own words): the popup's line over the cards in a build without in-page card fill (cardfillflag.ts; owner decision
- *  2026-11-14), in the Safari build, whose popup copies no card number or code: the app does. */
+/** Approved wording (the released extension's own words): the popup's line over the cards in a build without in-page card fill (cardfillflag.ts), in the Safari build, whose popup copies no card number or code: the app does. */
 export const CARD_FILL_FROM_APP = "andvari fills no cards here: copy a card's number and code in the andvari app.";
 /** Approved wording (the released extension's own words): the same line in a Chrome or Firefox build made with CARDFILL=0, whose popup copies every card detail
  *  itself. */
@@ -798,7 +792,7 @@ export const CARD_FILL_OFF_COPY = "This build of andvari fills no cards into pag
 export function cardFillOffLine(safari: boolean): string {
   return safari ? CARD_FILL_FROM_APP : CARD_FILL_OFF_COPY;
 }
-/** Approved wording (the released extension's own words): the person tapped card fields in two different payment forms (round-13 review): nothing is filled until
+/** Approved wording (the released extension's own words): the person tapped card fields in two different payment forms: nothing is filled until
  *  they start over and tap the one they mean. */
 export const CARD_MIXED_FORMS = "You tapped card fields in two different payment forms; tap the one you want to pay with, then Fill.";
 
@@ -872,9 +866,9 @@ export function revealErrorCopy(code: RevealFailCode | undefined): string {
   }
 }
 
-/** Approved wording (decided on 2026-11-17): a wrong quick-unlock PIN with one try left; {0} the number. */
+/** Approved wording: a wrong quick-unlock PIN with one try left; {0} the number. */
 export const PIN_WRONG_ONE_TRY_LEFT = "That PIN isn't right. {0} try left, or use your master password.";
-/** Approved wording (decided on 2026-11-17): a wrong quick-unlock PIN with more tries left (or none); {0} the number. */
+/** Approved wording: a wrong quick-unlock PIN with more tries left (or none); {0} the number. */
 export const PIN_WRONG_TRIES_LEFT = "That PIN isn't right. {0} tries left, or use your master password.";
 /** Approved wording (the released extension's own words): quick unlock, `expired`: the sign-in it rests on is too old. */
 export const QUICK_UNLOCK_EXPIRED = "It's been a while since you signed in — enter your master password to continue.";
@@ -936,27 +930,27 @@ export function pinUnlockErrorCopy(code: PinUnlockCode | undefined, attemptsRema
   }
 }
 
-/** Approved wording (decided on 2026-11-17): a quick unlock opened the vault,
+/** Approved wording: a quick unlock opened the vault,
  *  but the quick-unlock record could not be updated afterwards (`quick_unlock_not_updated`). The record is kept and the
  *  next lock arms it again; if it does not, the master password unlocks as always. */
 export const QUICK_UNLOCK_NOT_UPDATED = "Your vault is open, but andvari couldn't update quick unlock in this browser. If quick unlock doesn't work next time, use your master password.";
 
-/** Approved wording (decided on 2026-11-17): quick unlock was switched off
+/** Approved wording: quick unlock was switched off
  *  (in another window, say) while this setup was under way (`switched_off`); nothing was set up. */
 export const QUICK_UNLOCK_SWITCHED_OFF = "Quick unlock was turned off while it was being set up, so it's still off. Set it up again if you want it.";
 
-/** Approved wording (decided on 2026-11-17): a password (or one-time-code)
+/** Approved wording: a password (or one-time-code)
  *  sign-in opened the vault, but the session could not be written to this browser's session storage
  *  (`session_not_saved`). The vault stays open; if the browser stops andvari's background worker before the next lock,
  *  the vault comes back locked. */
 export const SESSION_NOT_SAVED = "Your vault is open, but andvari couldn't save this session in this browser. If it locks sooner than you expect, unlock it again.";
 
-/** Approved wording (decided on 2026-11-17): the browser refused andvari's
+/** Approved wording: the browser refused andvari's
  *  auto-lock alarm twice (`timerNotice: "autolock"`). The vault still locks at its time: the worker checks the deadline
  *  at every way in, before anything is served. One line beside the open vault. */
 export const AUTOLOCK_TIMER_NOT_SET = "Your browser didn't let andvari set its auto-lock timer. Your vault still locks on time: once the time is up, andvari locks it before doing anything else.";
 
-/** Approved wording (decided on 2026-11-17): the browser refused andvari's
+/** Approved wording: the browser refused andvari's
  *  periodic check for changes twice (`timerNotice: "resync"`). The live connection still brings changes while it is up. */
 export const RESYNC_TIMER_NOT_SET = "Your browser didn't let andvari set its timer for checking your vault, so changes made on your other devices may take longer to show up here.";
 
@@ -1090,13 +1084,13 @@ export const CARD_COPY_FAILED = "Could not copy from this card — reopen the po
 /** Approved wording (the released extension's own words): the clipboard write was refused (#23; focus loss or browser policy), never the raw exception text. */
 export const CLIPBOARD_FAILED = "Couldn't copy to the clipboard — try again.";
 
-/** Approved wording (decided on 2026-11-17): the lock-reason line (E1-7, the web's inactivityNotice), one minute. */
+/** Approved wording: the lock-reason line (E1-7, the web's inactivityNotice), one minute. */
 export const LOCKED_AFTER_ONE_MINUTE = "Locked after {0} minute without use.";
-/** Approved wording (decided on 2026-11-17): the lock-reason line, {0} minutes (whole minutes from 60 seconds on, rounded). */
+/** Approved wording: the lock-reason line, {0} minutes (whole minutes from 60 seconds on, rounded). */
 export const LOCKED_AFTER_MINUTES = "Locked after {0} minutes without use.";
-/** Approved wording (decided on 2026-11-17): the lock-reason line, one second. */
+/** Approved wording: the lock-reason line, one second. */
 export const LOCKED_AFTER_ONE_SECOND = "Locked after {0} second without use.";
-/** Approved wording (decided on 2026-11-17): the lock-reason line, {0} seconds (below 60 seconds only). */
+/** Approved wording: the lock-reason line, {0} seconds (below 60 seconds only). */
 export const LOCKED_AFTER_SECONDS = "Locked after {0} seconds without use.";
 
 /**
@@ -1113,12 +1107,12 @@ export function lockNoticeCopy(seconds: number): string {
   return fillApproved(s === 1 ? LOCKED_AFTER_ONE_SECOND : LOCKED_AFTER_SECONDS, String(s));
 }
 
-/** Approved wording (decided on 2026-11-23): the popup line for one shared vault that is served and not open here: a
+/** Approved wording: the popup line for one shared vault that is served and not open here: a
  *  new grant, which a full client may ask the person to review, or a vault closed in this session and served again,
  *  which opens at the next unlock here. It says: it is not open here; review it in andvari if andvari asks; then lock
  *  and unlock this extension; it may still stay closed here. */
 export const GRANTS_WAITING_ONE = "1 shared vault is not open here. Review it in andvari if it asks you to, then lock and unlock this extension. It may still stay closed here.";
-/** Approved wording (decided on 2026-11-23): the same line for {0} (a number above one) shared vaults. */
+/** Approved wording: the same line for {0} (a number above one) shared vaults. */
 export const GRANTS_WAITING = "{0} shared vaults are not open here. Review them in andvari if it asks you to, then lock and unlock this extension. Some may still stay closed here.";
 
 /** The popup line for shared vaults that are served and not open here: a new grant waits for a full client to verify

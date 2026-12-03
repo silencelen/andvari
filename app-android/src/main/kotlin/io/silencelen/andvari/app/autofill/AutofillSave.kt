@@ -73,8 +73,8 @@ internal object AutofillSave {
     /**
      * [s] read for a save. Nobody signed in: [Outcome.NOT_SIGNED_IN] (an account the server signed out and this phone
      * keeps is [Outcome.NOT_NOW]'s, which says so). Signed in with no key: the plain "not saved" ([Outcome.REFUSED]),
-     * never the server's policy: the list of caught logins is outside a policy that forbids keeping data on the phone
-     * (decided on 2026-11-18), whose key the shared code keeps published under it, so the policy is never why.
+     * never the server's policy: the list of caught logins is outside a policy that forbids keeping data on the phone,
+     * whose key the shared code keeps published under it, so the policy is never why.
      */
     fun saveSession(s: AppSnapshot): SaveSession {
         if (s.phase == AppPhase.ENTRY && s.keptSignedOut == null) return SaveSession(Outcome.NOT_SIGNED_IN, Outcome.NOT_SIGNED_IN)

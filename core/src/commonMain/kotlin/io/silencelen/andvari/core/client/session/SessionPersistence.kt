@@ -191,8 +191,8 @@ class TokenOwner(val origin: String, userId: String? = null, heldRefreshToken: S
 
 /**
  * Persist [t] — a rotation, or the null of a refused refresh or a logout — only into the stored session
- * this client holds: same origin, same user, AND the refresh token this client rotated from (review round
- * 2). Matching the user alone let a superseded client of the same account — an autofill overlay built
+ * this client holds: same origin, same user, AND the refresh token this client rotated from.
+ * Matching the user alone let a superseded client of the same account — an autofill overlay built
  * from the session it saw when it opened — overwrite or clear the session another client had rotated
  * since. A client with no committed session yet writes nothing (its caller saves the pair it commits).
  * The compare and the write are one atomic step in the store ([SessionPersistence.replaceTokensIf]).

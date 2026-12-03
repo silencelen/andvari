@@ -36,7 +36,7 @@ import { knownIdentity } from "./opensession";
 import { earlierCopyOf, saveSession, unsentChangeCount } from "./session";
 
 /**
- * The refusal says both possibilities and offers "Forget the earlier account on this device" (decided on 2026-11-17),
+ * The refusal says both possibilities and offers "Forget the earlier account on this device",
  * only where the refusal is this browser's own record of the address. Lines are named by their exported names.
  */
 const EMAIL = "alice@example.com";

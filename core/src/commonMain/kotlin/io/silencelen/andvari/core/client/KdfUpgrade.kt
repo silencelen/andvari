@@ -47,7 +47,7 @@ object KdfUpgrade {
     }
 
     /**
-     * Whether the quiet raising of the account's cost is due on the new engine (decided on 2026-11-17): the served cost
+     * Whether the quiet raising of the account's cost is due on the new engine: the served cost
      * [served] is inside this client's fence ([withinFence]) and [account] is below it on ANY figure (memory or passes),
      * with `served.v >= account.v`. The wrap is then made at [wrapCost] (figure by figure the higher of the two, inside
      * this client's limits), so no figure is ever lowered and none is raised beyond what the server serves or this device
@@ -101,7 +101,7 @@ object KdfUpgrade {
     const val NOT_KIB = "kdf_mem_not_kib_multiple"
 
     /**
-     * The cost a NEW wrap of the master password is made at (spec 01 §7; decided on 2026-11-17): figure by figure, the
+     * The cost a NEW wrap of the master password is made at (spec 01 §7): figure by figure, the
      * higher of what the account already has ([own], each wrap this device knows of it, none when there is no account yet
      * or the device does not know its cost) and what the server serves ([served]), kept inside this client's own limits.
      * A server floor raised above an account's cost, or an account that stands above the served cost on one figure and

@@ -72,7 +72,7 @@ import kotlin.test.assertTrue
  * A server's policy that forbids keeping data on the phone, after its removal of the copy, over the shared code's REAL
  * implementation ([EngineAppApi] over [AppEngine]) and its own test server ([FakeInstance]) with an item plane that keeps
  * what it is sent: the account's keys are kept at the server, every unlock asks it, and the logins the phone's autofill
- * caught stay on the phone, sealed, until the person answers them (decided on 2026-11-18). Each walk is driven through
+ * caught stay on the phone, sealed, until the person answers them. Each walk is driven through
  * this app's model and its autofill's own calls, as the screens and the service drive them, and checks what the person
  * reads by its key:
  *

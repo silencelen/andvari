@@ -661,7 +661,7 @@ describe("the web's vault log store", () => {
 });
 
 /**
- * Design §3.6 (e) as decided on 23 November 2026, wired into the log store: a vault whose log is withheld below the
+ * Design §3.6 (e) as, wired into the log store: a vault whose log is withheld below the
  * account's record, or frozen beside it, gives its key read-only (the log's status keeps every write out); a record of
  * another beginning, and a served chain that does not begin where this browser's verified log began, give none where
  * the record does not agree. The owner's browsers, with the owner's own wrap on the row.

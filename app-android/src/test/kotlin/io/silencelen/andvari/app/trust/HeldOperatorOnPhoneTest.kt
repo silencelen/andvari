@@ -18,7 +18,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * An account a hand-over made its server's operator, on a phone (decided on 2026-11-16, design §9.1): the phone stops
+ * An account a hand-over made its server's operator, on a phone (design §9.1): the phone stops
  * using it at once, keeps its copy locked, and the person removes it. The first screen says so for as long as it
  * stands, and only the confirmation of "remove it from this phone" removes the copy.
  */

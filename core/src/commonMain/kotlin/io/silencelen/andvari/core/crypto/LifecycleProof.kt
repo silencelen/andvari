@@ -86,8 +86,8 @@ object LifecycleProof {
     // ---- removal proofs v2 (security review 2026-10, root cause A §6.1; branch A7) ----
     //
     // Freshness-bound and single-use: a 16-byte CSPRNG nonce (base64url, unpadded) and the actor's wall clock
-    // `issuedAt` (ms, decimal) ride every remove and every leave. Still MACs under [lifecycleKey] (owner decision
-    // Q11: delete / restore / transfer stay MACs too): the server never holds VK, so it cannot mint one. The
+    // `issuedAt` (ms, decimal) ride every remove and every leave. Still MACs under [lifecycleKey] (delete / restore /
+    // transfer stay MACs too): the server never holds VK, so it cannot mint one. The
     // verifier's order and the single-use rule live in [RemovalProof.decide].
 
     /** `andvari/v1|lifecycle|remove-v2|{vaultId}|{targetUserId}|{nonce}|{issuedAt}`. */

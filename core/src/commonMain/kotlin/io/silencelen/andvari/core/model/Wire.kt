@@ -133,7 +133,7 @@ data class AccountKeys(
 /**
  * Root cause A §4.1: `{vaultId, wrappedVk = Envelope(UVK, VK_personal, Ad.vkPersonal(vaultId, userId))}`.
  * Delivered in [AccountKeys], sent once in [RegisterRequest], replaced only by `PUT /account/personal-wrap`
- * (re-designation with a fresh password reauth, owner decision Q9).
+ * (re-designation with a fresh password reauth).
  */
 @Serializable
 data class PersonalWrap(val vaultId: String, val wrappedVk: String)

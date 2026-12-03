@@ -1,4 +1,4 @@
-// "Recently removed" while a kept copy is closed for an invitation (decided on 22 and 23 November 2026). A person
+// "Recently removed" while a kept copy is closed for an invitation. A person
 // removed from a shared vault keeps a sealed copy of it on this browser; added again, the browser shows an invitation,
 // and while its person can answer it the copy is closed. Its row then says so, in the sentence the phone and the
 // computer show, filled with the vault's name as the invitation names it and the day the copy leaves this browser; it

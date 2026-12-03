@@ -12,7 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** What was decided for the server's known gaps (known devices, policy bounds, per-account buckets). */
+/** The server's rules for its known gaps (known devices, policy bounds, per-account buckets). */
 class KnownDevicesBoundsAndBucketsTest {
     @Test
     fun knownDevice_needsNoLiveSession_andSurvivesTheJanitor() = testApplication {

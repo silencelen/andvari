@@ -134,7 +134,7 @@ class RestoreVaultLine(
      */
     val choosable: Boolean get() = left > 0
 
-    /** As [choosable] (decided on 23 November 2026; before, a vault not restored into this account yet). */
+    /** As [choosable] (before, a vault not restored into this account yet). */
     val offered: Boolean get() = choosable
 }
 
@@ -283,7 +283,7 @@ sealed class RestoreResult {
         /**
          * References that the file carries no attached file for, taken off the items this file's restore stored into this
          * account in any run on this device (from its record; an item the server refused is not counted, and no
-         * reference twice: decided on 23 November 2026), of the vaults this run stored an item into or brought to their
+         * reference twice), of the vaults this run stored an item into or brought to their
          * end only: 0 for a run that stored nothing and ended no vault. In a file an
          * andvari app made: the files too large for the backup and those not fetched (the preview counts both), and every
          * reference of a backup made without its attached files (which the file says nowhere); in a file made otherwise,

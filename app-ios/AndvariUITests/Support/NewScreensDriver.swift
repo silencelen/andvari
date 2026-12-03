@@ -167,11 +167,16 @@ extension UITestCase {
     /// With a keyboard up, the middle of the window lies on the keys, where a drag moves nothing. Then each drag starts
     /// and ends inside the part of the element's scroll view that shows (below a bar drawn over its top, above the
     /// keyboard), half of that part at a time, and the drags stop once two in a row have left the element where it was.
+    /// Those drags run in the strip of padding at the list's leading edge: a drag that starts on a text field stays with
+    /// the field and moves no list. Where two such drags in a row leave the element where it was, the keyboard is put
+    /// away once, by a drag from that strip down into the keys, and the drags go on at the heights used with no keyboard,
+    /// still in that strip. Each drag in the strip prints a line that starts with reachNewRow: to the test log.
     @discardableResult
     func reachNewRow(_ element: XCUIElement, tries: Int = 12, unbuiltAbove: Bool = false) -> Bool {
         let height = app.windows.firstMatch.frame.height
         let at = { (x: CGFloat, y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
         var still = 0
+        var keysPutAway = false
         for _ in 0..<tries {
             if safelyHittable(element) { return true }
             let frame = element.exists ? (try? element.snapshot())?.frame : nil
@@ -180,21 +185,39 @@ extension UITestCase {
                 let above = frame.map { $0.midY < part.minY + part.height * 0.25 } ?? unbuiltAbove
                 // The app's frame is what its normalized offsets measure; the part's points are turned into them.
                 guard let whole = (try? app.snapshot())?.frame, whole.width >= 1, whole.height >= 1 else { break }
+                // Inside the list's 20 points of padding at its leading edge, where no control lies.
+                let strip = part.minX + 8
                 let point = { (y: CGFloat) in
-                    at((part.midX - whole.minX) / whole.width, (y - whole.minY) / whole.height)
+                    at((strip - whole.minX) / whole.width, (y - whole.minY) / whole.height)
                 }
                 let near = part.minY + part.height * 0.3
                 let far = part.minY + part.height * 0.8
-                if above {
-                    point(near).press(forDuration: 0.1, thenDragTo: point(far), withVelocity: .slow, thenHoldForDuration: 0.2)
-                } else {
-                    point(far).press(forDuration: 0.1, thenDragTo: point(near), withVelocity: .slow, thenHoldForDuration: 0.2)
-                }
-                if waitUntil(2, { self.safelyHittable(element) }) { return true }
+                let from = above ? near : far
+                let to = above ? far : near
+                let before = frame.map { "\($0.midY)" } ?? "not built"
+                print("reachNewRow: drag from (\(strip), \(from)) to (\(strip), \(to)); midY before: \(before)")
+                point(from).press(forDuration: 0.1, thenDragTo: point(to), withVelocity: .slow, thenHoldForDuration: 0.2)
+                let reached = waitUntil(2, { self.safelyHittable(element) })
                 let after = element.exists ? (try? element.snapshot())?.frame : nil
+                let moved = after.map { "\($0.midY)" } ?? "not built"
+                print("reachNewRow: midY after: \(moved)")
+                if reached { return true }
                 if let frame, let after, abs(after.midY - frame.midY) < 1 {
                     still += 1
-                    if still >= 2 { break }
+                    if still >= 2 {
+                        if keysPutAway { break }
+                        keysPutAway = true
+                        still = 0
+                        // As a person would: the list closes the keyboard when a drag on it reaches down into the keys.
+                        // The return key is not sent, as on some fields it moves the focus on or presses a press.
+                        let keyboard = app.keyboards.firstMatch
+                        guard keyboard.exists, let board = (try? keyboard.snapshot())?.frame, board.height >= 1 else { break }
+                        let down = board.minY + board.height * 0.9
+                        point(near).press(forDuration: 0.1, thenDragTo: point(down), withVelocity: .slow, thenHoldForDuration: 0)
+                        let gone = waitUntil(5) { !self.app.keyboards.firstMatch.exists }
+                        print("reachNewRow: keyboard put away by a drag from (\(strip), \(near)) down to (\(strip), \(down)) in the keys; gone: \(gone)")
+                        if !gone { break }
+                    }
                 } else {
                     still = 0
                 }
@@ -202,6 +225,27 @@ extension UITestCase {
             }
             still = 0
             let above = frame.map { $0.midY < height * 0.2 } ?? unbuiltAbove
+            if keysPutAway {
+                // Once the keyboard was put away in this call, these drags too run in the strip of padding at the
+                // list's leading edge, between the same heights as below.
+                guard let part = shownPartOfScrollView(holding: element, above: height) else { break }
+                guard let whole = (try? app.snapshot())?.frame, whole.width >= 1, whole.height >= 1 else { break }
+                let strip = part.minX + 8
+                let dx = (strip - whole.minX) / whole.width
+                let start: CGFloat = above ? 0.45 : 0.7
+                let end: CGFloat = above ? 0.75 : 0.4
+                let from = whole.minY + whole.height * start
+                let to = whole.minY + whole.height * end
+                let before = frame.map { "\($0.midY)" } ?? "not built"
+                print("reachNewRow: drag from (\(strip), \(from)) to (\(strip), \(to)); midY before: \(before)")
+                at(dx, start).press(forDuration: 0.1, thenDragTo: at(dx, end), withVelocity: .slow, thenHoldForDuration: 0.2)
+                let reached = waitUntil(2, { self.safelyHittable(element) })
+                let after = element.exists ? (try? element.snapshot())?.frame : nil
+                let moved = after.map { "\($0.midY)" } ?? "not built"
+                print("reachNewRow: midY after: \(moved)")
+                if reached { return true }
+                continue
+            }
             if above {
                 at(0.5, 0.45).press(forDuration: 0.1, thenDragTo: at(0.5, 0.75), withVelocity: .slow, thenHoldForDuration: 0.2)
             } else {

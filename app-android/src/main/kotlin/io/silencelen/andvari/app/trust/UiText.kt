@@ -12,8 +12,8 @@ import io.silencelen.andvari.core.app.VaultActionResult
  * Every sentence the design gives comes from the app API's copy ([CopyKey], [CopyLine]) and is shown as plain text.
  * Where the design gives no words (a reserved key with an empty `english`, a refusal with no sentence, a field label or
  * a button the design does not name), the screen shows a **visible placeholder** instead: [Placeholder], rendered as
- * `⟦…⟧` in a distinct style. None of them may ship; the owner has not approved any wording for them. Words the owner
- * approved where the design gave none are in [Approved] and show as plain text.
+ * `⟦…⟧` in a distinct style. None of them may ship; no wording is final for them. Approved words
+ * where the design gave none are in [Approved] and show as plain text.
  */
 sealed class UiText {
     /** Words the design gives (or values the state carries, such as an origin). */
@@ -41,12 +41,11 @@ sealed class UiText {
 
     companion object {
         /**
-         * A key's sentence, from the shared code: the design's or the owner's approved words (the shared code carries
-         * entries 3, 4, 5, 14, 27 and 28 itself). A key still reserved there (an empty sentence) is a placeholder.
+         * A key's sentence, from the shared code: the design's or the approved words. A key still reserved there (an empty sentence) is a placeholder.
          */
         fun of(key: CopyKey): UiText = when {
             key.reserved -> Ph(Placeholder.RESERVED_COPY, listOf(key.name))
-            // A key awaiting the owner's wording: its english is a gloss, shown as a placeholder.
+            // A key whose wording is still to come: its english is a gloss, shown as a placeholder.
             key.awaitingOwner -> Ph(Placeholder.AWAITING_OWNER, listOf(unbracket(key.english)))
             else -> Plain(key.english)
         }
@@ -96,7 +95,7 @@ sealed class UiText {
 
         /**
          * What an intent's result says in place: null when it was done; the design's sentence when the result carries
-         * one; the owner's approved words where they exist for it; otherwise the outcome's own placeholder
+         * one; the approved words where they exist for it; otherwise the outcome's own placeholder
          * ([OutcomeWords]: a trouble, or the intent's own refusal). Never a type's name.
          */
         fun forResult(result: IntentResult, retryAfterSeconds: Int): UiText? {
@@ -176,9 +175,8 @@ internal fun fillTemplate(template: String, values: List<String>): String {
 }
 
 /**
- * Words the owner approved where the design gave none (the copy page of 2026-11-15, all 28 entries approved on
- * 2026-11-15). Each is used exactly as approved, `{0}`, `{1}`, … included; the comment names the entry and what each
- * slot stands for.
+ * Approved words where the design gave none. Each is used exactly as approved, `{0}`, `{1}`, … included; the
+ * comment names the line and what each slot stands for.
  */
 internal object Approved {
     // ---- 1, 2: the first screen's second button, and the line under it ----
@@ -270,7 +268,7 @@ internal object Approved {
     /** {0} the member's label, {1} the vault's name, {2} the day the offer ends. The note while the offer is open. */
     const val OWNERSHIP_OFFER_NOTE = "You asked {0} to take over “{1}”. They can accept until {2}."
 
-    /** Entry 26, the dialog before the offer: {0} the member's label, {1} the vault's name. */
+    /** The dialog before the offer: {0} the member's label, {1} the vault's name. */
     const val OWNERSHIP_OFFER_TITLE = "Make {0} the owner of “{1}”?"
 
     /** {0} the member's label. The confirm button; the other is the existing [CopyKey.CANCEL]. */
@@ -280,12 +278,12 @@ internal object Approved {
     const val OWNERSHIP_OFFER_BODY =
         "Nothing changes until they accept in their app. They have 14 days, and you can cancel until then. Afterwards they manage the vault's members, and only they can rename it, hand it over or delete it. You stay in it as a writer."
 
-    // Entries 3, 4, 5, 14 (the SERVER_* and LINK_REQUIRED_* keys) and 27, 28 (OWNER_OUT_OF_SPACE_YOURS/THEIRS) are carried
+    // The SERVER_* and LINK_REQUIRED_* keys and OWNER_OUT_OF_SPACE_YOURS/THEIRS are carried
     // by the shared code itself, so the app keeps no copy of their words.
 }
 
 /**
- * A line with a count before its noun (copy page, PQ17): [one], whose words carry the 1 and the noun for one, when [n]
+ * A line with a count before its noun: [one], whose words carry the 1 and the noun for one, when [n]
  * is 1; otherwise [many] with [slots] and then the count, which is its last value.
  */
 internal fun counted(n: Long, many: Placeholder, one: Placeholder, vararg slots: String): UiText =
@@ -909,7 +907,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     /** The wait after too many tries, said alone: it replaces the shared code's sentence, which says the same without the time. */
     TWO_STEP_WAIT("try again in (seconds) seconds", words = "Too many tries. Wait {0} seconds, then try again."),
 
-    // ---- a count of one: each line for one beside the line for several (copy page, PQ17), chosen by [counted] ----
+    // ---- a count of one: each line for one beside the line for several, chosen by [counted] ----
     TWO_STEP_WAIT_ONE("too many tries: wait one second", words = "Too many tries. Wait 1 second, then try again."),
     TROUBLE_RATE_LIMITED_ONE("the server asks you to wait one second", words = "The server asks you to wait 1 second before trying again."),
     HEALTH_REUSED_ONE("also used by one other login", words = "Also used by 1 other login"),

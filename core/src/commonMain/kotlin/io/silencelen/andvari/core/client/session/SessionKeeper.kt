@@ -245,7 +245,7 @@ class KeptSession internal constructor(
      */
     val previousPasswordOpensCopy: Boolean = false,
     /**
-     * The owner's decision of 2026-11-16 ("stop using it at once, keep the copy locked, let the person remove it"): a
+     * The account is stopped at once and its copy kept locked, for the person to remove: a
      * verified card names this account as its server's operator, on a device that may not hold the operator account
      * (a phone). No token is kept, nothing is sent with it, and nothing opens it here (not the password, not quick
      * unlock, not a new session of it); its copy and its wrapped key stay until the person removes it
@@ -620,8 +620,8 @@ class SessionKeeper(
         // which ends every session of the device, the new one too).
         refreshLock.withLock {
             val kept = stored
-            // An account held as its server's operator is not opened by a new session of it either (the owner's decision
-            // of 2026-11-16): the person removes it first. Refused as a different kept session is.
+            // An account held as its server's operator is not opened by a new session of it either: the person
+            // removes it first. Refused as a different kept session is.
             if (kept != null && (kept.heldAsOperator || kept.origin != session.origin || kept.userId != session.userId)) {
                 session.account.wipe()
                 refusals++
@@ -1428,7 +1428,7 @@ class SessionKeeper(
     }
 
     /**
-     * The owner's decision of 2026-11-16: a verified card names the kept account as its server's operator on a device
+     * A verified card names the kept account as its server's operator on a device
      * that may not hold it. The keys are wiped at once (an unlock running opens nothing), the tokens go without a
      * logout (nothing more is sent with the account: no refresh, no logout, no request carries its bearer), and the
      * quick-unlock record is wiped: it holds the account's key sealed to this device, a way in that a password-free
@@ -1496,7 +1496,7 @@ class SessionKeeper(
      * session record (its tokens, its account keys and its flags) and its quick-unlock key, as a sign-out ends it. Leaves
      * the account's identity record (`ovh.identity|<userId>`) and the address's binding, as a sign-out does: the account
      * may still exist, and a server can produce the unknown outcome by ending the session during the request; only a
-     * deletion the server confirmed removes them (decided on 2026-11-19). Leaves too the pin and every record of the
+     * deletion the server confirmed removes them. Leaves too the pin and every record of the
      * server, other accounts' records, and what the layer above keeps (the item cache files, the deletion's own mark):
      * those are the caller's.
      * Nothing is sent here. The answer is the best-effort end of exactly that session at its server, by its own refresh
@@ -1548,15 +1548,14 @@ class SessionKeeper(
     }
 
     /**
-     * The person's own "Forget the earlier account on this device" (decided on 2026-11-17), for the address [emailNorm] at
+     * The person's own "Forget the earlier account on this device", for the address [emailNorm] at
      * [origin], after its second confirmation: this device removes the record that ties the address there to the account
      * it first knew under it ([EMAIL_BINDING_PREFIX]), that account's identity record (unless another address's record
      * on this device names the same account), and its kept copy of that account when it keeps one (the session record and
      * its secrets, locked, ended as at the person's own sign-out, so that the app deletes the account's data:
      * [endedByOwnAct]). The earlier account's id and identity key stay, as a record of the server's
-     * ([EARLIER_IDENTITY_PREFIX]): that account is refused here under any other key, also after the forgetting (decided
-     * on 2026-11-19). Nothing else: what the device knows of the server (its card, its pin), every other address's
-     * record, every other account, the device's own id for the address; nothing is sent to the server. After it a
+     * ([EARLIER_IDENTITY_PREFIX]): that account is refused here under any other key, also after the forgetting. Nothing else: what the device knows of the server (its card, its
+     * pin), every other address's record, every other account, the device's own id for the address; nothing is sent to the server. After it a
      * sign-in, a registration, a recovery or a link under the address is taken as on a device that never knew the
      * address, and this device ties the address to the account it takes then.
      *
@@ -1595,7 +1594,7 @@ class SessionKeeper(
         val removeCopy = kept != null
         if (removeCopy) end(SessionEndReason.FORGOTTEN, notify = false)
         val boundUser = bound.first
-        // The earlier account's id and its identity key stay, kept with the server's records (decided on 2026-11-19): that
+        // The earlier account's id and its identity key stay, kept with the server's records: that
         // account never comes back on this device under another key. Written before the address's record goes.
         if (TrustGrammar.isUuid(boundUser) && Bytes.fromB64Exact(bound.second, 32) != null) state.set(earlierKeyKey(origin, boundUser), bound.second)
         state.set(emailBindingKey(origin, emailNorm), null)

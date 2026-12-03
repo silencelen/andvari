@@ -1693,7 +1693,7 @@ export async function openVaultCache(userId: string, opts: { readonly forDeletio
     if (!opts.forDeletion) return new NullCache(true);
     // Where this account's copy is known to have stopped after a jump of the server's counter (the localStorage mark,
     // read synchronously: vault/restorestop.ts), a failure of the browser's own store deletes nothing of it: no copy goes
-    // without its person (decided on 23 November 2026). Where the browser refused that mark this cannot be known before
+    // without its person. Where the browser refused that mark this cannot be known before
     // the copy opens.
     if (!restoreStopped(userId)) await deleteDb(f, vaultDbName(userId)); // never rejects
     return new NullCache(true);

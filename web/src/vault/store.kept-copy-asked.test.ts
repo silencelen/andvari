@@ -1,7 +1,7 @@
 // A person removed from a shared vault keeps a sealed copy of its items on this browser (shown under "Recently
 // removed"). Added again, the browser shows an invitation to answer. While it shows one that its person can answer, the
 // kept copy is closed: its items are not copied out, and nothing is written or sent for it. In every other state it
-// opens as before, until its day (decided on 22 and 23 November 2026). Driven through the real VaultStore,
+// opens as before, until its day. Driven through the real VaultStore,
 // SharedLogSession and VaultLogStore against a fake server; every attack below is the honest app's answer to what a
 // server serves, never a claim about a server that serves another page.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";

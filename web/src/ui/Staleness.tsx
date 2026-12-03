@@ -10,7 +10,7 @@ import { Empty } from "./Empty";
 import { type RoleFor, SNOOZE_MS, type StalenessRow, planCheck, planUnsnooze, stalenessRows } from "./staleness";
 
 /**
- * The Staleness half of Vault health (owner-requested 2026-08-22; design
+ * The Staleness half of Vault health (design
  * 2026-08-22-login-health-staleness-verification). Renders and writes ONLY — every ranking,
  * bucket and composed doc is decided in the pure staleness.ts, the duplicates.ts arrangement.
  *
@@ -100,7 +100,7 @@ export function Staleness({ items: given, roleFor, store, onOpenItem, onChanged,
   const [showSnoozed, setShowSnoozed] = useState(false);
   const [msg, setMsg] = useState<{ kind: "err" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  // The run is SESSION-SCOPED and never persisted — the owner's 2026-08-18 rule that sort/filter
+  // The run is SESSION-SCOPED and never persisted — the rule that sort/filter
   // state must not be "helpfully" remembered applies to wizard position too.
   const [run, setRun] = useState<{ queue: string[]; index: number } | null>(null);
   // "Account is gone" records the verdict and then OFFERS a delete. Never automatic: a deletion

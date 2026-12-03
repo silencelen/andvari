@@ -25,7 +25,7 @@ import { trustedStore, type KvArea } from "./trustedkv.ts";
 /** The origin the worker holds while no server is chosen. In the §2.2 grammar, so it can be namespaced; never dialed. */
 export const NO_SERVER_ORIGIN = "https://no-server.invalid";
 
-/** Approved wording (decided on 2026-11-17): the refusal for an address the §2.2 grammar cannot carry (R4). */
+/** Approved wording: the refusal for an address the §2.2 grammar cannot carry (R4). */
 export const ORIGIN_REFUSED = "andvari needs an https address with a domain name for this server.";
 
 /** The trusted-store slot of the server choice. */

@@ -79,7 +79,7 @@ test("only the Safari build adopts, only the app's origin, and only when it diff
   assert.equal(appServerToAdopt({ kind: "unavailable" }, "https://other.example", "safari"), null);
 });
 
-// Spec 03 §13 (decided on 2026-11-15): an account deleted in the app leaves the device as a fresh install, with nothing
+// Spec 03 §13: an account deleted in the app leaves the device as a fresh install, with nothing
 // of the account's server. The app then has no server, and says so: the extension forgets the one it adopted.
 test("the extension forgets its server only when the app itself says it has none, in the Safari build, with one in effect", () => {
   assert.equal(appServerToForget({ kind: "none" }, true, "safari"), true);
@@ -141,7 +141,7 @@ test("the worker adopts the app's server through commitServerUrl, in the Safari 
   assert.match(adopt, /await commitServerUrl\(adopt\)/);
   // Without a store the app's origin is used for this worker life only, and only after the kept commit refused.
   assert.match(adopt, /r\.code === "storage" && \(await adoptAppServerUnkept\(adopt\)\)/);
-  // One adoption at a time, and in order: an answer asked for before the newest one handled is dropped (round-5 L8).
+  // One adoption at a time, and in order: an answer asked for before the newest one handled is dropped.
   assert.match(adopt, /const next = appAdoptChain\.then\(run, run\);/);
   assert.ok(adopt.indexOf("if (!(askedAt >= newestAppAnswerAt)) {") < adopt.indexOf("appServerToAdopt("), "checked before anything is adopted");
   assert.match(adopt, /newestAppAnswerAt = askedAt;/);

@@ -13,7 +13,7 @@ import { SessionClosedError } from "./sessionfence";
 import { DamagedAttachmentError, type ItemWire, VaultStore, type VaultItem } from "./store";
 
 /**
- * The shared code's rule of 2026-11-17 (core AttachmentFileKeyTest, ItemCodec.fileKeyOf): an attachment's file key, as
+ * The shared code's rule (core AttachmentFileKeyTest, ItemCodec.fileKeyOf): an attachment's file key, as
  * its item names it, that is no key (all zeros, the wrong length, not base64url) is damaged content, refused before
  * anything is downloaded, never a lock; and a lock during the download opens nothing.
  */

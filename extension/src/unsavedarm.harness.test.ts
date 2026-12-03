@@ -1,4 +1,4 @@
-// node --test. Design §4.4 (decided on 2026-11-17): nothing this browser holds that was not sent is deleted without the
+// node --test. Design §4.4: nothing this browser holds that was not sent is deleted without the
 // person having been told how many. What the extension holds of that kind is what it captured on pages and has not saved
 // (it keeps no queue of changes); the worker counts those for the popup, through the real background.ts
 // (testing/bgharness.ts), and the popup's Sign out and Lock say the count on their first click (unsavedarm.ts).

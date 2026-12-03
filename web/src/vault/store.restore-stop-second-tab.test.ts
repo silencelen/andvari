@@ -1,5 +1,5 @@
 // A second tab on a copy that another tab of the same browser stopped after a jump of the server's counter
-// (restorestop.ts; decided on 24 November 2026), where the browser's storage refused the localStorage mark: this tab
+// (restorestop.ts), where the browser's storage refused the localStorage mark: this tab
 // knows of the stop only from the copy's own mark. Each road of the store that sends or writes asks that mark first, so
 // it sends nothing, writes nothing into the copy, and answers the stop's refusal. Over the real store, copy and log
 // store and the shared fake server. A server that serves another page is out of reach of every case here.

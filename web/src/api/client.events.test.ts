@@ -97,7 +97,7 @@ describe("ApiClient.events reconnection", () => {
   });
 
   /**
-   * Gate fix (audit 2026-09-13 wave 3): the 101 is NOT "open" to consumers. The server
+   * Gate fix (audit 2026-09-13): the 101 is NOT "open" to consumers. The server
    * registers the socket with its notifier only when the route body runs, after the upgrade,
    * so a consumer that pulled on the 101 and then relied on the bell could miss a change
    * committed in that window for good (no replay). The client now probes with the app-level

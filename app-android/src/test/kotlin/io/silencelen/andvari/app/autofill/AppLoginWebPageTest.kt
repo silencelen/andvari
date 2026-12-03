@@ -13,7 +13,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Android review 1, finding 3 and ruling 3: a login saved for an app (`androidapp://`) was offered to any web page that
+ * A login saved for an app (`androidapp://`) was offered to any web page that
  * app showed (the reviewer's P1: `offered to a field in frame evil.example inside com.social.app`). In an app that is
  * not a verified browser, such a login fills a field that carries a web domain at once only when that domain also
  * matches one of the same login's own web addresses.

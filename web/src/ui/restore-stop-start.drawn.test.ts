@@ -21,7 +21,7 @@ import { applyOrgOfflineCachePolicy, saveSession, WIPE_OWED_PREFIX } from "./ses
 /**
  * A start of the app (App's first effect) over a session record whose copy stopped after a jump of the server's counter
  * (vault/restorestop.ts), where the browser refused the stop's localStorage mark, so that only the copy holds its stop
- * (decided on 23 November 2026: "A stopped device asks that server nothing more", and the device looks for the stop
+ * ("A stopped device asks that server nothing more", and the device looks for the stop
  * before it reads the server's rules). App is drawn whole, over the real transport, its gate, the pin store, and the
  * real IndexedDB copy, with a server double that records every request and socket. These cases are about the honest
  * app with a server's data: a server that serves another page is out of reach of every one of them.

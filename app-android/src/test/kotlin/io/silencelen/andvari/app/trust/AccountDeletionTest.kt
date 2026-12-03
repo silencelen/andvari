@@ -153,7 +153,7 @@ class AccountDeletionTest {
     }
 
     /**
-     * A confirmed deletion where this phone keeps records of another account at the server (decided on 2026-11-19): only
+     * A confirmed deletion where this phone keeps records of another account at the server: only
      * the deleted account's records go, the server stays known, and the first screen's line says so, as the shared code's
      * fake plays the engine.
      */
@@ -282,7 +282,7 @@ class AccountDeletionTest {
         assertNull(first.deletionOutcomeUnknown)
         assertNull(first.accountDeleted, "never \"deleted\"")
         // The person was told at the confirmation; this phone has forgotten the account and will never learn the outcome,
-        // so "can't tell yet" is no longer so: nothing is said of it (decided on 21 November 2026).
+        // so "can't tell yet" is no longer so: nothing is said of it.
         assertNull(deletionUnknownLine(first, m.deletionCannotTell(api.snapshot), m.deletionCopyKept(api.snapshot)), "nothing of \"can't tell yet\"")
         assertFalse(m.deletionCannotTell(api.snapshot))
     }

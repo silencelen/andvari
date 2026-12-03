@@ -112,7 +112,7 @@ export function healthRows(items: VaultItem[]): Row[] {
   });
 }
 
-/** Owner dev-note 2026-08-18: the duplicate checker grew past a screenful and buried the per-item
+/** The duplicate check grew past a screenful and buried the per-item
  *  table below it, so the view is split in two — the tiles stay as the always-visible summary and
  *  everything below them belongs to one switchable half (Admin's tabs idiom). */
 type HealthTab = "passwords" | "duplicates" | "staleness";
@@ -240,7 +240,7 @@ export function Health({ items: given, client, userId, onOpenItem, store, onChan
   // The tile counts only CURRENT verdicts (H26): an item edited since the scan is unscanned, so
   // it can neither hold the tile red on a rotated password nor hide behind a stale green.
   const breached = breachByItem ? rows.filter((r) => (breachVerdict(breachByItem, r) ?? 0) > 0).length : null;
-  // Highest breach count first (owner ask), then alphabetical; unscanned/no-breach items tie at 0.
+  // Highest breach count first, then alphabetical; unscanned/no-breach items tie at 0.
   const sorted = useMemo(() => {
     const n = (r: Row) => breachVerdict(breachByItem, r) ?? 0;
     return [...rows].sort((a, b) => n(b) - n(a) || a.name.localeCompare(b.name));
@@ -404,7 +404,7 @@ export function clearBreachCache(): void {
   purgeLegacyBreachResidue(); // and scrub the legacy at-rest residue at the wipe choke point
 }
 
-/** The duplicate-entry checker (owner-requested 2026-08-12; clustering + the merge PLAN live in
+/** The duplicate-entry check (clustering + the merge PLAN live in
  *  duplicates.ts — this renders and writes, nothing more). Exact clusters may offer a guided
  *  merge: save the composed survivor doc, then remove the losers — removal is the ordinary
  *  delete, so the copies land in Deleted items (30-day Trash) rather than oblivion, and the
@@ -576,7 +576,7 @@ function Duplicates({ clusters: givenClusters, items: given, roleFor, store, vau
                   {m.username.trim() || "(no username)"} · updated {ago(m.updatedAt, now)}
                   {m.hasTotp ? " · has a one-time code" : ""}
                 </span>
-                {/* The honest password test (owner decision 2026-08-18): open the site and sign
+                {/* The honest password test: open the site and sign
                     in — the client never probes a site with candidate credentials itself.
                     safeSiteHref, not an inline regex: in a SHARED vault this uri was authored by
                     another member, which is what makes a javascript: value a real vector. */}

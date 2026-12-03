@@ -1058,7 +1058,7 @@ class WireAssistedRecovery(
         const val BAD_MAILBOX_VALUE = "bad_mailbox_value"
 
         /**
-         * [typed] in its one form, as the server brings it to that form (the rule decided on 2026-11-17): ASCII only;
+         * [typed] in its one form, as the server brings it to that form: ASCII only;
          * spaces, tabs and dashes removed, the letters a to z raised to capitals; any other character, a letter outside
          * ASCII that a capital form would turn into one of the alphabet's (the long s, the dotless i, a ligature, a
          * full-width letter) included, leaves it not a value. Null when it is not [MAILBOX_VALUE_LENGTH] symbols of

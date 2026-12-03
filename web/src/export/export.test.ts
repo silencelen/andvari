@@ -203,7 +203,7 @@ describe("backup round-trip (own impl — random params + attachment sections)",
     expect(wrongKey).toBeInstanceOf(BackupError);
     expect((wrongKey as BackupError).code).toBe("wrong_passphrase_or_corrupt");
 
-    // The shared code's rule of 2026-11-17 (core aBackupSectionReadUnderAFileKeyOfZerosIsADamagedBackup): a manifest
+    // The shared code's rule (core's test of a backup section read under a file key of zeros): a manifest
     // file key that is no key (all zeros, the wrong length) is a damaged backup, never a lock and never decrypted.
     const zeroKey = toB64(new Uint8Array(32)); // the hostile input, built only here
     const damaged = [

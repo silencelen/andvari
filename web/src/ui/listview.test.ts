@@ -4,7 +4,7 @@ import type { VaultItem } from "../vault/store";
 import { applyListView } from "./listview";
 
 /**
- * Owner dev-note 2026-08-18: the vault list grew sort + facet controls. The transform is a pure
+ * The vault list grew sort + facet controls. The transform is a pure
  * module precisely so this file can pin its contract: facets subset, "name" never re-orders
  * (store.list() already delivers alphabetical), "recent" orders by updatedAt desc with the
  * incoming order as the stable tiebreak.

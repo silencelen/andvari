@@ -15,7 +15,7 @@ import { Account, VaultKeyDamagedError } from "./account";
 import { openAccount, SEED_UNOPENABLE, UVK_DAMAGED } from "./accountopen";
 
 /**
- * The shared code's rule of 2026-11-17 (core AccountZeroKeyTakeOutTest, AccountOpenZeroPersonalWrapTest): a key taken
+ * The shared code's rule (core AccountZeroKeyTakeOutTest, AccountOpenZeroPersonalWrapTest): a key taken
  * out of a sealed structure that turns out to be all zeros (the account key out of its wrap or a recovery copy, the
  * identity seed, the personal vault's wrap) is refused as damage, and is never read as a lock (KeysGoneError) or as a
  * wrong password. The browser's own code keeps the same rule.

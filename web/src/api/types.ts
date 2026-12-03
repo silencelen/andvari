@@ -357,7 +357,7 @@ export interface ClientPolicy {
   kdfParams: KdfParams;
   autoLockSeconds: number;
   clipboardClearSeconds: number;
-  /** THE durable-cache wire field (design 2026-07-15 §2.1, binding — the owner-decision term
+  /** THE durable-cache wire field (design 2026-07-15 §2.1, binding — the design's term
    *  "durableCacheAllowed" IS this field; no parallel field exists). Tighten-only: false ⇒
    *  prohibition + wipe of this origin's own cache; true is necessary but never sufficient. */
   offlineCacheAllowed: boolean;
@@ -393,7 +393,7 @@ export interface ClientPolicy {
  *  `web/src/policy-clamps.test.ts`; bump all three together. The fields are CLIENT-FLOOR-ONLY: a
  *  hostile server may make the client safer, never laxer — a 0/absent/oversized `autoLockSeconds`
  *  clamps to the ceiling, so a server cannot disable auto-lock or pin the clipboard for hours.
- *  Wave 1 defines the constants only; call-site clamping (useAutoLock.ts etc.) is wave-2 work. */
+ *  The constants are defined here only; the call sites (useAutoLock.ts etc.) clamp. */
 export const AUTO_LOCK_MAX_SECONDS = 900;
 export const CLIPBOARD_CLEAR_MAX_SECONDS = 300;
 
@@ -674,7 +674,7 @@ export interface ItemDoc {
   name: string;
   notes?: string;
   favorite?: boolean;
-  /** Duplicate-checker acknowledgment (owner decision 2026-08-18): the cluster signature the
+  /** Duplicate-check acknowledgment: the cluster signature the
    *  user marked "not duplicates — keep both". A cluster is dismissed only while EVERY member
    *  carries the signature of the cluster as currently constituted, so any membership change
    *  resurfaces it. Doc-level on purpose — it syncs, so one dismissal quiets every device (and

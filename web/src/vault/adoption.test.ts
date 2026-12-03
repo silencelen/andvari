@@ -51,7 +51,7 @@ describe("wrapad.json adopt (web)", () => {
 });
 
 /**
- * Design §3.6 (e) as decided on 23 November 2026, the twin of core's `ReadOnlyAdoptionTest`: a record ahead of the
+ * Design §3.6 (e) as, the twin of core's `ReadOnlyAdoptionTest`: a record ahead of the
  * served chain (the log withheld) or beside it (the log frozen after the genesis) gives the key read-only when every
  * other condition holds; in every other way (e) fails, and whenever another condition fails, nothing is taken. Graded on
  * every `adopt` row of wrapad.json whose log verifies, with the row's own record replaced by one the case chooses.

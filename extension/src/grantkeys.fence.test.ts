@@ -1,4 +1,4 @@
-// Security review 2026-10, root cause A, branch A6 (DESIGN-A §1.7, owner decision Q8): source fence. The
+// Security review 2026-10, root cause A, branch A6 (DESIGN-A §1.7): source fence. The
 // extension takes UVK wraps only; nothing in its key-building path opens a grant seal (v1 `sealedVk` or v2
 // `signedGrant`), and no new curve dependency arrives to make that possible. Behaviour: grantkeys.test.ts.
 import { strict as assert } from "node:assert";

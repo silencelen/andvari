@@ -10,8 +10,7 @@ import { login, webStorage } from "./restorestop.testkit";
 import { applyOrgOfflineCachePolicy, policyWipeQuestion, saveSession } from "./session";
 
 /**
- * A server's rule that forbids copies on devices, and the stop after a jump of the server's counter (vault/restorestop.ts;
- * decided on 23 November 2026: "the stop comes first: no copy goes without its person. A device looks for the jump before
+ * A server's rule that forbids copies on devices, and the stop after a jump of the server's counter (vault/restorestop.ts: "the stop comes first: no copy goes without its person. A device looks for the jump before
  * it reads the server's rules, and the operator's rule waits for the sign-out"). Over the store's real copy, the policy's
  * real run as App.loadPolicy hands it over, and a fake sync server put back from a backup. The browser's storage refuses
  * the stop's localStorage mark, so that only the copy and the tab's hold keep a stop. These cases are about an honest

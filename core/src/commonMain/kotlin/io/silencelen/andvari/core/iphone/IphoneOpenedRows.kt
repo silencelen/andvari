@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.iphone
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.TrustGatePrompt
 import io.silencelen.andvari.core.app.content.ItemText
@@ -15,9 +16,9 @@ import io.silencelen.andvari.core.app.content.ItemText
  * ([IphoneActions.acknowledgeKeyChange]); the line that the person is connected; the Trust Gate of a server this device
  * holds no pin for and its confirm ([IphoneActions.confirmOpenedGate]), off while busy or while its confirm is awaited;
  * a link for another server with the switch that signs out here and its questions ([otherInstance]);
- * for the kind this page does not draw,
- * one quiet line. Last in every kind, the quiet way out ([IphoneActions.dismissOpened]), Done once connected. Every press
- * acts only on the link it was drawn for, and nothing of the link is in an id.
+ * a link whose server changed, with that server's card as the entry screen draws it ([IphoneServerRows.cardRows]), its
+ * ids under the link's mark ([keyMark]). Last in every kind, the quiet way out ([IphoneActions.dismissOpened]), Done once
+ * connected. Every press acts only on the link it was drawn for, and nothing the link carries is in an id.
  */
 internal object IphoneOpenedRows {
     const val ROOT = "vault.opened"
@@ -28,6 +29,9 @@ internal object IphoneOpenedRows {
     const val CONTINUE = "$ROOT.continue"
     const val CONNECTED = "$ROOT.connected"
     const val NOT_DRAWN = "$ROOT.notDrawn"
+
+    /** What the ids of a changed server's card start with, before the link's mark. */
+    const val CARD = "$ROOT.card"
 
     /** What the ids of the Trust Gate's title and body start with. */
     const val GATE = "$ROOT.gate"
@@ -68,10 +72,16 @@ internal object IphoneOpenedRows {
     fun keyMark(model: IphoneTrustModel, snapshot: AppSnapshot): String =
         MARK + (model.openedNumber(snapshot.account?.opened)?.toString() ?: "-")
 
-    fun page(form: IphoneForm, model: IphoneTrustModel, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow>): IphoneRowList =
-        form.list(key, false, false, false) { frame(rows(form, model, now(), actions)) }
+    /**
+     * The page as a list. For a link whose server changed, the card that this list read showed is kept, so that the card's
+     * follow and gate presses act only while the link on show still shows that very card.
+     */
+    fun page(form: IphoneForm, model: IphoneTrustModel, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow>): IphoneRowList {
+        val read = (now().account?.opened as? OpenedInvite.ServerChanged)?.instance?.card
+        return form.list(key, false, false, false) { frame(rows(form, model, now(), actions, read)) }
+    }
 
-    private fun rows(form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+    private fun rows(form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, actions: IphoneActions, read: InstanceCardState?): List<IphoneRow> {
         val opened = s.account?.opened ?: return emptyList()
         val enabled = !s.busy
         val rows = ArrayList<IphoneRow>()
@@ -104,8 +114,9 @@ internal object IphoneOpenedRows {
                 }
             }
             is OpenedInvite.OtherInstance -> rows += otherInstance(form, model, opened, enabled, actions)
+            // The changed server's card as the entry screen draws it, its ids under the link's mark.
             is OpenedInvite.ServerChanged ->
-                rows += IphoneRow.Line(NOT_DRAWN, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+                rows += IphoneServerRows.cardRows(CARD + keyMark(model, s), opened.instance, s, read, form, actions)
         }
         // The way out comes last: after connected there is nothing to cancel, only to close.
         val out = if (opened is OpenedInvite.Connected) IphoneSentences.placeholder(IphonePlaceholder.DONE) else IphoneSentences.key(CopyKey.CANCEL)

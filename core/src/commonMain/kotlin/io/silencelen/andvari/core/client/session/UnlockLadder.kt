@@ -227,7 +227,7 @@ class UnlockLadder(
         }
         // H10: the first sync runs outside the mutex, under its own bound; nothing it does keeps the user from landing.
         val first = firstSyncAfterBind { options.firstSync(bound.unlocked.engine) }
-        // Review round 2: a definitive rejection during that sync ended the session (the coordinator purged it).
+        // A definitive rejection during that sync ended the session (the refused refresh purged it).
         if (!session.isLive(bound.unlocked.api)) return UnlockResult.EndedBeforeLanding
         return UnlockResult.Unlocked(bound.unlocked, bound.keys, bound.online, bound.policy, first)
     }

@@ -35,7 +35,7 @@ export function endSessionByServer(client: Pick<ApiClient, "setTokens"> | null, 
   const s = loadSession();
   if (kind === "unconfirmed" && s !== null) noteEndedUnconfirmed(s.userId);
   // A copy stopped after a jump of the server's counter is kept whatever the gate says: only its person's sign-out ends
-  // the stop and takes the copy (decided on 23 November 2026). So is a copy whose stop could not be read in time.
+  // the stop and takes the copy. So is a copy whose stop could not be read in time.
   if (s === null || (!tokensKeptAcrossLock(s.userId) && !restoreStopped(s.userId) && stopNotReadFor !== s.userId)) return { kind: "sign_out" };
   return { kind: "kept", session: dropPair(client, s, kind === "unconfirmed") };
 }
@@ -59,7 +59,7 @@ function dropPair(client: Pick<ApiClient, "setTokens"> | null, s: Session, uncon
 }
 
 /**
- * Design §4.4 (decided on 2026-11-17): a sign-in, or an open session, that this browser ends by itself (the recovery kit
+ * Design §4.4: a sign-in, or an open session, that this browser ends by itself (the recovery kit
  * was not confirmed in time; the account turned out to be the operator's, which the web does not take) deletes nothing
  * the person has not been told about, with the same two steps as every other way out: the number first, and the copy
  * deleted only by the person's own "Sign out" after it. No session stays either way: the caller has already ended the

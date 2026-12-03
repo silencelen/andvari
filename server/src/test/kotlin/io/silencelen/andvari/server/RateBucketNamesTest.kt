@@ -143,14 +143,14 @@ class RateBucketNamesTest {
         assertTrue(seen.size > 60, "the scan found ${seen.size} routes; it no longer reads the sources")
         // The handlers that draw their own, each read below by its definitions.
         assertEquals(setOf(WireRoute.LOG_APPEND, WireRoute.SIGNUP_START, WireRoute.REFRESH, WireRoute.ACCOUNT_DELETE), ownDraw, "routes whose handler draws its own bucket")
-        // The account deletion draws its own so that a refusal for a moved log can give it back (rule of 2026-11-17): per
+        // The account deletion draws its own so that a refusal for a moved log can give it back: per
         // device, with its ceiling.
         assertEquals(Bucket("account_delete", 5, Clock.HOUR_MS, BucketKey.DEVICE), ACCOUNT_DELETE_BUCKET)
         assertEquals(20, ACCOUNT_DELETE_BUCKET.accountCeiling)
         // The log's kinds (a session route) are per device.
         for (kind in listOf("genesis", "offer", "delete", "remove", "add", "role", "restore")) assertEquals(BucketKey.DEVICE, VaultLogs.bucketOf(kind).key, kind)
-        // Row 11 needs no session, yet a token that names a live session draws that session's device with its ceiling
-        // (rule of 2026-11-17), and every other refresh the caller's address, each under a name of its own.
+        // Row 11 needs no session, yet a token that names a live session draws that session's device with its ceiling,
+        // and every other refresh the caller's address, each under a name of its own.
         assertEquals(Bucket("refresh", 30, Clock.MINUTE_MS, BucketKey.IP), REFRESH_ADDRESS_BUCKET)
         assertEquals(Bucket("refresh_session", 30, Clock.MINUTE_MS, BucketKey.DEVICE), REFRESH_SESSION_BUCKET)
         assertEquals(120, REFRESH_SESSION_BUCKET.accountCeiling)

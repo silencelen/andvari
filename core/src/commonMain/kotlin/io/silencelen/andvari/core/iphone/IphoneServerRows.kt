@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.InstanceCardState
+import io.silencelen.andvari.core.app.InstanceSnapshot
 
 /**
  * The rows of the screen of a server whose card changed ([EntryScreen.ServerChanged]), drawn as the phone draws it: the
@@ -40,37 +41,62 @@ internal object IphoneServerRows {
         val rows = ArrayList<IphoneRow>()
         rows += IphoneEntryRows.instanceRows("serverChanged", screen.instance.label)
         rows += IphoneRow.Gap("serverChanged.instanceGap")
-        when (val card = screen.instance.card) {
-            is InstanceCardState.Withheld -> rows += line(IphoneText.of(CopyKey.CARD_WITHHELD))
-            is InstanceCardState.NotVerified -> rows += line(IphoneText.Plain(IphoneApproved.CARD_NOT_VERIFIED))
-            is InstanceCardState.UpdateAndvari -> rows += line(IphoneText.of(card.sentence))
+        rows += cardRows("serverChanged", screen.instance, s, read, form, actions)
+        rows += IphoneRow.Gap("serverChanged.gap")
+        rows += form.back("serverChanged.back", IphoneText.ph(IphonePlaceholder.BACK), enabled) { actions.back() }
+        return rows
+    }
+
+    /**
+     * The card of a server whose card changed, as rows, every id under [prefix]: the card's line where it has one, and
+     * for a move the main press that follows it, enabled only while [s] is not busy and drawn busy while it is; for a
+     * change of kind its gate ([kindChangeRows]); for a stop its line in the error look and "Forget this server"; for a
+     * damaged record its title and body with the server's address, then "Forget this server"; for a move to an address
+     * this device already pins, in place of the follow, the card's line, its title and body with the new address,
+     * "Forget the server at the new address" and "Forget this server". The follow and the gate's presses act only while
+     * [instance]'s card is [read], the card the newest list read showed. The screen of a changed server and the page of
+     * a link opened while signed in draw this same card, each under its own ids.
+     */
+    internal fun cardRows(
+        prefix: String,
+        instance: InstanceSnapshot,
+        s: AppSnapshot,
+        read: InstanceCardState?,
+        form: IphoneForm,
+        actions: IphoneActions,
+    ): List<IphoneRow> {
+        val enabled = !s.busy
+        val rows = ArrayList<IphoneRow>()
+        val lineId = "$prefix.card.line"
+        when (val card = instance.card) {
+            is InstanceCardState.Withheld -> rows += line(lineId, IphoneText.of(CopyKey.CARD_WITHHELD))
+            is InstanceCardState.NotVerified -> rows += line(lineId, IphoneText.Plain(IphoneApproved.CARD_NOT_VERIFIED))
+            is InstanceCardState.UpdateAndvari -> rows += line(lineId, IphoneText.of(card.sentence))
             is InstanceCardState.Moved -> if (card.alreadyPinnedThere) {
-                rows += line(IphoneSentences.line(card.line))
-                rows += IphoneRow.Title("serverChanged.card.title", IphoneText.Plain(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_TITLE), false, false)
-                rows += IphoneRow.Line("serverChanged.card.body", IphoneText.approved(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_BODY, card.toOrigin), IphoneLineLook.PLAIN)
-                rows += IphoneAskRows.forgetOtherServer(card, s, "serverChanged.forgetOther", form, actions)
-                rows += IphoneAskRows.forgetServer(screen.instance, s, "serverChanged.forget", form, actions)
+                rows += line(lineId, IphoneSentences.line(card.line))
+                rows += IphoneRow.Title("$prefix.card.title", IphoneText.Plain(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_TITLE), false, false)
+                rows += IphoneRow.Line("$prefix.card.body", IphoneText.approved(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_BODY, card.toOrigin), IphoneLineLook.PLAIN)
+                rows += IphoneAskRows.forgetOtherServer(card, s, "$prefix.forgetOther", form, actions)
+                rows += IphoneAskRows.forgetServer(instance, s, "$prefix.forget", form, actions)
             } else {
-                rows += line(IphoneSentences.line(card.line))
+                rows += line(lineId, IphoneSentences.line(card.line))
                 val same = card === read
-                rows += form.press("serverChanged.follow", IphoneSentences.placeholder(IphonePlaceholder.FOLLOW_MOVE), null, IphonePressStyle.MAIN, enabled && same, s.busy, emptyList()) { _, run ->
+                rows += form.press("$prefix.follow", IphoneSentences.placeholder(IphonePlaceholder.FOLLOW_MOVE), null, IphonePressStyle.MAIN, enabled && same, s.busy, emptyList()) { _, run ->
                     actions.followMove(card) { run.done() }
                 }
             }
-            is InstanceCardState.KindChanged -> rows += kindChangeRows(form, actions, card, card === read, s.busy)
+            is InstanceCardState.KindChanged -> rows += kindChangeRows(form, actions, card, card === read, s.busy, prefix)
             is InstanceCardState.Stopped -> {
-                rows += IphoneRow.Line("serverChanged.card.line", IphoneText.of(CopyKey.CARD_FORK), IphoneLineLook.ERROR)
-                rows += IphoneAskRows.forgetServer(screen.instance, s, "serverChanged.forget", form, actions)
+                rows += IphoneRow.Line(lineId, IphoneText.of(CopyKey.CARD_FORK), IphoneLineLook.ERROR)
+                rows += IphoneAskRows.forgetServer(instance, s, "$prefix.forget", form, actions)
             }
             is InstanceCardState.Damaged -> {
-                rows += IphoneRow.Title("serverChanged.card.title", IphoneText.Plain(IphoneApproved.CARD_RECORD_DAMAGED_TITLE), false, false)
-                rows += IphoneRow.Line("serverChanged.card.body", IphoneText.approved(IphoneApproved.CARD_RECORD_DAMAGED_BODY, screen.instance.label.origin), IphoneLineLook.PLAIN)
-                rows += IphoneAskRows.forgetServer(screen.instance, s, "serverChanged.forget", form, actions)
+                rows += IphoneRow.Title("$prefix.card.title", IphoneText.Plain(IphoneApproved.CARD_RECORD_DAMAGED_TITLE), false, false)
+                rows += IphoneRow.Line("$prefix.card.body", IphoneText.approved(IphoneApproved.CARD_RECORD_DAMAGED_BODY, instance.label.origin), IphoneLineLook.PLAIN)
+                rows += IphoneAskRows.forgetServer(instance, s, "$prefix.forget", form, actions)
             }
             else -> Unit
         }
-        rows += IphoneRow.Gap("serverChanged.gap")
-        rows += form.back("serverChanged.back", IphoneText.ph(IphonePlaceholder.BACK), enabled) { actions.back() }
         return rows
     }
 
@@ -122,5 +148,5 @@ internal object IphoneServerRows {
         return rows
     }
 
-    private fun line(text: IphoneText): IphoneRow = IphoneRow.Line("serverChanged.card.line", text, IphoneLineLook.PLAIN)
+    private fun line(id: String, text: IphoneText): IphoneRow = IphoneRow.Line(id, text, IphoneLineLook.PLAIN)
 }

@@ -1,5 +1,4 @@
-// The roads into the read-only adoption of a shared vault whose log is not verified on this browser (decided on
-// 23 November 2026), pinned as built: only a withheld or frozen log is let in (a purged or failed one takes no key there), and the
+// The roads into the read-only adoption of a shared vault whose log is not verified on this browser, pinned as built: only a withheld or frozen log is let in (a purged or failed one takes no key there), and the
 // offline road of a reload from the offline copy tries only this account's own wrap and writes nothing. Driven through
 // the real VaultStore, SharedLogSession, VaultLogStore and offline copy against the shared fake server.
 import "fake-indexeddb/auto";

@@ -136,7 +136,7 @@ describe("wire-boundary ids (A10)", () => {
     await expect(served(session(h, good)).client.login("e@x", "a", "d")).rejects.toMatchObject({ code: "bad_wire_id" });
     await expect(served(session(good, h)).client.login("e@x", "a", "d")).rejects.toMatchObject({ code: "bad_wire_id" });
     expect((await served(session(good, other)).client.login("e@x", "a", "d")).userId).toBe(good);
-    // The shared code's rule of 2026-11-17: the all-zero user id is never an account.
+    // The shared code's rule: the all-zero user id is never an account.
     await expect(served(session(NIL_USER_ID, other)).client.login("e@x", "a", "d")).rejects.toMatchObject({ code: "bad_wire_id" });
     expect(refusedSession({ userId: NIL_USER_ID, deviceId: other } as SessionResponse)).toEqual({ field: "userId", value: NIL_USER_ID });
   });

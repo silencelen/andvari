@@ -29,7 +29,7 @@ import type { DrawnVault } from "./vaultscreen.testkit";
 
 /**
  * A start of the app (App's first effect) over a kept session whose server, put back from a backup, forbids copies on
- * devices (decided on 23 November 2026: "the stop comes first: no copy goes without its person. A device looks for the
+ * devices ("the stop comes first: no copy goes without its person. A device looks for the
  * jump before it reads the server's rules, and the operator's rule waits for the sign-out"). App is drawn whole, over the
  * real transport, its gate, the pin store and the real IndexedDB copy, with a server double that records every request
  * and answers the rules with a body the decoder takes. The browser's storage refuses the stop's localStorage mark. These
@@ -399,7 +399,7 @@ async function openTheCopy(app: Drawn): Promise<void> {
   await settle(50);
 }
 
-/** The routes a stopped copy may send (nothing else may leave over it): the read of the reset requests and a Cancel of one among them (decided on 26 November 2026). */
+/** The routes a stopped copy may send (nothing else may leave over it): the read of the reset requests and a Cancel of one among them. */
 const ALLOWED = new Set(["GET /api/v1/account/keys", "POST /api/v1/auth/refresh", "POST /api/v1/auth/logout", "POST /api/v1/auth/end-session", "GET /api/v1/account/recovery-requests"]);
 const notAllowed = (routes: string[]): string[] => routes.filter((r) => !ALLOWED.has(r) && !/^POST \/api\/v1\/recovery\/requests\/[A-Za-z0-9_-]{22}\/veto$/.test(r));
 

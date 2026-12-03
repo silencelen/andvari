@@ -145,7 +145,7 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@style/Theme.Andvari.FillWindow" />
-        <!-- Android review 1, ruling 1: the confirm before a payment card fills an app that is not a verified
+        <!-- The confirm before a payment card fills an app that is not a verified
              browser. Result-returning dataset auth, like the app-fill confirm. -->
         <activity
             android:name="io.silencelen.andvari.app.autofill.CardFillConfirmActivity"

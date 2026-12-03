@@ -155,7 +155,7 @@ export function previewErrorText(e: unknown): string {
 
 const PUBLIC_ORIGIN_REFUSED =
   "Deleting an account isn't available from this emergency address. Use your household's usual andvari address.";
-/** Approved wording (decided on 2026-11-17): the deletion refused until two-step sign-in is on. Was "This server requires two-factor sign-in: turn it on above first, then delete the account." */
+/** The deletion refused until two-step sign-in is on. Was "This server requires two-factor sign-in: turn it on above first, then delete the account." */
 export const TOTP_ENROLL_FIRST ="This server requires two-step sign-in. Turn it on above first, then delete the account.";
 
 /** One sentence per refusal of the deletion request (or of the local password proof that precedes it). Every one of them
@@ -486,11 +486,11 @@ export function stepDeletionWatch(w: DeletionWatch, e: DeletionWatchEvent): { wa
 export const ACCOUNT_DELETED_NOTICE =
   "Your andvari account was deleted. Everything only it held is gone from the server, and this browser kept nothing of it.";
 
-/** Approved wording (decided on 2026-11-17): a membership's log reports a head time far in the future (design §3.11); nothing was signed or sent. */
+/** A membership's log reports a head time far in the future (design §3.11); nothing was signed or sent. */
 export const DELETE_FUTURE_HEAD = "One of your shared vaults reports a time far in the future. Try again later. Nothing was deleted.";
 /** PLACEHOLDER: a leave was stale (`account_delete_log_stale`): the preview is fetched again on the next try. */
 export const DELETE_LOG_STALE = "One of your shared vaults changed while you were deleting. Nothing was deleted; try again.";
-/** Approved wording (decided on 2026-11-17): `at_ahead` on a leave. */
+/** `at_ahead` on a leave. */
 export const DELETE_CLOCK_AHEAD = "Your device's clock is ahead. Set the correct time and try again. Nothing was deleted.";
 
 /** The post-cut-over preview (spec 03 §13) in the shape the card renders (its memberships are the flow's own). */

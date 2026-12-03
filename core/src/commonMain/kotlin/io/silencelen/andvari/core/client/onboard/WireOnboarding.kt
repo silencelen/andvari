@@ -243,7 +243,7 @@ class WireOnboarding(
             return it
         }
         // The new account's cost is the one the server serves now (no account has one yet), inside the fence, never below
-        // the caller's [kdfParams] (spec 01 §7; decided on 2026-11-17). Before, the fixed default: on a server whose operator
+        // the caller's [kdfParams] (spec 01 §7). Before, the fixed default: on a server whose operator
         // raised the floor above it, every registration was refused, the operator's own setup through the setup link included.
         val cost = io.silencelen.andvari.core.client.KdfUpgrade.wrapCost(io.silencelen.andvari.core.client.recovery.ServedCost.read(client), kdfParams)
         val salt = crypto.randomBytes(KdfParams.SALT_BYTES)

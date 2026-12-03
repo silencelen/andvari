@@ -82,8 +82,8 @@ class RecoveryAlertAndMoveTest {
     }
 
     /**
-     * On a copy stopped at a jump of the server's change counter the alert's Cancel still goes (decided on 26 November
-     * 2026), and the shared code's line saying so is drawn under the alert's line.
+     * On a copy stopped at a jump of the server's change counter the alert's Cancel still goes,
+     * and the shared code's line saying so is drawn under the alert's line.
      */
     @Test
     fun onAStoppedCopyTheAlertSaysUnderItsLineThatTheCancelStillGoes() {

@@ -1,7 +1,7 @@
 // A shared vault that this browser can open but whose history does not let anyone write to it: frozen here (the history
 // contradicts itself: closed to changes for good) or withheld (the server serves less of it than this browser verified
-// and the account recorded: closed until the history has been read through). Decided for the whole product on
-// 23 November 2026: such a vault can be read, and no device writes to it. Driven through the real VaultStore,
+// and the account recorded: closed until the history has been read through). For the whole product,
+// such a vault can be read, and no device writes to it. Driven through the real VaultStore,
 // SharedLogSession, VaultLogStore and offline copy against the shared fake server, with the person a member who may
 // write, the vault's key held in this browser, and each standing reached as a browser reaches it:
 //  - frozen: a member's leave this browser verified is taken out of the server's log and the owner's change is stored
@@ -419,7 +419,7 @@ describe("a shared vault this browser can read but whose history lets nobody wri
 
   // A change of the vault's history (its log) that was signed while the vault could be written and whose answer was
   // lost waits in the browser and is sent again later. A withheld vault takes no change of its history either, a leave
-  // excepted (decided on 24 November 2026); a frozen one never takes one.
+  // excepted; a frozen one never takes one.
   describe("a held change of its history", () => {
     /** Alice's change of bob's role, signed while the vault is verified, whose answer was lost: held in her browser. */
     async function heldRoleChange(s: Scene): Promise<void> {

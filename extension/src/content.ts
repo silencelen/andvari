@@ -356,7 +356,7 @@ async function scheduleClipboardClear(): Promise<void> {
   clipClearTimer = window.setTimeout(() => void navigator.clipboard.writeText("").catch(() => {}), Math.max(1, s) * 1000);
 }
 
-// ---- S3 in-page card fill (design 2026-07-10-extension-card-fill; owner decision 2026-11-14) ----
+// ---- S3 in-page card fill (design 2026-07-10-extension-card-fill) ----
 // A card goes only into a payment provider's card document: a frame (or a top-level page) whose origin, as the browser
 // reports it to the worker, is a provider's card-entry origin (cardproviders.ts). The worker decides that from the
 // browser's report, never from this script; here [cardBox] only says whether this document can be such a box, so
@@ -366,7 +366,7 @@ async function scheduleClipboardClear(): Promise<void> {
 // card fields stay strictly function-local — never snapshotted, never save-bannerable ([A6]).
 
 /** Whether this document is a payment provider's card document by its own origin and, where the provider serves several
- *  kinds of element from it, its own path (round-12 review: Stripe's Address Element is no card frame): where a field
+ *  kinds of element from it, its own path (Stripe's Address Element is no card frame): where a field
  *  can be chosen, the chip can show, and a form holding only some of a card's fields (a security code alone, one field
  *  of a split form) is a card form. The worker checks the origin the browser reports before anything is filled. */
 const cardBox = __ANDVARI_CARDFILL__ && isCardEntryDocument(location.origin, location.pathname);
@@ -376,21 +376,20 @@ const providerNonCardDocument = __ANDVARI_CARDFILL__ && !cardBox && isCardProvid
 
 /**
  * A provider's hosted page (its card document as the top-level page, as Stripe's Checkout is): only fields the page
- * marks with a card autocomplete hint are card fields there, one per kind, never one named by its label (round-13
- * review: a field the page labels "Card number" may be anything).
+ * marks with a card autocomplete hint are card fields there, one per kind, never one named by its label (a field the page labels "Card number" may be anything).
  */
 const hostedCardPage = cardBox && isTop;
 
 /**
  * The merchant account this provider document works for, where its own URL names one (cardproviders.ts
  * providerAccountOf), read once as the document loaded: two documents of one provider on two accounts are two payment
- * forms (round-13 review). Null elsewhere.
+ * forms. Null elsewhere.
  */
 const providerAccount: string | null = __ANDVARI_CARDFILL__ && cardBox ? providerAccountOf(location.href) : null;
 
 /** The origins of the documents this frame is nested in, nearest first, as the browser lists them for it
  *  (`location.ancestorOrigins`; the page around this frame cannot change the list). Null where the browser has no such
- *  list (Firefox). The choices of one fill share them (round-12 review). */
+ *  list (Firefox). The choices of one fill share them. */
 const ancestorChain: string[] | null = !__ANDVARI_CARDFILL__ ? null : (() => {
   const list = (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins;
   if (list === undefined || list === null) return null;
@@ -399,8 +398,8 @@ const ancestorChain: string[] | null = !__ANDVARI_CARDFILL__ ? null : (() => {
 
 /**
  * Firefox, which has no `location.ancestorOrigins`: the frameId of this frame's parent, as the browser gives it to this
- * script (`runtime.getFrameId(window.parent)`), so the worker tells two frames of one form from frames of two forms
- * (round-13 review). Null where the browser lists ancestor origins, in the top frame, or where it cannot say: then the
+ * script (`runtime.getFrameId(window.parent)`), so the worker tells two frames of one form from frames of two forms.
+ * Null where the browser lists ancestor origins, in the top frame, or where it cannot say: then the
  * worker refuses a fill whose choices span frames.
  */
 const parentFrameId: number | null = !__ANDVARI_CARDFILL__ ? null : (() => {
@@ -415,7 +414,7 @@ const parentFrameId: number | null = !__ANDVARI_CARDFILL__ ? null : (() => {
 })();
 
 /**
- * A provider's card document only: whether this frame counts (cardrelease.ts frameCounts; round-12 and round-13 review).
+ * A provider's card document only: whether this frame counts (cardrelease.ts frameCounts).
  * A frame that has never shown in the top-level viewport with a size (a second payment method, a stored card's code
  * beside the new-card form, kept out of sight) neither counts nor can be chosen; once it has shown, it keeps counting
  * wherever the page is scrolled, until it has no size (or is removed). Null until the browser first answers.
@@ -475,7 +474,7 @@ function reportCardForm(): void {
   if (!__ANDVARI_CARDFILL__) return;
   const all = providerNonCardDocument ? [] : allCardForms();
   const forms: CardFieldKind[][] = all.map((f) => f.fields.map((x) => x.kind));
-  // Round-6 review M2: which of them holds the field the person chose, so the worker builds a fill's grant from that
+  // review M2: which of them holds the field the person chose, so the worker builds a fill's grant from that
   // form's kinds (not the frame's richest form) and sends it to this frame.
   const field = chosenField();
   const at = field === null ? -1 : all.findIndex((f) => f.fields.some((x) => x.input === field));
@@ -511,15 +510,15 @@ function cardTargetOf(el: FillableControl): CardTargetMeta {
 }
 
 /**
- * The card field the person chose in this document (round-5 review C1, round-6 and round-7 review H1). A fill goes only
+ * The card field the person chose in this document (review C1, review H1). A fill goes only
  * into the form that holds it, and only in a payment provider's card document ([cardBox]). Only the person chooses
  * it, while the page holds the person's activation (navigator.userActivation): a trusted press on that very field; or
  * a trusted press on its label, or inside its own wrapper, that focuses it in the same task (regression 6); or a Tab
  * that moved focus to it, not prevented once the keydown was done, from the field focused when the key went down,
- * with nothing else moving focus in between (M2-tab, round-8 review L). A script's el.focus() fires a trusted focusin
+ * with nothing else moving focus in between (M2-tab, review L). A script's el.focus() fires a trusted focusin
  * too, so a focus alone never chooses anything. At the choice the field must pass the fill's visibility rules.
  * It stands until another element of this document takes focus, the document goes, or [CHOICE_TTL_MS] (2 minutes,
- * round-12 review) passes: focus moving to the page's body (iOS's keyboard Done) or out of the window (the popup
+ * review) passes: focus moving to the page's body (iOS's keyboard Done) or out of the window (the popup
  * opening) keeps it.
  */
 let cardFocus: FillableControl | null = null;
@@ -567,7 +566,7 @@ function setCardFocus(next: FillableControl | null): void {
 }
 
 /**
- * Whether [el] shows in the top-level viewport (round-11 review), asked from inside this frame of IntersectionObserver
+ * Whether [el] shows in the top-level viewport, asked from inside this frame of IntersectionObserver
  * with the implicit root, which every engine measures against the top-level page's viewport through every frame around
  * this one: at least half of it there, not clipped away. Where the engine has IntersectionObserver v2 (Chrome), it must
  * also be visible: not covered by anything, and not faded, filtered or transformed by this frame or any around it. No
@@ -633,7 +632,7 @@ function chooseIfPersonPut(t: EventTarget | null, focus: FocusEvent | undefined)
   const tab = lastTab;
   const tabbed = focus !== undefined && tab !== null && now - tab.at < CHOOSE_TAB_MS && tab.moves === focusMoves && from !== null && from === tab.from;
   if (!tabbed) return;
-  // Round-8 review L: whether the page prevented the Tab is final only once the keydown is done (a listener after this
+  // review L: whether the page prevented the Tab is final only once the keydown is done (a listener after this
   // focus may still prevent it), so the Tab's choice is decided after it, if focus is still on [t] and moved nowhere else.
   const moves = focusMoves + 1; // this focusin, counted once it has been looked at
   setTimeout(() => {
@@ -644,13 +643,13 @@ function chooseIfPersonPut(t: EventTarget | null, focus: FocusEvent | undefined)
 
 /**
  * The person put [t] there: it is chosen when the page holds their activation, it passes the fill rules, and it shows in
- * the top-level viewport (round-11 review: asked of the browser, which answers a moment later; by then the field must
+ * the top-level viewport (asked of the browser, which answers a moment later; by then the field must
  * still be the one focused).
  */
 function chooseIfFits(t: FillableControl): void {
   if (filling || !cardBox || !userActivated()) return;
   if (cardFormForInput(t) === null) return;
-  // The choice is held to the same rules as the fill (round-7 review H1): a field that cannot be seen is not chosen.
+  // The choice is held to the same rules as the fill (review H1): a field that cannot be seen is not chosen.
   if (!chosenFieldSeen(t)) return;
   void shownInTopViewport(t).then((shown) => {
     if (!shown || filling || !t.isConnected || deepActiveElement() !== t) return;
@@ -670,7 +669,7 @@ function deepActiveElement(): Element | null {
 }
 
 /**
- * Focus left an element (owner decision 2026-11-14): the chosen field is let go only when ANOTHER element of this
+ * Focus left an element: the chosen field is let go only when ANOTHER element of this
  * document has focus once the move has settled. Focus going to the body (iOS's keyboard Done blurs the field into it)
  * or out of the window (the popup opening) keeps the choice.
  */
@@ -700,7 +699,7 @@ function cardSigOf(form: CardForm): string {
 }
 
 /**
- * The fields of [form] a card may be written into now (round-6 and round-7 review H1): inside a provider's card
+ * The fields of [form] a card may be written into now (review H1): inside a provider's card
  * document, only fields that can be seen, so none of the box's own hidden fields is ever written. Every field must pass
  * the fill rules ([chosenFieldSeen]: on screen, near-full opacity over every ancestor, filter and mask, normal blending,
  * text at least half opaque, and the topmost painter at each of its sample points), except that a hidden native select
@@ -715,7 +714,7 @@ function cardFieldsSeen(form: CardForm, anchor: FillableControl | null): Set<Fil
   return new Set(passing.map((f) => f.input));
 }
 
-/** Whether every card form this frame found is inside a closed shadow root, where no field can be chosen (round-6 review M2). */
+/** Whether every card form this frame found is inside a closed shadow root, where no field can be chosen (review M2). */
 function cardFormsAllClosed(): boolean {
   const all = allCardForms();
   return all.length > 0 && all.every((f) => {
@@ -734,7 +733,7 @@ function cardFormsAllClosed(): boolean {
 function applyCardFill(form: CardForm, values: CardFillFields, seen: ReadonlySet<FillableControl>): CardFillOutcome {
   const filledKinds: CardFieldKind[] = [];
   const missedKinds: CardFieldKind[] = [];
-  /** Kinds left empty because their field cannot be seen (round-6 review H1): never written, reported as missed. */
+  /** Kinds left empty because their field cannot be seen (review H1): never written, reported as missed. */
   const unseenKinds: CardFieldKind[] = [];
   const file = (list: CardFieldKind[], kind: CardFieldKind): void => {
     if (!list.includes(kind)) list.push(kind);
@@ -869,7 +868,7 @@ function applyCardFill(form: CardForm, values: CardFillFields, seen: ReadonlySet
 
 /** Popup-granted card fill: redeem this frame's one-shot grant (the SW verifies the frame and the provider origin the
  *  browser reports for it), then write the returned fields. The card values never persist past this call. Only a frame
- *  where the person chose a card field is ever sent this (round-11 review), and the form holding that field is filled:
+ *  where the person chose a card field is ever sent this, and the form holding that field is filled:
  *  only its fields that can be seen, and only while it shows in the top-level viewport, asked before the card is asked
  *  for and again before it is written. [U12]/[A3]: `sig` is the grant's kind-signature — a non-string (a mid-update
  *  mixed-version SW) refuses rather than guesses, same fail-closed law as the SW side. */
@@ -878,13 +877,13 @@ async function fillCardIntoForm(itemId: string, sig: unknown): Promise<CardFillO
   if (typeof sig !== "string" || !cardBox) return nothing("no_form");
   // C1 / H1: only the form holding the field the person chose, and only the fields of it that can be seen.
   const anchor = chosenField();
-  // A card form inside a closed shadow root never gets a chosen field (round-6 review M2): said so, not "tap it".
+  // A card form inside a closed shadow root never gets a chosen field (review M2): said so, not "tap it".
   if (anchor === null) return nothing(cardFormsAllClosed() ? "closed_form" : "no_focus");
   const form = cardFormHolding(anchor);
   if (!form || cardSigOf(form) !== sig) return nothing("no_form");
   const before = cardFieldsSeen(form, anchor);
   if (before === null) return nothing("not_visible");
-  // Round-12 review: every field that would be written must show in the top-level viewport, not only the chosen one (a
+  // Every field that would be written must show in the top-level viewport, not only the chosen one (a
   // parent can clip a card frame to show one harmless field); the chosen one failing fills nothing.
   if (!(await fieldsShown(before)).has(anchor)) return nothing("not_visible");
   const r = await safeSend({ type: "revealCardForFill", itemId });
@@ -1088,7 +1087,7 @@ async function maybeCardChip(target: EventTarget | null, viaClick = false): Prom
   // reaches, so only the block keeps the chip's helpers out of such a build.
   if (__ANDVARI_CARDFILL__) {
     if (filling) return;
-    // Owner decision 2026-11-14: the chip shows only in a payment provider's card document, the only place a card is
+    // The chip shows only in a payment provider's card document, the only place a card is
     // filled; the SW checks the origin the browser reports. Everywhere else this returns before any SW wake, so a page
     // that focus-loops a fake card form at rAF rate pays for nothing.
     if (!cardBox) return;
@@ -1547,7 +1546,7 @@ function init(): void {
     true,
   );
 
-  // Round-6/7 review H1: what chooses the card field a fill goes into. A trusted press records the innermost element
+  // review H1: what chooses the card field a fill goes into. A trusted press records the innermost element
   // it landed on, and that its task is still running until the next one (a label's click focuses its field in the
   // same task); a trusted Tab records its event, the element focused when it went down and the focus moves seen so
   // far. noteCardFocus (focusin, click) reads them, with the page's user activation. Passive: nothing here changes
@@ -1841,8 +1840,8 @@ function init(): void {
         return undefined;
       }
       if (msg.type === "dropCardChoice") {
-        // Round-11 review: a newer choice in another frame of the same payment form covers a kind of this frame's chosen
-        // form. Round-13 review: or the person pressed Start over in the popup.
+        // A newer choice in another frame of the same payment form covers a kind of this frame's chosen
+        // form. Or the person pressed Start over in the popup.
         if (__ANDVARI_CARDFILL__) setCardFocus(null);
         sendResponse({ ok: true });
         return undefined;

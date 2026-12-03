@@ -20,7 +20,7 @@ import {
 } from "./session";
 
 /**
- * Security review 2026-10, A14 (F5) — owner decision: "a browser not opted into the offline copy
+ * Security review 2026-10, A14 (F5) — the rule: "a browser not opted into the offline copy
  * keeps no token once locked". The whole session, refresh token included, sat in plaintext
  * localStorage and survived a lock, so anyone at the browser afterwards (DevTools, the profile's
  * Local Storage files) could replay it for the refresh lifetime and pull the wrapped key for an

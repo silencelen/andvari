@@ -13,7 +13,7 @@ import { login, markAt, webStorage } from "./restorestop.testkit";
  * A browser that refused the stop's localStorage mark (a full storage), so that only the copy holds its stop after a jump
  * of the server's counter (vault/restorestop.ts): at the next start App reads the server's policy before anything reads
  * the copy (App.tsx loadPolicy). A policy that forbids copies on devices must not send what waits in that copy, nor
- * delete it (decided on 23 November 2026: the stop comes first, and the operator's rule waits for the sign-out). Over the
+ * delete it (the stop comes first, and the operator's rule waits for the sign-out). Over the
  * store's real copy and the policy's real one attempt, as App.loadPolicy hands them over at a start (no account open).
  */
 

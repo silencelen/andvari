@@ -111,7 +111,7 @@ class WireTwoStep(private val client: WireClient, private val reauth: Reauth) {
     }
 
     /**
-     * The code alone no longer replaces the secret of an enrolled account (decided on 2026-11-16: the server asks for the
+     * The code alone no longer replaces the secret of an enrolled account (the server asks for the
      * master password first). Kept so that no caller breaks: it sends nothing and answers [TwoStepSetup.ReauthRequired].
      * Use the overload that takes the password.
      */
@@ -163,7 +163,7 @@ class WireTwoStep(private val client: WireClient, private val reauth: Reauth) {
     suspend fun confirm(code: String): TwoStepAnswer = sendCode(WireRoute.TOTP_CONFIRM, code)
 
     /**
-     * The code alone no longer turns two-step sign-in off (decided on 2026-11-16: the server asks for the master password
+     * The code alone no longer turns two-step sign-in off (the server asks for the master password
      * first). Kept so that no caller breaks: it sends nothing and answers [TwoStepAnswer.ReauthRequired]. Use the
      * overload that takes the password.
      */

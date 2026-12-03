@@ -1,5 +1,5 @@
 /**
- * Design §4.4 (decided on 2026-11-17): nothing this browser holds that was not sent is deleted without the person having
+ * Design §4.4: nothing this browser holds that was not sent is deleted without the person having
  * been told how many. What the extension holds of that kind is what it captured on pages and has not saved to the vault
  * (Res<"status">.unsavedCaptures): it keeps no queue of changes, since everything else it changes is sent at once or
  * refused. A sign-out deletes those captures, and so does a lock of an open vault (a page's password is not kept past

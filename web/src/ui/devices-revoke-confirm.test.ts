@@ -3,8 +3,7 @@ import { revokeConfirmText } from "./AccountDevices";
 import { DEVICES_REVOKE_CONFIRM, fill } from "./copy";
 
 /**
- * The wording check of 17 November: the removal's confirmation was filled with `.replace("{name}")` while the wording
- * page's line has `{0}`, so the approved line, once placed, would have shown its slot unfilled. It is filled with the
+ * The removal's confirmation was filled with `.replace("{name}")` while the line has `{0}`, so the approved line, once placed, would have shown its slot unfilled. It is filled with the
  * common fill now, whatever the words in the key.
  */
 describe("the device removal's confirmation", () => {

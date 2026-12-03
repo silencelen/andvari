@@ -2381,7 +2381,7 @@ class AndvariViewModel(
         _ui.value = _ui.value.copy(syncing = true)
         // §4.2: the poll rides the LIVE session's api, whose origin is the baseUrl the session
         // was unlocked against — unchanged for the session's lifetime today (the ServerField
-        // only renders signed-out; wave 3's switch flow tears the session down first).
+        // only renders signed-out; the switch flow tears the session down first).
         val originKey = store.currentOriginKey()
         val tag = probeFence.tag(originKey) // A12 (row 80): tagged before the await
         viewModelScope.launch {
@@ -3870,9 +3870,9 @@ class AndvariViewModel(
     }
 
     /**
-     * Review round 2: the session this op bound ended during its first sync — most likely a definitive
+     * The session this op bound ended during its first sync — most likely a definitive
      * rejection (an unlock on cached keys by a device revoked since). There is nothing to land on: the
-     * idle check routes a rejection to the sign-in surface (unless the coordinator's own post already
+     * idle check routes a rejection to the sign-in surface (unless the policy code's own post already
      * did), and any other end to wherever a lock lands. Never the vault, the gate or a reveal.
      */
     private fun sessionEndedBeforeLanding() {

@@ -1,5 +1,5 @@
 // node --test. A line of the extension's copy whose words are word for word what the released extension shows counts as
-// approved, as the current app's own words (decided on 2026-11-17), and is marked "Approved wording (the released
+// approved, as the current app's own words, and is marked "Approved wording (the released
 // extension's own words)". testing/released-wording.json lists those lines with their words, as a script wrote it from
 // the released sources. This fails when a line so marked no longer has the words listed for it (a later change of such a
 // sentence makes it a new one: it goes back to being a placeholder, knowingly) and when the list and the marks disagree.

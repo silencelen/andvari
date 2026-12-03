@@ -1,8 +1,7 @@
 // Where the browser's stop after a jump of the server's counter and the write gate of a shared vault meet. The stop: a
-// browser with its offline copy that met the jump takes nothing and sends nothing until its person signs out (decided
-// on 24 November 2026). The write gate: a shared vault whose history lets nobody write to it here (frozen, or withheld)
-// takes no item write (decided on 23 November 2026). Where one save, deletion, move, upload or queue drain is asked both
-// questions, both hold and the stop's is asked first (decided on 24 November 2026): a stopped copy refuses with the
+// browser with its offline copy that met the jump takes nothing and sends nothing until its person signs out. The write gate: a shared vault whose history lets nobody write to it here (frozen, or withheld)
+// takes no item write. Where one save, deletion, move, upload or queue drain is asked both
+// questions, both hold and the stop's is asked first: a stopped copy refuses with the
 // stop's own refusal and sends nothing, whatever the vault; a copy that did not stop is refused by the write gate as
 // before. Driven through the real VaultStore, SharedLogSession, VaultLogStore and IndexedDB copy against the shared fake
 // server, with each standing and each stop reached as a browser reaches it.

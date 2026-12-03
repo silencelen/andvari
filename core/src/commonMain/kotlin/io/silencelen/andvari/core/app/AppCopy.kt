@@ -168,8 +168,7 @@ enum class CopyKey(
 
     /**
      * [AccountPrompt.KeepOperatorRecovery.stoppedLine] and [AccountPrompt.RecoveryKeyChanged.stoppedLine]: under either
-     * question on a copy stopped at a jump of the server's change counter, whose answer would go to that server. Approved
-     * on 26 November 2026.
+     * question on a copy stopped at a jump of the server's change counter, whose answer would go to that server.
      */
     RECOVERY_ANSWER_AFTER_SIGN_IN("You can answer this after you sign out and sign in again."),
 
@@ -822,8 +821,8 @@ enum class CopyKey(
 
     /**
      * [AccountPrompt.RecoveryRequest.unreadableLine] on a copy stopped at a jump of the server's change counter, with no
-     * button under it (its Settings that ask the server are hidden). Its ending was approved on 26 November 2026; its
-     * start is [RECOVERY_REQUEST_UNREADABLE]'s.
+     * button under it (its Settings that ask the server are hidden). Its start is
+     * [RECOVERY_REQUEST_UNREADABLE]'s.
      */
     RECOVERY_REQUEST_UNREADABLE_STOPPED("The server says someone asked the operator to reset this account, but this device couldn't read the request, so it can't cancel it. Ask the operator to stop it."),
 
@@ -1474,8 +1473,8 @@ enum class CopyKey(
 
     /**
      * A held vault's whole line while this account was added to it again and this device holds an invitation it can
-     * answer now, so its copy does not open (approved on 22 November 2026: closed for that stretch; changed on
-     * 24 November 2026, so that it is true of a decline too): it stands in the place of the reason and of
+     * answer now, so its copy does not open (closed for that stretch, and true of a decline
+     * too): it stands in the place of the reason and of
      * [HELD_KEPT_UNTIL] together. {0} the vault, {1} the day this device stops keeping its copy, as [HELD_KEPT_UNTIL]
      * gets it.
      */

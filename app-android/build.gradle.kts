@@ -48,7 +48,7 @@ plugins {
 val appOwnId = "com.andvaripass.app"
 val andvariApplicationId: String = (findProperty("andvariApplicationId") as String?) ?: appOwnId
 
-// One app, one key (decided on 2026-11-16): the app's own id is signed only with the key Google Play signs it with,
+// One app, one key: the app's own id is signed only with the key Google Play signs it with,
 // wherever the build comes from. A release build of that id compares the configured release keystore's certificate
 // with the fingerprint spec/public-instance.json records (`android.releaseCertSha256`) before anything is signed, and
 // fails on any other (checkReleaseSigningKey below). Without release signing (no keystore.properties) nothing is
@@ -405,7 +405,7 @@ dependencies {
     // testDebugUnitTest. Explicit JUnit4 provider: this is the first AGP module with unit tests,
     // and AGP's testDebugUnitTest runs JUnit4 natively (no useJUnitPlatform wiring needed).
     testImplementation(kotlin("test-junit"))
-    // Android's own SQLite and its cursor window under the JVM unit tests (tests only, decided on 22 November 2026): the
+    // Android's own SQLite and its cursor window under the JVM unit tests (tests only): the
     // app's storage is read there through the platform's code, as on a phone. Unit-test class paths only.
     testImplementation(libs.robolectric)
     // See testOptions above: JNA's desktop dispatch library and a host libsodium for the JVM unit tests.

@@ -10,7 +10,7 @@ import { buildRegistration } from "../vault/registration";
 import { useTabLocks, webLockRegistry } from "./weblocks.testkit";
 
 /**
- * Test kit for "Forget the earlier account on this device" (decided on 2026-11-17): a server that keeps one account per
+ * Test kit for "Forget the earlier account on this device": a server that keeps one account per
  * address (a deletion and a new registration under the same address replace it, as on the real server), a pinned origin,
  * and the browser's two storages as plain maps.
  */

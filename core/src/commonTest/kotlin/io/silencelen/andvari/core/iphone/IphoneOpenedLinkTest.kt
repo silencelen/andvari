@@ -274,19 +274,16 @@ class IphoneOpenedLinkTest {
     }
 
     @Test
-    fun theKindsNotDrawnHereHaveTheQuietLineAndTheWayOut() {
-        for (scene in listOf(FakeScene.OPENED_SERVER_CHANGED)) {
-            val b = Bed(scene)
-            assertNotNull(b.opened(), "the bed: $scene")
-            assertEquals(listOf(IphoneOpenedRows.NOT_DRAWN, IphoneOpenedRows.OUT), b.page(), "$scene")
-            assertEquals(IphoneLineLook.QUIET, b.line(IphoneOpenedRows.NOT_DRAWN).look)
-            assertEquals(IphoneSentences.key(CopyKey.CANCEL).shown(), b.press(IphoneOpenedRows.OUT).label.shown())
-            b.tap(IphoneOpenedRows.OUT)
-            assertEquals(1, b.asks.dismisses, "$scene: put away")
-            assertNull(b.opened(), "$scene")
-            assertEquals(0, b.asks.connects)
-            b.crashes.none()
-        }
+    fun theConnectedLinkHasItsLineAndDone() {
+        // A link whose server changed draws that server's card here (IphoneOpenedServerChangedTest).
+        val b = Bed(FakeScene.OPENED_SERVER_CHANGED)
+        assertNotNull(b.opened(), "the bed: a link whose server changed")
+        assertFalse(IphoneOpenedRows.NOT_DRAWN in b.page(), "never the not-drawn line")
+        assertEquals(IphoneOpenedRows.OUT, b.page().last(), "the way out comes last")
+        b.tap(IphoneOpenedRows.OUT)
+        assertEquals(1, b.asks.dismisses, "put away")
+        assertNull(b.opened())
+        b.crashes.none()
         val c = Bed(FakeScene.OPENED_CONNECTED)
         val done = assertIs<OpenedInvite.Connected>(c.opened())
         assertEquals(listOf(IphoneOpenedRows.CONNECTED, IphoneOpenedRows.OUT), c.page())

@@ -14,7 +14,7 @@
 import type { CardData, ItemDoc } from "../api/types";
 
 /**
- * Option A rollout gate (design 2026-07-09, "the one owner decision"): card CREATION was
+ * Option A rollout gate (design 2026-07-09): card CREATION was
  * held dark until the fielded 0.2.x desktop MSI was retired — that client rebuilds docs
  * field-by-field, so any card it could touch became ghost rows + denied writes. That
  * trigger has now fired (0.2.x MSI retired; fleet manifest windows=0.16.0), so this is

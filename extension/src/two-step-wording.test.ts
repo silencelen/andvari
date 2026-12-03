@@ -1,4 +1,4 @@
-// node --test (see version.test.ts). One name for one thing: the design and the wording approved on 2026-11-17 say
+// node --test (see version.test.ts). One name for one thing: the design and the approved wording say
 // "two-step sign-in"; the extension's sentences say that, and no sentence a person reads says "two-factor" or "2FA".
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
@@ -15,7 +15,7 @@ function literals(src: string): string[] {
 }
 
 test("the four lines the wording page names are the extension's named lines, shown where they belong", () => {
-  // Named by their constants (the wording page's NW1): the owner's words go into them by a tool.
+  // Named by their constants: the final words go into them by a tool.
   assert.equal(unlockErrorCopy("totp_enroll_required"), TOTP_ENROLL_REQUIRED);
   const content = read("./content.ts");
   assert.match(content, /const TOTP_COPIED_TOAST = T\.TOTP_COPIED_TOAST;/);

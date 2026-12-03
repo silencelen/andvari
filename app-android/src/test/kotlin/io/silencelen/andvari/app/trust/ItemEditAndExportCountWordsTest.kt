@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 
 /**
  * The words of the item's Edit button and editing title, of the export's count and of the attached files' tick,
- * through the calls the screens make (decided on 21 November 2026).
+ * through the calls the screens make.
  */
 class ItemEditAndExportCountWordsTest {
     private fun src(name: String) = File("src/main/kotlin/io/silencelen/andvari/app/trust/$name").readText()

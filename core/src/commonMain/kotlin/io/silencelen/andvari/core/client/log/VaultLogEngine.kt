@@ -215,7 +215,7 @@ sealed class AppendOutcome {
      * request's bytes alone, its place stays open until a read (an earlier request of the same bytes may be on its way),
      * and the next change of the vault reads first. An answer the server gives before it looks at the entry (`rate_limited`,
      * `401`, `upgrade_required`, `totp_enrollment_required`, `not_found`, a server's `origin_stopped`) is no knowledge of
-     * it and is never [Refused]: that is [Pending] (decided on 26 November 2026). [held] is no longer set by the engine.
+     * it and is never [Refused]: that is [Pending]. [held] is no longer set by the engine.
      */
     data class Refused(val code: String, val retryAfterSeconds: Long? = null, val held: Boolean = false) : AppendOutcome()
 
@@ -757,8 +757,8 @@ interface VaultLogEngine {
 
     /**
      * True when this account left [vaultId] by its own leave, signed for a decline, that the server stored after the
-     * person accepted the same add (decided on 25 November 2026): the account's record still says accept. Reads only.
-     * Nothing in this version produces it (decided on 26 November 2026).
+     * person accepted the same add: the account's record still says accept. Reads only.
+     * Nothing in this version produces it.
      */
     fun declinedAfterAccept(vaultId: String): Boolean = false
 

@@ -102,7 +102,7 @@ class BoundedOpWiringTest {
     }
 
     /**
-     * Review round 2: the unlock mutex is shared with the autofill unlock, so waiting for it is a server
+     * The unlock mutex is shared with the autofill unlock, so waiting for it is a server
      * wait too. Every unlock path waits for it with a bound, and the autofill unlock neither calls the
      * server unbounded while holding it nor syncs inside it.
      */

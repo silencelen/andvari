@@ -11,7 +11,7 @@ import { HOOK } from "./wait";
 
 /**
  * Journey 18: the half-made vault of a stopped move is deleted only while it holds nothing but the move's copies
- * (design §3.13 as ruled on 2026-11-18). Bob, on the web, owns "Bob's" with alice (made and connected by the engine's
+ * (design §3.13). Bob, on the web, owns "Bob's" with alice (made and connected by the engine's
  * own code, SharePeer.java) as a writer. His first "Move everything" makes "Bob's 2", copies the item and adds alice,
  * then stops before the old vault's deletion (the read before it fails). Alice accepts "Bob's 2" on her side and saves
  * an item of her own into it. Bob then removes alice and moves everything again: a fresh "Bob's 3" (alice holds the
@@ -96,7 +96,7 @@ describe.skipIf(skip !== null)("journey 18: a half-made vault holding a member's
     const moved = await store.moveEverything(old, { name: "Bob's 3", add: [], removing: alice });
     expect(moved.newVaultId).not.toBe(half);
     expect(moved.oldDeleted).not.toBeNull();
-    // Read before anything was copied (design §3.13 as ruled on 2026-11-18), with alice, whom this move removes, named
+    // Read before anything was copied (design §3.13), with alice, whom this move removes, named
     // as someone who can still open it, beside the one copy in it.
     expect(moved.discarded).toMatchObject({ vaultId: half, name: "Bob's 2", deleted: false, kept: true, foreign: 1, copies: 1 });
     expect(moved.discarded?.holders).toHaveLength(1);

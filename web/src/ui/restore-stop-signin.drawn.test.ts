@@ -53,7 +53,7 @@ vi.mock("../vault/onboardflow", async (real) => {
 
 /**
  * A sign-in from the first screen of an account whose copy here stopped after a jump of the server's counter
- * (vault/restorestop.ts; decided on 24 November 2026): where this browser's own record binds the typed address to that
+ * (vault/restorestop.ts): where this browser's own record binds the typed address to that
  * account and its copy holds the account's keys, the typed password opens the copy, read-only, and the server is asked
  * nothing; the session record then names the account, so that its person's sign-out ends the stop. Over the real form,
  * the real IndexedDB copy, the real transport and its gate, with a server double that counts every request and socket.

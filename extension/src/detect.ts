@@ -423,14 +423,14 @@ function isRendered(el: HTMLElement): boolean {
 }
 
 /**
- * A field the page renders but the person cannot see is not one this extension fills (round-5 review C1). Detection
+ * A field the page renders but the person cannot see is not one this extension fills (review C1). Detection
  * collects only fields that pass the page-time rules ([visibilityOf] at [MIN_OPACITY_DETECT]; a select or radio drawn
  * through a proxy is excused the opacity, size and hit rules; "off the page" means outside both the page and the
  * field's scrolling container, so a fixed login modal inside a smaller scroller is on the page). A card fill holds each
  * field to the full rules ([probeVisibility] with `fill`). Shared by login and card detection on every target.
  *
- * Round-7 review: rules like these cannot win against a script that owns the top frame, which controls rendering. The
- * card defence is structural (owner decision 2026-11-14, cardrelease.ts): a card goes only into a payment provider's
+ * Rules like these cannot win against a script that owns the top frame, which controls rendering. The
+ * card defence is structural (cardrelease.ts): a card goes only into a payment provider's
  * own document, never into a page's. Inside that document these rules keep the provider's own hidden fields unfilled.
  */
 function isVisible(el: HTMLElement): boolean {
@@ -447,7 +447,7 @@ export function proxiedAtDetection(el: Element): boolean {
 }
 
 /**
- * At fill time (round-7 review, regression 2): only what a proxy routinely draws and what carries no number or code
+ * At fill time (review, regression 2): only what a proxy routinely draws and what carries no number or code
  * may be filled while its own box cannot be seen: a radio (the brand), and a select for the expiry month or year or
  * the brand, in the chosen field's form. The chosen field itself is never excused: it gets every rule.
  */
@@ -497,7 +497,7 @@ export interface VisibilityFacts {
   /** The field's box, in viewport coordinates. */
   rect: Box;
   /** Where the field may lie and be on the page, in viewport coordinates: the page's extent and, when it has one, its
-   *  nearest scrolling container's content (round-6 review M2). Outside all of them is off the page. */
+   *  nearest scrolling container's content (review M2). Outside all of them is off the page. */
   extents: ReadonlyArray<Box>;
   /** The viewport, when the field must be on screen now; null otherwise. */
   viewport: { width: number; height: number } | null;
@@ -517,7 +517,7 @@ export const MIN_FONT_PX = 6;
 export const MIN_OPACITY = 0.9;
 /** What detection collects at all: anything fainter is not a field (the fill holds each field to [MIN_OPACITY]). */
 export const MIN_OPACITY_DETECT = 0.1;
-/** Text fainter than this does not show what was filled in (round-7 review). */
+/** Text fainter than this does not show what was filled in. */
 export const MIN_TEXT_ALPHA = 0.5;
 
 /** PURE: an amount of a filter function or a colour alpha ("0.5", "50%"); NaN when it is neither. */
@@ -658,7 +658,7 @@ function stopColour(stop: string): { color: string; positions: string[] } {
 }
 
 /**
- * PURE (round-7 review, regression 3): how opaque a computed mask leaves the point ([x], [y], viewport coordinates)
+ * PURE (review, regression 3): how opaque a computed mask leaves the point ([x], [y], viewport coordinates)
  * of the element it masks, whose box is [box]: 1 for none; for one linear gradient, its alpha there, so a fade at the
  * edge of a scrolling panel leaves a field in its opaque part visible; null when it cannot be told (an image, several
  * layers, a corner direction, another gradient), which the rules take as hiding.
@@ -727,7 +727,7 @@ export function maskAlphaAt(mask: string | undefined, box: Box, x: number, y: nu
   return stops[stops.length - 1]!.alpha;
 }
 
-/** PURE: whether what is typed into a field would show: text at least half opaque (round-7 review), not the
+/** PURE: whether what is typed into a field would show: text at least half opaque, not the
  *  background's own colour, and big enough to read. */
 function inkVerdict(ink: InkFacts): VisibilityVerdict {
   const text = Math.min(colorAlpha(ink.color), colorAlpha(ink.textFill));
@@ -838,7 +838,7 @@ export const COVER_ALPHA = 0.5;
 
 /** PURE: whether an element painted over a field hides it: an opaque enough background, image, backdrop filter, or
  *  replaced content. One that paints nothing there (a transparent overlay) does not; a pseudo-element counts only at
- *  its own opacity and size (round-7 review, regression 5: a filled text field's invisible ripple is no cover). */
+ *  its own opacity and size (review, regression 5: a filled text field's invisible ripple is no cover). */
 export function paintsOver(p: PaintFacts): boolean {
   const image = (v: string): boolean => v.trim() !== "" && v.trim() !== "none";
   if (!(p.opacity >= COVER_ALPHA)) return false;
@@ -886,7 +886,7 @@ const CONTROLS = "input:not([type=hidden]), select, textarea, button";
 
 /**
  * The field's own wrapper: the outermost of its nearest few ancestors that holds no other form control. Its label,
- * floating label and adornments live there and are part of the field (round-7 review, regressions 4 and 6).
+ * floating label and adornments live there and are part of the field (review, regressions 4 and 6).
  */
 export function fieldWrapperOf(el: Element): Element | null {
   let wrapper: Element | null = null;
@@ -901,8 +901,8 @@ export function fieldWrapperOf(el: Element): Element | null {
 }
 
 /**
- * Where [rect] is looked at: its centre, halfway from it to each side (round-7 review, regression 7), and off the centre
- * lines, each corner inset by a quarter (round-8 review L: a plus-shaped clip-path leaves the centre lines alone).
+ * Where [rect] is looked at: its centre, halfway from it to each side (review, regression 7), and off the centre
+ * lines, each corner inset by a quarter (review L: a plus-shaped clip-path leaves the centre lines alone).
  */
 export function samplePoints(rect: Box): SamplePoint[] {
   const x1 = rect.left + rect.width / 4;
@@ -1353,7 +1353,7 @@ export interface CardForm {
 }
 
 /**
- * A hosted provider page's card kind for a field (round-13 review): only from its `autocomplete` hint (a cc-* token),
+ * A hosted provider page's card kind for a field: only from its `autocomplete` hint (a cc-* token),
  * never from its name, id or label. Null for any field without one.
  */
 export function hostedCardKind(autocomplete: string | null): CardFieldKind | null {
@@ -1376,7 +1376,7 @@ const HOSTED_HINTS: Record<string, CardFieldKind> = {
 };
 
 /**
- * A hosted provider page's card form (round-13 review): the fields with a card autocomplete hint, exactly one per kind.
+ * A hosted provider page's card form: the fields with a card autocomplete hint, exactly one per kind.
  * Null when there is none, or when two fields claim one kind: nothing then tells which the page means.
  */
 export function hostedCardKinds(autocompletes: readonly (string | null)[]): (CardFieldKind | null)[] | null {

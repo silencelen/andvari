@@ -7,7 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The brand on the phone's screens (decided on 21 November 2026): the name is one drawing in the theme's text color,
+ * The brand on the phone's screens: the name is one drawing in the theme's text color,
  * never text in a serif, and a screen reader still reads it as "andvari"; the line under it stays text, word for
  * word; the vault's top bar draws the name too, without the rune, at its title style's size. The drawing's outline
  * and the rune's points are compared with assets/brand/ by web/src/ui/brand-assets.test.ts; here, that the screens

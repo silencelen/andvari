@@ -1,4 +1,4 @@
-// node --test. In-page card fill is per build (owner decision 2026-11-14: the first App Store version ships without it).
+// node --test. In-page card fill is per build (the first App Store version ships without it).
 // These prove, of the Safari worker as esbuild bundles it, that a build without card fill cannot release card data: the
 // card path's handlers are not in the bundle at all, and every entry point answers its fixed refusal.
 import { strict as assert } from "node:assert";

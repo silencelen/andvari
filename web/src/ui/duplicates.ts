@@ -4,7 +4,7 @@ import type { VaultItem } from "../vault/store";
 import { normalizeHostUnicode, parseSavedUri } from "../vault/urimatch";
 
 /**
- * Duplicate-entry detection + the guided-merge plan (owner-requested 2026-08-12; ROADMAP P6).
+ * Duplicate-entry detection + the guided-merge plan (ROADMAP P6).
  *
  * Two ways the vault legitimately grows duplicates, both by DESIGN elsewhere: the extension's
  * locked-at-capture save records a recoverable NEW item rather than risking the 2b clobber
@@ -28,7 +28,7 @@ import { normalizeHostUnicode, parseSavedUri } from "../vault/urimatch";
  * of them is stale (a password change captured as new); members are newest-first so the UI can
  * say which. Never auto-merged — only the human knows which password the site accepts.
  *
- * 2026-08-18 (owner decisions): two endings for the clusters the merge can't touch. planKeep is
+ * 2026-08-18: two endings for the clusters the merge can't touch. planKeep is
  * the DIFFERS resolution — the human picks the surviving copy, the losers' passwords land in its
  * passwordHistory before the losers go to the Trash. planDismiss/clusterSignature/dupeAck is the
  * "not duplicates — keep both" acknowledgment for clusters that are correct as they stand
@@ -53,7 +53,7 @@ export interface DuplicateMember {
   updatedAt: number;
   hasTotp: boolean;
   /** the member's first saved WEB uri, verbatim — the "open site" affordance for the differs
-   *  resolution flow (owner decision 2026-08-18): the only honest password test is the human
+   *  resolution flow: the only honest password test is the human
    *  logging in; the client must never probe a site with candidate credentials itself. */
   firstUri?: string;
 }
@@ -219,7 +219,7 @@ function unionUris(survivorDoc: ItemDoc, others: VaultItem[]): string[] {
   return uris;
 }
 
-/** "Keep this one" for a DIFFERS cluster (owner decision 2026-08-18): the human tested which
+/** "Keep this one" for a DIFFERS cluster: the human tested which
  *  password the site currently accepts and picked the survivor; retire the rest. Same
  *  fail-closed shape as planMerge — cross-vault and view-only clusters refuse (removing a copy
  *  from a shared vault takes it from everyone), and data only a loser holds (a diverging
@@ -285,7 +285,7 @@ export function planKeep(
   return { keep: { survivorId: keepId, loserIds: losers.map((m) => m.itemId), doc } };
 }
 
-/** "Not duplicates — keep both" (owner decision 2026-08-18): stamp every member with the
+/** "Not duplicates — keep both": stamp every member with the
  *  cluster's signature. A write per member — so a view-only vault refuses — but a CROSS-vault
  *  cluster is fine: unlike a merge, nothing is removed from anywhere, which makes this the
  *  quiet ending for the deliberate cross-vault twins planMerge refuses to touch. An empty

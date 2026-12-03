@@ -47,7 +47,7 @@ private fun PromptView(model: TrustModel, s: AppSnapshot, p: AccountPrompt) {
         is AccountPrompt.KeyChanged ->
             Second(UiText.of(CopyKey.COMPARE_CODES), enabled = !s.busy) { model.run({ contacts.openCompareForNewKey(p) }) }
         is AccountPrompt.NewPerson -> {
-            // Under the design's sentence, the approved hint and the two answers (copy page, entry 18).
+            // Under the design's sentence, the approved hint and the two answers.
             Quiet(UiText.Plain(Approved.PERSON_FROM_OTHER_DEVICE_HINT))
             Second(UiText.Plain(Approved.PERSON_USE_ON_THIS_DEVICE), enabled = !s.busy) { model.run({ contacts.useOnThisDevice(p) }) }
             Quieter(UiText.Plain(Approved.PERSON_DONT_USE), enabled = !s.busy) { model.act { contacts.dontUseOnThisDevice(p) } }

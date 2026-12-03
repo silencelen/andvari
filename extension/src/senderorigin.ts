@@ -74,7 +74,7 @@ export function tabPageOf(u: unknown): { host: string; page: string } | null {
  *  - only the top frame (`frameId` exactly 0): a sub-frame's URL fallback could not be told from a sandboxed frame's;
  *  - only the frame's OWN URL, never the tab's: the tab's URL is what the handlers compare the sender against (the
  *    current top-level origin), so deriving the sender from it would make that check circular, and mid-navigation it
- *    may already name the next document (round-5 review C3). No frame URL: no origin;
+ *    may already name the next document (review C3). No frame URL: no origin;
  *  - only http(s).
  * The remaining trade-off: on such an engine, a top document the site itself serves sandboxed (a CSP `sandbox`
  * response) is taken as its site. It is said in the popup's Details which source was used.

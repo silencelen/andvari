@@ -33,7 +33,7 @@ object IdentityQr {
 class ServedIdentity(val userId: String, val identityPub: String)
 
 /**
- * The ONLY ways a contact gets pinned (root cause A §4.2, §7.2; owner decision Q4: pairwise only).
+ * The ONLY ways a contact gets pinned (root cause A §4.2, §7.2; pairwise only).
  * Every function compares a HUMAN-sourced value with `SHA-256` of the key the server served and returns
  * null on any mismatch; nothing here, or anywhere else, turns a served key into a pin on its own.
  *

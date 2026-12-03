@@ -73,8 +73,7 @@ import io.silencelen.andvari.core.trust.AssistedRecovery as AssistedRecoveryTrus
  * wherever the server serves the account this phone knows under an address with another identity key, the phone ends on
  * the identity fault's own line and offers NOTHING to forget, on that screen and on every screen the person can reach
  * from it (the first screen, the sign-in again, another account's open vault and Settings, its lock screen, a new start
- * of the app). "Forget the earlier account on this device" is for ANOTHER account under the address only (decided on
- * 2026-11-19): the same account under another key is the substitution the phone's record of the address exists to stop.
+ * of the app). "Forget the earlier account on this device" is for ANOTHER account under the address only: the same account under another key is the substitution the phone's record of the address exists to stop.
  *
  * "The same account under another key" is made at the test server the way a server could serve it: the account deleted
  * and registered again under the very id it had ([FixedId] gives the registration that id), consistent in itself, with an

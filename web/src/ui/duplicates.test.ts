@@ -6,7 +6,7 @@ import type { VaultItem } from "../vault/store";
 import { type RoleFor, clusterSignature, duplicateClusters, planDismiss, planKeep, siteKeysOf, siteLabelsOf } from "./duplicates";
 
 /**
- * Duplicate-entry checker pins (owner-requested 2026-08-12; ROADMAP P6). The clustering, the
+ * Duplicate-entry check pins (ROADMAP P6). The clustering, the
  * exact/differs verdict, the fail-closed survivor choice and the composed merge doc are all
  * decided in the pure module — pin them here so Health.tsx stays a dumb renderer/writer.
  */

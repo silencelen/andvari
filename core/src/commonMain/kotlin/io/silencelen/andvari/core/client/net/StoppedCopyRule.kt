@@ -16,7 +16,7 @@ const val COPY_STOPPED = "copy_stopped"
 val WireResult<*>.copyStopped: Boolean get() = this is WireResult.Refused && status == 0 && code == COPY_STOPPED
 
 /**
- * What a copy stopped at a jump of its server's change counter still sends that server (decided on 26 November 2026):
+ * What a copy stopped at a jump of its server's change counter still sends that server:
  * the routes allowed by name, and nothing else, whatever a screen offers. A server that may have been put back from a
  * backup is asked nothing that would change the account or act on its word; the person can still read the copy, make a
  * backup file of it and sign out. The one exception by name is the Cancel of a request for the operator's help
@@ -27,8 +27,8 @@ val WireResult<*>.copyStopped: Boolean get() = this is WireResult.Refused && sta
  */
 object StoppedCopyRule {
     /**
-     * The Cancel of a request for the operator's help ([WireRoute.RECOVERY_REQUEST_VETO]) over a stopped copy. On
-     * (decided on 26 November 2026): the Cancel stays, as the one exception by name, on every device. Someone may be
+     * The Cancel of a request for the operator's help ([WireRoute.RECOVERY_REQUEST_VETO]) over a stopped copy. The
+     * Cancel stays, as the one exception by name, on every device. Someone may be
      * asking the operator to reset this account, and only the account's own Cancel stops that; the alert's list is read
      * again after it on a route that is allowed anyway. Every other ask a stopped copy could make stays refused.
      */

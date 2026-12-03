@@ -1,6 +1,6 @@
-// node --test (see version.test.ts). The owner's approved wording (copy page 2026-11-15, all 28 entries approved)
-// where the extension shows it: pinned word for word, because the words are his and a change here is one he did not
-// approve. Entries 8, 10, 11, 12, 13 and 15 apply here; the others name screens the extension does not have.
+// node --test (see version.test.ts). The approved wording
+// where the extension shows it: pinned word for word, because a change here is one nobody approved. Only some of the
+// approved lines apply here; the others name screens the extension does not have.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

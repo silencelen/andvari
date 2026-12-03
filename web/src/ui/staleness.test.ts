@@ -12,7 +12,7 @@ import {
 } from "./staleness";
 
 /**
- * Staleness + verification-ledger pins (owner-requested 2026-08-22; design
+ * Staleness + verification-ledger pins (design
  * 2026-08-22-login-health-staleness-verification). The ranking, the skew clamp, the open
  * `result` vocabulary and the composed verdict doc are all decided in the pure module — pinned
  * here so Health.tsx stays a renderer/writer, exactly as duplicates.test.ts does.

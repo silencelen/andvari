@@ -1,6 +1,6 @@
 // A shared vault whose account record names an entry above the log this browser verified: nothing is written into it,
 // and it is not shown as writable, whatever the vault's stored flag says and whichever tab of the profile set or cleared
-// that flag (decided on 23 November 2026: after a server is put back from a backup such a vault is read-only on every
+// that flag (after a server is put back from a backup such a vault is read-only on every
 // device). The record and the flag live in the profile's storage, which every tab of a browser shares; the write gate
 // reads the record at the moment it is asked. Driven through the real VaultStore, SharedLogSession, VaultLogStore and
 // offline copy against the shared fake server; a second tab is a second session over the same storage.

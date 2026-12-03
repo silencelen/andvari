@@ -81,7 +81,7 @@ data class FormOf<I>(
      * declares its own cc-number gets nothing. Null (focus unknown, or not one of our classified
      * fields) → no card datasets at all.
      *
-     * Android review 1, ruling 1: card rows are offered only when the field in focus is ITSELF a card field, so
+     * Card rows are offered only when the field in focus is ITSELF a card field, so
      * only [ccFields] are searched: a focused user-name or password field offers no card at all.
      */
     val cardFillFrame: FillFrame? get() = ccFields.firstOrNull { it.id == focusedId }?.let { FillFrame(it.webDomain) }

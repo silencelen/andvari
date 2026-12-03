@@ -572,8 +572,8 @@ class RecoveryMailboxValueTest {
         f.s.db.read { c -> c.queryOne("SELECT emailHash FROM recovery_requests WHERE requestId=?", o.requestId) { it.getString(1) }!! }
 
     /**
-     * A request's row, real or decoy, and the mailbox values its mail carried keep the address's keyed hash (decided on
-     * 2026-11-17). Before, a decoy kept the plain SHA-256 of an address that has no account for a day, so whoever read
+     * A request's row, real or decoy, and the mailbox values its mail carried keep the address's keyed hash.
+     * Before, a decoy kept the plain SHA-256 of an address that has no account for a day, so whoever read
      * the table could confirm a guessed address that someone had typed. The rows of one address still tie together.
      */
     @Test

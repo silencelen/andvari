@@ -130,7 +130,7 @@ export type AdoptionRefusal = "log_not_verified" | "not_a_member" | "vk_commit_m
 export type Adoption =
   /**
    * All five hold, or (e) alone fails in a way that gives the key read-only (the record ahead of a withheld log, or beside
-   * a frozen one; decided on 23 November 2026): the key is in the session's key ring. A vault whose log is not verified
+   * a frozen one): the key is in the session's key ring. A vault whose log is not verified
    * here takes no write, whatever its key.
    */
   | { readonly kind: "adopted"; readonly vaultId: string; readonly source: "owner_wrap" | "self_wrap" | "grant" }
@@ -240,7 +240,7 @@ export type AppendOutcome =
    * change and nothing of the change was sent; `sent`, it froze after a change of it was sent (this one, or one held
    * before it), so nothing may be said of whether that change was made. [known]: what the server's answer said of the
    * change sent, where the read after it found the vault frozen and no contradiction of that answer. [leave]: a member's
-   * leave of a vault frozen before it was sent (the one change a frozen vault still takes, decided on 2026-11-19), by the
+   * leave of a vault frozen before it was sent (the one change a frozen vault still takes), by the
    * server's answer alone: it named the leave (`stored`), refused it, or no answer told (`unknown`).
    */
   | { readonly kind: "read_only"; readonly vaultId: string; readonly frozen?: "unsent" | "sent"; readonly known?: HeldKnown; readonly leave?: "stored" | "refused" | "unknown" }
@@ -577,7 +577,7 @@ export interface MoveRecord {
   readonly discard: string | null;
   readonly discardCopies: readonly (readonly [string, number | null])[] | null;
   /**
-   * A run that stopped with no delete of the old vault held (design §3.13 as decided on 2026-11-18): kept at rest from the
+   * A run that stopped with no delete of the old vault held (design §3.13): kept at rest from the
    * moment it made its new vault, so the next move of the same vault after a lock, a reload or a closed tab finds the
    * half-made vault. Absent (false) for a record kept beside a held delete, and for one kept before this field was.
    */
@@ -906,7 +906,7 @@ export class VaultLogStore {
    * which every tab of the profile writes. In one step, with no wait between its read and its write, it reads what is
    * stored now and joins it with what the caller verified ([mine]; null for a caller that verified nothing, as a freeze
    * found outside a read), so that a tab whose read began before another tab stored more never lowers what that tab
-   * stored (decided on 24 November 2026):
+   * stored:
    *
    * - of two states of one genesis, the one with the higher head stands;
    * - every hash of both stands; two different hashes at one place are two entries this browser verified at one place,
@@ -959,7 +959,7 @@ export class VaultLogStore {
    * verified, the account's record of the vault as stored at this moment. A record of this log's genesis above the
    * verified head names an entry the served log must still reach, so such a log reads as withheld, whatever its flag
    * says: the flag and the record live in the profile's storage, which every tab writes, and a tab whose read began
-   * before a higher record landed may clear the flag another tab set (decided on 23 November 2026). Every write gate
+   * before a higher record landed may clear the flag another tab set. Every write gate
    * asks this ({@link writeAllowed}, the store's `mayWrite`, the re-posts of held entries), and so does every screen.
    */
   status(vaultId: string): LogStatus {
@@ -1297,7 +1297,7 @@ export class VaultLogStore {
   }
 
   /**
-   * A vault whose log is withheld or frozen on this browser (§3.6 (e), decided on 23 November 2026): its key is decided
+   * A vault whose log is withheld or frozen on this browser (§3.6 (e)): its key is decided
    * as for a verified vault, from the LAST VERIFIED state, with the log's status as an input ({@link checkWrap},
    * {@link checkGrant}). The account's record ahead of a withheld log, or beside a log frozen after its genesis, gives the
    * key read-only; a record that agrees, or none, gives it as well; a record of another genesis, a log frozen at its
@@ -1661,7 +1661,7 @@ export class VaultLogStore {
   async append(vaultId: string | null, action: LogAction, opts: AppendOpts = {}): Promise<AppendOutcome> {
     if (action.kind === "create") return this.create(action.name, action.moveOf);
     if (vaultId === null) return { kind: "not_allowed", reason: "no_vault" };
-    // Design §3.13 as decided on 2026-11-17: while a move's deletion of this vault waits, nothing else is signed on its
+    // Design §3.13: while a move's deletion of this vault waits, nothing else is signed on its
     // log by any caller; the move re-posts its own frame through retryHeld, which signs nothing.
     if (this.holdsMoveDelete(vaultId)) return { kind: "not_allowed", reason: "move_delete_waiting" };
     // Core StoredVaultLogs.append twin: the all-zero user id is never an account, so nothing naming it is ever built.
@@ -1873,8 +1873,7 @@ export class VaultLogStore {
     // starts a new log, and a restore is signed only by the owner on a log whose `delete` is in force, where no key
     // works for anyone and no removal of the owner can be owed (the owner is never removed from its own vault).
     // A re-post also needs the log's standing here to be verified: a vault whose served log is behind what this browser
-    // verified or the account recorded (withheld) takes no change of its log until it has been read through (decided on
-    // 24 November 2026), even where its key works; the owner's restore of its own deleted log too, for which no key works.
+    // verified or the account recorded (withheld) takes no change of its log until it has been read through, even where its key works; the owner's restore of its own deleted log too, for which no key works.
     // A first post was signed on a verified log ({@link append}).
     const kind = this.describe(p).kind;
     const free = kind === "leave" || (kind === "genesis" && this.loadState(p.vaultId) === null);

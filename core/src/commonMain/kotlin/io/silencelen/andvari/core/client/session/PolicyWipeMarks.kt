@@ -4,8 +4,8 @@ import io.silencelen.andvari.core.client.DeviceState
 
 /**
  * The marks a server's policy that forbids the offline copy leaves on this device, in device state, apart from the copy
- * itself (decided on 2026-11-17: "try once to send what waits, then wipe as specified; say afterwards how many could not
- * be sent"). Each names one copy: an account at a server.
+ * itself (it tries once to send what waits, then wipes as specified, and says afterwards how many could not
+ * be sent). Each names one copy: an account at a server.
  *
  * - **Owed:** a forbidding policy was recorded for the copy's server while the copy may be at rest here. From then on
  *   only the policy's run removes anything of it; a stop in the middle leaves the mark, and the next opening runs the
@@ -31,7 +31,7 @@ class PolicyWipeMarks(private val state: DeviceState) {
         /** Part of the copy could not be read: how many were lost cannot be told (never said as none). */
         val cannotTell: Boolean,
         /**
-         * Always 0 now: logins the phone caught are not part of the copy and stay until answered (decided on 2026-11-18).
+         * Always 0 now: logins the phone caught are not part of the copy and stay until answered.
          * The slot stays in the kept record, so records written before read as they did.
          */
         val captures: Int = 0,

@@ -262,8 +262,8 @@ interface AppApi {
      * account's contacts, stay; [InstanceApi.forgetServer] removes those. The app is back at the first screen.
      * In the journey it signs out the account its server signed out ([AppSnapshot.keptSignedOut]), deleting its copy.
      *
-     * A sign-out deletes this device's copy, and with it every change made here that the server does not have (rule
-     * of 2026-11-17): when [signOutCheck] says the act needs a second confirmation ([SignOutCheck.needsConfirmation]:
+     * A sign-out deletes this device's copy, and with it every change made here that the server does not have:
+     * when [signOutCheck] says the act needs a second confirmation ([SignOutCheck.needsConfirmation]:
      * changes wait, or this device cannot tell), this answers [PlainResult.UNSENT_NOT_CONFIRMED] and nothing is
      * deleted; the screen shows [SignOutCheck.line] and the person confirms with [signOutConfirmed].
      */

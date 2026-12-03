@@ -52,7 +52,7 @@ internal fun personLine(p: PersonName): UiText = when (p) {
 }
 
 /**
- * Each log state's line: the design's sentence where it gives one, the owner's approved words where the design gave
+ * Each log state's line: the design's sentence where it gives one, the approved words where the design gave
  * none (a fork, a key that could not be opened, a sender to confirm here), otherwise a placeholder naming the state.
  */
 internal fun logStateLine(row: SharedVaultRow): UiText? = when (row.log) {
@@ -93,13 +93,13 @@ internal fun nameOnceAcceptedLine(row: SharedVaultRow): UiText? =
 
 /**
  * Under [CopyKey.OWNER_OUT_OF_SPACE]: whose space it is, the shared code's line ([SharedVaultRow.outOfSpaceLine]:
- * approved entry 27 when this account owns the vault, 28 otherwise); null when the owner is not out of space.
+ * one line when this account owns the vault, another otherwise); null when the owner is not out of space.
  */
 internal fun outOfSpaceLine(row: SharedVaultRow): UiText? = row.outOfSpaceLine?.let { UiText.of(it) }
 
 /**
  * The note on a vault while an ownership offer is open, by who reads it: the person offered gets their own line; the
- * owner who made it the approved note (copy page, entry 26: {0} the member, {1} the vault, {2} the day it ends); any
+ * owner who made it the approved note ({0} the member, {1} the vault, {2} the day it ends); any
  * other member the line that names the person offered. Only the owner ever reads the owner's note.
  */
 internal fun offerLine(row: SharedVaultRow, offer: OwnershipOfferRow, endsOn: String): UiText = when {
@@ -115,11 +115,11 @@ internal fun offerLine(row: SharedVaultRow, offer: OwnershipOfferRow, endsOn: St
  */
 internal fun vaultSlot(name: String?): NameSlot = NameSlot.of(name, UiText.ph(Placeholder.VAULT_NAME_IN_LINE_NOT_KNOWN))
 
-/** The question before an ownership offer (copy page, entry 26): its title, its body and its confirm button. */
+/** The question before an ownership offer: its title, its body and its confirm button. */
 internal class OwnershipOfferQuestion(val title: UiText, val body: UiText, val ask: UiText)
 
 /**
- * Entry 26's dialog for [member] and [vault]: the approved title and "Ask {0} to take over" (Cancel is the existing
+ * The ownership offer's dialog for [member] and [vault]: the approved title and "Ask {0} to take over" (Cancel is the existing
  * [CopyKey.CANCEL]); the body is [ownershipOfferBody].
  */
 internal fun ownershipOfferQuestion(member: String, vault: String?): OwnershipOfferQuestion = OwnershipOfferQuestion(
@@ -425,7 +425,7 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
         )
     }
     // While the list may be incomplete, the design's "may be incomplete" goes in brackets after the heading and the
-    // approved line under the list (copy page, entry 25).
+    // approved line under the list.
     Row(verticalAlignment = Alignment.CenterVertically) {
         Say(UiText.phNamed(Placeholder.VAULT_MEMBERS_OF, vaultSlot(screen.vault.name)), style = MaterialTheme.typography.titleSmall)
         if (screen.mayBeIncomplete) Say(UiText.Plain(" (" + CopyKey.MEMBERS_MAY_BE_INCOMPLETE.english + ")"), style = MaterialTheme.typography.titleSmall)
@@ -442,7 +442,7 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
                 // A role change is asked first (as the web's walk of 2026-11-16): the button only opens the question.
                 Quieter(UiText.ph(Placeholder.LINK_ROLE_SWITCH), enabled = !s.busy && m.role != RoleInVault.OWNER) { changingRole = m to next }
                 Quieter(UiText.ph(Placeholder.VAULT_REMOVE_MEMBER), enabled = !s.busy) { removing = m }
-                // The offer is asked first (copy page, entry 26): the button only opens the question.
+                // The offer is asked first: the button only opens the question.
                 Quieter(UiText.ph(Placeholder.VAULT_OFFER_OWNERSHIP), enabled = !s.busy && m.role != RoleInVault.OWNER) { offering = m }
             }
         }
@@ -530,7 +530,7 @@ internal fun deletedLine(v: SharedVaultRow): UiText? = when {
 }
 
 /**
- * "Move everything" is offered on this row (§3.13, the rules of 2026-11-16): to the vault's owner, on a vault whose
+ * "Move everything" is offered on this row (§3.13): to the vault's owner, on a vault whose
  * history is verified, frozen or failed, that is not deleted, and whose key this device holds (never on a withheld one).
  * On a frozen or failed vault it is the way out (T2-R-k), so it is offered although the vault is not writable.
  */

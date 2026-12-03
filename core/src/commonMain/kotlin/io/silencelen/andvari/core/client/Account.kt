@@ -330,7 +330,7 @@ class Account private constructor(
     val identityPub: ByteArray,
     private val identityPriv: ByteArray,
     /**
-     * The JOINT Ed25519 signing key (security review 2026-10, root cause A §1.1, owner decision: joint key):
+     * The JOINT Ed25519 signing key (security review 2026-10, root cause A §1.1):
      * `crypto_sign_seed_keypair` over the same identity seed, so `ed25519PkToCurve25519(signPub) ==
      * identityPub` and no fingerprint changes. Derived at enrol/unlock from the UVK-sealed seed, held
      * in memory for the session exactly like [identityPriv], never persisted or sent anywhere.
@@ -584,7 +584,7 @@ class Account private constructor(
     enum class VouchGate { NO_VOUCH, OK, MISMATCH }
 
     /**
-     * THE vouch gate (A6 re-review round 3: one rule, every key-source path). While this device holds a §8.2 vouch
+     * THE vouch gate (A6 re-review: one rule, every key-source path). While this device holds a §8.2 vouch
      * for [vaultId], a [key] whose SHA-256 differs from the vouch tag is MISMATCH: it is never adopted writable,
      * never promoted, never self-wrapped, owner-wrapped, signed onward or transferred, and never offered for
      * "Accept anyway". The only path that still USES such a key is rule 2 (our own UVK wrap is canonical, A1), and
@@ -1114,7 +1114,7 @@ class Account private constructor(
             if (keySources[grant.vaultId] == KeySource.LEGACY_SEAL && !grant.signedGrant.isNullOrEmpty()) {
                 when (val o = openSigned(grant, heldVk = null)) {
                     is GrantOutcome.Adopted -> {
-                        // Round 3 MEDIUM-B: promotion goes through the gate too — a held key that contradicts the
+                        // Promotion goes through the gate too — a held key that contradicts the
                         // vouch is never promoted, even when a verified grant carries that same key.
                         if (!Bytes.ctEquals(o.vk, held) || vouchGate(grant.vaultId, held) == VouchGate.MISMATCH) {
                             grantAnomalies[grant.vaultId] = GrantVerdict.VK_MISMATCH
@@ -1263,7 +1263,7 @@ class Account private constructor(
             val signedOutcome = if (grant.signedGrant.isNullOrEmpty()) null else openSigned(grant, heldVk = vk)
             val signedDiffers = signedOutcome?.verdict == GrantVerdict.VK_MISMATCH
             val verifiedFrom = (signedOutcome as? GrantOutcome.Adopted)?.from
-            // Rule 2 is canonical (A1) and is USED even against this device's vouch, but flagged (round 3 LOW-F).
+            // Rule 2 is canonical (A1) and is USED even against this device's vouch, but flagged.
             val gateAnomaly = if (vouchGate(grant.vaultId, vk) == VouchGate.MISMATCH) GrantVerdict.VK_MISMATCH else null
             // A6 final review LOW-H: the gate's mismatch also lands in vkMismatchVaults (the "vault key mismatch" notice).
             return OpenedVk(vk, KeySource.UVK_WRAP, sealMismatch = (sealVk != null && !Bytes.ctEquals(sealVk, vk)) || signedDiffers || gateAnomaly != null, from = verifiedFrom, anomaly = gateAnomaly)
@@ -1304,7 +1304,7 @@ class Account private constructor(
         // the compatibility window closes (A8), unless this device holds evidence for that exact key.
         if (!sealed.isNullOrEmpty()) {
             val vk = SharedGrant.open(crypto, identityPub, identityPriv, grant.vaultId, Bytes.fromB64(sealed))
-            // Round 3 LOW-E: a seal for another key than this device's vouch is vk_mismatch, not a read-only key
+            // A seal for another key than this device's vouch is vk_mismatch, not a read-only key
             // waiting for an "Accept anyway" that would overwrite the vouch.
             if (vouchGate(grant.vaultId, vk) == VouchGate.MISMATCH) throw GrantRefusedException(GrantVerdict.VK_MISMATCH)
             if (legacyMode(grant.vaultId, vk) == LegacyGrant.Mode.REFUSED) throw CryptoException("legacy grant refused outside the compatibility window")

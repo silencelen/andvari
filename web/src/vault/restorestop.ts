@@ -1,5 +1,5 @@
 /**
- * A browser with its offline copy after the server was put back from a backup (decided on 24 November 2026).
+ * A browser with its offline copy after the server was put back from a backup.
  *
  * The operator's restore command moves the server's change counter far ahead. A browser whose copy synced with that
  * server before notices it at its next sync by two numbers it sees anyway, its cursor and the number the answer is at

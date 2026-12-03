@@ -6,7 +6,7 @@ import { toB64 } from "./crypto.ts";
 import { normalizeHost, parseSavedUri, type PslResolve } from "./urimatch.ts";
 
 /**
- * Known-logins digest — the locked save-prompt check (owner decision 2026-08-18; spec 01 §8.4
+ * Known-logins digest — the locked save-prompt check (spec 01 §8.4
  * amendment). While the vault is locked the SW has NOTHING to dedupe a captured credential
  * against (matchesFor() is empty by design), so every re-login to an already-saved site
  * bannered "unlock to save". This module gives the locked state a membership test that carries
@@ -43,7 +43,7 @@ export interface KnownLoginsRecord {
  *  APPROVED_SAVE_TTL_MS (that bounds an explicit Save click; this bounds an unanswered capture). */
 export const LOCKED_PENDING_TTL_MS = 30 * 60_000;
 
-/** Locked-state re-offer throttle (owner decision 2026-08-18): after the immediate first banner,
+/** Locked-state re-offer throttle: after the immediate first banner,
  *  a still-unanswered new-login pending re-offers at most once per this gap — persistent enough
  *  to not lose the save, quiet enough to stop the every-page-load nag. */
 export const REOFFER_MIN_GAP_MS = 10 * 60_000;

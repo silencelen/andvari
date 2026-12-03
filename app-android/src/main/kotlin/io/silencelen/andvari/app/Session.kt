@@ -459,7 +459,7 @@ class SessionStore(context: Context) : SessionPersistence {
      * Kill the persisted session. The identity/tokens/F58 flag are GLOBAL (single active
      * session); the cached accountKeys + offer flag live in the session's origin's namespace —
      * "the session's origin" is the current `baseUrl` (nothing changes it mid-session today;
-     * wave 3's switch flow clears tokens itself before any repoint).
+     * the switch flow clears tokens itself before any repoint).
      */
     override fun clear() {
         synchronized(SESSION_LOCK) {

@@ -16,8 +16,7 @@ import { abandonSignIn, beginSignIn, lockTabTokens, nameTypedAddress, revokeForS
 import { webStorage } from "./restorestop.testkit";
 
 /**
- * What a browser whose copy stopped after a jump of the server's counter (vault/restorestop.ts) still sends (decided on
- * 26 November 2026): the read of the account's keys, the logout, the session's end, the read of the account's reset
+ * What a browser whose copy stopped after a jump of the server's counter (vault/restorestop.ts) still sends: the read of the account's keys, the logout, the session's end, the read of the account's reset
  * requests, the Cancel of one of them, and the renewing of the session's tokens behind one of those; nothing else, by any function of the transport or the wire client. Over the real
  * transport and its gate, with a server double that records every route and socket. A server that serves another page
  * is out of reach of every case here.

@@ -22,8 +22,8 @@ object RecoveryRequestState {
 
 /**
  * `POST /recovery/requests` (spec 03 §18.1) → `202 {requestId}`. [rPub] `b64_32` (the device's fresh
- * X25519 key), [pollHash] `hex64` SHA-256 of the 32-byte poll secret, [platform] self-reported. [mailboxValue], optional
- * (decided on 2026-11-17): the value a code mail about a request carried, for a person whose own requests are used up by
+ * X25519 key), [pollHash] `hex64` SHA-256 of the 32-byte poll secret, [platform] self-reported. [mailboxValue], optional:
+ * the value a code mail about a request carried, for a person whose own requests are used up by
  * someone else; absent when none was given (the encoder leaves a null out). The answer is the same with or without it.
  */
 @Serializable

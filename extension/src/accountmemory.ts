@@ -1,6 +1,5 @@
 /**
- * Which account an address is, and each account's identity key, as this extension knows them at a server (decided on
- * 2026-11-17; the web app keeps the same two records, web/src/vault/selfidentity.ts, which the extension cannot import:
+ * Which account an address is, and each account's identity key, as this extension knows them at a server (the web app keeps the same two records, web/src/vault/selfidentity.ts, which the extension cannot import:
  * there is no build path from extension/ to web/src). Both are kept per server (the background's namespaced keys), in the
  * trusted store, and outlive a sign-out on purpose: they are what stops a server from handing this extension another
  * account under a known address, or the same account under another key. They go when the server itself is forgotten

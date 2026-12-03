@@ -161,7 +161,7 @@ describe("CVV-negative rule — whole-token-run verdicts (never substring)", () 
 
 describe("S3 card-fill egress pins ([A9]) — the safety-critical background.ts lines", () => {
   const bg = readFileSync(extensionSrc + "background.ts", "utf-8");
-  // Owner decision 2026-11-14: card data goes only to a payment provider's card document. The release rule is the
+  // Card data goes only to a payment provider's card document. The release rule is the
   // chrome-free leaf cardrelease.ts, pinned here by BEHAVIOUR (imported) and by the background lines that call it.
   const cr = readFileSync(extensionSrc + "cardrelease.ts", "utf-8");
 
@@ -208,7 +208,7 @@ describe("S3 card-fill egress pins ([A9]) — the safety-critical background.ts 
   });
 
   it("redemption reads the redeeming frame's LIVE origin, and looks at the grant again after the app answers", () => {
-    // Re-scoped (owner decision 2026-11-14; was "re-fetches the live top-level origin"): what is checked at redemption
+    // Re-scoped (was "re-fetches the live top-level origin"): what is checked at redemption
     // is the origin the browser reports for the frame redeeming NOW, so a frame that navigated since the click
     // redeems nothing. The shop's top-level origin plays no part in a card release: no tab URL is read on this path.
     const r = reveal();
@@ -343,7 +343,7 @@ describe("Tier-2 card autofill pins (design 2026-07-23-…-tier2.md §9) — str
   };
 
   it("[U11] a fill goes only to PROVIDER frames where the person chose a field — never to a frame for where it sits", () => {
-    // Re-scoped (owner decision 2026-11-14, round-11 review; was "frame 0 wins with ANY eligible form", then sibling
+    // Re-scoped (round-11 review; was "frame 0 wins with ANY eligible form", then sibling
     // inference): the shop's own documents never receive a card, so they never compete; a split provider is filled by
     // choosing each of its fields; and no fill happens while two provider card frames offer the same kind. The rule is
     // pure + exported from cardrelease.ts (chrome-free) exactly so this suite can pin the RULE, not just its source shape.
@@ -388,7 +388,7 @@ describe("Tier-2 card autofill pins (design 2026-07-23-…-tier2.md §9) — str
     expect(fill).toContain("let plan = cardFillPlan(records(), Date.now(), providerFrameNotAllowed(tabId));");
     expect(fill).toMatch(/if \(!sameFrames\(shown, plan\.targets\)\) return \{ ok: false, code: "changed",[^\n]*\n\s*const targets = plan\.targets;\n\s*const expiresMs = Date\.now\(\) \+ GRANT_TTL_MS;\n\s*cardGrants\.set\(/);
     expect(bg).toContain('{ itemId, frameId: t.frameId, origin: t.origin, kinds: t.kinds, sig: t.kinds.join(","), expiresMs }');
-    // Gated on the build's in-page card fill (cardfillflag.ts, owner decision 2026-11-14): without it the handler is not
+    // Gated on the build's in-page card fill (cardfillflag.ts): without it the handler is not
     // even bundled.
     expect(bg).toContain("return __ANDVARI_CARDFILL__ ? fillCardFromPopup(msg.itemId, msg.frames, sender) :");
   });
@@ -405,7 +405,7 @@ describe("Tier-2 card autofill pins (design 2026-07-23-…-tier2.md §9) — str
     // End the span at the G2 capture section (G2's own composedPath()[0] lives BELOW this, and is
     // not part of the fill-redemption path this pin guards) — not at maybeOpen far downstream.
     const fillEntry = spanOf(ct, "async function fillCardIntoForm(", "// ---- G2 save-card capture");
-    // Owner decision 2026-11-14: and only in a payment provider's card document (the worker checks the origin the
+    // And only in a payment provider's card document (the worker checks the origin the
     // browser reports before it mints, and again at redemption; this is the content script's own refusal).
     expect(fillEntry).toContain('if (typeof sig !== "string" || !cardBox) return nothing("no_form");');
     // Round-8 review: each check tests the form it names (no "!form || cardSigOf(now)" mix-up), the first before the card
@@ -443,8 +443,7 @@ describe("Tier-2 card autofill pins (design 2026-07-23-…-tier2.md §9) — str
     expect(report).toContain("const sig = JSON.stringify(forms)");
     expect(report).not.toContain(".join(");
     // The GRANT sig stays single-level kinds.join(",") (unambiguous over a flat list) — the two
-    // sigs are different beasts and must not converge on one encoding by refactor. Since the owner
-    // decision 2026-11-14 one fill mints a grant per target frame: the grant and the fillCard
+    // sigs are different beasts and must not converge on one encoding by refactor. One fill mints a grant per target frame: the grant and the fillCard
     // message carry the same per-frame join.
     expect(bg).toContain('sig: t.kinds.join(","), expiresMs');
     expect(bg).toContain('const msg: TabMsg = { type: "fillCard", itemId, sig: t.kinds.join(",") };');
@@ -504,7 +503,7 @@ describe("Tier-2 card autofill pins (design 2026-07-23-…-tier2.md §9) — str
   });
 
   it("[U21] the copy-instead line: exact neutral copy, one reason at a time, Fill gated on fillable alone", () => {
-    // Re-scoped (owner decision 2026-11-14, round-11 review; was crossOriginFormsOnly): with no payment provider's card
+    // Re-scoped (round-11 review; was crossOriginFormsOnly): with no payment provider's card
     // form to fill, the popup says in one line why its rows copy instead: two provider card frames ask for the same
     // detail, a provider's form the page shows on a site andvari may not run on (named, to allow), the page takes the
     // card in its own fields, or (Safari) andvari is not running on the page at all (allow it on Every Website).
@@ -512,7 +511,7 @@ describe("Tier-2 card autofill pins (design 2026-07-23-…-tier2.md §9) — str
     // F24 (2026-08-13 audit): lowercase brand — if a sentence-initial capital is ever wanted, rephrase so the brand is
     // not the first word.
     const er = readFileSync(extensionSrc + "errors.ts", "utf-8");
-    // Each reason is a named line of errors.ts (its words are the owner's to give, so they are not pinned here).
+    // Each reason is a named line of errors.ts (its words are not pinned here).
     for (const k of ["CARD_PAGE_FORM", "CARD_PROVIDER_NOT_ALLOWED_SAFARI", "CARD_PROVIDER_NOT_ALLOWED", "CARD_PROVIDER_NOT_ALLOWED_ANY_SAFARI", "CARD_PROVIDER_NOT_ALLOWED_ANY", "CARD_DUPLICATE_FIELDS"]) {
       expect(er).toMatch(new RegExp(`export const ${k} =\\s*"`));
     }
@@ -648,7 +647,7 @@ describe("Tier-3 card autofill pins (design 2026-07-23-…-tier3.md §7) — V1�
   it("[V4] the discovery badge paints CARD_BADGE_TEXT only when a card form is eligible AND there is no login count", () => {
     // refreshTabBadge is the tab's SINGLE badge authority so the login count and the card dot never
     // clobber each other: login count takes precedence; the dot paints ONLY when loginCount === 0
-    // and a payment provider's card frame is in the tab (owner decision 2026-11-14 — the only
+    // and a payment provider's card frame is in the tab (the only
     // frames a card can go to).
     expect(bg).toContain('const CARD_BADGE_TEXT = "•"');
     // Review-fold: refreshTabBadge went SYNC — its origin now comes from the recorded top-frame
@@ -700,8 +699,7 @@ describe("C1 in-page card chip pins (design 2026-07-26 §Gate + pins) — zero-d
     // The Res branches admit no `string` type — no origin echo, no item name, no masked identity.
     expect(ms).toMatch(/T extends "cardChipOffer"\s*\?\s*\{ fillable: boolean; locked: boolean \}/);
     expect(ms).toMatch(/T extends "openPopupForCards"\s*\?\s*\{ opened: boolean \}/);
-    // [S4b] the repair nudge rides the typed wire (a rename on one side is a silent no-op). Since the owner decision
-    // 2026-11-14 the chip needs only the asking frame's own record, so the nudge is that frame's card rescan.
+    // [S4b] the repair nudge rides the typed wire (a rename on one side is a silent no-op). The chip needs only the asking frame's own record, so the nudge is that frame's card rescan.
     expect(ms).toContain('| { type: "rescanCardForms" }');
     expect(bg).toContain('const rescan: TabMsg = { type: "rescanCardForms" };');
   });
@@ -779,7 +777,7 @@ describe("C1 in-page card chip pins (design 2026-07-26 §Gate + pins) — zero-d
     const gate = spanOf(bg, "async function cardChipOffer(", "/** C1 §C4");
     expect(gate).not.toMatch(/tab\.url/);
     expect(gate).not.toContain("topOrigin("); // `topOriginPendingClear` has no paren — the real read does
-    // [S1] re-scoped (owner decision 2026-11-14; was "strictly frameId 0"): the chip shows only where a card can go —
+    // [S1] re-scoped (was "strictly frameId 0"): the chip shows only where a card can go —
     // a payment provider's card document, usually a sub-frame — so ANY frame may ask, and its browser-reported origin
     // decides. The frameId must still be a number: the badge's `frameId === undefined ||` disjunct is a fail-OPEN
     // admission, never acceptable for a per-frame render decision. Reproducing it here must red this pin.
@@ -811,7 +809,7 @@ describe("C1 in-page card chip pins (design 2026-07-26 §Gate + pins) — zero-d
     expect(gate).toContain("CHIP_OFFER_MIN_GAP_MS");
     expect(gate).toMatch(/if \(rec === undefined\) \{[\s\S]{0,200}?repairCardRecord\(tabId, frameId, now\);[\s\S]{0,200}?return no;/);
     expect(gate.match(/repairCardRecord\(/g), "the refusal branches never repair").toHaveLength(1);
-    // Re-scoped (review #7, then the owner decision 2026-11-14): the repair's rescan goes to the ONE frame whose record
+    // Re-scoped (review #7): the repair's rescan goes to the ONE frame whose record
     // is missing — a provider's frame, past the origin check above — never the tab-wide broadcast. The wide form
     // messaged every frame incl. cross-origin ones, each doing a full document + shadow-root scan: a frame that deletes
     // its own registry entry could drive that as a cross-origin CPU amplifier.
@@ -959,7 +957,7 @@ describe("2026-07-27 polish-release audit pins (extension lane) — checkout gat
   };
 
   it("bug-autofill-ux--0: maybeOpen cedes a suppressSave form's card fields (incl. the demoted CVV) — no login dropdown on a checkout card box", () => {
-    // The owner-reported 2026-07-26 real-checkout failure: a hintless <input type=password
+    // The real-checkout failure of 2026-07-26: a hintless <input type=password
     // name=cvv> built a bogus login form ({password:<cvv>, username:<expiry/PAN/name>}) and a
     // dropdown pick filled vault credentials into the payment fields. The fix is FIELD-LOCAL at
     // the surface (core FieldClassifier CSC-demotion parity) — classify() itself stays byte-frozen
@@ -1329,7 +1327,7 @@ describe("2026-07-27 polish-release audit pins (extension lane) — in-page a11y
     // Every other surface confirms; here one click on a footer button adjacent to "Lock" wiped the
     // quick-unlock enrollment (PIN/biometric re-setup required). The popup has no dialog surface,
     // so this is the options page's own inline idiom.
-    // Design §4.4 (decided on 2026-11-17): the first click also says how many captures not saved the sign-out deletes;
+    // Design §4.4: the first click also says how many captures not saved the sign-out deletes;
     // the step (unsavedarm.ts unsavedArmStep, tested in the extension) asks a sign-out once always.
     const so = spanOf(pu, "let signOutArmed: number | null = null;", "/* ---- footer ---- */");
     expect(so).toContain("const step = unsavedArmStep(signOutArmed, now.count, true);");

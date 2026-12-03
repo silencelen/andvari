@@ -391,7 +391,7 @@ export type TwoStepOff =
   | { readonly kind: "unknown"; readonly error: unknown };
 
 /**
- * Turns two-step sign-in off (server rule of 2026-11-16: the master password as well as a current code). The password
+ * Turns two-step sign-in off (server rule: the master password as well as a current code). The password
  * goes through {@link reauth} like every other re-authentication: a wrong one, or a rule that does not say proceed,
  * sends nothing. Then one request carries the code and the proof; it is never sent again by itself.
  */
@@ -474,7 +474,7 @@ function percentDecoded(s: string): string | null {
 }
 
 /**
- * Sets two-step sign-in up (server rule of 2026-11-17: the master password at every setup, also on an account that has
+ * Sets two-step sign-in up (server rule: the master password at every setup, also on an account that has
  * none and right after a sign-in). As when turning it off, the password goes through {@link reauth}: a wrong one, or a
  * rule that does not say proceed, sends nothing. Then one request carries the proof; it is never sent again by itself.
  */
@@ -483,7 +483,7 @@ export async function setUpTwoStep(s: SettingsSession, password: string): Promis
   if (r.kind !== "key") return r.kind === "rate_limited" ? { kind: "wait", retryAfterS: null } : r;
   try {
     const setup = await s.wire.totpSetup(r.currentAuthKey);
-    // Design §8 (decided on 2026-11-17), as the shared code's WireTwoStep checks it: the setup is shown only when its label
+    // Design §8, as the shared code's WireTwoStep checks it: the setup is shown only when its label
     // names this account under the product's name. An authenticator app files a key under its label, and some replace an
     // entry with the same one, so a setup that names anything else is the server's fault and nothing of it is shown.
     if (labelAccount(setup.otpauthUri) !== s.account) return { kind: "refused", code: LABEL_NOT_THIS_ACCOUNT };

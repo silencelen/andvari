@@ -7,7 +7,7 @@ import { deleteErrorText } from "./account-delete";
 import { ApiError } from "../api/client";
 
 /**
- * One name for one thing: the design and the wording approved on 2026-11-17 say "two-step sign-in". The two-step card
+ * One name for one thing: the design and the approved wording say "two-step sign-in". The two-step card
  * and the account deletion say that, through their keys, and no sentence a person reads there says "two-factor" or
  * "second factor" any more.
  */

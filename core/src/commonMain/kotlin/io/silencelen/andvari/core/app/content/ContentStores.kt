@@ -571,8 +571,7 @@ enum class CaughtLoginsGo {
 
     /**
      * The entries of the account that goes; another account's stay, sealed, for its next sign-in, and the key goes only
-     * where it is the going account's own (a deletion the server confirmed, the forgetting of an earlier account: decided
-     * on 26 November 2026).
+     * where it is the going account's own (a deletion the server confirmed, the forgetting of an earlier account).
      */
     THE_ACCOUNTS,
 

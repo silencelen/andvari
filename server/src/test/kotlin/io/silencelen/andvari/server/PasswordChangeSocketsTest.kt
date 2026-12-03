@@ -20,7 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Row 21 (spec 03 §3, §6, rule of 2026-11-17): a password change ends every other session of the account, those of the
+ * Row 21 (spec 03 §3, §6): a password change ends every other session of the account, those of the
  * changing device included, and the notice on the open sockets follows that revocation session by session. A socket
  * whose session was ended is told `{"type":"revoked"}` and closed, whichever device it belongs to; the changing
  * session's own sockets stay, also one opened before the session's last refresh. Before, the notice spared the whole

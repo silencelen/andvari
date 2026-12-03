@@ -15,7 +15,7 @@ import { journeysUnavailable, TestInstance } from "./harness";
 import { HOOK } from "./wait";
 
 /**
- * Journey 21: "Forget the earlier account on this device" (decided on 2026-11-17) over the real server. An account is
+ * Journey 21: "Forget the earlier account on this device" over the real server. An account is
  * made in one browser, and a second browser signs in to it. The account is deleted from the first browser and made again
  * there under the same address. The second browser, which still knows the earlier account under the address, is refused
  * with both possibilities and the offer; it forgets behind both steps, signs in to the new account, and is told once that

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ROUTED_VIEWS, hashToView, viewToHash } from "./routes";
 
 /**
- * Web route structure (owner dev-note 2026-08-19). The mapping is pure; what has to HOLD is the
+ * Web route structure. The mapping is pure; what has to HOLD is the
  * doctrine around it — views only, mirror-not-navigation, one popstate consumer — which lives as
  * wiring inside Vault.tsx with no seam to call. Mapping tests first, source pins after (the
  * vault-layers idiom).

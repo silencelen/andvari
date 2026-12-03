@@ -8,7 +8,7 @@
  * letter cleared both floors. `effectiveLength` now collapses repeated blocks and ±1 character
  * sequences before the length term, so a repeat is worth the token plus one, not the whole span.
  *
- * WHAT THAT PENALTY MAY AND MAY NOT DO (owner decision, 0.21.0): it WARNS, it never refuses.
+ * WHAT THAT PENALTY MAY AND MAY NOT DO (0.21.0): it WARNS, it never refuses.
  * `meetsMasterPasswordFloor` therefore keeps scoring on `entropyProxyScore` — the pre-F31
  * arithmetic — so nothing that clears the master-password gate today can be refused tomorrow; no
  * household member can be locked out of *changing* their password by a stricter estimate. The

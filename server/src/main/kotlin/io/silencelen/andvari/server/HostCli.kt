@@ -103,8 +103,8 @@ object HostCli {
     private val WRITTEN_FLAGS = listOf("origin", "port", "kind", "mode", "name", "cap", "register-links", "recovery-pubkey", "data-dir", "db") + MAIL_FLAGS
 
     /**
-     * Setup writes `ANDVARI_STRICT_ENV=1`, so it never writes a value the strict start would refuse (decided on
-     * 22 November 2026): a flag of [WRITTEN_FLAGS] that is blank (a number, a switch or a choice left blank stops the
+     * Setup writes `ANDVARI_STRICT_ENV=1`, so it never writes a value the strict start would refuse:
+     * a flag of [WRITTEN_FLAGS] that is blank (a number, a switch or a choice left blank stops the
      * strict start), or that holds a line break (the rest would be a line of its own in the file), is refused before
      * anything is written, and so is a mail setting from the environment that holds a line break (a blank one is not
      * taken). A secret read from a file is its first line only.

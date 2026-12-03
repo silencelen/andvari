@@ -10,7 +10,7 @@ import { journeysUnavailable, TestInstance } from "./harness";
 import { HOOK } from "./wait";
 
 /**
- * Journey 9: turning two-step sign-in off asks for the master password (server rule of 2026-11-16, spec 03 §0.1
+ * Journey 9: turning two-step sign-in off asks for the master password (server rule, spec 03 §0.1
  * row 16). One person turns two-step sign-in on; a wrong master password is refused in the browser and sends nothing;
  * the right password with a wrong code is "wrong code"; with the right code it is off and the `two_step_off` mail
  * arrives; then, on again, five wrong codes in a row make the sixth wait.

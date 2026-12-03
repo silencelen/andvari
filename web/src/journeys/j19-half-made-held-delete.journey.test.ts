@@ -11,7 +11,7 @@ import { HOOK } from "./wait";
 
 /**
  * Journey 19: the unlock never sends a held deletion of a stopped move's half-made vault without reading the vault
- * first (design §3.13 as ruled on 2026-11-18). Bob, on the web, owns "Bob's" with alice (SharePeer.java) as a writer.
+ * first (design §3.13). Bob, on the web, owns "Bob's" with alice (SharePeer.java) as a writer.
  * His first "Move everything" makes "Bob's 2", copies the item and adds alice, then stops before the old vault's
  * deletion. He removes alice and moves again: a fresh "Bob's 3", the old vault deleted; "Bob's 2" is read (nothing but
  * the copy), and its deletion is signed and sent, but the connection drops before it reaches the server: it is held.
@@ -101,7 +101,7 @@ describe.skipIf(skip !== null)("journey 19: the unlock reads a half-made vault b
     vi.unstubAllGlobals();
     expect(cut).toBe(1);
     expect(moved.oldDeleted).not.toBeNull();
-    // Dealt with before anything was copied (design §3.13 as ruled on 2026-11-18): alice, whom this move removes, is
+    // Dealt with before anything was copied (design §3.13): alice, whom this move removes, is
     // named as someone who can still open it, beside the one copy in it.
     expect(moved.discarded).toMatchObject({ vaultId: half, name: "Bob's 2", deleted: false, waiting: true, copies: 1 });
     expect(moved.discarded?.holders).toHaveLength(1);

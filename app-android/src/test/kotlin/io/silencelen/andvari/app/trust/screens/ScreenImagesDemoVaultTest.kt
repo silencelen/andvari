@@ -174,7 +174,7 @@ private fun textLines(owner: SemanticsOwner, heightPx: Float): List<TextLine> =
 
 /**
  * The keys a placeholder's text stands for: the app's own [Placeholder] whose gloss it shows, a reserved [CopyKey] whose
- * name it carries, or a [CopyKey] awaiting its words whose fixed parts it holds. For the report only; nothing asserts it.
+ * name it carries, or a [CopyKey] holding draft text whose fixed parts it holds. For the report only; nothing asserts it.
  */
 internal fun placeholderKeys(text: String): List<String> {
     if ("⟦" !in text) return emptyList()

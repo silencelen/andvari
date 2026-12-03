@@ -150,7 +150,7 @@ export function endRestoreStopAtSignOut(userId: string | null, kind: "user" | Se
 /**
  * Whether an end of the session that this browser makes by itself (App's endByClient: the pinned card names the account
  * as the operator, a recovery kit not confirmed in time) must wait for a stop after a jump of the server's counter: only
- * the person's own sign-out ends a stop, after its question about the backup file (decided on 23 November 2026). The
+ * the person's own sign-out ends a stop, after its question about the backup file. The
  * account's stop is read from the localStorage mark, else from the copy as it is. A stop: the open [store] freezes as
  * the stopped copy and the localStorage mark is raised (which tells this tab's listeners, App's among them, so the vault
  * turns into the stopped one); the end waits. No stop, and a copy that cannot be read where the localStorage mark is
@@ -306,7 +306,7 @@ type CopyHere = "off" | "on" | "stopped";
  * in), close the gate, a copy that exists and is stopped after a jump of the server's counter (vault/restorestop.ts) is
  * on all the same, by whichever mark its stop is known (the mark outside the copy or the tab's hold, read by
  * `restoreStopped`, or the copy's own mark), so that its person can open it, read it, back it up and sign out of it
- * (decided on 23 November 2026: the stop comes first, no copy goes without its person, and the operator's rule waits for
+ * (the stop comes first, no copy goes without its person, and the operator's rule waits for
  * the sign-out). It is then `stopped`, and is opened by the open that never makes a database. The rule and the switches
  * go on hiding every other copy, and no copy is made under them.
  */
@@ -403,7 +403,7 @@ export const START_STOP_READ_MS = 2_000;
 export type StartStop = "stopped" | "not_stopped" | "not_read";
 
 /**
- * A start of the app (App's first effect), before its first request leaves (decided on 23 November 2026: a device looks
+ * A start of the app (App's first effect), before its first request leaves (a device looks
  * for the stop before it reads the server's rules). Where the session record names [userId], this browser has a store
  * the copy can be kept in, and the mark outside the copy says nothing (a storage that refused it), the copy's own stop
  * is read: one open and one read-only read, which make, repair and delete nothing (where no copy stands, the open finds
@@ -597,7 +597,7 @@ export async function enterVault(
   if (params.how) shared.setSessionHow(params.how);
   ctx.client.boundUserId = account.userId;
   // The records of a sign-in or an unlock that was asked for (online or offline) are written even when its account is
-  // found stopped: the person's sign-out reads the session record to end the stop (decided on 24 November 2026: the stop
+  // found stopped: the person's sign-out reads the session record to end the stop (the stop
   // ends when its person signs out), and a sign-in from the first screen has no other. The ways into a copy that were
   // asked read-only keep the held record as it is.
   if (asked === "online" || asked === "offline") {

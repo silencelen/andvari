@@ -7,7 +7,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFi
 import { join } from "node:path";
 import { TEST_SERVER_ORIGIN } from "./src/publicinstance.testserver.ts";
 
-// The release build is the default (round-13 review): minified, no sourcemaps, and no payment provider's test host
+// The release build is the default: minified, no sourcemaps, and no payment provider's test host
 // (cardproviders.ts). DEBUG=1 → the readable dev build for load-unpacked iteration, which lists the providers' test hosts;
 // UITEST=1 (the Safari UI-test build) lists them too. RELEASE=1 is still accepted, and changes nothing.
 const debug = process.env.DEBUG === "1";
@@ -33,7 +33,7 @@ const UITEST_PROVIDER = "https://pay.andvari-uitest.test:8443";
 const uitest = process.env.UITEST === "1";
 if (uitest && target !== "safari") throw new Error("UITEST=1 is for the Safari build only");
 
-// CARDFILL (owner decision 2026-11-14): in-page card fill, per target. The Safari build ships without it (the first App
+// CARDFILL: in-page card fill, per target. The Safari build ships without it (the first App
 // Store version fills no card into a page) unless built with CARDFILL=1, as the UI tests and the card-preview build
 // are; the Chrome and Firefox builds keep it unless built with CARDFILL=0. Without it, background.ts does not bundle the
 // card path's handlers (cardfillflag.ts), which the check at the end proves of dist/background.js.
@@ -114,7 +114,7 @@ await esbuild.build({
   define: {
     __ANDVARI_TARGET__: JSON.stringify(target),
     __ANDVARI_UITEST_PROVIDER__: JSON.stringify(uitest ? UITEST_PROVIDER : ""),
-    // Round-12 and round-13 review: the payment providers' sandbox and test hosts are card-entry origins in the DEBUG=1
+    // The payment providers' sandbox and test hosts are card-entry origins in the DEBUG=1
     // and UI-test builds only (cardproviders.ts CARD_PROVIDER_TEST_ORIGINS); any other build fails if one is left in it.
     __ANDVARI_PROVIDER_TEST_HOSTS__: JSON.stringify(debug || uitest),
     __ANDVARI_CARDFILL__: JSON.stringify(cardFill),

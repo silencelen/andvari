@@ -219,7 +219,7 @@ export class Account {
     private readonly identityPriv: Uint8Array,
     readonly identityPub: Uint8Array,
     /**
-     * The JOINT Ed25519 signing key (security review 2026-10, root cause A §1.1, owner decision: joint key):
+     * The JOINT Ed25519 signing key (security review 2026-10, root cause A §1.1):
      * crypto_sign_seed_keypair over the same identity seed, so `ed25519PkToCurve25519(signPub)`
      * equals `identityPub` and no fingerprint changes. Derived at enrol/unlock, held for the session
      * exactly like `identityPriv`, never persisted. Twin of core `Account.signPub`.

@@ -18,7 +18,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Android review 1, finding 1 (HIGH) and ruling 1: an app that is not a browser took every saved card after one
+ * An app that is not a browser took every saved card after one
  * unlock, because card rows carried their values and an authentication result travels through the requesting app.
  * These are the rules as plain functions ([FillPlan], [OneUseTokens]); what only a phone can show is not tested here.
  */

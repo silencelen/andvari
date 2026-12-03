@@ -17,7 +17,7 @@ import { useTabLocks, webLockRegistry } from "./weblocks.testkit";
 import { forgetHeldSession } from "./Welcome";
 
 /**
- * A browser whose copy stopped after a jump of the server's counter (vault/restorestop.ts; decided on 24 November 2026)
+ * A browser whose copy stopped after a jump of the server's counter (vault/restorestop.ts)
  * sends nothing more for that account: the transport's gate refuses every request of it and drops an answer already on
  * its way, and a refusal never ends the session or deletes the copy. Only the person's sign-out and forgetting the
  * server end the stop. What the gate holds is code the server serves: it holds against an honest server's data only.

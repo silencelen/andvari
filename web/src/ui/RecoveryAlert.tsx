@@ -9,7 +9,7 @@ import { type Alert, alertOf, keepMine, NOTHING_READ, readMine, readsAfterSync, 
  * the shared code puts it first. It reads the account's list once at the vault's opening, again after a completed sync
  * whose count of requests ([syncs], [counted]) differs from what the last read stands for, and after each Cancel; no
  * timer. A copy stopped after a jump of the server's counter ([stopped]) runs no sync, so it reads only at the opening
- * and after a Cancel, and still sends both (decided on 26 November 2026). Nothing is read without [settings], or where
+ * and after a Cancel, and still sends both. Nothing is read without [settings], or where
  * [mayAsk] says no (a copy of a session the server ended, which holds no pair; a forked pin).
  *
  * Each request shows its details, its flags and Cancel, and then "This was me", which takes the alert away for those

@@ -47,7 +47,7 @@ export async function canonicalPayload(userId: string, keyType: string, keyBytes
 /**
  * The v1 (legacy) escrow seal. No client seals this since the escrow v2 branch (security review
  * 2026-10, root cause A); it stays so tests can build a legacy blob, because v1 blobs remain
- * recoverable indefinitely (owner decision Q3) through {@link openEscrow}'s mandatory identity check.
+ * recoverable indefinitely through {@link openEscrow}'s mandatory identity check.
  */
 export async function sealUvkV1(recoveryPub: Uint8Array, userId: string, uvk: Uint8Array): Promise<Uint8Array> {
   // Spec 01 rule 4: no wiped key is wrapped (KeysGoneError).
@@ -141,7 +141,7 @@ async function sealEscrow(
   }
 }
 
-/** The typed acknowledgment an admin gives for an UNANCHORED recovery (owner decision Q2). */
+/** The typed acknowledgment an admin gives for an UNANCHORED recovery. */
 export const UNANCHORED_ACK = "I understand this recovery is UNANCHORED";
 
 export type EscrowVerdict =

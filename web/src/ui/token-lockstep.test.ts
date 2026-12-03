@@ -174,7 +174,7 @@ describe("token lockstep — one palette, five sources", () => {
 });
 
 /**
- * UI-audit #26 (wave 2): the user theme override re-states each web palette in a
+ * UI-audit #26: the user theme override re-states each web palette in a
  * `:root[data-theme=…]` block so `useTheme.ts` can force a theme via <html data-theme>.
  * Two invariants keep this file's parsers (above, and contrast.test.ts) honest:
  *  1. the override blocks are BYTE-TWINS of the two scheme blocks — a one-sided palette

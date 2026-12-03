@@ -76,7 +76,7 @@ class PolicyCoordinatorWiringTest {
         val entry = File(core, "SessionEntry.kt").readText()
         assertTrue(Regex("""client\.owner\.userId = s\.userId""").findAll(entry).count() == 2, "sign-in and enroll name the session they committed")
         assertTrue(Regex("""val client = clients\.forNewSession\(opOrigin\)""").findAll(entry).count() == 2, "through a client that writes no tokens before that")
-        // Review round 2: the client's own refresh token is part of the match (TokenOwnerTest), and the
+        // The client's own refresh token is part of the match (TokenOwnerTest), and the
         // compare and the write are one step: every writer of the stored session holds the same lock.
         assertTrue(vm.contains("heldRefreshToken = tokens?.refreshToken"))
         assertTrue(span(clients, "fun forSession(", "\n    }\n").contains("heldRefreshToken = session.refreshToken"))

@@ -28,7 +28,7 @@ import type { DrawnVault } from "./vaultscreen.testkit";
 
 /**
  * A copy stopped after a jump of the server's counter, which exists here, opens for its person whatever the server's
- * rule that forbids copies or this device's own switches say (decided on 23 November 2026: "No, the stop comes first: no
+ * rule that forbids copies or this device's own switches say ("No, the stop comes first: no
  * copy goes without its person ... the operator's rule waits for the sign-out"; "It asks about the backup file first"),
  * by whichever of its three marks the stop is known: the mark outside the copy (localStorage), the tab's hold in memory
  * where the storage refused that mark, or the copy's own mark. App is drawn whole, over the real transport, its gate, the
@@ -52,7 +52,7 @@ const SYNCED = ["alpha-login", "beta-login"];
 const TAKEN = "taken-last-login";
 const WAITING = "waiting-change-login";
 const ALL = [...SYNCED, TAKEN, WAITING].sort();
-/** The routes a stopped copy may send (nothing else may leave over it): the read of the reset requests and a Cancel of one among them (decided on 26 November 2026). */
+/** The routes a stopped copy may send (nothing else may leave over it): the read of the reset requests and a Cancel of one among them. */
 const ALLOWED = new Set(["GET /api/v1/account/keys", "POST /api/v1/auth/refresh", "POST /api/v1/auth/logout", "POST /api/v1/auth/end-session", "GET /api/v1/account/recovery-requests"]);
 const notAllowed = (routes: string[]): string[] => routes.filter((r) => !ALLOWED.has(r) && !/^POST \/api\/v1\/recovery\/requests\/[A-Za-z0-9_-]{22}\/veto$/.test(r));
 

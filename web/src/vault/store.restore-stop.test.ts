@@ -11,8 +11,7 @@ import { clearRestoreStop, counterJumped, RESTORE_STOP_PREFIX, resetRestoreStopH
 import { READ_ONLY_RESTORED_REFUSED, ReadOnlyCopyError, ServerCounterJumpedError, SyncIntegrityError, type VaultStore } from "./store";
 
 /**
- * A browser with its offline copy, after the operator put the server back from a backup (decided on 24 November 2026:
- * every browser with its copy stops, and the stop lasts until its person signs out). The restore command moves the
+ * A browser with its offline copy, after the operator put the server back from a backup (every browser with its copy stops, and the stop lasts until its person signs out). The restore command moves the
  * server's change counter far ahead; the browser notices the jump at its next sync, takes nothing of that answer, keeps
  * what it holds, and from then on sends nothing for that account. Over the real store, the real IndexedDB copy and the
  * shared fake server; nothing of the store is replaced. These tests are about what the honest app does with a server's

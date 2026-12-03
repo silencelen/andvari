@@ -150,7 +150,7 @@ export function signVerifyDetached(publicKey: Uint8Array, signature: Uint8Array,
 /**
  * Ed25519 keypair from a 32-byte seed (crypto_sign_seed_keypair) — twin of core
  * `CryptoProvider.signKeypairFromSeed`. The JOINT key over the existing identity seed (security review
- * 2026-10, root cause A §1.1; owner decision: joint key): `ed25519PkToCurve25519(publicKey)` equals
+ * 2026-10, root cause A §1.1): `ed25519PkToCurve25519(publicKey)` equals
  * `boxKeypairFromSeed(seed).publicKey`, so no identity fingerprint changes. The 64-byte secret
  * CONTAINS the seed: derive at unlock, never persist.
  */

@@ -355,7 +355,7 @@ export function cardNoticeText(n: CardStatus | null): string | null {
     case "withheld":
       return CARD_WITHHELD;
     case "not_verified":
-      // Approved entry 11, in the place CARD_WITHHELD shows: the pin stays and nothing stops.
+      // In the place CARD_WITHHELD shows (CARD_NOT_VERIFIED): the pin stays and nothing stops.
       return CARD_NOT_VERIFIED;
     case "moved":
       return fill(CARD_MOVED_WEB, n.newest.origin);
@@ -438,7 +438,7 @@ function PinSettled({ ctx, forPassword, held, onForgotten, children }: { ctx: We
 }
 
 /**
- * §4.4 and §12.3, a verified card that changes the server's `kind`: approved entry 10's title and buttons over
+ * §4.4 and §12.3, a verified card that changes the server's `kind`: the title and buttons of GATE_TITLE_KIND_CHANGE over
  * GATE_KIND_CHANGE. Continue accepts the change (the chain is judged again first); Not now keeps the old kind.
  */
 export function KindChangeGate({ newest, busy, onContinue, onNotNow }: { newest: WebPin; busy: boolean; onContinue: () => void; onNotNow: () => void }) {
@@ -455,7 +455,7 @@ export function KindChangeGate({ newest, busy, onContinue, onNotNow }: { newest:
   );
 }
 
-/** Approved entry 12: this browser can't read its record of the origin, which is blocked until it is forgotten.
+/** CARD_RECORD_DAMAGED: this browser can't read its record of the origin, which is blocked until it is forgotten.
  *  [userId]: the account whose copy forgetting deletes (none: this browser holds no session here, and forgetting removes
  *  only its record of the origin, so the entry's second paragraph, which says the device's data goes, gives way to one
  *  that says what does). No copy opens here, so a stopped copy's question says that no backup file can be made from this
@@ -483,11 +483,11 @@ export type ForgetAsk = UnsentAsk & { readonly stopped?: true };
 export type ForgetWhere = "export" | "no_backup";
 
 /**
- * Design §4.4 (decided on 2026-11-17): what "Forget this server" must say first, or null when it may forget on one click.
+ * Design §4.4: what "Forget this server" must say first, or null when it may forget on one click.
  * It deletes this browser's copy of [userId]'s account; with changes made here that were not sent (or when this browser
  * cannot tell), the first click says how many and the second forgets. Nothing can be sent first from here: the origin's
  * pin is not in force, so nothing goes to it. Over a copy stopped after a jump of the server's counter, read with the
- * sign-out's own probe, it always asks first (decided on 26 November 2026), also with nothing unsent: the copy may hold
+ * sign-out's own probe, it always asks first, also with nothing unsent: the copy may hold
  * saves the server no longer has. Its question says, by [where], how a backup file is made first or that none can be
  * made from this screen, then the count. A stop that cannot be read is not said, as in the sign-out.
  */
@@ -569,7 +569,7 @@ function ForgetServerButton({ userId, where, onForget }: { userId: string | null
 }
 
 /**
- * Approved entry 8: the newest card names another address than the one that served this page, so no pin was made and
+ * CARD_OTHER_ADDRESS: the newest card names another address than the one that served this page, so no pin was made and
  * nothing was sent. On the baked public instance core's CARD_MOVED_UPDATE shows instead. No buttons.
  */
 export function OtherAddress({ dialed, cardOrigin, baked }: { dialed: string; cardOrigin: string; baked: boolean }) {
@@ -644,7 +644,7 @@ function notForgottenLine(r: "account_open" | "open_cannot_tell"): string {
 type StoppedAddress = { readonly userId: string; readonly email: string };
 
 /**
- * The first screen's way out of a copy stopped after a jump of its server's counter (decided on 26 November 2026), under
+ * The first screen's way out of a copy stopped after a jump of its server's counter, under
  * the refusal of the kit's recovery or of the sign-up for its address: "Remove this browser's copy", which asks first,
  * with the address and today's count of the changes in the copy that were not sent. "Keep it" closes the question and
  * removes nothing. "Remove the copy" removes what the person's sign-out removes of it (session.ts removeStoppedCopy):
@@ -691,7 +691,7 @@ function StoppedCopyWayOut({ stopped, onRemoved }: { stopped: StoppedAddress; on
 }
 
 /** Design §4.4: a kept session at an origin with no pin record is a blocked server that can be forgotten. Core's engine
- * shows that orphan as its `Damaged` state, so the web shows approved entry 12 for it too. */
+ * shows that orphan as its `Damaged` state, so the web shows CARD_RECORD_DAMAGED for it too. */
 function HeldWithoutPin({ ctx, held }: { ctx: WebContext; held: Held }) {
   const forget = async (): Promise<string | void> => {
     const r = await forgetHeldSession(ctx, held);
@@ -722,7 +722,7 @@ export function PinStop({ ctx, first, held, onRetry, onForgotten }: { ctx: WebCo
   };
   if (first.kind === "blocked") {
     const forked = first.state.kind === "forked";
-    // Approved entry 12: a record that does not decode checks nothing, so it stays blocked and offers no copy to open.
+    // CARD_RECORD_DAMAGED: a record that does not decode checks nothing, so it stays blocked and offers no copy to open.
     if (!forked) return <RecordDamaged origin={ctx.origin} onForget={forget} userId={held?.session.userId ?? null} />;
     return (
       <div>

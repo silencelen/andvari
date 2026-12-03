@@ -249,7 +249,7 @@ export interface LifecycleNotice {
     // A sync answer named the personal vault as removed. Nothing was changed (it has no members, so no
     // removal of it can be genuine).
     | "personal-kept"
-    // Design §3.13 as decided on 2026-11-17: a move's signed delete of the old vault was stored by the server outside a
+    // Design §3.13: a move's signed delete of the old vault was stored by the server outside a
     // run of the move. The copy is in the holding area; lateAdded / lateChanged count what it holds that was added or
     // changed after the move copied it, which can be copied into the new vault (newVaultId, newVaultName) from there.
     | "move-stored"
@@ -259,7 +259,7 @@ export interface LifecycleNotice {
     | "held-not-made"
     // The same, a change of who may read the vault that waited a day and was given up, and whether it was made cannot be told.
     | "held-given-up"
-    // Design §3.13 as decided on 2026-11-18: the half-made vault of a stopped move, due for deletion, holds something the
+    // Design §3.13: the half-made vault of a stopped move, due for deletion, holds something the
     // move did not make (parkedCount: how many items), so it was NOT deleted and stays a vault of its own.
     | "half-made-kept"
     // A change this browser withdrew or gave up without knowing whether the server had it is in the vault's log after all
@@ -560,7 +560,7 @@ export class OldVaultFrozenError extends Error {
  * as made. [action] is the log entry's kind.
  */
 /**
- * Design §3.13 as decided on 2026-11-17: a vault whose deletion a move signed and that waits for the server is read-only
+ * Design §3.13: a vault whose deletion a move signed and that waits for the server is read-only
  * in this browser. Nothing new is put into it (it may vanish with the deletion) and nothing else is signed on its log,
  * until the move is finished. Refused before anything is sealed, signed or sent.
  */
@@ -647,8 +647,7 @@ export class HeldKeyGoneError extends Error {
 }
 
 /**
- * A vault in the holding area while this browser shows an invitation to it that its person can answer (decided on 23
- * November 2026): the copy kept since the removal is closed until the invitation is answered, so nothing is copied out.
+ * A vault in the holding area while this browser shows an invitation to it that its person can answer: the copy kept since the removal is closed until the invitation is answered, so nothing is copied out.
  */
 export class HeldClosedWhileAskedError extends Error {
   constructor(readonly vaultId: string) {
@@ -869,12 +868,12 @@ interface PreEditSnapshot {
  * DID answer — we refused the answer.
  */
 /**
- * Approved wording (decided on 2026-11-17): what a write on the read-only
+ * Approved wording: what a write on the read-only
  * copy says. The design gives §4.4's rule but no wording for the refusal; a copy pass is writing it.
  */
 export const READ_ONLY_COPY_REFUSED = "Not saved: this server's identity changed in a way andvari can't verify, so this copy is read-only. You can still read, copy and export it.";
 /**
- * Approved wording (decided on 2026-11-17): what a write says on the copy of a session the server ended (design §4.4,
+ * Approved wording: what a write says on the copy of a session the server ended (design §4.4,
  * which gives the rule but no wording).
  */
 export const READ_ONLY_ENDED_REFUSED = "Not saved: the server signed this browser out, so this copy is read-only until you sign in again. You can still read, copy and export it.";
@@ -1006,7 +1005,7 @@ export class VaultStore {
    */
   private setAside = new Map<string, HeldVault>();
   /**
-   * The adoption record of each shared vault this browser holds (design §3.6, as decided on 2026-11-21): the `add` of
+   * The adoption record of each shared vault this browser holds (design §3.6): the `add` of
    * its verified log under which this browser adopted it ([carried] false) or last carried a removal of it out ([carried]
    * true). Read from the offline copy at hydrate and changed only together with what it describes, in the same pull
    * commit ({@link putLogRecord}). What decides whether a removal is still owed, with the `add` beside each key of the
@@ -1183,7 +1182,7 @@ export class VaultStore {
   }
 
   /**
-   * Decided on 2026-11-17: once a server's policy that forbids the offline copy is read for THIS account (in any tab), the
+   * Once a server's policy that forbids the offline copy is read for THIS account (in any tab), the
    * copy this store still holds open is being removed: its one attempt sends what waits, counts what could not be sent,
    * and wipes it. A change made then would be queued into a copy that is about to go and counted by nobody, so it is
    * refused, with its reason ({@link CopyBeingRemovedError}). Once the copy is gone the store runs without one and changes
@@ -1378,7 +1377,7 @@ export class VaultStore {
     return pending.length + staged.length;
   }
 
-  /** Design §4.4 (decided on 2026-11-17): the changes made here that were not sent, as the shared code counts them
+  /** Design §4.4: the changes made here that were not sent, as the shared code counts them
    *  before an act that deletes this browser's copy: the queue's rows ({@link queuedMutationCount}) and every change
    *  parked with a vault held back, never the number of held vaults, which would say too few (session.ts
    *  unsentChangeCount reads the same from IndexedDB while locked). */
@@ -1574,7 +1573,7 @@ export class VaultStore {
    *   run;
    * - for a shared vault, its log's standing here lets anyone write: verified. A vault frozen here, withheld (served
    *   below what this browser verified or the account recorded) or whose log did not verify can be read and copied out
-   *   of, and no item of it is written or deleted (decided on 23 November 2026); a withheld one takes writes again once
+   *   of, and no item of it is written or deleted; a withheld one takes writes again once
    *   its log has been read through. The account's own role is the seal's question (Account.canSealUnder), as before.
    * The vault's own log actions (a leave among them) are asked {@link Account.mayWrite} alone, and the log store
    * refuses them on its own standing with its own words.
@@ -1685,7 +1684,7 @@ export class VaultStore {
   private async logAction(vaultId: string | null, action: LogAction, opts: AppendOpts = {}): Promise<Extract<AppendOutcome, { kind: "appended" } | { kind: "pending" }>> {
     this.assertWritable();
     if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
-    // Design §3.13 as decided on 2026-11-17: while a move's deletion of [vaultId] waits, nothing else is signed on its
+    // Design §3.13: while a move's deletion of [vaultId] waits, nothing else is signed on its
     // log; only the move itself re-posts that deletion, through the log's own held-frame call.
     if (opts.forMove !== true || action.kind !== "delete") this.refuseIfMoveWaiting(vaultId);
     const out = await this.shared!.logs.append(vaultId, action, opts);
@@ -1757,7 +1756,7 @@ export class VaultStore {
     };
     this.account.attachLogRoles(
       (vaultId) => shared.logs.roleOf(vaultId),
-      // A vault whose move's deletion waits is read-only here (design §3.13 as decided on 2026-11-17): nothing is sealed
+      // A vault whose move's deletion waits is read-only here (design §3.13): nothing is sealed
       // under its key, so no item is written into it by any road.
       (vaultId) => shared.logs.writeAllowed(vaultId) && !shared.logs.holdsMoveDelete(vaultId),
     );
@@ -1953,8 +1952,8 @@ export class VaultStore {
     const st = await shared.onRemoved(vaultId);
     // Nothing is awaited from here to the end of this removal, so no other code runs while a key taken to seal the held
     // copy is in the ring: it lists no vault, opens no item for show and allows no write.
-    // A frozen vault's log cannot show which removal this is, so it is never quiet, also after the person's own leave
-    // (decided on 2026-11-21): the notice and the held copy stay. Where this account's own leave of it was answered by
+    // A frozen vault's log cannot show which removal this is, so it is never quiet, also after the person's own leave:
+    // the notice and the held copy stay. Where this account's own leave of it was answered by
     // the server naming it, the notice says that the person left it here and that nothing since can be checked. The
     // mark is used up by this removal, whatever it turns out to be.
     const ownFrozenLeave = st.kind === "frozen" && shared.logs.ownFrozenLeaveTaken(vaultId);
@@ -2107,7 +2106,7 @@ export class VaultStore {
     }
     for (const [vaultId, items] of byVault) {
       const prev = this.setAside.get(vaultId);
-      // A copy set aside is never replaced (decided on 2026-11-21): an item left out again with other content than a
+      // A copy set aside is never replaced: an item left out again with other content than a
       // copy kept of it is kept BESIDE that copy (the record holds more than one copy of an id; copying out gives each
       // its own new item), so what the person was told of the kept copy stays true. One with the same content as a copy
       // kept is that copy, kept once.
@@ -2259,7 +2258,7 @@ export class VaultStore {
   }
 
   /**
-   * The verified log decides (decided on 2026-11-21). A shared vault's log of who is in it is signed by its members and
+   * The verified log decides. A shared vault's log of who is in it is signed by its members and
    * checked here; what the server serves beside it is not. This is the ONE place where a pull, a 410 resync and an
    * ordinary delta alike, reads that log before anything the answer serves is applied:
    *  - first each shared vault row the answer serves has its log brought up to the served head (a hint; the account
@@ -2337,7 +2336,7 @@ export class VaultStore {
   }
 
   /**
-   * The rule (decided on 2026-11-21): for each shared vault in [held] that this browser adopted and has not carried a
+   * The rule: for each shared vault in [held] that this browser adopted and has not carried a
    * removal of out, whether its verified log now names this account through another `add` than the record's (the
    * `add` beside the session's key, else the one kept with the offline copy), or does not name it. Such a removal is
    * owed: the held copy and the notice, and where the log names the account again ([namedAgain]) the question to join
@@ -5227,7 +5226,7 @@ export class VaultStore {
   async purgeDeleted(itemId: string, vaultId: string): Promise<void> {
     this.assertWritable();
     if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
-    // Design §3.13 as decided on 2026-11-17 (core WriteClosed's "delete for good"): nothing is changed in a vault whose
+    // Design §3.13 (core WriteClosed's "delete for good"): nothing is changed in a vault whose
     // move's deletion waits. The vault is the one the trash listed the item in, or the one the caller names.
     this.refuseIfMoveWaiting(vaultId);
     this.refuseIfMoveWaiting(this.trashVaults.get(itemId));
@@ -5498,7 +5497,7 @@ export class VaultStore {
    *  "Recently removed" — read-only; recovery is automatic on restore/re-add). `purgeAt` is for display only: the grace
    *  end the log answers carried (spec 03 §10.6) when there was one, else the one the pull's removal hint carried.
    *  `addedAgain`: this browser shows an invitation to the vault that its person can answer, so the copy is closed until
-   *  it is answered (decided on 23 November 2026; {@link SharedLogSession.heldClosedByAsk}). `invitationName`: while
+   *  it is answered ({@link SharedLogSession.heldClosedByAsk}). `invitationName`: while
    *  closed, the vault's name as that invitation names it (the row's own name is "(vault)" after a reload); else absent.
    *  `keepsUnsaved`: a change of the person's waits unsaved in the copy, so it is not removed at `expungeAt` and has no
    *  end date ({@link keepsUnsaved}). */
@@ -6201,7 +6200,7 @@ export class VaultStore {
 
   /**
    * A run of the move of [vaultId] that stopped in an earlier session with no delete held (kept at rest from the moment
-   * it made its new vault, design §3.13 as decided on 2026-11-18). It is never carried on (what was sent and not answered
+   * it made its new vault, design §3.13). It is never carried on (what was sent and not answered
    * is not known after the session ended): the next run starts a fresh vault and deals with this one as half-made.
    */
   private stoppedRunAtRest(vaultId: string): MoveRun | undefined {
@@ -6528,13 +6527,13 @@ export class VaultStore {
     return this.shared?.logs.holdsMoveDelete(vaultId) === true;
   }
 
-  /** Design §3.13 as decided on 2026-11-17: a vault whose move's deletion waits takes nothing new and no change. */
+  /** Design §3.13: a vault whose move's deletion waits takes nothing new and no change. */
   private refuseIfMoveWaiting(vaultId: string | null | undefined): void {
     if (vaultId !== null && vaultId !== undefined && this.moveDeleteWaiting(vaultId)) throw new MoveWaitingError(vaultId);
   }
 
   /**
-   * Design §3.13 as decided on 2026-11-17: the old vault's deletion, signed by a move and held, is seen stored outside a
+   * Design §3.13: the old vault's deletion, signed by a move and held, is seen stored outside a
    * run of the move (a server keeps the signed frame and can store it whenever it likes). Called before the copy goes
    * into the holding area. What this browser holds of the old vault is compared with the move's record of what it copied
    * at which revision: the counts of items added and changed after their copy. The held frame can never be posted again
@@ -6745,7 +6744,7 @@ export class VaultStore {
     // the key is asked here: the move writes into the new vault, and the old vault's own log refuses its deletion on
     // its standing, with the move's own line for a frozen one.
     this.refuseUnlessKeyWorks(vaultId);
-    // A run whose old vault's delete is signed and held (its answer never came; design §3.13 as decided on 2026-11-16):
+    // A run whose old vault's delete is signed and held (its answer never came; design §3.13):
     // look at the old vault's log first, posting nothing.
     // - The delete is stored (its answer was lost): the move is finished, and only now is the old vault "deleted".
     // - Another stored change took its place: it can never be stored and the log store dropped it (spec 03 §10.3). The run
@@ -6788,7 +6787,7 @@ export class VaultStore {
     // Who may hold the new vault's key: this account and the people this move adds. A removal from
     // the new vault takes back no key it gave, so a stopped run is carried on only when everyone it gave the key to (its
     // log's members and everyone it added) is among them. Otherwise this move starts a fresh vault with a fresh key, and
-    // the half-made one is dealt with before anything is copied (design §3.13 as decided on 2026-11-18, below).
+    // the half-made one is dealt with before anything is copied (design §3.13, below).
     const allowed = new Set([this.account.userId, ...add]);
     const keyHolders = (r: MoveRun): string[] => [...new Set([...Object.keys(shared.logs.verifiedState(r.newVaultId)?.members ?? {}), ...r.added])];
     const live = this.moveRuns.get(vaultId);
@@ -6838,7 +6837,7 @@ export class VaultStore {
       if (prior !== undefined) prior.removed = true;
     }
 
-    // Design §3.13 as decided on 2026-11-18: a move that leaves out someone who holds a half-made vault's key never leaves
+    // Design §3.13: a move that leaves out someone who holds a half-made vault's key never leaves
     // them holding copies without saying so. Before this run copies anything, the half-made vault of the earlier run it
     // does not carry on is read and deleted where it holds only that run's copies; otherwise it is named, with who can
     // still open it and the copies in it. One that could not be read stays due (and in this run's record), and is read
@@ -6875,7 +6874,7 @@ export class VaultStore {
     let run = prior ?? null;
     try {
       if (run === null) {
-        // The new vault says in its own sealed meta that it is this move's target (design §3.13 as decided on 2026-11-18).
+        // The new vault says in its own sealed meta that it is this move's target (design §3.13).
         const out = await this.logAction(null, { kind: "create", name, moveOf: vaultId });
         run = { name, newVaultId: out.vaultId, copied: new Map(), added: new Set(), discard, removed: oldChanged, deleteHeld: false };
         this.moveRuns.set(vaultId, run);
@@ -7148,7 +7147,7 @@ export class VaultStore {
   }
 
   /**
-   * Design §3.13 as decided on 2026-11-18: the half-made vault of the run [run] replaced, once that run finished.
+   * Design §3.13: the half-made vault of the run [run] replaced, once that run finished.
    * Its own held frame (an add whose answer never came) is re-posted first. Then it is READ from the server (a pull):
    * only where it holds nothing but the copies the earlier run made, each at the revision it made it, is it deleted, and
    * it counts as deleted only when the server stored the delete. Where anything else is in it (a member that run added

@@ -428,7 +428,7 @@ export function OfflineCopyBody({
  * the SHARED per-account DB, so edits another tab queued after this card mounted are counted too.
  * Gating on the mount-time model would stale-zero those and skip the confirm, silently destroying
  * that tab's unsynced edits (S5 review F2 — App.signOut's twin gate re-reads the same way).
- * Design §4.4 (decided on 2026-11-17): the count is the shared code's (the queue and the vaults held
+ * Design §4.4: the count is the shared code's (the queue and the vaults held
  * back), and a failing re-read is said as "this browser can't tell" and still asks: a count failure
  * is never said as none, and never a number it did not read.
  */
@@ -465,7 +465,7 @@ function OfflineCopyCard({ store, userId }: { store: VaultStore; userId: string 
   if (!model) return null; // first probe still in flight — the card appears fully formed
   // A copy stopped after a jump of the server's counter (vault/restorestop.ts) is not turned off here, as the other
   // settings of a stopped copy are not drawn: turning it off would delete the copy with its stop, without the sign-out's
-  // question about the backup file. The stop ends by the sign-out (decided on 23 November 2026).
+  // question about the backup file. The stop ends by the sign-out.
   if (store.readOnlyCopyReason() === "restored") return null;
 
   const refresh = async () => setModel(await offlineCopyModel(store, userId));
@@ -655,7 +655,7 @@ function TotpCard({ client, policy, account, settings, offline = false }: Pick<P
     }
   };
 
-  // Server rule of 2026-11-17: every setup takes the master password, also on an account with no factor yet and right
+  // Server rule: every setup takes the master password, also on an account with no factor yet and right
   // after a sign-in. The password is proven here first, as when turning it off (a wrong one sends nothing), and the
   // field is emptied whatever the answer. Without the session's Settings flows nothing is sent.
   const begin = () =>
@@ -684,7 +684,7 @@ function TotpCard({ client, policy, account, settings, offline = false }: Pick<P
       setMsg(TWO_STEP_TURNED_ON);
     });
 
-  // Server rule of 2026-11-16: turning it off takes the master password as well as a current code. The password is
+  // Server rule: turning it off takes the master password as well as a current code. The password is
   // proven here first (a wrong one sends nothing), and the field is emptied whatever the answer.
   const disable = () =>
     run(async () => {

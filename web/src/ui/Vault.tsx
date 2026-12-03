@@ -101,7 +101,7 @@ const VIEW_TITLES: Record<View, string> = {
  * no dangling entry lingers. A lock/sign-out unmounts Vault → the effect cleanup drops the
  * listener; a stray sentinel is harmless (same-URL pushState, consumed by the next Back).
  *
- * Route mirror (owner dev-note 2026-08-19, routes.ts): the guard also carries [routeHash] — the
+ * Route mirror (routes.ts): the guard also carries [routeHash] — the
  * current view's fragment — so BOTH history entries it juggles stay stamped with the view. Its
  * pushes pass the fragment as the entry URL, and the self-pop branch re-stamps the entry the
  * back() reveals (that entry's URL predates the view change that shallowed us — without the
@@ -237,7 +237,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
       void usage.flush().finally(() => usage.dispose());
     };
   }, [usage, readOnlyCopy, store]);
-  // Route structure (owner dev-note 2026-08-19): the mount reads the fragment back, and Vault
+  // Route structure: the mount reads the fragment back, and Vault
   // mounts AFTER the unlock gate — so a refresh on "#/health" unlocks and returns to Health.
   // Enroll fragments were already captured-and-stripped by module load, and "#recover" belongs
   // to the signed-out flow; both parse to the home view here (routes.ts is total).
@@ -253,7 +253,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
   // Lifecycle notices (spec 03 §11) — the banner reflects the store's list after every sync.
   const [notices, setNotices] = useState<LifecycleNotice[]>(store.notices());
   const [query, setQuery] = useState("");
-  // Owner dev-note 2026-08-18: sort + facet state for the list (pure logic in listview.ts).
+  // Sort + facet state for the list (pure logic in listview.ts).
   // Session-scoped on purpose — a filter that silently persisted across unlocks would read
   // as missing items.
   const [sortMode, setSortMode] = useState<SortMode>("name");
@@ -563,10 +563,10 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
     });
   }, [items, query, sortMode, typeFilter, effVaultFilter]);
   // New items may target the personal vault or any shared vault we can write to.
-  // Design §3.13 as decided on 2026-11-17: a vault whose move's deletion waits takes nothing new, so it is no target.
+  // Design §3.13: a vault whose move's deletion waits takes nothing new, so it is no target.
   // Read per render from the store, not memoized: a move's deletion starts waiting, and a move's new vault appears,
   // without the item list changing (the walk of 2026-11-17 saw a stale picker offer the waiting vault).
-  // Decided on 23 November 2026: a shared vault whose log is frozen or withheld here can be read and takes no write
+  // A shared vault whose log is frozen or withheld here can be read and takes no write
   // (VaultStore.mayWrite), so it is no target either.
   const newItemVaultChoices = store.vaults().filter((v) => (v.type === "personal" || v.role === "owner" || v.role === "writer") && !store.moveDeleteWaiting(v.vaultId) && store.mayWrite(v.vaultId));
   // The one line above an item of such a vault, and above the list filtered to it.
@@ -756,7 +756,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
           <nav className="nav">
             {navBtn("vault", "Vault")}
             {navBtn("sharing", "Sharing")}
-            {/* IA P1/DN-2, revised by owner dev-note 2026-08-18: Health grew into a two-view
+            {/* IA P1/DN-2, revised: Health grew into a two-view
                 page (Passwords | Duplicates) and earned its nav place back; Trash stays a
                 toolbar icon. Settings left the nav for the gear beside Lock — the appbar's
                 right side is the session controls, and Settings is one. */}
@@ -780,7 +780,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
               {syncBusy ? "Syncing…" : fromCopy ? OFFLINE_TRY_SERVER : "Sync now"}
             </button>
           )}
-          {/* Owner dev-note 2026-08-18: the Settings entry point — a gear beside Lock. Same
+          {/* The Settings entry point — a gear beside Lock. Same
               routing as the navBtn it replaces (editor back-guard first, then view + layers). */}
           <button
             type="button"
@@ -846,7 +846,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
         <div className="msg info top-prompt" style={{ display: "block" }} role="status">{COPY_FOLLOWS_SERVER}</div>
       )}
       {/* Design §9.3 step 2, first of the prompts and on every view: a request for the operator's help made for this
-          account. A stopped copy still shows it and still sends its Cancel (decided on 26 November 2026). */}
+          account. A stopped copy still shows it and still sends its Cancel. */}
       <RecoveryAlert settings={settings} userId={account.userId} stopped={restoredCopy} mayAsk={alertMayAsk} syncs={syncsDone} counted={syncedRecoveryCount} />
       {/* A stopped copy is not offered the shared vaults' prompts (handed none): each answer is a write of a vault's history. */}
       {!fromCopy && <SharedPrompts shared={restoredCopy ? null : store.sharedLogs()} onChanged={() => void syncNow()} />}
@@ -999,7 +999,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
               {/* Dark until the Option A gate clears (0.2.x MSI retired) — see CARD_CREATE_ENABLED.
                   Everything downstream (row/detail/editor for EXISTING cards) renders regardless. */}
               {CARD_CREATE_ENABLED && !readOnlyCopy && <button className="ghost" onClick={() => startNew("card")}>+ Card</button>}
-              {/* Owner dev-note 2026-08-18: Import/Export shrank to icons in the trash cluster so
+              {/* Import/Export shrank to icons in the trash cluster so
                   the + buttons are the toolbar's only labeled actions; Health moved to the nav. */}
               {!readOnlyCopy && <button type="button" className="ghost" aria-label="Import" title="Import" onClick={() => { closeLayers(); setImportOpen(true); }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: "-2px" }}>
@@ -1026,7 +1026,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
                 </svg>
               </button>
             </div>
-            {/* Owner dev-note 2026-08-18: sort + facet row. Hidden while the vault is empty —
+            {/* Sort + facet row. Hidden while the vault is empty —
                 there is nothing to arrange. The vault select only appears once a second vault
                 exists (before that it could only ever say "all"). */}
             {items.length > 0 && (
@@ -1196,7 +1196,7 @@ export function noticeBody(n: LifecycleNotice): { body: string; warn: boolean } 
       return { warn: false, body: fill(ITEM_BROUGHT_BACK_MANY, String(count), name) };
     }
     case "move-stored": {
-      // Design §3.13 as decided on 2026-11-17: never a quiet departure. What is late, and what this browser cannot save.
+      // Design §3.13: never a quiet departure. What is late, and what this browser cannot save.
       const newName = n.newVaultName || MOVE_UNNAMED_VAULT;
       const added = n.lateAdded ?? 0;
       const changed = n.lateChanged ?? 0;
@@ -1451,7 +1451,7 @@ export function HeldDeleteAsk({ notice, store, onDone }: { notice: LifecycleNoti
 }
 
 /**
- * Design §3.13 as decided on 2026-11-17: the offer under a "move-stored" notice, to copy what the move had not copied
+ * Design §3.13: the offer under a "move-stored" notice, to copy what the move had not copied
  * from the copy kept here into the new vault. Shown only while the held copy has something late and the new vault is
  * this browser's; after the copy it says how many landed.
  */
@@ -1573,7 +1573,7 @@ export function detailUris(uris: string[] | undefined): string[] {
 /**
  * An item's detail. [readOnly]: nothing that writes the item or its vault is offered. [copyOut]: the person may copy the
  * item out though [readOnly] holds, which is so where only its vault's log keeps the vault from being written (frozen or
- * withheld here; decided on 23 November 2026: such a vault is read, written by no device, and its items are copied out).
+ * withheld here: such a vault is read, written by no device, and its items are copied out).
  */
 export function Detail({ item, client, store, policy, readOnly, copyOut, vaultName, moveTargets, onUsed, onEdit, onDelete, onMoved, onBack }: { item: VaultItem; client: ApiClient; store: VaultStore; policy: ClientPolicy | null; readOnly: boolean; copyOut: boolean; vaultName?: string; moveTargets: VaultInfo[]; onUsed: () => void; onEdit: () => void; onDelete: () => Promise<void>; onMoved: () => void; onBack: () => void }) {
   const shownNow = useStillShown();
@@ -1907,9 +1907,9 @@ function TrashView({ store, roleFor, onRestored }: { store: VaultStore; roleFor:
           // tombstones — but the server refuses a reader's restore/purge (no_grant). Gate the
           // actions here like every sibling surface (Detail/ItemHistory) instead of offering a
           // guaranteed 403; same shape as the Android Trash row.
-          // Design §3.13 as decided on 2026-11-17: a vault whose move's deletion waits takes no restore and no "Delete
+          // Design §3.13: a vault whose move's deletion waits takes no restore and no "Delete
           // forever" either; its rows read as view only, and the read-only line above the list says why. Nor does a shared
-          // vault whose log is frozen or withheld here (VaultStore.mayWrite, decided on 23 November 2026).
+          // vault whose log is frozen or withheld here (VaultStore.mayWrite).
           const readOnly = roleFor(d.vaultId) === "reader" || store.moveDeleteWaiting(d.vaultId) || !store.mayWrite(d.vaultId);
           return (
             <div key={d.itemId} className="secret-row" style={{ alignItems: "center", marginTop: 8 }}>
@@ -2637,7 +2637,7 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
         )}
         <input ref={fileInput} type="file" multiple aria-label="Attach files" style={{ display: "none" }} onChange={(e) => addFiles(e.target.files)} />
         <button type="button" className="ghost" onClick={() => fileInput.current?.click()}>+ Attach files</button>
-        {/* Owner dev-note 2026-08-19: "encrypted on this device" read as DEVICE-LOCAL storage.
+        {/* "encrypted on this device" read as DEVICE-LOCAL storage.
             It meant where the encryption happens; the sealed file syncs to every member of the
             vault like any item. Say both halves plainly. */}
         <span className="muted" style={{ marginLeft: 10 }}>encrypted before upload · syncs with the vault · up to {humanSize(maxBytes)} each</span>

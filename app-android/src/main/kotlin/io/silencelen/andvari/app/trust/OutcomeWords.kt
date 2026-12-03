@@ -89,7 +89,7 @@ internal object OutcomeWords {
     )
 
     /**
-     * A shared vault's history state: the design's sentence, the owner's approved words, or its own placeholder. The
+     * A shared vault's history state: the design's sentence, the approved words, or its own placeholder. The
      * row's own lines ([logStateLine]) come first where the row carries more (who removed, who to confirm).
      */
     fun vaultLogState(s: VaultLogState): UiText? = s.sentence?.let { UiText.of(it) } ?: when (s) {

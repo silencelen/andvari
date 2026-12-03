@@ -1,8 +1,8 @@
 /**
  * The extension's sentences that are not refusal lines (those are errors.ts's): the popup, the options page, the quick
  * unlock window, the in-page menus, banners and toasts. Each is an exported, named constant with its own doc comment,
- * marked as the web marks its copy: `PLACEHOLDER` (the words await the owner's) or `Approved wording` (the owner's
- * words, or the design's own). The wording tool places the owner's words by the constant's name; copy-walk.test.ts
+ * marked as the web marks its copy: `PLACEHOLDER` (draft text; final wording to come) or `Approved wording` (the final
+ * words, or the design's own). The final words are placed by the constant's name; copy-walk.test.ts
  * fails on a sentence a person reads that is not one of these. `{0}`, `{1}`, … are filled by errors.ts fillApproved.
  *
  * DOM-free and dependency-free: the content script, the popup and the pages all import it.
@@ -49,25 +49,25 @@ export const NO_SERVER_YET = "No server yet";
 export const SETTINGS_NOT_LOADED_TITLE = "andvari couldn’t load its settings";
 /** Approved wording (the released extension's own words): the stop's body while andvari's settings could not be loaded. */
 export const SETTINGS_NOT_LOADED = "It can’t tell which server you use right now, so it won’t sign in anywhere. Close this window and open it again in a minute.";
-/** Approved wording (decided on 2026-11-17): the stop's heading where the browser gives andvari no storage of its own. */
+/** Approved wording: the stop's heading where the browser gives andvari no storage of its own. */
 export const NO_STORE_TITLE = "andvari can't keep a server in this browser";
-/** Approved wording (decided on 2026-11-17): the stop's body where the browser gives andvari no storage of its own. */
+/** Approved wording: the stop's body where the browser gives andvari no storage of its own. */
 export const NO_STORE = "This browser gives andvari no storage of its own (Firefox does this when it's set never to remember history), so andvari can't keep which server is yours and signs in nowhere. Turn that setting off, then restart the browser.";
-/** Approved wording (decided on 2026-11-17): the stop's heading under a fork. */
+/** Approved wording: the stop's heading under a fork. */
 export const FORK_TITLE = "Don't continue";
 /** Approved wording (the design's own words, §4.4): the button that forgets this server (the web's FORGET_THIS_SERVER). */
 export const FORGET_THIS_SERVER = "Forget this server";
-/** Approved wording (decided on 2026-11-17): the server choice's heading. */
+/** Approved wording: the server choice's heading. */
 export const CHOOSE_YOUR_SERVER = "Choose your server";
-/** Approved wording (decided on 2026-11-17): the public server's line in the server choice. */
+/** Approved wording: the public server's line in the server choice. */
 export const PUBLIC_SERVER_LEAD = "Free · best effort · US only · 13+";
-/** Approved wording (decided on 2026-11-17): the line under the public server, about choosing one's own. */
+/** Approved wording: the line under the public server, about choosing one's own. */
 export const OWN_SERVER_BODY = "Or use your own andvari server: andvari checks its identity card before you connect.";
-/** Approved wording (decided on 2026-11-17): the button that opens the options page to choose one's own server. */
+/** Approved wording: the button that opens the options page to choose one's own server. */
 export const YOUR_OWN_SERVER = "Your own server";
-/** Approved wording (decided on 2026-11-17): a signed move of the server; {0} its name, {1} the old address, {2} the new one. */
+/** Approved wording: a signed move of the server; {0} its name, {1} the old address, {2} the new one. */
 export const SERVER_MOVED_NOTICE = "{0} ({1}) has moved to {2}. Its operator signed the move.";
-/** Approved wording (decided on 2026-11-17): the button that follows a signed move; {0} the new address. */
+/** Approved wording: the button that follows a signed move; {0} the new address. */
 export const MOVE_TO = "Move to {0}";
 /** Approved wording (the design's own words, §12.3): the kind-change gate's body; {0} the server's name, {1} its address,
  *  {2} the kind it now says it is. */
@@ -76,9 +76,9 @@ export const KIND_CHANGE_NOTICE = "{0} ({1}) now says it is a {2} server. This c
 export const CONTINUE = "Continue";
 /** Approved wording (the released extension's own words): the button that puts a question off. */
 export const NOT_NOW = "Not now";
-/** Approved wording (decided on 2026-11-17): forgetting the server failed. */
+/** Approved wording: forgetting the server failed. */
 export const FORGET_FAILED = "andvari couldn't forget the server. Close this window and try again.";
-/** Approved wording (decided on 2026-11-17): the line while the server's identity card is checked. */
+/** Approved wording: the line while the server's identity card is checked. */
 export const CHECKING_CARD = "Checking the server's identity card…";
 /** Approved wording (the released extension's own words): the line when the session locked while the popup was open. */
 export const SESSION_LOCKED = "Session locked — unlock to continue.";
@@ -89,9 +89,9 @@ export const SESSION_LOCKED = "Session locked — unlock to continue.";
 export const THIS_SITE_FOR = "This site — {0}";
 /** Approved wording (the released extension's own words): no login saved for the open site; {0} the site's host. */
 export const NO_LOGIN_FOR = "No login saved for {0}.";
-/** Approved wording (decided on 2026-11-17): the count of logins, one. */
+/** Approved wording: the count of logins, one. */
 export const LOGINS_IN_HOARD_ONE = "{0} login in your vault";
-/** Approved wording (decided on 2026-11-17): the count of logins, {0} of them. */
+/** Approved wording: the count of logins, {0} of them. */
 export const LOGINS_IN_HOARD = "{0} logins in your vault";
 /** Approved wording (the released extension's own words): the list when the vault holds no login. */
 export const HOARD_EMPTY = "The hoard is empty.";
@@ -155,7 +155,7 @@ export const NO_SITE_SAVED = "no site saved";
 export const FILL_THIS_PAGE = "Fill this page";
 /** Approved wording (the released extension's own words): that button's tooltip. */
 export const FILL_THIS_PAGE_TITLE = "Type this login into the current tab";
-/** Approved wording (decided on 2026-11-17): the button that adds a one-time code to the login (the wording page's NW1 names it). */
+/** Approved wording: the button that adds a one-time code to the login. */
 export const ADD_TOTP_LABEL = "Add a one-time code to this login";
 /** Approved wording (the released extension's own words): the one-time-code secret field's hint. */
 export const TOTP_SECRET_HINT = "otpauth:// link or setup key";
@@ -244,9 +244,9 @@ export const CARD_COPY_INSTEAD = "Copy instead:";
 export const CARD_COPY_MISSING_IN_APP = "Copy what's missing from the andvari app.";
 /** PLACEHOLDER: a partial card fill, the fields that could not be seen; {0} their names. The remedy follows it. */
 export const CARD_FIELDS_UNSEEN = "The {0} field can't be seen on the page: scroll so it shows and fill again, or";
-/** Approved wording (decided on 2026-11-17): a partial card fill; {0} what was filled, {1} what was not. */
+/** Approved wording: a partial card fill; {0} what was filled, {1} what was not. */
 export const CARD_FILLED_SOME = "Filled {0}. Couldn't fill {1}.";
-/** Approved wording (decided on 2026-11-17): a card fill that filled none of the details asked for; {0} what was not filled. */
+/** Approved wording: a card fill that filled none of the details asked for; {0} what was not filled. */
 export const CARD_FILLED_NONE = "Couldn't fill {0}.";
 /** Approved wording (the released extension's own words): the generated password's lead for screen readers. */
 export const GENERATED_PASSWORD = "Generated password: ";
@@ -293,44 +293,44 @@ export const SIGN_OUT = "Sign out";
 export const SIGN_OUT_CONFIRM = "Sign out? Click again to confirm";
 /** Approved wording (the released extension's own words): what signing out removes, shown at its first click. */
 export const SIGN_OUT_EXPLAINED = "Signing out removes this browser's quick unlock (PIN or biometric) and its saved session. Your vault on the server is untouched.";
-/** Approved wording (decided on 2026-11-17): at the sign-out's first click, when one login or card this browser captured on a page was not saved to the vault. */
+/** Approved wording: at the sign-out's first click, when one login or card this browser captured on a page was not saved to the vault. */
 export const SIGN_OUT_UNSAVED_ONE = "1 login or card this browser captured on a page hasn't been saved to your vault yet. Signing out deletes it.";
-/** Approved wording (decided on 2026-11-17): as above, more than one. {0} the count. */
+/** Approved wording: as above, more than one. {0} the count. */
 export const SIGN_OUT_UNSAVED_MANY = "{0} logins or cards this browser captured on pages haven't been saved to your vault yet. Signing out deletes them.";
-/** Approved wording (decided on 2026-11-17): at the lock's first click, when one capture was not saved (a page's password is not kept past a lock). */
+/** Approved wording: at the lock's first click, when one capture was not saved (a page's password is not kept past a lock). */
 export const LOCK_UNSAVED_ONE = "1 login or card this browser captured on a page hasn't been saved to your vault yet. Locking deletes it.";
-/** Approved wording (decided on 2026-11-17): as above, more than one. {0} the count. */
+/** Approved wording: as above, more than one. {0} the count. */
 export const LOCK_UNSAVED_MANY = "{0} logins or cards this browser captured on pages haven't been saved to your vault yet. Locking deletes them.";
 /**
- * Approved wording (decided on 2026-11-17): above the unlock form, the next time the popup opens (once), when a lock or sign-out nobody was asked
+ * Approved wording: above the unlock form, the next time the popup opens (once), when a lock or sign-out nobody was asked
  * about (the idle lock; the full sign-out after the server ended the session for good) deleted one capture unsaved.
  */
 export const CAPTURES_LOST_ONE = "1 login or card this browser captured on a page wasn't saved to your vault before andvari locked or was signed out, so it was deleted.";
-/** Approved wording (decided on 2026-11-17): as above, more than one. {0} the count. */
+/** Approved wording: as above, more than one. {0} the count. */
 export const CAPTURES_LOST_MANY = "{0} logins or cards this browser captured on pages weren't saved to your vault before andvari locked or was signed out, so they were deleted.";
-/** Approved wording (decided on 2026-11-17): at the first click of "Forget this server" on the options page, when one capture was not saved. */
+/** Approved wording: at the first click of "Forget this server" on the options page, when one capture was not saved. */
 export const FORGET_UNSAVED_ONE = "1 login or card this browser captured on a page hasn't been saved to your vault yet. Forgetting this server deletes it.";
-/** Approved wording (decided on 2026-11-17): as above, more than one. {0} the count. */
+/** Approved wording: as above, more than one. {0} the count. */
 export const FORGET_UNSAVED_MANY = "{0} logins or cards this browser captured on pages haven't been saved to your vault yet. Forgetting this server deletes them.";
-/** Approved wording (decided on 2026-11-17): as above, when andvari could not tell (the worker did not answer the count). Never said as none. */
+/** Approved wording: as above, when andvari could not tell (the worker did not answer the count). Never said as none. */
 export const FORGET_UNSAVED_UNKNOWN = "andvari can't tell whether logins or cards this browser captured on pages are still waiting to be saved. Forgetting this server deletes any that are.";
-/** Approved wording (decided on 2026-11-17): the "Forget this server" button after its first click, over captures or when andvari cannot tell. */
+/** Approved wording: the "Forget this server" button after its first click, over captures or when andvari cannot tell. */
 export const FORGET_CONFIRM = "Forget and lose them";
 /** PLACEHOLDER: the popup's "Forget this server" was chosen again too soon after its first click (two clicks in one
  *  turn, a double click, a held key), so it was not taken; shown above the line the first click said, which stays. Must
  *  say: read the line below first, then choose the button again to forget this server. */
 export const FORGET_SERVER_READ_FIRST = "⟦Read the line below first, then choose the button again to forget this server.⟧";
-/** Approved wording (decided on 2026-11-17): under those lines while the vault is open and its session live: how to save them first. */
+/** Approved wording: under those lines while the vault is open and its session live: how to save them first. */
 export const UNSAVED_SAVE_FIRST = "To keep them, choose Save on the page where each one was captured.";
 /** Approved wording (the released extension's own words): the lock button (popup.html carries the same word until the page's words are filled at load). */
 export const LOCK = "Lock";
-/** Approved wording (decided on 2026-11-17): the lock button after its first click, when captures would be lost. */
+/** Approved wording: the lock button after its first click, when captures would be lost. */
 export const LOCK_CONFIRM = "Lock and lose them";
 /** Approved wording (the released extension's own words): the options page could not be opened because no server is known right now. */
 export const CANT_TELL_SERVER = "andvari can’t tell which server to open right now — close this window and try again.";
 /** Approved wording (the released extension's own words): the connection test answered. */
 export const SERVER_REACHABLE_DONE = "Server reachable.";
-/** Approved wording (decided on 2026-11-17): the server line while the server is stopped (fork or damaged record). */
+/** Approved wording: the server line while the server is stopped (fork or damaged record). */
 export const SERVER_STOPPED = "Server stopped";
 /** Approved wording (the released extension's own words): the server line while the worker did not say which server. */
 export const SERVER_UNKNOWN = "Server unknown";
@@ -361,23 +361,23 @@ export const OPTIONS_SERVER_NOT_ANSWERING = "unknown — andvari isn't answering
 export const OPTIONS_SERVER_UNSETTLED = "unknown — andvari couldn't load its settings, so it signs in nowhere. Close this page and open it again in a minute.";
 /** PLACEHOLDER: the options page's server line while no server is chosen. */
 export const OPTIONS_NO_SERVER_YET = "no server yet — choose “andvari” in the toolbar popup, or enter your own server below.";
-/** Approved wording (decided on 2026-11-17): the options page's heading over a stopped server. */
+/** Approved wording: the options page's heading over a stopped server. */
 export const SERVER_CANT_BE_USED = "This server can't be used";
-/** Approved wording (decided on 2026-11-17): the options page's autofill line, on. */
+/** Approved wording: the options page's autofill line, on. */
 export const AUTOFILL_INJECTION_ON = "Autofill on other sites: on";
-/** Approved wording (decided on 2026-11-17): the options page's autofill line, off. */
+/** Approved wording: the options page's autofill line, off. */
 export const AUTOFILL_INJECTION_OFF = "Autofill on other sites: off";
-/** Approved wording (decided on 2026-11-17): the browser declined access to the server's address. */
+/** Approved wording: the browser declined access to the server's address. */
 export const ACCESS_DECLINED = "The browser didn't allow andvari to reach that server. Nothing changed.";
 /** Approved wording (the released extension's own words): a server was chosen; {0} its address. */
 export const CONNECTED_TO = "Connected to {0}. Sign in from the toolbar popup.";
-/** Approved wording (decided on 2026-11-17): a server was chosen, but autofill on other sites waits for the permission; {0} its address. */
+/** Approved wording: a server was chosen, but autofill on other sites waits for the permission; {0} its address. */
 export const CONNECTED_TO_AUTOFILL_OFF = "Connected to {0}. Autofill on other sites stays off until you allow andvari to read and change web pages: choose Continue again to allow it. Sign in from the toolbar popup.";
 /** Approved wording (the released extension's own words): removing the data failed because andvari does not answer. */
 export const PURGE_NOT_ANSWERING = "andvari isn't answering, so nothing was removed. Close this page and open it again.";
-/** Approved wording (decided on 2026-11-17): the remove button after its first click; {0} the server's address. */
+/** Approved wording: the remove button after its first click; {0} the server's address. */
 export const PURGE_CONFIRM = "Remove this browser's data for {0} now";
-/** Approved wording (decided on 2026-11-17): what removing the data does (the wording page's A7 names it). */
+/** Approved wording: what removing the data does. */
 export const PURGE_NOTE = "This removes this browser's PIN and quick unlock, and what it keeps for that server. andvari's record of the server's identity stays: Forget this server removes that too. Your vault on the server is not affected.";
 /** Approved wording (the released extension's own words): the remove button. */
 export const PURGE_BUTTON = "Remove data for this server…";
@@ -417,10 +417,9 @@ export const CONNECTOR_DONE = "Done — you can close this window and reopen and
 
 // ---- in the page: toasts, the menu, the banners
 
-/** Approved wording (decided on 2026-11-17): the toast after a login was filled whose site asks for a one-time code (the wording page's NW1 names it). */
+/** Approved wording: the toast after a login was filled whose site asks for a one-time code. */
 export const TOTP_COPIED_TOAST = "One-time code copied. Paste it when the site asks for it.";
-/** Approved wording (decided on 2026-11-17): the same toast's lead when the code could not be copied; the code follows (the wording page's NW1 names
- *  it). */
+/** Approved wording: the same toast's lead when the code could not be copied; the code follows. */
 export const TOTP_SHOWN_TOAST = "One-time code:";
 /** Approved wording (the released extension's own words): a card saved from the page. */
 export const CARD_SAVED = "Card saved to the hoard.";
@@ -436,7 +435,7 @@ export const PASSWORD_FILLED = "Password filled";
 export const SEARCH_FROM_TOOLBAR = "Click the andvari toolbar icon to search all your logins";
 /** Approved wording (the released extension's own words): a generated password was filled. */
 export const STRONG_PASSWORD_FILLED = "Strong password filled";
-/** Approved wording (decided on 2026-11-17): the banner's Not now, nothing was saved. */
+/** Approved wording: the banner's Not now, nothing was saved. */
 export const NOTHING_CHANGED = "Nothing was changed.";
 /** Approved wording (the released extension's own words): a login saved from the page. */
 export const SAVED_TO_HOARD = "Saved to the hoard.";
@@ -466,37 +465,37 @@ export const MENU_SEARCH_ALL = "Search all logins…";
 export const MENU_LOCKED_ANNOUNCE = "andvari is locked — click the andvari toolbar icon to unlock";
 /** Approved wording (the released extension's own words): said to screen readers when no login is saved; {0} the site's host. */
 export const MENU_NO_LOGIN_ANNOUNCE = "No saved login for {0}, arrows to browse";
-/** Approved wording (decided on 2026-11-17): said to screen readers, one login. */
+/** Approved wording: said to screen readers, one login. */
 export const MENU_LOGINS_ANNOUNCE_ONE = "{0} login. Use the arrow keys to choose.";
-/** Approved wording (decided on 2026-11-17): said to screen readers, {0} logins. */
+/** Approved wording: said to screen readers, {0} logins. */
 export const MENU_LOGINS_ANNOUNCE = "{0} logins. Use the arrow keys to choose.";
-/** Approved wording (decided on 2026-11-17): the card banner, an update; {0} the card's name, {1} its masked line. */
+/** Approved wording: the card banner, an update; {0} the card's name, {1} its masked line. */
 export const UPDATE_CARD_OFFER = "Update the card {0} ({1})?";
-/** Approved wording (decided on 2026-11-17): the card banner, a new card; {0} the card's line. */
+/** Approved wording: the card banner, a new card; {0} the card's line. */
 export const SAVE_CARD_OFFER = "Save the card {0} to andvari?";
 /** Approved wording (the released extension's own words): the banner's button that updates. */
 export const UPDATE = "Update";
 /** Approved wording (the released extension's own words): the banner's button that saves. */
 export const SAVE = "Save";
-/** Approved wording (decided on 2026-11-17): the shared-login notice's one button. */
+/** Approved wording: the shared-login notice's one button. */
 export const OK = "OK";
-/** Approved wording (decided on 2026-11-17): the login banner for a login in a shared vault; {0} the vault's name, or "a shared vault". */
+/** Approved wording: the login banner for a login in a shared vault; {0} the vault's name, or "a shared vault". */
 export const SHARED_LOGIN_NOTICE = "This login is in {0}. Update it in the andvari app.";
-/** Approved wording (decided on 2026-11-17): the login banner's name for a shared vault with no name known. */
+/** Approved wording: the login banner's name for a shared vault with no name known. */
 export const A_SHARED_VAULT = "a shared vault";
-/** Approved wording (decided on 2026-11-17): the login banner, an update; {0} the login's name. */
+/** Approved wording: the login banner, an update; {0} the login's name. */
 export const UPDATE_PASSWORD_OFFER = "Update the password for {0}?";
-/** Approved wording (decided on 2026-11-17): the login banner, an update; {0} the login's name, {1} its username. */
+/** Approved wording: the login banner, an update; {0} the login's name, {1} its username. */
 export const UPDATE_PASSWORD_OFFER_USER = "Update the password for {0} ({1})?";
-/** Approved wording (decided on 2026-11-17): the login banner, an update; {0} the login's name, {1} the vault's name. */
+/** Approved wording: the login banner, an update; {0} the login's name, {1} the vault's name. */
 export const UPDATE_PASSWORD_OFFER_IN = "Update the password for {0} in “{1}”?";
-/** Approved wording (decided on 2026-11-17): the login banner, an update; {0} the login's name, {1} its username, {2} the vault's name. */
+/** Approved wording: the login banner, an update; {0} the login's name, {1} its username, {2} the vault's name. */
 export const UPDATE_PASSWORD_OFFER_USER_IN = "Update the password for {0} ({1}) in “{2}”?";
 /** Approved wording (the released extension's own words): the login banner's name for a login with none. */
 export const THIS_LOGIN = "this login";
-/** Approved wording (decided on 2026-11-17): the login banner, a new login; {0} the site's host. */
+/** Approved wording: the login banner, a new login; {0} the site's host. */
 export const SAVE_LOGIN_OFFER = "Save this login for {0} to andvari?";
-/** Approved wording (decided on 2026-11-17): the login banner, a new login; {0} the site's host, {1} the vault's name. */
+/** Approved wording: the login banner, a new login; {0} the site's host, {1} the vault's name. */
 export const SAVE_LOGIN_OFFER_IN = "Save this login for {0} in “{1}”?";
 /** Approved wording (the released extension's own words): a typed password used for one other login. */
 export const REUSED_ONE = "The password you just typed on this page is already used for another login — a unique one is safer.";

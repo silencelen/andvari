@@ -1,7 +1,7 @@
 // Two tabs of one browser profile and a shared vault's stored standing: the verified state, the hashes of the verified
 // entries and the flag live in the profile's storage, which every tab writes. A tab whose read of the log began before
 // another tab stored more never lowers what that tab stored: it joins what it verified with what is stored at the
-// moment it writes (decided on 24 November 2026). Driven through the real VaultStore, SharedLogSession and
+// moment it writes. Driven through the real VaultStore, SharedLogSession and
 // VaultLogStore against the shared fake server; a second tab is a second session over the same storage.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it } from "vitest";

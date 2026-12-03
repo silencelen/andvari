@@ -126,10 +126,10 @@ export function App() {
   // is older than the server's pin, and every gated API call keeps failing until the
   // tab reloads — sticky once set; only the reload itself clears it.
   const [upgradeStale, setUpgradeStale] = useState(false);
-  // A copy a server's policy removed (decided on 2026-11-17): the notice kept apart from the copy, taken once when the
+  // A copy a server's policy removed: the notice kept apart from the copy, taken once when the
   // app starts (a tab closed before it could say it) and after each such wipe.
   const [policyWipe, setPolicyWipe] = useState<PolicyWipeNotice | null>(() => takePolicyWipeNotice());
-  // After "Forget the earlier account on this device" (decided on 2026-11-17): the addresses whose new account this browser
+  // After "Forget the earlier account on this device": the addresses whose new account this browser
   // now remembers, each said once and kept until dismissed, also across a reload, a lock and a closed tab.
   const [remembered, setRemembered] = useState<string[]>(() => rememberedNotices());
   // A notice raised, or dismissed, in another tab is drawn here at once, not only at this tab's next unlock or reload.
@@ -165,7 +165,7 @@ export function App() {
       // synchronous (webCacheEnabled consults it immediately); only the wipe is fire-and-forget
       // (deleteDatabase self-completes via the sibling versionchange, idbcache §D.5.3). This runs
       // at boot and at every unlock (onUnlocked → loadPolicy), the spec's re-evaluation points.
-      // Decided on 2026-11-17: before that wipe the changes waiting in the copy are sent once (with a live session of the
+      // Before that wipe the changes waiting in the copy are sent once (with a live session of the
       // account only), and how many could not be sent is said once afterwards, here at the top of whatever is on screen.
       if (p && typeof p === "object") {
         const allowed = p.offlineCacheAllowed !== false;
@@ -182,7 +182,7 @@ export function App() {
         const question = uid === null ? null : policyWipeQuestion(open, uid);
         const sent =
           allowed || uid === null || question === null ? null : { send: senderForCopy(ctx.client, ctx.wire, uid, question), server: serverNameOf(ctx.pins, ctx.origin), mayWrite: question };
-        // A device looks for the jump before it follows the server's rules (decided on 23 November 2026): the number of
+        // A device looks for the jump before it follows the server's rules: the number of
         // the server's last jump that this answer carried is held against each copy's cursor before the rule acts on it.
         const jump = p.lastJumpRev;
         void applyOrgOfflineCachePolicy(allowed, uid, sent, {}, jump).then(async (kept) => {
@@ -229,7 +229,7 @@ export function App() {
       // copy moves into this tab now — nothing secret stays in localStorage past this line.
       migrateLegacySessionTokens();
       const session = loadSession();
-      // A stopped device asks that server nothing more (decided on 23 November 2026): where the browser refused the stop's
+      // A stopped device asks that server nothing more: where the browser refused the stop's
       // mark outside the copy, only the copy holds it, so it is read now, before the first request below leaves; a stop
       // found there is held for this tab, and the transport's gate refuses the policy's read and the instance's.
       await readStopAtStart(session?.userId ?? null);
@@ -441,7 +441,7 @@ export function App() {
   const usageFlushRef = useRef<(() => Promise<void>) | null>(null);
   const perTabLockRef = useRef(false);
 
-  // A14 (F5) — owner decision: a browser NOT opted into the offline copy keeps no token once locked.
+  // A14 (F5): a browser NOT opted into the offline copy keeps no token once locked.
   // Lock (manual, idle, or a lock announced by another tab) therefore: lets the Vault's usage flush
   // land (bounded), ends THIS tab's session server-side (best-effort, LOGOUT_TIMEOUT_MS; endSession()
   // reads the pair synchronously, so dropping it on the next line is safe), drops it, and lands
@@ -580,7 +580,7 @@ export function App() {
   );
   // `notice` (account deletion) replaces the kind's own line where the deletion's state says more.
   const endSession = useCallback((kind: SessionEndKind, notice?: string) => void endByServer(kind, notice), [endByServer]);
-  // Design §4.4 (decided on 2026-11-17): a sign-in, or an open session, that this browser ends by itself (the recovery kit
+  // Design §4.4: a sign-in, or an open session, that this browser ends by itself (the recovery kit
   // was not confirmed in time; the account is the operator's) says the number of unsent changes before anything is
   // deleted. The sign-in's own session is already ended by its token (Welcome's abandonSignIn); an open one is revoked
   // here as at a sign-out ([kind] "user"). With nothing unsent this is the sign-out it always was. Otherwise the copy,

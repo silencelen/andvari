@@ -29,7 +29,7 @@ internal class OneUseTokens(private val cap: Int, private val newToken: () -> St
 }
 
 /**
- * Android review 1, ruling 1: the unlock cannot be replayed. The requesting app holds the unlock row's IntentSender
+ * The unlock cannot be replayed. The requesting app holds the unlock row's IntentSender
  * and can fire it again whenever it likes. Each unlock PendingIntent carries a nonce in its BASE intent (which a
  * fill-in cannot override, the [FillBinding] rule); the unlock activity refuses a nonce that is not live, and retires
  * it when it delivers a result. So once a result was delivered, the same sender shows nothing and returns nothing.
