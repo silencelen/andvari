@@ -41,7 +41,9 @@
 #      every line of the guide, README.md and deploy/ that runs it is that one line, character for
 #      character, and docker-compose.yml mounts the settings file the line names.
 #   6. scripts/publish-image.sh takes only a version of three numbers without leading zeros, and its
-#      plan pushes the image under that one tag: no `latest`, no shorter or second tag.
+#      plan pushes the image under that one tag: no `latest`, no shorter or second tag. Before it
+#      locks, logs in, looks at the registry or builds, it runs the build's checkReleaseWording, a dry
+#      run too, and a refusal of that check stops it there (a stand-in Gradle answers for the check).
 #   7. The Dockerfile's licence label names the licences of what the image holds, as LICENSING.md
 #      splits them: AGPL-3.0-or-later AND GPL-3.0-or-later.
 #
@@ -481,6 +483,17 @@ grep -qE '^[[:space:]]*-[[:space:]]*"?'"${settings_mount//./\\.}"'"?[[:space:]]*
 # ============================== 6. publish-image.sh publishes only a version, never a moving tag ===
 echo "==> deploy: publish-image.sh refuses anything but a version of three numbers, before it logs in or builds, and plans its one tag only"
 PUB="$ROOT/scripts/publish-image.sh"
+# The script's wording check is the build's own (./gradlew checkReleaseWording, tested with the build). Here a stand-in
+# Gradle answers it: every run below passes it unless WORDING says it refuses, and each call is logged.
+GW="$W/fakegradlew"
+cat > "$GW" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$FAKE_GRADLE_LOG"
+[ "${WORDING:-}" = refused ] && { echo "1 line(s) a person reads still wait for their approved words" >&2; exit 1; }
+exit 0
+EOF
+chmod 755 "$GW"
+export ANDVARI_GRADLEW="$GW" FAKE_GRADLE_LOG="$W/gradle.log"
 # A part with a leading zero is refused too: 01.0.0 would be a second tag of the version 1.0.0.
 for v in latest --latest 1.0 1.0.0-rc1 1.0.0.1 'v1.0.0 ' 01.0.0 v01.0.0 1.00.0 1.0.01; do
   prc=0; bash "$PUB" "$v" --dry-run > "$W/pub.out" 2> "$W/pub.err" || prc=$?
@@ -508,6 +521,19 @@ case "$1 ${2:-}" in
 esac
 EOF
 chmod 755 "$FD/docker"
+# The wording check runs first, with --offline, on a dry run and on a real run alike; where it refuses, the script stops
+# there: no lock taken, no login, no look, no build, and it says that nothing was built or pushed.
+for dry in dry real; do
+  : > "$W/docker.log"; : > "$W/gradle.log"
+  set -- 1.0.0; [ "$dry" = dry ] && set -- 1.0.0 --dry-run
+  prc=0; PATH="$FD:$PATH" FAKE_DOCKER_LOG="$W/docker.log" TMPDIR="$W" GHCR_TOKEN='' WORDING=refused bash "$PUB" "$@" > "$W/pub.out" 2> "$W/pub.err" || prc=$?
+  [ "$prc" != 0 ] || fail "publish-image.sh ($dry run) went on although the wording check refused"
+  [ "$(cat "$W/gradle.log")" = "--offline checkReleaseWording" ] || fail "publish-image.sh ($dry run) did not run the wording check once, offline: $(tr '\n' ' ' < "$W/gradle.log")"
+  [ -s "$W/docker.log" ] && fail "publish-image.sh ($dry run) called docker after the wording check refused: $(tr '\n' ' ' < "$W/docker.log")"
+  grep -q 'checkReleaseWording refused' "$W/pub.err" && grep -q 'Nothing was built or pushed' "$W/pub.err" \
+    || fail "publish-image.sh ($dry run) did not say the wording check refused and nothing was built or pushed: $(tr '\n' ' ' < "$W/pub.err")"
+  [ -e "$W/andvari-publish-image.lock" ] && fail "publish-image.sh ($dry run) took its lock before the wording check"
+done
 for path in buildx single-arch; do
   : > "$W/docker.log"
   set -- 1.0.0 --dry-run; [ "$path" = single-arch ] && set -- 1.0.0 --dry-run --single-arch

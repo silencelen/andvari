@@ -45,6 +45,15 @@ enum class IphoneScreenPart {
     MOVE_RUN,
 
     /**
+     * The question before forgetting the server on show ([IphoneTrustModel.forgetServerAsked]): opened, closed, or its
+     * check replaced at a drawing, so that the lines a new hold counts for are drawn as it starts.
+     */
+    FORGET_SERVER_ASK,
+
+    /** The question before forgetting the server at a move's new address ([IphoneTrustModel.forgetOtherServerAsked]), as [FORGET_SERVER_ASK]. */
+    FORGET_OTHER_SERVER_ASK,
+
+    /**
      * The form of the list on show changed (a tick, a pick, an echoed text, a reset number, a press that became busy or
      * free, a line the form says): the list is read again, and the model's snapshot is as it was. It names no flow of
      * the model's.
@@ -74,6 +83,8 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
     IphoneScreenPart.NAME_ASK to model.nameAsk,
     IphoneScreenPart.DEVICE_LINK_BEAT to model.deviceLinkBeat,
     IphoneScreenPart.MOVE_RUN to model.moveRunOut,
+    IphoneScreenPart.FORGET_SERVER_ASK to model.forgetServerAsked,
+    IphoneScreenPart.FORGET_OTHER_SERVER_ASK to model.forgetOtherServerAsked,
 )
 
 /**

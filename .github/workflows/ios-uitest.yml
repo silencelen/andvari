@@ -8,7 +8,9 @@ on:
   push:
     # ios-ui, the iOS branch the suite was merged into, runs it on every push (the newest push only: the concurrency
     # group below is per ref, and a push's inputs.ref is empty, so a newer push cancels an older run).
-    branches: [ios-uitest, ios-ui]
+    # A push to any other branch but main runs only the tests of the new screens (see the step that runs the
+    # tests), because the whole suite is too long for every push. A push of a tag runs nothing.
+    branches-ignore: [main]
   workflow_dispatch:
     inputs:
       ref:
@@ -173,6 +175,16 @@ jobs:
             only+=("-only-testing:AndvariUITests/$t")
           done
           set +f
+          # A push to a branch other than the two that run the whole suite runs only the tests of the new
+          # screens: the classes in the files Tests/N*Tests.swift, each named as its file. The whole suite is
+          # too long for every push.
+          if [ "${#only[@]}" -eq 0 ] && [ "$GITHUB_EVENT_NAME" = push ] \
+            && [ "$GITHUB_REF_NAME" != ios-uitest ] && [ "$GITHUB_REF_NAME" != ios-ui ]; then
+            for f in app-ios/AndvariUITests/Tests/N*Tests.swift; do
+              [ -e "$f" ] || { echo "::error::no test of the new screens found"; exit 2; }
+              only+=("-only-testing:AndvariUITests/$(basename "$f" .swift)")
+            done
+          fi
           [ "${#only[@]}" -gt 0 ] && echo "Running only: ${only[*]}"
           set +e
           # A failed test is run again, up to three times in all: on a hosted runner the simulator sometimes

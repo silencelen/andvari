@@ -1962,7 +1962,8 @@ internal class ContentController(
         val personal = source.personalVaultId ?: return@action ActionResult.Failed(ContentCopy.NO_PERSONAL_VAULT)
         val heldBefore = source.heldVaults().firstOrNull { it.vaultId == vaultId }
         // The personal vault is the account's own: the copy is checked on a fresh sync before anything is sent.
-        val docs = (if (heldBefore != null) source.heldItems(vaultId) else source.items().filter { it.vaultId == vaultId }).map { it.doc }
+        // Of a held copy: what the copy makes (its items with the person's waiting changes, less those copied already).
+        val docs = if (heldBefore != null) source.heldDocsToRescue(vaultId) else source.items().filter { it.vaultId == vaultId }.map { it.doc }
         freshGate(source.copySize(docs, fileMax(), null), SpaceFor.INTO_PERSONAL, personal)?.let { return@action it }
         if (closed) return@action ActionResult.NotDone(null)
         // The kept copy as that sync left it. A sync that took the vault back (an accept stored after all, read at last)

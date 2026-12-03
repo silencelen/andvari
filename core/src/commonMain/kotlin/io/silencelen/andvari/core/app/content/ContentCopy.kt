@@ -579,8 +579,8 @@ object ContentCopy {
     }
 
     /**
-     * The notice of [count] items whose change the server denied for good and which were undone on this device
-     * ([ItemNotice.WRITE_DENIED]): [CopyKey.NOTICE_WRITE_DENIED_ONE] names the item ([itemName]; "an item" where it is
+     * The notice of [count] items whose change the server denied for good: each item shows the server's version again
+     * and the changed version is kept on this device, not sent ([ItemNotice.WRITE_DENIED]): [CopyKey.NOTICE_WRITE_DENIED_ONE] names the item ([itemName]; "an item" where it is
      * not known), [CopyKey.NOTICE_WRITE_DENIED_MANY] counts them; both name the vault ([vaultName]).
      */
     fun writeDenied(count: Int, itemName: String?, vaultName: String): String {

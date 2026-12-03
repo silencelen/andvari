@@ -1541,13 +1541,14 @@ enum class CopyKey(
 
     /**
      * {0} the item, {1} the vault. A warning notice: the server refused for good a change of this device to one item (the
-     * account may no longer be allowed to change that vault), and the change was undone on this device. Shown at the
+     * account may no longer be allowed to change that vault). The item shows the server's version again; the person's
+     * changed version is kept on this device, out of sight, and counted at sign-out and forget. Shown at the
      * moment it happens: beside a save of another item that the server stored, and at a sync.
      */
-    NOTICE_WRITE_DENIED_ONE("⟦A vault notice: the server refused your change to {0} in {1}, so it was undone on this device; your access to that vault may have changed⟧", awaitingOwner = true),
+    NOTICE_WRITE_DENIED_ONE("⟦A vault notice: the server refused your change to {0} in {1}, so the item shows the server's version again; your changed version is kept on this device and is not sent; your access to that vault may have changed⟧", awaitingOwner = true),
 
-    /** As [NOTICE_WRITE_DENIED_ONE], {0} how many items' changes in the vault {1} were refused and undone. */
-    NOTICE_WRITE_DENIED_MANY("⟦A vault notice: the server refused your changes to {0} items in {1}, so they were undone on this device; your access to that vault may have changed⟧", awaitingOwner = true),
+    /** As [NOTICE_WRITE_DENIED_ONE], {0} how many items' changes in the vault {1} were refused; each changed version is kept on this device. */
+    NOTICE_WRITE_DENIED_MANY("⟦A vault notice: the server refused your changes to {0} items in {1}, so they show the server's versions again; your changed versions are kept on this device and are not sent; your access to that vault may have changed⟧", awaitingOwner = true),
 
     /** {0} the vault. One offline change the server refused for another reason. */
     NOTICE_WRITE_REJECTED_ONE("An offline change to “{0}” couldn't be applied — the server refused it."),

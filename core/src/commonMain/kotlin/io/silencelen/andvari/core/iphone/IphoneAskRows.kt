@@ -217,8 +217,12 @@ internal object IphoneAskRows {
      * the one this device pins at [InstanceCardState.Moved.toOrigin], not the one whose card is on show. While its
      * question is closed (or open for another card): one press of the second style that opens it
      * ([IphoneActions.askToForgetOtherServer]), which forgets nothing. While it is open: the title; the new address,
-     * monospaced; the yes, for the very state drawn ([IphoneActions.forgetOtherServer]); and cancel
-     * ([IphoneActions.cancelForgetOtherServer]). Every press is enabled only while [s] is not busy.
+     * monospaced; the lines of the engine's check for the server there, the one the question carries, in the engine's
+     * order ([io.silencelen.andvari.core.app.ForgetServerCheck.restoredLine], then
+     * [io.silencelen.andvari.core.app.ForgetServerCheck.countLine]) in the error look, as "Forget this server" draws its
+     * own; the yes, for the very state drawn ([IphoneActions.forgetOtherServer]); and cancel
+     * ([IphoneActions.cancelForgetOtherServer]). No backup press stands here: a backup is made of the copy open in the
+     * session, never of a copy held at the other server. Every press is enabled only while [s] is not busy.
      */
     fun forgetOtherServer(card: InstanceCardState.Moved, s: AppSnapshot, id: String, form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
         val enabled = !s.busy
@@ -230,17 +234,21 @@ internal object IphoneAskRows {
                     run.done()
                 },
             )
-        return listOf(
-            IphoneRow.Title("$id.title", what, true, false),
-            IphoneRow.Line("$id.origin", IphoneText.Plain(card.toOrigin), IphoneLineLook.MONO),
-            form.press("$id.yes", what, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
-                actions.forgetOtherServer(asked) { run.done() }
-            },
-            form.press("$id.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
-                actions.cancelForgetOtherServer()
-                run.done()
-            },
-        )
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("$id.title", what, true, false)
+        rows += IphoneRow.Line("$id.origin", IphoneText.Plain(card.toOrigin), IphoneLineLook.MONO)
+        val check = asked.check
+        listOfNotNull(check?.restoredLine, check?.countLine).forEachIndexed { i, line ->
+            rows += IphoneRow.Line("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.ERROR)
+        }
+        rows += form.press("$id.yes", what, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
+            actions.forgetOtherServer(asked) { run.done() }
+        }
+        rows += form.press("$id.cancel", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+            actions.cancelForgetOtherServer()
+            run.done()
+        }
+        return rows
     }
 
     /**

@@ -446,10 +446,13 @@ class IphoneAboveWaitingNoticesTest {
                 assertEquals(IphoneSentences.placeholder(label).shown(), b.press("$at.undo").label.shown(), "${n.undo}: the label")
             }
             b.press("$at.close")
+            val membersCallsBefore = b.calls.memberCalls
             var answered = 0
             var answer: VaultActionResult? = VaultActionResult.DONE
             b.actions.undoWaitingNotice(b.actions.waitingNoticeNumber(n)) { answered++; answer = it }
             b.seen()
+            // The two undos that ask first make no members call before their yes; only the addition back opens the members.
+            if (n.undo != WaitingUndo.ADD_MEMBER) assertEquals(membersCallsBefore, b.calls.memberCalls, "${n.undo}: no members call before a yes")
             assertEquals(1, answered, "${n.undo}")
             // The addition back acts at the tap: its member still holds the vault, so nothing is done.
             if (n.undo == WaitingUndo.ADD_MEMBER) assertTrue(answer?.done != true, "${n.undo}: not done") else assertNull(answer, "${n.undo}: nothing asked")

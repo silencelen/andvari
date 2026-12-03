@@ -58,10 +58,11 @@ class ItemEngineHeldRescueTest {
         val second = r.server.pushes.last().single()
         assertEquals(first.itemId, second.itemId)
         assertEquals(first.mutationId, second.mutationId, "the server's dedup makes it one copy")
-        // Confirmed: copying out again is a new copy, never a replay the server would answer without storing anything.
+        // Confirmed, and the copy still stands in the personal vault: copying out again copies nothing (no duplicate),
+        // and above all sends no replay that the server would answer without storing anything.
+        val pushesBefore = r.server.pushes.size
         r.engine.rescueHeldToPersonal(r.shared).ok()
-        val third = r.server.pushes.last().single()
-        assertTrue(third.itemId != second.itemId && third.mutationId != second.mutationId)
+        assertEquals(pushesBefore, r.server.pushes.size, "nothing is sent for an item whose copy stands")
     }
 
     @Test

@@ -38,7 +38,8 @@ class ItemEngineQueueDrainTest {
         s.engine.importAll(listOf(good, poison)).ok()
 
         assertEquals(1, s.server.pushes.size, "one batch carried both rows")
-        assertTrue(s.cache.pending().isEmpty(), "the rejected row is dropped durably, not left at the head of the queue")
+        assertTrue(s.cache.pending().isEmpty(), "the rejected row leaves the send queue durably, not left at the head of it")
+        assertEquals(listOf(poison.itemId), s.cache.stagedDenied().map { it.itemId }, "and is kept on this device, not dropped")
         assertEquals(syncsBefore + 1, s.server.syncs, "the drain proceeded to the pull")
         val n = s.engine.notices().single()
         assertEquals(ItemNotice.WRITE_REJECTED, n.kind)
@@ -346,11 +347,12 @@ class ItemEngineQueueDrainTest {
     }
 
     @Test
-    fun aGenuineDenial_isDroppedAndReported_neverSilent() = runBlocking<Unit> {
+    fun aGenuineDenial_leavesTheQueueIsKeptAndReported_neverSilent() = runBlocking<Unit> {
         val s = ItemRig(DurableCache())
         s.server.denyVaults.add(s.personal)
         assertEquals(ItemFailure.Denied(1), s.engine.save(null, s.doc).failure(), "the vault is still this account's: the denial is genuine")
-        assertTrue(s.cache.pending().isEmpty() && s.cache.stagedDenied().isEmpty(), "the row is dropped for good")
+        assertTrue(s.cache.pending().isEmpty(), "the row leaves the send queue for good")
+        assertEquals(1, s.cache.stagedDenied().size, "and is kept on this device with the person's text")
         assertTrue(s.engine.items().isEmpty())
         s.engine.sync().ok()
     }

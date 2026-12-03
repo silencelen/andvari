@@ -182,6 +182,7 @@ data class HeldVaultView(
     val name: String?,
     /** A [VaultDeparture.code]. */
     val reason: String,
+    /** The items a copy into the personal vault would still make ([ItemEngine.rescueHeldToPersonal]). */
     val itemCount: Int,
     val parkedCount: Int,
     val expungeAt: Long,

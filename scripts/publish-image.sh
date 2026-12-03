@@ -64,6 +64,15 @@ for a in "$@"; do
   esac
 done
 
+# --- the wording: the image carries the server and the web app, and no release is made while any line a person reads
+# still waits for its approved words. Before anything else, a dry run too: the build's own check
+# (gradle/release-wording.gradle.kts) reads the tree and names every such line. ANDVARI_GRADLEW may name a wrapper of
+# ./gradlew that takes the same arguments (a build host's lock), run from the repo root.
+GRADLEW="${ANDVARI_GRADLEW:-./gradlew}"
+echo "==> the wording: $GRADLEW --offline checkReleaseWording"
+"$GRADLEW" --offline checkReleaseWording \
+  || { echo "ERROR: checkReleaseWording refused (above): a line a person reads still waits for its approved words, or the check could not run. Nothing was built or pushed." >&2; exit 1; }
+
 # --- one real run at a time: two runs that both looked before either pushed would both push ---
 # The lock is held on a file that is never removed, from here (before the look at the registry) until the process
 # ends, after its push; the system lets go of it with the process however it ends, so no stale state stays behind.

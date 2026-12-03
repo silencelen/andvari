@@ -364,6 +364,8 @@ class IphoneActionsTest {
         IphoneScreenPart.SIGN_OUT_ASK to a.signOutAskShown,
         IphoneScreenPart.FORGET_UNKNOWN_ASKED to a.forgetUnknownAsked,
         IphoneScreenPart.NAME_ASK to a.nameAsk,
+        IphoneScreenPart.FORGET_SERVER_ASK to a.forgetServerAsked,
+        IphoneScreenPart.FORGET_OTHER_SERVER_ASK to a.forgetOtherServerAsked,
     )
 
     /** Every getter is its flow's value now: the very object, or the same flag. The values, by part. */

@@ -65,6 +65,9 @@ targets:
         # those it must read or write while the device may be locked, which set their own class: core's iosMain
         # IosStorage.kt, DeviceState.ios.kt and SqlBox.ios.kt.
         com.apple.developer.default-data-protection: NSFileProtectionComplete
+        # The app may open the site's addresses under /l, as the site's own file lists them; a tap on any other
+        # address of the site stays in the browser.
+        com.apple.developer.associated-domains: [applinks:andvaripass.com]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andvaripass.app

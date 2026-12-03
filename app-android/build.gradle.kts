@@ -141,6 +141,10 @@ val checkStoreConstants = tasks.register("checkStoreConstants") {
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkStoreConstants) }
 
+// A release build (an APK or a bundle: both go through preReleaseBuild) refuses while any line a person reads still waits
+// for its approved words (the root's checkReleaseWording, gradle/release-wording.gradle.kts). The debug build does not.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(":checkReleaseWording") }
+
 // The release key's check (see releaseCertificateMismatch above), in front of every release variant's preBuild.
 val checkReleaseSigningKey = tasks.register("checkReleaseSigningKey") {
     inputs.file(publicInstanceSpec)

@@ -70,6 +70,13 @@ tasks.shadowJar {
     mergeServiceFiles()
 }
 
+// What a release of the tool ships (the one jar, and the distribution archives) refuses while any line a person reads
+// still waits for its approved words (the root's checkReleaseWording, gradle/release-wording.gradle.kts). installDist,
+// which the tests and the web journeys run, does not.
+tasks.matching { it.name in setOf("shadowJar", "distZip", "distTar", "shadowDistZip", "shadowDistTar") }.configureEach {
+    dependsOn(":checkReleaseWording")
+}
+
 // The zero-key tripwire on this module's tests: test machinery, in the test source set only
 // (not in the test fixtures the hostile-server bench reuses; that module adds its own).
 kotlin.sourceSets.getByName("test") {

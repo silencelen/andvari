@@ -165,6 +165,21 @@ internal class ItemStore(private val cache: VaultCache) {
     fun stagedDenied(): List<Mutation> = cache.stagedDenied().map { it.wire() }
     fun queueInOrder(): List<Pair<Mutation, Boolean>> = cache.queueInOrder().map { (m, staged) -> m.wire() to staged }
 
+    /**
+     * The set-aside rows ([markStagedDenied]) that the server refused for good and that are kept, never judged again and
+     * never sent again: their mutation ids. Client state, so it shares the queue's transaction and survives a restart;
+     * an id that is no longer set aside in the queue is not one of them.
+     */
+    fun keptRefused(): Set<String> {
+        val ids = cache.clientState(KEPT_REFUSED)?.split(',')?.filterTo(LinkedHashSet()) { it.isNotEmpty() }.orEmpty()
+        if (ids.isEmpty()) return ids
+        val setAside = cache.stagedDenied().mapTo(HashSet()) { it.mutationId }
+        return ids.filterTo(LinkedHashSet()) { it in setAside }
+    }
+
+    fun setKeptRefused(mutationIds: Collection<String>) =
+        cache.setClientState(KEPT_REFUSED, mutationIds.joinToString(",").ifEmpty { null })
+
     fun putHeld(h: HeldVault) = cache.putHeld(
         HeldVaultRecord(
             vault = WireVault(h.vault.vaultId, h.vault.type, h.vault.rev, h.vault.metaBlob, h.vault.createdAt), grant = h.grant?.cached(),
@@ -176,11 +191,41 @@ internal class ItemStore(private val cache: VaultCache) {
     fun getHeld(vaultId: String): HeldVault? = cache.getHeld(vaultId)?.wire()
     fun heldVaults(): List<HeldVault> = cache.heldVaults().map { it.wire() }
 
-    /** Remove [vaultId]'s held copy, and with it its record of served deletions ([heldDeleted]). */
+    /** Remove [vaultId]'s held copy, and with it its record of served deletions ([heldDeleted]) and of copies made ([heldCopied]). */
     fun removeHeld(vaultId: String) {
         cache.removeHeld(vaultId)
         setHeldDeleted(vaultId, emptyList())
+        setHeldCopied(vaultId, null)
     }
+
+    // ---- the items of a held copy already copied into the personal vault ----
+    // For [vaultId]'s held copy: each item whose copy into the personal vault was confirmed, with the id of that copy, and
+    // each item whose deletion a copy carried (no copy id), under the holding they were made in ([HeldCopies.holding]).
+    // Ids only, nothing secret. In the client state, written in the same transaction as the held copy's parked changes,
+    // so they survive a restart; they go with the copy ([removeHeld]) and a new copy starts without them.
+
+    /** The record; an entry that is not an item id (with a copy id or none) is dropped. */
+    fun heldCopied(vaultId: String): HeldCopies? {
+        val raw = cache.clientState(HELD_COPIED_PREFIX + vaultId) ?: return null
+        val copies = LinkedHashMap<String, String>()
+        for (entry in raw.substringAfter(';', "").split(',')) {
+            val itemId = entry.substringBefore('=')
+            val copyId = entry.substringAfter('=', "")
+            if (TrustGrammar.isUuid(itemId) && (copyId.isEmpty() || TrustGrammar.isUuid(copyId))) copies[itemId] = copyId
+        }
+        return HeldCopies(raw.substringBefore(';'), copies)
+    }
+
+    fun setHeldCopied(vaultId: String, record: HeldCopies?) = cache.setClientState(
+        HELD_COPIED_PREFIX + vaultId,
+        record?.let { r -> r.holding + ";" + r.copies.entries.joinToString(",") { "${it.key}=${it.value}" } },
+    )
+
+    /**
+     * What rescues of a held copy saved during one [holding] (a [VaultDeparture.code]): each saved item's id with the id
+     * of its copy in the personal vault, or an empty id where the rescue carried the item's deletion and made no copy.
+     */
+    class HeldCopies(val holding: String, val copies: Map<String, String>)
 
     // ---- the deletions served for a held copy's items (spec 02 §10.6) ----
     // The ids of items of [vaultId]'s held copy whose deletion a pull served while the copy was held, each taken out again
@@ -233,6 +278,7 @@ internal class ItemStore(private val cache: VaultCache) {
 
     internal companion object {
         const val RESTORED_STOP = "restore.stopped"
+        const val KEPT_REFUSED = "queue.kept-refused"
         const val LOG_HEAD_PREFIX = "vault.loghead."
         const val TAKEN_AWAY_PREFIX = "vault.takenaway."
         const val TRASH_PREFIX = "trash.kept."
@@ -240,6 +286,7 @@ internal class ItemStore(private val cache: VaultCache) {
         const val TRASH_DONE = "trash.done"
         const val WRITE_CLOSED = "vault.writeclosed"
         const val HELD_DELETED_PREFIX = "held.deleted."
+        const val HELD_COPIED_PREFIX = "held.copied."
 
         /** The most trash actions kept for their check. */
         const val TRASH_DONE_MAX = 200

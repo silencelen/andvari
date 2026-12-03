@@ -267,7 +267,7 @@ class ItemEngineLifecycleTest {
         assertEquals(ItemNotice.REMOVED, r.engine.notices().single().kind)
         assertEquals(1, r.engine.heldVaults().single().parkedCount)
 
-        // Added again as a reader: the recovered edit is refused, calmly, and dropped.
+        // Added again as a reader: the recovered edit is refused, calmly, and kept out of the queue on this device.
         r.keys.onServed = { report -> if (report.grants.any { it.vaultId == r.shared }) r.keys.put(r.shared, r.sharedKey, "reader") }
         r.server.queue.add(r.response(r.server.rev + 5, vaults = listOf(r.vaultRow(r.shared, r.sharedKey, "shared", "Family")), grants = listOf(r.grantRow(r.shared, "reader")), items = listOf(r.itemRow(id, r.shared, r.sharedKey))))
         r.engine.sync().ok()
@@ -282,7 +282,8 @@ class ItemEngineLifecycleTest {
             ),
             io.silencelen.andvari.core.app.content.ContentCopy.notice(denied).first,
         )
-        assertTrue(r.cache.pending().isEmpty() && r.cache.stagedDenied().isEmpty())
+        assertTrue(r.cache.pending().isEmpty())
+        assertEquals("offline edit", r.engine.refusedChanges().single { it.itemId == id }.doc.name, "the edit is kept, not dropped")
     }
 
     @Test

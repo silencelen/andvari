@@ -8,8 +8,9 @@
 // release check (until the cut-over the tree carries the placeholders). The 0.30.0 release check found the packaging
 // refusing the Chrome and Firefox builds while both gates were green, because neither built them this way.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { publicInstanceReleaseProblem } from "./src/releasegate.ts";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { sep } from "node:path";
+import { packagedFiles, publicInstanceReleaseProblem, releaseWordingProblem } from "./src/releasegate.ts";
 
 const check = process.argv.includes("--check");
 
@@ -32,9 +33,20 @@ if (version !== ffVersion || version !== safariVersion || version !== pkgVersion
 }
 // Design 2026-11-15 §0.3: a store build must not ship while the baked public instance is a placeholder
 // (src/releasegate.ts). Here, not in verify.sh: until the cut-over the tree carries the placeholders.
+// Nor while any line a person reads still waits for its approved words (src/releasegate.ts, over every file of src and
+// the pages, scripts, notes and manifests of this folder that the build copies).
 if (!check) {
   const baked = publicInstanceReleaseProblem();
   if (baked !== null) throw new Error(baked);
+  const wording = releaseWordingProblem(
+    packagedFiles(
+      readdirSync("src", { recursive: true }).map((f) => String(f).split(sep).join("/")),
+      readdirSync("."),
+    )
+      .filter((f) => statSync(f).isFile())
+      .map((file) => ({ file, text: readFileSync(file, "utf8") })),
+  );
+  if (wording !== null) throw new Error(wording);
   mkdirSync("artifacts", { recursive: true });
 
   // A7: refuse to zip a build whose tests fail — mirrors the version-drift refusal above.

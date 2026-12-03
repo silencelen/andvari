@@ -287,7 +287,7 @@ class ItemEngine(
 
     /**
      * The changes the server refused that wait, set aside, for a later pull to judge them ([VaultCache.markStagedDenied]),
-     * which [items] does not show: each put as the item its change carries, decrypted under its vault's key, at the
+     * or that it refused for good and this device keeps ([keepRefused]), which [items] does not show: each put as the item its change carries, decrypted under its vault's key, at the
      * revision this device holds of the item (0 for a new one). A deletion carries no version of its item and is left
      * out, as is a put whose vault this device cannot open now. Sends nothing and changes nothing.
      *
@@ -445,7 +445,9 @@ class ItemEngine(
         readable.clear()
         decryptCached(null, null)
         staged.clear()
-        for (m in store.stagedDenied()) staged.getOrPut(m.vaultId) { mutableListOf() }.add(StagedDenial(m, 0))
+        // A refused change already judged and kept ([keepRefused]) is never judged again: it would be said twice.
+        val kept = store.keptRefused()
+        for (m in store.stagedDenied()) if (m.mutationId !in kept) staged.getOrPut(m.vaultId) { mutableListOf() }.add(StagedDenial(m, 0))
     }
 
     /** Decrypt the cached envelopes of every readable vault ([only]: just those vaults) and record their homes. */
@@ -1022,9 +1024,15 @@ class ItemEngine(
         val items = store.envelopes().filter { it.vaultId == vaultId && !it.deleted }
         val denied = staged.remove(vaultId)?.map { it.mutation } ?: emptyList()
         val queued = store.pending().filter { it.vaultId == vaultId }
-        val parked = ((prior?.parked ?: emptyList()) + denied + queued).distinctBy { it.mutationId }
+        // Changes refused for good and kept ([keepRefused]) go with the copy too: dropping the vault never drops them.
+        val keptIds = store.keptRefused()
+        val kept = store.stagedDenied().filter { it.vaultId == vaultId && it.mutationId in keptIds }
+        val parked = ((prior?.parked ?: emptyList()) + kept + denied + queued).distinctBy { it.mutationId }
         // A new copy starts with no served deletion recorded (the record goes with each copy; this clears one left behind).
         if (prior == null) store.setHeldDeleted(vaultId, emptyList())
+        // Every holding starts with no copy made recorded: a vault held again (after it was open here once more) is copied
+        // out again whole.
+        store.setHeldCopied(vaultId, null)
         store.putHeld(
             HeldVault(
                 store.vault(vaultId) ?: SyncVault(vaultId, "shared", 0, "", 0), store.grants().firstOrNull { it.vaultId == vaultId },
@@ -1042,6 +1050,7 @@ class ItemEngine(
      */
     private fun holdsPersons(vaultId: String): Boolean {
         if (store.pending().any { it.vaultId == vaultId } || !staged[vaultId].isNullOrEmpty()) return true
+        if (store.stagedDenied().any { it.vaultId == vaultId }) return true // a refused change kept ([keepRefused])
         val rows = store.envelopes().filter { it.vaultId == vaultId && !it.deleted && it.blob != null }
         if (rows.isEmpty()) return false
         return withKey(vaultId) { vk -> rows.any { opened(vk, it) != null } } == true
@@ -1064,8 +1073,13 @@ class ItemEngine(
     fun heldVaults(): List<HeldVaultView> = store.heldVaults().map { h ->
         val id = h.vault.vaultId
         val name = withKey(id) { codec.vaultName(it, id, h.vault.metaBlob) }
+        val readable = keys.withKey(id) { true } == true
+        // The items a copy into the personal vault would still make ([heldToCopy]); the served rows not yet copied when
+        // they cannot be read.
+        val count = (if (readable) (guard { heldToCopy(id) } as? ItemResult.Ok)?.value?.count { !it.deleted } else null)
+            ?: heldSaved(id).let { done -> h.items.count { it.itemId !in done } }
         HeldVaultView(
-            id, name, h.reason, h.items.size, h.parked.size, h.expungeAt, readable = keys.withKey(id) { true } == true,
+            id, name, h.reason, count, h.parked.size, h.expungeAt, readable = readable,
             ownedHere = h.grant?.let { it.userId == userId && it.role == VaultAccess.ROLE_OWNER } == true,
             addedAgain = keys.heldClosedAsMemberAgain(id),
             declinedAfterAccept = keys.declinedAfterAccept(id),
@@ -1140,8 +1154,8 @@ class ItemEngine(
 
     /**
      * Drain the queue in server-sized batches. A `denied` row is durably marked staged-denied and never re-pushed:
-     * the following pull shows whether its vault left (parked for a return) or the denial is genuine (dropped, and
-     * reported). Never stops for a denial.
+     * the following pull shows whether its vault left (parked for a return) or the denial is genuine (out of the
+     * queue for good, kept on this device, and reported: [keepRefused]). Never stops for a denial.
      */
     /**
      * Asked before every drain of the queue, by whichever write or sync drains it, with the items whose puts wait there
@@ -1179,7 +1193,7 @@ class ItemEngine(
     /**
      * Send one batch and settle each row. A refusal with status 400 or 413 is a definitive refusal of the batch as
      * sent (spec 03 §5): the batch is bisected (a refused batch applied nothing, and the dedup window makes re-sends
-     * idempotent) until the refusal isolates to single rows, which are dropped with a notice. Answers whether any row
+     * idempotent) until the refusal isolates to single rows, which leave the queue with a notice ([rejectRow]). Answers whether any row
      * was settled.
      */
     private suspend fun pushBatch(chunk: List<Mutation>, displaced: MutableList<Displaced>): Boolean {
@@ -1394,13 +1408,29 @@ class ItemEngine(
     }
 
     private fun rejectRow(m: Mutation, reason: String) {
-        store.dequeue(m.mutationId)
+        store.atomically { keepRefused(listOf(m)) }
         replayedMutationIds.remove(m.mutationId)
         pendingDocCache.remove(m.mutationId)
         val refusal = ItemFailure.Refused(reason, if (reason == WireErrors.ITEM_ATTACHMENT_QUOTA || reason == WireErrors.BODY_TOO_LARGE) 413 else 400)
         kotlinx.atomicfu.locks.synchronized(refusalLock) { refusedForGood[m.itemId] = refusal }
         rejectedMutationIds[m.mutationId] = reason
         rejectedByVault.getOrPut(m.vaultId) { mutableListOf() }.add(reason)
+    }
+
+    /**
+     * Rows the server refused for good (`denied` while the vault is still here, or `rejected`) leave the send queue and
+     * are never sent again. A put is kept on this device with the person's text, set aside ([ItemStore.markStagedDenied])
+     * and recorded as judged ([ItemStore.keptRefused]): it is counted with the changes not sent (a sign-out, a forget),
+     * read by [refusedChanges] and carried by a copy out of its vault ([heldSources]), and goes with the vault's held copy
+     * if the vault leaves ([moveToHolding]). A refused deletion carries nothing to lose: it leaves the queue and the item
+     * stays as the server keeps it. Run inside a transaction of the store.
+     */
+    private fun keepRefused(rows: List<Mutation>) {
+        val keep = rows.filter { it.op == MutationOp.PUT && it.item != null }
+        for (m in rows) if (m.op != MutationOp.PUT || m.item == null) store.dequeue(m.mutationId)
+        if (keep.isEmpty()) return
+        for (m in keep) store.markStagedDenied(m.mutationId)
+        store.setKeptRefused(store.keptRefused() + keep.map { it.mutationId })
     }
 
     private fun mintRejectedNotices() {
@@ -1415,7 +1445,7 @@ class ItemEngine(
 
     /**
      * After the pull: a staged denial whose vault went to the holding area was parked with it. One whose vault is
-     * still verified here is a genuine denial: dropped for good and reported. One whose vault is merely not verified
+     * still verified here is a genuine denial: out of the queue for good, kept ([keepRefused]) and reported. One whose vault is merely not verified
      * right now stays staged. An entry is classified only once a pull that STARTED after it was staged has completed.
      *
      * Every genuine denial is said by a notice per vault ([ItemNotice.WRITE_DENIED]) that names the item where it is one,
@@ -1467,7 +1497,7 @@ class ItemEngine(
                         if (e.mutation.itemId !in named) named[e.mutation.itemId] = nameOfChange(e.mutation)
                     }
                 }
-                ripe.forEach { store.dequeue(it.mutation.mutationId) }
+                store.atomically { keepRefused(ripe.map { it.mutation }) }
             } else {
                 continue // the vault is here and not verified: no verdict yet
             }
@@ -2232,8 +2262,20 @@ class ItemEngine(
      * Copy the items of a vault in the holding area into the personal vault (spec 02 §10.6: a held copy "can still be
      * copied out" for 30 days), while the trust engine still offers the vault's key. Copy legs only, each under a fresh
      * item id ([personalCopyPlan]): a retry after a failure reuses the plan of a copy not yet confirmed, and a run after
-     * a lock or a restart copies everything again. A file the server no longer hands over is left out of its copy and
-     * counted, never silently.
+     * a lock or a restart copies again every item whose copy was not confirmed. A file the server no longer hands over is
+     * left out of its copy and counted, never silently.
+     *
+     * What is copied of an item is what the person last had ([heldSources]): a change of theirs parked with the held copy
+     * (never sent) is applied, the newest one winning over the row the server last served; an item whose parked change
+     * is its deletion is not copied, and a new item that never reached the server is. Nothing is sent to [vaultId].
+     * Once an item's copy is confirmed (or its deletion carried), its parked changes count as saved and leave the held
+     * copy ([settleCopied]); a change the copy did not carry (one this device cannot open) stays parked and is counted.
+     * A run cut short keeps parked every change it did not copy.
+     *
+     * An item whose copy is confirmed (or whose deletion was carried) is recorded with the held copy, durably, in the same
+     * transaction that settles its parked changes: a later run, after a failure or a restart too, copies only the items
+     * left ([heldToCopy]), and copies nothing when none is left. A copy not confirmed is never recorded. An item whose
+     * copy the person deleted since, or a copy held anew ([holdingOf]), is copied again.
      */
     suspend fun rescueHeldToPersonal(vaultId: String, onProgress: ((done: Int, total: Int) -> Unit)? = null): ItemResult<HeldRescue> = guard {
         live()
@@ -2241,20 +2283,94 @@ class ItemEngine(
         if (store.getHeld(vaultId) == null) refuse(ItemRefusal.VAULT_NOT_OPEN)
         if (keys.withKey(vaultId) { true } == null) refuse(ItemRefusal.VAULT_NOT_OPEN)
         requireWritable(personal)
-        val sources = heldItems(vaultId)
+        val sources = heldToCopy(vaultId)
+        val total = sources.count { !it.deleted }
         var copied = 0
         var leftOut = 0
-        for (src in sources) {
-            val key = "held|$vaultId|${src.itemId}|$personal"
-            leftOut += copyLeg(src, personalCopyPlan(key, src, personal) { planFor(src, personal, deleteSource = false) }, null, skipUnreadableFiles = true)
-            // Confirmed: a later copy of this vault is a new copy, never a replay of this one.
-            bulkPlans.remove(key)
-            copied++
-            onProgress?.invoke(copied, sources.size)
+        for (held in sources) {
+            live()
+            if (!held.deleted) {
+                val src = held.item
+                val key = "held|$vaultId|${src.itemId}|$personal"
+                val plan = personalCopyPlan(key, src, personal) { planFor(src, personal, deleteSource = false) }
+                leftOut += copyLeg(src, plan, null, skipUnreadableFiles = true)
+                // Confirmed: recorded before anything else runs, so a later copy of this vault makes it again only once
+                // this copy no longer stands.
+                bulkPlans.remove(key)
+                settleCopied(vaultId, src.itemId, plan.targetItemId, held.waiting != null)
+                copied++
+                onProgress?.invoke(copied, total)
+            } else {
+                settleCopied(vaultId, held.item.itemId, null, carried = true)
+            }
         }
         reconcile()
         HeldRescue(copied, leftOut)
     }
+
+    /**
+     * The item [itemId] of the held copy of [vaultId] is saved: a rescue copied it into the personal vault as [copyId], or
+     * carried its deletion (no copy, [copyId] null). It is recorded under the current holding ([holdingOf]), so a later
+     * rescue does not copy it again while that copy stands ([heldSaved]); and when [carried] a change of the person's
+     * parked with the copy, its parked changes leave the held copy, so a return of the vault never sends them there, and
+     * removing the copy from this device loses none of them. One transaction.
+     */
+    private fun settleCopied(vaultId: String, itemId: String, copyId: String?, carried: Boolean) {
+        val h = store.getHeld(vaultId) ?: return
+        val rest = if (carried) h.parked.filter { it.itemId != itemId } else h.parked
+        val holding = holdingOf(vaultId)
+        store.atomically {
+            if (rest.size != h.parked.size) store.putHeld(HeldVault(h.vault, h.grant, h.items, h.reason, rest, h.expungeAt))
+            val before = store.heldCopied(vaultId)
+            // A record of an earlier holding keeps only its carried deletions (see [heldSaved]).
+            val kept = before?.copies.orEmpty().filter { (_, copy) -> before?.holding == holding || copy.isEmpty() }
+            store.setHeldCopied(vaultId, ItemStore.HeldCopies(holding, kept + (itemId to (copyId ?: ""))))
+        }
+    }
+
+    /**
+     * The holding a record of copies made from the held copy of [vaultId] belongs to: the departure the trust engine now
+     * names for the vault. A different one (the person's own leave or decline after the owner removed them, a log that
+     * names them a member again) holds the copy anew. A purge only ends the deletion the copy was held for: the same
+     * holding.
+     */
+    private fun holdingOf(vaultId: String): String =
+        when (val d = keys.departure(vaultId)) {
+            null -> ""
+            VaultDeparture.PURGED -> VaultDeparture.DELETED.code
+            else -> d.code
+        }
+
+    /**
+     * The items of the held copy of [vaultId] a rescue saved that stay saved: each whose copy, made in the current holding
+     * ([holdingOf]), still stands in the personal vault, and each whose deletion a rescue carried (in any holding: the
+     * person deleted it, and the copy held anew holds no newer row of it). An item whose copy the person deleted since,
+     * or one copied in an earlier holding, is not among them.
+     */
+    private fun heldSaved(vaultId: String): Set<String> {
+        val record = store.heldCopied(vaultId) ?: return emptySet()
+        val current = record.holding == holdingOf(vaultId)
+        val personal = keys.personalVaultId
+        return record.copies.filter { (_, copy) -> copy.isEmpty() || (current && store.getItem(copy)?.vaultId == personal) }.keys
+    }
+
+    /**
+     * What a rescue of the held copy of [vaultId] still copies ([rescueHeldToPersonal]): each item as the person last had
+     * it ([heldSources]), less the items an earlier rescue saved and that stay saved ([heldSaved]). Such an item is copied
+     * again only when a change of the person's was parked for it since (its rescue settled every change parked before),
+     * which is newer content than its copy.
+     */
+    private fun heldToCopy(vaultId: String): List<HeldSource> {
+        val done = heldSaved(vaultId)
+        return heldSources(vaultId).values.filter { it.item.itemId !in done || it.waiting != null }
+    }
+
+    /**
+     * The documents a rescue of the held copy of [vaultId] would copy ([heldToCopy]), for the check before the copy
+     * ([copySize]). Empty when nothing is left to copy, or nothing can be read.
+     */
+    fun heldDocsToRescue(vaultId: String): List<ItemDoc> =
+        (guard { heldToCopy(vaultId) } as? ItemResult.Ok)?.value?.filter { !it.deleted }?.map { it.item.doc } ?: emptyList()
 
     /**
      * The plan that copies [src] into the personal vault when a whole vault is copied there ([rescueToPersonal],
@@ -2262,7 +2378,8 @@ class ItemEngine(
      * rev (a retry then sends the same mutation, which the server answers once), else a fresh one ([fresh]) under a fresh
      * item id. A plan is forgotten once its copy is confirmed: copying the vault again makes new copies, and never replays a
      * copy the person may have deleted since (the server would answer the replay as applied and store nothing). Plans live
-     * in this engine's memory only: a run after a lock or a restart copies everything again.
+     * in this engine's memory only: a run after a lock or a restart makes fresh copies (of a held copy, only of the items
+     * whose copy was not confirmed, [heldToCopy]).
      */
     private inline fun personalCopyPlan(key: String, src: VaultItem, target: String, fresh: () -> MovePlan): MovePlan {
         bulkPlans[key]?.takeIf { it.sourceRev == src.rev && it.targetVaultId == target }?.let { return it }
@@ -2283,7 +2400,7 @@ class ItemEngine(
             waiting = held.parked
         } else {
             base = store.allItems().filter { it.vaultId == fromVaultId }
-            waiting = store.pending()
+            waiting = waitingHere()
         }
         // A change this device sealed that never reached the server (queued, or parked with the held copy) is the
         // newest content of its item: it is what is copied, so it is not lost with the vault. The last one counts.
@@ -2307,7 +2424,7 @@ class ItemEngine(
     }
 
     /**
-     * One item [bringHeldInto] copies: [item] as this device holds it, and the change still waiting that it carries;
+     * One item [bringHeldInto] or [rescueHeldToPersonal] copies: [item] as this device holds it, and the change still waiting that it carries;
      * [deleted] when that change is the item's deletion, which the copy carries instead of the item.
      */
     private class HeldSource(val item: VaultItem, val waiting: String?, val deleted: Boolean = false)
@@ -2333,7 +2450,17 @@ class ItemEngine(
      * put as the item's newest content, and a waiting delete as the item's deletion ([waitingDeletions]).
      */
     fun waitingChanges(vaultId: String): Set<String> =
-        (store.getHeld(vaultId)?.parked ?: store.pending()).filter { it.vaultId == vaultId }.mapTo(LinkedHashSet()) { it.itemId }
+        (store.getHeld(vaultId)?.parked ?: waitingHere()).filter { it.vaultId == vaultId }.mapTo(LinkedHashSet()) { it.itemId }
+
+    /**
+     * The changes of a vault still open here that never reached the server, in the order they were made: the queued
+     * ones, and those refused for good and kept ([keepRefused]), which a copy out of the vault carries so they are not
+     * lost with it. Rows set aside for a later pull's verdict are not among them.
+     */
+    private fun waitingHere(): List<Mutation> {
+        val kept = store.keptRefused()
+        return store.queueInOrder().filter { (m, setAside) -> !setAside || m.mutationId in kept }.map { it.first }
+    }
 
     /**
      * The items of [vaultId] whose newest change this device sealed, still waiting (see [waitingChanges]), is their

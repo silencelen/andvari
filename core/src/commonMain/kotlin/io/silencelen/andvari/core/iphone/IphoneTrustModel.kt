@@ -198,6 +198,7 @@ class IphoneTrustModel(
         letGoRecovery()
         letGoQuickUnlock()
         sharingFor = null
+        sharingKeepsMembers = false
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
@@ -2805,10 +2806,13 @@ class IphoneTrustModel(
     /**
      * The Sharing page's way back: the list stands again, its search, sort and filters as they were. A members screen of
      * the engine that stands while the page stands is closed with it ([SharedVaultsApi.closeMembers], as a plain act), so it
-     * never stands unseen.
+     * never stands unseen. The one exception is the list an addition back left open under contacts that stood before it
+     * ([sharingKeepsMembers]): it is kept, while it and the contacts still stand and nothing closed or replaced it since.
      */
     internal fun closeSharing() {
-        val members = sharingOnShow() && membersStand()
+        // Contacts that stood before an addition back keep its members list: closing it would leave the contacts alone and hide the list pages.
+        val members = sharingOnShow() && membersStand() && !(sharingKeepsMembers && contactsStand())
+        sharingKeepsMembers = false
         sharingFor = null
         saveElsewhereAskFor = null
         removeAskFor = null
@@ -3412,12 +3416,15 @@ class IphoneTrustModel(
         }
         val asked = WaitingUndoRun(shown, number, notice)
         val run = ShareAgainRun(row.vaultId, memberId)
+        // A new run opens its own members list: whatever an earlier run left is no longer claimed.
+        sharingKeepsMembers = false
         waitingUndoRun = asked
         val job = try {
             runSaying<IntentResult>({ shareAgain(row, memberId, run) }, { null }) { r ->
                 val holds = waitingUndoHolds(asked)
                 val inFront = run.warning != null && holds && shareAgainWarningInFront(run)
                 if (run.warning != null && !inFront) letGoShareAgainWarning(run)
+                if (inFront && contactsStand()) sharingKeepsMembers = true
                 run.settled = true
                 if (holds) {
                     val standing = waitingNoticeFor(notice.noticeId)
@@ -3455,7 +3462,8 @@ class IphoneTrustModel(
      * the vault's list pages stay drawn; the contact with the account id [memberId] is given the vault as a reader
      * ([SharedVaultsApi.addMember]); none there: [ContactNotHere], nothing sent. Whatever the answer, the contacts this
      * run opened are closed first, then the members list it opened, unless the engine raised its warning: that list is
-     * then left to the run's end, as Android keeps it.
+     * then left to the run's end, where it is closed or, over contacts that stood before the run, kept open for that one
+     * visit of the Sharing page.
      */
     private suspend fun AppApi.shareAgain(row: SharedVaultRow, memberId: String, run: ShareAgainRun): IntentResult {
         val opened = snapshot.account?.members?.let { it.vault.vaultId } != row.vaultId
@@ -3478,7 +3486,8 @@ class IphoneTrustModel(
             return r
         } finally {
             if (contactsOpened && snapshot.account?.contacts != null) contacts.closeContacts()
-            if (opened && run.warning == null && snapshot.account?.members != null) vaults.closeMembers()
+            // Contacts that stood before the run keep a members list in front of them: closing it would hide the list pages.
+            if (opened && run.warning == null && snapshot.account?.members != null && snapshot.account?.contacts == null) vaults.closeMembers()
         }
     }
 
@@ -3504,10 +3513,12 @@ class IphoneTrustModel(
      * object that stands, and the members list the run opened is closed, so that nothing of the run stands unseen.
      */
     private fun letGoShareAgainWarning(run: ShareAgainRun) {
-        shareAgainWarning(run)?.let { w -> contained { api.vaults.cancelUncomparedShare(w) } }
+        // Only the very warning the run raised: one raised since by a press of the person is theirs.
+        run.warning?.let { raised -> if (shareWarningNow() === raised) contained { api.vaults.cancelUncomparedShare(raised) } }
         if (!run.membersOpened) return
         val open = try {
-            api.snapshot.account?.members?.vault?.vaultId == run.vaultId
+            val a = api.snapshot.account
+            a?.members?.vault?.vaultId == run.vaultId && a.contacts == null
         } catch (t: Throwable) {
             if (!Contained.isFault(t)) throw t
             false
@@ -3790,8 +3801,10 @@ class IphoneTrustModel(
      * asks it, only while that vault's row offers the press ([IphoneSharingRows.membersOffered]). No question comes first,
      * as on Android.
      */
-    internal fun openMembersAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? =
-        vaultEndAnswering(vaultId, IphoneSharingRows::membersOffered, after) { vaults.openMembers(it) }
+    internal fun openMembersAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? {
+        sharingKeepsMembers = false
+        return vaultEndAnswering(vaultId, IphoneSharingRows::membersOffered, after) { vaults.openMembers(it) }
+    }
 
     /**
      * Close under a vault's members on the Sharing page: the engine's members screen closes ([SharedVaultsApi.closeMembers])
@@ -3801,6 +3814,7 @@ class IphoneTrustModel(
     internal fun closeMembersOnSharing() {
         sharingAlone() ?: return
         if (!membersStand()) return
+        sharingKeepsMembers = false
         letGoRoleAsk()
         act {
             // The contacts opened under the list close with it, so that they never stand without it.
@@ -3812,6 +3826,25 @@ class IphoneTrustModel(
     /** Whether the engine's members screen stands in the snapshot now; false where the snapshot cannot be read. */
     private fun membersStand(): Boolean = try {
         api.snapshot.account?.members != null
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        false
+    }
+
+    /**
+     * Set where an addition back put the Sharing page in front over contacts that stood before it: the members list it left
+     * open belongs to that visit alone. Cleared when that list closes by any road, when another members list is opened, and
+     * wherever the page itself is let go (a way back, a lock, a new content).
+     */
+    private var sharingKeepsMembers = false
+
+    /** Drops the kept members list's claim once the engine's members screen no longer stands. */
+    private fun followKeptMembers() {
+        if (sharingKeepsMembers && !membersStand()) sharingKeepsMembers = false
+    }
+
+    private fun contactsStand(): Boolean = try {
+        api.snapshot.account?.contacts != null
     } catch (t: Throwable) {
         if (!Contained.isFault(t)) throw t
         false
@@ -8752,6 +8785,37 @@ class IphoneTrustModel(
         }
     }
 
+    /** How many contents [contentNow] holds that the model does not follow yet. */
+    internal fun handedEarlyCount(): Int = handedEarly.size
+
+    /**
+     * What the system's list of logins should hold now. It only reads: it makes no lock that fell due (that is the clock's
+     * and [contentNow]'s to make), starts nothing, and keeps nothing, so it may be asked at every change. It reads the
+     * content the model follows ([content]) and only while that is still the engine's open one; anything thrown while
+     * reading, a fault, a cancellation or the lock overtaking the reading (the vault is being locked, and Leave is the
+     * true answer then), answers [IphoneSystemLogins.Leave] and is said nowhere, because this is a plain function that
+     * the phone's own code calls and nothing may be thrown out of it.
+     */
+    fun systemLogins(): IphoneSystemLogins {
+        if (closed) return IphoneSystemLogins.Leave
+        return try {
+            val s = api.snapshot
+            when {
+                s.phase == AppPhase.ENTRY -> IphoneSystemLogins.Forget
+                s.phase != AppPhase.UNLOCKED -> IphoneSystemLogins.Leave
+                // A lock that is due or that failed: nothing of the vault is read, and the lock is not made here.
+                lockFailedOver != null || idleLockDueInMs(s) == 0L -> IphoneSystemLogins.Leave
+                else -> {
+                    val shown = contentFlow.value as? GuardedContent
+                    if (shown == null || shown.retired || shown.inner !== api.content) IphoneSystemLogins.Leave
+                    else IphoneSystemLogins.Hold(shown.inner.credentialIdentities())
+                }
+            }
+        } catch (t: Throwable) {
+            IphoneSystemLogins.Leave
+        }
+    }
+
     /**
      * andvari's own window came on show (not an extension's, which shares the engine). A vault an extension opened for
      * filling while the account's kit is not confirmed ([io.silencelen.andvari.core.app.AccountSnapshot.kitDueAtOpening])
@@ -9384,6 +9448,7 @@ class IphoneTrustModel(
         letGoRecovery()
         letGoQuickUnlock()
         sharingFor = null
+        sharingKeepsMembers = false
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
@@ -9520,7 +9585,7 @@ class IphoneTrustModel(
             if (ask.opened != null && s.account?.opened !== ask.opened) closeAsks() else if (refresh) ask.refresh()
         }
         followForgetServer(s, refresh)
-        followForgetOther(s)
+        followForgetOther(s, refresh)
     }
 
     // ---- the sign-out's confirmation and the switch ----
@@ -9892,7 +9957,12 @@ class IphoneTrustModel(
      * handed to [after]; the job is null when nothing was asked of the engine.
      */
     internal fun forgetServerAnswering(ask: ForgetServerAsk, after: (PlainResult) -> Unit): Job? {
-        if (forgetServerAskFlow.value !== ask) return null
+        if (forgetServerAskFlow.value !== ask) {
+            // A yes from rows drawn of a state no longer on show: the redraw it brings shows the state on show, whose
+            // hold starts anew, so that its lines are in front of the person for the whole hold before its yes.
+            if (forgetServerAskFlow.value != null) forgetServerShownAtMs = signOutHoldNow()
+            return null
+        }
         if (!askHolds(AskKind.FORGET_SERVER)) {
             closeAsks()
             return null
@@ -9940,10 +10010,16 @@ class IphoneTrustModel(
 
     // ---- "Forget the server at the new address", for a move to an address this device already pins ----
     // This question forgets the OTHER server, the one pinned at the move's new address, never the one whose card is on
-    // show; its yes is held as the question above is, from the moment this question came on show.
+    // show; its yes is held as the question above is, from the moment this question came on show. It shows the engine's
+    // check of what would go with the copies held there, as "Forget this server" shows its own, and confirms only that
+    // very check.
 
-    /** The question "Forget the server at the new address" open for the move [card], made new at every opening. */
-    class ForgetOtherServerAsk internal constructor(val card: InstanceCardState.Moved)
+    /**
+     * The question "Forget the server at the new address" open for the move [card], with the engine's check read for the
+     * server there ([check]; null where the engine gave none). The model makes a new object at every opening and for every
+     * check it reads that is not the one shown, so that the object on show is the very state the person reads.
+     */
+    class ForgetOtherServerAsk internal constructor(val card: InstanceCardState.Moved, val check: ForgetServerCheck?)
 
     private val forgetOtherAskFlow = MutableStateFlow<ForgetOtherServerAsk?>(null)
 
@@ -9957,18 +10033,36 @@ class IphoneTrustModel(
     private fun forgetOtherOnShow(s: AppSnapshot, card: InstanceCardState.Moved): Boolean =
         s.phase == AppPhase.ENTRY && card.alreadyPinnedThere && (s.entry as? EntryScreen.ServerChanged)?.instance?.card === card
 
+    /** Show [ask] as that question's state: its first sight is noted with the clock now. */
+    private fun showForgetOther(ask: ForgetOtherServerAsk) {
+        forgetOtherAskFlow.value = ask
+        forgetOtherShownAtMs = signOutHoldNow()
+    }
+
+    /** The engine's check for the server at [card]'s new address, read now; a fault is said above the screen, and closes the question. */
+    private class ForgetOtherRead(val check: ForgetServerCheck?)
+
+    private fun readForgetOtherCheck(card: InstanceCardState.Moved): ForgetOtherRead? = try {
+        ForgetOtherRead(api.instance.forgetServerAtNewAddressCheck(card))
+    } catch (t: Throwable) {
+        if (!Contained.isFault(t)) throw t
+        if (askKind == AskKind.FORGET_OTHER_SERVER) closeAsks()
+        fault(null)
+        null
+    }
+
     /**
      * "Forget the server at the new address" pressed for [card], the card of the server-changed screen on show: the
-     * question opens (every other ask closes, "Forget this server" among them). Nothing is forgotten, and nothing is
-     * asked of the engine. Opened again, it is a new state and its hold counts anew.
+     * question opens (every other ask closes, "Forget this server" among them) with the engine's check read for it.
+     * Nothing is forgotten, and nothing is sent. Opened again, it is a new state and its hold counts anew.
      */
     fun askToForgetOtherServer(card: InstanceCardState.Moved) {
         val s = snapshotOrNull() ?: return
         if (!forgetOtherOnShow(s, card)) return
+        val read = readForgetOtherCheck(card) ?: return
         contained {
             openAsk(AskKind.FORGET_OTHER_SERVER, s)
-            forgetOtherAskFlow.value = ForgetOtherServerAsk(card)
-            forgetOtherShownAtMs = signOutHoldNow()
+            showForgetOther(ForgetOtherServerAsk(card, read.check))
         }
     }
 
@@ -9977,10 +10071,19 @@ class IphoneTrustModel(
         if (askKind == AskKind.FORGET_OTHER_SERVER) closeAsks()
     }
 
-    /** The question follows [s]: it closes once its card is no longer the one on show. */
-    private fun followForgetOther(s: AppSnapshot) {
+    /**
+     * The question follows [s]: it closes once its card is no longer the one on show; while it stands, a drawing
+     * ([refresh]) reads the check again, and a check object other than the one shown is shown as a new state.
+     */
+    private fun followForgetOther(s: AppSnapshot, refresh: Boolean) {
         val asked = forgetOtherAskFlow.value ?: return
-        if (askKind != AskKind.FORGET_OTHER_SERVER || !forgetOtherOnShow(s, asked.card)) closeAsks()
+        if (askKind != AskKind.FORGET_OTHER_SERVER || !forgetOtherOnShow(s, asked.card)) {
+            closeAsks()
+            return
+        }
+        if (!refresh) return
+        val read = readForgetOtherCheck(asked.card) ?: return
+        if (read.check !== asked.check) showForgetOther(ForgetOtherServerAsk(asked.card, read.check))
     }
 
     /** As [forgetServerHoldOver], for the state of this question. */
@@ -9996,13 +10099,22 @@ class IphoneTrustModel(
 
     /**
      * The question's yes, for [ask], the state the person's row was drawn from: only while that is the state on show, its
-     * card is still the one on show and the hold is over. Then, as the phone does, the question closes at the yes and the
-     * engine forgets the server at the move's new address ([io.silencelen.andvari.core.app.InstanceApi.forgetServerAtNewAddress])
-     * for that card, once; its answer is said as any other answer is. The engine's answer is handed to [after]; the job is
-     * null when nothing was asked of the engine.
+     * card is still the one on show (told apart by identity: a card the engine renewed is another card, although the
+     * engine would take the same check for it), the check read now is the one it shows (another is shown as a new state
+     * and asks nothing) and the hold is over. Then the engine forgets the server at the move's new address, once: the
+     * check confirmed where it needs confirmation
+     * ([io.silencelen.andvari.core.app.InstanceApi.forgetServerAtNewAddressConfirmed]), the plain forgetting otherwise
+     * ([io.silencelen.andvari.core.app.InstanceApi.forgetServerAtNewAddress]). The session stays at its own server, so
+     * this is not the person's own end. An answer that the check no longer holds (STALE, or not confirmed) forgets
+     * nothing and says nothing: the question stays open with the check that holds now, as a new state; any other answer
+     * closes it. The engine's answer is handed to [after]; the job is null when nothing was asked of the engine.
      */
     internal fun forgetOtherServerAnswering(ask: ForgetOtherServerAsk, after: (PlainResult) -> Unit): Job? {
-        if (forgetOtherAskFlow.value !== ask) return null
+        if (forgetOtherAskFlow.value !== ask) {
+            // As for the server on show: the state on show starts its hold anew before the redraw shows its lines.
+            if (forgetOtherAskFlow.value != null) forgetOtherShownAtMs = signOutHoldNow()
+            return null
+        }
         if (!askHolds(AskKind.FORGET_OTHER_SERVER)) {
             closeAsks()
             return null
@@ -10012,10 +10124,36 @@ class IphoneTrustModel(
             closeAsks()
             return null
         }
+        val read = readForgetOtherCheck(ask.card) ?: return null
+        if (read.check !== ask.check) {
+            showForgetOther(ForgetOtherServerAsk(ask.card, read.check))
+            return null
+        }
         if (!forgetOtherHoldOver()) return null
         val card = ask.card
-        closeAsks()
-        return launchIntent({ instance.forgetServerAtNewAddress(card) }, null, after)
+        val confirmed = read.check?.takeIf { it.needsConfirmation }
+        return runEndJob(false, null, {
+            if (confirmed != null) instance.forgetServerAtNewAddressConfirmed(confirmed) else instance.forgetServerAtNewAddress(card)
+        }, { r -> if (SignOutAsk.notConfirmed(r)) null else wordsFor(r) }) { r ->
+            if (r == PlainResult.STALE || SignOutAsk.notConfirmed(r)) {
+                forgetOtherAgain(card)
+            } else if (forgetOtherAskFlow.value?.card === card) {
+                closeAsks()
+            }
+            after(r)
+        }
+    }
+
+    /** After a refusal: the question for [card], where it is still open, shows the check that holds now as a new state. */
+    private fun forgetOtherAgain(card: InstanceCardState.Moved) {
+        if (askKind != AskKind.FORGET_OTHER_SERVER || forgetOtherAskFlow.value?.card !== card) return
+        val s = snapshotOrNull()
+        if (s == null || !askHolds(AskKind.FORGET_OTHER_SERVER) || !forgetOtherOnShow(s, card)) {
+            closeAsks()
+            return
+        }
+        val read = readForgetOtherCheck(card) ?: return
+        showForgetOther(ForgetOtherServerAsk(card, read.check))
     }
 
     /**
@@ -10593,6 +10731,7 @@ class IphoneTrustModel(
         contained { moveNumber() }
         contained { ownershipOfferAsked() }
         contained { followContactsUnderMembers() }
+        contained { followKeptMembers() }
         followDeletion(s)
         // Each step reaches the shared code; a fault in one is contained and the others still run.
         contained { refreshContent(s) }

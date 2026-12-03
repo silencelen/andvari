@@ -1005,7 +1005,7 @@ internal val faultRows: List<FaultRow> = listOf(
     },
     plain("actions.cancelForgetOtherServer", FakeScene.SERVER_CHANGED) { it.actions.cancelForgetOtherServer() },
     asking("actions.forgetOtherServer", FakeScene.SERVER_CHANGED) { b ->
-        val ask = IphoneTrustModel.ForgetOtherServerAsk(assertIs<InstanceCardState.Moved>(b.entry<EntryScreen.ServerChanged>().instance.card)); { cb -> b.actions.forgetOtherServer(ask) { cb(it) } }
+        val ask = IphoneTrustModel.ForgetOtherServerAsk(assertIs<InstanceCardState.Moved>(b.entry<EntryScreen.ServerChanged>().instance.card), null); { cb -> b.actions.forgetOtherServer(ask) { cb(it) } }
     },
     getter("actions.forgetOtherServerAsked") { it.forgetOtherServerAsked },
     asking("actions.acceptKindChange", FakeScene.CARD_KIND_CHANGED) { b ->

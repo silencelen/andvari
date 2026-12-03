@@ -117,6 +117,8 @@ internal interface ContentSource {
     ): ItemResult<List<HeldCopied>>
     fun heldVaults(): List<HeldVaultView>
     fun heldItems(vaultId: String): List<VaultItem>
+    /** [ItemEngine.heldDocsToRescue]; a source with no parked changes and no record of copies made copies its held items. */
+    fun heldDocsToRescue(vaultId: String): List<ItemDoc> = heldItems(vaultId).map { it.doc }
     /** [ItemEngine.vaultDeleted]; a source without the engine's log knows of no deletion. */
     fun vaultDeleted(vaultId: String): Boolean = false
     fun removeFromDevice(vaultId: String): ItemResult<Unit>
@@ -204,6 +206,7 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
     ): ItemResult<List<HeldCopied>> = engine.bringHeldInto(fromVaultId, targetVaultId, picks, onMade, onProgress, onDeleted)
     override fun heldVaults(): List<HeldVaultView> = engine.heldVaults()
     override fun heldItems(vaultId: String): List<VaultItem> = engine.heldItems(vaultId)
+    override fun heldDocsToRescue(vaultId: String): List<ItemDoc> = engine.heldDocsToRescue(vaultId)
     override fun vaultDeleted(vaultId: String): Boolean = engine.vaultDeleted(vaultId)
     override fun removeFromDevice(vaultId: String): ItemResult<Unit> = engine.removeFromDevice(vaultId)
     override suspend fun renameVault(vaultId: String, newName: String): ItemResult<Unit> = engine.renameVault(vaultId, newName)

@@ -16,13 +16,13 @@ enum CredentialIdentities {
 
     /// Publish whether andvari is the enabled AutoFill provider, without touching the suggestions (on every return
     /// to the app: the person changes this in Settings).
-    static func publishProviderState() {
+    static func publishProviderState(group: String = appGroup) {
         ASCredentialIdentityStore.shared.getState { state in
-            UserDefaults(suiteName: appGroup)?.set(state.isEnabled, forKey: providerEnabledKey)
+            UserDefaults(suiteName: group)?.set(state.isEnabled, forKey: providerEnabledKey)
         }
     }
 
-    static func replace(_ identities: [CredentialIdentity]) {
+    static func replace(_ identities: [CredentialIdentity], group: String = appGroup) {
         let wanted: [(host: String, user: String, record: String, totp: Bool)] = identities.map { ($0.host, $0.username, $0.itemId, $0.hasTotp) }
         queue.async {
             generation += 1
@@ -32,7 +32,7 @@ enum CredentialIdentities {
             store.getState { state in
                 // The Safari extension reads this: on iOS 26.2 it leaves saving to the system only while andvari is
                 // the enabled provider (SafariWebExtensionHandler).
-                UserDefaults(suiteName: appGroup)?.set(state.isEnabled, forKey: providerEnabledKey)
+                UserDefaults(suiteName: group)?.set(state.isEnabled, forKey: providerEnabledKey)
                 // Still the latest request? `generation` is only written on this queue, which is waiting on us.
                 guard state.isEnabled, mine == generation else {
                     done.signal()
@@ -53,7 +53,7 @@ enum CredentialIdentities {
         }
     }
 
-    static func clear() {
+    static func clear(group: String = appGroup) {
         queue.async {
             generation += 1
             let done = DispatchSemaphore(value: 0)

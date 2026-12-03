@@ -12,6 +12,10 @@ plugins {
     alias(libs.plugins.paparazzi) apply false
 }
 
+// checkReleaseWording: a release refuses while any line a person reads still waits for its approved words. The release
+// tasks of Android, the desktop and the command-line tool depend on it; see gradle/release-wording.gradle.kts.
+apply(from = "gradle/release-wording.gradle.kts")
+
 // Every test task gets its own temporary directory: emptied when the task starts, removed when it passes. A test
 // that leaves files behind then cannot fill the machine's shared temporary directory (one day of test runs once
 // left twelve thousand directories there). It stays under the system's temporary directory, on a short path,

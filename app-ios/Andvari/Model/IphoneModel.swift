@@ -76,6 +76,8 @@ final class IphoneModel: ObservableObject {
             if presence != .inFront {
                 presence = .inFront
                 screens?.model.returnedToForeground()
+                // The person may have turned andvari on or off as a provider in Settings while away.
+                CredentialIdentities.publishProviderState(group: Self.systemLoginsGroup)
             }
             if screens == nil {
                 connect()
@@ -249,6 +251,35 @@ final class IphoneModel: ObservableObject {
         }
         undrawn = snapshot
         revision += 1
+        followSystemLogins(screens.model)
+    }
+
+    /// The new storage group, named after the new app id; the shared code's own constant is not visible from Swift.
+    private static let systemLoginsGroup = "group.com.andvaripass.app"
+
+    /// The logins handed to the system last; nil while none were handed, or since the list was emptied.
+    private var handedLogins: [CredentialIdentity]?
+    /// Whether the system's list was emptied and nothing was handed since.
+    private var loginsEmptied = false
+
+    /// The system's suggestions above the keyboard follow the open vault: hosts and usernames, never a password. They
+    /// go once nobody is signed in, and stay as they are while the vault is locked or cannot be read.
+    private func followSystemLogins(_ model: IphoneTrustModel) {
+        switch model.systemLogins() {
+        case is IphoneSystemLogins.Forget:
+            guard !loginsEmptied else { return }
+            loginsEmptied = true
+            handedLogins = nil
+            CredentialIdentities.clear(group: Self.systemLoginsGroup)
+        case let hold as IphoneSystemLogins.Hold:
+            let list = hold.list
+            guard list != handedLogins else { return }
+            handedLogins = list
+            loginsEmptied = false
+            CredentialIdentities.replace(list, group: Self.systemLoginsGroup)
+        default:
+            break
+        }
     }
 }
 #endif

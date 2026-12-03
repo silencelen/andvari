@@ -451,7 +451,7 @@ class IphoneForgetServerTest {
         b.faulty.asked.clear()
         b.press(ForgetBed.OTHER)
         assertSame(card, b.actions.forgetOtherServerAsked?.card, "the question opened for the card on show")
-        assertTrue(b.faulty.asked.isEmpty(), "opening reaches no engine call: ${b.faulty.asked}")
+        assertTrue(b.faulty.asked.isEmpty(), "opening reaches no forgetting: ${b.faulty.asked}")
         assertTrue(b.api.other.isEmpty(), "nothing forgotten")
         val l = b.list()
         assertEquals(nameIds(b) + ForgetBed.INSTANCE_GAP + ForgetBed.CARD_LINE + ForgetBed.CARD_TITLE + ForgetBed.CARD_BODY + ForgetBed.OTHER_TITLE + ForgetBed.OTHER_ORIGIN + ForgetBed.OTHER_YES + ForgetBed.OTHER_CANCEL + ForgetBed.FORGET + ForgetBed.GAP + ForgetBed.BACK, b.ids(l), "the open question's rows")
@@ -551,7 +551,7 @@ class IphoneForgetServerTest {
         c.crashes.none()
     }
 
-    /** Attack: an answer leaving a press busy, the question open, no list, or a second call. */
+    /** Attack: an answer leaving a press busy, the question open after an answer that ends it, no list, or a second call. */
     @Test
     fun everyAnswerOfTheOtherServersForgettingLeavesTheListFree() {
         for (answer in listOf(PlainResult.DONE, PlainResult.STALE, PlainResult.FAILED)) {
@@ -559,17 +559,25 @@ class IphoneForgetServerTest {
             b.api.otherAnswer = answer
             b.withCard(b.pinnedMove())
             b.press(ForgetBed.OTHER)
+            val first = b.actions.forgetOtherServerAsked
             b.t += ForgetBed.HOLD
             b.press(ForgetBed.OTHER_YES)
             b.seen()
-            assertNull(b.actions.forgetOtherServerAsked, "$answer: the question closed")
             val l = b.list()
             assertTrue(b.ids(l).isNotEmpty(), "$answer: a list")
             assertTrue(b.all(l).filterIsInstance<IphoneRow.Press>().none { it.busy }, "$answer: no press busy")
-            assertTrue(ForgetBed.OTHER in b.ids(l), "$answer: the closed press again")
-            b.t += ForgetBed.HOLD
-            b.press(ForgetBed.OTHER)
-            b.press(ForgetBed.OTHER_YES)
+            if (answer == PlainResult.STALE) {
+                // The check no longer holds: the question stays open with what holds now, as a new state.
+                val again = assertNotNull(b.actions.forgetOtherServerAsked, "$answer: the question stays open")
+                assertFalse(again === first, "$answer: as a new state")
+                b.press(ForgetBed.OTHER_YES)
+            } else {
+                assertNull(b.actions.forgetOtherServerAsked, "$answer: the question closed")
+                assertTrue(ForgetBed.OTHER in b.ids(l), "$answer: the closed press again")
+                b.t += ForgetBed.HOLD
+                b.press(ForgetBed.OTHER)
+                b.press(ForgetBed.OTHER_YES)
+            }
             assertEquals(1, b.api.other.size, "$answer: nothing asked twice")
             b.crashes.none()
         }

@@ -119,6 +119,10 @@ val checkStoreConstants = tasks.register("checkStoreConstants") {
 }
 tasks.matching { it.name.startsWith("package") || it.name.contains("Distributable") }.configureEach { dependsOn(checkStoreConstants) }
 
+// The same tasks refuse while any line a person reads still waits for its approved words (the root's
+// checkReleaseWording, gradle/release-wording.gradle.kts). Compiling, running and testing the app do not.
+tasks.matching { it.name.startsWith("package") || it.name.contains("Distributable") }.configureEach { dependsOn(":checkReleaseWording") }
+
 // The JVM the app runs in, packaged and from the run task. The attach mechanism is off (no
 // `jcmd <pid> GC.heap_dump` of an open vault by another program of the same user), and a crash leaves no core dump with
 // the open keys. The error file (hs_err_pid*.log) goes inside the app's own directory only from the run task: jpackage
