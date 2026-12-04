@@ -501,3 +501,192 @@ extension UITestCase {
         signOutOfNewVault(file: file, line: line)
     }
 }
+
+/// Quick unlock on the new screens: Settings' quick unlock card, the lock screen's quick unlock press, and the system's
+/// Face ID prompt they raise. Each helper's failure says what the screen showed: the screen, the card's line and the
+/// answer said at the card or above the screen where they are there, and which of the quick unlock presses stand.
+extension UITestCase {
+    var newQuickTurnOn: XCUIElement { element("vault.settings.quick.turnOn") }
+    var newQuickTurnOff: XCUIElement { element("vault.settings.quick.turnOff") }
+    /// The card's line: the offer while the engine offers quick unlock now, else the line of its state.
+    var newQuickLine: XCUIElement { element("vault.settings.quick.line") }
+    /// The answer said at the card, in the error look; a turn-on that did not take says why here.
+    var newQuickSaid: XCUIElement { element("vault.settings.quick.said") }
+    /// The lock screen's quick unlock press, drawn only while the engine offers quick unlock.
+    var newLockQuick: XCUIElement { element("lock.quick") }
+
+    /// What is on show, for the failure of a quick unlock step.
+    func newQuickUnlockOnShow() -> String {
+        var parts = ["on show: " + newScreenOnShow()]
+        let lines: [(String, XCUIElement)] = [
+            ("the quick unlock card's line", newQuickLine),
+            ("the answer said at the card", newQuickSaid),
+            ("the answer said above the screen", newSaidLine),
+        ]
+        for (what, row) in lines where row.exists {
+            parts.append(what + " reads: " + row.label)
+        }
+        let presses: [(String, XCUIElement)] = [
+            ("turn on", newQuickTurnOn),
+            ("turn off", newQuickTurnOff),
+            ("the lock screen's quick unlock", newLockQuick),
+        ]
+        var standing: [String] = []
+        for (what, press) in presses where press.exists {
+            standing.append(press.isEnabled ? what : what + " (disabled)")
+        }
+        parts.append("quick unlock presses standing: " + (standing.isEmpty ? "none" : standing.joined(separator: ", ")))
+        return parts.joined(separator: "; ")
+    }
+
+    /// Settings' quick unlock card, from whichever new screen is up: through the open vault list and its Settings press
+    /// unless Settings is on show already, then down to the card's line, as the card may stand below the fold.
+    func openNewQuickUnlockCard(file: StaticString = #filePath, line: UInt = #line) {
+        if !newSettingsLock.exists {
+            if currentNewScreen() != .vaultList {
+                reachNewVault(file: file, line: line)
+            }
+            pressNew(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line)
+            if !waitUntil(30, { self.newSettingsLock.exists }) {
+                dumpTree(app, as: "no-new-settings")
+                XCTFail("Settings did not come within 30 s of the vault list's Settings press; \(newQuickUnlockOnShow())", file: file, line: line)
+                return
+            }
+        }
+        if !reachNewRow(newQuickLine) {
+            dumpTree(app, as: "no-quick-card")
+            XCTFail("Settings' quick unlock card could not be brought on show; \(newQuickUnlockOnShow())", file: file, line: line)
+        }
+    }
+
+    /// Whether the card on show has quick unlock on (it offers to turn it off) or off (it offers to turn it on), once
+    /// one of the two presses stands. Nil, after a failure, where neither comes.
+    func newQuickUnlockIsOn(file: StaticString = #filePath, line: UInt = #line) -> Bool? {
+        if !waitUntil(30, { self.newQuickTurnOn.exists || self.newQuickTurnOff.exists }) {
+            dumpTree(app, as: "no-quick-press")
+            XCTFail("the quick unlock card offered neither to turn quick unlock on nor off within 30 s; \(newQuickUnlockOnShow())", file: file, line: line)
+            return nil
+        }
+        return newQuickTurnOff.exists
+    }
+
+    /// Quick unlock on, from whichever new screen is up. Where the card offers to turn it on, the press raises the
+    /// system's Face ID prompt, and a matching face is shown until the card offers to turn it off, or says at the card
+    /// why it did not turn on (the turn-on press then stands enabled again), for at most [timeout] seconds.
+    @discardableResult
+    func turnOnNewQuickUnlock(timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        openNewQuickUnlockCard(file: file, line: line)
+        guard let on = newQuickUnlockIsOn(file: file, line: line) else { return false }
+        if on { return true }
+        pressNew(newQuickTurnOn, "the quick unlock card's turn-on press", file: file, line: line)
+        let ended = matchFaceUntil(timeout) {
+            if self.newQuickTurnOff.exists { return true }
+            // An answer at the card counts once the turn-on is no longer awaited, so an answer left from before the
+            // press does not end the wait.
+            return self.newQuickSaid.exists && self.newQuickTurnOn.exists && self.newQuickTurnOn.isEnabled
+        }
+        if newQuickTurnOff.exists { return true }
+        dumpTree(app, as: "quick-not-turned-on")
+        if ended {
+            XCTFail("quick unlock did not turn on with a matching face; \(newQuickUnlockOnShow())", file: file, line: line)
+        } else {
+            XCTFail("quick unlock neither turned on nor said why within \(Int(timeout)) s of the turn-on press, with a matching face shown meanwhile; \(newQuickUnlockOnShow())", file: file, line: line)
+        }
+        return false
+    }
+
+    /// Quick unlock off, from whichever new screen is up: where the card offers to turn it off, the press is tapped and
+    /// the card must then offer to turn it on.
+    @discardableResult
+    func turnOffNewQuickUnlock(file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        openNewQuickUnlockCard(file: file, line: line)
+        guard let on = newQuickUnlockIsOn(file: file, line: line) else { return false }
+        if !on { return true }
+        pressNew(newQuickTurnOff, "the quick unlock card's turn-off press", file: file, line: line)
+        if waitUntil(30, { self.newQuickTurnOn.exists }) { return true }
+        dumpTree(app, as: "quick-not-turned-off")
+        XCTFail("quick unlock did not turn off within 30 s of the turn-off press; \(newQuickUnlockOnShow())", file: file, line: line)
+        return false
+    }
+
+    /// Lock from Settings, by its own Lock press, and wait for the lock screen.
+    func lockNewFromSettings(file: StaticString = #filePath, line: UInt = #line) {
+        pressNew(newSettingsLock, "the Lock press of Settings", file: file, line: line)
+        if !waitUntil(30, { self.currentNewScreen() == .locked }) {
+            dumpTree(app, as: "settings-lock-not-locked")
+            XCTFail("the lock screen did not come within 30 s of the Lock press of Settings; \(newQuickUnlockOnShow())", file: file, line: line)
+        }
+    }
+
+    /// The lock screen offers quick unlock.
+    func expectNewLockQuick(file: StaticString = #filePath, line: UInt = #line) {
+        if !waitUntil(30, { self.newLockQuick.exists }) {
+            dumpTree(app, as: "no-lock-quick")
+            XCTFail("the lock screen did not offer quick unlock within 30 s; \(newQuickUnlockOnShow())", file: file, line: line)
+        }
+    }
+
+    /// Press the lock screen's quick unlock, which raises the system's Face ID prompt. Where that prompt is up already
+    /// (its Cancel shows), the screen raised it by itself: a line that starts with quickUnlock: says so in the test log,
+    /// and the prompt is answered as it stands.
+    func pressNewLockQuick(file: StaticString = #filePath, line: UInt = #line) {
+        expectNewLockQuick(file: file, line: line)
+        if faceIDCancel != nil {
+            print("quickUnlock: the system's Face ID prompt was up before the lock screen's quick unlock press, which was not tapped")
+            return
+        }
+        pressNew(newLockQuick, "the lock screen's quick unlock press", file: file, line: line)
+    }
+
+    /// From the lock screen to the open vault by face: the quick unlock press, then a matching face shown until the
+    /// vault list is on show, for at most [timeout] seconds. Nothing is typed. A vault that is open at the first look,
+    /// before any face was shown, fails the test: the face was not what opened it.
+    func openNewVaultByFace(timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
+        pressNewLockQuick(file: file, line: line)
+        var looks = 0
+        var openedAtLook = 0
+        let opened = matchFaceUntil(timeout) {
+            looks += 1
+            if self.currentNewScreen() == .vaultList {
+                openedAtLook = looks
+                return true
+            }
+            return false
+        }
+        if !opened {
+            dumpTree(app, as: "face-did-not-open")
+            XCTFail("a matching face did not open the vault within \(Int(timeout)) s of the quick unlock press; \(newQuickUnlockOnShow())", file: file, line: line)
+            return
+        }
+        if openedAtLook == 1 {
+            XCTFail("the vault was open before any face was shown, so no face opened it; \(newQuickUnlockOnShow())", file: file, line: line)
+        }
+        settleOnNewVaultList(file: file, line: line)
+    }
+
+    /// After the quick unlock press: once the press is awaited (the engine asks the system's prompt), a face that does
+    /// not match is shown until the system's sheet offers its Cancel, up to five times, each given 3 s. The vault must
+    /// stay locked; the sheet is left up for the test to give up on.
+    func refuseNewFaceOnce(file: StaticString = #filePath, line: UInt = #line) {
+        let press = newLockQuick
+        if !waitUntil(10, { !press.exists || !press.isEnabled }) {
+            print("quickUnlock: the lock screen's quick unlock press stayed enabled for 10 s after it was pressed")
+        }
+        for _ in 0..<5 {
+            Biometrics.noMatch()
+            var opened = false
+            let answered = waitUntil(3) {
+                opened = self.currentNewScreen() == .vaultList
+                return opened || self.faceIDCancel != nil
+            }
+            if opened {
+                dumpTree(app, as: "no-match-opened")
+                XCTFail("a face that does not match opened the vault; \(newQuickUnlockOnShow())", file: file, line: line)
+                return
+            }
+            if answered { return }
+        }
+        dumpTree(app, as: "no-face-sheet-cancel")
+        XCTFail("the system's Face ID sheet offered no Cancel after five faces that do not match, 3 s apart; \(newQuickUnlockOnShow())", file: file, line: line)
+    }
+}

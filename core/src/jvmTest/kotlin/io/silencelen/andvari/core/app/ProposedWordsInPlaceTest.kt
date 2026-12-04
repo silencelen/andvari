@@ -1,7 +1,12 @@
 package io.silencelen.andvari.core.app
 
 import io.silencelen.andvari.core.app.content.ContentCopy
+import io.silencelen.andvari.core.app.content.SpaceCheck
+import io.silencelen.andvari.core.app.content.SpaceFor
+import io.silencelen.andvari.core.client.items.QuotaRoom
+import io.silencelen.andvari.core.client.items.Shortfall
 import io.silencelen.andvari.core.client.items.Written
+import io.silencelen.andvari.core.model.wire.QuotaName
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -56,7 +61,7 @@ class ProposedWordsInPlaceTest {
 
     @Test
     fun countLinesTheirOneFormsAndTheKeysLineCarryTheWordsByteForByte() {
-        assertEquals(25, counted.size, "one fixture row per line")
+        assertEquals(26, counted.size, "one fixture row per line")
         assertEquals(counted.size, counted.map { it.first }.toSet().size, "each key once")
         for ((name, words) in counted) {
             val key = key(name)
@@ -104,6 +109,19 @@ class ProposedWordsInPlaceTest {
         assertEquals("MOVE_OLD_VAULT_FROZEN", stop(2).line.name)
         assertEquals(words("MOVE_OLD_VAULT_FROZEN_ONE").replace("{0}", "New").replace("{1}", "Old"),
             CopyLine.of(stop(1).line, "New", "Old", "1", "1").english)
+    }
+
+    @Test
+    fun oneItemOverALimitOfOneItemSaysTheLimitInItsOneForm() {
+        fun line(limit: Long) =
+            assertNotNull(SpaceCheck.of(QuotaRoom.Short(listOf(Shortfall(QuotaName.ITEMS, limit, limit, 1))), SpaceFor.CSV_IMPORT, null).line)
+        assertEquals("SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE", line(1).key.name)
+        assertEquals(emptyList(), line(1).values)
+        assertEquals(words("SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE"), line(1).english)
+        assertTrue(words("SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE").toByteArray(Charsets.UTF_8).contentEquals(line(1).english.toByteArray(Charsets.UTF_8)))
+        assertEquals("SPACE_SHORT_ITEMS_ONE_OVER", line(2).key.name)
+        assertEquals(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER.english.replace("{0}", "2"), line(2).english)
+        assertFalse("limit of 1 items" in line(1).english, line(1).english)
     }
 
     @Test

@@ -1,0 +1,15 @@
+Restore.kt leftOutLines vaultsTwice	Left out, as the file names their id twice: {0} vaults.
+Restore.kt leftOutLines itemsTwice	Left out, as the file names their id twice: {0} items.
+Restore.kt leftOutLines itemsUnderNoVault	Left out, in no vault the file lists: {0} items.
+Restore.kt leftOutLines filesUnderNoItem	Left out, of no item the file lists: {0} attached files.
+Restore.kt leftOutLines sectionsUnnamed	Not read, as nothing in the file names them: {0} parts of the file.
+Restore.kt leftOutLines vaultsTwice one	Left out, as the file names its id twice: 1 vault.
+Restore.kt leftOutLines itemsTwice one	Left out, as the file names its id twice: 1 item.
+Restore.kt leftOutLines itemsUnderNoVault one	Left out, in no vault the file lists: 1 item.
+Restore.kt leftOutLines filesUnderNoItem one	Left out, of no item the file lists: 1 attached file.
+Restore.kt leftOutLines sectionsUnnamed one	Not read, as nothing in the file names it: 1 part of the file.
+Restore.kt FILE_ID_REFUSED	This file is refused: the id it carries is not in the form every andvari app writes. Nothing was read or written.
+Restore.kt vaultsNotInFile	Not among this backup's vaults, as given with --vaults: {0}. Nothing was restored, and nothing of the backup was sent or written.
+MailboxValue.QUESTION	Have a value from an email about a request you didn't make? [y/N]
+SavedSession.kt CARD_NOT_SERVED	The server at {0} isn't showing any identity card, so andvari-cli sent it nothing that signs you in and stopped this command. This device keeps your saved session as it was.
+Commands.kt signIn CARD_NOT_SERVED	The server at {0} isn't showing any identity card, so andvari-cli sent it nothing that signs you in: nothing was worked out from your password, and nothing was sent with it. You're not signed in.

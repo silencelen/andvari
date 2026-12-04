@@ -55,7 +55,7 @@ class ChangedServerIdentityTest {
                 val me = w.account("me@example.org")
                 val r = w.run(me, "sync", dial = other.listenAddress)
                 assertEquals(1, r.code, r.out + r.err)
-                assertTrue(r.err.contains("the server's identity card does not verify: withheld"), r.err)
+                assertTrue(r.err.contains(fill(ToolPageWords.of("SavedSession.kt CARD_NOT_SERVED"), s.origin)), r.err)
                 assertIs<PinState.Pinned>(PinStore(CliHome(me).deviceState()).state(s.origin))
                 assertTrue(SavedSessions(CliHome(me).secureState()).has(s.origin, "me@example.org"), "the session is kept")
 

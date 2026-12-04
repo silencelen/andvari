@@ -162,6 +162,9 @@ class FillSnapshotVault private constructor(private var items: List<VaultItem>, 
 
     fun credential(itemId: String): FillCredential? = FillRules.credential(byId[itemId])
 
+    /** Whether this copy holds an item [itemId]. False once closed. */
+    fun holds(itemId: String): Boolean = items.any { it.itemId == itemId }
+
     fun cards(): List<FillCard> = FillRules.cards(items)
 
     fun cardField(itemId: String, field: String): String? = FillRules.cardField(byId[itemId], field)

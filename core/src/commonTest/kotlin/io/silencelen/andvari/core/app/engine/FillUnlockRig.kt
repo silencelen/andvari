@@ -62,6 +62,9 @@ internal class FillUnlockRig(val crypto: CryptoProvider, alsoAt: List<String> = 
     val record = WatchedStore()
     val fill = InMemoryFillSnapshots()
     val queue = InMemorySaveQueue()
+
+    /** The queue of uses the extension writes beside the queue of saves. */
+    val uses = InMemorySaveQueue()
     private val disk = Records()
     private val files = Files()
     var app: EngineAppApi = process()
@@ -70,7 +73,7 @@ internal class FillUnlockRig(val crypto: CryptoProvider, alsoAt: List<String> = 
     private fun process(): EngineAppApi = EngineAppApi(
         AppEngine(AppPlatform.IOS, "iPhone", transport, state, secure, crypto, { instance.now }, baked = null, storeBuild = false, stores = null,
             main = Dispatchers.Unconfined, work = Dispatchers.Unconfined, keyWrap = wrap, clocks = clocks, cacheFiles = files,
-            contentStores = ContentStores(crypto, disk, queue, fill), keepsAtRest = { true }, fillUnlock = record),
+            contentStores = ContentStores(crypto, disk, queue, fill, uses), keepsAtRest = { true }, fillUnlock = record),
     ).also { it.start() }
 
     /** The app stops and starts again over the same stores. */
@@ -80,7 +83,7 @@ internal class FillUnlockRig(val crypto: CryptoProvider, alsoAt: List<String> = 
     }
 
     /** The extension's fill, over the App Group's stores and the same platform key and clocks. */
-    fun extension(recordStore: FillUnlockStore = record.forExtension): ExtensionFill = ExtensionFill(crypto, recordStore, fill, queue, wrap, clocks)
+    fun extension(recordStore: FillUnlockStore = record.forExtension): ExtensionFill = ExtensionFill(crypto, recordStore, fill, queue, wrap, clocks, uses)
 
     /** Move both clocks on by [ms] (the server's, the device's wall and monotonic clocks). */
     fun advance(ms: Long) {

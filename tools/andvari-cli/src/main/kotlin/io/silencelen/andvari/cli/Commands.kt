@@ -496,9 +496,11 @@ class Commands(private val c: Ctx) {
                     else -> CliError(refusal("sign-in refused", r.code))
                 }
                 // The shared step's one word for no answer and for an answer it could not use (a server error, a body
-                // that is not a sign-in's answer): told apart from what came back.
+                // that is not a sign-in's answer): told apart from what came back. A step held back on this device because
+                // the server serves no identity card is logged as no answer too, so the card check's verdict is asked first.
                 SignIn.Unreachable -> throw CliError(
-                    if (host.answersSince(mark).lastOrNull()?.third.let { it != null && (it !is Answered.NotUsable || it.reached) })
+                    if (host.cardFirst.refusal(origin) == CARD_WITHHELD) fill(SIGN_IN_CARD_NOT_SERVED, origin)
+                    else if (host.answersSince(mark).lastOrNull()?.third.let { it != null && (it !is Answered.NotUsable || it.reached) })
                         fill(SIGN_IN_UNUSABLE, origin) else "the server did not answer",
                 )
                 is SignIn.TotpRequired -> throw CliError("two-step code refused")

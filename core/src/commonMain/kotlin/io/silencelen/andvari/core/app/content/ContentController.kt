@@ -153,6 +153,10 @@ internal class ContentController(
         null
     }
 
+    /** The uses the iPhone's AutoFill extension queued; null on a host with no such queue or no storage. */
+    private val uses: ContentUses? =
+        if (keeping != null && records != null && keeping.uses !== io.silencelen.andvari.core.app.SaveQueueStore.None) ContentUses(keeping.uses, records, crypto) else null
+
     /** The write path of a save from the queue: the editors' rules (a stopped server writes nothing), the engine's save. */
     private suspend fun queueWrite(itemId: String?, doc: ItemDoc, vaultId: String, newItemId: String?): ItemResult<io.silencelen.andvari.core.client.items.SavedItem> {
         if (source.halted) return ItemResult.Failed(ItemFailure.Halted)
@@ -1770,6 +1774,9 @@ internal class ContentController(
         // The list of caught logins is outside a policy that forbids keeping data: it is read, and
         // its key published, as without one; nothing but the person's answer, a sign-out or the account's removal empties it.
         val r = s.sync(host.origin(), allowed = true, apply = true)
+        // The uses the AutoFill extension queued, on the road a fill picked on the device takes: never after now, one use
+        // within the window, nothing for an item outside the working set.
+        if (!closed && !source.halted) uses?.read(host.origin(), wallMs(), { !closed }) { itemId, at -> recordFillPickedAt(itemId, at) }
         if (!closed) {
             when (r) {
                 ContentSaves.QueueRead.ENTRIES_REMOVED -> say(ContentSaves.savesUnreadable(s.removedUnread), ContentNoticeKind.RECORDS)

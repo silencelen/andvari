@@ -24,7 +24,7 @@ object MailboxValue {
     const val ALPHABET = WireAssistedRecovery.MAILBOX_ALPHABET
 
     /** The one line that opens the field at a terminal. */
-    const val QUESTION = "Have a value from a mail about a request you did not make? [y/N] "
+    const val QUESTION = "Have a value from an email about a request you didn't make? [y/N] "
 
     /** The prompt for the value itself, typed without echo. */
     const val PROMPT = "The value from that mail: "

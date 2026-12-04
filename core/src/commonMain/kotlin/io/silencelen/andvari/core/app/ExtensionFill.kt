@@ -79,7 +79,9 @@ sealed class ExtensionUnlock {
  * It holds no token and takes no transport: it sends nothing.
  *
  * It never writes the record, never writes or deletes the fill snapshot, and never destroys a platform key: anything in
- * the shared storage can plant a record, and a planted one must not be able to end the person's quick unlock.
+ * the shared storage can plant a record, and a planted one must not be able to end the person's quick unlock. What it
+ * writes to the shared storage is new entries of two queues for the app, each sealed to the account's published key: a
+ * login the system asked it to save ([queueSave]) and a use of an item it filled ([queueUse]).
  */
 class ExtensionFill(
     private val crypto: CryptoProvider,
@@ -88,11 +90,15 @@ class ExtensionFill(
     private val saves: SaveQueueStore,
     private val wrap: PlatformKeyWrap,
     private val clocks: Clocks,
+    private val uses: SaveQueueStore = SaveQueueStore.None,
 ) {
     private val lock = SynchronizedObject()
 
     /** The open fill snapshot, until [close]. Read and written under [lock]. */
     private var open: FillSnapshotVault? = null
+
+    /** The origin and account of the record [open] was opened for, until [close]. Under [lock]. */
+    private var openFor: Pair<String, String>? = null
 
     /** Bumped by every [unlock] and [close]: an unlock whose prompt outlived a later close keeps nothing. Under [lock]. */
     private var generation = 0
@@ -197,6 +203,7 @@ class ExtensionFill(
                         ExtensionUnlock.Closed
                     } else {
                         open = read.vault
+                        openFor = r.origin to r.userId
                         ExtensionUnlock.Unlocked
                     }
                 }
@@ -235,10 +242,28 @@ class ExtensionFill(
     fun queueSave(site: String, username: String, password: String, source: String): SaveQueued =
         runCatching { SaveQueue.enqueue(saves, crypto, site, username, password, clocks.wallMs(), source) }.getOrDefault(SaveQueued.REFUSED)
 
+    /**
+     * Queue a use of [itemId], filled now, for the app to record ([UseQueue.enqueue]): sealed to the account's published
+     * key, an entry of its own. Only while the fill is open, only for an item the open copy holds, and only when the
+     * published key is the open copy's account at its origin. True once written; false, with nothing written, otherwise,
+     * a full queue and a store that fails included. Reads no entry, removes none, sends nothing, and never throws: the
+     * fill never waits on it or changes with it.
+     */
+    fun queueUse(itemId: String): Boolean = runCatching {
+        val (v, account) = synchronized(lock) { open to openFor }
+        if (v == null || account == null || !v.holds(itemId)) return false
+        val published = saves.publication()
+        val key = SaveQueue.decodePublication(published) ?: return false
+        val here = UseQueue.canonical(account.first) ?: return false
+        if (key.userId != account.second || UseQueue.canonical(key.origin) != here) return false
+        UseQueue.enqueue(uses, published, crypto, itemId, clocks.wallMs())
+    }.getOrDefault(false)
+
     /** End the fill: the snapshot's items are let go, and an unlock whose prompt is up keeps nothing. Idempotent. */
     fun close() {
         val v = synchronized(lock) {
             generation++
+            openFor = null
             open.also { open = null }
         }
         v?.close()

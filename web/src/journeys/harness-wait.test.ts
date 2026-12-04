@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,8 +103,13 @@ describe("MailSink", () => {
     const dir = sinkDir();
     const v = virtualClock();
     const name = join(dir, "1800000000000-000001-signup_code.json");
-    writeFileSync(name, '{"template":"signup_code","to":"erin@exa');
-    v.at(2_000, () => mailFile(dir, 1, "erin@example.org", "signup_code"));
+    const whole = JSON.stringify({ template: "signup_code", to: "erin@example.org", subject: "s", text: "Your code is 123456." });
+    const half = '{"template":"signup_code","to":"erin@exa';
+    expect(whole.startsWith(half)).toBe(true);
+    writeFileSync(name, half);
+    // The writer goes on writing the same file. Appended, not rewritten: rewriting a file in place truncates it first,
+    // and on ext4 under heavy disk load that one call was measured to block for more than 5 s.
+    v.at(2_000, () => appendFileSync(name, whole.slice(half.length)));
     const sink = new MailSink(dir, v.clock);
     expect(sink.snapshot().unreadable).toEqual(["1800000000000-000001-signup_code.json"]);
     expect(sink.count("erin@example.org", "signup_code")).toBe(1);

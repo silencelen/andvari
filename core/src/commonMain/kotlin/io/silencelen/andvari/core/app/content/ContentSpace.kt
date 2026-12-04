@@ -94,7 +94,8 @@ class SpaceCheck internal constructor(
 
         private fun shortLine(s: SpaceShortfall): CopyLine = when (s.quota) {
             QuotaName.ITEMS ->
-                if (s.by == 1L) CopyLine.of(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER, s.limit.toString())
+                if (s.by == 1L && s.limit == 1L) CopyLine.of(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE)
+                else if (s.by == 1L) CopyLine.of(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER, s.limit.toString())
                 else CopyLine.of(CopyKey.SPACE_SHORT_ITEMS, s.limit.toString(), s.by.toString())
             QuotaName.OWNED_SHARED_VAULTS ->
                 if (s.limit == 1L) CopyLine.of(CopyKey.SPACE_SHORT_VAULTS_ONE)

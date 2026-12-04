@@ -188,14 +188,21 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
     /** Refused items by name, with the server's reason. */
     private fun names(items: List<RefusedItem>) = items.joinToString(", ") { "“${it.name}”" + (it.reason?.let { r -> " ($r)" } ?: "") }
 
-    /** What of the file is left out, one line per kind with its count (draft text; final wording to come). */
+    /** What of the file is left out, one line per kind with its count: the line for one at a count of one. */
     private fun leftOutLines(l: RestoreLeftOut): List<String> = listOfNotNull(
-        l.vaultsTwice.takeIf { it > 0 }?.let { "  ⟦Left out, as the file names their id twice: $it vaults⟧" },
-        l.itemsTwice.takeIf { it > 0 }?.let { "  ⟦Left out, as the file names their id twice: $it items⟧" },
-        l.itemsUnderNoVault.takeIf { it > 0 }?.let { "  ⟦Left out, in no vault the file lists: $it items⟧" },
-        l.filesUnderNoItem.takeIf { it > 0 }?.let { "  ⟦Left out, of no item the file lists: $it attached files⟧" },
-        l.sectionsUnnamed.takeIf { it > 0 }?.let { "  ⟦Not read, as nothing in the file names them: $it parts of the file⟧" },
+        leftOut(l.vaultsTwice, LEFT_OUT_VAULTS_TWICE_ONE, LEFT_OUT_VAULTS_TWICE),
+        leftOut(l.itemsTwice, LEFT_OUT_ITEMS_TWICE_ONE, LEFT_OUT_ITEMS_TWICE),
+        leftOut(l.itemsUnderNoVault, LEFT_OUT_ITEMS_UNDER_NO_VAULT_ONE, LEFT_OUT_ITEMS_UNDER_NO_VAULT),
+        leftOut(l.filesUnderNoItem, LEFT_OUT_FILES_UNDER_NO_ITEM_ONE, LEFT_OUT_FILES_UNDER_NO_ITEM),
+        leftOut(l.sectionsUnnamed, LEFT_OUT_SECTIONS_UNNAMED_ONE, LEFT_OUT_SECTIONS_UNNAMED),
     )
+
+    /** None for a count of none; [one] for one; [more] with the count in its `{0}` for two and more. */
+    private fun leftOut(n: Int, one: String, more: String): String? = when {
+        n <= 0 -> null
+        n == 1 -> "  $one"
+        else -> "  " + fill(more, n)
+    }
 
     private fun leftOutDocument(l: RestoreLeftOut) = buildJsonObject {
         put("vaultsTwice", JsonPrimitive(l.vaultsTwice)); put("itemsTwice", JsonPrimitive(l.itemsTwice)); put("itemsUnderNoVault", JsonPrimitive(l.itemsUnderNoVault))
@@ -231,12 +238,30 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         /** What the account holds changed between the preview and the run: nothing was sent. */
         const val CHANGED = "what this account holds changed after the preview was made: nothing was sent; run the command again for what is left now"
 
-        /** Draft text; final wording to come. Ids given with `--vaults` that are no vault of the file, each as it was given. */
-        fun vaultsNotInFile(ids: List<String>) =
-            "⟦--vaults names ${ids.joinToString(", ") { "“$it”" }}, which is no vault of this backup: nothing was sent or written⟧"
+        /** Ids given with `--vaults` that are no vault of the file, each as it was given, in quotes, parted by commas. */
+        fun vaultsNotInFile(ids: List<String>) = fill(VAULTS_NOT_IN_FILE, ids.joinToString(", ") { "“$it”" })
 
-        /** Draft text; final wording to come. The file's id is not the form an andvari app writes. */
-        const val FILE_ID_REFUSED = "⟦Restore: this file is refused, as its file id is not the form every andvari app writes; nothing was read or written⟧"
+        /** [vaultsNotInFile]'s line: `{0}` the ids. */
+        const val VAULTS_NOT_IN_FILE =
+            "Not among this backup's vaults, as given with --vaults: {0}. " +
+            "Nothing was restored, and nothing of the backup was sent or written."
+
+        /** The file's id is not the form an andvari app writes: refused before any record is read or written. */
+        const val FILE_ID_REFUSED =
+            "This file is refused: the id it carries is not in the form every andvari app writes. " +
+            "Nothing was read or written."
+
+        // What a file leaves out, one line per kind: `{0}` the count, two or more; the lines for one carry no count slot.
+        const val LEFT_OUT_VAULTS_TWICE = "Left out, as the file names their id twice: {0} vaults."
+        const val LEFT_OUT_ITEMS_TWICE = "Left out, as the file names their id twice: {0} items."
+        const val LEFT_OUT_ITEMS_UNDER_NO_VAULT = "Left out, in no vault the file lists: {0} items."
+        const val LEFT_OUT_FILES_UNDER_NO_ITEM = "Left out, of no item the file lists: {0} attached files."
+        const val LEFT_OUT_SECTIONS_UNNAMED = "Not read, as nothing in the file names them: {0} parts of the file."
+        const val LEFT_OUT_VAULTS_TWICE_ONE = "Left out, as the file names its id twice: 1 vault."
+        const val LEFT_OUT_ITEMS_TWICE_ONE = "Left out, as the file names its id twice: 1 item."
+        const val LEFT_OUT_ITEMS_UNDER_NO_VAULT_ONE = "Left out, in no vault the file lists: 1 item."
+        const val LEFT_OUT_FILES_UNDER_NO_ITEM_ONE = "Left out, of no item the file lists: 1 attached file."
+        const val LEFT_OUT_SECTIONS_UNNAMED_ONE = "Not read, as nothing in the file names it: 1 part of the file."
     }
 }
 

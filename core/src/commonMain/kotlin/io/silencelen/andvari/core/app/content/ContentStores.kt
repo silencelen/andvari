@@ -121,6 +121,7 @@ class ContentStores(
      * deletes it at once, and [drop] deletes it whoever's it is (the App Group holds one account's at a time).
      */
     private val fillSnapshots: FillSnapshotStore = FillSnapshotStore.None,
+    private val uses: SaveQueueStore = SaveQueueStore.None,
 ) {
     /**
      * An account's records in this process's memory. [beside]: made by an opening in memory while [disk] may hold the
@@ -212,14 +213,14 @@ class ContentStores(
         if (offlineCacheAllowed && disk != null && held == null) {
             return ContentKeeping(
                 account, movesOf(disk, prefix, account), savesOf(disk, prefix, account), disk.blobs("$prefix$FILES"),
-                disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost,
+                disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost, uses,
             )
         }
         // Nothing is removed before it is counted: what [disk] holds for the account stays where
         // it is, unread by this opening, until the policy's own run counts and removes it ([drop]) or a policy that allows
         // a copy brings it back into use. This opening keeps its records in memory.
         val h = held ?: Held(beside = disk != null).also { memory[prefix] = it }
-        return ContentKeeping(account, h.moves, h.keptSaves, h.files, h.applied, queue, fillSnapshots, lost)
+        return ContentKeeping(account, h.moves, h.keptSaves, h.files, h.applied, queue, fillSnapshots, lost, uses)
     }
 
     /**
@@ -404,11 +405,11 @@ class ContentStores(
         if (disk != null && (held == null || held.beside)) {
             return ContentKeeping(
                 account, movesOf(disk, prefix, account), savesOf(disk, prefix, account), disk.blobs("$prefix$FILES"),
-                disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost,
+                disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost, uses,
             )
         }
         val h = held ?: Held().also { memory[prefix] = it }
-        return ContentKeeping(account, h.moves, h.keptSaves, h.files, h.applied, queue, fillSnapshots, lost)
+        return ContentKeeping(account, h.moves, h.keptSaves, h.files, h.applied, queue, fillSnapshots, lost, uses)
     }
 
     /**
@@ -474,6 +475,13 @@ class ContentStores(
                 CaughtLoginsGo.NONE -> runCatching { queue.publish(null) }
                 CaughtLoginsGo.THE_ACCOUNTS -> dropCaught(origin) { it == userId }
                 CaughtLoginsGo.THE_SERVERS -> dropCaught(origin) { true }
+            }
+            // The uses the AutoFill extension queued go as the captures do; they have no key of their own.
+            when (caught) {
+                CaughtLoginsGo.ALL -> runCatching { uses.clear() }
+                CaughtLoginsGo.NONE -> Unit
+                CaughtLoginsGo.THE_ACCOUNTS -> dropUses(origin) { it == userId }
+                CaughtLoginsGo.THE_SERVERS -> dropUses(origin) { true }
             }
         }
         runCatching { fillSnapshots.delete() }
@@ -640,6 +648,20 @@ class ContentStores(
         val published = runCatching { queue.publication() }.getOrNull() ?: return
         val key = io.silencelen.andvari.core.app.SaveQueue.decodePublication(published)
         if (key == null || (io.silencelen.andvari.core.client.OriginCanon.canonicalOrigin(key.origin) == here && going(key.userId))) runCatching { queue.publish(null) }
+    }
+
+    /** The queued uses filed for an account at [origin] whose id [going] takes go, as [dropCaught] takes the captures. */
+    private fun dropUses(origin: String, going: (String) -> Boolean) {
+        val here = io.silencelen.andvari.core.client.OriginCanon.canonicalOrigin(origin)
+        val entries = try {
+            uses.entriesStrict()
+        } catch (e: Exception) {
+            null
+        }
+        for ((id, bytes) in entries.orEmpty()) {
+            val e = QueueEntries.decode(bytes) ?: continue
+            if (e.origin == here && going(e.userId)) runCatching { uses.remove(id) }
+        }
     }
 
     private fun deleteDisk(disk: KeptStorage, prefix: String, keepsUnsaved: Boolean) {

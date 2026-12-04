@@ -1670,6 +1670,9 @@ enum class CopyKey(
     /** [SPACE_SHORT_ITEMS] when the work would go one item over: {0} the limit of items. */
     SPACE_SHORT_ITEMS_ONE_OVER("This didn't start: it would go 1 item over your account's limit of {0} items on this server. Delete items you no longer need, or ask the operator to raise the limit."),
 
+    /** [SPACE_SHORT_ITEMS_ONE_OVER] where the account's limit of items is 1, so the limit is said in its one-form. */
+    SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE("This didn't start: it would go 1 item over your account's limit of 1 item on this server. Delete items you no longer need, or ask the operator to raise the limit."),
+
     /** [SPACE_SHORT_VAULTS] when the server allows one shared vault and the account owns it. */
     SPACE_SHORT_VAULTS_ONE("This didn't start: your account already owns 1 shared vault, the most this server allows, so a new one can't be made. Delete it if you no longer need it, or ask the operator to raise the limit."),
 

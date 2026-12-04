@@ -1529,6 +1529,27 @@ const val LATER_STEP_UNUSABLE = "The server at {0} answered the device link, but
 const val SIGN_IN_UNUSABLE = "The server at {0} answered the sign-in, but this device couldn't use the answer, so you're not " +
     "signed in. Try again later; if it keeps happening, tell the operator."
 
+/** The card check's verdict ([io.silencelen.andvari.core.client.pin.CardFirst.refusal]) where the server serves no card. */
+const val CARD_WITHHELD = "withheld"
+
+/**
+ * A saved session's reopening held back on this device because the server at the pinned address serves no identity
+ * card (the card check's verdict "withheld"): only the card's read left, and the saved session is kept as it was.
+ * `{0}` is the server's address.
+ */
+const val SESSION_CARD_NOT_SERVED =
+    "The server at {0} isn't showing any identity card, so andvari-cli sent it nothing that signs you in and stopped this command. " +
+    "This device keeps your saved session as it was."
+
+/**
+ * A sign-in held back on this device because the server at the pinned address serves no identity card (the card
+ * check's verdict "withheld"): its first step never left, so nothing was derived from the password or sent with it.
+ * `{0}` is the server's address.
+ */
+const val SIGN_IN_CARD_NOT_SERVED =
+    "The server at {0} isn't showing any identity card, so andvari-cli sent it nothing that signs you in: nothing was worked out from your password, and nothing was sent with it. " +
+    "You're not signed in."
+
 /** The message key of a recovery, a registration or a device link stopped because this home keeps another account at that server. */
 const val KEY_ANOTHER_ACCOUNT_KEPT = "another_account_kept"
 

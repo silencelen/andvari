@@ -64,6 +64,12 @@ interface SaveQueueStore {
     /** Remove every entry and the key. */
     fun clear()
 
+    /**
+     * How many entries there are. A store another process writes to counts them without reading or removing any
+     * ([UseQueue.enqueue] asks it from the AutoFill extension).
+     */
+    fun count(): Int = entries().size
+
     /** A host with no extension that saves. */
     object None : SaveQueueStore {
         override fun publication(): ByteArray? = null
@@ -72,6 +78,7 @@ interface SaveQueueStore {
         override fun add(id: String, bytes: ByteArray) = false
         override fun remove(id: String) {}
         override fun clear() {}
+        override fun count(): Int = 0
     }
 }
 
@@ -102,6 +109,8 @@ class InMemorySaveQueue : SaveQueueStore {
         key = null
         map.clear()
     }
+
+    override fun count(): Int = map.size
 }
 
 /** How queuing a captured login ended. */

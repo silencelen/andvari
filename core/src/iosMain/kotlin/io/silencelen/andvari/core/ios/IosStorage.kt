@@ -427,6 +427,14 @@ internal class FileSaveQueue(private val dir: String) : SaveQueueStore, StrictSa
 
     private fun names(): List<String> = runCatching { fm.contentsOfDirectoryAtPath(dir, error = null)?.mapNotNull { it as? String } }.getOrNull().orEmpty()
 
+    /**
+     * The names in the directory that are entries, counted from the listing alone: no entry is read or removed, so the
+     * AutoFill extension can bound the queue of uses with it.
+     */
+    override fun count(): Int = names().count { name ->
+        name != KEY_FILE && name.startsWith(ENTRY_PREFIX) && name.endsWith(ENTRY_SUFFIX) && SaveQueue.validId(name.removePrefix(ENTRY_PREFIX).removeSuffix(ENTRY_SUFFIX))
+    }
+
     override fun publication(): ByteArray? = runCatching { fm.contentsAtPath("$dir/$KEY_FILE")?.toByteArray() }.getOrNull()
 
     override fun publish(bytes: ByteArray?) {

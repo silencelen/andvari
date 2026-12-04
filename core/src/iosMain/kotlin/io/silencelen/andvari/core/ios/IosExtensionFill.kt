@@ -17,7 +17,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * The fill of the iPhone's AutoFill extension and the Safari extension's native handler, by the new path's rules: the
  * shared [ExtensionFill] over the record the app hands its extensions, the fill snapshot and the save queue in the App
  * Group, and the Face ID key wrap. It holds no token, takes no transport and sends nothing; it never writes the record,
- * never writes or deletes the fill snapshot, and never destroys a platform key (all of that is [ExtensionFill]'s).
+ * never writes or deletes the fill snapshot, and never destroys a platform key (all of that is [ExtensionFill]'s). What it
+ * writes to the App Group is new entries of the save queue and of the queue of uses, each sealed to the account's
+ * published key.
  *
  * COMPILED, NEVER RUN: everything here compiles for both iPhone targets on Linux against Apple's interfaces; nothing of
  * it has been linked or run.
@@ -71,6 +73,13 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
      */
     fun queueSave(site: String, username: String, password: String): SaveQueued = fill.queueSave(site, username, password, SOURCE)
 
+    /**
+     * Queue a use of [itemId], filled now, for the app to record at its next read of the queues ([ExtensionFill.queueUse]):
+     * only while open and for an item the open copy holds. True once written. Never throws, and the fill never waits on
+     * it or changes with it.
+     */
+    fun queueUse(itemId: String): Boolean = fill.queueUse(itemId)
+
     /** End the fill: the snapshot's items are let go, and an unlock whose prompt is up keeps nothing. Idempotent. */
     fun close() = fill.close()
 
@@ -122,18 +131,20 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
         internal fun savesFolderIn(layout: IosAppLayout): String? = layout.saveQueueDir
 
         /**
-         * The entry over [layout]'s group folder: the record, the fill snapshot and the save queue with the protection
-         * classes the app gives them, the extensions' Face ID key wrap ([IosAppSeam.extensionFaceIdKeyWrap]) with the
-         * app's words, and one crypto provider shared by the wrap and the fill. Null with no group folder or on a fault.
+         * The entry over [layout]'s group folder: the record, the fill snapshot, the save queue and the queue of uses with
+         * the protection classes the app gives them, the extensions' Face ID key wrap ([IosAppSeam.extensionFaceIdKeyWrap])
+         * with the app's words, and one crypto provider shared by the wrap and the fill. Null with no group folder or on a
+         * fault.
          */
         internal fun over(layout: IosAppLayout): IosExtensionFill? {
             val record = layout.fillUnlockPath ?: return null
             val snapshot = layout.fillSnapshotPath ?: return null
             val saves = layout.saveQueueDir ?: return null
-            return runCatching { built(layout, record, snapshot, saves) }.getOrNull()
+            val uses = layout.useQueueDir ?: return null
+            return runCatching { built(layout, record, snapshot, saves, uses) }.getOrNull()
         }
 
-        private fun built(layout: IosAppLayout, record: String, snapshot: String, saves: String): IosExtensionFill {
+        private fun built(layout: IosAppLayout, record: String, snapshot: String, saves: String, uses: String): IosExtensionFill {
             val crypto = createCryptoProvider()
             return IosExtensionFill(
                 ExtensionFill(
@@ -143,6 +154,7 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
                     saves = FileSaveQueue(saves),
                     wrap = IosAppSeam.extensionFaceIdKeyWrap(layout, crypto, IosHostChoices::faceIdWords),
                     clocks = IosClocks,
+                    uses = FileSaveQueue(uses),
                 ),
             )
         }

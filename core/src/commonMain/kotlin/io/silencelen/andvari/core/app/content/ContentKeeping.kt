@@ -42,6 +42,12 @@ class ContentKeeping(
     val fill: FillSnapshotStore = FillSnapshotStore.None,
     /** Changes a lock overtook before they were kept, for the next unlock to say; in this process's memory only. */
     val unsaved: UnsavedAtLock = UnsavedAtLock(),
+    /**
+     * The uses the iPhone's AutoFill extension queued for the items it filled ([io.silencelen.andvari.core.app.UseQueue]),
+     * beside [queue] in the App Group; [SaveQueueStore.None] on a host with no such extension. The content records them
+     * where it reads [queue] ([ContentUses]), and they go with [queue].
+     */
+    val uses: SaveQueueStore = SaveQueueStore.None,
 ) {
     /**
      * The person's own act ([why]: sign-out, "Forget this server", account deletion, a policy that forbids an offline
@@ -55,7 +61,10 @@ class ContentKeeping(
         runCatching { files.clear() }
         runCatching { applied.delete() }
         // Logins the phone caught stay through a policy's wipe until the person answers them.
-        if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) runCatching { queue.clear() }
+        if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) {
+            runCatching { queue.clear() }
+            runCatching { uses.clear() }
+        }
         runCatching { fill.delete() }
     }
 }

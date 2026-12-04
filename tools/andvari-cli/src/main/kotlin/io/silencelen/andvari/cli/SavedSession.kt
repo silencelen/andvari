@@ -218,7 +218,9 @@ class SavedSessions(private val secure: DeviceState) {
         if (served.originStopped || card != null) {
             password.fill('\u0000')
             val access = host.access(origin)
-            throw if (access == io.silencelen.andvari.core.client.pin.OriginAccess.OPEN && card != null) CliError("the server's identity card does not verify: $card")
+            // "withheld" is the verdict where no card is served at all; any other verdict keeps naming itself.
+            throw if (access == io.silencelen.andvari.core.client.pin.OriginAccess.OPEN && card == CARD_WITHHELD) CliError(fill(SESSION_CARD_NOT_SERVED, origin))
+                else if (access == io.silencelen.andvari.core.client.pin.OriginAccess.OPEN && card != null) CliError("the server's identity card does not verify: $card")
                 else stoppedError(origin, access)
         }
         val ended = refreshRefused?.takeIf { Host.endsSession(it) }

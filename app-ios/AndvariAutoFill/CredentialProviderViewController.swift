@@ -6,6 +6,7 @@ import UIKit
 /// System AutoFill (design 2026-11-09, "AutoFill"). Fill only: this process never contacts the server and never
 /// runs the password KDF. It reads the app's encrypted snapshot from the App Group, unlocks it with Face ID through
 /// the same Secure Enclave key and gates as the app's quick unlock, hands iOS the one credential, and zeroes the keys.
+/// A fill queues a use of the item for the app to record, sealed to the account's published key.
 final class CredentialProviderViewController: ASCredentialProviderViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
     private enum Mode {
         case list
@@ -282,6 +283,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 fail(.credentialIdentityNotFound)
                 return
             }
+            // The fill is one use of the item: queued for the app to record, and nothing here waits on it.
+            _ = vault.queueUse(itemId: itemId)
             finished = true
             extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code))
             return
@@ -290,6 +293,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             fail(.credentialIdentityNotFound)
             return
         }
+        _ = vault.queueUse(itemId: itemId)
         finished = true
         extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: credential.username, password: credential.password))
     }
