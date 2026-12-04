@@ -102,10 +102,10 @@ internal fun LinkDevicePasswordScreen(model: TrustModel, s: AppSnapshot, screen:
         WindowHead(screen.prompt.title?.let { UiText.of(it) }, screen.prompt.instance)
         if (!screen.codeNeeded) {
             SecretField(UiText.ph(Placeholder.PASSWORD_FIELD), password, onEnter = { submitPassword() }) { password = it }
-            Main(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = password.isNotEmpty() && !s.busy, busy = s.busy) { submitPassword() }
+            Main(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = password.isNotEmpty() && !s.busy, busy = s.busy) { submitPassword() }
         } else {
             Field(UiText.ph(Placeholder.TWO_STEP_CODE_FIELD), code, mono = true, onEnter = { submitCode() }) { code = it }
-            Main(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = code.isNotBlank() && !s.busy, busy = s.busy) { submitCode() }
+            Main(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = code.isNotBlank() && !s.busy, busy = s.busy) { submitCode() }
         }
         SaidHere(model, s)
         Quieter(UiText.ph(Placeholder.START_OVER), enabled = !s.busy) { model.act { entry.startOver() } }

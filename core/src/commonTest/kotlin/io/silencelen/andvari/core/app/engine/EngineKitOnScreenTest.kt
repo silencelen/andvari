@@ -93,7 +93,8 @@ class EngineKitOnScreenTest {
         // Every kit has the warning; where no thirty seconds are left, the line of its own that names the limit.
         assertEquals(if (warned) CopyKey.KIT_IDLE_WARNING else CopyKey.KIT_IDLE_WARNING_SHORT, kit.idleWarningLine, "$where: every kit has the warning")
         val line = assertNotNull(kit.idleWarning, where)
-        assertEquals(kit.idleWarningLine, line.key, where)
+        // At one second, the short line's words for one.
+        assertEquals(if (limitMs == 1_000L) CopyKey.KIT_IDLE_WARNING_SHORT_ONE else kit.idleWarningLine, line.key, where)
         assertEquals(if (warned) emptyList() else listOf(((limitMs + 999) / 1000).toString()), line.values, "$where: the limit, never 30 where untrue")
     }
 

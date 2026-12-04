@@ -402,7 +402,8 @@ enum class MoveStage { REMOVE_MEMBER, CREATE_VAULT, TRANSFER_ITEMS, ADD_MEMBERS,
  * A move that stopped at [stage]: every step before it completed. Every item is still in the old vault, which nothing
  * before the last step changes; [copied] of [total] are also in the new vault [toVaultName]. [result] is what the step
  * came to (for a refusal for space, [VaultActionResult.OUT_OF_SPACE]). [line] says so: {0} the new vault's name, {1}
- * the old vault's name, {2} [copied], {3} [total].
+ * the old vault's name, {2} [copied], {3} [total]; where [copied] is one and the line has words for one, those
+ * ([CopyKey.MOVE_OLD_VAULT_FROZEN_ONE] for [CopyKey.MOVE_OLD_VAULT_FROZEN]).
  */
 class MoveStop internal constructor(
     val stage: MoveStage,
@@ -410,8 +411,10 @@ class MoveStop internal constructor(
     val copied: Int,
     val total: Int,
     val result: VaultActionResult,
-    val line: CopyKey,
-)
+    line: CopyKey,
+) {
+    val line: CopyKey = line.forCount(copied)
+}
 
 /**
  * A move that finished with the old vault kept ([oldKept]): [copied] items are in the new vault [toVaultName], and

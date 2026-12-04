@@ -689,6 +689,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     KIT_RETRY("make the kit again", words = "Make the kit again"),
     KIT_SHOW_AGAIN("show the kit again", words = "Show the kit again"),
     KIT_SAVED_NEXT("I have saved it", words = "I've saved my kit"),
+    KIT_PRINT("print or save as PDF", words = "Print or save as PDF"),
+    // The Android app's sentence of this place names Android's print service, which is not true of an iPhone.
+    KIT_PRINT_HANDS_OVER_IPHONE("what printing hands over: the kit goes to the phone's own print panel and to the printer or the PDF the person picks; a print job that waits or fails may keep a copy there until it is cancelled; andvari writes no file of its own"),
     KIT_GROUP_FIELD("group", words = "Group {0}"),
     KIT_CONFIRM("confirm", words = "Confirm"),
     KIT_FAILED_TRIES("wrong tries", words = "Tries used: {0} of 3"),

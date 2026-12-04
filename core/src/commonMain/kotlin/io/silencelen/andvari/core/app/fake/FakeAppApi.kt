@@ -22,6 +22,7 @@ import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.ContactsScreen
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
+import io.silencelen.andvari.core.app.forCount
 import io.silencelen.andvari.core.app.DeletionBlockerKind
 import io.silencelen.andvari.core.app.DeletionBlockerRow
 import io.silencelen.andvari.core.app.DeletionPlan
@@ -1756,7 +1757,7 @@ open class FakeAppApi(
                         v.lateCopied?.let { io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_COPIED, it.toString(), into) },
                         // As the engine: no deletion is carried for now; each one waiting is kept, counted and said.
                         deletionsKept = v.deletionsKept,
-                        keptLine = if (v.deletionsKept > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_DELETIONS_KEPT, v.deletionsKept.toString(), into) else null,
+                        keptLine = if (v.deletionsKept > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_DELETIONS_KEPT.forCount(v.deletionsKept), v.deletionsKept.toString(), into) else null,
                     )
                 }
             },

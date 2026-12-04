@@ -85,6 +85,9 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
     /** Every member below throws. */
     var membersThrow = false
 
+    /** The one member below, by its name, that throws while every other one answers (null: none of them alone). */
+    var throwing: String? = null
+
     /** How often the snapshot was read: a call that loops on a fault reads it without end. */
     var reads = 0
 
@@ -107,6 +110,7 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         failing = 0
         failWhen = null
         membersThrow = false
+        throwing = null
     }
 
     override val snapshot: AppSnapshot
@@ -123,7 +127,7 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
 
     private inline fun <T> member(name: String, real: () -> T): T {
         asked += name
-        if (membersThrow) throw IllegalStateException("the engine's fault")
+        if (membersThrow || name == throwing) throw IllegalStateException("the engine's fault")
         return real()
     }
 
@@ -153,6 +157,7 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
                 contentOver = c
                 contentHanded = object : VaultContent by c {
                     override fun dismissNotice() = member("content.dismissNotice") { c.dismissNotice() }
+                    override fun noticeShown(token: Long) = member("content.noticeShown") { c.noticeShown(token) }
                 }
             }
             return contentHanded

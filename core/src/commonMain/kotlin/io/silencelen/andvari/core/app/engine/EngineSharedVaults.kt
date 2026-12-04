@@ -6,6 +6,8 @@ import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.ContactRow
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.forCount
+import io.silencelen.andvari.core.app.manyForm
 import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.MembersScreen
 import io.silencelen.andvari.core.app.MoveEverythingScreen
@@ -462,12 +464,12 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             val shown = storedNotices[id]?.takeIf {
                 it.oldName == oldName && it.intoName == newName && it.added == added && it.changed == changed && it.canCopy == canCopy &&
                     it.copiedLine == copiedLine && it.deletionsCarried == carried && it.deletionsKept == kept && it.deletedThere == there &&
-                    it.keptBesideLines.map { l -> l.key to l.values.first().toInt() } == beside
+                    it.keptBesideLines.map { l -> l.key.manyForm() to l.values.first().toInt() } == beside
             }
-            val carriedLine = if (carried > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_DELETIONS_CARRIED, carried.toString(), newName) else null
-            val keptLine = if (kept > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_DELETIONS_KEPT, kept.toString(), newName) else null
-            val besideLines = beside.map { (key, n) -> io.silencelen.andvari.core.app.CopyLine.of(key, n.toString(), newName) }
-            val thereLine = if (there > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_DELETED_THERE, there.toString(), newName) else null
+            val carriedLine = if (carried > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_DELETIONS_CARRIED.forCount(carried), carried.toString(), newName) else null
+            val keptLine = if (kept > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_DELETIONS_KEPT.forCount(kept), kept.toString(), newName) else null
+            val besideLines = beside.map { (key, n) -> io.silencelen.andvari.core.app.CopyLine.of(key.forCount(n), n.toString(), newName) }
+            val thereLine = if (there > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_DELETED_THERE.forCount(there), there.toString(), newName) else null
             out += shown ?: io.silencelen.andvari.core.app.MoveStoredNotice(id, oldName, target, newName, added, changed, canCopy, line, copiedLine, carried, carriedLine,
                 kept, keptLine, besideLines, there, thereLine)
                 .also { storedNotices[id] = it }
@@ -1170,7 +1172,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
     private fun frozenMoveLine(v: EngineVault, id: String, name: String?): io.silencelen.andvari.core.app.CopyLine? {
         val run = runFor(v, id)?.takeIf { it.deleteSent && !it.storedOutside } ?: return null
         if (v.logs.status(id) !is VaultLogStatus.Frozen || runOf == id) return null
-        return io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_FROZEN_CLOSE, newNameOf(v, run), name.orEmpty(), run.copied.size.toString())
+        return io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_FROZEN_CLOSE.forCount(run.copied.size), newNameOf(v, run), name.orEmpty(), run.copied.size.toString())
     }
 
     override fun closeFrozenMove(vault: SharedVaultRow): VaultActionResult {
@@ -1256,7 +1258,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         val stop = run?.stop
         val adds = (if (sourceStays) members.filter { it.ticked } else members).mapTo(HashSet()) { it.userId }
         // A run stopped because the old vault froze offers no fresh start: the old vault is read-only here for good.
-        val fresh = run != null && !running && !run.deleteSent && stop?.line != CopyKey.MOVE_OLD_VAULT_FROZEN && !resumable(v, run, adds)
+        val fresh = run != null && !running && !run.deleteSent && stop?.line?.manyForm() != CopyKey.MOVE_OLD_VAULT_FROZEN && !resumable(v, run, adds)
         return MoveEverythingScreen(
             row, sourceStays, members, shortOfSpace = id in outOfSpace || stop?.result == VaultActionResult.OUT_OF_SPACE, running = running,
             copied = copied, total = total, removing = removing, ticksOffered = sourceStays, unreadable = unreadable, oldVaultKept = kept,
@@ -2383,7 +2385,9 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         val lines = n.lines.mapNotNull { l ->
             val key = NOTE_LINES.firstOrNull { it.name == l.key } ?: return@mapNotNull null
             if (!noteLineShaped(key, l.values, n.memberId != null && n.memberKey != null)) return@mapNotNull null
-            io.silencelen.andvari.core.app.CopyLine(key, l.values.map { it?.toString() ?: name })
+            // A count of one is said in the line's one-form; the record keeps the many-form's name and the count.
+            val count = l.values.firstNotNullOfOrNull { it } ?: 0L
+            io.silencelen.andvari.core.app.CopyLine(key.forCount(count), l.values.map { it?.toString() ?: name })
         }
         if (lines.isEmpty()) {
             kept.shown = null

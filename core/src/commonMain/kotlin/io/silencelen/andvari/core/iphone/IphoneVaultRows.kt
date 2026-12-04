@@ -36,7 +36,8 @@ import io.silencelen.andvari.core.app.content.VaultSyncState
  * model holds the Password health page of this content ([IphoneTrustModel.healthOnShow]) and the content its health view
  * ([ContentState.health]), that page ([IphoneHealthRows]); else, while the model holds the Settings page of this content
  * ([IphoneTrustModel.settingsOnShow]), that page ([settingsRows]); else, while the model holds the Sharing page of this
- * content ([IphoneTrustModel.sharingOnShow]), that page ([IphoneSharingRows]). Only what the engine's summary of an item gives is drawn ([ItemSummary]), never a secret, and
+ * content ([IphoneTrustModel.sharingOnShow]), that page ([IphoneSharingRows]). Each of those pages, the import's and the export's too, stands under the same rows
+ * the list has above its search ([above], [openVaultLines]). Only what the engine's summary of an item gives is drawn ([ItemSummary]), never a secret, and
  * only while the vault is open: the content the model hands goes at a lock, a sign-out or a session's end, and so does
  * everything this list drew of it. The list's key carries the number of the vault's opening ([keyMark]), so that a search
  * typed, or a press kept, in one opening is never read or acted on in the next.
@@ -269,6 +270,7 @@ internal object IphoneVaultRows {
         val csvImport = content?.state?.csvImport
         if (content != null && csvImport != null) {
             rows += above(form, model, s, actions)
+            rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneImportRows.rows(form, content.state, csvImport, actions)
             rows += lockPress(form, s, actions)
             return rows
@@ -277,12 +279,14 @@ internal object IphoneVaultRows {
         val exporting = content?.state?.exporting
         if (content != null && exporting != null) {
             rows += above(form, model, s, actions)
+            rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneExportRows.rows(form, exporting, model.exportOpeningNow(), model.exportFileMaking, model.exportFileRuns, actions)
             rows += lockPress(form, s, actions)
             return rows
         }
         if (content != null && onShow != null) {
             rows += above(form, model, s, actions)
+            rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneItemRows.rows(form, content, onShow, s.busy, actions)
             rows += lockPress(form, s, actions)
             return rows
@@ -291,6 +295,7 @@ internal object IphoneVaultRows {
         val adding = model.addingOnShow()
         if (content != null && adding != null) {
             rows += above(form, model, s, actions)
+            rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneItemNewRows.rows(form, content, adding, s.busy, actions)
             rows += lockPress(form, s, actions)
             return rows
@@ -299,6 +304,7 @@ internal object IphoneVaultRows {
         val trash = content?.state?.trash
         if (content != null && trash != null) {
             rows += above(form, model, s, actions)
+            rows += openVaultLines(form, model, s, content.state, actions)
             rows += trashRows(form, model, content.state, trash, s, actions)
             rows += lockPress(form, s, actions)
             return rows
@@ -308,6 +314,7 @@ internal object IphoneVaultRows {
         val health = content?.state?.health
         if (content != null && health != null && model.healthOnShow()) {
             rows += above(form, model, s, actions)
+            rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneHealthRows.rows(form, content.state, health, s, actions)
             return rows
         }
@@ -315,12 +322,14 @@ internal object IphoneVaultRows {
         val account = s.account
         if (content != null && account != null && model.settingsOnShow()) {
             rows += above(form, model, s, actions)
+            rows += openVaultLines(form, model, s, content.state, actions)
             rows += settingsRows(form, model, account, s, content.state, model.backupSaid, actions)
             return rows
         }
         // The import's first page of this content stands in place of the search, the items and the Add.
         if (content != null && model.importSourceOnShow()) {
             rows += above(form, model, s, actions)
+            rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneImportRows.sourceRows(form, model.importHelpOpen, model.importSourceSaid, s.busy, actions)
             rows += lockPress(form, s, actions)
             return rows
@@ -328,6 +337,7 @@ internal object IphoneVaultRows {
         // The Sharing page of this content stands in place of the search, the items and the Add, drawn from this snapshot.
         if (content != null && account != null && model.sharingOnShow()) {
             rows += above(form, model, s, actions)
+            rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneSharingRows.rows(form, account, actions)
             rows += lockPress(form, s, actions)
             return rows
@@ -340,8 +350,7 @@ internal object IphoneVaultRows {
         val vault = effectiveVault(model.listVault, state?.vaults.orEmpty())
         val items = listView(searched, model.listByRecent, model.listKind, vault)
         rows += above(form, model, s, actions, bare = true, handed = state, read = read)
-        rows += accountLines(s)
-        if (state != null) rows += contentNoticeRows(form, model, state, actions)
+        rows += openVaultLines(form, model, s, state, actions)
         if (state != null) rows += stateLines(form, model, state, rows.any { it.id == STOPPED }, s, actions)
         rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.PLAIN, false, false, false, true, null)
         if (state != null) rows += controlRows(form, model, s, actions)
@@ -381,7 +390,20 @@ internal object IphoneVaultRows {
     }
 
     /**
-     * The account's lines Android draws above the open vault's items, after the lines of [above], each one quiet line in
+     * What Android draws above every screen of the open vault, after the lines of [above]: the account's lines
+     * ([accountLines]), then the content's own notice with its Close ([contentNoticeRows]) where a content's [state]
+     * stands. The list and every other page of the open vault draw these same rows under the same ids: a notice that
+     * arrives while any page stands is drawn on that page, and as the pages share the list's key, a Close drawn on one
+     * page and pressed on another acts only as that page's Close of the same notice.
+     */
+    private fun openVaultLines(form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, state: ContentState?, actions: IphoneActions): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>(accountLines(s))
+        if (state != null) rows += contentNoticeRows(form, model, state, actions)
+        return rows
+    }
+
+    /**
+     * The account's lines Android draws above the open vault's screens, after the lines of [above], each one quiet line in
      * the shared code's words: while live updates are not connected, the line the shared code hands for it
      * ([io.silencelen.andvari.core.app.LiveUpdates.line]); then, in the vaults' order, the line of each vault that is
      * read only here while a move's deletion of it waits ([io.silencelen.andvari.core.app.SharedVaultRow.readOnlyLine]),

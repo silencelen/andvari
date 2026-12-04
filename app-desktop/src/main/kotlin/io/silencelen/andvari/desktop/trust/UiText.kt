@@ -114,10 +114,12 @@ sealed class UiText {
 /**
  * A wait the server named, in seconds, as a length of time a person reads: seconds under two minutes, then minutes, then
  * hours (each rounded up, so the wait said is never shorter than the server's); "a while" where none was named (0 or
- * less). The desktop's one helper for a wait: every line with a server's wait fills its value with this.
+ * less); one second has its own words. The desktop's one helper for a wait: every line with a server's wait fills its
+ * value with this.
  */
 internal fun waitText(seconds: Int): UiText = when {
     seconds <= 0 -> UiText.ph(Placeholder.WAIT_A_WHILE)
+    seconds == 1 -> UiText.ph(Placeholder.WAIT_ONE_SECOND)
     seconds < 120 -> UiText.ph(Placeholder.WAIT_SECONDS, seconds.toString())
     seconds < 2 * 3600 -> UiText.ph(Placeholder.WAIT_MINUTES, ((seconds + 59) / 60).toString())
     else -> UiText.ph(Placeholder.WAIT_HOURS, ((seconds + 3599) / 3600).toString())
@@ -137,8 +139,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     RESERVED_COPY("reserved copy key"),
     REFUSAL("result without wording", words = "andvari couldn't do that."),
     TROUBLE("trouble without wording"),
-    TROUBLE_UNREACHABLE("the server did not answer: check the connection and try again"),
-    TROUBLE_TOO_MANY("the server refused this as one of too many requests for now: try again after (the wait); never “unreachable”"),
+    TROUBLE_UNREACHABLE("the server did not answer: check the connection and try again", words = "The server didn't answer. Check your connection and try again."),
+    TROUBLE_TOO_MANY("the server refused this as one of too many requests for now: try again after (the wait); never “unreachable”", words = "The server asks you to wait {0} before trying again."),
     BACK("back", words = "Back"),
     START_OVER("start over", words = "Start over"),
     CONTINUE("continue", words = "Continue"),
@@ -146,7 +148,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     DISMISS("dismiss", words = "Close"),
     OPEN_SECTION("open this section", words = "Open"),
     CHECKING_PASSWORD("checking the master password; this takes a few seconds", words = "Checking your master password. This takes a few seconds."),
-    NOT_NOW("not now"),
+    NOT_NOW("not now", words = "Not now"),
     TRY_AGAIN("try again", words = "Try again"),
 
     // ---- fields ----
@@ -155,17 +157,21 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     NEW_PASSWORD_FIELD("new master password", words = "New master password"),
     NEW_PASSWORD_AGAIN_FIELD("new master password again", words = "Type it again"),
     PASSWORDS_DIFFER("the two passwords differ", words = "The two passwords don't match."),
+    STRENGTH_TOO_WEAK("strength line below the master-password floor (the strength word)", words = "Too weak for a master password ({0}) — mix length with upper/lower case, digits, or symbols."),
+    STRENGTH_WEAKER_THAN_IT_LOOKS("strength line where a pattern cost a score (the strength word)", words = "strength: {0} — weaker than it looks"),
+    STRENGTH_LABEL("strength line above the floor (the strength word)", words = "strength: {0}"),
+    STRENGTH_NON_ASCII("strength advice: the password holds characters outside ASCII", words = "contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it"),
     CODE_FIELD("six-digit code", words = "6-digit code"),
     TWO_STEP_CODE_FIELD("two-step sign-in code", words = "Code from your authenticator app"),
     SERVER_ADDRESS_FIELD("server address", words = "Server address"),
     DISPLAY_NAME_FIELD("your name, as people you connect with will see it", words = "Your name"),
     DISPLAY_NAME_HINT("under the name field: people you connect with see this name", words = "People you connect with see this name."),
     LINK_FIELD("paste a link here", words = "Paste the link here"),
-    LINK_NAME_TITLE("title of the window that asks for the name your links carry"),
+    LINK_NAME_TITLE("title of the window that asks for the name your links carry", words = "Your name in links"),
     LINK_NAME_FIELD("the name the other person will see", words = "Your name"),
     // The eye button's name for a screen reader, with the field's name in it (the line "Show {0}").
-    SHOW_FIELD_NAMED("the eye button's name for a screen reader: show (the field's name)"),
-    HIDE_FIELD_NAMED("the eye button's name for a screen reader, once the field is shown: hide (the field's name)"),
+    SHOW_FIELD_NAMED("the eye button's name for a screen reader: show (the field's name)", words = "Show {0}"),
+    HIDE_FIELD_NAMED("the eye button's name for a screen reader, once the field is shown: hide (the field's name)", words = "Hide {0}"),
 
     // ---- first screen and entry ----
     NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "The server signed this device out. That happens when this device is removed from your account, when your master password is changed or reset on another device, or when the operator turns your account off. To use your account here, sign in again."),
@@ -178,13 +184,12 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     VERIFY_CODE("verify", words = "Verify"),
     CREATE_ACCOUNT_BUTTON("create account", words = "Create account"),
     INVITED_BY("invited by", words = "Invited by {0} (as they call themselves)"),
-    SIGN_IN_BUTTON("sign in"),
     PUBLIC_INSTANCE_CHOICE("the public instance", words = "andvari"),
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
     OPERATOR_KEY("operator key", words = "Operator key"),
     FOLLOW_MOVE("follow the move", words = "Use the new address"),
     FORGET_OTHER_SERVER("forget the server at the new address", words = "Forget the server at the new address"),
-    FORGET_DELETES_COPY_MOVE_UNFINISHED("under a server move not finished yet, where nothing of the copy is read: forget this server removes it from this computer, including changes that have not synced; your account on the server is not affected"),
+    FORGET_DELETES_COPY_MOVE_UNFINISHED("under a server move not finished yet, where nothing of the copy is read: forget this server removes it from this computer, including changes that have not synced; your account on the server is not affected", words = "Forget this server removes what andvari has on this device for it, including changes that haven't reached the server. While the move isn't finished, that copy can't be opened here. Your account on the server is not affected."),
     FORGET_DELETES_COPY("forgetting this server deletes this computer's copy of the account", words ="What andvari has on this device stays readable until you forget this server. Forget this server removes it from this device, including changes that haven't synced. Your account on the server is not affected."),
     RECOVER_THERE("recover at the address the card names", words = "Recover at the address on its identity card"),
     // ---- screen capture on this computer ----
@@ -199,7 +204,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
 
     // ---- a server set up from this computer (§6.7) ----
     OWN_SERVER_TAKES_SETUP_LINK("this field also takes the setup link your server printed, to set the server up from this computer", words = "You can also paste the setup link your server printed, to set it up from this computer."),
-    CREATE_AS_OPERATOR("this account becomes the operator of this server (its name)"),
+    CREATE_AS_OPERATOR("this account becomes the operator of this server (its name)", words = "This account becomes the operator of {0}."),
     SETUP_TITLE("setting up this server (its name)", words = "Setting up {0}"),
     SETUP_SIGNING("signing this server's identity card on this computer and uploading it", words = "Signing the server's identity card on this computer and uploading it…"),
     SETUP_FINISHED("this server is set up: this computer signed its identity card, the server took it, and it is pinned here", words = "This server is set up. This computer signed its identity card, the server accepted it, and this computer keeps it."),
@@ -226,7 +231,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     KIT_RETRY("make the kit again", words = "Make the kit again"),
     KIT_PRINT("print", words = "Print"),
     KIT_PRINT_FAILED("the kit could not be printed", words = "The kit wasn't printed ({0}). Try again."),
-    KIT_PRINT_STOPPED_BY_LOCK("said on the screen the app returns to when the lock stopped a print of the kit (Print pressed in the system's print dialog after the app locked, or the lock came while the page was printing): the lock stopped the print, so nothing of the kit comes out of the printer, or at most part of one page"),
+    KIT_PRINT_STOPPED_BY_LOCK("said on the screen the app returns to when the lock stopped a print of the kit (Print pressed in the system's print dialog after the app locked, or the lock came while the page was printing): the lock stopped the print, so nothing of the kit comes out of the printer, or at most part of one page", words = "andvari locked while your kit was being printed, so the print was stopped: at most part of a page came out. Check the list of print jobs for a copy left behind."),
     KIT_PRINT_LEAVES("printing hands the kit to this computer's print system, which can keep a copy after it prints (a spool file, the printer's job history), and \"print to file\" saves one where you choose", words = "Printing hands your kit to this computer's print system, which may keep a copy after it prints, such as in its list of print jobs. Print to file saves a copy wherever you choose."),
     KIT_SAVED_NEXT("I have saved it", words = "I've saved my kit"),
     KIT_SHOW_AGAIN("show the kit again", words = "Show the kit again"),
@@ -241,7 +246,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     SIGN_OUT_CONFIRM("sign out of this computer?", words = "Sign out of this device?"),
     STAY_SIGNED_IN("stay signed in", words = "Stay signed in"),
     LOCK("lock", words = "Lock"),
-    UPDATE_REQUIRED("this server needs a newer andvari than this one (version); what is on this computer stays readable"),
+    UPDATE_REQUIRED("this server needs a newer andvari than this one (version); what is on this computer stays readable", words = "This server needs a newer version of andvari. You have version {0}. Update andvari to keep using it. Until then, what's on this device stays readable: you can read it and fill from it, but not change it."),
     KEEP_SIGN_IN("keep me signed in on this computer (the sign-in and an offline copy are stored on disk)", words = "Keep me signed in on this computer"),
     SETTINGS("settings", words = "Settings"),
     SERVER_SECTION("server", words = "Server"),
@@ -250,11 +255,11 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     SYNC_NOW("sync now", words = "Sync now"),
     TWO_STEP_WAITING("a two-step sign-in set-up is waiting for its first code (in Settings)", words = "Two-step sign-in is waiting for its first code. Finish turning it on in Settings."),
     MOVE_UNFINISHED("the server moved, and this computer's copy has not reached its new address yet; nothing opens until it has (from, to)", words = "{0} moved to {1}, but the data on this device hasn't moved with it yet. Your vault won't open here until it has."),
-    MOVE_NOT_FINISHED_AGAIN("after Try again under a move not finished: this computer's data still has not reached the new address; nothing changed, and the vault stays shut until it has"),
+    MOVE_NOT_FINISHED_AGAIN("after Try again under a move not finished: this computer's data still has not reached the new address; nothing changed, and the vault stays shut until it has", words = "andvari tried again, but the data on this device still hasn't moved to the new address. Try again later."),
     MOVE_NOT_VERIFIED("the move was followed, but the new address did not check out; nothing is sent there", words = "andvari followed the move, but the server at the new address didn't pass andvari's checks. Nothing is sent there while that stands."),
     LINK_DEVICE_NO_ANSWER("the server did not answer: nothing was linked; start a new link from your other device", words = "The server didn't answer, so nothing was linked. Start a new link on your other device."),
     CONNECTION_NOT_MADE_RETRY("your account exists, but the connection with (person) was not made: the server did not answer", words = "Your account was made, but the connection with {0} wasn't, because the server didn't answer."),
-    CONNECTION_NOT_MADE_SPENT("your account exists, but the connection with (person) was not made: their link can no longer be used; ask them for a new one"),
+    CONNECTION_NOT_MADE_SPENT("your account exists, but the connection with (person) was not made: their link can no longer be used; ask them for a new one", words = "Your account was made, but the connection with {0} wasn't: their link can't be used any more. Ask {0} for a new one."),
 
     // ---- the vault's items ----
     VAULT_ITEMS("passwords", words = "Passwords"),
@@ -267,15 +272,15 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     SYNC_REFUSED("the server refused the sync", words = "The server refused to sync, so this is the copy on this device."),
     SYNC_STOPPED("server stopped on this computer: readable, nothing can be saved", words = "andvari has stopped using this server on this device. What's here stays readable, but nothing can be saved."),
     ITEM_WAITING("not on the server yet", words = "Not on the server yet"),
-    ITEM_COPY_USERNAME("copy user name"),
+    ITEM_COPY_USERNAME("copy user name", words = "Copy username"),
     ITEM_PASSWORD("password", words = "Password"),
     ITEM_CARD_NUMBER("card number", words = "Card number"),
     ITEM_CARD_NUMBER_BRAND("card number, with the card's brand", words = "Card number · {0}"),
     ITEM_CARD_CODE("security code", words = "Security code"),
     ITEM_NOTES("notes", words = "Notes"),
     ITEM_CODE("one-time code", words = "One-time code"),
-    ITEM_REVEAL("show"),
-    ITEM_HIDE("hide"),
+    ITEM_REVEAL("show", words = "Show"),
+    ITEM_HIDE("hide", words = "Hide"),
     ITEM_COPY("copy", words = "Copy"),
     ITEM_DELETE("delete", words = "Delete"),
     ITEM_DELETE_CONFIRM("move this item to the trash?", words = "Move this item to the trash?"),
@@ -442,20 +447,20 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     RESTORE_DONE_ONE("what the restore stored: one item into one vault", words = "{0} item restored into {1} vault."),
     RESTORE_DONE_VAULTS("{0} items restored into {1} vaults (the end, where the run restored more than one vault, or none)", words = "{0} items restored into {1} vaults."),
     // Why a restore stopped, a phrase for each kind of stop inside the line of a stop; what the program saw follows it.
-    RESTORE_STOP_ITEM_UNREADABLE("an item in the backup does not read as an item"),
-    RESTORE_STOP_ROOM_CHECK("the check of this account's limits on this server did not finish"),
-    RESTORE_STOP_NO_PERSONAL_VAULT("this account has no personal vault"),
+    RESTORE_STOP_ITEM_UNREADABLE("an item in the backup does not read as an item", words = "an item in the backup does not read as an item"),
+    RESTORE_STOP_ROOM_CHECK("the check of this account's limits on this server did not finish", words = "the check of this account's limits on this server did not finish"),
+    RESTORE_STOP_NO_PERSONAL_VAULT("this account has no personal vault", words = "this account has no personal vault"),
     // The two phrases: true whether or not anything left this computer.
     RESTORE_STOP_BATCH("a batch of items not confirmed as stored", words = "these items are not confirmed as stored in the account"),
-    RESTORE_STOP_FILE_KEY("the key kept for the attached file “{0}” does not open"),
-    RESTORE_STOP_FILE_SIZE("the attached file “{0}” is not the size the backup names"),
+    RESTORE_STOP_FILE_KEY("the key kept for the attached file “{0}” does not open", words = "the key kept for the attached file “{0}” does not open"),
+    RESTORE_STOP_FILE_SIZE("the attached file “{0}” is not the size the backup names", words = "the attached file “{0}” is not the size the backup names"),
     RESTORE_STOP_FILE_REFUSED("an attached file not confirmed as stored: “{0}”", words = "the attached file “{0}” is not confirmed as stored in the account"),
-    RESTORE_STOP_OTHER_VAULT("the server's answer to making the vault “{0}” named another vault"),
-    RESTORE_STOP_VAULT_NOT_MADE("the shared vault “{0}” could not be made"),
-    RESTORE_STOP_VAULT_NOT_CONFIRMED("the new shared vault “{0}” is not confirmed yet"),
-    RESTORE_STOP_KEY_NOT_ADOPTED("the key of the new shared vault “{0}” could not be taken into use"),
-    RESTORE_SEEN_NO_ANSWER("no answer from the server"),
-    RESTORE_STOPPED_SAME_PLACE("The restore stopped ({0}). Nothing it stored is undone. Trying again with this file stops at the same place."),
+    RESTORE_STOP_OTHER_VAULT("the server's answer to making the vault “{0}” named another vault", words = "the server's answer to making the vault “{0}” named another vault"),
+    RESTORE_STOP_VAULT_NOT_MADE("the shared vault “{0}” could not be made", words = "the shared vault “{0}” could not be made"),
+    RESTORE_STOP_VAULT_NOT_CONFIRMED("the new shared vault “{0}” is not confirmed yet", words = "the new shared vault “{0}” is not confirmed yet"),
+    RESTORE_STOP_KEY_NOT_ADOPTED("the key of the new shared vault “{0}” could not be taken into use", words = "the key of the new shared vault “{0}” could not be taken into use"),
+    RESTORE_SEEN_NO_ANSWER("no answer from the server", words = "no answer from the server"),
+    RESTORE_STOPPED_SAME_PLACE("The restore stopped ({0}). Nothing it stored is undone. Trying again with this file stops at the same place.", words = "The restore stopped ({0}). Nothing it stored is undone. Trying again with this file stops at the same place."),
     RESTORE_DONE_NOTHING_LEFT("the end of a run that found nothing of the chosen vaults left to restore", words = "Nothing of the chosen vaults was left to restore, so nothing was sent."),
     RESTORE_VAULT_STARTED("a shared vault whose restore started on this computer and stored nothing yet", words = "{0} Its restore started on this computer and has not finished."),
     RESTORE_INTERRUPTED(
@@ -504,7 +509,10 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     HEALTH_UNSNOOZE("unsnooze", words = "Stop snoozing"),
     HEALTH_RUN_POSITION("checking login, of", words = "Login {0} of {1}"),
     HEALTH_OPEN_SITE("open the site to sign in", words = "Open the site to sign in"),
-    HEALTH_VERDICT("what happened"),
+    HEALTH_VERDICT_OK("verdict button: it signed in fine", words = "Signed in fine"),
+    HEALTH_VERDICT_BAD("verdict button: the password did not work", words = "Password didn't work"),
+    HEALTH_VERDICT_GONE("verdict button: the account is gone", words = "Account is gone"),
+    HEALTH_VERDICT_BLOCKED("verdict button: the site blocked the check", words = "Site blocked me"),
     HEALTH_SKIP("skip", words = "Skip"),
     HEALTH_STOP("stop the check", words = "Stop checking"),
     HEALTH_OFFER_GONE("marked as gone; move it to the trash?", words = "You said the account for {0} is gone. Move it to the trash?"),
@@ -630,7 +638,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     VAULT_ROLE_OWNER("shared vault, you own it", words = "Shared vault · you own it"),
     VAULT_ROLE_WRITER("shared vault, you can change its items", words = "Shared vault · you can change its items"),
     VAULT_ROLE_READER("shared vault, you can only view its items", words = "Shared vault · you can only view its items"),
-    VAULT_LOG_STATE("history state without wording (copy.json 22, 23)"),
+    VAULT_LOG_STATE("history state without wording (copy.json 22, 23)", words = "andvari hasn't checked this vault's history yet, so it can't show who is in it."),
     VAULT_REMOVED_BY_OWNER("the owner removed you from this vault", words = "The owner removed you from this vault."),
     VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),
     VAULT_DELETED_IN_GRACE("deleted; can be restored until", words = "Deleted. It can be restored until {0}."),
@@ -654,11 +662,11 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     VAULT_RENAME_SAVE("save the new name", words = "Save name"),
     VAULT_RENAME_NOT_DONE("the vault was not renamed", words = "The vault wasn't renamed."),
     MOVE_FROZEN_CLOSE_BUTTON("button: close this move (the line above says what closing does)", words = "Close this move"),
-    WAITING_UNDO_ROLE_BACK("button on a notice: change the member's role back to (role)"),
-    WAITING_UNDO_VAULT_NOT_LISTED("after an undo on a notice: the vault the notice names is not listed on this device now; nothing was changed"),
+    WAITING_UNDO_ROLE_BACK("button on a notice: change the member's role back to (role)", words = "Change role back to {0}"),
+    WAITING_UNDO_VAULT_NOT_LISTED("after an undo on a notice: the vault the notice names is not listed on this device now; nothing was changed", words = "This vault isn't on this device now. Nothing was changed."),
     WAITING_UNDO_MEMBER_NOT_LISTED("after an undo on a notice: the member the notice names is not in the vault's member list now; nothing was changed", words = "They aren't a member of this vault now. Nothing was changed."),
-    WAITING_UNDO_ALREADY_MEMBER("after an undo on a notice: the person the notice names is in the vault's member list already; nothing was changed"),
-    WAITING_UNDO_NOT_A_CONTACT("after an undo on a notice: the person the notice names is not a contact of this account on this device now; nothing was changed"),
+    WAITING_UNDO_ALREADY_MEMBER("after an undo on a notice: the person the notice names is in the vault's member list already; nothing was changed", words = "They're already a member of this vault. Nothing was changed."),
+    WAITING_UNDO_NOT_A_CONTACT("after an undo on a notice: the person the notice names is not a contact of this account on this device now; nothing was changed", words = "They aren't one of your contacts on this device now. Nothing was changed."),
     MOVE_SHORT_OF_SPACE("not enough space on the server for the copy", words = "There isn't enough space on the server for the copy."),
     MOVE_CONNECT_FIRST("connect with this person first", words = "Connect with this person first."),
     MOVE_PROGRESS("copied (n) of (total)", words = "Copied {0} of {1}"),
@@ -671,7 +679,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     MOVE_STOPPED_ADDING("stopped while adding the members to the new vault", words = "The move stopped while adding the members to the new vault."),
     MOVE_STOPPED_DELETING("stopped while deleting the old vault", words = "The move stopped while deleting the old vault."),
     MOVE_FINISHED("done: (n) items are in the new vault (name)", words = "Done. {0} items are in “{1}” now."),
-    MOVE_FINISH("the button under the offer to finish a move this computer started: opens the move again on the old vault, where it carries on"),
+    MOVE_FINISH("the button under the offer to finish a move this computer started: opens the move again on the old vault, where it carries on", words = "Finish the move"),
 
     // ---- the desktop's own ----
     ALREADY_OPEN("andvari is already open on this computer; this second start does nothing", words = "andvari is already open on this computer."),
@@ -697,17 +705,19 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     WAIT_MINUTES("(n) minutes", words = "{0} minutes"),
     WAIT_HOURS("(n) hours", words = "{0} hours"),
     WAIT_A_WHILE("a while (the server named no wait)", words = "a while"),
+    WAIT_ONE_SECOND("one second", words = "1 second"),
     // Before the app ends by the person's own act, where changes made here wait in memory only (AppApi.waitingInMemory).
-    QUIT_WAITING("quit andvari? (n) changes made on this computer wait to be sent and are kept only while andvari runs: quitting now loses them; unlocking and staying online sends them"),
-    QUIT_WAITING_UNKNOWN("quit andvari? changes made on this computer may wait to be sent, kept only while andvari runs (how many cannot be told while it is locked): quitting now loses them"),
-    QUIT_WAITING_STAY("stay: do not quit"),
-    QUIT_WAITING_ANYWAY("quit anyway (the waiting changes are lost)"),
+    QUIT_WAITING("quit andvari? (n) changes made on this computer wait to be sent and are kept only while andvari runs: quitting now loses them; unlocking and staying online sends them", words = "Quit andvari? {0} changes made on this computer are waiting to be sent, and andvari keeps them only while it runs: if you quit now, they're lost. Unlock andvari and stay online to send them."),
+    QUIT_WAITING_ONE("quit andvari? one change made on this computer waits to be sent", words = "Quit andvari? 1 change made on this computer is waiting to be sent, and andvari keeps it only while it runs: if you quit now, it's lost. Unlock andvari and stay online to send it."),
+    QUIT_WAITING_UNKNOWN("quit andvari? changes made on this computer may wait to be sent, kept only while andvari runs (how many cannot be told while it is locked): quitting now loses them", words = "Quit andvari? Changes made on this computer may be waiting to be sent, and andvari keeps them only while it runs. It can't tell how many while it's locked. If you quit now, any that wait are lost."),
+    QUIT_WAITING_STAY("stay: do not quit", words = "Don't quit"),
+    QUIT_WAITING_ANYWAY("quit anyway (the waiting changes are lost)", words = "Quit anyway"),
     KEPT_UNOPENABLE("the sign-in kept on this computer could not be opened here; sign in again (the kept file was not deleted)", words = "andvari couldn't open the sign-in kept on this computer. Sign in again. The kept file wasn't deleted."),
     ASSIST_REQUEST_THIS_RUN_ONLY("this computer has no key store, so this request is kept only while andvari stays open; if andvari closes, you will have to ask again", words = "This computer has no key store andvari can use, so this request is kept only while andvari stays open. If andvari closes, you'll have to ask again, and the 7-day wait starts over."),
     QR_TOO_LONG("this is too long to draw as a QR code; its text is below", words = "This is too long to show as a QR code. Its text is below."),
-    SCREEN_FAILED("something went wrong in this window, so andvari stopped it; what happened is in the diagnostic log (path)"),
+    SCREEN_FAILED("something went wrong in this window, so andvari stopped it; what happened is in the diagnostic log (path)", words = "Something went wrong in this window, so andvari closed it. What happened is written in {0}."),
     QUIT("quit andvari", words = "Quit andvari"),
-    STATE_FILE_UNREADABLE("this file of andvari's on this computer could not be read, and nothing in it was used or changed (path)"),
+    STATE_FILE_UNREADABLE("this file of andvari's on this computer could not be read, and nothing in it was used or changed (path)", words = "andvari couldn't read one of its files on this computer: {0}. Nothing in it was used or changed."),
     STATE_FILE_FRESH_WHAT("starting fresh keeps the file under a new name; andvari then no longer knows the servers it trusted here and asks again", words = "Starting fresh keeps that file under a new name. andvari then no longer knows the servers you used on this computer, and asks you to check each one again before it connects."),
     STATE_FILE_FRESH("keep it under a new name and start fresh on this computer", words = "Start fresh"),
     OPEN_SITE_USERINFO("this address carries a user name or password before the site's name, which can send the browser elsewhere, so andvari does not open it"),
@@ -721,19 +731,19 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     UPDATE_AVAILABLE_BANNER("version (version) is available; download it from (the signed list's address, or the project's GitHub releases page)"),
     UPDATE_COULD_NOT_VERIFY("could not verify the update list from (source)", words = "andvari couldn't verify the list of updates from {0}."),
     UPDATE_STALE("the update list from (source) is old, so a newer version may be held back", words = "The list of updates from {0} is old, so a newer version may be held back."),
-    STATE_FILE_ASIDE_FAILED("the file could not be moved aside, so andvari did not start fresh (path)"),
+    STATE_FILE_ASIDE_FAILED("the file could not be moved aside, so andvari did not start fresh (path)", words = "andvari couldn't rename {0}, so it didn't start fresh."),
 
     // ---- a second account while a server-ended one is kept ----
     KEPT_ACCOUNT_SIGN_OUT_FIRST("this computer keeps (account) on (server) ((origin)), which its server signed out; sign out of it first", words = "This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of that account first, then try again."),
-    KEPT_ACCOUNT_NOT_CONFIRMED_SIGN_OUT_FIRST("this computer keeps (account) on (server) ((origin)); sign out of it first (the shared code's line for its unconfirmed session follows)"),
+    KEPT_ACCOUNT_NOT_CONFIRMED_SIGN_OUT_FIRST("this computer keeps (account) on (server) ((origin)); sign out of it first (the shared code's line for its unconfirmed session follows)", words = "This device still keeps {0} on {1} ({2}). Sign out of that account first, then try again."),
     KEPT_ACCOUNT_UNNAMED("an account whose address this computer does not know", words = "an account whose address this computer doesn't know"),
     FORGET_UNKNOWN_CONFIRM("button on the confirmation, after a deletion whose outcome is not known: forget this account on this computer now (the confirmation's lines are above it)", words = "Forget it on this computer"),
     KEPT_ACCOUNT_SIGN_OUT_DELETES("signing it out deletes its copy on this computer, with any changes not yet sent", words = "Signing out removes it from this device. Changes that haven't synced are lost, and that can't be undone. Your account on the server is not affected."),
 
     // ---- the session keeper's other reasons ----
-    KEPT_COPY_REMOVE("button: remove this computer's damaged copy of the account (it says first how many changes were not sent)"),
-    HELD_OPERATOR_REMOVE("button: remove this server's operator account from this computer (never a sign-out)"),
-    MOVE_STORED_COPY("button under the notice that the server deleted the old vault before the move finished: copy into the new vault what was added or changed in the old one after the move's copies"),
+    KEPT_COPY_REMOVE("button: remove this computer's damaged copy of the account (it says first how many changes were not sent)", words = "Remove this device's copy"),
+    HELD_OPERATOR_REMOVE("button: remove this server's operator account from this computer (never a sign-out)", words = "Remove this account from this computer"),
+    MOVE_STORED_COPY("button under the notice that the server deleted the old vault before the move finished: copy into the new vault what was added or changed in the old one after the move's copies", words = "Copy them into the new vault"),
 
     // ---- signing out, or switching servers, over changes not sent ----
     SIGN_OUT_SECOND_CONFIRM("second confirmation's title: sign out of this computer although what was not sent is lost?", words = "Sign out anyway?"),
@@ -755,7 +765,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
 
     // ---- what the shared code threw that nobody expected ----
     SOMETHING_WENT_WRONG("something went wrong here, and nothing else was affected; try again, or quit and start andvari again if it keeps happening", words = "Something went wrong here, and nothing else was affected. Try again, or quit andvari and start it again if it keeps happening."),
-    SOMETHING_WENT_WRONG_IN_VAULT("something went wrong with this vault (its name), and your other vaults were not affected; try again, or quit and start andvari again if it keeps happening"),
+    SOMETHING_WENT_WRONG_IN_VAULT("something went wrong with this vault (its name), and your other vaults were not affected; try again, or quit and start andvari again if it keeps happening", words = "Something went wrong with “{0}”, and your other vaults weren't affected. Try again, or quit andvari and start it again if it keeps happening."),
 
     // ---- work a lock overtook (the key fix) ----
     DELETION_OUTCOME_UNKNOWN_LOCKED("we cannot tell yet whether your account was deleted", words = "andvari asked the server to delete your account and got no answer, so it can't tell yet whether your account was deleted."),
@@ -763,15 +773,15 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     LOCK_AFTER_DONE("done, as andvari locked: what you asked for went through", words = "This went through just as andvari locked."),
     // Where a lock did not do it: the same throw and the same STALE come when the server ends
     // the session, and on the first screen there is nothing to unlock.
-    SERVER_ENDED_BEFORE_DONE("not done: the server signed this computer out before this was finished (andvari did not lock); this computer's copy opens read-only, so it cannot be done again here until you sign in again"),
-    STOPPED_BEFORE_DONE("not done: this stopped before it was finished, because this computer's session ended or its keys were put away; nothing more of it was done"),
-    CHANGE_CUT_BY_LOCK("andvari locked while a change of yours was being made: it may or may not have gone through, so check that it is there after you unlock, before you make it again (wording page U1, line 4)"),
-    CHANGE_CUT_BY_SERVER_END("the server signed this computer out while a change of yours was being made: it may or may not have gone through, so check that it is there before you make it again"),
+    SERVER_ENDED_BEFORE_DONE("not done: the server signed this computer out before this was finished (andvari did not lock); this computer's copy opens read-only, so it cannot be done again here until you sign in again", words = "This wasn't done: your server ended this computer's session before it finished. It can't be done again in this session. The screen shows what you can do now."),
+    STOPPED_BEFORE_DONE("not done: this stopped before it was finished, because this computer's session ended or its keys were put away; nothing more of it was done", words = "This stopped before it was done. Start it again from here if you still want it."),
+    CHANGE_CUT_BY_LOCK("andvari locked while a change of yours was being made: it may or may not have gone through, so check that it is there after you unlock, before you make it again (wording page U1, line 4)", words = "andvari locked while a change of yours was being made. Check that it's there."),
+    CHANGE_CUT_BY_SERVER_END("the server signed this computer out while a change of yours was being made: it may or may not have gone through, so check that it is there before you make it again", words = "Your server ended this computer's session while a change of yours was being made. Check that it's there once you've signed in again."),
     // Where this computer could not confirm its session in time (not the server's end): the end is the shared code's line.
-    NOT_CONFIRMED_BEFORE_DONE("not done: this computer's session ended before this was finished, as the line given says (andvari did not lock); this computer's copy opens read-only, so it cannot be done again here until you sign in again; the end"),
-    CHANGE_CUT_BY_NOT_CONFIRMED("this computer's session ended while a change of yours was being made, as the line given says: it may or may not have gone through, so check that it is there before you make it again; the end"),
-    SOMETHING_WENT_WRONG_IN_BACKGROUND("something andvari was doing by itself (a sync, sending changes, a session's end) stopped with an error; nothing you asked for failed; what is on show may not be up to date until the next sync, or quit and start andvari again if it keeps happening"),
-    SWITCH_UNSENT_NOT_CONFIRMED("you're still on this server: some changes may not have been sent, so switching servers needs you to confirm that they will be lost (wording page PQ6, line 0)"),
+    NOT_CONFIRMED_BEFORE_DONE("not done: this computer's session ended before this was finished, as the line given says (andvari did not lock); this computer's copy opens read-only, so it cannot be done again here until you sign in again; the end", words = "This wasn't done: this computer's session ended before it finished. The copy on this computer opens read-only until you sign in again, so it can't be done here before then. {0}"),
+    CHANGE_CUT_BY_NOT_CONFIRMED("this computer's session ended while a change of yours was being made, as the line given says: it may or may not have gone through, so check that it is there before you make it again; the end", words = "This computer's session ended while a change of yours was being made: it may or may not have gone through. Check that it's there before you make it again. {0}"),
+    SOMETHING_WENT_WRONG_IN_BACKGROUND("something andvari was doing by itself (a sync, sending changes, a session's end) stopped with an error; nothing you asked for failed; what is on show may not be up to date until the next sync, or quit and start andvari again if it keeps happening", words = "Something andvari was doing in the background went wrong. If it keeps happening, quit andvari and start it again."),
+    SWITCH_UNSENT_NOT_CONFIRMED("you're still on this server: some changes may not have been sent, so switching servers needs you to confirm that they will be lost (wording page PQ6, line 0)", words = "You're still on this server. Some changes may not have been sent, so switching servers needs you to confirm that they will be lost."),
 
     // ---- the account's own use and limits (Settings) ----
     STORAGE_TITLE("what this account uses, and its limits on this server", words = "Your space on this server"),
@@ -802,20 +812,20 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     OP_REQUEST_NOT_READY("not uploaded: the server says the request is still in its hold, was cancelled, or is gone", words = "Not sent: the server says this request is still in its 7-day wait, was cancelled, or has ended."),
     // The shared code's CARD_MOVED_ON is every chain refresh that was not current, and its CARD_REFUSED also this computer's
     // own refusals before sending: lines true of all of them, until it tells them apart.
-    OP_CARD_NOT_CURRENT("the identity card was not changed: another device of this account may have changed the server's card meanwhile, or andvari could not read the card just now; nothing was signed or changed; refresh, then try again"),
-    OP_CARD_REFUSED_EITHER("the new identity card was refused, by the server or by this computer before anything was sent; nothing was changed"),
-    OP_ROTATION_CARD_NOT_CURRENT("setting the recovery key stopped before the identity card changed: another device may have changed the card meanwhile, or andvari could not read it just now; if you gave a rotation statement, the server may already hold it; refresh and look at the card before trying again"),
-    OP_ROTATION_CARD_REFUSED("the identity card naming the new recovery key was refused, by the server or by this computer before sending; if you gave a rotation statement, the server may already hold it; refresh and look at the card before trying again"),
-    OP_SETUP_NOT_FINISHED("finishing the set-up did not go through: the server refused it for a reason andvari has no words for, or this computer's session had ended before anything was sent; nothing is pinned here; refresh, then try again"),
-    OP_SETUP_CARD_NOT_TAKEN("finishing the set-up stopped: the server refused the server's first identity card, or took it and this computer could not confirm it as the card it signed, so nothing is pinned here; refresh, then try again"),
+    OP_CARD_NOT_CURRENT("the identity card was not changed: another device of this account may have changed the server's card meanwhile, or andvari could not read the card just now; nothing was signed or changed; refresh, then try again", words = "Nothing was signed: the server's identity card was changed on another device, or andvari couldn't read the current one just now. Refresh, then try again."),
+    OP_CARD_REFUSED_EITHER("the new identity card was refused, by the server or by this computer before anything was sent; nothing was changed", words = "The new identity card wasn't taken: the server refused it, or this computer found it wrong before sending it. Nothing was changed."),
+    OP_ROTATION_CARD_NOT_CURRENT("setting the recovery key stopped before the identity card changed: another device may have changed the card meanwhile, or andvari could not read it just now; if you gave a rotation statement, the server may already hold it; refresh and look at the card before trying again", words = "The server's identity card was changed on another device, or andvari couldn't read the current one just now. The rotation statement may already be stored on the server: refresh to see where things stand before you try again."),
+    OP_ROTATION_CARD_REFUSED("the identity card naming the new recovery key was refused, by the server or by this computer before sending; if you gave a rotation statement, the server may already hold it; refresh and look at the card before trying again", words = "The new identity card wasn't taken: the server refused it, or this computer found it wrong before sending it. The rotation statement may already be stored on the server: refresh to see where things stand before you try again."),
+    OP_SETUP_NOT_FINISHED("finishing the set-up did not go through: the server refused it for a reason andvari has no words for, or this computer's session had ended before anything was sent; nothing is pinned here; refresh, then try again", words = "The setup isn't finished: andvari couldn't complete it, or the session ended before anything was sent. Try finishing the setup again."),
+    OP_SETUP_CARD_NOT_TAKEN("finishing the set-up stopped: the server refused the server's first identity card, or took it and this computer could not confirm it as the card it signed, so nothing is pinned here; refresh, then try again", words = "The setup isn't finished: the server's identity card couldn't be checked, or the server didn't take it. Try finishing the setup again."),
     OP_MOVE_CARD_STORED("after a move: the identity card that names the new address is signed and the server says it stored it; a card that moves the server is never shown as current at the old address, so this console shows no more of it here; say what the operator does next"),
-    OP_POLICY_NOT_A_WHOLE_NUMBER("the server's rules: each field takes a whole number of 0 or more (only the sign-up cap may be left empty); nothing was sent"),
-    OP_POLICY_KDF_MEM_NOT_KIB("the server's rules: the memory for the key derivation must be a whole number of KiB (a multiple of 1024 bytes); nothing was sent"),
-    OP_ESCROW_NOT_SAVED("the recovery copy was not saved there; it was handed over once and is gone from this computer, so to save another, download it again, which emails the person again"),
-    OP_AUDIT_REFRESH_GRACE("audit line (refresh_grace): a session token the server had already replaced was presented again within a minute and answered (the server's sixty-second grace); the account, the device and the caller's address are shown with it"),
+    OP_POLICY_NOT_A_WHOLE_NUMBER("the server's rules: each field takes a whole number of 0 or more (only the sign-up cap may be left empty); nothing was sent", words = "Each field takes a whole number, 0 or more. Nothing was sent."),
+    OP_POLICY_KDF_MEM_NOT_KIB("the server's rules: the memory for the key derivation must be a whole number of KiB (a multiple of 1024 bytes); nothing was sent", words = "The memory for the master password's hashing takes a multiple of 1024. Nothing was sent."),
+    OP_ESCROW_NOT_SAVED("the recovery copy was not saved there; it was handed over once and is gone from this computer, so to save another, download it again, which emails the person again", words = "The recovery copy couldn't be saved there, and it can't be offered again. Download a new one: as with every download, the account is emailed."),
+    OP_AUDIT_REFRESH_GRACE("audit line (refresh_grace): a session token the server had already replaced was presented again within a minute and answered (the server's sixty-second grace); the account, the device and the caller's address are shown with it", words = "Sign-in used again within a minute"),
     // The shared code answers ROTATION_REFUSED also for a statement that checks out but leads to another key than the
     // fingerprint typed, so the line must be true of both (the earlier one named only the first).
-    OP_ROTATION_REFUSED_EITHER("the rotation statement does not check out against the current recovery key, or it leads to another recovery key than the fingerprint you typed; nothing was changed"),
+    OP_ROTATION_REFUSED_EITHER("the rotation statement does not check out against the current recovery key, or it leads to another recovery key than the fingerprint you typed; nothing was changed", words = "The rotation statement doesn't check out against the current recovery key, or it leads to another key than the fingerprint you typed. Nothing was changed."),
     OP_SETUP_ALREADY_DONE("this server already has its identity card", words = "This server already has its identity card."),
     OP_NOT_TAKEN("the server's answer could not be used (it contradicted itself, or something failed); nothing of it was taken", words = "andvari couldn't use the server's answer, so it took nothing from it. Refresh to see where things stand."),
     OP_DONE_DISABLED("disabled (account)", words = "{0} is disabled."),
@@ -848,7 +858,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     OP_REMOVE_WHAT_LATER("it cannot be undone by a rotation: a recovery key set later is an unsigned change, so everyone who turns operator recovery on afterwards is warned, every time", words = "A rotation can't undo it: a recovery key set later is an unsigned change, so everyone who turns operator recovery on afterwards is warned, every time."),
     // The person's device reads the card before every look at a kept request and stops at its next look, during the
     // 7-day wait too: it never reaches an answer to refuse (the earlier line said it says so only after the wait).
-    OP_REMOVE_REQUESTS_STOP("requests for help made before cannot be answered any more: the person's device stops each one the next time it looks, also during the 7-day wait"),
+    OP_REMOVE_REQUESTS_STOP("requests for help made before cannot be answered any more: the person's device stops each one the next time it looks, also during the 7-day wait", words = "Requests for help made before can't be answered any more: the person's device stops each one the next time it looks, during the 7-day wait too."),
     OP_REMOVE_TYPE("to confirm, type this server's address as shown above", words = "To confirm, type this server's address as shown above."),
     OP_REMOVE_TYPED_WRONG("what was typed is not this server's address; nothing was signed", words = "That isn't this server's address. Nothing was signed."),
     OP_STEP_INSTANCE_ID("this server's instance id, as this computer's pin holds it (recovery-cli assist and rotate need it)", words = "This server's instance ID, as this computer keeps it (recovery-cli assist and rotate ask for it)"),
@@ -890,8 +900,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     OP_DEVICES_OF("devices of (account)", words = "Devices of {0}"),
     OP_DEVICES_READING("reading the devices; they show once the whole list has arrived", words = "Reading the devices. They show once the whole list has arrived."),
     OP_NO_DEVICES("no devices", words = "No devices"),
-    OP_DEVICE_LIVE("signed in (added, last seen, version, how it joined)"),
-    OP_DEVICE_NOT_LIVE("signed out (added, last seen, version, how it joined)"),
+    OP_DEVICE_LIVE("signed in (added, last seen, version, how it joined)", words = "Signed in · added {0} · last seen {1} · andvari {2} · {3}"),
+    OP_DEVICE_NOT_LIVE("signed out (added, last seen, version, how it joined)", words = "Signed out · added {0} · last seen {1} · andvari {2} · {3}"),
     OP_REVOKE_DEVICE("sign this device out (device); the person is emailed", words = "Sign out {0}"),
     OP_DEVICES_CLOSE("hide the devices", words = "Hide the devices"),
     OP_AUDIT("audit", words = "Audit list"),
@@ -944,8 +954,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     OP_NO_REFUSE("there is no refusing a request here: only the person's own devices can cancel it; left alone, it ends by itself", words = "You can't refuse a request here. Only the person's own signed-in devices can cancel it, and if nobody acts, it ends by itself."),
     OP_REQUEST_ROW("asked, address checked, hold ends, platform as the requesting device reported it", words = "Asked {0} · email confirmed {1} · wait ends {2} · from {3}, as that device reported it"),
     OP_REQUEST_IDS("the request and its key, which recovery-cli assist needs; whatever you check the account against comes from the person, never from the server, so the server's account ID is not shown here", words = "The person's account ID, then what recovery-cli assist takes as --request, --request-key and --user, in that order."),
-    OP_FULFIL("upload the answer for (account)"),
-    OP_FULFIL_AGAIN("upload another answer for (account): it replaces the one uploaded before"),
+    OP_FULFIL("upload the answer for (account)", words = "Send the answer for {0}"),
+    OP_FULFIL_AGAIN("upload another answer for (account): it replaces the one uploaded before", words = "Upload another answer for {0}. It replaces the one uploaded before."),
     OP_FULFIL_ANSWER("the last line recovery-cli assist printed (it starts andvari-answer:), or its whole output", words = "The answer recovery-cli assist made"),
     OP_FULFIL_FROM_FILE("read the answer from a file", words = "Read the answer from a file"),
     OP_FULFIL_FILE_READ("the answer was read from the file and passed the check; what the file holds is not shown here", words = "The answer was read from the file and passed the check. What the file holds isn't shown here."),

@@ -106,10 +106,10 @@ internal fun kitIdleLimitOf(s: AppSnapshot): KitScreen? {
 
 /**
  * The warning [on] of [kit] as drawn: the kit's own filled line ([KitScreen.idleWarning]: the short warning names the
- * limit in its slot), never the bare key.
+ * limit in its slot, or its words for one second), never the bare key.
  */
 internal fun kitIdleWarningText(kit: KitScreen, on: io.silencelen.andvari.core.app.CopyKey): UiText =
-    kit.idleWarning?.takeIf { it.key == on }?.let { UiText.of(it) } ?: UiText.of(on)
+    kit.idleWarning?.takeIf { kit.idleWarningLine == on }?.let { UiText.of(it) } ?: UiText.of(on)
 
 /** [kit]'s warning is on show from the start of its screen: its limit is not longer than the warning's time. */
 internal fun warnsFromStart(kit: KitScreen): Boolean {

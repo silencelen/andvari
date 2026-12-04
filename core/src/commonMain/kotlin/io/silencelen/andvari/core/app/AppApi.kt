@@ -944,7 +944,7 @@ class SignOutCheck internal constructor(
         get() = if (unopenableCopy) null else when (unsentChanges) {
             null -> CopyLine.of(if (restoredStop) CopyKey.RESTORED_UNSENT_UNKNOWN else CopyKey.SIGN_OUT_UNSENT_UNKNOWN)
             0 -> null
-            1 -> if (restoredStop) CopyLine.of(CopyKey.RESTORED_UNSENT_ONE) else CopyLine.of(CopyKey.SIGN_OUT_UNSENT_LOST, "1")
+            1 -> if (restoredStop) CopyLine.of(CopyKey.RESTORED_UNSENT_ONE) else CopyLine.of(CopyKey.SIGN_OUT_UNSENT_LOST_ONE, "1")
             else -> if (restoredStop) CopyLine.of(CopyKey.RESTORED_UNSENT_MANY, unsentChanges.toString()) else CopyLine.of(CopyKey.SIGN_OUT_UNSENT_LOST, unsentChanges.toString())
         }
 

@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.app.fake
 
 import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.ContactRow
+import io.silencelen.andvari.core.app.forCount
 import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.MembersScreen
 import io.silencelen.andvari.core.app.MoveEverythingScreen
@@ -156,7 +157,7 @@ internal class FakeSharedVaults(private val app: FakeAppApi) : SharedVaultsApi, 
         val into = v.moveUnfinishedInto ?: return null
         if (v.log != VaultLogState.FROZEN || !v.moveDeleteWaiting || s.moving?.running == true) return null
         val copied = s.movesStopped[v.vaultId]?.copied ?: s.moving?.takeIf { it.vault === v }?.copied ?: 0
-        return io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.MOVE_FROZEN_CLOSE, into, v.name, copied.toString())
+        return io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.MOVE_FROZEN_CLOSE.forCount(copied), into, v.name, copied.toString())
     }
 
     // ---- a move's notes, as the engine keeps them ----
@@ -176,7 +177,9 @@ internal class FakeSharedVaults(private val app: FakeAppApi) : SharedVaultsApi, 
         }
         val holder = n.memberId?.let { id -> vault.members.firstOrNull { it.userId == id } }
         val lines = n.lines.filter { holder != null || (it.first != io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT_MEMBER_HOLDS && it.first != io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_FROZEN_MEMBER_HOLDS) }
-            .map { (key, values) -> io.silencelen.andvari.core.app.CopyLine.of(key, *values.map { it?.toString() ?: vault.name }.toTypedArray()) }
+            .map { (key, values) ->
+                io.silencelen.andvari.core.app.CopyLine.of(key.forCount(values.firstNotNullOfOrNull { it } ?: 0), *values.map { it?.toString() ?: vault.name }.toTypedArray())
+            }
         val member = holder?.let { app.nameOf(s, it) }
         val said = lines.map { it.key to it.values }.toString() + "|" + when (member) {
             is io.silencelen.andvari.core.app.PersonName.Contact -> "contact:" + member.label

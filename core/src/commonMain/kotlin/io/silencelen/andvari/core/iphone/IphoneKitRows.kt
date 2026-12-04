@@ -7,6 +7,7 @@ import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.KitReason
 import io.silencelen.andvari.core.app.KitScreen
 import io.silencelen.andvari.core.app.KitStep
+import io.silencelen.andvari.core.app.deviceDay
 
 /**
  * The recovery kit's page ([KitScreen]), in the journey ([EntryScreen.Kit], ids under [ENTRY]) and with a vault open
@@ -116,7 +117,8 @@ internal object IphoneKitRows {
      * in the error look; the email and the server, each a value in its own line; the date after its label; the groups
      * as one numbered, large code row, built from the hold's arrays at this drawing and kept by nothing here; the
      * picture to scan, whose read answers the hold's bytes of [kit] only while the hold may still show [kit] and copies
-     * nothing; the account's ID line; the how-to-recover line; the
+     * nothing; the account's ID line; the how-to-recover line; the quiet line of what printing hands over; the second
+     * press, off while the engine is busy, whose tap gives the kit's printed page ([page]) made at the tap; the
      * main press, which asks [IphoneActions.proceedKitToConfirm] for [kit], the kit at the tap.
      */
     private fun reveal(form: IphoneForm, model: IphoneTrustModel, p: String, s: AppSnapshot, kit: KitScreen, actions: IphoneActions): List<IphoneRow> {
@@ -140,11 +142,42 @@ internal object IphoneKitRows {
         rows += IphoneRow.Line(p + "accountId", IphoneSentences.line(idLine), IphoneLineLook.PLAIN)
         rows += IphoneRow.Line(p + "howToRecover", IphoneSentences.key(CopyKey.KIT_HOW_TO_RECOVER), IphoneLineLook.PLAIN)
         rows += IphoneRow.Gap(p + "recoverGap")
+        // What printing hands over, said before the press that prints, as on Android.
+        rows += IphoneRow.Line(p + "printHandsOver", IphoneSentences.placeholder(IphonePlaceholder.KIT_PRINT_HANDS_OVER_IPHONE), IphoneLineLook.QUIET)
+        rows += form.pagePress(p + "print", IphoneSentences.placeholder(IphonePlaceholder.KIT_PRINT), null, IphonePressStyle.SECOND, !s.busy) { page(hold, kit) }
         rows += form.press(p + "savedNext", IphoneSentences.placeholder(IphonePlaceholder.KIT_SAVED_NEXT), null, IphonePressStyle.MAIN, !s.busy, false, emptyList()) { _, run ->
             actions.proceedKitToConfirm(kit)
             run.done()
         }
         return rows
+    }
+
+    /**
+     * The printed page of [kit], in the order the Android app prints it, made from [hold] at this call and only while the
+     * hold shows [kit] (its reveal held, the kit under the clock, uncovered, the app on show): the title, which also names
+     * the print job; the keep-private line; the email; the server's name with its address; the date, as the calendar day
+     * in the phone's time zone; the groups, four to a line, each after its number; the picture to scan, the hold's own
+     * array, which the hold wipes when it lets go; the account's ID line; the how-to-recover line. Nothing is kept here.
+     */
+    private fun page(hold: KitHold, kit: KitScreen): IphonePrintPage? {
+        if (!hold.shows(kit)) return null
+        val madeAt = hold.madeAtMs ?: return null
+        val idLine = hold.accountIdLine ?: return null
+        val picture = hold.qrPayloadFor(kit) ?: return null
+        val groups = ArrayList<String>()
+        for (i in 0 until hold.groupCount) groups += "${i + 1}: " + (hold.group(i) ?: return null).concatToString()
+        val title = IphoneSentences.key(CopyKey.KIT_TITLE).shown()
+        val server = if (kit.instance.name.isEmpty()) kit.instance.origin else kit.instance.name + " (" + kit.instance.origin + ")"
+        val day = deviceDay(madeAt)
+        val above = listOf(
+            title,
+            IphoneSentences.key(CopyKey.KIT_KEEP_PRIVATE).shown(),
+            kit.email,
+            server,
+            IphoneSentences.kitMadeOn(day).shown(),
+        ) + groups.chunked(4).map { it.joinToString("   ") }
+        val below = listOf(IphoneSentences.line(idLine).shown(), IphoneSentences.key(CopyKey.KIT_HOW_TO_RECOVER).shown())
+        return IphonePrintPage(title, above + below, picture, above.size)
     }
 
     /**

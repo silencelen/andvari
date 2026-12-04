@@ -102,7 +102,8 @@ final class IphoneModel: ObservableObject {
                 leave(.wentAway)
             }
         case .background:
-            // Nothing an export staged stays behind the app, and no sheet for saving a file stays open over it.
+            // Nothing an export staged stays behind the app, and no print panel or sheet for saving a file stays open
+            // over it.
             endExports()
             leave(.backgrounded)
         @unknown default:
@@ -137,10 +138,11 @@ final class IphoneModel: ObservableObject {
         }
     }
 
-    /// Every open sheet for saving a file ends first (its file is told it was not saved and its bytes are let go), and
-    /// only then is the temporary folder emptied, whether a sheet was open or not: no sheet is left offering to save a
-    /// file that is gone.
+    /// An open print panel closes and its page is let go of; every open sheet for saving a file ends (its file is told it
+    /// was not saved and its bytes are let go), and only then is the temporary folder emptied, whether a sheet was open
+    /// or not: no sheet is left offering to save a file that is gone.
     private func endExports() {
+        RowDesk.endPrinting()
         RowDesk.endEverySaving()
         TemporaryFiles.clear()
     }
@@ -287,13 +289,20 @@ final class IphoneModel: ObservableObject {
     private func changed() {
         guard let screens else { return }
         let snapshot = screens.model.api.snapshot
-        // The vault locked or its person signed out: an export that was not finished ends, and nothing it staged
-        // stays behind.
+        // The vault locked or its person signed out: an open print panel closes, every sheet for saving a file ends,
+        // and nothing an export staged stays behind.
         let open = snapshot.phase == AppPhase.unlocked
         if wasOpen && !open {
             endExports()
         }
         wasOpen = open
+        // No kit is on show, neither the journey's nor the one made with the vault open (the same test as the shared
+        // code's kit under the idle clock): an open print panel closes and lets go of the kit's page. It does nothing
+        // while the panel holds no page, so every such change may call it.
+        let kitOnShow = snapshot.entry is EntryScreen.Kit || (open && snapshot.account?.kit != nil)
+        if !kitOnShow {
+            RowDesk.endPrinting()
+        }
         phaseName = snapshot.phase.name
         if snapshot.phase == AppPhase.entry {
             entryScreen = snapshot.entry

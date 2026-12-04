@@ -426,7 +426,7 @@ class IphoneKitPageTest {
     private fun revealIds(p: String, instance: InstanceLabel): List<String> =
         listOf("title", "keepPrivate", "privateGap", "email").map { p + it } +
             IphoneEntryRows.instanceRows(p + "server", instance).map { it.id } +
-            listOf("madeOn", "dateGap", "groups", "groupsGap", "picture", "pictureGap", "accountId","howToRecover", "recoverGap", "savedNext").map { p + it }
+            listOf("madeOn", "dateGap", "groups", "groupsGap", "picture", "pictureGap", "accountId","howToRecover", "recoverGap", "printHandsOver", "print", "savedNext").map { p + it }
 
     /** Attack: rows missing or out of order, groups not the document's or out of order, a build that reads the engine again. */
     @Test

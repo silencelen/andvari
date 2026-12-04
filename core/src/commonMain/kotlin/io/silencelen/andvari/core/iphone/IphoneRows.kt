@@ -122,11 +122,12 @@ sealed class IphoneRow(val id: String) {
      * that has no entry among the typed texts, stops the run). [returnsFile]: Swift calls
      * [IphoneTap.file] in place of [IphoneTap.press] and offers the file it gets to be saved. [givesClip]: Swift calls
      * [IphoneTap.clip] in place of [IphoneTap.press], puts the text it gets on the clipboard and takes it off again once
-     * the clip's time is up. [asksFile]: Swift opens the phone's own chooser of one file in place of calling
-     * [IphoneTap.press], asks [IphoneTap.fileRoom] for the most bytes it may read, and hands what came to
-     * [IphoneTap.fileChosen], [IphoneTap.fileTooLarge] or [IphoneTap.fileNotRead]; a chooser the person cancelled calls
-     * nothing. [opensAddress]: Swift calls [IphoneTap.address] in place of [IphoneTap.press] and opens the web address
-     * it gets, where it gets one.
+     * the clip's time is up. [printsPage]: Swift calls [IphoneTap.page] in place of [IphoneTap.press], draws the page it
+     * gets in memory, hands it to the phone's own print panel and keeps nothing of it. [asksFile]: Swift opens the
+     * phone's own chooser of one file in place of calling [IphoneTap.press], asks [IphoneTap.fileRoom] for the most
+     * bytes it may read, and hands what came to [IphoneTap.fileChosen], [IphoneTap.fileTooLarge] or
+     * [IphoneTap.fileNotRead]; a chooser the person cancelled calls nothing. [opensAddress]: Swift calls
+     * [IphoneTap.address] in place of [IphoneTap.press] and opens the web address it gets, where it gets one.
      */
     class Press internal constructor(
         id: String,
@@ -139,6 +140,7 @@ sealed class IphoneRow(val id: String) {
         val mayBeEmpty: List<String>,
         val returnsFile: Boolean,
         val givesClip: Boolean,
+        val printsPage: Boolean,
         val asksFile: Boolean,
         val opensAddress: Boolean,
         val tap: IphoneTap,
@@ -303,6 +305,14 @@ sealed class IphoneFileEnd {
 class IphoneClip internal constructor(val text: String, val goneAfterMs: Long)
 
 /**
+ * A page a press made at its tap for the phone's print panel: [title], the print job's name; [lines], the page's lines
+ * from the top, as plain text; [picture], the bytes of a QR code in byte mode drawn after the first [linesAbove] lines,
+ * or null for none. Made anew at each tap and kept nowhere by the shared code; a plain class, so that nothing of it shows
+ * when it is printed. [picture] may be an array its maker wipes once the page's source is let go of.
+ */
+class IphonePrintPage internal constructor(val title: String, val lines: List<String>, val picture: ByteArray?, val linesAbove: Int)
+
+/**
  * What the phone answered a press that [IphoneRow.Press.asksFile]: the chosen file read whole ([Read]), a file larger
  * than the room the press gave ([TooLarge], with its size in bytes), or a file that could not be read ([NotRead]).
  */
@@ -340,6 +350,8 @@ class IphoneTap internal constructor(
     internal val room: (() -> Long)? = null,
     /** What a press that asks a file does with the phone's answer; null for every other tap. */
     internal val asked: ((IphoneAsked, IphoneRun) -> Unit)? = null,
+    /** What a press that prints a page makes at each call of [page]; null for every other tap. */
+    internal val makePage: (() -> IphonePrintPage?)? = null,
     /** What a press that opens an address answers, read at each call of [address]; null for every other tap. */
     internal val makeAddress: (() -> String?)? = null,
 ) {
@@ -353,6 +365,9 @@ class IphoneTap internal constructor(
 
     /** The clip of a press that [IphoneRow.Press.givesClip], made at this call; null when there is none (nothing to copy). */
     fun clip(): IphoneClip? = form.clip(this)
+
+    /** The page of a press that [IphoneRow.Press.printsPage], made at this call; null when there is none (nothing to print). */
+    fun page(): IphonePrintPage? = form.page(this)
 
     /**
      * The web address of a press that [IphoneRow.Press.opensAddress], made at this call; null when there is none

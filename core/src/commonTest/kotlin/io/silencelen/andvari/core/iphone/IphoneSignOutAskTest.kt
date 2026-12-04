@@ -130,7 +130,7 @@ class IphoneSignOutAskTest {
         ask.confirm()
         assertEquals(AppPhase.UNLOCKED, api.snapshot.phase, "nothing signed out: a change waits now")
         assertEquals(SignOutStep.FIRST, ask.step)
-        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST, ask.check?.line?.key)
+        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST_ONE, ask.check?.line?.key, "one change: the line's one-form")
     }
 
     /** Attack: locked, the phone cannot count, and the sign-out goes on one tap. It says so and asks twice. */
@@ -201,7 +201,7 @@ class IphoneSignOutAskTest {
         assertEquals(CopyKey.OTHER_INSTANCE_SIGNS_OUT_LINK_UNKNOWN, opened.signOutLine.key, "the fake's account: whether linking is required is not known")
         api.offlineSave("Bank")
         val ask = m.switchAsk(opened).also { it.open() }
-        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST, ask.check?.line?.key)
+        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST_ONE, ask.check?.line?.key, "one change: the line's one-form")
         assertEquals(listOf("1"), ask.check?.line?.values)
 
         ask.sendFirst()

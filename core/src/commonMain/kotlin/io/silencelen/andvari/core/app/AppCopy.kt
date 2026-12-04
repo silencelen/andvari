@@ -670,7 +670,8 @@ enum class CopyKey(
     OTHER_INSTANCE_SIGNS_OUT_LINK_UNKNOWN("Switching signs you out of {0} ({1}) on this device, as Sign out does, and deletes this device's copy. If this account has “New devices must be linked” on, signing in here again won't bring it back by itself: another of your devices has to link this one, or you recover the account with your recovery kit."),
 
     /** [SignOutCheck.line]: {0} how many changes made on this device were not sent. */
-    SIGN_OUT_UNSENT_LOST("⟦A second confirmation before signing out or switching servers: {0} changes made on this device have not been sent to the server yet; signing out deletes this device's copy, and they are lost; you can try sending them first⟧", awaitingOwner = true),
+    SIGN_OUT_UNSENT_LOST("{0} changes made on this device haven't been sent yet. Signing out deletes this device's copy, and they are lost. You can try sending them first."),
+    SIGN_OUT_UNSENT_LOST_ONE("1 change made on this device hasn't been sent yet. Signing out deletes this device's copy, and it is lost. You can try sending it first."),
 
     /** [SignOutCheck.line] while the vault is locked. */
     SIGN_OUT_UNSENT_UNKNOWN("While the vault is locked, andvari can't tell whether changes made on this device haven't been sent yet. Any that haven't are lost when you sign out. Unlock first to see how many, and to send them."),
@@ -868,10 +869,12 @@ enum class CopyKey(
     MOVE_DISCARD_FROZEN("The move isn't finished: the new vault an earlier try made has a history with two versions that can't both be true, so it's read-only on this device. andvari didn't delete it and won't send its deletion. Everything is still in “{1}”."),
 
     /** [MoveStop.line]: the old vault froze while the move's deletion of it waited; nothing more is sent. The same placeholders as [MOVE_STOPPED]. */
-    MOVE_OLD_VAULT_FROZEN("⟦The move stopped: “{1}” is frozen on this device (its history shows two different changes at one place), so its deletion will not be sent and it stays read-only here; the {2} items copied into “{0}” stay there⟧", awaitingOwner = true),
+    MOVE_OLD_VAULT_FROZEN("The move stopped: “{1}” has a history with two versions that can't both be true, so it's read-only on this device, and andvari won't send its deletion. The {2} items copied into “{0}” stay there."),
+    MOVE_OLD_VAULT_FROZEN_ONE("The move stopped: “{1}” has a history with two versions that can't both be true, so it's read-only on this device, and andvari won't send its deletion. The item copied into “{0}” stays there."),
 
     /** [MoveNote]: {0} the half-made vault's name, {1} how many items in it the move did not make. */
-    MOVE_HALF_MADE_KEPT("⟦“{0}”, the new vault an earlier try of this move made, holds {1} items the move did not make (someone saved or changed them there), so it was not deleted: it stays a vault of its own, with everyone who has it⟧", awaitingOwner = true),
+    MOVE_HALF_MADE_KEPT("“{0}”, the new vault an earlier try of this move made, holds {1} items the move didn't make, so andvari didn't delete it. It stays a vault of its own, with everyone who has it."),
+    MOVE_HALF_MADE_KEPT_ONE("“{0}”, the new vault an earlier try of this move made, holds 1 item the move didn't make, so andvari didn't delete it. It stays a vault of its own, with everyone who has it."),
 
     /** [MoveNote]: {0} the half-made vault's name; this device kept no record of what the move made in it. */
     MOVE_HALF_MADE_KEPT_CANNOT_TELL("“{0}”, the new vault an earlier try of this move made, wasn't deleted: andvari can't tell whether it holds only the move's copies. It stays a vault of its own, with everyone who has it."),
@@ -886,12 +889,16 @@ enum class CopyKey(
     MOVE_HALF_MADE_FROZEN_MEMBER_HOLDS("The person this move removes can still open “{0}” and everything in it, copies of the old vault's items included. Because “{0}” is read-only on this device, it can't be deleted from here, and they can't be removed from it here."),
 
     /** [MoveNote] and [MoveStoredNotice.keptBesideLines]: {0} how many, {1} the new vault's name. */
-    MOVE_KEPT_BESIDE_CHANGED("⟦{0} earlier copies in “{1}” were changed there after the move made them, so they were not deleted: each stands beside its newer copy⟧", awaitingOwner = true),
-    MOVE_KEPT_BESIDE_NO_REVISION("⟦{0} earlier copies in “{1}” were not deleted: this device does not know which version the move made, so each stands beside its newer copy⟧", awaitingOwner = true),
-    MOVE_KEPT_BESIDE_REFUSED("⟦{0} earlier copies in “{1}” were not deleted because the server refused it: each stands beside its newer copy⟧", awaitingOwner = true),
+    MOVE_KEPT_BESIDE_CHANGED("{0} earlier copies the move made in “{1}” were changed there since, so andvari didn't delete them. Each stands beside its newer copy."),
+    MOVE_KEPT_BESIDE_CHANGED_ONE("1 earlier copy the move made in “{1}” was changed there since, so andvari didn't delete it. It stands beside its newer copy."),
+    MOVE_KEPT_BESIDE_NO_REVISION("andvari didn't delete {0} earlier copies the move made in “{1}”: it doesn't know which version the move made. Each stands beside its newer copy."),
+    MOVE_KEPT_BESIDE_NO_REVISION_ONE("andvari didn't delete 1 earlier copy the move made in “{1}”: it doesn't know which version the move made. It stands beside its newer copy."),
+    MOVE_KEPT_BESIDE_REFUSED("andvari didn't delete {0} earlier copies the move made in “{1}”, because the server refused it. Each stands beside its newer copy."),
+    MOVE_KEPT_BESIDE_REFUSED_ONE("andvari didn't delete 1 earlier copy the move made in “{1}”, because the server refused it. It stands beside its newer copy."),
 
     /** [MoveStoredNotice.deletedThereLine]: {0} how many, {1} the new vault's name. Never "you deleted": another member may have. */
-    MOVE_STORED_DELETED_THERE("⟦{0} items were deleted in “{1}” after their copy was made, and were not copied again⟧", awaitingOwner = true),
+    MOVE_STORED_DELETED_THERE("{0} items were deleted in “{1}” after their copy was made, so they weren't copied again."),
+    MOVE_STORED_DELETED_THERE_ONE("1 item was deleted in “{1}” after its copy was made, so it wasn't copied again."),
 
     /** [MoveEverythingScreen.oldVaultKept] and [MoveFinished.line] for [MoveKept.SOURCE_STAYS]. */
     MOVE_KEPT_SOURCE_STAYS("Its history doesn't check out, so the old vault stays as it is. Remove it from this device when you're done."),
@@ -1003,7 +1010,7 @@ enum class CopyKey(
     SERVER_REFUSED_PROOF("The server didn't accept your master password, although it opened your account on this device. That isn't a wrong password. Nothing changed. If it keeps happening, sign in again."),
 
     /** Spec 01 §7: a sign-in on a device that keeps this account, where the key the server's copy opened is not that account's. */
-    SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE("⟦On sign-in, on a device that keeps this account: the account's keys on the server are not the ones this device knows; nothing on this device was changed⟧", awaitingOwner = true),
+    SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE("The server's keys for this account aren't the ones this device knows: either the server is serving other keys, or this device's copy of the account is damaged. So andvari stopped, and nothing on this device was changed. Ask the person who runs this server what changed. If you're sure the server is right, remove this device's copy, then try again: removing it says first how many changes made here weren't sent, and those are lost with the copy."),
 
     /** Spec 01 §7: after a sign-in over a copy this device kept sealed under another master password than the one typed. */
     SIGNED_IN_COPY_FOLLOWS_SERVER("This device's copy of your vault was locked with a different master password than the one you just typed. It now uses the one on the server, the one you typed."),
@@ -1030,14 +1037,16 @@ enum class CopyKey(
     DEVICE_APPROVAL_LINK_EXPIRED("Nothing was approved: the link ran out of time first. Start a new link from this device."),
 
     /** A move whose deletion was stored outside it carried the person's own waiting deletions. {0} how many, {1} the new vault. */
-    MOVE_STORED_DELETIONS_CARRIED("⟦In the same notice: {0} items you had deleted in the old vault were deleted in {1} too; each is in {1}'s trash for 30 days, where you can restore it⟧", awaitingOwner = true),
+    MOVE_STORED_DELETIONS_CARRIED("{0} items you had deleted in the old vault were deleted in “{1}” too. Each is in “{1}”'s trash for 30 days, where you can restore it."),
+    MOVE_STORED_DELETIONS_CARRIED_ONE("1 item you had deleted in the old vault was deleted in “{1}” too. It is in “{1}”'s trash for 30 days, where you can restore it."),
 
     /**
      * A move whose deletion was stored outside it did NOT carry some of the person's own waiting deletions
      * ([MoveStoredNotice.keptLine]): the copy in the new vault was changed since the move made it, or the server refused
      * its deletion. {0} how many, {1} the new vault.
      */
-    MOVE_STORED_DELETIONS_KEPT("⟦In the same notice: {0} items you had deleted in the old vault are still in {1}: this device deletes a copy there only when it can be sure nobody changed it after the move, and it could not be sure of these; delete them in {1} yourself if you still want them gone⟧", awaitingOwner = true),
+    MOVE_STORED_DELETIONS_KEPT("{0} items you had deleted in the old vault are still in “{1}”: andvari deletes a copy there only when it can be sure nobody changed it after the move, and it couldn't be sure of these. Delete them in “{1}” yourself if you still want them gone."),
+    MOVE_STORED_DELETIONS_KEPT_ONE("1 item you had deleted in the old vault is still in “{1}”: andvari deletes a copy there only when it can be sure nobody changed it after the move, and it couldn't be sure of this one. Delete it in “{1}” yourself if you still want it gone."),
 
     /** The mailbox value's field holds text that is not a value's form: nothing was sent. */
     ASSIST_NOT_A_MAILBOX_VALUE("That isn't a value from such an email: a value is 16 letters and digits, in four groups of four. Check it, or empty the field to ask without it."),
@@ -1211,7 +1220,8 @@ enum class CopyKey(
      * [PolicyWipeNotice]: {0} changes are known to be lost, and more may be: part of what waited (saves kept to be
      * finished, or the copy itself) could not be read. The known number is said, never hidden behind "cannot tell".
      */
-    POLICY_COPY_REMOVED_AT_LEAST_LOST("⟦Once, after the wipe: {1} doesn't allow a copy of the vault on devices, so andvari removed this device's copy; at least {0} of the changes made here couldn't be sent first and are lost, and andvari can't tell whether more were⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_AT_LEAST_LOST("{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. At least {0} changes made here couldn't be sent first, and they are lost. andvari couldn't read everything that waited, so more may be lost."),
+    POLICY_COPY_REMOVED_LOST_AT_LEAST_ONE("{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. At least 1 change made here couldn't be sent first, and it is lost. andvari couldn't read everything that waited, so more may be lost."),
 
     /**
      * [PolicyWipeNotice]: the copy's queue was read and nothing in it is known to be lost, but the saves kept to be
@@ -1325,7 +1335,8 @@ enum class CopyKey(
      * [KitScreen.idleWarningLine] where the limit is thirty seconds or less, so the warning shows from the start of the
      * screen. {0} the limit in whole seconds ([KitScreen.idleWarning] fills it).
      */
-    KIT_IDLE_WARNING_SHORT("⟦On the kit screen, from its start, where the idle limit is {0} seconds (thirty or less): if nobody touches this screen for {0} seconds, the app locks and the kit is wiped from the screen; touch the screen to keep it⟧", awaitingOwner = true),
+    KIT_IDLE_WARNING_SHORT("If nobody touches this screen for {0} seconds, andvari locks and takes this kit off the screen. Tap, click or press a key to keep it here."),
+    KIT_IDLE_WARNING_SHORT_ONE("If nobody touches this screen for 1 second, andvari locks and takes this kit off the screen. Tap, click or press a key to keep it here."),
 
     /**
      * [KitWipedNotice.whyHere] and [KeptStops.lineWithoutKit]: why this device cannot open the account, once the kit shown
@@ -1914,7 +1925,8 @@ enum class CopyKey(
      * [SharedVaultRow.frozenMoveClose]: what closing a move stopped on a frozen old vault does, said before the tap. {0} the
      * new vault's name, {1} the old vault's, {2} how many items were copied.
      */
-    MOVE_FROZEN_CLOSE("⟦Close this move: the {2} items copied are in “{0}”; “{1}” still exists at its server with what it held and stays frozen and read-only on this device; nothing more will be sent, moved or deleted by this move⟧", awaitingOwner = true),
+    MOVE_FROZEN_CLOSE("Closing this move leaves both vaults as they are: the {2} items copied are in “{0}”, and “{1}” stays at its server with what it held, read-only on this device. This move sends, moves and deletes nothing more."),
+    MOVE_FROZEN_CLOSE_ONE("Closing this move leaves both vaults as they are: the item copied is in “{0}”, and “{1}” stays at its server with what it held, read-only on this device. This move sends, moves and deletes nothing more."),
 
     /** {0} items, in a count. */
     COUNT_ITEMS_MANY("{0} items"),
@@ -1983,3 +1995,30 @@ class CopyLine internal constructor(
         fun of(key: CopyKey, vararg values: String): CopyLine = CopyLine(key, values.toList())
     }
 }
+
+/**
+ * Lines that say a count in a slot, each with its own words for a count of one ("1 item", never "1 items"). The
+ * one-form keeps the many-form's values, count included, and says only the others.
+ */
+internal val ONE_FORMS: Map<CopyKey, CopyKey> = mapOf(
+    CopyKey.SIGN_OUT_UNSENT_LOST to CopyKey.SIGN_OUT_UNSENT_LOST_ONE,
+    CopyKey.POLICY_COPY_REMOVED_AT_LEAST_LOST to CopyKey.POLICY_COPY_REMOVED_LOST_AT_LEAST_ONE,
+    CopyKey.MOVE_OLD_VAULT_FROZEN to CopyKey.MOVE_OLD_VAULT_FROZEN_ONE,
+    CopyKey.MOVE_FROZEN_CLOSE to CopyKey.MOVE_FROZEN_CLOSE_ONE,
+    CopyKey.MOVE_HALF_MADE_KEPT to CopyKey.MOVE_HALF_MADE_KEPT_ONE,
+    CopyKey.MOVE_KEPT_BESIDE_CHANGED to CopyKey.MOVE_KEPT_BESIDE_CHANGED_ONE,
+    CopyKey.MOVE_KEPT_BESIDE_NO_REVISION to CopyKey.MOVE_KEPT_BESIDE_NO_REVISION_ONE,
+    CopyKey.MOVE_KEPT_BESIDE_REFUSED to CopyKey.MOVE_KEPT_BESIDE_REFUSED_ONE,
+    CopyKey.MOVE_STORED_DELETED_THERE to CopyKey.MOVE_STORED_DELETED_THERE_ONE,
+    CopyKey.MOVE_STORED_DELETIONS_CARRIED to CopyKey.MOVE_STORED_DELETIONS_CARRIED_ONE,
+    CopyKey.MOVE_STORED_DELETIONS_KEPT to CopyKey.MOVE_STORED_DELETIONS_KEPT_ONE,
+    CopyKey.KIT_IDLE_WARNING_SHORT to CopyKey.KIT_IDLE_WARNING_SHORT_ONE,
+)
+
+/** This line for a count of [count]: its one-form ([ONE_FORMS]) at one, itself otherwise. */
+internal fun CopyKey.forCount(count: Long): CopyKey = if (count == 1L) ONE_FORMS[this] ?: this else this
+
+internal fun CopyKey.forCount(count: Int): CopyKey = forCount(count.toLong())
+
+/** The many-form of a one-form ([ONE_FORMS]); any other line itself. For a check of which line a state holds. */
+internal fun CopyKey.manyForm(): CopyKey = ONE_FORMS.entries.firstOrNull { it.value == this }?.key ?: this

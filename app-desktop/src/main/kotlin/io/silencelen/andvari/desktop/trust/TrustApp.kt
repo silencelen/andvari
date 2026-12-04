@@ -205,9 +205,12 @@ private fun QuitQuestion(model: TrustModel) {
     }
 }
 
-/** The quit question's line: the number where it is known, otherwise the line without one. */
-internal fun quitQuestionLine(ask: QuitAsk): UiText =
-    ask.waiting?.let { UiText.ph(Placeholder.QUIT_WAITING, it.toString()) } ?: UiText.ph(Placeholder.QUIT_WAITING_UNKNOWN)
+/** The quit question's line: the number where it is known (one change has its own line), otherwise the line without one. */
+internal fun quitQuestionLine(ask: QuitAsk): UiText = when (val n = ask.waiting) {
+    null -> UiText.ph(Placeholder.QUIT_WAITING_UNKNOWN)
+    1 -> UiText.ph(Placeholder.QUIT_WAITING_ONE)
+    else -> UiText.ph(Placeholder.QUIT_WAITING, n.toString())
+}
 
 /**
  * The settings file that holds "keep me signed in" could not be read. Nothing kept

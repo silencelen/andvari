@@ -1,5 +1,7 @@
 import AndvariCore
+import CoreImage.CIFilterBuiltins
 import SwiftUI
+import UIKit
 
 /// A file a press made, held until the system's sheet for saving a file has taken it.
 struct RowFile {
@@ -209,8 +211,9 @@ final class RowDesk: ObservableObject {
 
     /// A press with the texts of exactly its `sends` and its `mayBeEmpty`, the latter empty where nothing was typed. A press that returns a file asks the shared code for it and
     /// keeps it for the system's sheet for saving a file. A press that gives a clip asks the shared code for it and
-    /// copies it with its own time; it keeps nothing. A press that asks a file opens the chooser for its tap. A press
-    /// that opens an address asks the shared code for it at this tap and opens it; it keeps nothing.
+    /// copies it with its own time; it keeps nothing. A press that prints asks the shared code for its page and hands it
+    /// to the phone's print panel (`printPage`). A press that asks a file opens the chooser for its tap. A press that
+    /// opens an address asks the shared code for it at this tap and opens it; it keeps nothing.
     func press(_ row: IphoneRow.Press, shape: RowShape) {
         guard canPress(row, shape: shape) else { return }
         var given: [String: String] = [:]
@@ -231,6 +234,8 @@ final class RowDesk: ObservableObject {
             if let clip = RowNames.clip(row.tap) {
                 Clipboard.copy(clip.text, goneAfter: clip.goneAfter)
             }
+        } else if row.printsPage {
+            printPage(row.tap)
         } else if row.returnsFile {
             if let file = RowNames.file(row.tap, typed: given) {
                 takeSaving()?.made.notSaved()
@@ -239,6 +244,84 @@ final class RowDesk: ObservableObject {
         } else {
             RowNames.press(row.tap, typed: given)
         }
+    }
+
+    /// The page a press that prints makes at this call, drawn as one A4 page of PDF data in memory: its lines from the
+    /// top in a plain font, its groups in a fixed-width one, the QR picture after the lines the page puts above it (made
+    /// as the picture row makes it, drawn without smoothing), and that data handed to the phone's own print panel under
+    /// the page's title. No file is written; the bytes, the image and the data are locals of this call, and the panel
+    /// lets go of the data when it closes, when it cannot be shown, as soon as no kit is on show, or when the app goes
+    /// to the background (`endPrinting`). No page: nothing opens.
+    private func printPage(_ tap: IphoneTap) {
+        guard let page = tap.page() else { return }
+        var picture: UIImage?
+        if let bytes = page.picture {
+            let count = Int(bytes.size)
+            var data = Data(count: count)
+            var index = 0
+            while index < count {
+                data[index] = UInt8(bitPattern: bytes.get(index: Int32(index)))
+                index += 1
+            }
+            let filter = CIFilter.qrCodeGenerator()
+            filter.message = data
+            filter.correctionLevel = "M"
+            if let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
+               let cg = CIContext().createCGImage(output, from: output.extent) {
+                picture = UIImage(cgImage: cg)
+            }
+        }
+        let bounds = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let margin: CGFloat = 48
+        let width = bounds.width - 2 * margin
+        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: UIColor.black]
+        // The groups, which a person copies by hand, in a fixed-width 18 point font; the shared code's page puts five
+        // lines above them (title, keep-private, email, server, date) and the picture right after them.
+        let groupAttributes: [NSAttributedString.Key: Any] = [.font: UIFont.monospacedSystemFont(ofSize: 18, weight: .regular), .foregroundColor: UIColor.black]
+        let firstGroup = 5
+        let above = Int(page.linesAbove)
+        let pdf = UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
+            context.beginPage()
+            context.cgContext.interpolationQuality = .none
+            var y = margin
+            func drawPicture() {
+                guard let image = picture else { return }
+                image.draw(in: CGRect(x: margin, y: y, width: 160, height: 160))
+                y += 172
+            }
+            for (index, line) in page.lines.enumerated() {
+                if index == above { drawPicture() }
+                let text = line as NSString
+                let style = index >= firstGroup && index < above ? groupAttributes : attributes
+                let height = ceil(text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, attributes: style, context: nil).height)
+                text.draw(with: CGRect(x: margin, y: y, width: width, height: height), options: .usesLineFragmentOrigin, attributes: style, context: nil)
+                y += height + 6
+            }
+            if above >= page.lines.count { drawPicture() }
+        }
+        let info = UIPrintInfo.printInfo()
+        info.jobName = page.title
+        info.outputType = .grayscale
+        let panel = UIPrintInteractionController.shared
+        panel.printInfo = info
+        panel.printingItem = pdf
+        let shown = panel.present(animated: true) { done, _, _ in
+            done.printingItem = nil
+        }
+        // A panel that could not be shown may never call its completion: the shared controller lets go of the page now.
+        if !shown {
+            panel.printingItem = nil
+        }
+    }
+
+    /// No kit is on show any more, the vault locked, its person signed out or the app went to the background: an open
+    /// print panel closes at once, and the shared print controller lets go of the page it was handed. A job already
+    /// handed to the system's print centre is the system's and goes on. Nothing happens while it holds no page.
+    static func endPrinting() {
+        let panel = UIPrintInteractionController.shared
+        guard panel.printingItem != nil else { return }
+        panel.dismiss(animated: false)
+        panel.printingItem = nil
     }
 
     /// The file a run of a press handed the list's form, taken once and kept for the system's sheet for saving a file;

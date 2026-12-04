@@ -26,7 +26,7 @@ class FakeSignOutUnsentTest {
         app.offlineSave("Bank")
         val check = assertNotNull(app.signOutCheck())
         assertEquals(1, check.unsentChanges)
-        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST, check.line?.key)
+        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST_ONE, check.line?.key, "one change: the line's one-form")
         assertTrue(check.canSendFirst)
         assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, await { app.signOut() })
         assertEquals(AppPhase.UNLOCKED, app.snapshot.phase)

@@ -388,4 +388,19 @@ internal class GuardedContent(
         quiet(vaultId, null) { inner.spaceForMoveEverything(vaultId, newVaultName, copiedItemIds) }
     override fun dismissError() = unit { inner.dismissError() }
     override fun dismissNotice() = unit { inner.dismissNotice() }
+    override fun noticeShown(token: Long) = unit { inner.noticeShown(token) }
+
+    /**
+     * The person closed the notice drawn with [token]: it is reported shown ([VaultContent.noticeShown]) and, only once
+     * that report went through, put away ([dismissNotice]). A report that throws is said once and leaves the notice
+     * standing and untold, its Close still drawn; a putting away that throws after the report is said once and leaves it
+     * standing and told, so the next Close puts it away and the content marks nothing twice.
+     */
+    internal fun closeNotice(token: Long) {
+        val reported = quiet(null, false) {
+            inner.noticeShown(token)
+            true
+        }
+        if (reported) dismissNotice()
+    }
 }

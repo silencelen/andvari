@@ -1,0 +1,25 @@
+SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE	The server's keys for this account aren't the ones this device knows: either the server is serving other keys, or this device's copy of the account is damaged. So andvari stopped, and nothing on this device was changed. Ask the person who runs this server what changed. If you're sure the server is right, remove this device's copy, then try again: removing it says first how many changes made here weren't sent, and those are lost with the copy.
+SIGN_OUT_UNSENT_LOST	{0} changes made on this device haven't been sent yet. Signing out deletes this device's copy, and they are lost. You can try sending them first.
+SIGN_OUT_UNSENT_LOST_ONE	1 change made on this device hasn't been sent yet. Signing out deletes this device's copy, and it is lost. You can try sending it first.
+POLICY_COPY_REMOVED_AT_LEAST_LOST	{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. At least {0} changes made here couldn't be sent first, and they are lost. andvari couldn't read everything that waited, so more may be lost.
+POLICY_COPY_REMOVED_LOST_AT_LEAST_ONE	{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. At least 1 change made here couldn't be sent first, and it is lost. andvari couldn't read everything that waited, so more may be lost.
+MOVE_OLD_VAULT_FROZEN	The move stopped: “{1}” has a history with two versions that can't both be true, so it's read-only on this device, and andvari won't send its deletion. The {2} items copied into “{0}” stay there.
+MOVE_OLD_VAULT_FROZEN_ONE	The move stopped: “{1}” has a history with two versions that can't both be true, so it's read-only on this device, and andvari won't send its deletion. The item copied into “{0}” stays there.
+MOVE_FROZEN_CLOSE	Closing this move leaves both vaults as they are: the {2} items copied are in “{0}”, and “{1}” stays at its server with what it held, read-only on this device. This move sends, moves and deletes nothing more.
+MOVE_FROZEN_CLOSE_ONE	Closing this move leaves both vaults as they are: the item copied is in “{0}”, and “{1}” stays at its server with what it held, read-only on this device. This move sends, moves and deletes nothing more.
+MOVE_HALF_MADE_KEPT	“{0}”, the new vault an earlier try of this move made, holds {1} items the move didn't make, so andvari didn't delete it. It stays a vault of its own, with everyone who has it.
+MOVE_HALF_MADE_KEPT_ONE	“{0}”, the new vault an earlier try of this move made, holds 1 item the move didn't make, so andvari didn't delete it. It stays a vault of its own, with everyone who has it.
+MOVE_KEPT_BESIDE_CHANGED	{0} earlier copies the move made in “{1}” were changed there since, so andvari didn't delete them. Each stands beside its newer copy.
+MOVE_KEPT_BESIDE_CHANGED_ONE	1 earlier copy the move made in “{1}” was changed there since, so andvari didn't delete it. It stands beside its newer copy.
+MOVE_KEPT_BESIDE_NO_REVISION	andvari didn't delete {0} earlier copies the move made in “{1}”: it doesn't know which version the move made. Each stands beside its newer copy.
+MOVE_KEPT_BESIDE_NO_REVISION_ONE	andvari didn't delete 1 earlier copy the move made in “{1}”: it doesn't know which version the move made. It stands beside its newer copy.
+MOVE_KEPT_BESIDE_REFUSED	andvari didn't delete {0} earlier copies the move made in “{1}”, because the server refused it. Each stands beside its newer copy.
+MOVE_KEPT_BESIDE_REFUSED_ONE	andvari didn't delete 1 earlier copy the move made in “{1}”, because the server refused it. It stands beside its newer copy.
+MOVE_STORED_DELETED_THERE	{0} items were deleted in “{1}” after their copy was made, so they weren't copied again.
+MOVE_STORED_DELETED_THERE_ONE	1 item was deleted in “{1}” after its copy was made, so it wasn't copied again.
+MOVE_STORED_DELETIONS_CARRIED	{0} items you had deleted in the old vault were deleted in “{1}” too. Each is in “{1}”'s trash for 30 days, where you can restore it.
+MOVE_STORED_DELETIONS_CARRIED_ONE	1 item you had deleted in the old vault was deleted in “{1}” too. It is in “{1}”'s trash for 30 days, where you can restore it.
+MOVE_STORED_DELETIONS_KEPT	{0} items you had deleted in the old vault are still in “{1}”: andvari deletes a copy there only when it can be sure nobody changed it after the move, and it couldn't be sure of these. Delete them in “{1}” yourself if you still want them gone.
+MOVE_STORED_DELETIONS_KEPT_ONE	1 item you had deleted in the old vault is still in “{1}”: andvari deletes a copy there only when it can be sure nobody changed it after the move, and it couldn't be sure of this one. Delete it in “{1}” yourself if you still want it gone.
+KIT_IDLE_WARNING_SHORT	If nobody touches this screen for {0} seconds, andvari locks and takes this kit off the screen. Tap, click or press a key to keep it here.
+KIT_IDLE_WARNING_SHORT_ONE	If nobody touches this screen for 1 second, andvari locks and takes this kit off the screen. Tap, click or press a key to keep it here.

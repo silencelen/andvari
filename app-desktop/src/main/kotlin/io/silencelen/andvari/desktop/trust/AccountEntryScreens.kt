@@ -32,7 +32,7 @@ internal fun JoinInviteScreen(model: TrustModel, s: AppSnapshot, screen: EntrySc
     AuthColumn {
         WindowHead(UiText.of(screen.headline), screen.instance)
         Main(UiText.ph(Placeholder.CREATE_ACCOUNT_BUTTON), enabled = !s.busy, busy = s.busy) { model.run({ entry.joinFromInvite(screen) }) }
-        Second(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = !s.busy) { model.run({ entry.signInFromInvite(screen) }) }
+        Second(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = !s.busy) { model.run({ entry.signInFromInvite(screen) }) }
         SaidHere(model, s)
         BackRow(model, s)
     }
@@ -44,7 +44,7 @@ internal fun NotTakingAccountsScreen(model: TrustModel, s: AppSnapshot, screen: 
         WindowHead(UiText.of(screen.headline), screen.instance)
         screen.whyNot?.let { Say(it) }
         Gap()
-        Second(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = !s.busy) { model.run({ entry.signInWhereInvited(screen) }) }
+        Second(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = !s.busy) { model.run({ entry.signInWhereInvited(screen) }) }
         SaidHere(model, s)
         BackRow(model, s)
     }
@@ -227,12 +227,12 @@ internal fun SignInScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen
         Field(UiText.ph(Placeholder.EMAIL_FIELD), email) { email = it }
         if (!signInAsksCode(screen, codeSpent)) {
             SecretField(UiText.ph(Placeholder.PASSWORD_FIELD), password, onEnter = { submitPassword() }) { password = it }
-            Main(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = email.isNotBlank() && password.isNotEmpty() && !s.busy, busy = s.busy) { submitPassword() }
+            Main(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = email.isNotBlank() && password.isNotEmpty() && !s.busy, busy = s.busy) { submitPassword() }
             // As the current app: the wait is named while the password is checked, in a slot, so nothing under it moves.
             FixedSlot(BUSY_LINE_SLOT) { if (s.busy) Quiet(UiText.ph(Placeholder.CHECKING_PASSWORD)) }
         } else {
             Field(UiText.ph(Placeholder.TWO_STEP_CODE_FIELD), code, mono = true, onEnter = { submitCode() }) { code = it }
-            Main(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = code.isNotBlank() && !s.busy, busy = s.busy) { submitCode() }
+            Main(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = code.isNotBlank() && !s.busy, busy = s.busy) { submitCode() }
         }
         SaidHere(model, s)
         BackRow(model, s)

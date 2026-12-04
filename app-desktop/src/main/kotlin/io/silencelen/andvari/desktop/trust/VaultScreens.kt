@@ -517,11 +517,12 @@ internal fun moveStopLines(screen: MoveEverythingScreen, retryAfterSeconds: Int)
 
 /**
  * The one answer at a move's stop that the stop's shared line says itself, so that nothing is drawn under it: READ_ONLY
- * under the line that the old vault is frozen on this device ([CopyKey.MOVE_OLD_VAULT_FROZEN]). READ_ONLY under any
- * other line is drawn like every other answer.
+ * under the line that the old vault is frozen on this device ([CopyKey.MOVE_OLD_VAULT_FROZEN], or its words for one item
+ * copied, [CopyKey.MOVE_OLD_VAULT_FROZEN_ONE]). READ_ONLY under any other line is drawn like every other answer.
  */
 internal fun saidByTheStopLine(stop: MoveStop): Boolean =
-    stop.result == VaultActionResult.READ_ONLY && stop.line == CopyKey.MOVE_OLD_VAULT_FROZEN
+    stop.result == VaultActionResult.READ_ONLY &&
+        (stop.line == CopyKey.MOVE_OLD_VAULT_FROZEN || stop.line == CopyKey.MOVE_OLD_VAULT_FROZEN_ONE)
 
 /** The shared code's line for the last run's check for space ([MoveEverythingScreen.space]); null when it found room or made none. */
 internal fun moveSpaceLine(screen: MoveEverythingScreen): UiText? = screen.space?.line?.let { UiText.of(it) }

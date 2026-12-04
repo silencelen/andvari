@@ -26,7 +26,7 @@ class StoppedCopyCountLineTest {
 
     @Test fun twin_aCopyNotStoppedKeepsItsLines() {
         assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST, check(3, false).line?.key)
-        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST, check(1, false).line?.key)
+        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST_ONE, check(1, false).line?.key)
         assertEquals(CopyKey.SIGN_OUT_UNSENT_UNKNOWN, check(null, false).line?.key)
     }
 }

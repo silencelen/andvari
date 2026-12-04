@@ -619,17 +619,20 @@ private fun StrengthLines(password: String) {
     if (password.isEmpty()) return
     val score = Strength.estimateStrength(password)
     val pattern = Strength.patternWarning(password)
+    // Each line through its entry, so the release check sees it; the strength word and the pattern sentence are the
+    // shared code's own (Strength.label, Strength.patternWarning).
+    val label = Strength.label(score)
     when {
         !Strength.meetsMasterPasswordFloor(password) ->
-            Text("Too weak for a master password (${Strength.label(score)}) — mix length with upper/lower case, digits, or symbols.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(UiText.ph(Placeholder.STRENGTH_TOO_WEAK, label).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         pattern != null ->
-            Text("strength: ${Strength.label(score)} — weaker than it looks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            Text(UiText.ph(Placeholder.STRENGTH_WEAKER_THAN_IT_LOOKS, label).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
         else ->
-            Text("strength: ${Strength.label(score)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(UiText.ph(Placeholder.STRENGTH_LABEL, label).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (pattern != null) Text(pattern, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
     if (Strength.masterPasswordHasNonAscii(password)) {
-        Text("contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+        Text(UiText.ph(Placeholder.STRENGTH_NON_ASCII).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
     }
 }
 

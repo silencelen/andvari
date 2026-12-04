@@ -5,6 +5,8 @@ import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.CodeResult
 import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.forCount
+import io.silencelen.andvari.core.app.manyForm
 import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.PersonName
@@ -764,7 +766,7 @@ class EngineSharedVaultsTest {
         assertTrue(first in a.membersOf(halfMade), "it stays a vault of its own, with everyone who has it")
         val note = a.snapshot.account!!.moveNotes.single()
         assertEquals(halfMade, note.vaultId)
-        assertEquals(listOf(io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT, io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT_MEMBER_HOLDS), note.lines.map { it.key })
+        assertEquals(listOf("MOVE_HALF_MADE_KEPT_ONE", "MOVE_HALF_MADE_KEPT_MEMBER_HOLDS"), note.lines.map { it.key.name }, "one item: the line's one-form")
         assertEquals(listOf("Family 2", "1"), note.lines.first().values, "its name, and one item the move did not make")
         assertEquals(listOf("Family 2"), note.lines[1].values)
         assertEquals("Member As Shown", assertIs<PersonName.Contact>(note.member, "the member being removed, who still has it").label)
@@ -928,7 +930,7 @@ class EngineSharedVaultsTest {
         val note = a.snapshot.account!!.moveNotes.single()
         assertEquals(oldId, note.oldVaultId)
         assertEquals(newId, note.vaultId)
-        assertEquals(listOf(io.silencelen.andvari.core.app.CopyKey.MOVE_KEPT_BESIDE_CHANGED to listOf("1", "Family 2")), note.lines.map { it.key to it.values })
+        assertEquals(listOf("MOVE_KEPT_BESIDE_CHANGED_ONE" to listOf("1", "Family 2")), note.lines.map { it.key.name to it.values }, "one copy: the line's one-form")
         assertNull(note.member)
         val state = a.engine.state as io.silencelen.andvari.core.client.MemoryDeviceState
         val secure = a.engine.secure as io.silencelen.andvari.core.client.MemoryDeviceState
@@ -966,7 +968,7 @@ class EngineSharedVaultsTest {
             assertTrue(server.stored.any { it.first == oldId && it.second is LogEntry.Delete }, "changed=$changed: the move finished")
             if (changed) {
                 assertFalse(halfDeleted, "a copy changed since keeps the half-made vault")
-                assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT, a.snapshot.account!!.moveNotes.single().lines.first().key)
+                assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT_ONE, a.snapshot.account!!.moveNotes.single().lines.first().key, "one item: the one-form")
             } else {
                 assertTrue(halfDeleted, "only the move's copies, each at the revision it made: deleted as before")
                 assertEquals(emptyList(), a.snapshot.account!!.moveNotes)
@@ -2294,7 +2296,7 @@ class EngineSharedVaultsTest {
         assertEquals(sent, front.posted.size, "the next run sends nothing of it: it read the vault first")
         assertTrue(server.stored.none { it.first == halfMade && it.second is LogEntry.Delete }, "the half-made vault is not deleted")
         assertNull(a.vault!!.logs.heldChange(halfMade), "the held deletion was dropped, unsent")
-        assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT, a.snapshot.account!!.moveNotes.single().lines.first().key)
+        assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT_ONE, a.snapshot.account!!.moveNotes.single().lines.first().key, "one item: the one-form")
 
         // The person renames it, then locks and unlocks: still nothing deletes it.
         val row = a.snapshot.account!!.vaults.single { it.vaultId == halfMade }
@@ -2421,7 +2423,8 @@ class EngineSharedVaultsTest {
         val stop = acct.moving?.stopped
         val old = acct.vaults.firstOrNull { it.vaultId == oldId }
         val gone = old == null || old.deleted
-        return listOf(r, stop?.stage, stop?.line, stop?.result, acct.moving?.finished?.oldKept, gone, old?.log.takeIf { !gone }, old?.writable.takeIf { !gone },
+        // The stop's line whatever its count (the engine and the stand-in copy different numbers); its form is checked apart.
+        return listOf(r, stop?.stage, stop?.line?.manyForm(), stop?.result, acct.moving?.finished?.oldKept, gone, old?.log.takeIf { !gone }, old?.writable.takeIf { !gone },
             acct.moveNotes.map { n -> n.lines.map { it.key } to (n.member != null) })
     }
 
@@ -2565,7 +2568,7 @@ class EngineSharedVaultsTest {
         assertEquals<List<Any?>>(listOf(
             listOf(meanwhile, io.silencelen.andvari.core.app.MoveStage.DELETE_OLD_VAULT, io.silencelen.andvari.core.app.CopyKey.MOVE_STOPPED, meanwhile, null, false, verified, true, emptyList<Any>()),
             listOf(VaultActionResult.DONE, null, null, null, null, true, null, null,
-                listOf(listOf(io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT, io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT_MEMBER_HOLDS) to true)),
+                listOf(listOf(io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT_ONE, io.silencelen.andvari.core.app.CopyKey.MOVE_HALF_MADE_KEPT_MEMBER_HOLDS) to true)),
         ), engine)
 
         val (f, fOld) = fakeMove()
@@ -2720,7 +2723,7 @@ class EngineSharedVaultsTest {
         assertIs<io.silencelen.andvari.core.client.log.VaultLogStatus.Frozen>(a.vault!!.logs.status(oldId))
         assertEquals(VaultActionResult.READ_ONLY, first)
         assertEquals(io.silencelen.andvari.core.app.MoveStage.DELETE_OLD_VAULT, moving.stopped?.stage)
-        assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_OLD_VAULT_FROZEN, moving.stopped?.line)
+        assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_OLD_VAULT_FROZEN_ONE, moving.stopped?.line, "one item copied: the one-form")
         assertEquals(VaultActionResult.READ_ONLY, moving.stopped?.result)
         assertNull(moving.startsFresh, "no fresh start is offered")
         assertEquals(markBefore, a.vault!!.items.closedForWriting(oldId), "the mark of a waiting deletion is not cleared")
@@ -2731,7 +2734,7 @@ class EngineSharedVaultsTest {
         // A run after it says the same, and still sends nothing and offers no fresh start.
         val again = a.vaults.moveEverything(assertNotNull(a.snapshot.account!!.moving), "ignored")
         assertEquals(VaultActionResult.READ_ONLY, again)
-        assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_OLD_VAULT_FROZEN, a.snapshot.account!!.moving?.stopped?.line)
+        assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_OLD_VAULT_FROZEN_ONE, a.snapshot.account!!.moving?.stopped?.line)
         assertNull(a.snapshot.account!!.moving?.startsFresh)
         assertEquals(posted, front.posted.size)
         assertTrue(server.stored.none { it.first == oldId && it.second is LogEntry.Delete }, "no deletion of it is stored")
@@ -3559,7 +3562,7 @@ class EngineSharedVaultsTest {
         assertEquals(0, notice.changed, "a deletion is not a changed item")
         assertFalse(notice.canCopy, "nothing is offered to copy: the deleted item never comes back")
         assertEquals(1, notice.deletionsCarried, "carried without a question")
-        assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_STORED_DELETIONS_CARRIED, notice.carriedLine?.key)
+        assertEquals("MOVE_STORED_DELETIONS_CARRIED_ONE", notice.carriedLine?.key?.name, "one deletion: the line's one-form")
         assertEquals(0, notice.deletionsKept)
         assertNull(notice.keptLine)
         assertTrue(server.items.getValue(copy.itemId).deleted, "its copy is deleted in the new vault (in its trash)")
@@ -3644,7 +3647,7 @@ class EngineSharedVaultsTest {
             assertEquals(0, notice.deletionsCarried, round)
             assertNull(notice.carriedLine, round)
             assertEquals(1, notice.deletionsKept, round)
-            assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_STORED_DELETIONS_KEPT, notice.keptLine?.key)
+            assertEquals("MOVE_STORED_DELETIONS_KEPT_ONE", notice.keptLine?.key?.name, "one deletion: the line's one-form")
             assertEquals("1", notice.keptLine?.values?.first())
             assertEquals(0, notice.added + notice.changed, "a deletion is neither added nor changed")
             // A second look carries nothing and counts nothing again.
@@ -3721,7 +3724,7 @@ class EngineSharedVaultsTest {
             assertEquals(0, notice.deletionsCarried, form)
             assertNull(notice.carriedLine, form)
             assertEquals(1, notice.deletionsKept, form)
-            assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_STORED_DELETIONS_KEPT, notice.keptLine?.key, form)
+            assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_STORED_DELETIONS_KEPT_ONE, notice.keptLine?.key, "$form: one deletion, the one-form")
             // A later sync carries nothing again, and the change stands at the server, live.
             a.vault!!.afterLogAction()
             val live = server.items.getValue(copy.itemId)
@@ -4202,7 +4205,9 @@ class EngineSharedVaultsTest {
         val engine = Readings()
         // {2} is the number the move copied: one item here.
         assertEquals(listOf("Family 2", "Family", "1"), close.values)
-        engine += listOf(close.key, close.values.take(2), row.unfinishedMove?.key)
+        assertEquals("MOVE_FROZEN_CLOSE_ONE", close.key.name, "one item copied: the line's one-form")
+        // The engine copied one item and the stand-in another number: the same line, each in the form for its count.
+        engine += listOf(close.key.manyForm(), close.values.take(2), row.unfinishedMove?.key)
         engine += a.waits().closeFrozenMove(row)
         val after = a.oldRow(oldId)
         engine += listOf(after.log, after.writable, after.unfinishedMove, after.frozenMoveClose, a.snapshot.account!!.unfinishedMoves.any { it.vault.vaultId == oldId })
@@ -4230,7 +4235,8 @@ class EngineSharedVaultsTest {
         val fClose = assertNotNull(fRow.frozenMoveClose)
         assertEquals(fCopied.toString(), fClose.values[2], "the number the stand-in's move copied")
         val fake = Readings()
-        fake += listOf(fClose.key, fClose.values.take(2), fRow.unfinishedMove?.key)
+        assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_FROZEN_CLOSE.forCount(fCopied), fClose.key, "the stand-in's line in the form for its count")
+        fake += listOf(fClose.key.manyForm(), fClose.values.take(2), fRow.unfinishedMove?.key)
         fake += f.waits().closeFrozenMove(fRow)
         val fAfter = f.snapshot.account!!.vaults.single { it.vaultId == fOld }
         fake += listOf(fAfter.log, fAfter.writable, fAfter.unfinishedMove, fAfter.frozenMoveClose, f.snapshot.account!!.unfinishedMoves.any { it.vault.vaultId == fOld })

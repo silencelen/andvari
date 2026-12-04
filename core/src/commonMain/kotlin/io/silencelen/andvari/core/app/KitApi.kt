@@ -74,12 +74,15 @@ class KitScreen internal constructor(
 
     /**
      * [idleWarningLine] with its value: for [CopyKey.KIT_IDLE_WARNING_SHORT], the limit in whole seconds (at least one), so
-     * that no line names a time that is untrue. Null with [idleWarningLine]. Additive.
+     * that no line names a time that is untrue; at one second its one-form ([CopyKey.KIT_IDLE_WARNING_SHORT_ONE]). Null
+     * with [idleWarningLine]. Additive.
      */
     val idleWarning: CopyLine?
         get() = idleWarningLine?.let { key ->
-            if (key == CopyKey.KIT_IDLE_WARNING_SHORT) CopyLine.of(key, maxOf(1L, ((idleLockAfterMs ?: 0L) + 999) / 1000).toString())
-            else CopyLine.of(key)
+            if (key == CopyKey.KIT_IDLE_WARNING_SHORT) {
+                val seconds = maxOf(1L, ((idleLockAfterMs ?: 0L) + 999) / 1000)
+                CopyLine.of(key.forCount(seconds), seconds.toString())
+            } else CopyLine.of(key)
         }
 
     internal companion object {

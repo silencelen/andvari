@@ -88,7 +88,13 @@ class KitHold internal constructor(
      * The QR payload of [kit]'s reveal, the array the hold wipes; null unless the reveal held is [kit]'s and [kit] may be
      * read now (the kit under the clock, not covered, the app on show, the model not ended). Reads nothing of the engine.
      */
-    internal fun qrPayloadFor(kit: KitScreen): ByteArray? = if (revealedFor === kit && mayRead(kit)) qr else null
+    internal fun qrPayloadFor(kit: KitScreen): ByteArray? = if (shows(kit)) qr else null
+
+    /**
+     * The reveal held is [kit]'s and [kit] may be read now (the kit under the clock, not covered, the app on show, the
+     * model not ended), asked of the model at this call. Reads nothing of the engine.
+     */
+    internal fun shows(kit: KitScreen): Boolean = revealedFor === kit && mayRead(kit)
 
     /** The date printed on the kit, unix milliseconds; null when no reveal is held. */
     val madeAtMs: Long? get() = madeAt

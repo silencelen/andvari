@@ -145,7 +145,7 @@ class SignOutUnsentTest {
         ask.confirm()
         assertEquals(AppPhase.UNLOCKED, api.snapshot.phase, "signOut() refused: a change waits now")
         assertEquals(SignOutAsk.Step.FIRST, ask.step)
-        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST, ask.check?.line?.key)
+        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST_ONE, ask.check?.line?.key, "one change: the line's one-form")
     }
 
     // ---- The lock screen ----
@@ -234,7 +234,7 @@ class SignOutUnsentTest {
         assertEquals(CopyKey.OTHER_INSTANCE_SIGNS_OUT_LINK_UNKNOWN, opened.signOutLine.key, "the fake's account: whether linking is required is not known")
         api.offlineSave("Bank")
         val ask = m.switchAsk(opened).also { it.open() }
-        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST, ask.check?.line?.key)
+        assertEquals(CopyKey.SIGN_OUT_UNSENT_LOST_ONE, ask.check?.line?.key, "one change: the line's one-form")
         assertEquals(listOf("1"), ask.check?.line?.values)
 
         ask.sendFirst()

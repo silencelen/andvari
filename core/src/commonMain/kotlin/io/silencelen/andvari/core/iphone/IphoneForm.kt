@@ -459,12 +459,20 @@ internal class IphoneForm(
         action: (Map<String, String>, IphoneRun) -> Unit,
     ): IphoneRow.Press {
         val shownBusy = busy || running(id)
-        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, sends, mayBeEmpty, false, false, false, false, tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null, mayBeEmpty = mayBeEmpty))
+        return IphoneRow.Press(
+            id, label, under, style, enabled, shownBusy, sends, mayBeEmpty,
+            returnsFile = false, givesClip = false, printsPage = false, asksFile = false, opensAddress = false,
+            tap = tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null, mayBeEmpty = mayBeEmpty),
+        )
     }
 
     /** A press whose tap makes a file to save ([IphoneTap.file]); its [IphoneTap.press] does nothing. */
     fun filePress(id: String, label: IphoneText, style: IphonePressStyle, enabled: Boolean, sends: List<String>, file: (Map<String, String>) -> IphoneFile?): IphoneRow.Press =
-        IphoneRow.Press(id, label, null, style, enabled, false, sends, emptyList(), true, false, false, false, tapOf(listOf("file", id), id, sends, enabled, null, file))
+        IphoneRow.Press(
+            id, label, null, style, enabled, false, sends, emptyList(),
+            returnsFile = true, givesClip = false, printsPage = false, asksFile = false, opensAddress = false,
+            tap = tapOf(listOf("file", id), id, sends, enabled, null, file),
+        )
 
     /**
      * A press that asks the phone for one file the person chooses ([IphoneRow.Press.asksFile]). [room] is called at each
@@ -483,7 +491,11 @@ internal class IphoneForm(
     ): IphoneRow.Press {
         val shownBusy = running(id)
         val tap = tapOf(listOf("ask", id), id, emptyList(), enabled && !shownBusy, null, null, room = room, asked = action)
-        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, emptyList(), emptyList(), false, false, true, false, tap)
+        return IphoneRow.Press(
+            id, label, under, style, enabled, shownBusy, emptyList(), emptyList(),
+            returnsFile = false, givesClip = false, printsPage = false, asksFile = true, opensAddress = false,
+            tap = tap,
+        )
     }
 
     /**
@@ -504,8 +516,25 @@ internal class IphoneForm(
             val made = text()
             if (made.isNullOrEmpty()) null else IphoneClip(made, clipTime(goneAfterMs()))
         }
-        return IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), emptyList(), false, true, false, false, tapOf(listOf("clip", id), id, emptyList(), enabled, null, null, clip))
+        return IphoneRow.Press(
+            id, label, under, style, enabled, false, emptyList(), emptyList(),
+            returnsFile = false, givesClip = true, printsPage = false, asksFile = false, opensAddress = false,
+            tap = tapOf(listOf("clip", id), id, emptyList(), enabled, null, null, clip),
+        )
     }
+
+    /**
+     * A press whose tap gives a page for the phone's print panel ([IphoneTap.page]); its [IphoneTap.press],
+     * [IphoneTap.file] and [IphoneTap.clip] do nothing. [page] is called only at a tap the list built then offers, once,
+     * never at a read, and it is the [page] of the list the tap was drawn in, so that what it prints is what that list
+     * drew; a fault it throws gives no page.
+     */
+    fun pagePress(id: String, label: IphoneText, under: IphoneText?, style: IphonePressStyle, enabled: Boolean, page: () -> IphonePrintPage?): IphoneRow.Press =
+        IphoneRow.Press(
+            id, label, under, style, enabled, false, emptyList(), emptyList(),
+            returnsFile = false, givesClip = false, printsPage = true, asksFile = false, opensAddress = false,
+            tap = tapOf(listOf("page", id), id, emptyList(), enabled, null, null, page = page),
+        )
 
     /**
      * A press whose tap gives a web address to open ([IphoneTap.address]); its [IphoneTap.press], [IphoneTap.file] and
@@ -519,7 +548,11 @@ internal class IphoneForm(
         enabled: Boolean,
         address: () -> String?,
     ): IphoneRow.Press =
-        IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), emptyList(), false, false, false, true, tapOf(listOf("address", id), id, emptyList(), enabled, null, null, address = address))
+        IphoneRow.Press(
+            id, label, under, style, enabled, false, emptyList(), emptyList(),
+            returnsFile = false, givesClip = false, printsPage = false, asksFile = false, opensAddress = true,
+            tap = tapOf(listOf("address", id), id, emptyList(), enabled, null, null, address = address),
+        )
 
     fun back(id: String, label: IphoneText, enabled: Boolean, action: () -> Unit): IphoneRow.Back =
         IphoneRow.Back(id, label, enabled, tapOf(listOf("back", id), id, emptyList(), enabled && !running(id), { _, run -> action(); run.done() }, null))
@@ -616,8 +649,12 @@ internal class IphoneForm(
         mayBeEmpty: List<String> = emptyList(),
         room: (() -> Long)? = null,
         asked: ((IphoneAsked, IphoneRun) -> Unit)? = null,
+        page: (() -> IphonePrintPage?)? = null,
         address: (() -> String?)? = null,
-    ) = IphoneTap(this, key, generation, offer, id, sends, mayBeEmpty, live, action, file, clip, room, asked, address)
+    ) = IphoneTap(
+        this, key, generation, offer, id, sends, mayBeEmpty, live, action, file, clip,
+        room = room, asked = asked, makePage = page, makeAddress = address,
+    )
 
     // ---- the taps ----
 
@@ -684,6 +721,19 @@ internal class IphoneForm(
         val now = offered(tap) ?: return null
         val make = now.makeClip ?: return null
         var made: IphoneClip? = null
+        contained({}) { made = make() }
+        return made
+    }
+
+    /**
+     * The page of a press that prints, made now by the maker of the list [tap] was drawn in, and only where [offered]
+     * says the list built at the tap offers the same press; null for any other tap. Nothing of it is kept here.
+     */
+    fun page(tap: IphoneTap): IphonePrintPage? {
+        val now = offered(tap) ?: return null
+        if (now.makePage == null) return null
+        val make = tap.makePage ?: return null
+        var made: IphonePrintPage? = null
         contained({}) { made = make() }
         return made
     }

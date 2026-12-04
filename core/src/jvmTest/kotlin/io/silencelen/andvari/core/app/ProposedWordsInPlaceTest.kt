@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.client.items.Written
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -39,6 +40,88 @@ class ProposedWordsInPlaceTest {
             assertFalse('⟦' in filled || '⟧' in filled, name)
             assertFalse(Regex("\\{[0-9]+}").containsMatchIn(filled), "$name: every slot filled: $filled")
         }
+    }
+
+    /** The count lines with their one-forms, and the line for keys this device does not know (second fixture). */
+    private val counted: List<Pair<String, String>> =
+        ProposedWordsInPlaceTest::class.java.getResource("/proposed-words-3.tsv")!!.readText(Charsets.UTF_8)
+            .split('\n').filter { it.isNotEmpty() }.map {
+                val tab = it.indexOf('\t')
+                it.substring(0, tab) to it.substring(tab + 1)
+            }
+
+    private fun words(name: String): String = counted.single { it.first == name }.second
+
+    private fun key(name: String): CopyKey? = CopyKey.entries.firstOrNull { it.name == name }
+
+    @Test
+    fun countLinesTheirOneFormsAndTheKeysLineCarryTheWordsByteForByte() {
+        assertEquals(25, counted.size, "one fixture row per line")
+        assertEquals(counted.size, counted.map { it.first }.toSet().size, "each key once")
+        for ((name, words) in counted) {
+            val key = key(name)
+            assertNotNull(key, "$name is a line of the shared code")
+            assertEquals(words, key.english, name)
+            assertTrue(words.toByteArray(Charsets.UTF_8).contentEquals(key.english.toByteArray(Charsets.UTF_8)), name)
+            assertFalse(key.awaitingOwner, name)
+        }
+    }
+
+    @Test
+    fun signingOutOverOneUnsentChangeSaysTheOneForm() {
+        fun line(n: Int) = assertNotNull(SignOutCheck(n, false, "https://h.example", "u1", false).line)
+        assertEquals("SIGN_OUT_UNSENT_LOST_ONE", line(1).key.name)
+        assertEquals(words("SIGN_OUT_UNSENT_LOST_ONE"), line(1).english)
+        assertEquals("SIGN_OUT_UNSENT_LOST", line(2).key.name)
+        assertEquals(words("SIGN_OUT_UNSENT_LOST").replace("{0}", "2"), line(2).english)
+    }
+
+    @Test
+    fun aWipeThatLostAtLeastOneChangeSaysTheOneForm() {
+        fun first(n: Int) = PolicyWipeNotice.of("https://example.org", "Example", notSent = n, unsure = 0, cannotTell = true).lines.first()
+        assertEquals("POLICY_COPY_REMOVED_LOST_AT_LEAST_ONE", first(1).key.name)
+        assertEquals(words("POLICY_COPY_REMOVED_LOST_AT_LEAST_ONE").replace("{1}", "Example"), first(1).english)
+        assertEquals("POLICY_COPY_REMOVED_AT_LEAST_LOST", first(2).key.name)
+        assertEquals(words("POLICY_COPY_REMOVED_AT_LEAST_LOST").replace("{0}", "2").replace("{1}", "Example"), first(2).english)
+    }
+
+    @Test
+    fun aKitThatLocksAfterOneSecondSaysTheOneForm() {
+        fun warning(ms: Long) = assertNotNull(
+            KitScreen(KitReason.NEVER_SAVED, KitStep.REVEAL, "bo@example.org", InstanceLabel("Home", "https://h.example", ServerKind.PRIVATE_SERVER, false),
+                emptyList(), 0, idleLockAfterMs = ms, idleWarnBeforeMs = ms, idleWarningLine = CopyKey.KIT_IDLE_WARNING_SHORT).idleWarning)
+        assertEquals("KIT_IDLE_WARNING_SHORT_ONE", warning(1_000).key.name)
+        assertEquals(words("KIT_IDLE_WARNING_SHORT_ONE"), warning(1_000).english)
+        assertEquals("KIT_IDLE_WARNING_SHORT_ONE", warning(400).key.name, "a part of a second is said as one second")
+        assertEquals("KIT_IDLE_WARNING_SHORT", warning(2_000).key.name)
+        assertEquals(words("KIT_IDLE_WARNING_SHORT").replace("{0}", "2"), warning(2_000).english)
+    }
+
+    @Test
+    fun aMoveStoppedAtAFrozenOldVaultAfterCopyingOneItemSaysTheOneForm() {
+        fun stop(copied: Int) = MoveStop(MoveStage.DELETE_OLD_VAULT, "New", copied, copied, VaultActionResult.READ_ONLY, CopyKey.MOVE_OLD_VAULT_FROZEN)
+        assertEquals("MOVE_OLD_VAULT_FROZEN_ONE", stop(1).line.name)
+        assertEquals("MOVE_OLD_VAULT_FROZEN", stop(2).line.name)
+        assertEquals(words("MOVE_OLD_VAULT_FROZEN_ONE").replace("{0}", "New").replace("{1}", "Old"),
+            CopyLine.of(stop(1).line, "New", "Old", "1", "1").english)
+    }
+
+    @Test
+    fun everyCountLineIsSaidInItsOneFormAtOneAndInItselfAtTwo() {
+        val plural = Regex("(?<![0-9])1 (changes|items|edits|moves|copies|seconds|files|vaults)\\b")
+        assertEquals(12, ONE_FORMS.size, "every count line with words for one")
+        for ((many, one) in ONE_FORMS) {
+            assertEquals(one, many.forCount(1), many.name)
+            assertEquals(one, many.forCount(1L), many.name)
+            assertEquals(many, many.forCount(2), many.name)
+            assertEquals(many, many.forCount(0), many.name)
+            assertEquals(many, one.manyForm(), one.name)
+            assertEquals(one, one.forCount(2), "${one.name}: a one-form has no other form")
+            assertNotNull(counted.singleOrNull { it.first == one.name }, "${one.name}: its words from the page")
+            assertFalse(plural.containsMatchIn(CopyLine.of(one, "1", "1", "1", "1").english), one.name)
+            assertTrue(CopyLine.of(many, "2", "2", "2", "2").english.contains("2 "), many.name)
+        }
+        assertEquals(CopyKey.MOVE_HALF_MADE_KEPT_CANNOT_TELL, CopyKey.MOVE_HALF_MADE_KEPT_CANNOT_TELL.forCount(1), "a line that counts nothing")
     }
 
     @Test

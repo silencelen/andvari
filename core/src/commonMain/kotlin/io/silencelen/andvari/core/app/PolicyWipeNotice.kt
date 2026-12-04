@@ -42,7 +42,8 @@ class PolicyWipeNotice internal constructor(
         get() {
             val v = arrayOf(notSent.toString(), serverName, unsure.toString())
             val first = when {
-                cannotTell && notSent > 0 -> CopyKey.POLICY_COPY_REMOVED_AT_LEAST_LOST
+                cannotTell && notSent == 1 -> CopyKey.POLICY_COPY_REMOVED_LOST_AT_LEAST_ONE
+                cannotTell && notSent > 1 -> CopyKey.POLICY_COPY_REMOVED_AT_LEAST_LOST
                 cannotTell && unopened -> CopyKey.POLICY_COPY_REMOVED_CANNOT_TELL
                 cannotTell -> CopyKey.POLICY_COPY_REMOVED_KEPT_UNREAD
                 notSent == 1 -> CopyKey.POLICY_COPY_REMOVED_ONE_LOST

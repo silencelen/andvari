@@ -169,7 +169,7 @@ private fun CheckRunPanel(model: TrustModel, c: VaultContent, state: ContentStat
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (result in CHECK_VERDICTS) {
-                Quieter(UiText.ph(Placeholder.HEALTH_VERDICT, result), enabled = canWrite && !state.busy) { scope.launch { said(c.recordCheck(r.itemId, result)) } }
+                Quieter(checkVerdictLine(result), enabled = canWrite && !state.busy) { scope.launch { said(c.recordCheck(r.itemId, result)) } }
             }
         }
         Actions {
@@ -181,6 +181,17 @@ private fun CheckRunPanel(model: TrustModel, c: VaultContent, state: ContentStat
 
 /** The person's four verdicts, as the content takes them: it worked, it refused the password, gone, couldn't finish. */
 internal val CHECK_VERDICTS: List<String> = listOf("ok", "bad", "gone", "blocked")
+
+/** The button of one verdict of [CHECK_VERDICTS]: each has its own line. */
+internal fun checkVerdictLine(result: String): UiText = UiText.ph(
+    when (result) {
+        "ok" -> Placeholder.HEALTH_VERDICT_OK
+        "bad" -> Placeholder.HEALTH_VERDICT_BAD
+        "gone" -> Placeholder.HEALTH_VERDICT_GONE
+        "blocked" -> Placeholder.HEALTH_VERDICT_BLOCKED
+        else -> error("not a verdict: $result")
+    },
+)
 
 /**
  * The address a saved site opens at in the check run: an http or https address as it is, a bare host with https in

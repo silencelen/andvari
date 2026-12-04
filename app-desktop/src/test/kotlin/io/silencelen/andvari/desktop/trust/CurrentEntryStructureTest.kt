@@ -65,7 +65,7 @@ class CurrentEntryStructureTest {
     fun theSignInNamesTheWaitInASlotAndTheLockKeepsItsOwn() {
         val signIn = body(src("AccountEntryScreens.kt"), "internal fun SignInScreen(")
         assertTrue(signIn.contains("FixedSlot(BUSY_LINE_SLOT) { if (s.busy) Quiet(UiText.ph(Placeholder.CHECKING_PASSWORD)) }"))
-        assertTrue(signIn.indexOf("Placeholder.SIGN_IN_BUTTON") < signIn.indexOf("BUSY_LINE_SLOT"), "under the button")
+        assertTrue(signIn.indexOf("CopyKey.SERVER_SIGN_IN") in 0 until signIn.indexOf("BUSY_LINE_SLOT"), "under the button")
         val lock = body(src("AccountScreens.kt"), "internal fun LockScreen(")
         assertTrue(lock.contains("if (s.busy) Quiet(UiText.ph(Placeholder.UNLOCKING))"))
         // Sign out stays a quiet text button below everything, behind its question, as in the current app.
