@@ -459,12 +459,12 @@ internal class IphoneForm(
         action: (Map<String, String>, IphoneRun) -> Unit,
     ): IphoneRow.Press {
         val shownBusy = busy || running(id)
-        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, sends, mayBeEmpty, false, false, false, tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null, mayBeEmpty = mayBeEmpty))
+        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, sends, mayBeEmpty, false, false, false, false, tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null, mayBeEmpty = mayBeEmpty))
     }
 
     /** A press whose tap makes a file to save ([IphoneTap.file]); its [IphoneTap.press] does nothing. */
     fun filePress(id: String, label: IphoneText, style: IphonePressStyle, enabled: Boolean, sends: List<String>, file: (Map<String, String>) -> IphoneFile?): IphoneRow.Press =
-        IphoneRow.Press(id, label, null, style, enabled, false, sends, emptyList(), true, false, false, tapOf(listOf("file", id), id, sends, enabled, null, file))
+        IphoneRow.Press(id, label, null, style, enabled, false, sends, emptyList(), true, false, false, false, tapOf(listOf("file", id), id, sends, enabled, null, file))
 
     /**
      * A press that asks the phone for one file the person chooses ([IphoneRow.Press.asksFile]). [room] is called at each
@@ -483,7 +483,7 @@ internal class IphoneForm(
     ): IphoneRow.Press {
         val shownBusy = running(id)
         val tap = tapOf(listOf("ask", id), id, emptyList(), enabled && !shownBusy, null, null, room = room, asked = action)
-        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, emptyList(), emptyList(), false, false, true, tap)
+        return IphoneRow.Press(id, label, under, style, enabled, shownBusy, emptyList(), emptyList(), false, false, true, false, tap)
     }
 
     /**
@@ -504,8 +504,22 @@ internal class IphoneForm(
             val made = text()
             if (made.isNullOrEmpty()) null else IphoneClip(made, clipTime(goneAfterMs()))
         }
-        return IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), emptyList(), false, true, false, tapOf(listOf("clip", id), id, emptyList(), enabled, null, null, clip))
+        return IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), emptyList(), false, true, false, false, tapOf(listOf("clip", id), id, emptyList(), enabled, null, null, clip))
     }
+
+    /**
+     * A press whose tap gives a web address to open ([IphoneTap.address]); its [IphoneTap.press], [IphoneTap.file] and
+     * [IphoneTap.clip] do nothing. [address] is called only at a tap the list built then offers, once, never at a read.
+     */
+    fun addressPress(
+        id: String,
+        label: IphoneText,
+        under: IphoneText?,
+        style: IphonePressStyle,
+        enabled: Boolean,
+        address: () -> String?,
+    ): IphoneRow.Press =
+        IphoneRow.Press(id, label, under, style, enabled, false, emptyList(), emptyList(), false, false, false, true, tapOf(listOf("address", id), id, emptyList(), enabled, null, null, address = address))
 
     fun back(id: String, label: IphoneText, enabled: Boolean, action: () -> Unit): IphoneRow.Back =
         IphoneRow.Back(id, label, enabled, tapOf(listOf("back", id), id, emptyList(), enabled && !running(id), { _, run -> action(); run.done() }, null))
@@ -602,7 +616,8 @@ internal class IphoneForm(
         mayBeEmpty: List<String> = emptyList(),
         room: (() -> Long)? = null,
         asked: ((IphoneAsked, IphoneRun) -> Unit)? = null,
-    ) = IphoneTap(this, key, generation, offer, id, sends, mayBeEmpty, live, action, file, clip, room, asked)
+        address: (() -> String?)? = null,
+    ) = IphoneTap(this, key, generation, offer, id, sends, mayBeEmpty, live, action, file, clip, room, asked, address)
 
     // ---- the taps ----
 
@@ -671,6 +686,23 @@ internal class IphoneForm(
         var made: IphoneClip? = null
         contained({}) { made = make() }
         return made
+    }
+
+    /**
+     * The address of a press that opens one, made now by the maker of the press tapped (not of the list built at the
+     * tap), so that a maker that holds the address it was drawn with answers that address or nothing; only where
+     * [offered] says the press is still offered as an address press, and null for any other tap. What the maker answers
+     * is handed out only where the one rule for an opened address ([IphoneSiteOpening]) gives it back as it is: never
+     * another scheme, a user before the host or a backslash.
+     */
+    fun address(tap: IphoneTap): String? {
+        val now = offered(tap) ?: return null
+        if (now.makeAddress == null) return null
+        val make = tap.makeAddress ?: return null
+        var made: String? = null
+        contained({}) { made = make() }
+        val address = made ?: return null
+        return address.takeIf { (IphoneSiteOpening.of(it) as? IphoneSiteOpen.Address)?.address == it }
     }
 
     /**

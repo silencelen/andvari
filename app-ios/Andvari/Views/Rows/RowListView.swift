@@ -13,6 +13,7 @@ struct RowListView: View {
     let screens: IphoneScreens
     @StateObject private var desk = RowDesk()
     @FocusState private var focused: String?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let shape = RowShape(list)
@@ -108,6 +109,7 @@ struct RowListView: View {
         )
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = list.keepAwake
+            desk.opener = openURL
             desk.keep(shape)
             desk.takeFile(list)
         }

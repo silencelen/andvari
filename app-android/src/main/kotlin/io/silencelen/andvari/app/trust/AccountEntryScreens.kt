@@ -73,7 +73,7 @@ internal fun SignUpEmailScreen(model: TrustModel, s: AppSnapshot, screen: EntryS
         Field(UiText.ph(Placeholder.EMAIL_FIELD), email, KeyboardType.Email) { email = it }
         if (screen.ageConfirmRequired) Tick(UiText.of(CopyKey.AGE_13_OR_OLDER), age) { age = it }
         if (screen.provingWork) {
-            Say(Placeholder.PROVING_WORK, "${screen.workPercent}%")
+            Say(Placeholder.PROVING_WORK, screen.workPercent.toString())
             LinearProgressIndicator(progress = { screen.workPercent / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
         }
         Main(UiText.ph(Placeholder.SEND_CODE), enabled = email.isNotBlank() && !s.busy, busy = s.busy) {

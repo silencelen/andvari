@@ -1,0 +1,50 @@
+SESSION_ENDED_OVERTOOK	This wasn't done: your server ended this phone's session before it finished. It can't be done again in this session. The screen shows what you can do now.
+PERSON_ENDED_OVERTOOK	This wasn't done: you signed out, deleted the account, forgot the server or switched servers before it finished.
+KEPT_ACCOUNT_SIGN_OUT_FIRST	This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of that account first, then try again.
+KEPT_ACCOUNT_PASSWORD_IN_FORCE	Your new master password is set. This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of that account, then sign in with your new master password.
+KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED	This device still keeps {0} on {1} ({2}), whose session andvari couldn't confirm with its server in time. Sign out of that account first, then try again.
+KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED	Your new master password is set. This device still keeps {0} on {1} ({2}), whose session andvari couldn't confirm with its server in time. Sign out of that account, then sign in with your new master password.
+COPY_REMOVE	Remove this device's copy
+COPY_REMOVE_WARNING	This deletes this device's copy of {0} on {1} ({2}), with any changes made here that weren't sent. It can't be undone. Afterwards, sign in or recover the account again.
+SIGN_IN_KEYS_WAY_OUT	Ask the person who runs this server what changed. If you're sure the server is right, sign out of this phone's copy, then sign in again: Sign out first says how many changes made here weren't sent, and those are lost with the copy.
+WAITING_UNDO_VAULT_GONE	This vault isn't on this device now. Nothing was changed.
+WAITING_UNDO_MEMBER_NOT_LISTED	They aren't a member of this vault now. Nothing was changed.
+WAITING_UNDO_CONTACT_NOT_HERE	They aren't one of your contacts on this device now. Nothing was changed.
+WAITING_KIND_ADD	This change adds {0} as a {1}.
+WAITING_KIND_REMOVE	This change removes {0}.
+WAITING_KIND_ROLE	This change makes {0} a {2} instead of a {1}.
+WAITING_KIND_ROLE_TO	This change makes {0} a {1}.
+WAITING_KIND_OFFER	This change asks {0} to take over this vault.
+MOVE_FROZEN_CLOSE_BUTTON	Close this move
+MOVE_FINISHED_INTO_ONE	Done. 1 item is in “{0}” now.
+HELD_REMOVE_CONFIRM_WAITING_ONE	Remove this vault's copy from this device? 1 change you made in it hasn't reached the server, and it's lost with the copy. Nothing is sent to the server.
+HELD_REMOVE_CONFIRM_WAITING	Remove this vault's copy from this device? {0} changes you made in it haven't reached the server, and they're lost with the copy. Nothing is sent to the server.
+COPYING	Copying {0} of {1}…
+HELD_ITEM_COUNT	Items: {0}
+LINK_NAME_FIELD	Your name
+LINK_KIND_CONNECT	Connect link, sharing {0} vaults
+LINK_KIND_INVITATION	Invitation, sharing {0} vaults
+LINK_TIME_LEFT	Time left: {0}
+LINK_ANSWERED	{0} answered this link.
+LINK_ANSWERED_KEY_CHANGED	{0} answered this link, and their key is different from before.
+IMPORT_COUNT	Items to import: {0}
+IMPORT_PROGRESS	Importing {0} of {1}…
+DELETION_BLOCKER_SHARED_UNREADABLE_ONE	You own a shared vault whose name can't be read on this device, and 1 other person also has it.
+DEVICE_LIVE	Signed in · added {0} · last seen {1} · andvari {2}
+DEVICE_NOT_LIVE	Signed out · added {0} · last seen {1} · andvari {2}
+DEVICE_LINK_TIME_LEFT_ONE	1 second left
+ITEM_NEW	New {0}
+HEALTH_CHECKING	Checking {0} of {1}…
+HEALTH_DUPLICATES	Possible duplicates for {0}
+HEALTH_RUN_POSITION	Login {0} of {1}
+HEALTH_OFFER_GONE	You said the account for {0} is gone. Move it to the trash?
+HEALTH_OFFER_BAD	You said the site refused the password for {0}. Change it now?
+ATTACHMENT_LIMITS	{0} used. Each file can be up to {1}, and each item can hold up to {2}.
+ATTACHMENT_UPLOADING	Sending files: {0} of {1}
+SIGN_IN_START_AGAIN	Start the sign-in again
+CONTACT_COMPARED	{0} · codes compared
+CONTACT_NOT_COMPARED	{0} · codes not compared yet
+CONNECTION_NOT_MADE	Your answer to {0}'s link didn't reach them. Only a new link from them can connect you now.
+CONNECTION_NOT_MADE_RETRY	Your account was made, but the connection with {0} wasn't, because the server didn't answer.
+PROVING_WORK	Getting ready to send your code… {0}%
+INVITED_BY	Invited by {0} (as they call themselves)

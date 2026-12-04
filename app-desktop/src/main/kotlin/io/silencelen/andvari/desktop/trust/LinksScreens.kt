@@ -126,7 +126,7 @@ internal fun shareableVaults(account: AccountSnapshot) = account.vaults.filter {
 private fun OwnLinkView(model: TrustModel, s: AppSnapshot, link: OwnLinkRow) {
     val url = remember(link.linkId) { model.api.links.linkToShare(link) }
     var copyFailed by remember(link.linkId) { mutableStateOf(false) }
-    Say(UiText.ph(if (link.kind == OwnLinkKind.CONNECT) Placeholder.LINK_KIND_CONNECT else Placeholder.LINK_KIND_INVITATION, link.shares.size.toString()))
+    Say(linkKindLine(link.kind, link.shares.size))
     if (url != null) {
         QrImage(url)
         Text(url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
@@ -253,4 +253,16 @@ internal fun OpenedGateWindow(model: TrustModel, s: AppSnapshot, opened: OpenedI
         dismissButton = { DialogButton(UiText.of(CopyKey.CANCEL), enabled = !s.busy, onClick = cancel) },
         confirmButton = { DialogButton(trustGateConfirmLabel(opened.gate), enabled = !s.busy) { model.run({ links.confirmOpenedGate(opened) }) } },
     )
+}
+
+/** What an own link says of itself: its kind and how many vaults it shares, with the one-vault form for one. */
+internal fun linkKindLine(kind: OwnLinkKind, shares: Int): UiText {
+    val connect = kind == OwnLinkKind.CONNECT
+    val p = when {
+        shares == 1 && connect -> Placeholder.LINK_KIND_CONNECT_ONE
+        shares == 1 -> Placeholder.LINK_KIND_INVITATION_ONE
+        connect -> Placeholder.LINK_KIND_CONNECT
+        else -> Placeholder.LINK_KIND_INVITATION
+    }
+    return UiText.ph(p, shares.toString())
 }

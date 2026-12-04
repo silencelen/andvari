@@ -887,8 +887,9 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             offer = offer,
             changeWaiting = changeWaiting(v, id),
             // A vault whose deletion stands takes no change (the content refuses each with a line of its own): never writable,
-            // whether or not the server sent a day for its end; a restore makes it writable again at once.
-            writable = v.logs.writeAllowed(id) && !deleted && !app.content.isNullOrStopped() && !waiting,
+            // whether or not the server sent a day for its end; a restore makes it writable again at once. A reader's vault
+            // is never writable: the content refuses every change of a reader's, and the row says so too.
+            writable = v.logs.writeAllowed(id) && role != RoleInVault.READER && !deleted && !app.content.isNullOrStopped() && !waiting,
             canSaveElsewhere = v.logs.copyOutAllowed(id),
             canRemoveFromDevice = canRemove,
             unfinishedMove = unfinishedLine(v, id, name),

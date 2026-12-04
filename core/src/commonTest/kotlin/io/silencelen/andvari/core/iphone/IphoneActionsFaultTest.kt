@@ -610,6 +610,7 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.startCheckRun", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.startCheckRun(false) } },
     move("actions.checkLogin", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.checkLogin("k9-item") } },
     move("actions.healthPasswordToCopy", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.healthPasswordToCopy("k9-item", 1, "k9-mark") } },
+    move("actions.healthSiteToOpen", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.healthSiteToOpen("k9-item", 1) } },
     getter("actions.healthCopied") { it.healthCopied },
     FaultRow("actions.recordCheck", FakeScene.VAULTS, setUp = { b -> b.actions.openHealth() }) { b -> { _ -> b.actions.recordCheck("k9-item", 1, "ok") {} } },
     move("actions.skipCheck", FakeScene.VAULTS, { b -> b.actions.openHealth() }) { b -> { b.actions.skipCheck() } },

@@ -125,6 +125,8 @@ final class RowDesk: ObservableObject {
     @Published var fileAsker: IphoneTap?
     /// The tap of a chooser that has just closed, kept until its answer takes it or the next chooser opens.
     var closedAsker: IphoneTap?
+    /// The system's way of opening a web address, handed in by the list's view from its environment; nil until it is.
+    var opener: OpenURLAction?
 
     /// Every list's desk that is alive now, held weakly: a desk goes from here when its list's view lets go of it.
     private static let alive = NSHashTable<RowDesk>.weakObjects()
@@ -207,7 +209,8 @@ final class RowDesk: ObservableObject {
 
     /// A press with the texts of exactly its `sends` and its `mayBeEmpty`, the latter empty where nothing was typed. A press that returns a file asks the shared code for it and
     /// keeps it for the system's sheet for saving a file. A press that gives a clip asks the shared code for it and
-    /// copies it with its own time; it keeps nothing. A press that asks a file opens the chooser for its tap.
+    /// copies it with its own time; it keeps nothing. A press that asks a file opens the chooser for its tap. A press
+    /// that opens an address asks the shared code for it at this tap and opens it; it keeps nothing.
     func press(_ row: IphoneRow.Press, shape: RowShape) {
         guard canPress(row, shape: shape) else { return }
         var given: [String: String] = [:]
@@ -220,6 +223,10 @@ final class RowDesk: ObservableObject {
         if row.asksFile {
             closedAsker = nil
             fileAsker = row.tap
+        } else if row.opensAddress {
+            if let address = row.tap.address(), let url = WebAddress.url(address) {
+                opener?(url)
+            }
         } else if row.givesClip {
             if let clip = RowNames.clip(row.tap) {
                 Clipboard.copy(clip.text, goneAfter: clip.goneAfter)

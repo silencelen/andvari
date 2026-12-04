@@ -96,11 +96,32 @@ struct RowInputView: View {
                     .strokeBorder(Palette.edge, lineWidth: 1)
             )
             if row.strength {
-                // The strength lines of the typed text need a call of the shared code that does not exist yet.
-                RowStandIn(symbol: "gauge.with.dots.needle.33percent")
+                // The shared code judges the typed text on every change; the text itself stays in the desk.
+                let lines = IphoneStrengthLines.shared.lines(typed: desk.text(id, shape: ctx.shape))
+                if !lines.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(lines.indices, id: \.self) { i in
+                            RowWords(text: lines[i].text, font: .footnote, color: strengthInk(lines[i].tone))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(id + ".strength")
+                }
             }
         }
+    }
+
+    /// The ink of a strength line in its tone: the error tone as a line of the error look, a caution in gold.
+    private func strengthInk(_ tone: IphoneTone) -> Color {
+        if tone == RowNames.toneError {
+            return Palette.danger
+        }
+        if tone == RowNames.toneCaution {
+            return Palette.goldText
+        }
+        return Palette.inkDim
     }
 
     /// The field of the input: for an input of many lines, the app's field for a secret of several lines, which lets

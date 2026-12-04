@@ -197,8 +197,10 @@ internal object IphoneHealthRows {
 
     /**
      * The check run on the login [r] it stands on, as Android's panel draws it: its place in the run, its name and
-     * username ([nameLine]), its site as one safe line where it has one (no press: the page opens no address), where it
-     * has a password the copy of it by the item page's road ([IphoneItemRows.clipRows], read at the tap only through
+     * username ([nameLine]), its site as one safe line where it has one, and under it, as the iPhone's rule for an
+     * opened address says ([IphoneSiteOpening]), the line that it is not opened, or a quiet press that hands Swift the
+     * address to open, always enabled, made at the tap only from the run's login on show at this position
+     * ([IphoneActions.healthSiteToOpen]) and handed out only while it is the address the press was drawn for, or nothing; where it has a password the copy of it by the item page's road ([IphoneItemRows.clipRows], read at the tap only through
      * [IphoneActions.healthPasswordToCopy]), the four answers in Android's order ([VERDICTS]), each enabled only while
      * [writable], then Skip and Stop, always enabled. Every id holds the run's position and the login's id, and each
      * press carries the login it was drawn for, so a press kept from the login before asks nothing of the next.
@@ -210,7 +212,22 @@ internal object IphoneHealthRows {
         val at = "$RUN.$position.$itemId"
         rows += IphoneRow.Line("$at.position", IphoneText.ph(IphonePlaceholder.HEALTH_RUN_POSITION, position.toString(), r.total.toString()), IphoneLineLook.QUIET)
         rows += IphoneRow.Line("$at.name", IphoneText.Plain(nameLine(r.name, r.username)), IphoneLineLook.PLAIN)
-        r.site?.let { rows += IphoneRow.Line("$at.site", IphoneText.Plain(ItemText.label(it)), IphoneLineLook.QUIET) }
+        val site = r.site
+        if (site != null) {
+            rows += IphoneRow.Line("$at.site", IphoneText.Plain(ItemText.label(site)), IphoneLineLook.QUIET)
+            when (val opening = IphoneSiteOpening.of(site)) {
+                IphoneSiteOpen.Refused -> {
+                    rows += IphoneRow.Line("$at.site.refused", IphoneSentences.placeholder(IphonePlaceholder.OPEN_SITE_REFUSED), IphoneLineLook.QUIET)
+                }
+                is IphoneSiteOpen.Address -> {
+                    val drawn = opening.address
+                    rows += form.addressPress("$at.site.open", IphoneSentences.placeholder(IphonePlaceholder.HEALTH_OPEN_SITE), null, IphonePressStyle.QUIET, true) {
+                        actions.healthSiteToOpen(itemId, position)?.takeIf { it == drawn }
+                    }
+                }
+                IphoneSiteOpen.None -> {}
+            }
+        }
         if (r.hasPassword) {
             val mark = "$at.copy"
             val sign = (actions.healthCopied as? IphoneTrustModel.HealthCopySign)?.takeIf { it.mark == mark }

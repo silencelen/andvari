@@ -248,9 +248,10 @@ class IphoneHealthRunTest {
         fun on(id: String, position: Int = 1, total: Int = 3, site: String? = "k9-site-$id", has: Boolean = true) =
             CheckRunView(id, "k9-run-$id", "k9-runuser-$id", site, has, position, total)
 
+        /** The run's rows; [site]: the login has a site the rule opens (each `on` site is a bare host), so its press stands under it. */
         fun runRows(position: Int, itemId: String, site: Boolean, copy: Boolean): List<String> {
             val a = at(position, itemId)
-            return listOfNotNull("$a.position", "$a.name", "$a.site".takeIf { site }, "$a.copy".takeIf { copy }) +
+            return listOfNotNull("$a.position", "$a.name", "$a.site".takeIf { site }, "$a.site.open".takeIf { site }, "$a.copy".takeIf { copy }) +
                 WORDS.map { "$a.answer.$it" } + listOf("$a.skip", "$a.stop")
         }
 

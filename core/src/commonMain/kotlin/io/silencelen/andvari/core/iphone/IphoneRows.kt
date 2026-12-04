@@ -125,7 +125,8 @@ sealed class IphoneRow(val id: String) {
      * the clip's time is up. [asksFile]: Swift opens the phone's own chooser of one file in place of calling
      * [IphoneTap.press], asks [IphoneTap.fileRoom] for the most bytes it may read, and hands what came to
      * [IphoneTap.fileChosen], [IphoneTap.fileTooLarge] or [IphoneTap.fileNotRead]; a chooser the person cancelled calls
-     * nothing.
+     * nothing. [opensAddress]: Swift calls [IphoneTap.address] in place of [IphoneTap.press] and opens the web address
+     * it gets, where it gets one.
      */
     class Press internal constructor(
         id: String,
@@ -139,6 +140,7 @@ sealed class IphoneRow(val id: String) {
         val returnsFile: Boolean,
         val givesClip: Boolean,
         val asksFile: Boolean,
+        val opensAddress: Boolean,
         val tap: IphoneTap,
     ) : IphoneRow(id)
 
@@ -338,6 +340,8 @@ class IphoneTap internal constructor(
     internal val room: (() -> Long)? = null,
     /** What a press that asks a file does with the phone's answer; null for every other tap. */
     internal val asked: ((IphoneAsked, IphoneRun) -> Unit)? = null,
+    /** What a press that opens an address answers, read at each call of [address]; null for every other tap. */
+    internal val makeAddress: (() -> String?)? = null,
 ) {
     /** Where the list that read this tap draws its row ([IphoneForm.list]); null before a list read and for two places. */
     internal var place: List<String>? = null
@@ -349,6 +353,12 @@ class IphoneTap internal constructor(
 
     /** The clip of a press that [IphoneRow.Press.givesClip], made at this call; null when there is none (nothing to copy). */
     fun clip(): IphoneClip? = form.clip(this)
+
+    /**
+     * The web address of a press that [IphoneRow.Press.opensAddress], made at this call; null when there is none
+     * (nothing to open).
+     */
+    fun address(): String? = form.address(this)
 
     /**
      * The most bytes the phone may read for a press that [IphoneRow.Press.asksFile], read now; 0 for a tap that may not

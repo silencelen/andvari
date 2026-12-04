@@ -8804,6 +8804,20 @@ class IphoneTrustModel(
         return text
     }
 
+    /**
+     * The web address of the check run's login to open, read now: only while the Password health page of the content
+     * on show stands, its run stands on [itemId] at [position], and that login's site is one the iPhone's rule opens
+     * ([IphoneSiteOpening]); null otherwise. Nothing is read of the login's secrets and nothing is asked of the engine.
+     */
+    internal fun healthSiteToOpen(itemId: String, position: Int): String? {
+        if (closed || !healthOnShow()) return null
+        val shown = listedContent() ?: return null
+        val run = healthViewOf(shown)?.run ?: return null
+        if (run.itemId != itemId || run.position != position) return null
+        val site = run.site ?: return null
+        return (IphoneSiteOpening.of(site) as? IphoneSiteOpen.Address)?.address
+    }
+
     /** The sign of a copy of the Password health page: the [mark] of its press, its clipboard time, and when the sign goes. */
     internal class HealthCopySign internal constructor(val mark: String, val clearMs: Long, val until: Long)
 

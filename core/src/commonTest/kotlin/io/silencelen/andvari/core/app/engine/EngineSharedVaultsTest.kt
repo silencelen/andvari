@@ -1438,6 +1438,123 @@ class EngineSharedVaultsTest {
         assertTrue(alice.content!!.state.vaults.any { it.vaultId == vaultId }, "the vault is back")
     }
 
+    /** Bob's "Family", holding Bob's login "Bank", shared with Alice as [role] and accepted on Alice's device through the engine. */
+    private class Accepted(val server: VaultServer, val bob: EngineAppApi, val alice: EngineAppApi, val aliceId: String, val vaultId: String)
+
+    private suspend fun acceptedAs(role: io.silencelen.andvari.core.trust.MemberRole): Accepted {
+        val server = VaultServer(FakeInstance(crypto)).also { it.statesByCaller = true; it.servesItems = true }
+        val (_, bob) = appOn(server)
+        open(bob, "bob@example.com")
+        val (_, alice) = appOn(server)
+        open(alice, "alice@example.com")
+        val (aliceId, aliceKey) = alice.me()
+        val (bobId, bobKey) = bob.me()
+        val a = knows(bob, server, aliceId, aliceKey, "Alice")
+        assertEquals(VaultActionResult.DONE, bob.vaults.createVault("Family"))
+        val vaultId = bob.row().vaultId
+        assertEquals(io.silencelen.andvari.core.app.ActionResult.Ok, bob.content!!.saveLogin(null, login("Bank"), vaultId))
+        bob.vault!!.afterLogAction()
+        assertTrue(server.items.values.any { it.vaultId == vaultId && !it.deleted }, "Bob's login is on the server")
+        assertEquals(VaultActionResult.DONE, bob.vaults.openMembers(bob.row()))
+        assertEquals(VaultActionResult.DONE, bob.vaults.addMember(bob.snapshot.account!!.members!!, a, role))
+        bob.vaults.closeMembers()
+        knows(alice, server, bobId, bobKey, "Bob")
+        alice.content!!.refresh()
+        val prompt = assertNotNull(alice.snapshot.account!!.prompts
+            .filterIsInstance<io.silencelen.andvari.core.app.AccountPrompt.IncomingVault>().singleOrNull { it.vaultId == vaultId },
+            "Alice is asked: ${alice.snapshot.account!!.prompts}")
+        assertEquals(VaultActionResult.DONE, alice.vaults.acceptIncoming(prompt))
+        alice.content!!.refresh()
+        assertTrue(alice.content!!.state.items.any { it.name == "Bank" }, "Bob's login reached Alice: ${alice.content!!.state.items.map { it.name }}")
+        return Accepted(server, bob, alice, aliceId, vaultId)
+    }
+
+    /** What the server holds of [vaultId]'s items: (item, rev, deleted), in item order. */
+    private fun VaultServer.itemsOf(vaultId: String) =
+        items.values.filter { it.vaultId == vaultId }.map { Triple(it.itemId, it.rev, it.deleted) }.sortedBy { it.first }
+
+    /** Accepted as a reader through the engine: the content holds the vault as a reader's, and no change of Alice's goes in. */
+    @Test fun aReaderWhoAcceptsTheInvitationReadsTheVaultAndEveryChangeIntoItIsRefusedWithNothingQueued() = runBlocking<Unit> {
+        val s = acceptedAs(io.silencelen.andvari.core.trust.MemberRole.READER)
+        val c = assertNotNull(s.alice.content)
+        val v = c.state.vaults.single { it.vaultId == s.vaultId }
+        assertEquals(io.silencelen.andvari.core.app.content.ContentVaultState.READER, v.access, "the content holds the vault as a reader's")
+        assertEquals("reader", v.role)
+        assertFalse(v.writable)
+        assertEquals(RoleInVault.READER, s.alice.row().role, "the account's row names the role")
+        assertFalse(s.alice.row().writable, "the account's row does not offer the vault for writing")
+        assertTrue(c.vaultsForNewItems().none { it.vaultId == s.vaultId }, "no picker offers it for a new item")
+        val bank = c.state.items.single { it.name == "Bank" }.itemId
+        assertFalse(c.itemDetail(bank)!!.editable, "Bob's login is not offered for editing")
+
+        val before = s.server.itemsOf(s.vaultId)
+        val pushes = s.server.calls.count { it == WireRoute.PUSH }
+        suspend fun refused(what: String, road: suspend () -> io.silencelen.andvari.core.app.ActionResult) {
+            assertIs<io.silencelen.andvari.core.app.ActionResult.Failed>(road(), what)
+            assertEquals(emptyList(), s.alice.vault!!.queued().pending.map { it.itemId }, "$what: nothing was queued for sending")
+            s.alice.vault!!.afterLogAction()
+            c.refresh()
+            assertEquals(before, s.server.itemsOf(s.vaultId), "$what: nothing reached the vault")
+            assertEquals(pushes, s.server.calls.count { it == WireRoute.PUSH }, "$what: nothing was pushed")
+        }
+        refused("a new login") { c.saveLogin(null, login("New"), s.vaultId) }
+        refused("an edit") { c.saveLogin(bank, login("Bank", "pw9"), s.vaultId) }
+        refused("a delete") { c.deleteItem(bank) }
+        assertEquals(listOf("Bank"), c.state.items.map { it.name }, "Alice's copy is unchanged")
+    }
+
+    /** Accepted as a writer through the engine: the content holds the vault open for writing, and Alice's login lands where Bob reads it. */
+    @Test fun aWriterWhoAcceptsTheInvitationWritesIntoTheVaultAndTheChangeLands() = runBlocking<Unit> {
+        val s = acceptedAs(io.silencelen.andvari.core.trust.MemberRole.WRITER)
+        val c = assertNotNull(s.alice.content)
+        val v = c.state.vaults.single { it.vaultId == s.vaultId }
+        assertEquals(io.silencelen.andvari.core.app.content.ContentVaultState.WRITABLE, v.access, "the content holds the vault open for writing")
+        assertEquals("writer", v.role)
+        assertEquals(RoleInVault.WRITER, s.alice.row().role)
+        assertTrue(s.alice.row().writable, "the account's row offers the vault for writing")
+        assertTrue(c.vaultsForNewItems().any { it.vaultId == s.vaultId }, "offered for a new item")
+        val bank = c.state.items.single { it.name == "Bank" }.itemId
+        assertTrue(c.itemDetail(bank)!!.editable, "Bob's login is offered for editing")
+
+        assertEquals(io.silencelen.andvari.core.app.ActionResult.Ok, c.saveLogin(null, login("Mine"), s.vaultId))
+        assertEquals(io.silencelen.andvari.core.app.ActionResult.Ok, c.saveLogin(bank, login("Bank", "pw9"), s.vaultId))
+        s.alice.vault!!.afterLogAction()
+        assertEquals(emptyList(), s.alice.vault!!.queued().pending.map { it.itemId }, "nothing waits")
+        assertEquals(2, s.server.items.values.count { it.vaultId == s.vaultId && !it.deleted }, "both changes are on the server")
+        s.bob.content!!.refresh()
+        assertEquals(setOf("Bank", "Mine"), s.bob.content!!.state.items.map { it.name }.toSet(), "and Bob reads Alice's new login")
+        assertEquals("pw9", s.bob.content!!.revealSecret(bank, io.silencelen.andvari.core.app.SecretField.PASSWORD), "and Alice's edit")
+    }
+
+    /** Bob makes the accepted reader a writer, then a reader again: each change reaches Alice's content and what it lets in. */
+    @Test fun aRoleChangeAfterTheAcceptReachesTheReadersContentBothWays() = runBlocking<Unit> {
+        val s = acceptedAs(io.silencelen.andvari.core.trust.MemberRole.READER)
+        val c = assertNotNull(s.alice.content)
+        fun access() = c.state.vaults.single { it.vaultId == s.vaultId }.access
+        assertEquals(io.silencelen.andvari.core.app.content.ContentVaultState.READER, access())
+        suspend fun bobMakes(role: io.silencelen.andvari.core.trust.MemberRole) {
+            assertEquals(VaultActionResult.DONE, s.bob.vaults.openMembers(s.bob.row()))
+            assertEquals(VaultActionResult.DONE, s.bob.vaults.changeRole(s.bob.snapshot.account!!.members!!.members.single { it.userId == s.aliceId }, role))
+            s.bob.vaults.closeMembers()
+            c.refresh()
+        }
+
+        bobMakes(io.silencelen.andvari.core.trust.MemberRole.WRITER)
+        assertEquals(io.silencelen.andvari.core.app.content.ContentVaultState.WRITABLE, access(), "made a writer: open for writing")
+        assertEquals("writer", c.state.vaults.single { it.vaultId == s.vaultId }.role)
+        assertEquals(io.silencelen.andvari.core.app.ActionResult.Ok, c.saveLogin(null, login("Mine"), s.vaultId))
+        s.alice.vault!!.afterLogAction()
+        assertTrue(s.server.items.values.any { it.vaultId == s.vaultId && it.itemId == c.state.items.single { i -> i.name == "Mine" }.itemId }, "the login landed")
+
+        bobMakes(io.silencelen.andvari.core.trust.MemberRole.READER)
+        assertEquals(io.silencelen.andvari.core.app.content.ContentVaultState.READER, access(), "made a reader again: read only")
+        val before = s.server.itemsOf(s.vaultId)
+        assertIs<io.silencelen.andvari.core.app.ActionResult.Failed>(c.saveLogin(null, login("Later"), s.vaultId))
+        assertEquals(emptyList(), s.alice.vault!!.queued().pending.map { it.itemId }, "nothing was queued")
+        s.alice.vault!!.afterLogAction()
+        assertEquals(before, s.server.itemsOf(s.vaultId), "nothing reached the vault")
+    }
+
     /** How the front below answers a `delete` (on the vaults [lossy] names): passed on, lost, or stored and unanswered. */
     /** [LIE_STORED]: answered `200` naming the deletion stored at its own place, while the server stores nothing. */
     private enum class DeleteAnswer { PASS, LOST, STORED_UNANSWERED_ONCE, REFUSED, LIE_STORED }

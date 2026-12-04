@@ -92,6 +92,9 @@ targets:
       - path: AndvariSafari/web/icons
         type: folder
         buildPhase: resources
+      # The extension's privacy manifest, copied to the root of the .appex like the files above.
+      - path: AndvariSafari/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: AndvariSafari/Info.plist
       properties:

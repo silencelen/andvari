@@ -300,7 +300,9 @@ extension UITestCase {
         reachNewRow(entry, tries: 10) || reachNewRow(entry, tries: 20, unbuiltAbove: true)
     }
 
-    /// Tap a press of the new screens: once it is there, brought where it can be tapped, and enabled.
+    /// Tap a press of the new screens: once it is there, brought where it can be tapped, enabled, and still where a tap
+    /// reaches it with the system's own alerts answered (one that came up over it since it was brought there is closed
+    /// first). A line that starts with pressNew: goes to the test log when that took more than one look.
     func pressNew(_ press: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         require(press, what, file: file, line: line)
         if !reachNewRow(press) {
@@ -313,7 +315,54 @@ extension UITestCase {
             XCTFail("\(what) stayed disabled for 20 s; on show: \(newScreenOnShow())", file: file, line: line)
             return
         }
+        // The wait answers the system's alerts only after a look that failed; this one answers them before every look,
+        // the first too, so an alert that is up over a press that still reads as hittable is closed before the tap.
+        let started = Date()
+        var looks = 0
+        let reachable = waitUntil(20) {
+            looks += 1
+            self.answerSystemAlerts()
+            return self.safelyHittable(press)
+        }
+        if !reachable {
+            dumpTree(app, as: "not-hittable-" + String(what.map { $0.isLetter || $0.isNumber ? $0 : "-" }))
+            XCTFail("\(what) was there and enabled but no tap could reach it for 20 s (covered, or off the screen), with the system's alerts answered meanwhile; on show: \(newScreenOnShow())", file: file, line: line)
+            return
+        }
+        if looks > 1 {
+            let took = String(format: "%.1f", Date().timeIntervalSince(started))
+            print("pressNew: \(what) became hittable after \(looks) looks, \(took) s")
+        }
         press.tap()
+    }
+
+    /// Whether iOS's own offer to keep the password just typed is up, in the places answerSystemAlerts looks for it:
+    /// its Not Now on SpringBoard, in an alert of the app, or loose in the app's window beside the offer's title.
+    var systemSavePromptUp: Bool {
+        if springboard.buttons["Not Now"].exists { return true }
+        guard app.state == .runningForeground else { return false }
+        if app.alerts.buttons["Not Now"].firstMatch.exists { return true }
+        return app.staticTexts["Save Password?"].exists
+            && app.buttons.matching(NSPredicate(format: "label == 'Not Now'")).firstMatch.exists
+    }
+
+    /// After a fresh sign-in iOS offers, a moment later, to keep the password just typed, and its offer covers the
+    /// list the test taps next. It is given [seconds] to come up and is answered as every wait answers it; where none
+    /// comes, the test goes on. One line that starts with reachNewVault: says in the test log which happened.
+    func answerSavePromptAfterSignIn(within seconds: TimeInterval = 6) {
+        let start = Date()
+        let deadline = start.addingTimeInterval(seconds)
+        while Date() < deadline {
+            if systemSavePromptUp {
+                let after = String(format: "%.1f", Date().timeIntervalSince(start))
+                answerSystemAlerts()
+                let gone = waitUntil(5) { !self.systemSavePromptUp }
+                print("reachNewVault: the system's offer to save the password came \(after) s after the sign-in screen went and was answered; gone: \(gone)")
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        print("reachNewVault: no system offer to save the password within \(Int(seconds)) s after the sign-in screen went")
     }
 
     /// Type the job's server into the sign-in's address field and press Connect. The field has no return key of its
@@ -392,6 +441,7 @@ extension UITestCase {
             case .signIn:
                 typeNewSignIn(file: file, line: line)
                 waitToLeaveNewScreen(screen, after: "the sign-in", timeout: 60, file: file, line: line)
+                answerSavePromptAfterSignIn()
             case .serverAddress:
                 chooseNewServer(file: file, line: line)
                 waitToLeaveNewScreen(screen, after: "the server's Connect press", timeout: 60, file: file, line: line)

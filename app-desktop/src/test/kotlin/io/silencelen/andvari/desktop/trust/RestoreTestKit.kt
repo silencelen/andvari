@@ -414,6 +414,20 @@ internal abstract class RestoreTestKit {
             return false
         }
 
+        /**
+         * Types [value] into the field whose label reads [label], as typing it does (the field's own text action, so its
+         * change handler runs); false when no field is labelled so.
+         */
+        fun type(label: String, value: String): Boolean {
+            var n: SemanticsNode? = node(label) ?: return false
+            while (n != null) {
+                val set = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.SetText)
+                if (set != null) return set.action?.invoke(androidx.compose.ui.text.AnnotatedString(value)) ?: false
+                n = n.parent
+            }
+            return false
+        }
+
         private fun textOf(n: SemanticsNode): String? =
             (n.config.getOrNull(SemanticsProperties.Text).orEmpty() + listOfNotNull(n.config.getOrNull(SemanticsProperties.EditableText)))
                 .joinToString(" ") { it.text }.takeIf { it.isNotBlank() }

@@ -789,6 +789,8 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     HEALTH_VERDICT("what happened"),
     HEALTH_SKIP("skip", words = "Skip"),
     HEALTH_STOP("stop the check", words = "Stop checking"),
+    HEALTH_OPEN_SITE("open the site to sign in", words = "Open the site to sign in"),
+    OPEN_SITE_REFUSED("not opened: the address carries a user name or password before the host, which can hide where it really goes", words = "andvari didn't open this address. It has a user name or password in front of the site's name, which can hide where it really goes."),
     HEALTH_OFFER_GONE("marked as gone; move it to the trash?"),
     HEALTH_KEEP_IT("keep it", words = "Keep it"),
     HEALTH_TO_TRASH("move to the trash", words = "Move to trash"),
@@ -893,6 +895,20 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- the new account's form ----
     NEW_PASSWORD_FIELD("new master password", words = "New master password"),
     NEW_PASSWORD_AGAIN_FIELD("new master password again", words = "Type it again"),
+
+    // ---- the lines under a new master password, while it is typed ([IphoneStrengthLines]) ----
+
+    /** {0} the strength's label ([io.silencelen.andvari.core.client.Strength.label]): the text is below the master-password floor. */
+    STRENGTH_TOO_WEAK("Too weak for a master password (label) — mix length with upper/lower case, digits, or symbols."),
+
+    /** {0} the strength's label: above the floor, but a repeated block or a run cost it a score. */
+    STRENGTH_WEAKER_THAN_IT_LOOKS("strength: label — weaker than it looks"),
+
+    /** {0} the strength's label: above the floor, with no pattern. */
+    STRENGTH_LABEL("strength: label"),
+
+    /** A character outside ASCII in the text. */
+    STRENGTH_NON_ASCII("contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it"),
     PASSWORDS_DIFFER("the two passwords differ", words = "The two passwords don't match."),
     DISPLAY_NAME_FIELD("your name, as people you connect with will see it", words = "Your name"),
     DISPLAY_NAME_UNDER("under the name field: people you connect with see this name", words = "People you connect with see this name."),

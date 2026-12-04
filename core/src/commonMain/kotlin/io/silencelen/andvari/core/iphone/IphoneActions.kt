@@ -713,6 +713,12 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** The password of the run's login for a copy ([IphoneTrustModel.healthPasswordToCopy]), read at the tap; null where none is given. */
     fun healthPasswordToCopy(itemId: String, position: Int, mark: String): String? = model.healthPasswordToCopy(itemId, position, mark)
 
+    /**
+     * The web address of the run's login to open ([IphoneTrustModel.healthSiteToOpen]), read at the tap; null where
+     * nothing is to be opened.
+     */
+    fun healthSiteToOpen(itemId: String, position: Int): String? = model.healthSiteToOpen(itemId, position)
+
     /** The sign of the run's copy that the page shows, with its mark and clipboard time; null while none is. */
     val healthCopied: Any? get() = model.healthCopied
 

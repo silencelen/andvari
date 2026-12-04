@@ -5,7 +5,9 @@ name: iOS unsigned build
 
 on:
   push:
-    branches: [ios-ui, ios-localsign]
+    # A push to any branch but main that touches one of the paths below builds it; the newest push only: the
+    # concurrency group below is per ref. A push of a tag builds nothing.
+    branches-ignore: [main]
     paths:
       - "app-ios/**"
       - "extension/**"
