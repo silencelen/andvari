@@ -110,8 +110,12 @@ sealed class FirstPin {
      */
     class NeedsTrustGate internal constructor(val origin: String, val name: String, val operatorShortFp: String, val wording: TrustGateWording, val confirm: TrustGateTicket) : FirstPin()
 
-    /** The anchor did not match (baked or kit `card0Hash`, offer `cardHash`), or the chain failed: nothing pinned. */
-    data class Refused(val reason: String) : FirstPin()
+    /**
+     * The anchor did not match (baked or kit `card0Hash`, offer `cardHash`), or the chain failed: nothing pinned.
+     * [servedSeq] is set only for `withheld` under an existing pin where the server serves a chain that ends below it:
+     * the `seq` of the newest card served (as [CardStatus.Withheld.servedSeq]); null where no card is served at all.
+     */
+    data class Refused(val reason: String, val servedSeq: Long? = null) : FirstPin()
 
     /** A kit made before an operator reset: the Trust Gate with the "identity changed since your kit" warning (design §4.4). */
     class KitAnchorMismatch internal constructor(val gate: NeedsTrustGate) : FirstPin()

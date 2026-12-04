@@ -23,6 +23,17 @@ class RestoreNoRoomLimitOfOneTest {
         assertFalse("limit of 1 items" in limitLine(1), limitLine(1))
     }
 
+    private fun limitLine(limit: Long, by: Long): String =
+        RestoreFlow.noRoomLines(listOf(Shortfall(QuotaName.ITEMS, limit, limit, by))).drop(1).single().shown()
+
+    @Test
+    fun severalItemsOverALimitOfOneItemSayTheLimitInItsOneFormAndTheCountOver() {
+        assertEquals(key("SPACE_SHORT_ITEMS_LIMIT_ONE").english.replace("{1}", "3"), limitLine(1, 3))
+        assertFalse("limit of 1 items" in limitLine(1, 3), limitLine(1, 3))
+        assertEquals(key("SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE").english, limitLine(1, 1))
+        assertEquals(CopyKey.SPACE_SHORT_ITEMS.english.replace("{0}", "2").replace("{1}", "3"), limitLine(2, 3))
+    }
+
     @Test
     fun oneItemOverALimitOfTwoItemsSaysTheLineForOneItemOver() {
         assertEquals(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER.english.replace("{0}", "2"), limitLine(2))

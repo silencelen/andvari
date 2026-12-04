@@ -765,8 +765,8 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
                 // No card at all, and no pin: the server's setup is unfinished.
                 app.trust.pinState(origin) == PinState.None -> ServerResult.NOT_SET_UP_YET
                 else -> {
-                    // Under this device's pin the chain ends below it: nothing is opened there now.
-                    app.trust.pinFor(origin)?.let { app.cardStatuses[origin] = CardStatus.Withheld(it, null) }
+                    // Under this device's pin the chain ends below it (or no card is served): nothing is opened there now.
+                    app.trust.pinFor(origin)?.let { app.cardStatuses[origin] = CardStatus.Withheld(it, fp.servedSeq) }
                     if (showServer(origin)) ServerResult.SERVER_CHANGED else ServerResult.FAILED
                 }
             }

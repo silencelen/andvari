@@ -61,7 +61,7 @@ class ProposedWordsInPlaceTest {
 
     @Test
     fun countLinesTheirOneFormsAndTheKeysLineCarryTheWordsByteForByte() {
-        assertEquals(26, counted.size, "one fixture row per line")
+        assertEquals(28, counted.size, "one fixture row per line")
         assertEquals(counted.size, counted.map { it.first }.toSet().size, "each key once")
         for ((name, words) in counted) {
             val key = key(name)
@@ -122,6 +122,28 @@ class ProposedWordsInPlaceTest {
         assertEquals("SPACE_SHORT_ITEMS_ONE_OVER", line(2).key.name)
         assertEquals(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER.english.replace("{0}", "2"), line(2).english)
         assertFalse("limit of 1 items" in line(1).english, line(1).english)
+    }
+
+    @Test
+    fun severalItemsOverALimitOfOneItemSayTheLimitInItsOneFormAndTheCountOver() {
+        fun line(limit: Long, by: Long) =
+            assertNotNull(SpaceCheck.of(QuotaRoom.Short(listOf(Shortfall(QuotaName.ITEMS, limit, limit, by))), SpaceFor.CSV_IMPORT, null).line)
+        assertEquals("SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE", line(1, 1).key.name, "one item over a limit of one keeps its own line")
+        assertEquals("SPACE_SHORT_ITEMS_LIMIT_ONE", line(1, 3).key.name)
+        assertEquals(words("SPACE_SHORT_ITEMS_LIMIT_ONE").replace("{1}", "3"), line(1, 3).english)
+        assertTrue(words("SPACE_SHORT_ITEMS_LIMIT_ONE").replace("{1}", "3").toByteArray(Charsets.UTF_8).contentEquals(line(1, 3).english.toByteArray(Charsets.UTF_8)))
+        assertFalse("limit of 1 items" in line(1, 3).english, line(1, 3).english)
+        assertTrue("3 items over" in line(1, 3).english, line(1, 3).english)
+        assertEquals("SPACE_SHORT_ITEMS", line(2, 3).key.name, "a larger limit keeps the line for several items over")
+        assertEquals(CopyKey.SPACE_SHORT_ITEMS.english.replace("{0}", "2").replace("{1}", "3"), line(2, 3).english)
+    }
+
+    @Test
+    fun theSignedOutNoCardLineCarriesTheWordsByteForByte() {
+        val key = assertNotNull(key("CARD_NOT_SERVED_ENTRY"))
+        assertTrue(words("CARD_NOT_SERVED_ENTRY").toByteArray(Charsets.UTF_8).contentEquals(key.english.toByteArray(Charsets.UTF_8)))
+        assertFalse(key.awaitingOwner)
+        assertTrue(CopyKey.CARD_NOT_SERVED != key, "the signed-in line keeps its own key")
     }
 
     @Test

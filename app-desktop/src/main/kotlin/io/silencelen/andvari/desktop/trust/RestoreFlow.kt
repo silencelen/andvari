@@ -373,7 +373,9 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             val size = io.silencelen.andvari.core.app.AttachmentRules::size
             when (s.quota) {
                 QuotaName.ITEMS -> if (s.by == 1L && s.limit == 1L) UiText.of(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE)
-                else if (s.by == 1L) UiText.filled(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER, s.limit.toString()) else UiText.filled(CopyKey.SPACE_SHORT_ITEMS, s.limit.toString(), s.by.toString())
+                else if (s.by == 1L) UiText.filled(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER, s.limit.toString())
+                else if (s.limit == 1L) UiText.filled(CopyKey.SPACE_SHORT_ITEMS_LIMIT_ONE, s.limit.toString(), s.by.toString())
+                else UiText.filled(CopyKey.SPACE_SHORT_ITEMS, s.limit.toString(), s.by.toString())
                 QuotaName.OWNED_SHARED_VAULTS -> if (s.limit == 1L) UiText.of(CopyKey.SPACE_SHORT_VAULTS_ONE) else UiText.filled(CopyKey.SPACE_SHORT_VAULTS, s.limit.toString())
                 else -> UiText.filled(CopyKey.SPACE_SHORT_BYTES, size(s.limit), size(s.by))
             }

@@ -35,6 +35,7 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         val block: String,
         val putOff: Boolean,
         val taken: Boolean,
+        val atEntry: Boolean,
         val card: InstanceCardState,
         val details: InstanceDetails,
         val unfinished: UnfinishedMove?,
@@ -87,10 +88,14 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         val before = shown[origin]
         val fresh = app.labelFor(origin) ?: return null
         val label = before?.label?.takeIf { app.sameLabel(it, fresh) } ?: fresh
-        val card = if (before != null && before.label === label && before.status === status && before.block == block && before.putOff == putOff && before.taken == taken) {
+        // Signed out, no copy is open: a server with no card is said with the line for that phase.
+        val atEntry = app.phase == AppPhase.ENTRY
+        val card = if (before != null && before.label === label && before.status === status && before.block == block && before.putOff == putOff &&
+            before.taken == taken && before.atEntry == atEntry
+        ) {
             before.card
         } else {
-            if (from != null) InstanceCardState.NotVerified() else cardFor(label, pinState, status, putOff, taken)
+            if (from != null) InstanceCardState.NotVerified() else cardFor(label, pinState, status, putOff, taken, atEntry)
         }
         val unfinished = if (from == null) null else before?.unfinished?.takeIf { it.fromOrigin == from } ?: UnfinishedMove(from)
         val keyShort = pin?.let { app.operatorKeyShort(it.operatorSignKey) } ?: ""
@@ -106,7 +111,7 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
             before.snapshot.updateRequired == update
         ) return before.snapshot
         val made = InstanceSnapshot(label, card, details, unfinished, update)
-        shown[origin] = Shown(label, status, block, putOff, taken, card, details, unfinished, made)
+        shown[origin] = Shown(label, status, block, putOff, taken, atEntry, card, details, unfinished, made)
         return made
     }
 
@@ -119,13 +124,13 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
             InstanceCardState.Damaged(), InstanceDetails("", 0L, ""), null,
         ).also { orphanShown = it }
 
-    private fun cardFor(label: InstanceLabel, pinState: PinState, status: CardStatus?, putOff: Boolean, taken: Boolean): InstanceCardState = when (pinState) {
+    private fun cardFor(label: InstanceLabel, pinState: PinState, status: CardStatus?, putOff: Boolean, taken: Boolean, atEntry: Boolean): InstanceCardState = when (pinState) {
         PinState.Damaged -> InstanceCardState.Damaged()
         is PinState.Forked -> InstanceCardState.Stopped()
         else -> when (status) {
             null, is CardStatus.Ok, CardStatus.Unreachable -> InstanceCardState.Ok()
             is CardStatus.Fork -> InstanceCardState.Stopped()
-            is CardStatus.Withheld -> InstanceCardState.Withheld(noCard = status.servedSeq == null)
+            is CardStatus.Withheld -> InstanceCardState.Withheld(noCard = status.servedSeq == null, atEntry = atEntry)
             is CardStatus.Refused -> InstanceCardState.NotVerified()
             is CardStatus.Moved ->
                 if (status.storeBuildMustUpdate) InstanceCardState.UpdateAndvari(CopyKey.CARD_MOVED_UPDATE)

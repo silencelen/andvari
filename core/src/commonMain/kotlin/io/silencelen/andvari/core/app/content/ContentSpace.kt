@@ -96,6 +96,7 @@ class SpaceCheck internal constructor(
             QuotaName.ITEMS ->
                 if (s.by == 1L && s.limit == 1L) CopyLine.of(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE)
                 else if (s.by == 1L) CopyLine.of(CopyKey.SPACE_SHORT_ITEMS_ONE_OVER, s.limit.toString())
+                else if (s.limit == 1L) CopyLine.of(CopyKey.SPACE_SHORT_ITEMS_LIMIT_ONE, s.limit.toString(), s.by.toString())
                 else CopyLine.of(CopyKey.SPACE_SHORT_ITEMS, s.limit.toString(), s.by.toString())
             QuotaName.OWNED_SHARED_VAULTS ->
                 if (s.limit == 1L) CopyLine.of(CopyKey.SPACE_SHORT_VAULTS_ONE)

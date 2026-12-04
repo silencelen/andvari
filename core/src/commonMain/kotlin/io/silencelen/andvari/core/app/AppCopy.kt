@@ -140,6 +140,9 @@ enum class CopyKey(
     CARD_WITHHELD("This server is showing an older version of its identity card"),
     CARD_NOT_SERVED("⟦Under the server's name, while the server serves no identity card at all: this device keeps its copy open, takes changes and sends the server nothing (no sync, no sign-in) until a card verifies again⟧", awaitingOwner = true),
 
+    /** [CARD_NOT_SERVED] while signed out (the screen of a changed server at the app's entry), where no copy is open. */
+    CARD_NOT_SERVED_ENTRY("This server isn't showing any identity card, so andvari sends it nothing that signs you in: only its card is read. You can't go on with this server until its card checks out."),
+
     /** §4.4: {0} the name, {1} the old origin, {2} the new origin. */
     CARD_MOVED("{0} ({1}) moved to {2}, signed by its operator"),
 
@@ -1672,6 +1675,9 @@ enum class CopyKey(
 
     /** [SPACE_SHORT_ITEMS_ONE_OVER] where the account's limit of items is 1, so the limit is said in its one-form. */
     SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE("This didn't start: it would go 1 item over your account's limit of 1 item on this server. Delete items you no longer need, or ask the operator to raise the limit."),
+
+    /** [SPACE_SHORT_ITEMS] where the account's limit of items is 1 and the work would go two or more over: {1} how many over. */
+    SPACE_SHORT_ITEMS_LIMIT_ONE("This didn't start: it would go {1} items over your account's limit of 1 item on this server. Delete items you no longer need, or ask the operator to raise the limit."),
 
     /** [SPACE_SHORT_VAULTS] when the server allows one shared vault and the account owns it. */
     SPACE_SHORT_VAULTS_ONE("This didn't start: your account already owns 1 shared vault, the most this server allows, so a new one can't be made. Delete it if you no longer need it, or ask the operator to raise the limit."),

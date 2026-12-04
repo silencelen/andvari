@@ -1,6 +1,7 @@
 import { grantedVaultIdsOf, refusedSession, sanitizeAccountKeys, sanitizeSync, type Refusal, type Sanitized } from "./wireids.ts";
 import type { KdfParams } from "./crypto";
 import type { DeviceObject } from "./device.ts";
+import { decodeLogPage, logPagePath, readLogHeadHint, readServedLog, type LogHeadHint, type LogPage, type ServedLog } from "./vaultlogread.ts";
 
 /**
  * andvari API client for the extension. Same wire as web/src/api/client.ts (Bearer JSON). Cross-
@@ -67,6 +68,9 @@ export interface WireVault {
   type: string; // "personal" | "shared" — a server label; the extension decides NOTHING from it (A5 review H-1)
   /** Vault meta ciphertext under the VK (spec 02 §4); read only to NAME vaults in the change notice (A6). */
   metaBlob?: string;
+  /** A shared vault's log head as the server stores it (spec 03 §4, spec 02 §10.5): a hint to fetch the log, never a
+   *  verdict. Decoded where served (vaultlogread.ts readLogHeadHint): null when malformed, absent when not served. */
+  logHead?: LogHeadHint | null;
 }
 export interface SyncResponse {
   rev: number;
@@ -605,7 +609,24 @@ export class AndvariApi {
   async sync(since = 0): Promise<SyncAnswer> {
     const served = await this.json<SyncResponse>("GET", `/api/v1/sync?since=${since}`);
     const sync = this.reported("sync", sanitizeSync(served));
-    return { ...sync, grantedVaultIds: grantedVaultIdsOf(served) };
+    const vaults = Array.isArray(sync.vaults)
+      ? sync.vaults.map((v) => (Object.prototype.hasOwnProperty.call(v, "logHead") ? { ...v, logHead: readLogHeadHint(v.logHead) } : v))
+      : sync.vaults;
+    return { ...sync, vaults, grantedVaultIds: grantedVaultIdsOf(served) };
+  }
+
+  /** One page of a shared vault's log after [after] (null: from the genesis), read strictly (vaultlogread.ts
+   *  decodeLogPage). A bad vault id or cursor is refused before anything is sent. */
+  async logPage(vaultId: string, after: number | null): Promise<LogPage> {
+    const path = logPagePath(vaultId, after);
+    return decodeLogPage(await this.json<unknown>("GET", path), vaultId, after);
+  }
+
+  /** Every page of a shared vault's log after [after] up to the served head, within the page cap (vaultlogread.ts
+   *  readServedLog). */
+  async fullLog(vaultId: string, after: number | null): Promise<ServedLog> {
+    logPagePath(vaultId, after);
+    return readServedLog(vaultId, after, (cursor) => this.json<unknown>("GET", logPagePath(vaultId, cursor)));
   }
 
   /** Save/update flow: push put/delete mutations (the client-encrypted item rides in item.blob).

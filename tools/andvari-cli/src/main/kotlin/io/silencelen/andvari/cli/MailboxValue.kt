@@ -27,15 +27,17 @@ object MailboxValue {
     const val QUESTION = "Have a value from an email about a request you didn't make? [y/N] "
 
     /** The prompt for the value itself, typed without echo. */
-    const val PROMPT = "The value from that mail: "
+    const val PROMPT = "The value from that email: "
 
     /** Said when a value went with the request: the same words whatever the value, since nothing here can tell. */
-    const val SENT = "The value from the mail went with the request. The server answers the same whether or not it was right, " +
-        "so andvari-cli can't tell: if the email with the 6-digit code arrives, the request went through."
+    const val SENT =
+        "The value from the email went with the request. " +
+        "The server answers the same whether or not it was right, so andvari-cli can't tell: if the email with the 6-digit code arrives, the request went through."
 
     /** Said, before anything is sent, for a value that cannot be one: it says nothing about any account. */
-    const val NOT_A_VALUE = "That isn't a value from such a mail: the value is 16 letters and digits (no I, O, 0 or 1), shown in " +
-        "the mail in four groups of four. No request was sent."
+    const val NOT_A_VALUE =
+        "That isn't a value from such an email: a value is 16 letters and digits (no I, O, 0 or 1), shown in the email in four groups of four. " +
+        "No request was sent."
 
     /**
      * [typed] as the request carries it, or null when it is not one: the shared step's own rule

@@ -231,7 +231,7 @@ class Commands(private val c: Ctx) {
             "sync" -> signedIn { s ->
                 when (val r = s.sync()) {
                     is SyncOutcome.Synced -> if (asJson) emit(buildJsonObject { put("vaults", JsonPrimitive(s.vaultIds().size)) })
-                        else say("synced: ${s.vaultIds().size} vaults")
+                        else say(synced(s.vaultIds().size))
                     is SyncOutcome.Refused -> throw CliError(refusal("the sync was refused", r.code))
                     SyncOutcome.Unreachable -> throw CliError("the server did not answer; nothing was synced")
                 }
@@ -2455,6 +2455,18 @@ class Commands(private val c: Ctx) {
 
         /** The uniform kit refusal (design §10): it does not say which of the three it was. */
         const val KIT_REJECTED = "the kit was not accepted (a wrong kit, another account's, or no kit on record for this address): nothing changed"
+
+        /** After a sync, the vaults this device holds for the account: [SYNCED] for two or more. */
+        fun synced(n: Int): String = when (n) {
+            0 -> SYNCED_ZERO
+            1 -> SYNCED_ONE
+            else -> fill(SYNCED, n)
+        }
+
+        // `{0}` the count, two or more; the lines for one and for none carry no slot.
+        const val SYNCED = "synced: {0} vaults"
+        const val SYNCED_ONE = "synced: 1 vault"
+        const val SYNCED_ZERO = "synced: no vaults"
 
         /** A kept session at an origin with no pin record (design §4.4): blocked, and what to do. */
         fun keptWithoutPin(origin: String, email: String): String =

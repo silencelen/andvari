@@ -91,14 +91,24 @@ sealed class InstanceCardState {
     /**
      * Withheld (`CardStatus.Withheld`): the chain ends below the pin. Show [line]. A chain served below the pin stops
      * nothing ([CopyKey.CARD_WITHHELD]); where no card is served at all ([noCard]), nothing that carries a credential is
-     * sent until a card verifies, while the copy stays open and changes wait on the device (§4.6 step 2).
+     * sent until a card verifies, while the copy stays open and changes wait on the device (§4.6 step 2). Signed out
+     * ([atEntry]) no copy is open: only the card is read, and nothing goes on with that server until a card verifies.
      */
     class Withheld internal constructor(
         /** The server serves no card at all (an empty chain). Additive. */
         val noCard: Boolean = false,
+        /** Shown while the app is signed out ([AppPhase.ENTRY]), where no copy is open. Additive. */
+        val atEntry: Boolean = false,
     ) : InstanceCardState() {
-        /** [CopyKey.CARD_NOT_SERVED] where [noCard], else [CopyKey.CARD_WITHHELD]. Additive. */
-        val line: CopyKey get() = if (noCard) CopyKey.CARD_NOT_SERVED else CopyKey.CARD_WITHHELD
+        /**
+         * [CopyKey.CARD_NOT_SERVED_ENTRY] where [noCard] and [atEntry], [CopyKey.CARD_NOT_SERVED] where [noCard] alone,
+         * else [CopyKey.CARD_WITHHELD]. Additive.
+         */
+        val line: CopyKey get() = when {
+            noCard && atEntry -> CopyKey.CARD_NOT_SERVED_ENTRY
+            noCard -> CopyKey.CARD_NOT_SERVED
+            else -> CopyKey.CARD_WITHHELD
+        }
     }
 
     /**

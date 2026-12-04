@@ -893,7 +893,8 @@ class CardTrust(
             is CardStatus.Ok -> c to null.also { checkedNow(origin, true) }
             // Marked only while the pin judged is still the stored one; else the record changed meanwhile.
             is CardStatus.Fork -> null to (if (store.markForked(existing)) FirstPin.Blocked(store.state(origin)) else lostRace(origin))
-            is CardStatus.Withheld -> null to FirstPin.Refused("withheld")
+            // How far the served chain goes is kept, as a signed-in check keeps it: an older card is not "no card".
+            is CardStatus.Withheld -> null to FirstPin.Refused("withheld", j.servedSeq)
             is CardStatus.Moved, is CardStatus.KindChanged -> null to FirstPin.PinChanged(j)
             is CardStatus.Refused -> null to FirstPin.Refused(j.verdict)
             is CardStatus.PinConflict -> null to FirstPin.PinConflict(existing)
@@ -933,7 +934,7 @@ class CardTrust(
                     }
                     // A lost compare-and-set: the record changed since it was read; decide again from it.
                     is CardStatus.Fork -> if (store.markForked(existing)) FirstPin.Blocked(store.state(origin)) else null
-                    is CardStatus.Withheld -> FirstPin.Refused("withheld")
+                    is CardStatus.Withheld -> FirstPin.Refused("withheld", j.servedSeq)
                     is CardStatus.Moved, is CardStatus.KindChanged -> FirstPin.PinChanged(j)
                     is CardStatus.Refused -> FirstPin.Refused(j.verdict)
                     is CardStatus.PinConflict -> FirstPin.PinConflict(existing)

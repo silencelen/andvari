@@ -13,3 +13,9 @@ Restore.kt vaultsNotInFile	Not among this backup's vaults, as given with --vault
 MailboxValue.QUESTION	Have a value from an email about a request you didn't make? [y/N]
 SavedSession.kt CARD_NOT_SERVED	The server at {0} isn't showing any identity card, so andvari-cli sent it nothing that signs you in and stopped this command. This device keeps your saved session as it was.
 Commands.kt signIn CARD_NOT_SERVED	The server at {0} isn't showing any identity card, so andvari-cli sent it nothing that signs you in: nothing was worked out from your password, and nothing was sent with it. You're not signed in.
+MailboxValue.PROMPT	The value from that email:
+MailboxValue.SENT	The value from the email went with the request. The server answers the same whether or not it was right, so andvari-cli can't tell: if the email with the 6-digit code arrives, the request went through.
+MailboxValue.NOT_A_VALUE	That isn't a value from such an email: a value is 16 letters and digits (no I, O, 0 or 1), shown in the email in four groups of four. No request was sent.
+Commands.kt sync synced	synced: {0} vaults
+Commands.kt sync synced one	synced: 1 vault
+Commands.kt sync synced zero	synced: no vaults

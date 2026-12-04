@@ -690,3 +690,318 @@ extension UITestCase {
         XCTFail("the system's Face ID sheet offered no Cancel after five faces that do not match, 3 s apart; \(newQuickUnlockOnShow())", file: file, line: line)
     }
 }
+
+/// Password health on the new screens: its page, opened from the vault list, and its check run of the logins never
+/// checked. Every id of the run holds the run's position and the login's id, so the run's rows are found by their
+/// beginning and end, and the login's own lines by the id read off the run. Each helper's failure says what the screen
+/// showed: the screen, the page's lines that stand with what they read, and which of its presses stand.
+extension UITestCase {
+    var newHealthPress: XCUIElement { element("vault.health") }
+    var newHealthTitle: XCUIElement { element("vault.health.title") }
+    var newHealthRunNever: XCUIElement { element("vault.health.checked.runNever") }
+    var newHealthRunAll: XCUIElement { element("vault.health.checked.runAll") }
+    /// Any row of the check run, on whichever login it stands.
+    var newHealthRunRow: XCUIElement { newElement(beginningWith: "vault.health.run.") }
+    /// The run's line of its place in the run, on the login it stands on.
+    var newHealthRunPosition: XCUIElement { newHealthRunElement(endingWith: ".position") }
+    /// The run's stop, on the login it stands on.
+    var newHealthRunStop: XCUIElement { newHealthRunElement(endingWith: ".stop") }
+
+    /// The first row of the check run whose id ends with [suffix].
+    func newHealthRunElement(endingWith suffix: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "vault.health.run.", suffix
+        )).firstMatch
+    }
+
+    /// The line of where the login [itemId] stands, among the logins by when they were last checked.
+    func newHealthCheckedState(of itemId: String) -> XCUIElement {
+        element("vault.health.checked." + itemId + ".state")
+    }
+
+    /// The login's id in a run's root (the run's prefix, its position, a dot, the login's id), or nil where the root is
+    /// not of that shape.
+    func newHealthRunItemId(of root: String) -> String? {
+        let prefix = "vault.health.run."
+        guard root.hasPrefix(prefix) else { return nil }
+        let rest = root.dropFirst(prefix.count)
+        guard let dot = rest.firstIndex(of: ".") else { return nil }
+        let position = rest[..<dot]
+        guard !position.isEmpty, position.allSatisfy(\.isNumber) else { return nil }
+        let id = String(rest[rest.index(after: dot)...])
+        return id.isEmpty ? nil : id
+    }
+
+    /// What is on show, for the failure of a health step.
+    func newHealthOnShow() -> String {
+        var parts = ["on show: " + newScreenOnShow()]
+        parts.append(newHealthTitle.exists ? "the health page's title stands" : "the health page's title is not there")
+        let lines: [(String, XCUIElement)] = [
+            ("the health page's message", element("vault.health.message")),
+            ("the answer said on the health page", element("vault.health.said")),
+            ("the answer said above the screen", newSaidLine),
+            ("the run's place", newHealthRunPosition),
+        ]
+        for (what, row) in lines where row.exists {
+            parts.append(what + " reads: " + row.label)
+        }
+        if newHealthRunPosition.exists {
+            parts.append("the run's place has the id " + newHealthRunPosition.identifier)
+        }
+        let presses: [(String, XCUIElement)] = [
+            ("check the logins never checked", newHealthRunNever),
+            ("check every login", newHealthRunAll),
+            ("the run's stop", newHealthRunStop),
+        ]
+        var standing: [String] = []
+        for (what, press) in presses where press.exists {
+            standing.append(press.isEnabled ? what : what + " (disabled)")
+        }
+        parts.append("health presses standing: " + (standing.isEmpty ? "none" : standing.joined(separator: ", ")))
+        return parts.joined(separator: "; ")
+    }
+
+    /// The health page, from whichever new screen is up: through the open vault list and its health press.
+    func openNewHealth(file: StaticString = #filePath, line: UInt = #line) {
+        if currentNewScreen() != .vaultList {
+            reachNewVault(file: file, line: line)
+        }
+        pressNew(newHealthPress, "the vault list's health press", file: file, line: line)
+        if !waitUntil(30, { self.newHealthTitle.exists }) {
+            dumpTree(app, as: "no-new-health")
+            XCTFail("the health page did not come within 30 s of the vault list's health press; \(newHealthOnShow())", file: file, line: line)
+        }
+    }
+
+    /// On the health page with no run on: start the check run of the logins never checked by its press, and wait for the
+    /// run to stand on its first login. Its root (every id of that login's rows begins with it), or nil after a failure.
+    func startNewHealthCheckOfNeverChecked(file: StaticString = #filePath, line: UInt = #line) -> String? {
+        let press = newHealthRunNever
+        if !waitUntil(30, { press.exists }) {
+            dumpTree(app, as: "no-health-run-never")
+            XCTFail("the health page offered no check of the logins never checked within 30 s (where every login of the account was checked already, by an earlier run against this server, there is none); \(newHealthOnShow())", file: file, line: line)
+            return nil
+        }
+        pressNew(press, "the health page's press that checks the logins never checked", file: file, line: line)
+        let position = newHealthRunPosition
+        if !waitUntil(30, { position.exists }) {
+            dumpTree(app, as: "no-health-run")
+            XCTFail("the check run did not stand on a login within 30 s of its start; \(newHealthOnShow())", file: file, line: line)
+            return nil
+        }
+        return String(position.identifier.dropLast(".position".count))
+    }
+
+    /// Answer the run's login at [root], the login [itemId], with the answer that says it worked, and wait until the run
+    /// has left that login: it stands on another one, or it is over (the login's own check press, drawn only while no
+    /// run is on, stands again).
+    func answerNewHealthCheckWorked(root: String, itemId: String, file: StaticString = #filePath, line: UInt = #line) {
+        pressNew(element(root + ".answer.ok"), "the run's answer that the login worked", file: file, line: line)
+        let position = element(root + ".position")
+        let over = element("vault.health.checked." + itemId + ".check")
+        let moved = waitUntil(30) {
+            !position.exists && (self.newHealthRunPosition.exists || over.exists)
+        }
+        if !moved {
+            dumpTree(app, as: "health-run-did-not-move")
+            XCTFail("the run did not leave the login it was answered for within 30 s of the answer; \(newHealthOnShow())", file: file, line: line)
+        }
+    }
+
+    /// Stop the check run where one stands, by its stop, and wait until none of its rows stands. Where the run ended by
+    /// itself with its last login, there is no stop to press: a line that starts with healthRun: says so in the test log.
+    func stopNewHealthCheck(file: StaticString = #filePath, line: UInt = #line) {
+        let stop = newHealthRunStop
+        if stop.exists {
+            pressNew(stop, "the run's stop", file: file, line: line)
+        } else {
+            print("healthRun: no run stood after the answer, so there was no stop to press")
+        }
+        if !waitUntil(30, { !self.newHealthRunRow.exists }) {
+            dumpTree(app, as: "health-run-not-stopped")
+            XCTFail("the check run still stood 30 s after its stop; \(newHealthOnShow())", file: file, line: line)
+        }
+    }
+}
+
+/// Signing in as another account, Settings and its deletion card on the new screens. The deletion card opens in place
+/// inside Settings; it asks for the account's address and master password, and its delete press asks nothing more.
+/// Each helper's failure says what the screen showed: the screen, the lines of Settings and of the card that stand with
+/// what they read, and which of the card's presses and fields stand.
+extension UITestCase {
+    /// Settings' line of the signed-in account's address.
+    var newSettingsEmailLine: XCUIElement { element("vault.settings.email") }
+    var newDeletionOpen: XCUIElement { element("vault.settings.deletion.open") }
+    /// The card's line that asks for the account's address, with that address in it.
+    var newDeletionTypeEmail: XCUIElement { element("vault.settings.deletion.typeEmail") }
+    var newDeletionEmailField: XCUIElement { element("vault.settings.deletion.email") }
+    var newDeletionPasswordField: XCUIElement { element("vault.settings.deletion.password") }
+    var newDeletionCodeField: XCUIElement { element("vault.settings.deletion.code") }
+    var newDeletionDelete: XCUIElement { element("vault.settings.deletion.delete") }
+    /// The answer said at the card, in the error look.
+    var newDeletionSaid: XCUIElement { element("vault.settings.deletion.said") }
+
+    /// What is on show, for the failure of a sign-in as another account or of a deletion step.
+    func newDeletionOnShow() -> String {
+        var parts = ["on show: " + newScreenOnShow()]
+        let lines: [(String, XCUIElement)] = [
+            ("Settings' account address", newSettingsEmailLine),
+            ("the deletion's line asking for the address", newDeletionTypeEmail),
+            ("the deletion's working line", element("vault.settings.deletion.working")),
+            ("the deletion's line that its outcome cannot be told", element("vault.settings.deletion.unknown")),
+            ("the deletion's line that it runs", element("vault.settings.deletion.running")),
+            ("a blocker of the deletion", newElement(beginningWith: "vault.settings.deletion.blocker.")),
+            ("the answer said at the deletion", newDeletionSaid),
+            ("the answer said above the screen", newSaidLine),
+        ]
+        for (what, row) in lines where row.exists {
+            parts.append(what + " reads: " + row.label)
+        }
+        let controls: [(String, XCUIElement)] = [
+            ("the deletion's open press", newDeletionOpen),
+            ("the deletion's address field", newDeletionEmailField),
+            ("the deletion's master password field", newDeletionPasswordField),
+            ("the deletion's code field", newDeletionCodeField),
+            ("the deletion's delete press", newDeletionDelete),
+            ("the vault list's Settings press", newVaultSettingsPress),
+        ]
+        var standing: [String] = []
+        for (what, control) in controls where control.exists {
+            standing.append(control.isEnabled ? what : what + " (disabled)")
+        }
+        parts.append("standing: " + (standing.isEmpty ? "none of the deletion's controls" : standing.joined(separator: ", ")))
+        return parts.joined(separator: "; ")
+    }
+
+    /// From the first screen to the open vault list of the account [email], by typing: the sign-in's choice, the server,
+    /// the Trust Gate where it asks, and the sign-in with [email] and [password]. Each screen is acted on once and must
+    /// then go. The account may hold no item, so the list is told by its search field or by its own Settings press, and
+    /// no item is waited for. A lock screen, an item's page or editor, or another page of the open vault on the way fails
+    /// the test: none of them belongs between the first screen and a fresh sign-in.
+    func signInNewAs(email: String, password: String, what: String, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<8 {
+            guard let screen = waitForNewScreen(file: file, line: line) else { return }
+            switch screen {
+            case .vaultList:
+                return
+            case .vaultOtherPage where newVaultSettingsPress.exists:
+                return
+            case .firstRun:
+                pressNew(newFirstRunSignIn, "the first screen's sign-in press", file: file, line: line)
+                waitToLeaveNewScreen(screen, after: "the first screen's sign-in press", timeout: 20, file: file, line: line)
+            case .signInChoice:
+                pressNew(newSignInChoicePasswordPress, "the sign-in's choice of email and password", file: file, line: line)
+                waitToLeaveNewScreen(screen, after: "the choice of email and password", timeout: 20, file: file, line: line)
+            case .serverAddress:
+                chooseNewServer(file: file, line: line)
+                waitToLeaveNewScreen(screen, after: "the server's Connect press", timeout: 60, file: file, line: line)
+            case .trustGate:
+                expectNewTrustGateOrigin(file: file, line: line)
+                pressNew(newTrustGateConfirm, "the Trust Gate's confirm press", file: file, line: line)
+                waitToLeaveNewScreen(screen, after: "the Trust Gate's confirm press", timeout: 60, file: file, line: line)
+            case .signIn:
+                let address = newSignInEmailField
+                let master = newSignInPasswordField
+                if !waitUntil(20, { address.exists }) {
+                    dumpTree(app, as: "sign-in-as-another-no-email-field")
+                    XCTFail("the sign-in's email field did not stand within 20 s; \(newDeletionOnShow())", file: file, line: line)
+                    return
+                }
+                clearField(address)
+                enter(email, into: address, what: "the sign-in's email field", file: file, line: line)
+                clearField(master)
+                enter(password + "\n", into: master, what: "the sign-in's password field", file: file, line: line)
+                if !waitUntil(60, { self.currentNewScreen() != .signIn }) {
+                    dumpTree(app, as: "sign-in-as-another-stayed")
+                    XCTFail("the sign-in as \(what) stayed on show 60 s after the password's return key; \(newDeletionOnShow())", file: file, line: line)
+                    return
+                }
+                answerSavePromptAfterSignIn()
+            case .locked, .itemPage, .itemEditor, .vaultOtherPage:
+                dumpTree(app, as: "sign-in-as-another-met-" + screen.rawValue)
+                XCTFail("the sign-in as \(what) met the new screen \(screen.rawValue) on its way, where only the first screen and the sign-in's own screens belong; \(newDeletionOnShow())", file: file, line: line)
+                return
+            }
+        }
+        dumpTree(app, as: "sign-in-as-another-not-reached")
+        XCTFail("the open vault list of \(what) was not reached in eight screens; \(newDeletionOnShow())", file: file, line: line)
+    }
+
+    /// Settings, from the open vault list by its Settings press; Settings is told by its own Lock press.
+    func openNewSettings(file: StaticString = #filePath, line: UInt = #line) {
+        pressNew(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line)
+        if !waitUntil(30, { self.newSettingsLock.exists }) {
+            dumpTree(app, as: "no-new-settings-for-deletion")
+            XCTFail("Settings did not come within 30 s of the vault list's Settings press; \(newDeletionOnShow())", file: file, line: line)
+        }
+    }
+
+    /// Whether Settings on show is the throwaway account's: its address line reads the throwaway account's address, and
+    /// that address is not the seeded account's. Where it cannot be told, the test fails, saying why, and false comes back.
+    func newSettingsShowThrowaway(file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let shown = newSettingsEmailLine
+        if !waitUntil(30, { shown.exists }) {
+            dumpTree(app, as: "no-settings-address")
+            XCTFail("Settings drew no line of the account's address within 30 s, so the account on show cannot be told; \(newDeletionOnShow())", file: file, line: line)
+            return false
+        }
+        let throwaway = Fixture.throwawayEmail.lowercased()
+        if throwaway == Fixture.email.lowercased() {
+            XCTFail("the throwaway account's address is the seeded account's, so the account on show cannot be told apart; \(newDeletionOnShow())", file: file, line: line)
+            return false
+        }
+        let address = withoutBreakMarks(shown.label).lowercased()
+        if address != throwaway {
+            dumpTree(app, as: "settings-not-the-throwaway")
+            XCTFail("Settings shows the account \(address), not the throwaway account \(throwaway); \(newDeletionOnShow())", file: file, line: line)
+            return false
+        }
+        return true
+    }
+
+    /// On Settings: open the deletion card by its press, and wait until its address field stands. An answer said at the
+    /// card, a blocker or a line that the outcome cannot be told in its place fails the test, saying what it reads.
+    func openNewDeletion(file: StaticString = #filePath, line: UInt = #line) {
+        pressNew(newDeletionOpen, "Settings' press that opens the deletion", file: file, line: line)
+        let field = newDeletionEmailField
+        let unknown = element("vault.settings.deletion.unknown")
+        let blocker = newElement(beginningWith: "vault.settings.deletion.blocker.")
+        let ended = waitUntil(60) {
+            field.exists || self.newDeletionSaid.exists || unknown.exists || blocker.exists
+        }
+        if field.exists { return }
+        dumpTree(app, as: "no-deletion-fields")
+        if ended {
+            XCTFail("the deletion opened without its address field; \(newDeletionOnShow())", file: file, line: line)
+        } else {
+            XCTFail("the deletion's address field did not come within 60 s of its open press; \(newDeletionOnShow())", file: file, line: line)
+        }
+    }
+
+    /// Type [email] into the open deletion card's address field and [password] into its master password field, each
+    /// brought where it can be tapped first. A code field on the card fails the test: the account was given no second step.
+    func fillNewDeletion(email: String, password: String, file: StaticString = #filePath, line: UInt = #line) {
+        if newDeletionCodeField.exists {
+            dumpTree(app, as: "deletion-asks-a-code")
+            XCTFail("the deletion asks for a two-step code, which the account to delete was not given; \(newDeletionOnShow())", file: file, line: line)
+            return
+        }
+        let address = newDeletionEmailField
+        let master = newDeletionPasswordField
+        if !waitUntil(20, { address.exists && master.exists }) {
+            dumpTree(app, as: "deletion-fields-missing")
+            XCTFail("the deletion's address and master password fields did not both stand within 20 s; \(newDeletionOnShow())", file: file, line: line)
+            return
+        }
+        if !reachNewRow(address) {
+            print("deletionFields: the address field could not be brought where it can be tapped; typing is tried as it stands")
+        }
+        clearField(address)
+        enter(email, into: address, what: "the deletion's address field", file: file, line: line)
+        if !reachNewRow(master) {
+            print("deletionFields: the master password field could not be brought where it can be tapped; typing is tried as it stands")
+        }
+        clearField(master)
+        enter(password, into: master, what: "the deletion's master password field", file: file, line: line)
+    }
+}

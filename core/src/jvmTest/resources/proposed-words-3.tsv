@@ -24,3 +24,5 @@ MOVE_STORED_DELETIONS_KEPT_ONE	1 item you had deleted in the old vault is still 
 KIT_IDLE_WARNING_SHORT	If nobody touches this screen for {0} seconds, andvari locks and takes this kit off the screen. Tap, click or press a key to keep it here.
 KIT_IDLE_WARNING_SHORT_ONE	If nobody touches this screen for 1 second, andvari locks and takes this kit off the screen. Tap, click or press a key to keep it here.
 SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE	This didn't start: it would go 1 item over your account's limit of 1 item on this server. Delete items you no longer need, or ask the operator to raise the limit.
+SPACE_SHORT_ITEMS_LIMIT_ONE	This didn't start: it would go {1} items over your account's limit of 1 item on this server. Delete items you no longer need, or ask the operator to raise the limit.
+CARD_NOT_SERVED_ENTRY	This server isn't showing any identity card, so andvari sends it nothing that signs you in: only its card is read. You can't go on with this server until its card checks out.
