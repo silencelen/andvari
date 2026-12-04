@@ -1550,6 +1550,15 @@ const val SIGN_IN_CARD_NOT_SERVED =
     "The server at {0} isn't showing any identity card, so andvari-cli sent it nothing that signs you in: nothing was worked out from your password, and nothing was sent with it. " +
     "You're not signed in."
 
+/**
+ * A sign-in held back at the Trust Gate because the server at the address serves an older identity card than the one
+ * this device pinned (the card check's verdict "withheld" with the served card's seq): only the card's read left, so
+ * nothing was derived from the password or sent with it, and the pin is unchanged. `{0}` is the server's address.
+ */
+const val SIGN_IN_CARD_OLDER =
+    "The server at {0} is showing an older version of its identity card, so andvari-cli sent it nothing that signs you in: nothing was worked out from your password, and nothing was sent with it. " +
+    "You're not signed in."
+
 /** The message key of a recovery, a registration or a device link stopped because this home keeps another account at that server. */
 const val KEY_ANOTHER_ACCOUNT_KEPT = "another_account_kept"
 

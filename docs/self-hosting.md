@@ -859,8 +859,11 @@ then says to run `andvari admin status` once and the command again, which loses 
   signing out and signing in again, a member puts its items back with **Restore a backup**
   in the computer app, or with `andvari-cli restore`.
 - A member whose device shows a shared vault as read-only or frozen after the restore:
-  the vault's items are still readable there. The device leaves that state only by
-  forgetting the server and signing in again, which also drops what only that device held.
+  the vault's items are still readable there. The device leaves that state by forgetting
+  the server and signing in again, which also drops what only that device held. A frozen
+  vault is left in no other way; a vault that is only read-only also opens for changes
+  again by itself if the server later serves the history that device had checked, for
+  example after a newer backup is restored.
 - **If members report an older copy after a restore.** On an Android phone or a computer,
   a device that the restore should have stopped shows the red notice "The server sent an
   older copy of your vault than this device has already seen, so andvari kept what it has.

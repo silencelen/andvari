@@ -87,7 +87,7 @@ class ToolLinesPageWordsTest {
     @Test fun theFixture_namesEachLineOnce_withWords() {
         val keys = kinds.map { "Restore.kt leftOutLines $it" } + kinds.map { "Restore.kt leftOutLines $it one" } + listOf(
             "Restore.kt FILE_ID_REFUSED", "Restore.kt vaultsNotInFile", "MailboxValue.QUESTION",
-            "SavedSession.kt CARD_NOT_SERVED", "Commands.kt signIn CARD_NOT_SERVED",
+            "SavedSession.kt CARD_NOT_SERVED", "Commands.kt signIn CARD_NOT_SERVED", "Host.kt SIGN_IN_CARD_OLDER",
             "MailboxValue.PROMPT", "MailboxValue.SENT", "MailboxValue.NOT_A_VALUE",
             "Commands.kt sync synced", "Commands.kt sync synced one", "Commands.kt sync synced zero",
         )

@@ -28,15 +28,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Three sentences of the self-hosting guide's section "Before you restore a backup" that were written from reading the
+ * Sentences of the self-hosting guide's section "Before you restore a backup" that were written from reading the
  * code, each run over the real server with real devices of the shared code, after a restore done as the guide says
  * ([restoreFrom]):
  *
  * 1. "a deleted item can be brought back from the trash" (why a restore is not the way to undo a deleted item);
- * 2. a device that shows a shared vault as frozen after a restore "leaves that state only by forgetting the server and
- *    signing in again";
- * 3. "forgetting the server and signing in again, which also drops what only that device held" (the end of the same
- *    sentence as 2); the case also shows that the device then holds exactly what the server holds, which the guide does
+ * 2. a device that shows a shared vault as read-only or frozen after a restore "leaves that state by forgetting the
+ *    server and signing in again" (shown for both states);
+ * 3. "A frozen vault is left in no other way": a newer backup restored beside it does not lift it;
+ * 4. a vault that is only read-only "also opens for changes again by itself if the server later serves the history"
+ *    that device had checked, which a newer backup restored beside it does;
+ * 5. "forgetting the server and signing in again, which also drops what only that device held" (the end of the
+ *    sentence of 2); the case also shows that the device then holds exactly what the server holds, which the guide does
  *    not say in that place.
  *
  * The device is the command-line tool's host over the shared engines. It keeps the item engine's records in memory for
@@ -181,8 +184,111 @@ class RestoreGuideSentencesTest {
         assertEquals(setOf("shared before", "after forgetting"), itemNames(after.items(v)))
     }
 
+    /** A shared vault of Alice and Bob with one item, two backups (before and after Bob became a reader), and the devices. */
+    private class SharedWithTwoBackups(
+        val ah: Host, val a: AccountSession, val b: AccountSession, val v: String, val older: Snapshot, val newer: Snapshot,
+    )
+
+    private suspend fun World.sharedWithTwoBackups(): SharedWithTwoBackups {
+        operator()
+        val ah = member("alice")
+        val bh = member("bob")
+        val v = sharedVault(ah, bh)
+        val a = account(ah)
+        val b = account(bh)
+        assertNull(a.putItem(v, doc("shared before")).second)
+        a.synced()
+        b.synced()
+        val older = takeSnapshot()
+        assertIs<AppendOutcome.Appended>(a.logs.append(v, LogAction.Role(b.userId, "reader")), "Alice makes Bob a reader")
+        a.synced()
+        val newer = takeSnapshot()
+        return SharedWithTwoBackups(ah, a, b, v, older, newer)
+    }
+
     /**
-     * Sentence 3: a device that synced after the snapshot holds saves the restored server lost. Forgetting the server on
+     * A vault that is only read-only after a restore also opens for changes again by itself when the server later serves
+     * the history that device had checked: here a newer backup is restored with nothing forgotten on her device. Before
+     * that, neither a second sync nor a second forced read lifts it.
+     */
+    @Test fun aSharedVaultReadOnlyAfterARestoreOpensForChangesAgainWhenANewerBackupIsRestored() = world {
+        val s = sharedWithTwoBackups()
+        val a = s.a
+        val v = s.v
+        restoreFrom(s.older)
+        assertEquals(SyncOutcome.Refused("rev_regression"), a.sync(), "Alice's device refuses the older state")
+        assertIs<VaultLogStatus.Withheld>(a.logs.refresh(v, null, null, force = true))
+        assertFalse(a.writeAllowed(v), "read-only on Alice's device")
+        assertEquals(setOf("shared before"), itemNames(a.items(v)), "and readable")
+        a.sync()
+        assertIs<VaultLogStatus.Withheld>(a.logs.refresh(v, null, null, force = true), "a second read does not lift it")
+        assertFalse(a.writeAllowed(v), "still not writable")
+
+        restoreFrom(s.newer)
+        a.sync()
+        val verified = assertIs<VaultLogStatus.Verified>(a.logs.refresh(v, null, null, force = true), "the server serves the checked history again")
+        assertEquals(2L, verified.state.headSeq, "at the head Alice had checked")
+        assertTrue(a.writeAllowed(v), "writable again")
+        assertNull(a.putItem(v, doc("after the newer backup")).second, "a save is taken")
+        a.synced()
+        assertEquals(setOf("shared before", "after the newer backup"), itemNames(a.items(v)))
+    }
+
+    /** A vault that is only read-only after a restore is also left by forgetting the server and signing in again. */
+    @Test fun aSharedVaultReadOnlyAfterARestoreIsAlsoLeftByForgettingTheServerAndSigningInAgain() = world {
+        val s = sharedWithTwoBackups()
+        val a = s.a
+        val v = s.v
+        restoreFrom(s.older)
+        assertEquals(SyncOutcome.Refused("rev_regression"), a.sync())
+        assertIs<VaultLogStatus.Withheld>(a.logs.refresh(v, null, null, force = true))
+        assertFalse(a.writeAllowed(v), "read-only on Alice's device")
+
+        forgetAndSignInAgain(s.ah, "alice@example.org")
+        val after = account(s.ah)
+        after.synced()
+        val verified = assertIs<VaultLogStatus.Verified>(after.logs.status(v), "verified on the new session")
+        assertEquals(1L, verified.state.headSeq, "at the history the restored server holds")
+        assertTrue(after.writeAllowed(v), "writable")
+        assertNull(after.putItem(v, doc("after forgetting")).second, "a save is taken")
+        after.synced()
+        assertEquals(setOf("shared before", "after forgetting"), itemNames(after.items(v)))
+    }
+
+    /**
+     * A frozen vault is left in no other way: restoring a newer backup, so that the server serves the very history the
+     * device had checked, does not lift it.
+     */
+    @Test fun aFrozenSharedVaultStaysFrozenWhenANewerBackupIsRestored() = world {
+        val s = sharedWithTwoBackups()
+        val a = s.a
+        val v = s.v
+        val checked = assertIs<VaultLogStatus.Verified>(a.logs.status(v), "the history Alice's device has checked").state
+        restoreFrom(s.older)
+        assertEquals(SyncOutcome.Refused("rev_regression"), a.sync())
+        assertIs<VaultLogStatus.Withheld>(a.logs.refresh(v, null, null, force = true))
+        s.b.synced()
+        assertIs<AppendOutcome.Appended>(s.b.logs.append(v, LogAction.Leave), "Bob leaves: an entry at the place of the lost one")
+        s.b.synced()
+        a.sync()
+        assertIs<VaultLogStatus.Frozen>(a.logs.refresh(v, null, null, force = true), "two different histories: frozen")
+
+        restoreFrom(s.newer)
+        // The server serves again the very history Alice's device had checked: a fresh device of hers verifies it.
+        val fresh = account(passwordDevice("alice2", "alice@example.org"))
+        fresh.synced()
+        val served = assertIs<VaultLogStatus.Verified>(fresh.logs.status(v), "a fresh device verifies the served history").state
+        assertEquals(checked.headSeq, served.headSeq, "the served head stands where the checked one stood")
+        assertEquals(checked.headHash, served.headHash, "and is the checked one")
+        a.sync()
+        assertIs<VaultLogStatus.Frozen>(a.logs.refresh(v, null, null, force = true), "still frozen")
+        assertFalse(a.writeAllowed(v), "not writable")
+        assertEquals(READ_ONLY, a.putItem(v, doc("after the second restore")).second, "a save is refused")
+        assertEquals(setOf("shared before"), itemNames(a.items(v)), "it stays readable")
+    }
+
+    /**
+     * Sentence 5: a device that synced after the snapshot holds saves the restored server lost. Forgetting the server on
      * it and signing in again drops them from it, and the device then holds exactly what the server holds, the saves made
      * since the restore included.
      */

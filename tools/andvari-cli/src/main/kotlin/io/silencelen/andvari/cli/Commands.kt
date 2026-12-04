@@ -322,19 +322,34 @@ class Commands(private val c: Ctx) {
         return true
     }
 
-    /** Make sure this device holds a pin for the origin that a sign-in may use; runs the Trust Gate when it does not. */
-    private suspend fun passwordPin(emailNorm: String) {
+    /**
+     * Make sure this device holds a pin for the origin that a sign-in may use; runs the Trust Gate when it does not.
+     * [signingIn]: called from `sign-in` (true) or from `sign-up` (false); only a sign-in says a card that is not served,
+     * or older than the pin, in its own words ([gateRefused]).
+     */
+    private suspend fun passwordPin(emailNorm: String, signingIn: Boolean) {
         val d = PasswordGate.decide(GateInput(GatePurpose.SIGN_IN, GateEntry.SERVER_CHOICE, null, origin, emailNorm, host.trust.gatePins()))
         if (d == GateDecision.PROCEED && host.trust.pinFor(origin) != null) return
         if (d == GateDecision.REFUSE_ENTRY) throw CliError("this server is blocked on this device (its identity changed in a way andvari can't verify)")
         when (val g = host.trust.beginTrustGate(origin, TrustGateWording.TYPED_ADDRESS)) {
             is FirstPin.NeedsTrustGate -> if (passGate(g)) host.trust.confirmTrustGate(g.confirm).let { if (it !is FirstPin.Pinned) throw CliError("the server could not be pinned: $it") }
             is FirstPin.Pinned -> {}
-            is FirstPin.Refused -> throw CliError("the server's identity card does not verify: ${g.reason}")
+            is FirstPin.Refused -> throw CliError(gateRefused(g, signingIn))
             is FirstPin.OriginMismatch -> throw CliError("the server at ${g.dialedOrigin} presents the card of ${g.cardOrigin}: ${g.verdict}")
             is FirstPin.Blocked -> throw CliError("this server is blocked on this device: ${g.verdict}")
             else -> throw CliError("the server could not be pinned: $g")
         }
+    }
+
+    /**
+     * The Trust Gate's refusal of the card, said. On a sign-in, the verdict "withheld" is either no card served
+     * ([FirstPin.Refused.servedSeq] null) or an older card than the pin (its seq set); every other reason, and every
+     * refusal on the sign-up road, names the card check's reason.
+     */
+    private fun gateRefused(g: FirstPin.Refused, signingIn: Boolean): String = when {
+        !signingIn || g.reason != CARD_WITHHELD -> "the server's identity card does not verify: ${g.reason}"
+        g.servedSeq == null -> fill(SIGN_IN_CARD_NOT_SERVED, origin)
+        else -> fill(SIGN_IN_CARD_OLDER, origin)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -466,7 +481,7 @@ class Commands(private val c: Ctx) {
         // Spec 01 §7, "KDF upgrade": the sign-in wipes [password]; the quiet re-key after it has its own copy, wiped on every path.
         val forReKey = password.copyOf()
         try {
-            passwordPin(emailNorm)
+            passwordPin(emailNorm, signingIn = true)
             val mark = host.answersMark()
             var r = host.onboarding(origin).signIn(email, password)
             val codeSent = r is SignIn.TotpRequired
@@ -699,7 +714,7 @@ class Commands(private val c: Ctx) {
         val email = a.opt("email") ?: throw CliError("--email is required", 2)
         val emailNorm = TrustGrammar.emailNorm(email) ?: throw CliError("not an email address", 2)
         kitCapturable()
-        passwordPin(emailNorm)
+        passwordPin(emailNorm, signingIn = false)
         val o = host.onboarding(origin)
         when (val s = o.signupStart(email, a.has("age-confirm")) { }) {
             SignupStart.Sent -> note("If no email arrives, check the address, or sign in if you already have an account.")

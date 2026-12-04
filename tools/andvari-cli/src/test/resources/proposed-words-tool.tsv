@@ -19,3 +19,4 @@ MailboxValue.NOT_A_VALUE	That isn't a value from such an email: a value is 16 le
 Commands.kt sync synced	synced: {0} vaults
 Commands.kt sync synced one	synced: 1 vault
 Commands.kt sync synced zero	synced: no vaults
+Host.kt SIGN_IN_CARD_OLDER	The server at {0} is showing an older version of its identity card, so andvari-cli sent it nothing that signs you in: nothing was worked out from your password, and nothing was sent with it. You're not signed in.

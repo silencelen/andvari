@@ -142,11 +142,13 @@ final class N2QuickUnlockTests: UITestCase {
         }
         step("no-offer-when-locked") {
             lockNewFromSettings()
-            // The lock screen has settled once its unlock press stands enabled; the offer is then given its time to
+            // The lock screen has settled once its password field and its unlock press stand (the press is drawn off
+            // while the field holds no text, so it is not asked to be enabled); the offer is then given its time to
             // come, and must not.
             let unlockPress = element("lock.unlock")
-            let settled = waitUntil(30) { unlockPress.exists && unlockPress.isEnabled }
-            XCTAssertTrue(settled, "the lock screen's unlock press did not stand enabled within 30 s; \(newQuickUnlockOnShow())")
+            let passwordField = newLockPasswordField
+            let settled = waitUntil(30) { unlockPress.exists && passwordField.exists }
+            XCTAssertTrue(settled, "the lock screen's password field and unlock press did not stand within 30 s; \(newQuickUnlockOnShow())")
             let offered = waitUntil(10) { self.newLockQuick.exists }
             XCTAssertFalse(offered, "quick unlock is still offered on the lock screen after it was turned off; \(newQuickUnlockOnShow())")
         }

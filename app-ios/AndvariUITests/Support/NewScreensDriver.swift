@@ -1005,3 +1005,401 @@ extension UITestCase {
         enter(password, into: master, what: "the deletion's master password field", file: file, line: line)
     }
 }
+
+/// An item's life on the new screens: a login added under a given name, found again by the list's search, its page's
+/// password shown, its deletion, the Trash with its restore and its delete for good, the editor's generated password and
+/// the earlier versions with their restore. An item's own rows carry the item's id, which is read off its page; a
+/// version's rows carry the version's rev. Each helper's failure says what the screen showed: the screen, the row it
+/// waited for where that row stands, and the answers said on the screen.
+extension UITestCase {
+    var newTrashPress: XCUIElement { element("vault.trash") }
+    var newTrashTitle: XCUIElement { element("vault.trash.title") }
+    var newTrashBack: XCUIElement { element("vault.trash.back") }
+    /// The answer said where the Trash's press or a press of the Trash's page did not do what it was pressed for.
+    var newTrashSaid: XCUIElement { element("vault.trash.said") }
+    /// The vault list's line where no item is listed, or none matches the search.
+    var newVaultEmptyLine: XCUIElement { element("vault.empty") }
+    var newItemPasswordValue: XCUIElement { element("vault.item.password.value") }
+    var newItemDeleteSaid: XCUIElement { element("vault.item.delete.said") }
+    var newHistoryLabel: XCUIElement { element("vault.item.history.label") }
+    var newHistoryEmpty: XCUIElement { element("vault.item.history.empty") }
+    var newHistorySaid: XCUIElement { element("vault.item.history.said") }
+    /// The answer said in an item's editor, a new item's or an existing one's, where its save was not done.
+    var newEditorSaid: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "(identifier BEGINSWITH %@ OR identifier BEGINSWITH %@) AND identifier ENDSWITH %@",
+            "vault.item.new.", "vault.item.edit.", ".said"
+        )).firstMatch
+    }
+
+    /// The Trash's row of the item [itemId] whose id ends with [mark].
+    func newTrashRow(of itemId: String, _ mark: String) -> XCUIElement {
+        element("vault.trash." + itemId + mark)
+    }
+
+    /// On the Trash's page: the row of the item [itemId] stands, and it names [name].
+    func expectNewTrashRow(of itemId: String, named name: String, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = newTrashRow(of: itemId, ".name")
+        // A row whose item is not read yet stands before its name does; the name is waited for with the row.
+        if !waitUntil(30, { row.exists && row.label == name }) && !row.exists {
+            dumpTree(app, as: "not-in-trash")
+            XCTFail("\(what) does not stand in the Trash within 30 s; \(newItemLifeOnShow(row))", file: file, line: line)
+            return
+        }
+        XCTAssertEqual(row.label, name, "the Trash's row of \(what) names another item; \(newItemLifeOnShow(row))", file: file, line: line)
+    }
+
+    /// What is on show, for the failure of a step of an item's life: the screen, whether the Trash's page stands, the
+    /// row [waited] for (what it reads, or that it is not there), and the answers said on the screen.
+    func newItemLifeOnShow(_ waited: XCUIElement? = nil) -> String {
+        var parts = ["on show: " + newScreenOnShow()]
+        if newTrashTitle.exists { parts.append("the Trash's page stands") }
+        if let waited {
+            parts.append(waited.exists ? "the row waited for reads: " + waited.label : "the row waited for is not there")
+        }
+        let lines: [(String, XCUIElement)] = [
+            ("the answer said above the screen", newSaidLine),
+            ("the answer said at the item's delete", newItemDeleteSaid),
+            ("the answer said at the earlier versions", newHistorySaid),
+            ("the answer said at the Trash", newTrashSaid),
+            ("the answer said in the editor", newEditorSaid),
+        ]
+        for (what, row) in lines where row.exists {
+            parts.append(what + " reads: " + row.label)
+        }
+        return parts.joined(separator: "; ")
+    }
+
+    /// From the open vault list: a new login named [name] with the username [user] and the password [password], typed
+    /// into a new login's editor and saved, back on the vault list. The fields and the save press are waited for before
+    /// anything is typed; the save press is pressed only after the typing, as it is drawn off while the name is empty.
+    @discardableResult
+    func addNewLogin(named name: String, user: String, password: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        pressNew(element("vault.add"), "the vault list's Add press", file: file, line: line)
+        pressNew(element("vault.add.login"), "the Add's choice of a login", file: file, line: line)
+        expectNewScreen(.itemEditor, file: file, line: line)
+        let nameField = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "vault.item.new.", ".name")).firstMatch
+        require(nameField, "the new login's name field", file: file, line: line)
+        if !nameField.exists { return false }
+        // Every id of the editor carries its number: the other fields and the save are found under the name's root.
+        let root = String(nameField.identifier.dropLast(".name".count))
+        let userField = element(root + ".username")
+        let passwordField = element(root + ".password")
+        let save = element(root + ".save")
+        if !waitUntil(20, { userField.exists && passwordField.exists && save.exists }) {
+            dumpTree(app, as: "new-login-fields-missing")
+            XCTFail("the new login's username field, password field and save press did not all stand within 20 s; \(newItemLifeOnShow())", file: file, line: line)
+            return false
+        }
+        enter(name, into: nameField, what: "the new login's name field", file: file, line: line)
+        enter(user, into: userField, what: "the new login's username field", file: file, line: line)
+        if !reachNewRow(passwordField) {
+            print("itemLife: the new login's password field could not be brought where it can be tapped; typing is tried as it stands")
+        }
+        enter(password, into: passwordField, what: "the new login's password field", file: file, line: line)
+        pressNew(save, "the new login's save press", file: file, line: line)
+        let said = element(root + ".said")
+        let closed = waitUntil(30) { self.currentNewScreen() == .vaultList || said.exists }
+        if said.exists {
+            dumpTree(app, as: "new-login-not-saved")
+            XCTFail("the new login was not saved; \(newItemLifeOnShow(said))", file: file, line: line)
+            return false
+        }
+        if !closed {
+            dumpTree(app, as: "new-login-editor-stayed")
+            XCTFail("the new login's editor did not close within 30 s of its save; \(newItemLifeOnShow())", file: file, line: line)
+            return false
+        }
+        return true
+    }
+
+    /// On the vault list: its search field brought where it can be tapped, emptied, and [name] typed into it.
+    func searchNewVault(for name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = newVaultSearchField
+        require(field, "the vault list's search field", file: file, line: line)
+        reachNewRow(field)
+        clearField(field)
+        enter(name, into: field, what: "the vault list's search field", file: file, line: line)
+    }
+
+    /// Whether the vault list, searched for [name], comes to list the item named [name] ([listed]) or to list nothing
+    /// (not [listed]: the list's line of no match stands and the item does not), within [timeout] seconds. The search
+    /// narrows the list to that one name, so an item that stands is built, and one that is gone leaves that line.
+    func newVaultListShows(_ name: String, listed: Bool, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        if !waitUntil(30, { self.currentNewScreen() == .vaultList }) {
+            dumpTree(app, as: "no-vault-list-to-search")
+            XCTFail("the vault list was not on show to be searched; \(newItemLifeOnShow())", file: file, line: line)
+            return false
+        }
+        searchNewVault(for: name, file: file, line: line)
+        let entry = newVaultEntry(named: name)
+        let empty = newVaultEmptyLine
+        let came: Bool
+        if listed {
+            came = waitUntil(timeout) { entry.exists }
+        } else {
+            came = waitUntil(timeout) { empty.exists && !entry.exists }
+        }
+        if !came { dumpTree(app, as: listed ? "item-not-listed" : "item-still-listed") }
+        return came
+    }
+
+    /// The item's id on its page on show, read off the press that shows or hides its password; nil after a failure.
+    func newItemIdOnShow(file: StaticString = #filePath, line: UInt = #line) -> String? {
+        let show = "vault.item.password.show."
+        let hide = "vault.item.password.hide."
+        let press = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@", show, hide)).firstMatch
+        if !waitUntil(30, { press.exists }) {
+            dumpTree(app, as: "no-item-password-press")
+            XCTFail("the item's page drew no press that shows or hides its password within 30 s, so its id cannot be read; \(newItemLifeOnShow())", file: file, line: line)
+            return nil
+        }
+        let id = press.identifier
+        for prefix in [show, hide] where id.hasPrefix(prefix) {
+            let rest = String(id.dropFirst(prefix.count))
+            if !rest.isEmpty { return rest }
+        }
+        XCTFail("the press of the item's password has the id \(id), which holds no item's id; \(newItemLifeOnShow())", file: file, line: line)
+        return nil
+    }
+
+    /// From the open vault list: the list searched for [name], the item named [name] opened by its entry, and its id read
+    /// off its page; nil after a failure.
+    func openNewEntry(named name: String, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        if !newVaultListShows(name, listed: true, file: file, line: line) {
+            XCTFail("the item \(name) is not in the vault list to be opened; \(newItemLifeOnShow(newVaultEntry(named: name)))", file: file, line: line)
+            return nil
+        }
+        let entry = newVaultEntry(named: name)
+        if !reachNewEntry(entry) {
+            print("itemLife: the vault list's entry of \(name) could not be brought where it can be tapped; the press is tried as it stands")
+        }
+        pressNew(entry, "the vault list's entry of \(name)", file: file, line: line)
+        expectNewScreen(.itemPage, timeout: 30, file: file, line: line)
+        return newItemIdOnShow(file: file, line: line)
+    }
+
+    /// On the page of the item [itemId]: its password shown by its press, read anew from the engine (a password shown
+    /// already is hidden first), and what the page shows then; nil after a failure.
+    func revealNewItemPassword(itemId: String, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        let show = element("vault.item.password.show." + itemId)
+        let hide = element("vault.item.password.hide." + itemId)
+        let value = newItemPasswordValue
+        if !waitUntil(30, { show.exists || hide.exists }) {
+            dumpTree(app, as: "no-password-presses")
+            XCTFail("the item's page drew neither the press that shows its password nor the one that hides it within 30 s; \(newItemLifeOnShow())", file: file, line: line)
+            return nil
+        }
+        if hide.exists {
+            pressNew(hide, "the press that hides the item's password", file: file, line: line)
+            if !waitUntil(15, { show.exists }) {
+                dumpTree(app, as: "password-not-hidden")
+                XCTFail("the press that shows the item's password did not come back within 15 s of the hide press; \(newItemLifeOnShow())", file: file, line: line)
+                return nil
+            }
+        }
+        pressNew(show, "the press that shows the item's password", file: file, line: line)
+        if !waitUntil(15, { hide.exists }) {
+            dumpTree(app, as: "password-not-shown")
+            XCTFail("the item's password was not shown within 15 s of its show press; \(newItemLifeOnShow())", file: file, line: line)
+            return nil
+        }
+        require(value, "the password's value", file: file, line: line)
+        return value.exists ? value.label : nil
+    }
+
+    /// On the page of the item [itemId]: its Delete press, the yes of the question it opens, and the vault list after it.
+    func deleteNewItemOnShow(itemId: String, file: StaticString = #filePath, line: UInt = #line) {
+        pressNew(element("vault.item.delete." + itemId), "the item page's Delete press", file: file, line: line)
+        pressNew(element("vault.item.delete.yes." + itemId), "the yes of the delete's question", file: file, line: line)
+        let said = newItemDeleteSaid
+        let ended = waitUntil(30) { self.currentNewScreen() == .vaultList || said.exists }
+        if said.exists {
+            dumpTree(app, as: "item-not-deleted")
+            XCTFail("the item was not deleted; \(newItemLifeOnShow(said))", file: file, line: line)
+        } else if !ended {
+            dumpTree(app, as: "no-list-after-delete")
+            XCTFail("the vault list did not come within 30 s of the yes of the delete's question; \(newItemLifeOnShow())", file: file, line: line)
+        }
+    }
+
+    /// From the open vault list: the Trash's press, and its page, told by its title.
+    func openNewTrash(file: StaticString = #filePath, line: UInt = #line) {
+        pressNew(newTrashPress, "the vault list's Trash press", file: file, line: line)
+        let title = newTrashTitle
+        let said = newTrashSaid
+        let ended = waitUntil(30) { title.exists || said.exists }
+        if title.exists { return }
+        dumpTree(app, as: "no-trash-page")
+        if ended {
+            XCTFail("the Trash's page did not open; \(newItemLifeOnShow(said))", file: file, line: line)
+        } else {
+            XCTFail("the Trash's page did not come within 30 s of the Trash press; \(newItemLifeOnShow(title))", file: file, line: line)
+        }
+    }
+
+    /// From the Trash's page: its way back, and the vault list.
+    func leaveNewTrash(file: StaticString = #filePath, line: UInt = #line) {
+        pressNew(newTrashBack, "the Trash page's way back", file: file, line: line)
+        if !waitUntil(30, { self.currentNewScreen() == .vaultList }) {
+            dumpTree(app, as: "trash-not-left")
+            XCTFail("the vault list did not come within 30 s of the Trash page's way back; \(newItemLifeOnShow())", file: file, line: line)
+        }
+    }
+
+    /// On the Trash's page: the Restore press of the item [itemId], and its row gone from the page.
+    func restoreNewFromTrash(itemId: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = newTrashRow(of: itemId, ".name")
+        pressNew(newTrashRow(of: itemId, ".restore"), "the Trash's Restore press of the item", file: file, line: line)
+        if !waitUntil(30, { !row.exists || self.newTrashSaid.exists }) || row.exists {
+            dumpTree(app, as: "trash-not-restored")
+            XCTFail("the restored item still stands in the Trash 30 s after its Restore press; \(newItemLifeOnShow(row))", file: file, line: line)
+        }
+    }
+
+    /// On the Trash's page: the delete for good of the item [itemId], by its press and the press of the step that asks
+    /// before it, and its row gone from the page.
+    func purgeNewFromTrash(itemId: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = newTrashRow(of: itemId, ".name")
+        pressNew(newTrashRow(of: itemId, ".purge"), "the Trash's press that deletes the item for good", file: file, line: line)
+        pressNew(newTrashRow(of: itemId, ".purge.confirm"), "the press that confirms the delete for good", file: file, line: line)
+        if !waitUntil(30, { !row.exists || self.newTrashSaid.exists }) || row.exists {
+            dumpTree(app, as: "trash-not-purged")
+            XCTFail("the item deleted for good still stands in the Trash 30 s after the confirming press; \(newItemLifeOnShow(row))", file: file, line: line)
+        }
+    }
+
+    /// On the page of the item [itemId]: its Edit press, and the root of the editor's ids (the editor's way back's id
+    /// without its last part); nil after a failure.
+    func openNewItemEditor(itemId: String, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        pressNew(element("vault.item.edit." + itemId), "the item page's Edit press", file: file, line: line)
+        expectNewScreen(.itemEditor, timeout: 30, file: file, line: line)
+        let back = newEditorBack
+        if !back.exists { return nil }
+        let root = String(back.identifier.dropLast(".back".count))
+        if !root.hasPrefix("vault.item.edit.") {
+            XCTFail("the editor's way back has the id \(back.identifier), which is not an existing item's editor; \(newItemLifeOnShow())", file: file, line: line)
+            return nil
+        }
+        return root
+    }
+
+    /// In the editor of the id root [root]: a password made by its Generate press. Over a password the field holds, the
+    /// first press only asks, and the question's note stands under the press; the second press then makes the password,
+    /// and the note goes.
+    func generateNewPasswordInEditor(root: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let press = element(root + ".generate")
+        let note = element(root + ".generate.note")
+        pressNew(press, "the editor's Generate press", file: file, line: line)
+        if !waitUntil(10, { note.exists }) {
+            print("itemLife: the Generate press asked nothing within 10 s, so it made the password at its first press")
+            return true
+        }
+        pressNew(press, "the editor's Generate press, pressed again over the password it asked about", file: file, line: line)
+        if !waitUntil(20, { !note.exists }) {
+            dumpTree(app, as: "generate-still-asks")
+            XCTFail("the Generate press's question still stood 20 s after it was pressed again; \(newItemLifeOnShow(note))", file: file, line: line)
+            return false
+        }
+        return true
+    }
+
+    /// In the editor of the id root [root]: its save press, and the item's page after it.
+    func saveNewItemEditor(root: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let said = element(root + ".said")
+        pressNew(element(root + ".save"), "the editor's save press", file: file, line: line)
+        let closed = waitUntil(30) { self.currentNewScreen() == .itemPage || said.exists }
+        if said.exists {
+            dumpTree(app, as: "edit-not-saved")
+            XCTFail("the editor's save was not done; \(newItemLifeOnShow(said))", file: file, line: line)
+            return false
+        }
+        if !closed {
+            dumpTree(app, as: "editor-stayed")
+            XCTFail("the item's page did not come back within 30 s of the editor's save; \(newItemLifeOnShow())", file: file, line: line)
+            return false
+        }
+        return true
+    }
+
+    /// On the page of the item [itemId]: the press that opens its earlier versions, and their label after it.
+    func openNewItemHistory(itemId: String, file: StaticString = #filePath, line: UInt = #line) {
+        pressNew(element("vault.item.history.open." + itemId), "the item page's press that opens the earlier versions", file: file, line: line)
+        let label = newHistoryLabel
+        let said = newHistorySaid
+        let ended = waitUntil(60) { label.exists || said.exists }
+        if label.exists && !said.exists { return }
+        dumpTree(app, as: "no-history")
+        if ended {
+            XCTFail("the earlier versions did not open; \(newItemLifeOnShow(said))", file: file, line: line)
+        } else {
+            XCTFail("the earlier versions did not come within 60 s of their press; \(newItemLifeOnShow(label))", file: file, line: line)
+        }
+    }
+
+    /// On the page of the item [itemId] with its earlier versions open: each version's password shown by its press, in
+    /// turn, until one reads [text]; that version restored by its Restore press and the yes of the question it opens.
+    /// False after a failure: no version holds a password, none holds [text], it offers no restore, or the restore was
+    /// not done.
+    func restoreNewVersion(holding text: String, itemId: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let prefix = "vault.item.history."
+        let marker = ".password.show."
+        let shows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier CONTAINS %@", prefix, marker))
+        if !waitUntil(30, { shows.firstMatch.exists }) {
+            dumpTree(app, as: "no-version-password")
+            XCTFail("no earlier version offers a password to show within 30 s; \(newItemLifeOnShow(newHistoryEmpty))", file: file, line: line)
+            return false
+        }
+        var ids: [String] = []
+        for press in shows.allElementsBoundByIndex.prefix(12) where !ids.contains(press.identifier) {
+            ids.append(press.identifier)
+        }
+        var chosen: String?
+        var others: [String] = []
+        for id in ids {
+            guard id.hasSuffix(marker + itemId), let cut = id.range(of: marker) else { continue }
+            let root = String(id[..<cut.lowerBound])
+            let rev = String(root.dropFirst(prefix.count))
+            guard !rev.isEmpty, rev.allSatisfy(\.isNumber) else { continue }
+            let hide = element(root + ".password.hide." + itemId)
+            pressNew(element(id), "the press that shows the password of the earlier version \(rev)", file: file, line: line)
+            if !waitUntil(15, { hide.exists }) {
+                dumpTree(app, as: "version-password-not-shown")
+                XCTFail("the password of the earlier version \(rev) was not shown within 15 s of its press; \(newItemLifeOnShow())", file: file, line: line)
+                return false
+            }
+            if element(root + ".password.value").label == text {
+                chosen = rev
+                break
+            }
+            others.append(rev)
+        }
+        guard let rev = chosen else {
+            dumpTree(app, as: "no-version-holds-the-password")
+            XCTFail("none of the earlier versions shown (\(others.joined(separator: ", "))) holds the first password; \(newItemLifeOnShow())", file: file, line: line)
+            return false
+        }
+        let restore = element(prefix + rev + ".restore")
+        if !restore.exists {
+            dumpTree(app, as: "version-offers-no-restore")
+            XCTFail("the earlier version \(rev) offers no Restore press; \(newItemLifeOnShow())", file: file, line: line)
+            return false
+        }
+        pressNew(restore, "the Restore press of the earlier version \(rev)", file: file, line: line)
+        let yes = element(prefix + "restore.yes." + rev)
+        pressNew(yes, "the yes of the restore's question", file: file, line: line)
+        let said = newHistorySaid
+        let ended = waitUntil(30) { !yes.exists || said.exists }
+        if said.exists {
+            dumpTree(app, as: "version-not-restored")
+            XCTFail("the earlier version \(rev) was not restored; \(newItemLifeOnShow(said))", file: file, line: line)
+            return false
+        }
+        if !ended {
+            dumpTree(app, as: "restore-question-stayed")
+            XCTFail("the restore's question still stood 30 s after its yes; \(newItemLifeOnShow(yes))", file: file, line: line)
+            return false
+        }
+        return true
+    }
+}
