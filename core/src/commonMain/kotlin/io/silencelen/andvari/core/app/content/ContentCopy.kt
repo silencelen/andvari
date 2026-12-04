@@ -44,7 +44,20 @@ object ContentCopy {
     const val VAULT_NOT_WRITABLE = "You can't add items to that vault."
     const val MOVE_DENIED = "You don't have permission to add items to that vault, so nothing was moved."
     const val MOVE_CHANGED = "This item changed while it was being moved. Review it and try again."
+    /** A copy not confirmed where the press that made it is not known here ([forRefusal]): it names no press. */
     const val MOVE_RETRY = "That didn't finish. Try again: it won't make a duplicate."
+
+    /** A copy of one item into another vault that did not finish: the same press again replays the same ids. */
+    const val MOVE_RETRY_COPY = "That didn't finish. Press Copy here again: it won't make a duplicate."
+
+    /** A move of one item into another vault that did not finish: the same press again replays the same ids. */
+    const val MOVE_RETRY_MOVE = "That didn't finish. Press Move here again: it won't make a duplicate."
+
+    /** A copy of a vault's items into the personal vault that did not finish: the same press again reuses the plan of the copy not confirmed. */
+    const val MOVE_RETRY_COPY_TO_PERSONAL = "That didn't finish. Press Copy its items to your personal vault again: it won't make a duplicate."
+
+    /** The line for a copy or move of one item that did not finish, naming the press: a move when [move], else a copy. */
+    fun moveRetry(move: Boolean): String = if (move) MOVE_RETRY_MOVE else MOVE_RETRY_COPY
     const val TRASH_RESTORED = "Item restored."
     const val TRASH_PURGED = "Item deleted for good."
     /** A deleted shared vault whose name this device cannot read (it holds no key for it). */

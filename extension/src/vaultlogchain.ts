@@ -1,7 +1,7 @@
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { b64Strict, type FrameParts, frameHash, isUuid, type Parsed, type ParseVerdict, type Values } from "./statement.ts";
+import { b64Strict, type FrameParts, frameHash, isHex64, isUuid, type Parsed, type ParseVerdict, type Values } from "./statement.ts";
 import { type LogKind, logSignatureValid, logSignerMapsTo, parseLogFrame } from "./vaultlogframe.ts";
 
 /**
@@ -476,4 +476,91 @@ export type CheckpointVerdict = "ok" | "withheld" | "fork";
 export function compareCheckpoint(held: Checkpoint, servedHashes: readonly string[]): CheckpointVerdict {
   if (servedHashes.length <= held.seq) return "withheld";
   return servedHashes[held.seq] === held.hash ? "ok" : "fork";
+}
+
+// ---- the stored form of a state (the web's: same version, same keys, same rules) ----
+
+/**
+ * The version of the stored form: 2 keeps one latest `add` per account (`latestAdds`). A stored state of another version
+ * decodes to null, and the client replays the log from its genesis.
+ */
+const STATE_VERSION = 2;
+
+/** This browser's stored form of a state. Not a wire format. */
+export function encodeVaultState(state: VaultState): string {
+  return JSON.stringify({ v: STATE_VERSION, ...(state as StateFields) });
+}
+
+const STATE_KEYS = ["v", "vaultId", "head", "at", "genesisHash", "creator", "owner", "ownerKey", "vkCommit", "members", "pending", "deleteId", "latestAdds"];
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const exactKeys = (o: Record<string, unknown>, keys: readonly string[]): boolean =>
+  Object.keys(o).length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
+const isSeq = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+const isMs = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 1;
+const b64Of = (len: number, chars: number) => (s: string): boolean => s.length === chars && b64Strict(s)?.length === len;
+const isB64x32 = b64Of(32, 43);
+const isB64x16 = b64Of(16, 22);
+const str = (x: unknown, check: (s: string) => boolean): x is string => typeof x === "string" && check(x);
+
+/**
+ * Restore a state this browser stored with {@link encodeVaultState}: a new verified state, frozen at every level. Null
+ * when [text] is not one (damaged, or from another build). Never call this on a value that came from a server: the
+ * stored form is checked for shape, not verified, so it is only as trusted as the store that held it.
+ */
+export function decodeVaultState(text: string): VaultState | null {
+  let d: unknown;
+  try {
+    d = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObj(d) || !exactKeys(d, STATE_KEYS) || d.v !== STATE_VERSION) return null;
+  const head = d.head;
+  if (!isObj(head) || !exactKeys(head, ["seq", "hash"]) || !isSeq(head.seq) || !str(head.hash, isHex64) || !isMs(d.at)) return null;
+  if (!str(d.vaultId, isUuid) || !str(d.genesisHash, isHex64) || !str(d.creator, isUuid) || !str(d.owner, isUuid)) return null;
+  if (!str(d.ownerKey, isB64x32) || !str(d.vkCommit, isHex64)) return null;
+
+  if (!isObj(d.members)) return null;
+  const members: Record<string, VaultMember> = {};
+  for (const [userId, m] of Object.entries(d.members)) {
+    if (!isUuid(userId) || !isObj(m) || !exactKeys(m, ["key", "role", "addSeq"]) || !str(m.key, isB64x32)) return null;
+    if (m.role !== "owner" && m.role !== "writer" && m.role !== "reader") return null;
+    let addSeq: number | null = null;
+    if (m.addSeq !== null) {
+      if (!isSeq(m.addSeq) || m.addSeq < 1 || m.addSeq > head.seq) return null;
+      addSeq = m.addSeq;
+    }
+    if ((m.role === "owner") !== (userId === d.owner)) return null;
+    members[userId] = { key: m.key, role: m.role, addSeq };
+  }
+  if (!has(members, d.owner) || members[d.owner]!.key !== d.ownerKey) return null;
+
+  let pending: PendingOffer | null = null;
+  if (d.pending !== null) {
+    const p = d.pending;
+    if (!isObj(p) || !exactKeys(p, ["offerId", "to", "toKey", "expiresAt"])) return null;
+    if (!str(p.offerId, isB64x16) || !str(p.to, isUuid) || !str(p.toKey, isB64x32) || !isMs(p.expiresAt)) return null;
+    pending = { offerId: p.offerId, to: p.to, toKey: p.toKey, expiresAt: p.expiresAt };
+  }
+  if (d.deleteId !== null && !str(d.deleteId, isB64x16)) return null;
+
+  if (!isObj(d.latestAdds)) return null;
+  const latestAdds: Record<string, AddRecord> = {};
+  for (const [member, a] of Object.entries(d.latestAdds)) {
+    if (!isObj(a) || !exactKeys(a, ["seq", "actor", "ownerKey", "member", "memberKey", "role", "grantId"])) return null;
+    if (!isSeq(a.seq) || a.seq < 1 || a.seq > head.seq) return null;
+    if (!str(a.actor, isUuid) || !str(a.ownerKey, isB64x32) || !str(a.member, isUuid) || !str(a.memberKey, isB64x32) || !str(a.grantId, isB64x16)) return null;
+    if (a.role !== "writer" && a.role !== "reader") return null;
+    if (a.member !== member) return null; // filed under the account it adds
+    latestAdds[member] = { seq: a.seq, actor: a.actor, ownerKey: a.ownerKey, member: a.member, memberKey: a.memberKey, role: a.role, grantId: a.grantId };
+  }
+  // A member's `addSeq` is its latest add; only the creator, while never added, has none.
+  for (const [userId, m] of Object.entries(members)) {
+    const add = has(latestAdds, userId) ? latestAdds[userId]! : null;
+    if (m.addSeq === null ? userId !== d.creator || add !== null : add === null || add.seq !== m.addSeq || add.memberKey !== m.key) return null;
+  }
+  return brand({
+    vaultId: d.vaultId, head: { seq: head.seq, hash: head.hash }, at: d.at, genesisHash: d.genesisHash, creator: d.creator,
+    owner: d.owner, ownerKey: d.ownerKey, vkCommit: d.vkCommit, members, pending, deleteId: d.deleteId as string | null, latestAdds,
+  });
 }

@@ -1931,7 +1931,7 @@ internal class ContentController(
         }
         planFailure?.let { return@action failed(it, ContentCopy.During.OTHER) }
         val plan = when (prepared) {
-            ContentMoves.Prepared.NotPlanned -> return@action ActionResult.Failed(ContentCopy.MOVE_RETRY)
+            ContentMoves.Prepared.NotPlanned -> return@action ActionResult.Failed(ContentCopy.moveRetry(move))
             ContentMoves.Prepared.Locked, ContentMoves.Prepared.Unreadable -> return@action notRead(prepared)
             is ContentMoves.Prepared.AlreadyCopied -> {
                 keptTry?.let { planned(it.gesture.newItemId) }
@@ -1965,17 +1965,30 @@ internal class ContentController(
                         moves.finished(itemId, targetVaultId, move)
                         failed(why, ContentCopy.During.OTHER)
                     }
-                    // No answer, or a copy not confirmed: the plan is kept, so Try again replays the same ids.
-                    refusal == ItemRefusal.COPY_UNCONFIRMED -> ActionResult.Failed(ContentCopy.MOVE_RETRY)
+                    // No answer, or a copy not confirmed: the plan is kept, so the same press again replays the same ids,
+                    // and the line names that press.
+                    refusal == ItemRefusal.COPY_UNCONFIRMED -> ActionResult.Failed(ContentCopy.moveRetry(move))
                     why is ItemFailure.Unreachable || why is ItemFailure.Refused -> {
                         noteSyncFailure(why)
-                        ActionResult.Failed(ContentCopy.MOVE_RETRY)
+                        ActionResult.Failed(ContentCopy.moveRetry(move))
                     }
                     else -> failed(why, ContentCopy.During.OTHER)
                 }
             }
         }
     }
+
+    /**
+     * A copy of a vault's items into the personal vault that failed: a copy not confirmed names this press (the plan of
+     * that copy is kept for the same press again); every other failure is said as any other.
+     */
+    private fun personalCopyFailed(why: ItemFailure): ActionResult =
+        if ((why as? ItemFailure.NotAllowed)?.reason == ItemRefusal.COPY_UNCONFIRMED) {
+            noteSyncFailure(why)
+            ActionResult.Failed(ContentCopy.MOVE_RETRY_COPY_TO_PERSONAL)
+        } else {
+            failed(why, ContentCopy.During.OTHER)
+        }
 
     /** What was kept about moves cannot be read now: locked (the content is closing, nothing to say) or unreadable. */
     private fun notRead(why: ContentMoves.Prepared): ActionResult =
@@ -2012,7 +2025,7 @@ internal class ContentController(
                         say(ContentCopy.copiedOutOfHeld(r.value.copied, r.value.filesLeftOut), ContentNoticeKind.DONE)
                         ActionResult.Ok
                     }
-                    is ItemResult.Failed -> failed(r.why, ContentCopy.During.OTHER)
+                    is ItemResult.Failed -> personalCopyFailed(r.why)
                 }
             } else {
                 when (val r = cutting(cut) { source.rescueToPersonal(vaultId, progress) }) {
@@ -2020,7 +2033,7 @@ internal class ContentController(
                         say(ContentCopy.copiedToPersonal(r.value), ContentNoticeKind.DONE)
                         ActionResult.Ok
                     }
-                    is ItemResult.Failed -> failed(r.why, ContentCopy.During.OTHER)
+                    is ItemResult.Failed -> personalCopyFailed(r.why)
                 }
             }
         } finally {

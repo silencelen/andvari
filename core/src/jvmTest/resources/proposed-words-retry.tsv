@@ -1,0 +1,4 @@
+ImportCopy.INTERRUPTED	The import was interrupted. Try again finishes it without making duplicates.
+ContentCopy.MOVE_RETRY_COPY	That didn't finish. Press Copy here again: it won't make a duplicate.
+ContentCopy.MOVE_RETRY_MOVE	That didn't finish. Press Move here again: it won't make a duplicate.
+ContentCopy.MOVE_RETRY_COPY_TO_PERSONAL	That didn't finish. Press Copy its items to your personal vault again: it won't make a duplicate.

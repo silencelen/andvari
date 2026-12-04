@@ -120,7 +120,7 @@ internal object ImportCopy {
     const val TOO_MANY_ROWS = "That file has more than 10,000 rows. Split it into smaller files and import each."
     const val UNRECOGNIZED =
         "This file isn't a password export andvari recognizes. andvari reads CSV exports from Chrome and other Chromium browsers, Firefox, Bitwarden, 1Password 8 or newer, LastPass and Safari. Make sure you exported a CSV file, not JSON or a zip."
-    const val INTERRUPTED = "The import was interrupted. Retry finishes it without making duplicates."
+    const val INTERRUPTED = "The import was interrupted. Try again finishes it without making duplicates."
     const val PARKED =
         "The vault was removed while importing. The items are held and land only if it is restored, so keep the CSV file."
     const val MANGLED = "This file looks like it was copied out of a web page, which changes characters like “&”. Export it again as a file download."

@@ -149,5 +149,6 @@ export async function purgeOriginRecords(originKey: string, areas: readonly KvAr
  */
 export function isTrustRecord(name: string): boolean {
   // The records of which account an address is and of each account's key (accountmemory.ts) stay with the server's pin.
-  return name === "cardPin" || name === "forkSeen" || name.startsWith("accountStateMemory:") || name.startsWith("itemHomes:") || name.startsWith("selfIdentityByEmail:") || name.startsWith("selfIdentityPub:");
+  // A shared vault's held log (vaultloghold.ts) stays too: removing it would thaw a frozen vault.
+  return name === "cardPin" || name === "forkSeen" || name.startsWith("accountStateMemory:") || name.startsWith("itemHomes:") || name.startsWith("selfIdentityByEmail:") || name.startsWith("selfIdentityPub:") || name.startsWith("vaultLog:");
 }

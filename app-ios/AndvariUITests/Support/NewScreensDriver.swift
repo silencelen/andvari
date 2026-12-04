@@ -1403,3 +1403,456 @@ extension UITestCase {
         return true
     }
 }
+
+/// A vault's features on the new screens: the page of shared vaults with its field and press that create one, the vault
+/// list's choice of the vault it lists, an item's choices of another vault with their Copy and Move, and the two-step
+/// card of Settings with its setup, its key, its Verify and its Turn off. A vault's rows carry the vault's id, which is
+/// read off the row that shows its name. Each helper's failure says what the screen showed: the screen, the row it
+/// waited for where that row stands, and the answers said on the screen.
+extension UITestCase {
+    var newSharingPress: XCUIElement { element("vault.sharing") }
+    var newSharingTitle: XCUIElement { element("vault.sharing.title") }
+    var newSharingBack: XCUIElement { element("vault.sharing.back") }
+    var newSharingCreateField: XCUIElement { element("vault.sharing.create.name") }
+    var newSharingCreatePress: XCUIElement { element("vault.sharing.create") }
+    /// The vault list's press of the vault it lists: it stands only where the account holds more than one vault.
+    var newListVaultPress: XCUIElement { element("vault.in") }
+    var newListVaultCancel: XCUIElement { element("vault.in.cancel") }
+    var newListAllVaults: XCUIElement { element("vault.in.all") }
+    /// The way back of an item's choices of another vault: it stands while those choices are open.
+    var newItemMoveBack: XCUIElement { element("vault.item.move.back") }
+    var newItemMoveSaid: XCUIElement { element("vault.item.move.said") }
+    var newSettingsTitle: XCUIElement { element("vault.settings.title") }
+    var newSettingsBack: XCUIElement { element("vault.settings.back") }
+    /// The closed two-step card's press that opens it.
+    var newTwoStepOpen: XCUIElement { element("vault.settings.twoStep.open") }
+    /// The open card's line that says whether two-step sign-in is on.
+    var newTwoStepState: XCUIElement { element("vault.settings.twoStep.state") }
+    var newTwoStepSaid: XCUIElement { element("vault.settings.twoStep.said") }
+    var newTwoStepClose: XCUIElement { element("vault.settings.twoStep.close") }
+    /// While it is off with no setup under way: the password field and the press that starts a setup.
+    var newTwoStepTurnOnField: XCUIElement { element("vault.settings.twoStep.turnOnPassword") }
+    var newTwoStepTurnOn: XCUIElement { element("vault.settings.twoStep.turnOn") }
+    /// While a setup is under way: its key in groups of four, the code field and Verify, whose id carries the setup's
+    /// number; where the key's time ran out, only the line that says so.
+    var newTwoStepKey: XCUIElement { element("vault.settings.twoStep.key") }
+    var newTwoStepKeyGone: XCUIElement { element("vault.settings.twoStep.keyGone") }
+    var newTwoStepVerifyField: XCUIElement { element("vault.settings.twoStep.verifyCode") }
+    var newTwoStepVerify: XCUIElement { newElement(beginningWith: "vault.settings.twoStep.verify.") }
+    /// While it is on with no setup under way: the password field, the code field and Turn off.
+    var newTwoStepOffPasswordField: XCUIElement { element("vault.settings.twoStep.password") }
+    var newTwoStepOffCodeField: XCUIElement { element("vault.settings.twoStep.code") }
+    var newTwoStepTurnOff: XCUIElement { element("vault.settings.twoStep.turnOff") }
+
+    /// Eight digits of the time in milliseconds, the same width at every run, so that no run's name is the beginning of
+    /// another run's and two runs never share one.
+    func newRunStamp() -> String {
+        String(format: "%08ld", Int(Date().timeIntervalSince1970 * 1000) % 100_000_000)
+    }
+
+    /// What is on show, for the failure of a step of a vault's features: what an item's life says, then which of the
+    /// pages and choices of these helpers stand, and the answers said at a move or copy and at the two-step card.
+    func newFeatureOnShow(_ waited: XCUIElement? = nil) -> String {
+        var parts = [newItemLifeOnShow(waited)]
+        if newSharingTitle.exists { parts.append("the page of shared vaults stands") }
+        if newSettingsTitle.exists { parts.append("Settings stands") }
+        if newItemMoveBack.exists { parts.append("an item's choices of another vault stand") }
+        if newListVaultCancel.exists { parts.append("the vault list's choices of a vault stand") }
+        let press = newListVaultPress
+        if press.exists { parts.append("the vault list's press of the vault it lists reads: " + press.label) }
+        let lines: [(String, XCUIElement)] = [
+            ("the answer said at the move or copy", newItemMoveSaid),
+            ("the answer said at the two-step card", newTwoStepSaid),
+        ]
+        for (what, row) in lines where row.exists {
+            parts.append(what + " reads: " + row.label)
+        }
+        return parts.joined(separator: "; ")
+    }
+
+    /// [row] stands within [timeout] seconds; else the test fails, saying what the screen showed, and false comes back.
+    @discardableResult
+    func expectNewFeatureRow(_ row: XCUIElement, _ what: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        if waitUntil(timeout, { row.exists }) { return true }
+        dumpTree(app, as: "missing-" + String(what.map { $0.isLetter || $0.isNumber ? $0 : "-" }))
+        XCTFail("\(what) did not stand within \(Int(timeout)) s; \(newFeatureOnShow(row))", file: file, line: line)
+        return false
+    }
+
+    /// The vault list on show within 30 s, before [what]; else the test fails, saying what the screen showed.
+    @discardableResult
+    func expectNewVaultListFor(_ what: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        if waitUntil(30, { self.currentNewScreen() == .vaultList }) { return true }
+        dumpTree(app, as: "no-vault-list-for-feature")
+        XCTFail("the vault list was not on show for \(what) within 30 s; \(newFeatureOnShow())", file: file, line: line)
+        return false
+    }
+
+    /// From the open vault list: its Sharing press, and the page of shared vaults, told by its title.
+    func openNewSharing(file: StaticString = #filePath, line: UInt = #line) {
+        if !expectNewVaultListFor("the Sharing press", file: file, line: line) { return }
+        if !expectNewFeatureRow(newSharingPress, "the vault list's Sharing press", file: file, line: line) { return }
+        pressNew(newSharingPress, "the vault list's Sharing press", file: file, line: line)
+        expectNewFeatureRow(newSharingTitle, "the title of the page of shared vaults", file: file, line: line)
+    }
+
+    /// On the page of shared vaults: [name] typed into the name field of a new shared vault, its create press, and the
+    /// row of the new vault that shows that name. The field and the press are waited for to stand before anything is
+    /// typed, and the press is pressed only after the typing, as it is drawn off while the field is empty.
+    func createNewSharedVault(named name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = newSharingCreateField
+        let press = newSharingCreatePress
+        if !waitUntil(30, { field.exists && press.exists }) {
+            dumpTree(app, as: "no-shared-vault-create")
+            XCTFail("the name field and the create press of a new shared vault did not both stand within 30 s; \(newFeatureOnShow(field))", file: file, line: line)
+            return
+        }
+        if !reachNewRow(field) {
+            print("feature: the name field of a new shared vault could not be brought where it can be tapped; typing is tried as it stands")
+        }
+        clearField(field)
+        enter(name, into: field, what: "the name field of a new shared vault", file: file, line: line)
+        pressNew(press, "the press that creates a shared vault", file: file, line: line)
+        let row = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@ AND label == %@",
+            "vault.sharing.vault.", ".name", name
+        )).firstMatch
+        if !waitUntil(60, { row.exists }) {
+            dumpTree(app, as: "shared-vault-not-created")
+            XCTFail("the new shared vault \(name) did not stand on the page of shared vaults within 60 s of its create press; \(newFeatureOnShow(row))", file: file, line: line)
+        }
+    }
+
+    /// From the page of shared vaults: its way back, and the vault list.
+    func leaveNewSharing(file: StaticString = #filePath, line: UInt = #line) {
+        if !expectNewFeatureRow(newSharingBack, "the way back of the page of shared vaults", file: file, line: line) { return }
+        pressNew(newSharingBack, "the way back of the page of shared vaults", file: file, line: line)
+        if !waitUntil(30, { !self.newSharingTitle.exists && self.currentNewScreen() == .vaultList }) {
+            dumpTree(app, as: "sharing-not-left")
+            XCTFail("the vault list did not come within 30 s of the way back of the page of shared vaults; \(newFeatureOnShow())", file: file, line: line)
+        }
+    }
+
+    /// On the vault list: the vault of the id [vaultId] ([what]) chosen by the list's press of the vault it lists and the
+    /// choice that carries that id; then that press reads what the choice read, and the choices are closed.
+    func chooseNewListVault(id vaultId: String, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        if !expectNewVaultListFor("the choice of \(what)", file: file, line: line) { return }
+        let choice = element("vault.in." + vaultId)
+        if !choice.exists {
+            if !expectNewFeatureRow(newListVaultPress, "the vault list's press of the vault it lists", file: file, line: line) { return }
+            pressNew(newListVaultPress, "the vault list's press of the vault it lists", file: file, line: line)
+        }
+        if !expectNewFeatureRow(choice, "the vault list's choice of \(what)", file: file, line: line) { return }
+        let shown = choice.label
+        pressNew(choice, "the vault list's choice of \(what)", file: file, line: line)
+        let press = newListVaultPress
+        if !waitUntil(30, { !choice.exists && press.exists && press.label == shown }) {
+            dumpTree(app, as: "list-vault-not-chosen")
+            XCTFail("the vault list did not come to list \(what) within 30 s of its choice, which read \(shown); \(newFeatureOnShow(press))", file: file, line: line)
+        }
+    }
+
+    /// On the vault list: every vault listed. Where the account holds one vault, the list offers no choice of a vault
+    /// and lists every item already.
+    func chooseNewListAllVaults(file: StaticString = #filePath, line: UInt = #line) {
+        if !expectNewVaultListFor("the choice of every vault", file: file, line: line) { return }
+        if !newListVaultPress.exists && !newListAllVaults.exists { return }
+        chooseNewListVault(id: "all", "every vault", file: file, line: line)
+    }
+
+    /// On the page of the item [itemId]: its press of a move or copy, and the choices of another vault it opens.
+    func openNewMoveChoices(itemId: String, file: StaticString = #filePath, line: UInt = #line) {
+        let press = element("vault.item.move." + itemId)
+        if !expectNewFeatureRow(press, "the item page's press of a move or copy", file: file, line: line) { return }
+        pressNew(press, "the item page's press of a move or copy", file: file, line: line)
+        expectNewFeatureRow(newItemMoveBack, "the way back of the item's choices of another vault", file: file, line: line)
+    }
+
+    /// On an item's page with its choices of another vault open: their way back, and the choices gone.
+    func closeNewMoveChoices(file: StaticString = #filePath, line: UInt = #line) {
+        let back = newItemMoveBack
+        pressNew(back, "the way back of the item's choices of another vault", file: file, line: line)
+        if !waitUntil(20, { !back.exists }) {
+            dumpTree(app, as: "move-choices-not-closed")
+            XCTFail("the item's choices of another vault still stood 20 s after their way back; \(newFeatureOnShow(back))", file: file, line: line)
+        }
+    }
+
+    /// From an item's page: its way back, and the vault list.
+    func leaveNewItemPage(file: StaticString = #filePath, line: UInt = #line) {
+        if !waitUntil(30, { self.currentNewScreen() == .itemPage }) {
+            dumpTree(app, as: "no-item-page-to-leave")
+            XCTFail("no item's page was on show to be left within 30 s; \(newFeatureOnShow(newItemBack))", file: file, line: line)
+            return
+        }
+        pressNew(newItemBack, "the item page's way back", file: file, line: line)
+        if !waitUntil(30, { self.currentNewScreen() == .vaultList }) {
+            dumpTree(app, as: "item-page-not-left")
+            XCTFail("the vault list did not come within 30 s of the item page's way back; \(newFeatureOnShow())", file: file, line: line)
+        }
+    }
+
+    /// On the page of the item [itemId]: its choices of another vault opened, the vault named [vault] found among them
+    /// by the row that shows its name, and its Copy press, or its Move press where [move]. The id of that vault comes
+    /// back once the choices have closed (a copy done keeps the item's page, a move done lets it go); nil after a failure.
+    func copyOrMoveNewItem(itemId: String, toVaultNamed vault: String, move: Bool, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        let prefix = "vault.item.move.to."
+        openNewMoveChoices(itemId: itemId, file: file, line: line)
+        let name = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@ AND label == %@",
+            prefix, ".name", vault
+        )).firstMatch
+        if !expectNewFeatureRow(name, "the choice of the vault \(vault)", file: file, line: line) { return nil }
+        let root = String(name.identifier.dropLast(".name".count))
+        let vaultId = String(root.dropFirst(prefix.count))
+        if vaultId.isEmpty {
+            XCTFail("the row of the vault \(vault) has the id \(name.identifier), which holds no vault's id; \(newFeatureOnShow(name))", file: file, line: line)
+            return nil
+        }
+        let doing = move ? "move" : "copy"
+        let press = element(root + (move ? ".move" : ".copy"))
+        if !expectNewFeatureRow(press, "the \(doing) press of the vault \(vault)", file: file, line: line) { return nil }
+        pressNew(press, "the \(doing) press of the vault \(vault)", file: file, line: line)
+        let back = newItemMoveBack
+        let said = newItemMoveSaid
+        let ended = waitUntil(60) { !back.exists || said.exists }
+        if said.exists {
+            dumpTree(app, as: "move-or-copy-not-done")
+            XCTFail("the \(doing) into the vault \(vault) was not done; \(newFeatureOnShow(said))", file: file, line: line)
+            return nil
+        }
+        if !ended {
+            dumpTree(app, as: "move-or-copy-choices-stayed")
+            XCTFail("the item's choices of another vault still stood 60 s after the \(doing) press; \(newFeatureOnShow(back))", file: file, line: line)
+            return nil
+        }
+        return vaultId
+    }
+
+    /// On an item's page with its choices of another vault open: the id of the personal vault among the vaults offered,
+    /// told as the one whose Copy press stands and whose line for a shared vault does not (that line stands before the
+    /// press); nil after a failure.
+    func newPersonalMoveTarget(file: StaticString = #filePath, line: UInt = #line) -> String? {
+        let prefix = "vault.item.move.to."
+        let names = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", prefix, ".name"))
+        if !waitUntil(30, { names.firstMatch.exists }) {
+            dumpTree(app, as: "no-move-target")
+            XCTFail("the item's choices offered no vault to go to within 30 s; \(newFeatureOnShow(element("vault.item.move.none")))", file: file, line: line)
+            return nil
+        }
+        var ids: [String] = []
+        for row in names.allElementsBoundByIndex.prefix(60) where !ids.contains(row.identifier) {
+            ids.append(row.identifier)
+        }
+        for id in ids {
+            let root = String(id.dropLast(".name".count))
+            let vaultId = String(root.dropFirst(prefix.count))
+            if vaultId.isEmpty { continue }
+            if element(root + ".copy").exists && !element(root + ".shared").exists { return vaultId }
+        }
+        dumpTree(app, as: "no-personal-move-target")
+        XCTFail("none of the vaults offered to go to (\(ids.joined(separator: ", "))) is the personal vault; \(newFeatureOnShow())", file: file, line: line)
+        return nil
+    }
+
+    /// From the open vault list: its Settings press, and Settings, told by its title.
+    func openNewSettingsPage(file: StaticString = #filePath, line: UInt = #line) {
+        if !expectNewVaultListFor("the Settings press", file: file, line: line) { return }
+        if !expectNewFeatureRow(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line) { return }
+        pressNew(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line)
+        expectNewFeatureRow(newSettingsTitle, "the title of Settings", file: file, line: line)
+    }
+
+    /// From Settings: its way back, and the vault list.
+    func leaveNewSettingsPage(file: StaticString = #filePath, line: UInt = #line) {
+        if !expectNewFeatureRow(newSettingsBack, "the way back of Settings", file: file, line: line) { return }
+        pressNew(newSettingsBack, "the way back of Settings", file: file, line: line)
+        if !waitUntil(30, { !self.newSettingsTitle.exists && self.currentNewScreen() == .vaultList }) {
+            dumpTree(app, as: "settings-not-left")
+            XCTFail("the vault list did not come within 30 s of the way back of Settings; \(newFeatureOnShow())", file: file, line: line)
+        }
+    }
+
+    /// In Settings: the two-step card open, by its open press where it is closed, with the rows of its state: the
+    /// setup's key or the line that it ran out, or the press that turns it on, or the one that turns it off. False after
+    /// a failure.
+    func openNewTwoStepCard(file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let open = newTwoStepOpen
+        let state = newTwoStepState
+        if !waitUntil(30, { open.exists || state.exists }) {
+            dumpTree(app, as: "no-two-step-card")
+            XCTFail("Settings drew neither the two-step card's open press nor its state within 30 s; \(newFeatureOnShow(open))", file: file, line: line)
+            return false
+        }
+        if !state.exists {
+            pressNew(open, "the two-step card's open press", file: file, line: line)
+            if !waitUntil(60, { state.exists }) {
+                dumpTree(app, as: "two-step-card-not-opened")
+                XCTFail("the two-step card did not open within 60 s of its open press; \(newFeatureOnShow(state))", file: file, line: line)
+                return false
+            }
+        }
+        let rows = waitUntil(30) {
+            self.newTwoStepKey.exists || self.newTwoStepKeyGone.exists || self.newTwoStepTurnOnField.exists || self.newTwoStepTurnOff.exists
+        }
+        if !rows {
+            dumpTree(app, as: "two-step-card-no-rows")
+            XCTFail("the open two-step card drew neither a setup's key nor the press that turns it on or off within 30 s; \(newFeatureOnShow(state))", file: file, line: line)
+            return false
+        }
+        return true
+    }
+
+    /// On the open two-step card, while two-step sign-in is off with no setup under way: the account's password typed
+    /// into its field and the Turn on press, and the setup's key then shown, without its spaces; nil after a failure. The
+    /// field and the press are waited for to stand before anything is typed, and the press is pressed only after the
+    /// typing, as it is drawn off while the field is empty.
+    func startNewTwoStep(file: StaticString = #filePath, line: UInt = #line) -> String? {
+        if newTwoStepTurnOff.exists {
+            dumpTree(app, as: "two-step-already-on")
+            XCTFail("two-step sign-in was already on before the setup, so an earlier run left the account with it on; \(newFeatureOnShow(newTwoStepTurnOff))", file: file, line: line)
+            return nil
+        }
+        if newTwoStepKey.exists || newTwoStepKeyGone.exists {
+            dumpTree(app, as: "two-step-setup-already-there")
+            XCTFail("a setup already stood on the two-step card before Turn on was pressed; \(newFeatureOnShow(newTwoStepKey))", file: file, line: line)
+            return nil
+        }
+        let field = newTwoStepTurnOnField
+        let press = newTwoStepTurnOn
+        if !waitUntil(30, { field.exists && press.exists }) {
+            dumpTree(app, as: "no-two-step-turn-on")
+            XCTFail("the two-step card's password field and Turn on press did not both stand within 30 s; \(newFeatureOnShow(field))", file: file, line: line)
+            return nil
+        }
+        if !reachNewRow(field) {
+            print("feature: the two-step card's password field could not be brought where it can be tapped; typing is tried as it stands")
+        }
+        clearField(field)
+        enter(Fixture.password, into: field, what: "the two-step card's password field", file: file, line: line)
+        pressNew(press, "the two-step card's Turn on press", file: file, line: line)
+        return readNewTwoStepKey(afterATrip: false, file: file, line: line)
+    }
+
+    /// On the open two-step card while a setup is under way: the key it shows, with only its letters and digits kept,
+    /// once that key and the setup's code field and Verify press stand; nil after a failure. [afterATrip] names, in a
+    /// failure's message, whether the key was looked for after Settings was left and opened again or after Turn on.
+    func readNewTwoStepKey(afterATrip: Bool, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        let when = afterATrip ? "after Settings was left and opened again" : "after Turn on"
+        if afterATrip && !openNewTwoStepCard(file: file, line: line) { return nil }
+        let key = newTwoStepKey
+        if !waitUntil(60, { key.exists || self.newTwoStepKeyGone.exists }) || !key.exists {
+            dumpTree(app, as: "no-two-step-key")
+            XCTFail("the two-step card showed no setup's key within 60 s \(when); \(newFeatureOnShow(key))", file: file, line: line)
+            return nil
+        }
+        let text = String(key.label.filter { $0.isLetter || $0.isNumber })
+        if text.isEmpty || Authenticator.code(base32: text) == nil {
+            dumpTree(app, as: "two-step-key-not-base32")
+            XCTFail("the setup's key \(when) reads \(key.label), which is not a base32 key; \(newFeatureOnShow(key))", file: file, line: line)
+            return nil
+        }
+        if !expectNewFeatureRow(newTwoStepVerifyField, "the two-step card's code field \(when)", file: file, line: line) { return nil }
+        if !expectNewFeatureRow(newTwoStepVerify, "the two-step card's Verify press \(when)", file: file, line: line) { return nil }
+        return text
+    }
+
+    /// On the open two-step card while the setup of the key [key] is under way: the code an authenticator app makes from
+    /// that key at this time typed into the code field, the Verify press, and the press that turns two-step sign-in off
+    /// then shown, as it is while two-step sign-in is on. A code in the last seconds of its 30 may expire on the way, so
+    /// the next one is waited for. The press is pressed only after the typing, as it is drawn off while the field is
+    /// empty. False after a failure.
+    func confirmNewTwoStep(key: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let field = newTwoStepVerifyField
+        let press = newTwoStepVerify
+        if !waitUntil(30, { field.exists && press.exists }) {
+            dumpTree(app, as: "no-two-step-verify")
+            XCTFail("the two-step card's code field and Verify press did not both stand within 30 s; \(newFeatureOnShow(field))", file: file, line: line)
+            return false
+        }
+        if Authenticator.secondsLeft < 6 { Thread.sleep(forTimeInterval: Double(Authenticator.secondsLeft + 1)) }
+        guard let code = Authenticator.code(base32: key) else {
+            XCTFail("no code can be made from the setup's key \(key); \(newFeatureOnShow(newTwoStepKey))", file: file, line: line)
+            return false
+        }
+        if !reachNewRow(field) {
+            print("feature: the two-step card's code field could not be brought where it can be tapped; typing is tried as it stands")
+        }
+        clearField(field)
+        enter(code, into: field, what: "the two-step card's code field", file: file, line: line)
+        pressNew(press, "the two-step card's Verify press", file: file, line: line)
+        let off = newTwoStepTurnOff
+        if waitUntil(60, { off.exists }) { return true }
+        dumpTree(app, as: "two-step-not-on")
+        XCTFail("two-step sign-in did not turn on within 60 s of the Verify press with the code \(code); \(newFeatureOnShow(off))", file: file, line: line)
+        return false
+    }
+
+    /// On the open two-step card while two-step sign-in is on: the account's password and the code made from [key] in
+    /// the next 30 seconds (a code is taken once, so the one a Verify took is not used again) typed into their fields,
+    /// the Turn off press, and the password field of Turn on then shown, as it is while two-step sign-in is off. Tried
+    /// twice at most, each time with a code of its own; false after a failure. The press is pressed only after the
+    /// typing, as it is drawn off while either field is empty.
+    @discardableResult
+    func turnNewTwoStepOff(key: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let field = newTwoStepOffPasswordField
+        let codeField = newTwoStepOffCodeField
+        let press = newTwoStepTurnOff
+        let offRow = newTwoStepTurnOnField
+        for attempt in 1...2 {
+            Thread.sleep(forTimeInterval: Double(Authenticator.secondsLeft + 1))
+            guard let code = Authenticator.code(base32: key) else {
+                XCTFail("no code can be made from the setup's key \(key); \(newFeatureOnShow())", file: file, line: line)
+                return false
+            }
+            if !waitUntil(30, { field.exists && codeField.exists && press.exists }) {
+                dumpTree(app, as: "no-two-step-turn-off")
+                XCTFail("the two-step card's password field, code field and Turn off press did not all stand within 30 s; \(newFeatureOnShow(press))", file: file, line: line)
+                return false
+            }
+            if !reachNewRow(field) {
+                print("feature: the two-step card's password field could not be brought where it can be tapped; typing is tried as it stands")
+            }
+            clearField(field)
+            enter(Fixture.password, into: field, what: "the two-step card's password field of Turn off", file: file, line: line)
+            if !reachNewRow(codeField) {
+                print("feature: the two-step card's code field could not be brought where it can be tapped; typing is tried as it stands")
+            }
+            clearField(codeField)
+            enter(code, into: codeField, what: "the two-step card's code field of Turn off", file: file, line: line)
+            pressNew(press, "the two-step card's Turn off press", file: file, line: line)
+            if waitUntil(60, { offRow.exists }) { return true }
+            print("feature: two-step sign-in was still on 60 s after Turn off, try \(attempt) of 2; \(newFeatureOnShow(newTwoStepSaid))")
+        }
+        dumpTree(app, as: "two-step-not-off")
+        XCTFail("two-step sign-in did not turn off at two codes in turn; \(newFeatureOnShow(newTwoStepSaid))", file: file, line: line)
+        return false
+    }
+
+    /// At the end of a test that pressed the two-step card's Verify and did not see its Turn off end: from whatever is on
+    /// show, Settings and the two-step card, and Turn off with the key [key] where two-step sign-in is on, so that the
+    /// account all tests share is not left asking for a code. Every step is tried whatever the one before came to; each
+    /// failure is said, and what is left behind is printed to the test log with a line that starts with feature:.
+    func restoreNewTwoStepOff(key: String) {
+        continueAfterFailure = true
+        print("feature: the test ended with two-step sign-in possibly on; it is turned off here")
+        if app.state != .runningForeground { launchNewScreens() }
+        if !newSettingsTitle.exists {
+            reachNewVault()
+            openNewSettingsPage()
+        }
+        if !openNewTwoStepCard() {
+            print("feature: the two-step card could not be opened; two-step sign-in may be left on, with the key \(key)")
+            return
+        }
+        if !newTwoStepTurnOff.exists {
+            print("feature: two-step sign-in is off; nothing is left to turn off")
+            return
+        }
+        if turnNewTwoStepOff(key: key) {
+            print("feature: two-step sign-in was turned off at the end of the test")
+        } else {
+            print("feature: two-step sign-in could not be turned off; the account is left asking for a code made from the key \(key)")
+        }
+    }
+}

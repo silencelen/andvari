@@ -56,6 +56,7 @@ test("two clicks in one turn, a double click or a held key never take the second
     assert.equal(forgets(), 0, "a double click");
     const said = textOf(p.byId("msg"));
     assert.ok(said.includes(T.FORGET_SERVER_READ_FIRST), "the popup says to read the line first");
+    assert.equal(b.textContent, T.FORGET_CONFIRM, "beside the button whose words it names");
     assert.ok(said.includes(forgetUnsavedLine(2)!), "and the line stays");
     // A held key: its repeats never start a press.
     p.clock.now += 2_000;
@@ -84,6 +85,7 @@ test("a click with no press, as assistive technology sends it: inside the second
     await p.settle(20);
     assert.equal(forgets(), 0, "a bare click inside the second");
     assert.ok(textOf(p.byId("msg")).includes(T.FORGET_SERVER_READ_FIRST));
+    assert.equal(b.textContent, T.FORGET_CONFIRM, "beside the button whose words it names");
     p.clock.now = armed + 5_000;
     await fire(b, "click");
     await p.settle(20);

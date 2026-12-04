@@ -116,7 +116,7 @@ class UnsentChangesContentTest {
         assertEquals(ActionResult.Ok, acts["edit"])
         assertEquals(ActionResult.Ok, acts["delete"])
         assertEquals(ContentCopy.SAVE_OFFLINE, c.state.notice, "the queued line, not 'saved'")
-        assertEquals(ContentCopy.MOVE_RETRY, (acts["move"] as ActionResult.Failed).message)
+        assertEquals(ContentCopy.MOVE_RETRY_MOVE, (acts["move"] as ActionResult.Failed).message)
         assertEquals(ContentCopy.SAVE_FAILED_OFFLINE, (acts["file"] as ActionResult.Failed).message)
 
         // What the person has: the new item and the edit in the list at once, the deleted item gone, the moved one where it was.
@@ -151,7 +151,7 @@ class UnsentChangesContentTest {
         for (act in listOf("new", "edit", "delete", "file")) {
             assertEquals(ContentCopy.SAVE_FAILED_OFFLINE, assertIs<ActionResult.Failed>(acts[act], act).message, act)
         }
-        assertEquals(ContentCopy.MOVE_RETRY, (acts["move"] as ActionResult.Failed).message)
+        assertEquals(ContentCopy.MOVE_RETRY_MOVE, (acts["move"] as ActionResult.Failed).message)
         // What the person has: the list as it was (the editor still holds what they typed), and nothing to count.
         assertEquals(setOf("Bank", "Old", "Mail"), c.state.items.map { it.name }.toSet())
         assertEquals("pw-Bank", r.engine.item(c.idOf("Bank"))?.doc?.login?.password)
@@ -179,7 +179,7 @@ class UnsentChangesContentTest {
         assertEquals(ActionResult.Ok, acts["new"])
         assertEquals(ActionResult.Ok, acts["edit"])
         assertEquals(ActionResult.Ok, acts["delete"])
-        assertEquals(ContentCopy.MOVE_RETRY, (acts["move"] as ActionResult.Failed).message)
+        assertEquals(ContentCopy.MOVE_RETRY_MOVE, (acts["move"] as ActionResult.Failed).message)
         assertEquals(ContentCopy.SAVE_FAILED_OFFLINE, (acts["file"] as ActionResult.Failed).message)
         assertEquals(3, unsent(cache))
 

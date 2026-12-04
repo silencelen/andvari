@@ -8,13 +8,16 @@ import { isUuid } from "./wireids.ts";
  *
  * - The READ: {@link decodeLogPage} reads one page strictly and {@link readServedLog} pages from a cursor to the served
  *   head, as the web's wire client does (its route, its cursor, its page loop and its cap of 64 pages). A page is
- *   refused, never repaired: an unknown or missing field, a wrong type, more than 500 entries, an entry longer than a
- *   log entry may be, an entry of another vault, an entry above the page's own head, a page that does not go on from
- *   its cursor, a served head that goes back between pages, or a log that does not reach its head within the cap.
+ *   refused, never repaired: a missing field, a known field of a wrong type, more than 500 entries, an entry longer
+ *   than a log entry may be, an entry of another vault, an entry above the page's own head, a head whose hash is not
+ *   that of the page's own entry at its seq, a page that does not go on from its cursor, a served head that goes back
+ *   between pages, or a log that does not reach its head within the cap. A field it does not know is ignored, on the
+ *   page, its head, `purged` and `deleted` (spec 03: clients ignore unknown response fields).
  * - The JUDGING: {@link judgeServedLog} replays a log read from its genesis with the chain verifier and answers the
  *   web's statuses for a read (verified, failed, withheld, frozen, purged, removed, unknown), in memory only. What the
  *   client holds ({@link Hold}) is required: a hold made by {@link holdOf}, or {@link FRESH} for a vault this client
- *   never verified. Keeping the hold between reads is the store's (it is not here).
+ *   never verified. {@link judgeServedTail} judges only what follows a held head. Keeping the hold between reads is
+ *   the store's (vaultloghold.ts).
  *
  * Bounds: one read is at most 64 pages of at most 500 entries, so at most 32,000 entries of at most 1,500 characters
  * each (about 48 MB of text over 64 requests); judging them is one strict parse, one SHA-256, one Ed25519 signature check
@@ -31,10 +34,27 @@ export const LOG_ENTRY_MAX_CHARS = 1500;
 /** A served page or read that is refused. `reason` is a code for the caller's log; nothing here is shown to a person. */
 export class LogReadRefused extends Error {
   readonly reason: string;
-  constructor(reason: string) {
+  /**
+   * The pages read up to and with the refused one, where the web's reader would have taken that page (its wire decoder
+   * checks no head hash, no place against the head, no entry's vault or seq, and no head going back: web/src/api/wire.ts
+   * `decodeLogPage`, logstore.ts `fetchFrom`): the web verifies those entries and holds what verifies, so its holder
+   * judges them for what to hold and never verifies the read. Null where the web refuses the page too, or reads nothing.
+   */
+  readonly served: ServedLog | null;
+  constructor(reason: string, served: ServedLog | null = null) {
     super(`vault log read refused: ${reason}`);
     this.name = "LogReadRefused";
     this.reason = reason;
+    this.served = served;
+  }
+}
+
+/** A page refused for a check the web's reader does not make, with the page as the web would have read it. */
+class PageRefused extends LogReadRefused {
+  readonly page: LogPage;
+  constructor(reason: string, page: LogPage) {
+    super(reason);
+    this.page = page;
   }
 }
 
@@ -73,6 +93,9 @@ function keysExactly(o: Record<string, unknown>, required: readonly string[], op
   return required.every((k) => Object.prototype.hasOwnProperty.call(o, k)) && keys.every((k) => required.includes(k) || optional.includes(k));
 }
 
+/** [o] has every key of [required] as its own; any other key is ignored (spec 03: clients ignore unknown response fields). */
+const hasKeys = (o: Record<string, unknown>, required: readonly string[]): boolean => required.every((k) => Object.prototype.hasOwnProperty.call(o, k));
+
 function checkCursor(vaultId: string, after: number | null): void {
   if (!isUuid(vaultId)) refuse("bad_vault_id");
   if (after !== null && !whole(after)) refuse("bad_after");
@@ -91,9 +114,9 @@ export function logPagePath(vaultId: string, after: number | null): string {
  */
 export function decodeLogPage(body: unknown, vaultId: string, after: number | null): LogPage {
   checkCursor(vaultId, after);
-  if (!isRecord(body) || !keysExactly(body, ["entries", "head"], ["purged", "deleted"])) return refuse("page_fields");
+  if (!isRecord(body) || !hasKeys(body, ["entries", "head"])) return refuse("page_fields");
   const h = body.head;
-  if (!isRecord(h) || !keysExactly(h, ["seq", "hash", "at"], []) || !whole(h.seq) || typeof h.hash !== "string" || !HEX64.test(h.hash) || !whole(h.at)) {
+  if (!isRecord(h) || !hasKeys(h, ["seq", "hash", "at"]) || !whole(h.seq) || typeof h.hash !== "string" || !HEX64.test(h.hash) || !whole(h.at)) {
     return refuse("page_head");
   }
   const head: ServedLogHead = Object.freeze({ seq: h.seq, hash: h.hash, at: h.at });
@@ -101,32 +124,41 @@ export function decodeLogPage(body: unknown, vaultId: string, after: number | nu
   if (!Array.isArray(raw)) return refuse("page_entries");
   if (raw.length > LOG_PAGE_MAX_ENTRIES) return refuse("page_over_cap");
   const first = after === null ? 0 : after + 1;
+  // The first refusal of a check the web's reader does not make; the page is still read whole, as the web reads it.
+  const kept: { reason: string | null } = { reason: null };
+  const keep = (reason: string): void => {
+    kept.reason ??= reason;
+  };
   const entries = raw.map((e, i) => {
     if (typeof e !== "string" || e.length === 0 || e.length > LOG_ENTRY_MAX_CHARS) return refuse("page_entry");
     const frame = b64Strict(e);
     if (frame === null || frame.length === 0) return refuse("page_entry");
     const place = first + i;
-    if (place > head.seq) return refuse("page_above_head");
+    if (place > head.seq) keep("page_above_head");
     const parsed = parseLogEntry(frame);
-    if (parsed.ok && parsed.value.entry.vaultId !== vaultId) return refuse("page_other_vault");
-    if (parsed.ok && parsed.value.entry.seq !== place) return refuse("page_not_from_cursor");
+    if (parsed.ok && parsed.value.entry.vaultId !== vaultId) keep("page_other_vault");
+    if (parsed.ok && parsed.value.entry.seq !== place) keep("page_not_from_cursor");
+    // The head names the entry at its seq: where that entry is in this page, its hash must be the head's.
+    if (place === head.seq && frameHash(frame) !== head.hash) keep("page_head_hash");
     return frame;
   });
   let purged: LogPage["purged"] = null;
   if (body.purged !== undefined && body.purged !== null) {
     const p = body.purged;
-    if (!isRecord(p) || !keysExactly(p, ["purgedAt"], []) || !whole(p.purgedAt)) return refuse("page_purged");
+    if (!isRecord(p) || !hasKeys(p, ["purgedAt"]) || !whole(p.purgedAt)) return refuse("page_purged");
     purged = Object.freeze({ purgedAt: p.purgedAt });
   }
   let deleted: LogPage["deleted"] = null;
   if (body.deleted !== undefined && body.deleted !== null) {
     const d = body.deleted;
-    if (!isRecord(d) || !keysExactly(d, ["deletedAt", "purgeAt"], []) || !whole(d.deletedAt) || !whole(d.purgeAt) || d.purgeAt < d.deletedAt) {
+    if (!isRecord(d) || !hasKeys(d, ["deletedAt", "purgeAt"]) || !whole(d.deletedAt) || !whole(d.purgeAt) || d.purgeAt < d.deletedAt) {
       return refuse("page_deleted");
     }
     deleted = Object.freeze({ deletedAt: d.deletedAt, purgeAt: d.purgeAt });
   }
-  return Object.freeze({ entries: Object.freeze(entries), head, purged, deleted });
+  const page: LogPage = Object.freeze({ entries: Object.freeze(entries), head, purged, deleted });
+  if (kept.reason !== null) throw new PageRefused(kept.reason, page);
+  return page;
 }
 
 /** A log read by {@link readServedLog}: [vaultId]'s pages after [after] (null: from the genesis), in order. */
@@ -150,9 +182,22 @@ export async function readServedLog(vaultId: string, after: number | null, fetch
   const pages: LogPage[] = [];
   let cursor = after;
   let headSeq = -1;
+  // A refusal the web's reader would not make ends the read with the pages so far, the refused one last.
+  const refuseWith = (reason: string, page: LogPage): never => {
+    const read: ServedLog = Object.freeze({ vaultId, after, pages: Object.freeze([...pages, page]) });
+    servedLogs.add(read);
+    throw new LogReadRefused(reason, read);
+  };
   for (let n = 0; n < LOG_MAX_PAGES; n++) {
-    const page = decodeLogPage(await fetchPage(cursor), vaultId, cursor);
-    if (page.head.seq < headSeq) refuse("head_went_back");
+    const body = await fetchPage(cursor);
+    let page: LogPage;
+    try {
+      page = decodeLogPage(body, vaultId, cursor);
+    } catch (e) {
+      if (e instanceof PageRefused) return refuseWith(e.reason, e.page);
+      throw e;
+    }
+    if (page.head.seq < headSeq) refuseWith("head_went_back", page);
     headSeq = page.head.seq;
     pages.push(page);
     const last = (cursor ?? -1) + page.entries.length;
@@ -163,7 +208,11 @@ export async function readServedLog(vaultId: string, after: number | null, fetch
     }
     cursor = last;
   }
-  return refuse("over_page_cap");
+  // Past the cap the web's reader stops and verifies what it read (logstore.ts `fetchFrom`): the pages read go with the
+  // refusal, so that what verified, and the served head seen, are held, while the read itself is never verified.
+  const read: ServedLog = Object.freeze({ vaultId, after, pages: Object.freeze(pages) });
+  servedLogs.add(read);
+  throw new LogReadRefused("over_page_cap", read);
 }
 
 /** A sync row's `logHead`: `{seq, hash}` exactly, or null for anything else. A hint only: nothing judges by it. */
@@ -262,26 +311,133 @@ export type LogReading =
  * row's `logHead` (the judge does not take it).
  */
 export function judgeServedLog(vaultId: string, me: string, held: Hold, served: ServedLog): LogReading {
-  const hashes = typeof held === "object" && held !== null ? heldHashes.get(held) : undefined;
-  if (hashes === undefined) throw new TypeError("held: pass FRESH or a hold from holdOf");
-  if (typeof served !== "object" || served === null || !servedLogs.has(served)) throw new TypeError("served: pass a log read by readServedLog");
-  if (served.vaultId !== vaultId) throw new TypeError("served: a log read for another vault");
-  if (served.after !== null || served.pages.length === 0) throw new TypeError("served: the judge replays a log read from its genesis");
-  const known: KnownHashes = held.kind === "fresh" ? NONE_HELD : (seq) => hashes.get(seq);
-  const heldSeq = held.kind === "held" ? held.head.seq : -1;
+  return judgeServedLogHolding(vaultId, me, held, served, null);
+}
+
+/**
+ * {@link judgeServedLog}, with [alsoHeld] a place this client holds besides its hold (the account's vault record), so
+ * that a served entry at that place with another hash is a fork. Never a hint the server gave: the judge takes none.
+ */
+export function judgeServedLogHolding(vaultId: string, me: string, held: Hold, served: ServedLog, alsoHeld: HeldPlaces): LogReading {
+  const hashes = hashesOf(held);
+  checkServed(vaultId, served);
+  if (served.after !== null) throw new TypeError("served: the judge replays a log read from its genesis");
+  const known = knownOf(hashes, alsoHeld);
   const frames = served.pages.flatMap((p) => p.entries);
   const last = served.pages[served.pages.length - 1]!;
   const r = replayLog(vaultId, frames, null, known);
-  const at = <T extends LogReading>(reading: T): T => Object.freeze(reading);
   if (r.verdict === "fork") return at({ kind: "frozen", vaultId, state: r.state, atSeq: r.accepted, hold: held });
+  const clash = headClash(served.pages, known, 0, frames.length);
+  if (clash !== null) return at({ kind: "frozen", vaultId, state: r.state, atSeq: clash, hold: held });
   if (r.verdict !== null) return at({ kind: "failed", vaultId, state: r.state, verdict: r.verdict, atSeq: r.accepted, hold: held });
   const state = r.state;
   if (state === null) {
     return held.kind === "fresh" ? at({ kind: "unknown", vaultId, hold: held }) : at({ kind: "withheld", vaultId, state: null, servedSeq: last.head.seq, hold: held });
   }
+  return conclude(vaultId, me, held, hashes, state, frames, 0, last, alsoHeld);
+}
+
+/** A place a caller holds besides its hold (the account's vault record: spec 03 §3), for fork detection only. */
+export interface HeldPlace {
+  readonly seq: number;
+  readonly hash: string;
+}
+
+/**
+ * Judges [served], a log of [vaultId] read by {@link readServedLog} after the held head, against [held] and [from], the
+ * state this client verified at that head (restored from its store), for the account [me]. Only the new entries are
+ * judged: the first must chain from the held head (`bad_prev` otherwise, as on the web), and an entry at a place in
+ * [alsoHeld] with another hash is a fork, and so is a served head there with another hash (frozen at its seq). Null when
+ * a served head names a seq of the hold with another hash than the one held: the served log disagrees with what this
+ * client verified, and the caller (which freezes at that seq whatever comes next) reads it again from the genesis and
+ * judges it with {@link judgeServedLog}, so that two signed entries at one place come out as a fork (the web's rule).
+ */
+export function judgeServedTail(vaultId: string, me: string, from: VaultState, held: Hold, served: ServedLog, alsoHeld: HeldPlaces): LogReading | null {
+  const hashes = hashesOf(held);
+  if (held.kind !== "held") throw new TypeError("held: a tail is judged against a hold from holdOf");
+  if (typeof from !== "object" || from === null || from.vaultId !== vaultId || from.head.seq !== held.head.seq || from.head.hash !== held.head.hash || from.genesisHash !== held.genesisHash) {
+    throw new TypeError("from: the state at the held head");
+  }
+  checkServed(vaultId, served);
+  if (served.after !== from.head.seq) throw new TypeError("served: a log read after the held head");
+  const last = served.pages[served.pages.length - 1]!;
+  const frames = served.pages.flatMap((p) => p.entries);
+  const base = from.head.seq + 1;
+  if (headClash(served.pages, (seq) => hashes.get(seq), base, frames.length) !== null) return null;
+  const known = knownOf(hashes, alsoHeld);
+  const r = replayLog(vaultId, frames, from, known);
+  if (r.verdict === "fork") return at({ kind: "frozen", vaultId, state: r.state, atSeq: base + r.accepted, hold: held });
+  // A served head at a place held above the held head (the account's record, a head seen before), with another hash.
+  const clash = headClash(served.pages, known, base, frames.length);
+  if (clash !== null) return at({ kind: "frozen", vaultId, state: r.state, atSeq: clash, hold: held });
+  if (r.verdict !== null) return at({ kind: "failed", vaultId, state: r.state, verdict: r.verdict, atSeq: base + r.accepted, hold: held });
+  return conclude(vaultId, me, held, hashes, r.state ?? from, frames, base, last, alsoHeld);
+}
+
+const at = <T extends LogReading>(reading: T): T => Object.freeze(reading);
+
+function hashesOf(held: Hold): ReadonlyMap<number, string> {
+  const hashes = typeof held === "object" && held !== null ? heldHashes.get(held) : undefined;
+  if (hashes === undefined) throw new TypeError("held: pass FRESH or a hold from holdOf");
+  return hashes;
+}
+
+function checkServed(vaultId: string, served: ServedLog): void {
+  if (typeof served !== "object" || served === null || !servedLogs.has(served)) throw new TypeError("served: pass a log read by readServedLog");
+  if (served.vaultId !== vaultId) throw new TypeError("served: a log read for another vault");
+  if (served.pages.length === 0) throw new TypeError("served: a log with no page");
+}
+
+/** One place a caller holds besides its hold, several, or none. */
+export type HeldPlaces = HeldPlace | readonly HeldPlace[] | null;
+
+const placesOf = (alsoHeld: HeldPlaces): readonly HeldPlace[] => (alsoHeld === null ? [] : Array.isArray(alsoHeld) ? alsoHeld : [alsoHeld as HeldPlace]);
+
+/** Stands for two places held at one seq with different hashes: no entry has it, so any entry there is a fork. */
+const PLACES_DISAGREE = "places-disagree";
+
+/**
+ * What is known at each place: the hold's hashes, then [alsoHeld] where the hold has none there. Two places held at one
+ * seq with different hashes (the account's record and a served head seen before) can both be right for no entry: an
+ * entry served there is a fork, whichever it is.
+ */
+function knownOf(hashes: ReadonlyMap<number, string>, alsoHeld: HeldPlaces): KnownHashes {
+  const places = placesOf(alsoHeld);
+  if (places.length === 0 && hashes.size === 0) return NONE_HELD;
+  return (seq) => {
+    const h = hashes.get(seq);
+    if (h !== undefined) return h;
+    const there = places.filter((p) => p.seq === seq);
+    if (there.length === 0) return undefined;
+    return there.every((p) => p.hash === there[0]!.hash) ? there[0]!.hash : PLACES_DISAGREE;
+  };
+}
+
+/**
+ * The lowest seq at which a served head (any page's) names another hash than the one [known] holds there, or null,
+ * among the seqs this read served no entry at ([served] entries were served from seq [base]). A held place served with
+ * another head is a fork whether or not the read reaches it (a read past the cap stops below the head it was served):
+ * the read freezes there at once.
+ */
+function headClash(pages: readonly LogPage[], known: KnownHashes, base: number, served: number): number | null {
+  let clash: number | null = null;
+  for (const p of pages) {
+    // An entry served at the head's seq in this read is judged itself: an entry that does not verify there is no fork.
+    if (p.head.seq >= base && p.head.seq < base + served) continue;
+    const k = known(p.head.seq);
+    if (k !== null && k !== undefined && k !== p.head.hash && (clash === null || p.head.seq < clash)) clash = p.head.seq;
+  }
+  return clash;
+}
+
+/** The statuses after a replay that verified every served entry ([frames], the first at seq [base]) to [state]. */
+function conclude(vaultId: string, me: string, held: Hold, hashes: ReadonlyMap<number, string>, state: VaultState, frames: readonly Uint8Array[], base: number, last: LogPage, alsoHeld: HeldPlaces): LogReading {
+  // Every place held counts, whatever genesis it was held for (logstore.ts `refresh`: `heldSeq` is the highest of the
+  // verified head and every known seq, the account's record among them): a verified head below one is withheld.
+  const heldSeq = Math.max(held.kind === "held" ? held.head.seq : -1, ...placesOf(alsoHeld).map((p) => p.seq));
   if (state.head.seq < heldSeq || last.head.seq < state.head.seq) return at({ kind: "withheld", vaultId, state, servedSeq: last.head.seq, hold: held });
   const next = new Map(hashes);
-  frames.forEach((f, seq) => next.set(seq, frameHash(f)));
+  frames.forEach((f, i) => next.set(base + i, frameHash(f)));
   const hold = holdOf(state.head, state.genesisHash, next);
   if (last.purged !== null && state.deleteId !== null && last.head.seq === state.head.seq) {
     return at({ kind: "purged", vaultId, state, purgedAt: last.purged.purgedAt, hold });

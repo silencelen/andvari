@@ -158,7 +158,7 @@ IMPORT_STOPPED_SAVED_ONE_NOT_ONE	The import stopped before it finished: 1 item w
 IMPORT_STOPPED_SAVED_ONE_NOT_MANY	The import stopped before it finished: 1 item was saved and {0} weren't. andvari won't send those by itself.
 IMPORT_STOPPED_SAVED_MANY_NOT_ONE	The import stopped before it finished: {0} items were saved and 1 wasn't. andvari won't send that one by itself.
 IMPORT_STOPPED_SAVED_MANY_NOT_MANY	The import stopped before it finished: {0} items were saved and {1} weren't. andvari won't send those by itself.
-IMPORT_RETRY_THE_REST	Try the import again for the rest: that makes no duplicates.
+IMPORT_RETRY_THE_REST	Press Try again for the rest: that makes no duplicates.
 IMPORT_KEPT_ONE	1 imported item is kept on this device and sent when the server answers again.
 IMPORT_KEPT_MANY	{0} imported items are kept on this device and sent when the server answers again.
 IMPORT_DONE_LISTED_LATER	Added {0} items to “{1}”. They show in the list after the next sync: don't import the file again before then, or they're added twice. Once they show, delete the CSV file: it holds your passwords in plain text.

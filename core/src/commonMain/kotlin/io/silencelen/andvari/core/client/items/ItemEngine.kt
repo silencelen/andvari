@@ -236,6 +236,12 @@ class ItemEngine(
     /** Bulk-copy plans by (source vault | item | target), so a retry after a failure reuses the same ids. */
     private val bulkPlans = mutableMapOf<String, MovePlan>()
 
+    /**
+     * Copies into the personal vault that a run of [rescueToPersonal] confirmed before it was cut short, by the same key
+     * as [bulkPlans]: the same press again copies only the rest.
+     */
+    private val rescuedCopies = mutableMapOf<String, RescuedCopy>()
+
     /** Vaults this device just deleted or left itself: their departure raises no notice. */
     private val quietDepartures = mutableSetOf<String>()
 
@@ -2448,8 +2454,8 @@ class ItemEngine(
      * The plan that copies [src] into the personal vault when a whole vault is copied there ([rescueToPersonal],
      * [rescueHeldToPersonal]): the one remembered under [key] while its copy is not confirmed and the source is at the same
      * rev (a retry then sends the same mutation, which the server answers once), else a fresh one ([fresh]) under a fresh
-     * item id. A plan is forgotten once its copy is confirmed: copying the vault again makes new copies, and never replays a
-     * copy the person may have deleted since (the server would answer the replay as applied and store nothing). Plans live
+     * item id. A plan is forgotten once its copy is confirmed (a run cut short skips that copy by its own record): copying
+     * the whole vault again makes new copies, and never replays a copy the person may have deleted since (the server would answer the replay as applied and store nothing). Plans live
      * in this engine's memory only: a run after a lock or a restart makes fresh copies (of a held copy, only of the items
      * whose copy was not confirmed, [heldToCopy]).
      */
@@ -2746,8 +2752,16 @@ class ItemEngine(
     /**
      * Copy every item of [vaultId] into the personal vault: the rescue step before a delete, and the way out of a
      * vault that is no longer verified. Copy legs only; the originals are never deleted. Each copy gets a fresh item id
-     * ([personalCopyPlan]): a retry after a failure reuses the plans of the copies not yet confirmed, and a run after a
-     * lock or a restart copies everything again. Answers how many were copied.
+     * ([personalCopyPlan]): a retry after a failure reuses the plans of the copies not yet confirmed, so a copy that
+     * landed with its answer lost is answered once by the server's journal and not made twice.
+     *
+     * A run cut short remembers each copy it confirmed ([rescuedCopies]): the next run, the same press again, makes no
+     * second copy of an item whose copy still stands in the personal vault and whose source has not changed since; it
+     * counts it as copied and copies only the rest. A copy the person deleted since, or a source changed since (newer
+     * content than its copy), is copied again. Once a run copies the whole vault the record goes, so copying the vault
+     * again after that makes new copies. Records live in this engine's memory only: a run after a restart copies
+     * everything again. Answers how many of the vault's items are in the personal vault from this run and the runs it
+     * finished.
      */
     suspend fun rescueToPersonal(vaultId: String, onProgress: ((done: Int, total: Int) -> Unit)? = null): ItemResult<Int> = guard {
         live()
@@ -2756,6 +2770,14 @@ class ItemEngine(
         var copied = 0
         for (it in sources) {
             val key = "$vaultId|${it.itemId}|$personal"
+            val earlier = rescuedCopies[key]
+            if (earlier != null && earlier.sourceRev == it.rev && store.getItem(earlier.copyId)?.vaultId == personal) {
+                // Copied and confirmed by an earlier run cut short, and still there: never copied twice.
+                copied++
+                onProgress?.invoke(copied, sources.size)
+                continue
+            }
+            rescuedCopies.remove(key)
             val plan = personalCopyPlan(key, it, personal) {
                 when (val p = planMove(it.itemId, personal, deleteSource = false)) {
                     is ItemResult.Ok -> p.value
@@ -2763,15 +2785,24 @@ class ItemEngine(
                 }
             }
             when (val r = runMove(plan, finalSync = false)) {
-                is ItemResult.Ok -> bulkPlans.remove(key) // confirmed: a later copy of this vault is a new copy
+                is ItemResult.Ok -> {
+                    // Confirmed: the plan is never replayed, and the copy is recorded until the whole vault is copied.
+                    bulkPlans.remove(key)
+                    rescuedCopies[key] = RescuedCopy(plan.sourceRev, plan.targetItemId)
+                }
                 is ItemResult.Failed -> throw Stop(r.why)
             }
             copied++
             onProgress?.invoke(copied, sources.size)
         }
+        // The whole vault is copied: a later copy of it is a new copy.
+        rescuedCopies.keys.removeAll { it.startsWith("$vaultId|") && it.endsWith("|$personal") }
         reconcile()
         copied
     }
+
+    /** A copy into the personal vault that [rescueToPersonal] confirmed: of the source at [sourceRev], as [copyId]. */
+    private class RescuedCopy(val sourceRev: Long, val copyId: String)
 
     private fun isoDate(epochMillis: Long): String = kotlinx.datetime.Instant.fromEpochMilliseconds(epochMillis).toString().substring(0, 10)
 

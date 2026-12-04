@@ -79,11 +79,10 @@ test("a page as the web reads it decodes: frames in order, the head, purged and 
   assert.equal(decodeLogPage({ entries: [], head: headAt(LIFE), purged: null, deleted: null }, V, 12).entries.length, 0);
 });
 
-test("a page with an unknown or missing field, or a field of the wrong type, is refused, never repaired", async () => {
+test("a page with a missing field, or a known field of the wrong type, is refused, never repaired", async () => {
   const head = headAt(LIFE.slice(0, 1));
   const entries = LIFE.slice(0, 1);
   const bad: [string, unknown][] = [
-    ["an extra field", { entries, head, more: 1 }],
     ["no entries", { head }],
     ["no head", { entries }],
     ["entries not a list", { entries: LIFE[0], head }],
@@ -91,20 +90,50 @@ test("a page with an unknown or missing field, or a field of the wrong type, is 
     ["an entry with padding", { entries: [LIFE[0] + "="], head }],
     ["an entry in standard base64", { entries: [LIFE[0]!.replace(/-/g, "+")], head }],
     ["an entry over 1,500 characters", { entries: ["A".repeat(1504)], head }],
-    ["a head with an extra field", { entries, head: { ...head, extra: 1 } }],
     ["a head without at", { entries, head: { seq: 0, hash: hashOf(LIFE[0]!) } }],
     ["a head hash in upper case", { entries, head: { ...head, hash: hashOf(LIFE[0]!).toUpperCase() } }],
     ["a head seq that is no whole number", { entries, head: { ...head, seq: 0.5 } }],
     ["a negative head seq", { entries, head: { ...head, seq: -1 } }],
     ["a head seq as text", { entries, head: { ...head, seq: "0" } }],
-    ["purged with an extra field", { entries, head, purged: { purgedAt: 1, by: 2 } }],
+    ["purged without purgedAt", { entries, head, purged: { by: 2 } }],
     ["purged of the wrong type", { entries, head, purged: 5 }],
+    ["purgedAt as text", { entries, head, purged: { purgedAt: "1" } }],
     ["deleted of the wrong type", { entries, head, deleted: "soon" }],
+    ["deleted without purgeAt", { entries, head, deleted: { deletedAt: 5 } }],
     ["deleted with its grace ending before it began", { entries, head, deleted: { deletedAt: 5, purgeAt: 4 } }],
     ["a list for a body", [entries]],
     ["no body", null],
   ];
   for (const [why, body] of bad) await refused(() => decodeLogPage(body, V, null), why);
+});
+
+test("an unknown field on the page, the head, purged or deleted is ignored, and the verdict is unchanged", async () => {
+  const plain = decodeLogPage({ entries: LIFE.slice(0, 3), head: headAt(LIFE.slice(0, 3)), purged: { purgedAt: 9 }, deleted: { deletedAt: 3, purgeAt: 4 } }, V, null);
+  const more = decodeLogPage(
+    { entries: LIFE.slice(0, 3), head: { ...headAt(LIFE.slice(0, 3)), extra: 1 }, purged: { purgedAt: 9, by: 2 }, deleted: { deletedAt: 3, purgeAt: 4, note: "x" }, more: [1] },
+    V,
+    null,
+  );
+  assert.deepEqual(more, plain, "the unknown fields are dropped");
+  const unknownEverywhere: Body = { more: { a: 1 } };
+  const withFields = judgeServedLog(V, user("bob"), FRESH, await readServedLog(V, null, async (after) => {
+    const body = (await pager(LIFE, 4)(after)) as Body;
+    return { ...body, ...unknownEverywhere, head: { ...(body.head as Body), extra: true } };
+  }));
+  const without = judgeServedLog(V, user("bob"), FRESH, await serve(LIFE));
+  assert.equal(withFields.kind, without.kind);
+  assert.deepEqual(withFields.kind === "verified" && withFields.state, without.kind === "verified" && without.state);
+});
+
+test("a page head whose hash differs from the entry at head.seq in that page is refused", async () => {
+  const frames = LIFE.slice(0, 3);
+  await refused(() => decodeLogPage({ entries: frames, head: { seq: 2, hash: hashOf(LIFE[1]!), at: 1 } }, V, null), "the last entry is the head");
+  await refused(() => decodeLogPage({ entries: frames, head: { seq: 1, hash: hashOf(LIFE[2]!), at: 1 } }, V, null).entries, "an entry above the head, or the head inside the page");
+  await refused(() => decodeLogPage({ entries: LIFE.slice(2, 4), head: { seq: 3, hash: hashOf(LIFE[2]!), at: 1 } }, V, 1), "from a cursor");
+  // Through the reader: a server that names another head hash than its own entry.
+  await refused(readServedLog(V, null, async (after) => ({ ...((await pager(frames, 4)(after)) as Body), head: { seq: 2, hash: "ab".repeat(32), at: 1 } })), "the reader");
+  // The head beyond the page is not in hand, and is not compared here.
+  assert.equal(decodeLogPage({ entries: frames, head: { seq: 9, hash: "ab".repeat(32), at: 1 } }, V, null).entries.length, 3);
 });
 
 test("a page of more than 500 entries is refused, not cut", async () => {
@@ -155,14 +184,15 @@ test("the loop pages from the cursor to the served head, and a page that repeats
 
 test("a log longer than 64 pages is refused, never cut; exactly 64 pages to the head is read", async () => {
   assert.equal(LOG_MAX_PAGES, 64);
-  const read = await readServedLog(V, null, async () => ({ entries: [JUNK], head: { seq: 63, hash: hashOf(LIFE[0]!), at: 1 } }));
+  // The head names the junk frame's own hash: a page's head is compared with the entry at its seq when that is in hand.
+  const read = await readServedLog(V, null, async () => ({ entries: [JUNK], head: { seq: 63, hash: hashOf(JUNK), at: 1 } }));
   assert.equal(read.pages.length, 64);
   let calls = 0;
   await refused(
     readServedLog(V, null, async () => {
       calls++;
       assert.ok(calls <= LOG_MAX_PAGES, "the loop stops at its cap");
-      return { entries: [JUNK], head: { seq: 64, hash: hashOf(LIFE[0]!), at: 1 } };
+      return { entries: [JUNK], head: { seq: 64, hash: hashOf(JUNK), at: 1 } };
     }),
     "65 entries one to a page",
   );

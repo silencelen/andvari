@@ -122,8 +122,10 @@ test("a frame whose signer maps to the right key but whose signature is bad is r
 });
 
 test("the module offers no way to bind a signer without checking its signature", () => {
+  // The stored form of a state (encodeVaultState / decodeVaultState) restores only what this browser verified and kept
+  // in its trusted store; it binds no signer, and a frame is never read by it.
   assert.deepEqual(Object.keys(chain).sort(), [
-    "MAX_OFFER_WINDOW_MS", "NONE_HELD", "compareCheckpoint", "keyMatches", "latestAddOf", "parseLogEntry", "replayLog", "verifyLogEntry", "vkCommit",
+    "MAX_OFFER_WINDOW_MS", "NONE_HELD", "compareCheckpoint", "decodeVaultState", "encodeVaultState", "keyMatches", "latestAddOf", "parseLogEntry", "replayLog", "verifyLogEntry", "vkCommit",
   ]);
 });
 

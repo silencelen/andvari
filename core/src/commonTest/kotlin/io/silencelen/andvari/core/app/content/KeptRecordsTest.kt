@@ -78,7 +78,7 @@ class KeptRecordsTest {
         a.saveLogin(null, login("Wifi"), null)
         val id = a.state.items.single().itemId
         r.server.offlineAfterNextPush = true // the copy lands; the delete leg gets no answer
-        assertEquals(ContentCopy.MOVE_RETRY, (a.moveOrCopyItem(id, r.shared, true) as ActionResult.Failed).message)
+        assertEquals(ContentCopy.MOVE_RETRY_MOVE, (a.moveOrCopyItem(id, r.shared, true) as ActionResult.Failed).message)
         val copyId = r.server.pushes.last().single().mutationId
         val kept = assertNotNull(s.moves.bytes, "the unfinished move is kept, sealed")
 

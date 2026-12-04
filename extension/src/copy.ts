@@ -316,10 +316,10 @@ export const FORGET_UNSAVED_MANY = "{0} logins or cards this browser captured on
 export const FORGET_UNSAVED_UNKNOWN = "andvari can't tell whether logins or cards this browser captured on pages are still waiting to be saved. Forgetting this server deletes any that are.";
 /** Approved wording: the "Forget this server" button after its first click, over captures or when andvari cannot tell. */
 export const FORGET_CONFIRM = "Forget and lose them";
-/** PLACEHOLDER: the popup's "Forget this server" was chosen again too soon after its first click (two clicks in one
+/** Approved wording: the popup's "Forget this server" was chosen again too soon after its first click (two clicks in one
  *  turn, a double click, a held key), so it was not taken; shown above the line the first click said, which stays. Must
  *  say: read the line below first, then choose the button again to forget this server. */
-export const FORGET_SERVER_READ_FIRST = "⟦Read the line below first, then choose the button again to forget this server.⟧";
+export const FORGET_SERVER_READ_FIRST = "Read the line below first, then choose Forget and lose them.";
 /** Approved wording: under those lines while the vault is open and its session live: how to save them first. */
 export const UNSAVED_SAVE_FIRST = "To keep them, choose Save on the page where each one was captured.";
 /** Approved wording (the released extension's own words): the lock button (popup.html carries the same word until the page's words are filled at load). */

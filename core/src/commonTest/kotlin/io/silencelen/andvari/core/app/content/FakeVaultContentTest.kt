@@ -454,7 +454,7 @@ class FakeVaultContentTest {
         c.addSharedVault(shared, "Family", VaultAccess.ROLE_WRITER, VaultStanding.VERIFIED)
         val id = c.seedLogin(personal, "Wifi", "", "pw", "")
         c.failNextWith(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.TIMEOUT))
-        assertEquals(ContentCopy.MOVE_RETRY, c.moveOrCopyItem(id, shared, false).message())
+        assertEquals(ContentCopy.MOVE_RETRY_COPY, c.moveOrCopyItem(id, shared, false).message())
         assertEquals(ActionResult.Ok, c.moveOrCopyItem(id, shared, false))
         assertEquals(2, c.state.items.size)
     }
@@ -535,7 +535,7 @@ class FakeVaultContentTest {
         assertEquals(2, c.state.csvImport!!.toImport, "planned again against the other vault")
         c.failNextWith(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.TRANSPORT))
         c.confirmImport()
-        assertEquals("The import was interrupted. Retry finishes it without making duplicates.", c.state.csvImport!!.error)
+        assertEquals(io.silencelen.andvari.core.app.ImportCopy.INTERRUPTED, c.state.csvImport!!.error)
         assertEquals(ActionResult.Ok, c.confirmImport())
         assertNotNull(c.state.csvImport!!.done)
         assertEquals(2, c.state.items.count { c.itemDetail(it.itemId)!!.vaultId == shared })

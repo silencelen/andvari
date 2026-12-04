@@ -1707,7 +1707,7 @@ enum class CopyKey(
     IMPORT_STOPPED_SAVED_MANY_NOT_MANY("The import stopped before it finished: {0} items were saved and {1} weren't. andvari won't send those by itself."),
 
     /** Follows an IMPORT_STOPPED_ line when the import can be tried again: Retry imports what was not saved, without duplicates. */
-    IMPORT_RETRY_THE_REST("Try the import again for the rest: that makes no duplicates."),
+    IMPORT_RETRY_THE_REST("Press Try again for the rest: that makes no duplicates."),
 
     /** An import cut short on a copy kept at rest (no answer, too many requests, a server fault): one item kept here, sent later. */
     IMPORT_KEPT_ONE("1 imported item is kept on this device and sent when the server answers again."),
