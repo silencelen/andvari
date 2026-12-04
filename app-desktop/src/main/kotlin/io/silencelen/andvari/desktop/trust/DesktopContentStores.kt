@@ -37,13 +37,39 @@ class DesktopContentStores(
     wipeAtStart: Boolean? = null,
     /** The app's own directory: no delete here reaches outside it or follows a link ([SafeDelete], note N1). */
     private val within: File = dir.absoluteFile.parentFile,
+    /** The copies at rest that stay at that start ([OptInCacheFiles.spared]): their records stay with them. */
+    spareAtStart: () -> Set<String> = { emptySet() },
+    /**
+     * Whether an opening may carry records at rest into memory ([KeptStorage.carryIntoRun]): the switch reads as off.
+     * [DesktopHome] passes it from the switch's three states, so settings that cannot be read carry nothing.
+     */
+    private val carryAllowed: (() -> Boolean)? = null,
     private val keepOnDisk: () -> Boolean,
 ) {
     private val records = HashMap<String, OptInRecord>()
     private val blobSets = HashMap<String, OptInBlobs>()
 
     init {
-        if (wipeAtStart ?: !keepOnDisk()) SafeDelete.tree(dir, within)
+        if (wipeAtStart ?: !keepOnDisk()) wipe(spareAtStart())
+    }
+
+    /**
+     * Whether the record or file set [name] stays with a copy that stays ([spared], the copies' file names): core names
+     * them `kept-<the copy's key>…` beside the copy's `vault-<key>.db`. A name of another form is none of core's and
+     * goes, as before.
+     */
+    private fun stays(name: String, spared: Set<String>): Boolean {
+        if (!name.startsWith(KEPT_PREFIX) || name.length < KEPT_PREFIX.length + KEY_LENGTH) return false
+        return COPY_PREFIX + name.substring(KEPT_PREFIX.length, KEPT_PREFIX.length + KEY_LENGTH) + COPY_SUFFIX in spared
+    }
+
+    /** Every record and file set on disk goes but those that stay with a copy that stays. */
+    private fun wipe(spared: Set<String>) {
+        if (spared.isEmpty()) {
+            SafeDelete.tree(dir, within)
+            return
+        }
+        SafeDelete.entries(dir).forEach { f -> if (!stays(f.name, spared)) SafeDelete.tree(f, within) }
     }
 
     /** The kept records by the names core gives ([io.silencelen.andvari.core.client.items.ItemCacheNames.keptPrefix] and a suffix). */
@@ -55,6 +81,30 @@ class DesktopContentStores(
         override fun blobs(name: String): BlobStore = synchronized(records) {
             blobSets.getOrPut(name) { OptInBlobs(File(dir, safe(name)), within, keepOnDisk) }
         }
+
+        /**
+         * The records and files of [prefix] that stayed on disk with their copy while the switch is off: each is copied
+         * into this run's memory, as the switch-off copies them, and only then is its file deleted. Each is taken once in a
+         * run ([OptInRecord.carryOnce]), so one whose file could not be deleted is never brought back over what this run
+         * did with it. With the switch on they are read where they lie; with settings that cannot be read nothing is
+         * carried and what lies there stays.
+         */
+        override fun carryIntoRun(prefix: String): Boolean = synchronized(records) {
+            if (keepOnDisk()) return@synchronized true
+            val there = keptEntries(dir, prefix)
+            if (there.isEmpty()) return@synchronized true
+            if (carryAllowed?.invoke() == false) return@synchronized false
+            there.map { f ->
+                when {
+                    SafeDelete.isRealFile(f) -> (record(f.name) as OptInRecord).carryOnce()
+                    SafeDelete.isRealDir(f) -> (blobs(f.name) as OptInBlobs).carryOnce()
+                    else -> false
+                }
+            }.all { it } && keptEntries(dir, prefix).isEmpty()
+        }
+
+        /** While the switch is off, whether [prefix]'s records on disk hold something to finish ([keptRecordsHold]). */
+        override fun unreadAtRest(prefix: String): Boolean = !keepOnDisk() && keptRecordsHold(dir, prefix)
     }
 
     val stores: ContentStores = ContentStores(crypto, storage)
@@ -70,16 +120,28 @@ class DesktopContentStores(
         }
     }
 
-    /** The opt-in changed: every record follows it. */
-    fun keepChanged(on: Boolean) {
+    /**
+     * The opt-in changed: every record follows it, but the records of a copy that stays at a switch-off ([spared], the
+     * copies' file names), which are left on disk as they are.
+     */
+    fun keepChanged(on: Boolean, spared: Set<String> = emptySet()) {
         synchronized(records) {
-            records.values.forEach { it.keepChanged(on) }
-            blobSets.values.forEach { it.keepChanged(on) }
+            if (on) records.values.forEach { it.carried = false }
+            if (on) blobSets.values.forEach { it.carried = false }
+            records.forEach { (name, r) -> if (on || !stays(name, spared)) r.keepChanged(on) }
+            blobSets.forEach { (name, b) -> if (on || !stays(name, spared)) b.keepChanged(on) }
         }
-        if (!on) SafeDelete.tree(dir, within)
+        if (!on) wipe(spared)
     }
 
     private companion object {
+        const val KEPT_PREFIX = "kept-"
+        const val COPY_PREFIX = "vault-"
+        const val COPY_SUFFIX = ".db"
+
+        /** The hex characters of a copy's key in its names ([io.silencelen.andvari.core.client.items.ItemCacheNames]). */
+        const val KEY_LENGTH = 32
+
         val NAME = Regex("^[A-Za-z0-9._-]{1,128}$")
 
         /** Core's names are hex and dashes; anything else never names a file here. */
@@ -88,6 +150,33 @@ class DesktopContentStores(
             return name
         }
     }
+}
+
+/** The records and file sets on disk in [dir] whose names start with [prefix] and a dash; a write's leftover is none. */
+internal fun keptEntries(dir: File, prefix: String): List<File> =
+    SafeDelete.entries(dir).filter { it.name.startsWith("$prefix-") && !it.name.endsWith(".tmp") }
+
+/**
+ * Whether the kept records of [prefix] on disk in [dir] hold something to finish, read without the account's key: a
+ * kept move or a kept save (core deletes such a record once it holds none), a file set aside for a save, or a restore
+ * record that names a restore. One that is there and cannot be read, or is not a plain file or folder, counts as
+ * holding something.
+ */
+internal fun keptRecordsHold(dir: File, prefix: String): Boolean {
+    fun at(suffix: String) = File(dir, prefix + suffix)
+    if (SafeDelete.exists(at(ContentStores.MOVES)) || SafeDelete.exists(at(ContentStores.KEPT_SAVES))) return true
+    val files = at(ContentStores.FILES)
+    if (SafeDelete.exists(files)) {
+        val names = if (SafeDelete.isRealDir(files)) files.list() else null
+        if (names == null || names.isNotEmpty()) return true
+    }
+    val restores = at(ContentStores.RESTORES)
+    if (!SafeDelete.exists(restores)) return false
+    if (!SafeDelete.isRealFile(restores)) return true
+    return runCatching {
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(restores.readBytes().decodeToString()) as kotlinx.serialization.json.JsonObject
+        o.isNotEmpty()
+    }.getOrDefault(true)
 }
 
 /**
@@ -110,6 +199,9 @@ internal class FileRecord(private val file: File) : FillSnapshotStore, StrictRec
         file.delete()
         sweepTemps(file)
     }
+
+    /** Something is at the file's place. */
+    fun there(): Boolean = SafeDelete.exists(file)
 }
 
 /**
@@ -147,8 +239,11 @@ internal class FileBlobs(private val dir: File, private val within: File = dir.a
         SafeDelete.tree(dir, within)
     }
 
+    /** Something is at the folder's place. */
+    fun there(): Boolean = SafeDelete.exists(dir)
+
     private companion object {
-        val ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        val ID =Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     }
 }
 
@@ -178,6 +273,34 @@ internal class OptInRecord(file: File, private val keepOnDisk: () -> Boolean) : 
         runCatching { disk.readOrThrow() }
             .onSuccess { b -> b?.let { memory.write(it) } }
             .onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept record could not be read before the switch-off", it) }
+    }
+
+    /** The file was taken into memory in this run ([carryOnce]): it is never read into memory again until the switch is on. */
+    @Volatile
+    var carried = false
+
+    /**
+     * The file that stayed on disk with its copy while the switch is off goes into memory, which this run reads, and
+     * then the file is deleted. Taken once in a run: a file still there after it was taken (its deletion failed) is
+     * only deleted again, never read over what this run did with the record since. A file that cannot be read, or one
+     * whose bytes differ from a record memory already holds (the two cannot be joined without the account's key), stays
+     * as it is. True when the file is gone.
+     */
+    @Synchronized
+    fun carryOnce(): Boolean {
+        if (!carried) {
+            val bytes = runCatching { disk.readOrThrow() }
+                .onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept record could not be read for an opening", it) }
+                .getOrElse { return false }
+            if (bytes != null) {
+                val mine = memory.read()
+                if (mine != null && !mine.contentEquals(bytes)) return false
+                if (mine == null && !memory.write(bytes)) return false
+            }
+            carried = true
+        }
+        disk.delete()
+        return !disk.there()
     }
 
     @Synchronized
@@ -235,6 +358,38 @@ internal class OptInBlobs(dir: File, within: File, private val keepOnDisk: () ->
             memory.put(id, bytes)
             bytes.fill(0)
         }
+    }
+
+    /** The folder was taken into memory in this run ([carryOnce]). */
+    @Volatile
+    var carried = false
+
+    /**
+     * As [OptInRecord.carryOnce], for the files set aside: every file goes into memory (one memory already holds under
+     * the same id must be the same bytes), and only when all of them are there is the folder deleted. True when it is gone.
+     */
+    @Synchronized
+    fun carryOnce(): Boolean {
+        if (!carried) {
+            val ids = runCatching { disk.idsOrThrow() }
+                .onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("kept files could not be listed for an opening", it) }
+                .getOrElse { return false }
+            for (id in ids) {
+                val bytes = runCatching { disk.getOrThrow(id) }
+                    .onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept file could not be read for an opening", it) }
+                    .getOrElse { return false } ?: continue
+                try {
+                    val mine = memory.get(id)
+                    if (mine != null && !mine.contentEquals(bytes)) return false
+                    if (mine == null && !memory.put(id, bytes)) return false
+                } finally {
+                    bytes.fill(0)
+                }
+            }
+            carried = true
+        }
+        disk.clear()
+        return !disk.there()
     }
 
     @Synchronized

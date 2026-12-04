@@ -2,24 +2,32 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.InviteResult
+import io.silencelen.andvari.core.app.LinkLifetimes
+import io.silencelen.andvari.core.app.LinksScreen
 import io.silencelen.andvari.core.app.OwnLinkKind
 import io.silencelen.andvari.core.app.OwnLinkRow
+import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.RoleInVault
 import io.silencelen.andvari.core.app.content.ItemText
 import io.silencelen.andvari.core.trust.MemberRole
 
 /**
  * The page of the engine's links screen ([io.silencelen.andvari.core.app.AccountSnapshot.links]), drawn in place of the
- * vault's pages while it stands, as Android draws its Links section: the title; each open link of this device in the
- * engine's order with its kind, the picture of the link to scan, Copy, the time it still lives and Revoke; the links
- * that were answered, each as one line; the vaults that wait to be shared, each with the role it gives and a press that
- * shares it now; and Close,
- * which closes the screen so that the page it was opened from stands again. Making a link, the share sheet and the
- * camera are not on this page.
+ * vault's pages while it stands, as Android draws its Links section: the title; the rows that open a link someone sent,
+ * scanned or pasted ([openRows]); the rows that make a link ([makeRows]); each open link of this device in the engine's
+ * order with its kind, the picture of the link to scan, Copy, the time it still lives and Revoke; the links that were
+ * answered, each as one line; the vaults that wait to be shared, each with the role it gives and a press that shares it
+ * now; and Close, which closes the screen so that the page it was opened from stands again. The share sheet is not on
+ * this page.
  *
  * A link is a secret while it lives: a row's id holds the link's own id ([OwnLinkRow.linkId]) made safe for an id, never
  * its text, and the text is read from the engine only by the picture and by Copy, at each drawing or tap, and kept by
- * neither. A waiting share's rows carry the model's own number of that share, never a person's or a vault's id.
+ * neither. A link someone sent is a secret too: its text is the form's alone, in the field, and goes with the page; the
+ * rows that take it carry the model's number of the page's opening, never anything of the text. A waiting share's rows
+ * carry the model's own number of that share, and a vault's rows the model's own number of that vault on this page,
+ * never a person's or a vault's id.
  */
 internal object IphoneLinksRows {
     const val TITLE = "vault.links.title"
@@ -40,6 +48,33 @@ internal object IphoneLinksRows {
     const val SHARE = "vault.links.share"
     const val SHARE_LINE = "line"
     const val SHARE_ROLE = "role"
+
+    /** What the rows that open a link someone sent carry before the page's opening number; their parts. */
+    const val OPEN = "vault.links.open"
+    const val OPEN_SCAN = "scan"
+    const val OPEN_FIELD = "field"
+    const val OPEN_CONTINUE = "continue"
+
+    /** What the rows that make a link carry: the lifetime's line, each lifetime after it by its minutes, the vaults, Make, the invitation. */
+    const val MAKE = "vault.links.make"
+    const val LIFETIME = "$MAKE.lifetime"
+    const val VAULT = "$MAKE.vault"
+    const val VAULT_ROLE = "role"
+    const val VAULT_SWITCH = "switch"
+    const val CREATE = "$MAKE.create"
+    const val INVITATION = "$MAKE.invitation"
+
+    /** The lifetimes offered for a connect link, as Android offers them: in person, a day, the longest the design allows. */
+    internal val lifetimes: List<Int> = listOf(LinkLifetimes.IN_PERSON_MINUTES, 24 * 60, LinkLifetimes.CONNECT_LONGEST_MINUTES)
+
+    /** A link's lifetime in words, as Android words it: minutes under an hour, hours under a day, days from there. */
+    internal fun lifetimeWords(minutes: Int): IphoneText = when {
+        minutes == LinkLifetimes.IN_PERSON_MINUTES -> IphoneText.ph(IphonePlaceholder.LINK_LIFETIME_IN_PERSON, minutes.toString())
+        minutes < 60 -> IphoneText.ph(IphonePlaceholder.LINK_LIFETIME_MINUTES, minutes.toString())
+        minutes % (24 * 60) == 0 && minutes / (24 * 60) == 1 -> IphoneText.ph(IphonePlaceholder.LINK_LIFETIME_A_DAY)
+        minutes % (24 * 60) == 0 -> IphoneText.ph(IphonePlaceholder.LINK_LIFETIME_DAYS, (minutes / (24 * 60)).toString())
+        else -> IphoneText.ph(IphonePlaceholder.LINK_LIFETIME_HOURS, (minutes / 60).toString())
+    }
 
     /** The id of the row of link [linkId] that says [part]. */
     internal fun linkRowId(linkId: String, part: String): String = "$LINK.${IphoneSharingRows.idPart(linkId)}.$part"
@@ -78,6 +113,8 @@ internal object IphoneLinksRows {
         val free = actions.linksFree
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.LINKS), true, false)
+        rows += openRows(form, actions)
+        rows += makeRows(form, s, screen, actions)
         val seen = HashSet<String>()
         for (link in screen.links) {
             val linkId = link.linkId
@@ -115,9 +152,84 @@ internal object IphoneLinksRows {
                 actions.releaseShare(n) { run.done() }
             }
         }
-        rows += form.press(CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+        rows += form.press(CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, actions.linksClosable, false, emptyList()) { _, run ->
             actions.closeLinks()
             run.done()
+        }
+        return rows
+    }
+
+    /**
+     * The rows that open a link someone sent, in Android's order: the scan, whose read text is handed on once, as read and
+     * as scanned; the link field (a web address, monospaced, echoed); and the press, which hands the field's text trimmed,
+     * as pasted. Both ask through [IphoneActions.openSentLink] and are enabled only while the page's presses may be pressed
+     * ([IphoneActions.linksFree]), the press only while the field is not blank. Once the engine opened the link the field
+     * forgets its text; after any other answer it keeps it. Every id carries the page's opening number
+     * ([IphoneActions.linksOpening]), so that a press or a read kept from an earlier drawing finds no row and asks nothing.
+     */
+    private fun openRows(form: IphoneForm, actions: IphoneActions): List<IphoneRow> {
+        val free = actions.linksFree
+        val at = "$OPEN.${actions.linksOpening}"
+        val field = "$at.$OPEN_FIELD"
+        return listOf(
+            form.scan("$at.$OPEN_SCAN", IphoneText.ph(IphonePlaceholder.SCAN_OPEN), free) { text ->
+                actions.openSentLink(text, PayloadSource.SCANNED) {}
+            },
+            form.input(field, IphoneText.ph(IphonePlaceholder.LINK_FIELD), IphoneInputKind.ADDRESS, true, false, false, true, null),
+            form.press("$at.$OPEN_CONTINUE", IphoneText.ph(IphonePlaceholder.CONTINUE), null, IphonePressStyle.SECOND, free && form.echoed(field).isNotBlank(), false, listOf(field)) { typed, run ->
+                val link = typed[field].orEmpty().trim()
+                if (link.isEmpty()) {
+                    run.done()
+                } else {
+                    actions.openSentLink(link, PayloadSource.PASTED) { r -> if (r == InviteResult.DONE) run.answered(listOf(field)) else run.done() }
+                }
+            },
+        )
+    }
+
+    /**
+     * The rows that make a link, in Android's order: the lifetime's line and its three choices, one chosen; each vault of
+     * the account, once, as a tick row (several may be ticked) and, while ticked, the role it would give by the Sharing
+     * page's word for a role and the press that switches it; Make; and, where the links screen allows invitations, the
+     * quiet press that makes an invitation instead. Whether a vault is ticked is this form's own, under an id that holds
+     * the model's number of the vault; the lifetime, the roles and the numbers are kept by the model, which lets them go
+     * when the page closes, at a lock and when the account on show changes ([IphoneActions.linksVaultNumber]), and gives
+     * every vault a new number once a link is made, so that no tick of an earlier number is read again. Every choice,
+     * tick and press here is enabled while the page's presses may be pressed ([IphoneActions.linksFree]), which they are
+     * not while an act of the page waits for the name; Make and the invitation ask through
+     * [IphoneActions.makeConnectLink] and [IphoneActions.makeInvitation], which read the choices as they stand at the tap.
+     */
+    private fun makeRows(form: IphoneForm, s: AppSnapshot, screen: LinksScreen, actions: IphoneActions): List<IphoneRow> {
+        val free = actions.linksFree
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line(LIFETIME, IphoneSentences.placeholder(IphonePlaceholder.LINK_LIFETIME), IphoneLineLook.PLAIN)
+        val chosen = actions.linksMinutes
+        for (m in lifetimes) {
+            rows += form.choice("$LIFETIME.$m", lifetimeWords(m), null, chosen == m, free) { actions.chooseLinksMinutes(m) }
+        }
+        val seen = HashSet<String>()
+        for (v in s.account?.vaults.orEmpty()) {
+            if (!seen.add(v.vaultId)) continue
+            val n = actions.linksVaultNumber(v.vaultId)
+            val tick = form.tickRow("$VAULT.$n", IphoneSharingRows.vaultName(v), free)
+            rows += tick
+            val role = actions.linksVaultRole(n, tick.on)
+            if (role != null) {
+                val word = IphoneSharingRows.roleWord(if (role == MemberRole.WRITER) RoleInVault.WRITER else RoleInVault.READER)
+                rows += IphoneRow.Line("$VAULT.$n.$VAULT_ROLE", IphoneText.Plain(word), IphoneLineLook.QUIET)
+                rows += form.press("$VAULT.$n.$VAULT_SWITCH", IphoneSentences.placeholder(IphonePlaceholder.LINK_ROLE_SWITCH), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                    actions.switchLinksVaultRole(n)
+                    run.done()
+                }
+            }
+        }
+        rows += form.press(CREATE, IphoneSentences.placeholder(IphonePlaceholder.LINK_CREATE), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+            actions.makeConnectLink({ number -> form.ticked("$VAULT.$number") }) { run.done() }
+        }
+        if (screen.invitationsAllowed) {
+            rows += form.press(INVITATION, IphoneText.of(CopyKey.SEND_INVITATION_INSTEAD), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                actions.makeInvitation { run.done() }
+            }
         }
         return rows
     }

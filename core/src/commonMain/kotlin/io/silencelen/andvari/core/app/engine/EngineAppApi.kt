@@ -650,7 +650,13 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val v = vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId }
         val items: Int = when {
             v != null -> {
-                val queued = runCatching { unsentOf(v.queued()) }.getOrNull() ?: return null
+                // A vault open in memory beside the account's own copy at rest (one an opening could not take, read or
+                // delete): the end deletes that copy too, so what waits in it counts, each change once.
+                val beside = if (v.keptAtRest) null else (waitingBesideMemory(origin, userId) ?: return null)
+                // Kept records of the account that lie at rest unread beside it (they could not be carried into it)
+                // cannot be counted without them: cannot tell.
+                if (!v.keptAtRest && stores.unreadAtRest(origin, userId)) return null
+                val queued = runCatching { unsentOf(joined(v.queued(), beside)!!) }.getOrNull() ?: return null
                 queued + (v.content.keptSavesWaiting() ?: return null) + (v.content.movesWaiting() ?: return null)
             }
             (origin to userId) !in held() -> 0
@@ -659,6 +665,18 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val moving = EngineSharedVaults.unfinishedMovesCounted(engine.state, origin, userId) ?: return null
         val signed = if (byIdToo) signedUnsentLogRecords(userId, strict = true)?.size ?: return null else 0
         return items + moving + signed
+    }
+
+    /**
+     * What waits in the account's own copy at rest while its vault is open in memory: nothing where there is no copy or
+     * it holds nothing to send ([VaultCacheFiles.holdsUnsent]); null where that cannot be told or the copy cannot be read.
+     */
+    private fun waitingBesideMemory(origin: String, userId: String): QueuedCarry? {
+        val none = QueuedCarry(origin, userId, emptyList(), emptyList(), emptyList())
+        val files = engine.cacheFiles ?: return none
+        val name = EngineVault.cacheName(this, origin, userId)
+        val holds = runCatching { files.holdsUnsent(name, userId) }.getOrNull() ?: return null
+        return if (holds) EngineVault.waitingAtRest(files, origin, userId, name, true) else none
     }
 
     /**
@@ -998,6 +1016,10 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * mark cannot be read says nothing here ([copyStopRead] tells it apart). With no cache files, nothing is at rest.
      */
     internal fun copyStopped(origin: String, userId: String): Boolean = copyStopRead(origin, userId) == true
+
+    /** A vault open over the copy at rest of [userId] at [origin] is being composed again ([recompose]) right now. */
+    internal fun composingOverCopy(origin: String, userId: String): Boolean =
+        closingAtRest?.let { it.origin == origin && it.userId == userId } == true
 
     /** [copyStopped], with null where the copy's mark cannot be read. */
     internal fun copyStopRead(origin: String, userId: String): Boolean? {

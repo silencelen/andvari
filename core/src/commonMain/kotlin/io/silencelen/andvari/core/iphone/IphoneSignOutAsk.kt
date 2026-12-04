@@ -143,6 +143,30 @@ class SignOutAsk internal constructor(
         }
     }
 
+    /**
+     * The backup press of the first confirmation may open the backup export now, as Android's offers it: the plain
+     * sign-out (not the switch), its first step, the check on show asks about the backup file of a copy stopped at a jump
+     * of the server's counter ([SignOutCheck.restoredLine]), and no end, send or try of the opening is under way. An ask
+     * whose subject is gone closes; a check that is no longer the one on show is shown again, first step. Nothing is
+     * asked of the engine here: the export's opening closes the ask ([IphoneActions.backupBeforeSignOut]).
+     */
+    internal fun backupHolds(): Boolean {
+        if (switching || step != SignOutStep.FIRST || model.endUnderWay || sending || trying) return false
+        if (!model.signOutAskHolds(this)) {
+            close()
+            return false
+        }
+        val now = model.signOutCheckNow()
+        if (now !== check) {
+            check = now
+            sendAnswer = null
+            step = SignOutStep.FIRST
+            publish()
+            return false
+        }
+        return check?.restoredLine != null
+    }
+
     private fun go(act: suspend AppApi.() -> IntentResult) {
         step = SignOutStep.CLOSED
         sendAnswer = null

@@ -1039,7 +1039,7 @@ internal object IphoneSharingRows {
      * The vault's name; for a key that could not be opened the approved words in its place; any other row without a name
      * says, as its name, that this device does not know it.
      */
-    private fun vaultName(v: SharedVaultRow): IphoneText = v.name?.let { IphoneText.Plain(label(it)) }
+    internal fun vaultName(v: SharedVaultRow): IphoneText = v.name?.let { IphoneText.Plain(label(it)) }
         ?: if (v.log == VaultLogState.KEY_MISSING) IphoneText.Plain(IphoneApproved.VAULT_KEY_MISSING_TITLE) else IphoneText.ph(IphonePlaceholder.VAULT_NAME_NOT_KNOWN_TITLE)
 
     /** The row's second line: "shared vault", and the account's role in it where it has one, as Android words a role. */

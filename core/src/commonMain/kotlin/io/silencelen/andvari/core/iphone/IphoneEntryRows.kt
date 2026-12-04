@@ -97,6 +97,9 @@ internal object IphoneEntryRows {
      * tap, and is disabled while the engine is busy. The account a verified card names as its server's operator, held
      * locked on this phone, stands between the session not confirmed and the late recovery for as long as it is held: it
      * has no close, and its one action only opens the confirmation to remove it ([IphoneActions.askRemoveHeldOperator]).
+     * The notice that this device's saved sign-in could not be read ([IphoneActions.savedSignInUnreadable]) stands after
+     * a wiped kit's way out and before the late recovery, with a close of its own that asks only the model
+     * ([IphoneActions.dismissSavedSignInNotice]).
      */
     private fun firstRunNotices(form: IphoneForm, s: AppSnapshot, screen: EntryScreen.FirstRun, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
@@ -117,6 +120,17 @@ internal object IphoneEntryRows {
                 run.done()
             }
             rows += IphoneRow.Notice("firstRun.heldOperator", IphoneSentences.line(h.line), IphoneTone.PLAIN, true, null, remove)
+        }
+        // A recovery kit was wiped and the notice above names what stands in the way here: its way out, on this screen.
+        rows += kitWipedWayOut(form, s, actions)
+        // The saved sign-in could not be read at the start (the key that sealed it is gone): never left unsaid. Its close
+        // asks only the model, so it stays enabled while the engine is busy, as the phone's other app keeps it.
+        IphoneSentences.savedSignInUnreadable(actions.savedSignInUnreadable)?.let { line ->
+            val close = form.press("firstRun.savedSignInUnreadable.dismiss", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+                actions.dismissSavedSignInNotice()
+                run.done()
+            }
+            rows += IphoneRow.Notice("firstRun.savedSignInUnreadable", line, IphoneTone.PLAIN, true, close, null)
         }
         screen.lateRecovery?.let {
             add("firstRun.lateRecovery", IphoneSentences.line(it.line), if (it.result == LateRecoveryResult.RESET) IphoneTone.PLAIN else IphoneTone.ERROR)
@@ -153,15 +167,40 @@ internal object IphoneEntryRows {
     )
 
     /**
+     * The way out the notice that a kit was wiped names ([io.silencelen.andvari.core.app.KitWipedNotice.wayOut]), drawn
+     * by [IphoneAskRows.wayOut] under ids that hold the notice's mark ([IphoneForm.noticeMark]): only while the kept
+     * session the notice named is still the one kept here ([namedKeptStands]), and not where the frame's said line already
+     * draws the same way out for its answer ([IphoneActions.frameSaidResult]), so that it never stands twice. The removal
+     * of the operator's account held here is left to the first screen's own card, as [IphoneAskRows.wayOut] does there.
+     */
+    private fun kitWipedWayOut(form: IphoneForm, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val notice = s.kitWiped ?: return emptyList()
+        val way = notice.wayOut ?: return emptyList()
+        if (!namedKeptStands(s)) return emptyList()
+        if (actions.frameSaidResult(s)?.let { KeptStops.wayOut(it) } == way) return emptyList()
+        val mark = form.noticeMark(notice) ?: return emptyList()
+        return IphoneAskRows.wayOut(way, s, "firstRun.kitWiped.wayOut.$mark", form, actions)
+    }
+
+    /**
+     * The kept session the notice that a kit was wiped named is still the one kept here: the mark it named equals the
+     * kept session's mark now (the first screen's [AppSnapshot.keptSignedOut], or the lock screen's prompt), and neither
+     * is empty. Compared only; never shown. A notice that names no kept session offers no way out that acts on one.
+     */
+    private fun namedKeptStands(s: AppSnapshot): Boolean {
+        val wiped = s.kitWiped ?: return false
+        val named = wiped.namedKept?.takeIf { it.isNotEmpty() } ?: return false
+        val kept = (s.keptSignedOut ?: s.locked?.prompt)?.keptMark?.takeIf { it.isNotEmpty() } ?: return false
+        return named == kept
+    }
+
+    /**
      * A way out that signs the kept account OUT stands on the screen: the notice that a kit was wiped names that way out
      * for the kept session that is still the one here (the same mark, neither empty; compared only, never shown).
      */
     internal fun signOutWayOutStands(s: AppSnapshot): Boolean {
         val wiped = s.kitWiped ?: return false
-        if (wiped.wayOut != KeptWayOut.SIGN_OUT_KEPT_ACCOUNT) return false
-        val named = wiped.namedKept?.takeIf { it.isNotEmpty() } ?: return false
-        val kept = (s.keptSignedOut ?: s.locked?.prompt)?.keptMark?.takeIf { it.isNotEmpty() } ?: return false
-        return named == kept
+        return wiped.wayOut == KeptWayOut.SIGN_OUT_KEPT_ACCOUNT && namedKeptStands(s)
     }
 
     /**

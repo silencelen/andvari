@@ -82,6 +82,30 @@ interface VaultCacheFiles {
             cache.close()
         }
     }.getOrNull()
+
+    /**
+     * Whether the cache file [fileName] of [userId] holds changes that were never sent: a queued change, staged or not,
+     * or one parked with a held vault, as the sign-out counts them. False where it holds none, or where there is no
+     * such file; null where that cannot be told (the copy then counts as holding some: it is not deleted for want of
+     * them). The default opens the file as a cache and closes it again; a platform whose opening may create or delete
+     * a file reads it without that.
+     */
+    fun holdsUnsent(fileName: String, userId: String): Boolean? = runCatching {
+        val cache = open(fileName, userId)
+        try {
+            cache.queueInOrder().isNotEmpty() || cache.heldVaults().any { it.parked.isNotEmpty() }
+        } finally {
+            cache.close()
+        }
+    }.getOrNull()
+
+    /**
+     * The cache file [fileName] of [userId] opened as it is, whatever the platform's consent to keep a copy at rest says,
+     * so that what waits in it can be read and carried into an opening in memory before it is deleted. The caller closes
+     * it. The default is [open]; a platform whose [open] hands a cache in memory, or deletes the file, while its consent
+     * is off opens the file itself here.
+     */
+    fun openToCarry(fileName: String, userId: String): VaultCache = open(fileName, userId)
 }
 
 /**
@@ -143,6 +167,20 @@ class SqliteVaultCacheFiles(
         val p = path(fileName)
         if (exists?.invoke(p) == false) return false
         return io.silencelen.andvari.core.client.sqliteRestoredStopMarked(p)
+    }
+
+    /** Read straight from the database ([unsentAt]): no account is checked and no table is made. */
+    override fun holdsUnsent(fileName: String, userId: String): Boolean? = unsentAt(fileName)
+
+    /**
+     * Whether the file [fileName] holds changes that were never sent, read without opening it as a cache and without
+     * the account's key: true where it holds a queued or a parked change, false where it holds none (a file that is not
+     * there included, where the platform's existence check was given), null where that cannot be told.
+     */
+    fun unsentAt(fileName: String): Boolean? {
+        val p = path(fileName)
+        if (exists?.invoke(p) == false) return false
+        return io.silencelen.andvari.core.client.sqliteHoldsUnsent(p)
     }
 
     override fun delete(fileName: String): Boolean {
@@ -272,12 +310,67 @@ internal class EngineVault private constructor(
     /** [carry] (what a lock kept of a copy held in memory) joins this opening's cache, before anything runs in it. */
     fun takeCarry(carry: QueuedCarry) = carry.into(cache)
 
-    /** From now on [onAnswered] and [onFolded] are told how rows leave this opening's queue ([ItemEngine.QueueWatch]). */
+    /**
+     * From now on [onAnswered] and [onFolded] are told how rows leave this opening's queue ([ItemEngine.QueueWatch]), after
+     * whoever watched it before.
+     */
     fun watchQueue(onAnswered: (String) -> Unit, onFolded: (List<String>, String?) -> Unit) {
+        val before = items.queueWatch
         items.queueWatch = object : ItemEngine.QueueWatch {
-            override fun answered(mutationId: String) = onAnswered(mutationId)
-            override fun folded(rows: List<String>, into: String?) = onFolded(rows, into)
+            override fun answered(mutationId: String) {
+                before?.answered(mutationId)
+                onAnswered(mutationId)
+            }
+            override fun folded(rows: List<String>, into: String?) {
+                before?.folded(rows, into)
+                onFolded(rows, into)
+            }
         }
+    }
+
+    /**
+     * This opening in memory took the changes [rows] from its account's own copy at rest ([cacheFor]), which stays until
+     * they are sent. Each leaves that copy once the server answered it for good, or answered the later row it was folded
+     * into (dropped with its item: at once), so an opening after an end of the app in between does not take it again;
+     * one the copy still holds then is taken and sent again under its own id, which the server answers from its journal
+     * of ids, taking nothing twice. Once none is left, the copy goes.
+     */
+    private fun leaveCopyAsSent(rows: List<String>) {
+        val name = cacheName(app, origin, userId)
+        val lock = kotlinx.atomicfu.locks.SynchronizedObject()
+        val waiting = LinkedHashMap<String, MutableList<String>>().apply { rows.forEach { put(it, mutableListOf(it)) } }
+        fun settled(ids: List<String>, last: Boolean) {
+            val files = app.engine.cacheFiles ?: return
+            runCatching {
+                val copy = files.openToCarry(name, userId)
+                try {
+                    copy.atomically { ids.forEach { copy.dequeue(it) } }
+                } finally {
+                    copy.close()
+                }
+            }
+            if (last) app.policyWipe.lock.now { app.deleteCopyAtRest(origin, userId, CopyRoad.Other(null)) }
+        }
+        watchQueue(
+            { id ->
+                val done = kotlinx.atomicfu.locks.synchronized(lock) { waiting.remove(id)?.let { it to waiting.isEmpty() } }
+                if (done != null) settled(done.first, done.second)
+            },
+            { folded, into ->
+                val done = kotlinx.atomicfu.locks.synchronized(lock) {
+                    val ids = folded.flatMap { waiting.remove(it).orEmpty() }
+                    when {
+                        ids.isEmpty() -> null
+                        into != null -> {
+                            waiting.getOrPut(into) { ArrayList() } += ids
+                            null
+                        }
+                        else -> ids to waiting.isEmpty()
+                    }
+                }
+                if (done != null) settled(done.first, done.second)
+            },
+        )
     }
 
     /**
@@ -669,7 +762,8 @@ internal class EngineVault private constructor(
             val stoppedCache = if (!usual && !owed && !inMemory && !beside) stoppedCopyAtRest(app, origin, userId) else null
             val atRest = usual || stoppedCache != null
             app.noteHeld(origin, userId)
-            val cache = owedCache ?: stoppedCache ?: if (owed) InMemoryVaultCache() else cacheFor(app, origin, userId, usual, carry)
+            var leftRows: List<String> = emptyList()
+            val cache = owedCache ?: stoppedCache ?: if (owed) InMemoryVaultCache() else cacheFor(app, origin, userId, usual, carry) { leftRows = it }
             // Attachments stay unbound until the session hands out a guarded raw-body channel (no bearer leaves the keeper).
             val answered = AnsweredRev()
             // A vault whose deletion by "Move everything" is signed and waiting is closed for writing by the content's own
@@ -726,6 +820,8 @@ internal class EngineVault private constructor(
                 // A stopped copy owed to the policy's run is opened as it is, not for the run: the policy waits for its
                 // sign-out, so no line says that it is being removed.
                 it.wipeOwed = owed && !items.stoppedAtJump
+                // The changes this opening took from its own copy at rest leave that copy as they are sent: before any send.
+                if (leftRows.isNotEmpty()) it.leaveCopyAsSent(leftRows)
             }
         }
 
@@ -773,22 +869,81 @@ internal class EngineVault private constructor(
          * The cache of a composition: the file while [atRest], memory otherwise (a file left from before is deleted).
          * A memory cache starts with what [carry] brought from the cache it replaces, in the same order.
          */
-        private fun cacheFor(app: EngineAppApi, origin: String, userId: String, atRest: Boolean, carry: QueuedCarry?): VaultCache {
+        private fun cacheFor(app: EngineAppApi, origin: String, userId: String, atRest: Boolean, carry: QueuedCarry?, left: (List<String>) -> Unit): VaultCache {
             val files = app.engine.cacheFiles
             if (files != null && atRest) return files.open(cacheName(app, origin, userId), userId)
-            val memory = InMemoryVaultCache()
-            carry?.into(memory)
             // Only the platform's consent turned off (the policy allows a copy) removes the file here, after the carry, and
             // under the lock every wipe takes. A policy that forbids the copy, or one never read, removes nothing here:
             // that is the policy's run's, which counts the copy first.
-            // A stopped copy stays at rest with its mark (it goes only by its person's own end): the composition goes on in
-            // memory beside it, and the sign-out's check asks about it.
-            if (files != null && app.policies.get(origin)?.offlineCacheAllowed == true && !app.engine.keepsAtRest()) {
-                app.policyWipe.lock.now {
-                    app.deleteCopyAtRest(origin, userId, CopyRoad.Other(null))
-                }
+            if (files == null || app.policies.get(origin)?.offlineCacheAllowed != true || app.engine.keepsAtRest()) {
+                return InMemoryVaultCache().also { carry?.into(it) }
             }
-            return memory
+            val name = cacheName(app, origin, userId)
+            // A composition again over the copy the vault was open on (the consent's turn) carried that copy's queue itself:
+            // the copy is not read again, and it goes now, as before.
+            val over = app.composingOverCopy(origin, userId)
+            val holds = if (over) false else runCatching { files.holdsUnsent(name, userId) }.getOrNull()
+            var out: VaultCache? = null
+            app.policyWipe.lock.now {
+                // What waits in the account's own copy goes into this opening first, before anything else: its changes are
+                // sent from here, in their order. One that cannot be read stays as it is (nothing of it is lost), and this
+                // opening goes on in memory beside it; the sign-out's count reads it again.
+                val waiting = if (holds == false) null else (waitingAtRest(files, origin, userId, name, holds) ?: return@now)
+                // The account's kept records that lie at rest unread (kept saves, their files, moves, restore records) come
+                // into this opening's records next, while the copy is still there. Records that cannot be carried keep
+                // the copy as it is, none of its changes taken: the next opening tries again, and the sign-out's count
+                // cannot tell. The consent's own turn carried them itself.
+                if (!over && !app.stores.carryIntoRun(origin, userId)) return@now
+                val memory = InMemoryVaultCache()
+                if (runCatching { waiting?.into(memory); carry?.let { without(it, waiting) }?.into(memory) }.isFailure) return@now
+                // A copy whose queued changes were taken stays until they are sent ([leaveCopyAsSent]): an end of the app
+                // before then loses none of them, and they leave it one by one as the server takes them.
+                val queued = waiting?.pending?.map { it.mutationId }.orEmpty()
+                if (queued.isNotEmpty() && app.copyStopRead(origin, userId) == false) {
+                    left(queued)
+                    out = memory
+                    return@now
+                }
+                // Otherwise it goes now. A stopped copy stays at rest with its mark (it goes only by its person's own end):
+                // the composition goes on in memory beside it, and the sign-out's check asks about it. A copy that could
+                // not be deleted keeps what waits in it, for the next opening: none of it is taken from here.
+                out = if (app.deleteCopyAtRest(origin, userId, CopyRoad.Other(null)) == true || waiting == null) memory
+                else InMemoryVaultCache().also { m -> carry?.let { without(it, waiting) }?.into(m) }
+            }
+            return out ?: InMemoryVaultCache().also { carry?.into(it) }
+        }
+
+        /**
+         * What waits to be sent in the account's own copy at rest [name], read as it is ([VaultCacheFiles.openToCarry]):
+         * its queued changes in order, those the server refused that wait for a decision, and its held vaults with their
+         * parked changes and records of served deletions. Null where that cannot be read: the file does not open as it is,
+         * or it reads as holding nothing while [holds] says it holds changes never sent ([VaultCacheFiles.holdsUnsent]),
+         * as an empty cache handed in its place would.
+         */
+        internal fun waitingAtRest(files: VaultCacheFiles, origin: String, userId: String, name: String, holds: Boolean?): QueuedCarry? = runCatching {
+            val cache = files.openToCarry(name, userId)
+            try {
+                val held = cache.heldVaults()
+                val deleted = held.associate { h -> h.vault.vaultId to cache.clientState(ItemStore.HELD_DELETED_PREFIX + h.vault.vaultId) }
+                QueuedCarry(origin, userId, cache.pending(), cache.stagedDenied(), held, deleted)
+            } finally {
+                cache.close()
+            }
+        }.getOrNull()?.takeIf { holds != true || it.pending.isNotEmpty() || it.staged.isNotEmpty() || it.held.any { h -> h.parked.isNotEmpty() } }
+
+        /** [carry] without the changes and held vaults [left] holds already (null: all of it). */
+        private fun without(carry: QueuedCarry, left: QueuedCarry?): QueuedCarry {
+            if (left == null) return carry
+            val ids = (left.pending + left.staged).mapTo(HashSet()) { it.mutationId }
+            val heldIds = left.held.mapTo(HashSet()) { it.vault.vaultId }
+            val held = carry.held.filter { it.vault.vaultId !in heldIds }
+            return QueuedCarry(
+                carry.origin, carry.userId,
+                carry.pending.filter { it.mutationId !in ids },
+                carry.staged.filter { it.mutationId !in ids },
+                held,
+                carry.heldDeleted.filterKeys { id -> held.any { it.vault.vaultId == id } },
+            )
         }
     }
 }

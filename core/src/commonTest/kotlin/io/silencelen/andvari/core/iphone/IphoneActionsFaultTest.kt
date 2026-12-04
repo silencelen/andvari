@@ -14,7 +14,12 @@ import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.HeldOperatorAccount
 import io.silencelen.andvari.core.app.HowDeviceJoined
 import io.silencelen.andvari.core.app.InstanceApi
+import io.silencelen.andvari.core.app.LinkCreateResult
 import io.silencelen.andvari.core.app.LinksApi
+import io.silencelen.andvari.core.app.OwnLinkRow
+import io.silencelen.andvari.core.app.PendingShareRow
+import io.silencelen.andvari.core.app.ShareChoice
+import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.ForgetServerCheck
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
@@ -137,6 +142,14 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
 
     override val links: LinksApi = object : LinksApi by fake.links {
         override fun dismissOpened() = member("dismissOpened") { fake.links.dismissOpened() }
+        override suspend fun openLinks(): PlainResult = member("openLinks") { fake.links.openLinks() }
+        override suspend fun createConnectLink(shares: List<ShareChoice>, minutes: Int): LinkCreateResult =
+            member("createConnectLink") { fake.links.createConnectLink(shares, minutes) }
+        override suspend fun createInvitation(minutes: Int): LinkCreateResult = member("createInvitation") { fake.links.createInvitation(minutes) }
+        override suspend fun revokeLink(link: OwnLinkRow): PlainResult = member("revokeLink") { fake.links.revokeLink(link) }
+        override suspend fun releaseShare(share: PendingShareRow): VaultActionResult = member("releaseShare") { fake.links.releaseShare(share) }
+        override suspend fun openInvite(payload: String, source: PayloadSource): InviteResult =
+            member("openInvite") { fake.links.openInvite(payload, source) }
     }
 
     override val kit: KitApi = object : KitApi by fake.kit {
@@ -336,6 +349,13 @@ private fun getter(name: String, read: (IphoneActions) -> Any?) =
 
 private fun plain(name: String, scene: FakeScene, setUp: (FaultBed) -> Unit = {}, arm: (FaultBed) -> Unit = {}, f: (FaultBed) -> Unit) =
     FaultRow(name, scene, setUp = setUp, arm = arm) { b -> { _ -> f(b) } }
+
+/** The Sharing page, then its press that opens the links: the Links page stands. */
+private val linksOpen: (FaultBed) -> Unit = { b ->
+    b.actions.openSharing()
+    b.actions.openLinks {}
+    assertNotNull(b.api.fake.snapshot.account?.links, "the set-up leaves the Links page standing")
+}
 
 private val toChoice: (FaultBed) -> Unit = { b ->
     b.actions.openSignIn(b.entry())
@@ -1029,6 +1049,7 @@ internal val faultRows: List<FaultRow> = listOf(
     plain("actions.closeSignOutAsk", FakeScene.VAULTS, arm = openedByTheLayer) { it.actions.closeSignOutAsk() },
     plain("actions.sendFirstBeforeSignOut", FakeScene.VAULTS, arm = openedByTheLayer) { it.actions.sendFirstBeforeSignOut() },
     plain("actions.tryOpeningBeforeSignOut", FakeScene.VAULTS, arm = openedByTheLayer) { it.actions.tryOpeningBeforeSignOut() },
+    asking("actions.backupBeforeSignOut", FakeScene.VAULTS, arm = openedByTheLayer) { b -> { cb -> b.actions.backupBeforeSignOut { cb(it) } } },
     asking("actions.createAccountOnAndvari", FakeScene.FIRST_RUN) { b ->
         val s = b.entry<EntryScreen.FirstRun>(); { cb -> b.actions.createAccountOnAndvari(s) { cb(it) } }
     },
@@ -1175,6 +1196,19 @@ internal val faultRows: List<FaultRow> = listOf(
     },
     FaultRow("actions.releaseShare", FakeScene.VAULTS, setUp = { b -> b.actions.openSharing() }) { b -> { _ -> b.actions.releaseShare(1L) {} } },
     move("actions.closeLinks", FakeScene.VAULTS, { b -> b.actions.openSharing() }) { b -> { b.actions.closeLinks() } },
+    asking("actions.openSentLink", FakeScene.VAULTS, setUp = linksOpen) { b -> { cb -> b.actions.openSentLink("not-a-link", PayloadSource.PASTED) { cb(it) } } },
+    getter("actions.linksOpening") { it.linksOpening },
+    getter("actions.linksMinutes") { it.linksMinutes },
+    getter("actions.linksClosable") { it.linksClosable },
+    move("actions.chooseLinksMinutes", FakeScene.VAULTS, linksOpen) { b -> { b.actions.chooseLinksMinutes(IphoneLinksRows.lifetimes.last()) } },
+    FaultRow("actions.linksVaultNumber", FakeScene.VAULTS, setUp = linksOpen) { b ->
+        val vaultId = assertNotNull(b.shown.account).vaults.first().vaultId;
+        { _ -> b.actions.linksVaultNumber(vaultId) }
+    },
+    FaultRow("actions.linksVaultRole", FakeScene.VAULTS, setUp = linksOpen) { b -> { _ -> b.actions.linksVaultRole(1L, true) } },
+    move("actions.switchLinksVaultRole", FakeScene.VAULTS, linksOpen) { b -> { b.actions.switchLinksVaultRole(1L) } },
+    asking("actions.makeConnectLink", FakeScene.VAULTS, setUp = linksOpen) { b -> { cb -> b.actions.makeConnectLink({ true }) { cb(it) } } },
+    asking("actions.makeInvitation", FakeScene.VAULTS, setUp = linksOpen) { b -> { cb -> b.actions.makeInvitation { cb(it) } } },
 )
 
 /**

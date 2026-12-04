@@ -145,9 +145,7 @@ class DeviceLinkPaceTest {
                             HttpResponse.BodyHandlers.ofString())
                         if (r.statusCode() == 429) { waits = r.headers().firstValue("Retry-After").orElse("?"); break }
                     }
-                    Await.until("the new device's next check to be refused", 60_000, { "the proxy: ${p.timed}" }) {
-                        synchronized(p.timed) { p.timed.lastOrNull()?.takeIf { it.endsWith("-> 429") } }
-                    }
+                    awaitARefusedCheck(p)
                     waitOutTheNamedTime(s, p)
                 }
                 assertNotNull(waits, "the address's checks were used up")
@@ -173,10 +171,14 @@ class DeviceLinkPaceTest {
                 val w = CliWorld(s)
                 val me = w.account("me@example.org")
                 val http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
-                val armed = java.util.concurrent.atomic.AtomicBoolean(false)
                 val refusedAt = java.util.concurrent.atomic.AtomicLong(-1)
-                // The proxy notes the server's clock as it passes the new device's refused check on.
-                p.retryAfterAs = { v -> if (armed.get()) refusedAt.compareAndSet(-1, s.now()); v }
+                // The proxy notes the server's clock as it passes the new device's first refused check on, whenever that
+                // is: the person's own checks go to the server directly, so every refusal through the proxy is the device's,
+                // and it can come while those checks are still being made.
+                p.retryAfterAs = { v ->
+                    if (synchronized(p.retryAfters) { p.retryAfters.lastOrNull()?.first?.contains("/poll") == true }) refusedAt.compareAndSet(-1, s.now())
+                    v
+                }
                 // The new device's clock: past that refusal, it gives no reading before the server's clock has moved on.
                 val lateClock: () -> Long = {
                     val at = refusedAt.get()
@@ -191,10 +193,7 @@ class DeviceLinkPaceTest {
                             HttpResponse.BodyHandlers.ofString())
                         if (r.statusCode() == 429) break
                     }
-                    armed.set(true)
-                    Await.until("the new device's next check to be refused", 60_000, { "the proxy: ${p.timed}" }) {
-                        synchronized(p.timed) { p.timed.lastOrNull()?.takeIf { it.endsWith("-> 429") } }
-                    }
+                    awaitARefusedCheck(p)
                     waitOutTheNamedTime(s, p)
                 }
                 assertTrue(refusedAt.get() >= 0, "the new device's check was refused: ${p.timed}")
@@ -208,19 +207,35 @@ class DeviceLinkPaceTest {
     }
 
     /**
-     * The time the server named for the new device's refused check (the 429 the proxy passed last) passes on the clock the
-     * server and both devices go by: the clock moves a second at a time until the new device asks again. Never one move of
-     * the named time: the proxy shows the 429 once its answer is sent, which can be before the new device has read it and
-     * taken its wait from the clock, and a move made then falls inside that wait, which then never ends. The clock moves
-     * a second every [Await.POLL_MS] times [PROBES_A_SECOND] of real time (a minute's wait in about fifteen seconds), and
-     * at most [MOST_MOVED_MS], within the link's own time.
+     * Until the proxy has passed one of the new device's checks refused as too many: any of them, not only the last
+     * request, and whether it came before the person's own checks were done or after.
+     */
+    private fun awaitARefusedCheck(p: LyingProxy) {
+        Await.until("the new device's check to be refused", 60_000, { "the proxy: ${p.timed}" }) {
+            synchronized(p.timed) { p.timed.lastOrNull { it.isARefusedCheck() } }
+        }
+    }
+
+    private fun String.isARefusedCheck() = contains("/poll ") && endsWith("-> 429")
+
+    /**
+     * The time the server named for the new device's refused check passes on the clock the server and both devices go by:
+     * the clock moves a second at a time until the proxy has passed a request of the new device after its last refused
+     * check (a check refused again keeps the clock moving). Never one move of the named time: the proxy shows the 429 once
+     * its answer is sent, which can be before the new device has read it and taken its wait from the clock, and a move
+     * made then falls inside that wait, which then never ends. The clock moves a second every [Await.POLL_MS] times
+     * [PROBES_A_SECOND] of real time (a minute's wait in about fifteen seconds), and at most [MOST_MOVED_MS], within the
+     * link's own time.
      */
     private fun waitOutTheNamedTime(s: TestServer, p: LyingProxy) {
-        val passed = synchronized(p.timed) { p.timed.size }
         var moved = 0L
         var probes = 0
         Await.until("the new device to ask again once the server's wait had passed", 120_000, { "the clock moved $moved ms; the proxy: ${p.timed}" }) {
-            if (synchronized(p.timed) { p.timed.size > passed }) Unit
+            val askedAgain = synchronized(p.timed) {
+                val refused = p.timed.indexOfLast { it.isARefusedCheck() }
+                refused >= 0 && p.timed.size > refused + 1
+            }
+            if (askedAgain) Unit
             else {
                 if (probes++ % PROBES_A_SECOND == 0 && moved < MOST_MOVED_MS) { s.advance(1000); moved += 1000 }
                 null

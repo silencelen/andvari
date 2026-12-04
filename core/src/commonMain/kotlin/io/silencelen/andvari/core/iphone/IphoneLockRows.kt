@@ -100,9 +100,14 @@ internal object IphoneLockRows {
     /**
      * The sign-out: while its question is closed, the quiet press that opens it; while it is open, the question in the
      * press's place ([IphoneAskRows.signOutAsk]); while a switch's question is open, nothing. The press is [pressId], the
-     * question [askId] with its own rows under it; the lock screen and the open vault's Settings page draw it alike.
+     * question [askId] with its own rows under it; the lock screen and the open vault's Settings page draw it alike, save
+     * that Settings hands the content's state as [settings] and the engine's busy as [appBusy], with which the question
+     * draws its press to the backup file of a stopped copy.
      */
-    internal fun signOut(form: IphoneForm, pressId: String, askId: String, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
+    internal fun signOut(
+        form: IphoneForm, pressId: String, askId: String, enabled: Boolean, actions: IphoneActions,
+        settings: io.silencelen.andvari.core.app.content.ContentState? = null, appBusy: Boolean = true,
+    ): List<IphoneRow> {
         val label = IphoneSentences.placeholder(IphonePlaceholder.SIGN_OUT)
         val shown = actions.signOutAskShown
         if (shown.switching) return emptyList()
@@ -110,7 +115,7 @@ internal object IphoneLockRows {
             val title = IphoneSentences.placeholder(IphonePlaceholder.SIGN_OUT_CONFIRM)
             val body = IphoneSentences.placeholder(IphonePlaceholder.SIGN_OUT_BODY)
             val dismiss = IphoneSentences.placeholder(IphonePlaceholder.STAY_SIGNED_IN)
-            return listOfNotNull(IphoneAskRows.signOutAsk(form, askId, title, null, enabled, actions, body, dismiss))
+            return listOfNotNull(IphoneAskRows.signOutAsk(form, askId, title, null, enabled, actions, body, dismiss, settings, appBusy))
         }
         return listOf(
             form.press(pressId, label, null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->

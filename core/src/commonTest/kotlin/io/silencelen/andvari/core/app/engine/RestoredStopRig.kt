@@ -118,6 +118,13 @@ internal object RestoredStopRig {
             if (failOpen || fileName in unreadable || fileName in markUnreadable) return null
             return caches[fileName]?.let { it.clientState(ItemStore.RESTORED_STOP) != null } ?: false
         }
+        /** What waits in a file, read as the real stores read it: without opening or making a file. */
+        override fun holdsUnsent(fileName: String, userId: String): Boolean? {
+            if (failOpen || openFails || fileName in unreadable) return null
+            val c = caches[fileName] ?: return false
+            return c.queueInOrder().isNotEmpty() || c.heldVaults().any { it.parked.isNotEmpty() }
+        }
+
         /** The next deletions fail: the file stays, and [delete] answers false. */
         var failDelete = false
         override fun delete(fileName: String): Boolean {
@@ -133,6 +140,36 @@ internal object RestoredStopRig {
         val blobs = HashMap<String, InMemoryBlobs>()
         override fun record(name: String): FillSnapshotStore = records.getOrPut(name) { InMemoryFillSnapshots() }
         override fun blobs(name: String): BlobStore = blobs.getOrPut(name) { InMemoryBlobs() }
+
+        /**
+         * Records set at rest where the run does not read them, as a platform whose own consent to keep them is off holds
+         * them (the desktop's records with "Keep me signed in" off): by name, out of [records] and [blobs].
+         */
+        val unread = HashMap<String, ByteArray>()
+        val unreadBlobs = HashMap<String, Map<String, ByteArray>>()
+
+        /** The next carries fail: what lies at rest stays there. */
+        var carryFails = false
+
+        /** Called at each carry, before anything moves. */
+        var onCarry: (() -> Unit)? = null
+
+        /** Every record and file set of [prefix] goes to rest, unread by the run. */
+        fun setAside(prefix: String) {
+            records.keys.filter { it.startsWith(prefix) }.forEach { n -> records.remove(n)?.read()?.let { unread[n] = it } }
+            blobs.keys.filter { it.startsWith(prefix) }.forEach { n -> blobs.remove(n)?.let { b -> unreadBlobs[n] = b.ids().associateWith { id -> b.get(id)!! } } }
+        }
+
+        override fun carryIntoRun(prefix: String): Boolean {
+            if (!unreadAtRest(prefix)) return true
+            onCarry?.invoke()
+            if (carryFails) return false
+            unread.keys.filter { it.startsWith(prefix) }.forEach { n -> record(n).write(unread.remove(n)!!) }
+            unreadBlobs.keys.filter { it.startsWith(prefix) }.forEach { n -> unreadBlobs.remove(n)!!.forEach { (id, b) -> blobs(n).put(id, b) } }
+            return true
+        }
+
+        override fun unreadAtRest(prefix: String): Boolean = unread.keys.any { it.startsWith(prefix) } || unreadBlobs.keys.any { it.startsWith(prefix) }
     }
 
     /**
@@ -176,6 +213,15 @@ internal object RestoredStopRig {
 
         /** The files kept, by id, as they went up (encrypted). */
         val files = HashMap<String, ByteArray>()
+
+        /** The id of every change pushed while the server answered, in the order they came, each time it came. */
+        val pushedIds = ArrayList<String>()
+
+        /** The id of every change the server took, once each: a change sent again is answered from [journal]. */
+        val takenIds = ArrayList<String>()
+
+        /** The answer to each change taken, by its id. */
+        val journal = HashMap<String, MutationResult>()
 
         /** Every pushed change is denied (kept by the device as a refused change set aside for a later pull to judge). */
         var denyPushes = false
@@ -235,16 +281,20 @@ internal object RestoredStopRig {
                 WireRoute.PUSH -> {
                     if (down) return WireResult.NoAnswer(NoAnswerKind.TRANSPORT)
                     val b = WireJson.json.decodeFromString(PushRequest.serializer(), bodyJson!!)
+                    pushedIds += b.mutations.map { it.mutationId }
                     val omit = omitDisplacedOnce.also { omitDisplacedOnce = false }
                     val results = b.mutations.map { m ->
                         if (denyPushes) return@map MutationResult(m.mutationId, MutationStatus.DENIED)
+                        // A change sent again under its id is answered from the journal, as the server does: taken once.
+                        journal[m.mutationId]?.let { return@map it }
                         rev++
                         items.removeAll { it.itemId == m.itemId }
                         val up = m.item
                         items += SyncItem(m.itemId, m.vaultId, rev, instance.now, instance.now, m.op == MutationOp.DELETE, false,
                             up?.formatVersion ?: 1, up?.attachmentIds.orEmpty(), up?.blob)
-                        if (omit) MutationResult(m.mutationId, MutationStatus.CONFLICT, rev, serverItemOmitted = true)
-                        else MutationResult(m.mutationId, MutationStatus.APPLIED, rev)
+                        takenIds += m.mutationId
+                        (if (omit) MutationResult(m.mutationId, MutationStatus.CONFLICT, rev, serverItemOmitted = true)
+                        else MutationResult(m.mutationId, MutationStatus.APPLIED, rev)).also { journal[m.mutationId] = it }
                     }
                     WireResult.Ok(decode(WireJson.json.encodeToString(PushResponse.serializer(), PushResponse(rev, results))), 200)
                 }

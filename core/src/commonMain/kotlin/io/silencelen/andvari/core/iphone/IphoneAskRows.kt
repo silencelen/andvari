@@ -30,10 +30,16 @@ internal object IphoneAskRows {
      * the second step's yes asks nothing until that step has been on show for its hold
      * ([IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS]); the yes stays enabled meanwhile. The no closes the question and is
      * always enabled; it says [dismiss] at every step, else the engine's cancel word. Every id starts with [id].
+     *
+     * Drawn with the vault open ([settings], the state of the content Settings is drawn for), on the first step over a
+     * check that asks about the backup file of a stopped copy ([io.silencelen.andvari.core.app.SignOutCheck.restoredLine]):
+     * the backup press ([IphonePlaceholder.EXPORT_BACKUP]) directly under that line, as Android draws it, in the second style and
+     * enabled as Settings' own Backup press is ([IphoneVaultRows.backupEnabled] of [appBusy] and [settings]). Its tap
+     * opens the backup export ([IphoneActions.backupBeforeSignOut]); the question closes with it and nothing is deleted.
      */
     fun signOutAsk(
         form: IphoneForm, id: String, label: IphoneText, warning: IphoneText?, enabled: Boolean, actions: IphoneActions,
-        body: IphoneText? = null, dismiss: IphoneText? = null,
+        body: IphoneText? = null, dismiss: IphoneText? = null, settings: ContentState? = null, appBusy: Boolean = true,
     ): IphoneRow.Ask? {
         val state = actions.signOutAskShown
         if (state.switching) return null
@@ -45,7 +51,17 @@ internal object IphoneAskRows {
         val rows = ArrayList<IphoneRow>()
         if (first && !unopenable && body != null) rows += IphoneRow.Line("$id.body", body, IphoneLineLook.PLAIN)
         if (first && !unopenable && warning != null) rows += IphoneRow.Line("$id.warning", warning, IphoneLineLook.ERROR)
-        words.lines.forEachIndexed { i, line -> rows += IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN) }
+        // The line about the backup file stands first among the words' lines; the way to the backup stands right under it.
+        val backupUnder = first && !unopenable && settings != null && state.check?.restoredLine != null
+        words.lines.forEachIndexed { i, line ->
+            rows += IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN)
+            if (i == 0 && backupUnder && settings != null) {
+                val backupEnabled = IphoneVaultRows.backupEnabled(appBusy, settings)
+                rows += form.press("$id.backup", IphoneSentences.placeholder(IphonePlaceholder.EXPORT_BACKUP), null, IphonePressStyle.SECOND, backupEnabled, false, emptyList()) { _, run ->
+                    actions.backupBeforeSignOut { run.done() }
+                }
+            }
+        }
         val sendFirst = state.check?.sendFirstLabel
         if (first && sendFirst != null && !state.sending) {
             rows += form.press("$id.sendFirst", IphoneText.of(sendFirst), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->

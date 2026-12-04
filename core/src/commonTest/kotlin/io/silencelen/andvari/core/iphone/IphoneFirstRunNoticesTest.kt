@@ -36,6 +36,7 @@ class IphoneFirstRunNoticesTest {
     private val late = "firstRun.lateRecovery"
     private val deleted = "firstRun.accountDeleted"
     private val unknown = "firstRun.deletionUnknown"
+    private val saved = "firstRun.savedSignInUnreadable"
     private val invite = "firstRun.invite"
     private val choices = setOf(invite, "firstRun.createAccount", "firstRun.ownServer", "firstRun.gap", "firstRun.signIn", "firstRun.resumeHelp")
 
@@ -147,8 +148,8 @@ class IphoneFirstRunNoticesTest {
     }
 
     /** A first screen after "Sign in again" from a session this phone could not confirm, the account kept signed out. */
-    private fun notConfirmedBed(): RowsBed {
-        val b = RowsBed(FakeScene.LOCKED)
+    private fun notConfirmedBed(unreadable: () -> Boolean = { false }): RowsBed {
+        val b = RowsBed(FakeScene.LOCKED, unreadable)
         b.api.fake.script.sessionNotConfirmed()
         b.api.fake.signInAgain(assertNotNull(b.api.snapshot.locked, "the bed: locked"))
         b.m.onSnapshot(b.api.snapshot)
@@ -275,8 +276,8 @@ class IphoneFirstRunNoticesTest {
     }
 
     /**
-     * Attack: a row for the wiped kit's way out or the offer to forget an unknown deletion, or the held operator account
-     * drawn as anything but its own notice with its one action.
+     * Attack: a row for the offer to forget an unknown deletion, the held operator account drawn as anything but its own
+     * notice with its one action, or the wiped kit's notice and way out under any ids but their own.
      */
     @Test
     fun nothingIsDrawnForWhatThisScreenDoesNotDrawYet() {
@@ -295,8 +296,168 @@ class IphoneFirstRunNoticesTest {
         val n = b.row<IphoneRow.Notice>(l, unknown)
         assertNull(n.action, "no offer beside it")
         assertEquals("$unknown.dismiss", assertNotNull(n.dismiss).id, "its close")
-        val other = ids(b, l).filter { it !in choices }.map { if (it.startsWith("$heldRow.remove.")) "$heldRow.remove" else it }
+        val wiped = ids(b, l).filter { it.startsWith("frame.kitWiped.") || it.startsWith("firstRun.kitWiped.") }
+        assertTrue(wiped.any { it.startsWith("firstRun.kitWiped.") && it.endsWith(".signOut") }, "the wiped kit's way out under its own ids: $wiped")
+        val other = ids(b, l).filter { it !in choices && it !in wiped }.map { if (it.startsWith("$heldRow.remove.")) "$heldRow.remove" else it }
         assertEquals(listOf(heldRow, "$heldRow.remove", unknown, "$unknown.dismiss"), other, "nothing else is new (the action's id read by its prefix)")
+        b.crashes.none()
+    }
+
+    /** The text a row shows, where it shows one. */
+    private fun textOf(r: IphoneRow): IphoneText? = when (r) {
+        is IphoneRow.Notice -> r.text
+        is IphoneRow.Line -> r.text
+        is IphoneRow.Title -> r.text
+        is IphoneRow.Press -> r.label
+        else -> null
+    }
+
+    /** The rows of [l] that are the saved sign-in's notice or say its line, under any id. */
+    private fun savedRows(b: RowsBed, l: IphoneRowList): List<IphoneRow> = b.all(l).filter {
+        "savedSignIn" in it.id || (textOf(it) as? IphoneText.Ph)?.placeholder == IphonePlaceholder.SAVED_SIGN_IN_UNREADABLE
+    }
+
+    /** The ids of [l] with the saved sign-in's left out. */
+    private fun withoutSaved(b: RowsBed, l: IphoneRowList): List<String> = ids(b, l).filter { !it.startsWith(saved) }
+
+    /** Attack: the notice missing, in another line, without its close, out of the other app's place, or drawn while the model says nothing. */
+    @Test
+    fun theSavedSignInNoticeStandsAtItsPlaceWhileTheModelSaysSo() {
+        val off = RowsBed(FakeScene.FIRST_RUN)
+        val before = top(off.screens.rows)
+        assertFalse(off.m.savedSignInUnreadable.value, "the bed: the model says nothing")
+        assertTrue(savedRows(off, off.screens.rows).isEmpty(), "nothing of it while the model says nothing")
+        off.crashes.none()
+
+        var unreadable = true
+        val b = RowsBed(FakeScene.FIRST_RUN) { unreadable }
+        assertTrue(b.m.savedSignInUnreadable.value, "the bed: the model says so")
+        val n = alone(b, saved, before)
+        assertEquals(IphonePlaceholder.SAVED_SIGN_IN_UNREADABLE, assertIs<IphoneText.Ph>(n.text, "its line").placeholder, "its line")
+        assertEquals(assertIs<IphoneText.Ph>(IphoneSentences.savedSignInUnreadable(true)).placeholder, assertIs<IphoneText.Ph>(n.text).placeholder, "the sentence of the model's notice")
+        assertEquals(IphoneTone.PLAIN, n.tone, "plain")
+        val close = assertNotNull(n.dismiss)
+        assertEquals(IphonePlaceholder.DISMISS, assertIs<IphoneText.Ph>(close.label, "its close's label").placeholder, "its close says so")
+        assertEquals(IphonePressStyle.QUIET, close.style, "a quiet press, as the other app's")
+
+        // Every notice that can stand beside it: the other app's order.
+        says(b, n = FirstRunNotice.SIGNED_OUT_BY_SERVER, d = AccountDeletedNotice("ada@example.com", label), u = DeletionOutcomeUnknownNotice("ada@example.com", label))
+        lateSaid(b, LateRecoveryResult.REFUSED)
+        val l = b.screens.rows
+        assertEquals(listOf(notice, saved, late, deleted, unknown), notices(l).map { it.id }, "the other app's order")
+        val all = ids(b, l)
+        assertEquals(all.size, all.toSet().size, "every id its own: $all")
+        assertEquals(listOf(saved, "$saved.dismiss"), all.filter { it.startsWith(saved) }, "the notice and its close once")
+
+        // The model no longer says so: nothing of it, and every other row as it was.
+        unreadable = false
+        b.m.onSnapshot(b.api.snapshot)
+        assertFalse(b.m.savedSignInUnreadable.value, "the bed: the model says nothing")
+        val after = b.screens.rows
+        assertTrue(savedRows(b, after).isEmpty(), "nothing of it: ${ids(b, after)}")
+        assertEquals(withoutSaved(b, l), ids(b, after), "the other rows as they were")
+        b.crashes.none()
+    }
+
+    /** Attack: the notice drawn on the sign-in choice, the lock screen, the open vault or in the frame, or drawn twice. */
+    @Test
+    fun theSavedSignInNoticeIsDrawnOnTheFirstScreenOnly() {
+        var firsts = 0
+        var others = 0
+        for (scene in FakeScene.entries) {
+            val b = RowsBed(scene) { true }
+            val l = b.screens.rows
+            val drawn = savedRows(b, l).map { it.id }
+            if (b.api.snapshot.entry is EntryScreen.FirstRun) {
+                assertEquals(listOf(saved, "$saved.dismiss"), drawn, "$scene: on the first screen, once")
+                firsts++
+            } else {
+                assertTrue(drawn.isEmpty(), "$scene: nothing of it: $drawn")
+                others++
+            }
+            b.crashes.none()
+        }
+        assertTrue(firsts > 0 && others > 0, "the bed: first screens and others were seen ($firsts, $others)")
+
+        // From the first screen to the sign-in choice: it goes with the screen.
+        val b = RowsBed(FakeScene.FIRST_RUN) { true }
+        assertEquals(1, notices(b.screens.rows).count { it.id == saved }, "the bed: on the first screen")
+        b.screens.actions.openSignIn(firstRun(b))
+        b.m.onSnapshot(b.api.snapshot)
+        assertIs<EntryScreen.SignInChoice>(b.api.snapshot.entry, "the bed: the sign-in choice")
+        assertTrue(savedRows(b, b.screens.rows).isEmpty(), "nothing of it on the sign-in choice: ${b.all(b.screens.rows).map { it.id }}")
+        b.crashes.none()
+    }
+
+    /** Attack: a close that does not reach the model, a watcher not told, the notice back at the next drawing, or a kept tap that acts or throws. */
+    @Test
+    fun itsCloseAsksTheModelOnceAndTheScreenIsDrawnAgainWithoutIt() {
+        val b = RowsBed(FakeScene.FIRST_RUN) { true }
+        val kept = assertNotNull(b.row<IphoneRow.Notice>(b.screens.rows, saved).dismiss, "its close")
+        // The engine busy: the close stays, as the other app's (it asks only the model).
+        b.api.fake.script.holdNext()
+        b.crashes.scope.launch { b.api.fake.openAppLink("andvari://held") }
+        assertTrue(b.api.snapshot.busy, "the bed: the engine is busy")
+        assertTrue(assertNotNull(b.row<IphoneRow.Notice>(b.screens.rows, saved).dismiss).enabled, "enabled while the engine is busy")
+        val from = b.parts.size
+
+        kept.tap.press(emptyMap())
+        assertFalse(b.m.savedSignInUnreadable.value, "the model was asked")
+        assertEquals(1, b.parts.drop(from).count { it == IphoneScreenPart.SAVED_SIGN_IN_UNREADABLE }, "the watcher told once: ${b.parts.drop(from)}")
+        assertTrue(savedRows(b, b.screens.rows).isEmpty(), "gone at the next drawing")
+
+        // A new snapshot while the file still cannot be read: it stays closed.
+        b.m.onSnapshot(b.api.snapshot)
+        assertFalse(b.m.savedSignInUnreadable.value, "it stays closed")
+        assertTrue(savedRows(b, b.screens.rows).isEmpty(), "not back")
+
+        val told = b.parts.size
+        kept.tap.press(emptyMap())
+        assertEquals(told, b.parts.size, "a second tap of the kept close changes nothing: ${b.parts.drop(told)}")
+        assertFalse(b.m.savedSignInUnreadable.value, "still closed")
+        assertTrue(savedRows(b, b.screens.rows).isEmpty(), "nothing of it")
+        b.crashes.none()
+    }
+
+    /** Attack: the held account's card, the wiped kit's way out or the unknown deletion moved, lost or sharing an id once the notice stands. */
+    @Test
+    fun theSavedSignInNoticeStandsAfterTheWipedKitsWayOutAndLeavesTheRestAsItWas() {
+        var unreadable = true
+        val b = notConfirmedBed { unreadable }
+        keptSignOutStands(b)
+        b.api.fake.script.heldAsOperator = FakeScript.HeldOperator("held@example.com", "Held", "https://held.example.com", 0)
+        says(b, u = DeletionOutcomeUnknownNotice("ada@example.com", label))
+        val l = b.screens.rows
+        val heldRow = "firstRun.heldOperator"
+        assertEquals(listOf(heldRow, saved, unknown), notices(l).map { it.id }, "the held account, the notice, the unknown deletion")
+        val all = ids(b, l)
+        assertEquals(all.size, all.toSet().size, "every id its own: $all")
+        val way = all.indexOfFirst { it.startsWith("firstRun.kitWiped.") && it.endsWith(".signOut") }
+        assertTrue(way >= 0, "the bed: the wiped kit's way out: $all")
+        assertTrue(all.indexOf(heldRow) < way && way < all.indexOf(saved) && all.indexOf("$saved.dismiss") < all.indexOf(unknown), "after the way out, before the unknown deletion: $all")
+
+        unreadable = false
+        b.m.onSnapshot(b.api.snapshot)
+        assertEquals(withoutSaved(b, l), ids(b, b.screens.rows), "the other rows as they were")
+        b.crashes.none()
+    }
+
+    /** Attack: an account's address or a part of it in the notice's ids, its line or its close. */
+    @Test
+    fun theSavedSignInNoticeHoldsNothingOfAnAccount() {
+        val b = notConfirmedBed { true }
+        b.api.fake.script.heldAsOperator = FakeScript.HeldOperator("held@example.com", "Held", "https://held.example.com", 0)
+        says(b, d = AccountDeletedNotice("ada@example.com", label))
+        val kept = assertNotNull(assertNotNull(b.api.snapshot.keptSignedOut, "the bed: an account kept here").email, "the bed: its address")
+        val addresses = listOf(kept, "held@example.com", "ada@example.com")
+        val rows = savedRows(b, b.screens.rows)
+        assertEquals(listOf(saved, "$saved.dismiss"), rows.map { it.id }, "the bed: the notice stands")
+        for (r in rows) {
+            assertTrue(addresses.none { it in r.id } && '@' !in r.id, "${r.id}: no account in its id")
+            val t = assertIs<IphoneText.Ph>(textOf(r), "${r.id}: a line of its own")
+            assertTrue(t.args.isEmpty(), "${r.id}: it names nothing: ${t.args}")
+            assertTrue(addresses.none { it in t.shown() }, "${r.id}: no account in what it shows")
+        }
         b.crashes.none()
     }
 }

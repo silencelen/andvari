@@ -19,6 +19,7 @@ import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.ForgetUnknownDeletion
 import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceSnapshot
+import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.KitConfirmResult
 import io.silencelen.andvari.core.app.KitRecoverResult
@@ -2052,6 +2053,17 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         model.signOutAskOpenNow?.sendFirst()
     }
 
+    /**
+     * The backup press of the confirmation held open: where it still offers the backup file ([SignOutAsk.backupHolds]),
+     * the backup export opens as Settings' own Backup press opens it ([openExport]), and that opening closes the
+     * confirmation with Settings' other questions; nothing is signed out or deleted, and the confirmation does not come
+     * back when the export closes. Nothing while none is open or it no longer offers it; [answer] gets null then.
+     */
+    fun backupBeforeSignOut(answer: (ActionResult?) -> Unit) {
+        if (model.signOutAskOpenNow?.backupHolds() != true) return answer(null)
+        openExport(io.silencelen.andvari.core.app.ExportKind.BACKUP, answer)
+    }
+
     /** The opening tried again from the confirmation held open ([SignOutAsk.tryAgain]); nothing while none is open. */
     fun tryOpeningBeforeSignOut() {
         model.signOutAskOpenNow?.tryAgain()
@@ -2112,6 +2124,17 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun revokeLink(linkId: String, answer: (PlainResult?) -> Unit) =
         answerOnce(answer) { after -> model.revokeLinkAnswering(linkId, after) }
 
+    /**
+     * A link someone sent, scanned or pasted on the Links page, handed to the engine as from [source]
+     * ([IphoneTrustModel.openSentLinkAnswering]): only an invite is acted on; a device link and a recovery kit are refused
+     * and start nothing. [answer] gets the engine's answer, or null where nothing was asked or the answer came late.
+     */
+    fun openSentLink(payload: String, source: PayloadSource, answer: (InviteResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openSentLinkAnswering(payload, source, after) }
+
+    /** The number of the Links page's opening drawn now, for the ids of the rows that open a link ([IphoneTrustModel.linksOpening]). */
+    val linksOpening: Long get() = model.linksOpening()
+
     /** The model's number of the waiting share [share], for its rows' ids ([IphoneTrustModel.linksShareNumber]). */
     fun linksShareNumber(share: PendingShareRow): Long = model.linksShareNumber(share)
 
@@ -2121,6 +2144,35 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
 
     /** Close on the Links page: the engine's links screen closes ([IphoneTrustModel.closeLinksOnPage]). */
     fun closeLinks() = model.closeLinksOnPage()
+
+    /** The lifetime chosen on the Links page for a link to make, in minutes ([IphoneTrustModel.linksMinutes]). */
+    val linksMinutes: Int get() = model.linksMinutes()
+
+    /** Choose the lifetime of [minutes] for a link to make ([IphoneTrustModel.chooseLinksMinutes]). */
+    fun chooseLinksMinutes(minutes: Int) = model.chooseLinksMinutes(minutes)
+
+    /** The model's number of the account's vault [vaultId] on the Links page, for its rows' ids ([IphoneTrustModel.linksVaultNumber]). */
+    fun linksVaultNumber(vaultId: String): Long = model.linksVaultNumber(vaultId)
+
+    /** The role the vault of number [number] would give while drawn [ticked] ([IphoneTrustModel.linksVaultRole]). */
+    fun linksVaultRole(number: Long, ticked: Boolean): MemberRole? = model.linksVaultRole(number, ticked)
+
+    /** Switch the role of the ticked vault of number [number] ([IphoneTrustModel.switchLinksVaultRole]). */
+    fun switchLinksVaultRole(number: Long) = model.switchLinksVaultRole(number)
+
+    /** Whether Close on the Links page may be pressed ([IphoneTrustModel.linksClosable]). */
+    val linksClosable: Boolean get() = model.linksClosable()
+
+    /**
+     * Make on the Links page: a connect link of what the page shows at the tap, [ticked] reading the form's tick of each
+     * vault by its number ([IphoneTrustModel.makeConnectLinkAnswering]).
+     */
+    fun makeConnectLink(ticked: (Long) -> Boolean, answer: (IntentResult?) -> Unit) =
+        answerOnce(answer) { after -> model.makeConnectLinkAnswering(ticked, after) }
+
+    /** The invitation press on the Links page: an invitation of the in-person lifetime ([IphoneTrustModel.makeInvitationAnswering]). */
+    fun makeInvitation(answer: (IntentResult?) -> Unit) =
+        answerOnce(answer) { after -> model.makeInvitationAnswering(after) }
 
     // ---- what a screen draws: each the model's value as it stands ----
 
@@ -2144,6 +2196,9 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     val forgetServerAsked: IphoneTrustModel.ForgetServerAsk? get() = model.forgetServerAsked.value
     val forgetOtherServerAsked: IphoneTrustModel.ForgetOtherServerAsk? get() = model.forgetOtherServerAsked.value
     val nameAsk: NameAsk? get() = model.nameAsk.value
+
+    /** The answer whose line, with its way out, the frame draws on the screen of [s] ([IphoneFrameRows.saidResult]). */
+    internal fun frameSaidResult(s: AppSnapshot): IntentResult? = IphoneFrameRows.saidResult(model, s)
 
     // ---- one answer for every call ----
 

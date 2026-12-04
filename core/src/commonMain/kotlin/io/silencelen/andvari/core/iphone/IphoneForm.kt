@@ -121,6 +121,31 @@ internal class IphoneForm(
         return mark
     }
 
+    /**
+     * The notice of a wiped kit [noticeMark] was last asked for, and the mark it was given: one slot, as for a journey,
+     * so that the form holds nothing of a notice once none is on show.
+     */
+    private var notice: Any? = null
+    private var noticeNumber = 0L
+
+    /**
+     * The mark of [of], the notice of a wiped kit on show ([io.silencelen.andvari.core.app.AppSnapshot.kitWiped]), for
+     * the ids of its rows: the same while [of] is the very object asked for last, and a number never given before once
+     * another object is asked for, so that two notices with the same words never share a mark. Compared by identity
+     * only; never the account it names. Null for no notice, which lets go of the one held.
+     */
+    fun noticeMark(of: Any?): Long? {
+        if (of == null) {
+            notice = null
+            return null
+        }
+        if (of !== notice) {
+            notice = of
+            noticeNumber++
+        }
+        return noticeNumber
+    }
+
     /** The ids the newest list draws as an echoed input and as an enabled tick: only these take [typed] and [tick]. */
     private var echoIds: Set<String> = emptySet()
     private var tickIds: Set<String> = emptySet()

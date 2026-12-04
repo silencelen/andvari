@@ -27,6 +27,22 @@ interface KeptStorage {
 
     /** The set-aside files of [name] (made when first written). */
     fun blobs(name: String): BlobStore
+
+    /**
+     * The records and files whose names start with [prefix] that lie at rest where this run does not read them (a
+     * platform that keeps them in memory while its own consent to keep data at rest is off), carried into what [record]
+     * and [blobs] hand this run, and then removed from rest. True when none of them is left at rest unread, also where
+     * there were none; false where one could not be carried: it stays at rest as it is. The default: the records are
+     * read where they lie, so there is nothing to carry.
+     */
+    fun carryIntoRun(prefix: String): Boolean = true
+
+    /**
+     * Whether records or files whose names start with [prefix] that hold something to finish (a kept move, a kept save or
+     * its files, a restore record) lie at rest where this run does not read them. A store that cannot tell answers true.
+     * The default: none.
+     */
+    fun unreadAtRest(prefix: String): Boolean = false
 }
 
 /**
@@ -504,6 +520,21 @@ class ContentStores(
     fun holdsKeptInMemory(origin: String, userId: String): Boolean {
         val h = memory[ItemCacheNames.keptPrefix(crypto, origin, userId)] ?: return false
         return h.keptSaves.bytes != null || h.moves.bytes != null
+    }
+
+    /**
+     * The account's records that lie at rest unread by this run ([KeptStorage.carryIntoRun]) carried into the records an
+     * opening of [userId] at [origin] reads, before that opening's own copy at rest goes: true when none is left behind.
+     */
+    fun carryIntoRun(origin: String, userId: String): Boolean = synchronized(restoreLock) {
+        val d = disk ?: return@synchronized true
+        runCatching { d.carryIntoRun(ItemCacheNames.keptPrefix(crypto, origin, userId)) }.getOrDefault(false)
+    }
+
+    /** Whether records of [userId] at [origin] that hold something to finish lie at rest unread by this run ([KeptStorage.unreadAtRest]). */
+    fun unreadAtRest(origin: String, userId: String): Boolean {
+        val d = disk ?: return false
+        return runCatching { d.unreadAtRest(ItemCacheNames.keptPrefix(crypto, origin, userId)) }.getOrDefault(true)
     }
 
     /** True while the records of [userId] at [origin] are held in memory (tests, and a host's diagnostics). */

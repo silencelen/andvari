@@ -88,10 +88,20 @@ class DesktopHome(
 
     val cacheDir: File = File(dir, "vault-cache")
 
-    val cacheFiles = OptInCacheFiles(cacheDir, root) { keepNow() }
+    private val contentDir = File(dir, "content")
 
-    /** What a lock cuts short, under the same opt-in ([DesktopContentStores]). */
-    val content = DesktopContentStores(File(dir, "content"), wipeAtStart = keepAtStart == Keep.OFF, within = root) { keepNow() == Keep.ON }
+    /** A copy holds changes never sent also where its kept records on disk hold something to finish ([keptRecordsHold]). */
+    val cacheFiles = OptInCacheFiles(cacheDir, root, keptHolds = { copy -> keptRecordsHold(contentDir, OptInCacheFiles.keptPrefixOf(copy)) }) { keepNow() }
+
+    /**
+     * What a lock cuts short, under the same opt-in ([DesktopContentStores]). A start with the switch off keeps the
+     * records of the copies that stay ([OptInCacheFiles.spared]); an opening with it off carries its own account's.
+     */
+    val content = DesktopContentStores(
+        contentDir, wipeAtStart = keepAtStart == Keep.OFF, within = root,
+        spareAtStart = { if (keepAtStart == Keep.OFF) cacheFiles.spared() else emptySet() },
+        carryAllowed = { keepNow() == Keep.OFF },
+    ) { keepNow() == Keep.ON }
 
     /**
      * An account other than the one the switch belongs to is open (the kept one could not be
@@ -103,6 +113,8 @@ class DesktopHome(
         if (foreign == on) return
         foreign = on
         if (on) {
+            // The copies opened so far are the kept account's, not the one open now.
+            cacheFiles.newOwner()
             consentWithdrawn()
             secureFile.withdrawWrittenThisRun()
         }
@@ -110,7 +122,7 @@ class DesktopHome(
 
     init {
         if (keepAtStart == Keep.OFF) {
-            cacheFiles.deleteAll()
+            cacheFiles.deleteAll(cacheFiles.spared())
             secureFile.deleteUnread()
         }
     }
@@ -129,13 +141,17 @@ class DesktopHome(
         // composing the vault again) finds it there; then the switch reads as off; then core is told, before any file
         // is deleted, so an open vault moves to memory with what is queued; and only then do the files go.
         if (!on) content.carryToMemory()
-        // The person switched it on for the account open: it is that account's now, not another's.
+        // The person switched it on for the account open: it is that account's now, not another's, and the copies
+        // opened for another account before are not its own.
         if (on) foreign = false
+        if (on && account != prefs.keptFor) cacheFiles.newOwner()
         prefs.write(on, if (on) account else null, plainFile)
         if (!on) consentWithdrawn()
         secureFile.keepChanged(on)
-        content.keepChanged(on)
-        if (!on) cacheFiles.deleteAll()
+        // Another account's copy that holds changes never sent stays, with its kept records ([OptInCacheFiles.spared]).
+        val spared = if (on) emptySet() else cacheFiles.spared()
+        content.keepChanged(on, spared)
+        if (!on) cacheFiles.deleteAll(spared)
     }
 
     /**
@@ -286,7 +302,13 @@ internal fun moveCopyWithoutReplacing(from: String, to: String): Boolean {
  * this computer, memory otherwise; a copy whose mark says it stopped is its file whatever the switch says. Core makes a
  * cache a file only where the server's policy allows it as well.
  */
-class OptInCacheFiles(private val dir: File, private val within: File, private val keep: () -> Keep) : VaultCacheFiles {
+class OptInCacheFiles(
+    private val dir: File,
+    private val within: File,
+    /** Whether the kept records of the copy (by its file name) hold something to finish: such a copy holds unsent changes too. */
+    private val keptHolds: (String) -> Boolean = { false },
+    private val keep: () -> Keep,
+) : VaultCacheFiles {
     private val files = SqliteVaultCacheFiles(dir.absolutePath, ::moveCopyWithoutReplacing) { path -> File(path).let { f -> !f.exists() || f.delete() } }
 
     /**
@@ -310,13 +332,58 @@ class OptInCacheFiles(private val dir: File, private val within: File, private v
         if (keep == Keep.ON || markOf(fileName) == true) {
             ownerOnlyDir(dir)
             ownerOnlyDatabase(File(dir, fileName))
+            if (keep == Keep.ON) synchronized(own) { own += fileName }
             return files.open(fileName, userId)
         }
-        // The switch off: a copy that is not stopped is deleted. The settings could not be read: the file is neither
-        // opened nor deleted here; this run keeps its copy in memory.
-        if (keep == Keep.OFF) deleteUnlessStopped(fileName)
+        // The switch off: a copy that is not stopped is deleted, unless it is not the switch's account's own and holds
+        // changes never sent ([spares]). The settings could not be read: the file is neither opened nor deleted here;
+        // this run keeps its copy in memory.
+        if (keep == Keep.OFF && !spares(fileName)) deleteUnlessStopped(fileName)
         return InMemoryVaultCache()
     }
+
+    /**
+     * The copies opened at rest while the switch was on in this run, by file name: the switch's account's own, whose
+     * queue core carries to memory before they go. Emptied when the switch becomes another account's ([newOwner]).
+     */
+    private val own = HashSet<String>()
+
+    /** The switch now belongs to another account, or another account is open: no copy opened so far is its own. */
+    fun newOwner() = synchronized(own) { own.clear() }
+
+    /**
+     * Whether this computer's own deletion leaves the copy [fileName]: it is not the switch's account's own ([own]) and
+     * holds changes that were never sent, or that cannot be told ([holdsUnsent]). Such a copy stays, as it is, until
+     * its own account signs out or forgets its server here (the shared code's [delete]).
+     */
+    private fun spares(fileName: String): Boolean = synchronized(own) { fileName !in own } && (holdsUnsent(fileName, "") != false || keptHolds(fileName))
+
+    /** Read from the database as it is, without its account's key; nothing is opened as a cache, made or deleted. */
+    override fun holdsUnsent(fileName: String, userId: String): Boolean? {
+        val f = File(dir, fileName)
+        if (!there(f)) return false
+        if (!SafeDelete.isRealFile(f)) return null
+        return files.unsentAt(fileName)
+    }
+
+    /**
+     * The copy [fileName] opened as it is with the switch off too, so that the shared code reads what waits in it into
+     * its own account's opening in memory before it deletes it ([open] hands a cache in memory then). Settings that
+     * cannot be read open nothing, as [open] opens nothing then; nor does a copy that is not there or not a plain file.
+     */
+    override fun openToCarry(fileName: String, userId: String): VaultCache {
+        if (keep() == Keep.UNKNOWN) throw IllegalStateException("the settings cannot be read: no copy is opened")
+        val f = File(dir, fileName)
+        if (!there(f) || !SafeDelete.isRealFile(f)) throw IllegalStateException("no copy to open as it is")
+        ownerOnlyDatabase(f)
+        return files.open(fileName, userId)
+    }
+
+    /**
+     * The copies this computer's own deletion leaves ([deleteAll]), by file name: a stopped copy, one whose mark cannot
+     * be read, and another account's that holds changes never sent or cannot tell ([spares]).
+     */
+    fun spared(): Set<String> = copies().filter { markOf(it) != false || spares(it) }.toSet()
 
     /** The engine's own deletion, which already refused a stopped copy on every road but its person's own end. */
     override fun delete(fileName: String): Boolean = files.delete(fileName)
@@ -365,24 +432,29 @@ class OptInCacheFiles(private val dir: File, private val within: File, private v
     }
 
     /**
-     * The opt-in went off, or a start found it off: every cache file goes. One Windows still holds open goes at the
-     * next start ([DesktopHome.keepAtStart]).
+     * The opt-in went off, or a start found it off: every cache file goes but the copies [kept] names ([spared], read
+     * before the content's records are wiped, so both leave the same copies). One Windows still holds open goes at the
+     * next start ([DesktopHome.keepAtStart]) where it holds no change that was never sent.
      */
-    fun deleteAll() {
-        // A stopped copy, and one whose mark cannot be read, stays with its journal files ([deleteUnlessStopped]);
-        // everything else goes as before.
-        val kept = copies().filter { markOf(it) != false }.toSet()
+    fun deleteAll(kept: Set<String> = spared()) {
+        // A copy kept stays with its journal files; everything else goes as before.
         SafeDelete.entries(dir).forEach { f ->
             val base = JOURNALS.firstOrNull { f.name.endsWith(it) }?.let { f.name.removeSuffix(it) } ?: f.name
             if (base !in kept) SafeDelete.tree(f, within)
         }
     }
 
-    private companion object {
+    companion object {
         /** A copy's database is `vault-….db` ([io.silencelen.andvari.core.client.items.ItemCacheNames.fileName]). */
-        const val COPY_PREFIX = "vault-"
-        const val COPY_SUFFIX = ".db"
-        val JOURNALS = listOf("-wal", "-shm", "-journal")
+        private const val COPY_PREFIX = "vault-"
+        private const val COPY_SUFFIX = ".db"
+        private val JOURNALS = listOf("-wal", "-shm", "-journal")
+
+        /**
+         * The prefix of the kept records beside the copy [fileName]: core names both after the same key
+         * ([io.silencelen.andvari.core.client.items.ItemCacheNames.keptPrefix]).
+         */
+        fun keptPrefixOf(fileName: String): String = "kept-" + fileName.removePrefix(COPY_PREFIX).removeSuffix(COPY_SUFFIX)
     }
 }
 

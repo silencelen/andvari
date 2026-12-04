@@ -16,13 +16,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** The model, a watcher over it that counts its calls, and the engine's fake that can be made to fault. */
-internal class RowsBed(scene: FakeScene = FakeScene.FIRST_RUN) {
+/**
+ * The model, a watcher over it that counts its calls and keeps the parts they named, and the engine's fake that can be
+ * made to fault. [unreadable]: whether the saved sign-in could not be read at the start, as the model is told.
+ */
+internal class RowsBed(scene: FakeScene = FakeScene.FIRST_RUN, unreadable: () -> Boolean = { false }) {
     val crashes = Crashes()
     val api = FaultyEngine(fake(scene))
-    val m = model(api, crashes)
+    val m = model(api, crashes, unreadable = unreadable)
     var calls = 0
-    val screens = IphoneScreens(m, crashes.scope, { calls++ })
+    val parts = ArrayList<IphoneScreenPart>()
+    val screens = IphoneScreens(m, crashes.scope, { part ->
+        calls++
+        parts += part
+    })
     /** The gallery's form: the gallery's pages and a case's own lists are built over it. */
     val form: IphoneForm get() = screens.galleryForm
 

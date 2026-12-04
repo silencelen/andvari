@@ -594,7 +594,7 @@ internal object IphoneVaultRows {
         if (IphoneRecoveryRows.offered(account)) rows += IphoneRecoveryRows.rows(form, model, account.recovery, s, contentBusy, actions)
         if (IphoneDeletionRows.offered(account)) rows += IphoneDeletionRows.rows(form, model, account.deletion, s, contentBusy, actions)
         rows += lockPress(form, s, actions, SETTINGS_LOCK)
-        rows += IphoneLockRows.signOut(form, SETTINGS_SIGN_OUT, SETTINGS_SIGN_OUT_ASK, !s.busy && !contentBusy, actions)
+        rows += IphoneLockRows.signOut(form, SETTINGS_SIGN_OUT, SETTINGS_SIGN_OUT_ASK, !s.busy && !contentBusy, actions, state, s.busy)
         return rows
     }
 

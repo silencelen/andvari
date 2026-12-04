@@ -22,7 +22,12 @@ import kotlin.test.assertTrue
 class IphoneActionsShapeTest {
     private val layer = IphoneActions::class.java
 
-    private val public: List<Method> = layer.declaredMethods.filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic }
+    /**
+     * An internal function is public in the bytecode under its own name with the module's suffix after a dollar sign;
+     * Swift never sees it. Only that suffix is left out: a public member whose name holds a dollar sign for another
+     * reason is still a call Swift can make.
+     */
+    private val public: List<Method> = layer.declaredMethods.filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && !it.name.endsWith("\$andvari_core") }
 
     /** The name Swift sees: a getter's property name, or the method's own. */
     private fun swiftName(m: Method): String =

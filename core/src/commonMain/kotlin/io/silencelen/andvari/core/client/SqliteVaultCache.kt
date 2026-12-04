@@ -501,3 +501,27 @@ internal fun sqliteRestoredStopMarked(path: String): Boolean? = runCatching {
         db.close()
     }
 }.getOrNull()
+
+/**
+ * Whether the durable cache at [path] holds changes that were never sent, as the sign-out counts them: a row of the
+ * queue (staged or not), or a change parked with a held vault. Read straight from the database, without the account's
+ * key, the account check, the migration or any table being made. False where the database holds no table at all (made
+ * empty, never written). Null where it cannot be told: the file cannot be read, it has tables but no queue, or it
+ * holds a held vault in a form older than the one that keeps parked changes as rows of their own.
+ */
+internal fun sqliteHoldsUnsent(path: String): Boolean? = runCatching {
+    val db = openSqlBox(path)
+    try {
+        val tables = db.query("SELECT name FROM sqlite_master WHERE type='table'") { it.string(0) }.filterNotNull().toSet()
+        when {
+            tables.isEmpty() -> false
+            "queue" !in tables -> null
+            db.query("SELECT seq FROM queue LIMIT 1") { it.long(0) }.isNotEmpty() -> true
+            "held_rows" in tables && db.query("SELECT n FROM held_rows WHERE kind=? LIMIT 1", "parked") { it.long(0) }.isNotEmpty() -> true
+            "held" in tables && db.query("SELECT expungeAt FROM held LIMIT 1") { it.long(0) }.isNotEmpty() && ("held_rows" !in tables || db.userVersion < 4) -> null
+            else -> false
+        }
+    } finally {
+        db.close()
+    }
+}.getOrNull()

@@ -47,6 +47,8 @@ import io.silencelen.andvari.core.app.KitScreen
 import io.silencelen.andvari.core.app.KitStep
 import io.silencelen.andvari.core.app.KitWipedNotice
 import io.silencelen.andvari.core.app.LinkCreateResult
+import io.silencelen.andvari.core.app.LinkLifetimes
+import io.silencelen.andvari.core.app.ShareChoice
 import io.silencelen.andvari.core.app.CompareScreen
 import io.silencelen.andvari.core.app.ComparisonResult
 import io.silencelen.andvari.core.app.ContactRow
@@ -65,6 +67,7 @@ import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.OwnLinkRow
 import io.silencelen.andvari.core.app.OwnNameResult
 import io.silencelen.andvari.core.app.PasswordChangeResult
+import io.silencelen.andvari.core.app.PayloadSource
 import io.silencelen.andvari.core.app.PendingSaveView
 import io.silencelen.andvari.core.app.PendingShareRow
 import io.silencelen.andvari.core.app.PersonName
@@ -5045,8 +5048,16 @@ class IphoneTrustModel(
     /** Whether the engine's links screen stands in the snapshot now; false where the snapshot cannot be read. */
     private fun linksStand(): Boolean = snapshotOrNull()?.account?.links != null
 
-    /** An ask of the Links page: the content it was asked in. One runs at a time. */
-    private class LinksAsk(val content: GuardedContent)
+    /**
+     * An ask of the Links page: the content it was asked in. One runs at a time. [remake] is set for an act that may wait
+     * for the name ([linksLinkAct]): it reads the act again from what the page shows. [allowed] is what the act's own
+     * tap checked of the snapshot beyond the page being free; the act after the name is made only while it still holds.
+     */
+    private class LinksAsk(
+        val content: GuardedContent,
+        val remake: (() -> LinkAct)? = null,
+        val allowed: (AppSnapshot) -> Boolean = { true },
+    )
 
     /** The Links page's ask made last, while it runs; null once it ended. */
     private var linksAsk: LinksAsk? = null
@@ -5074,8 +5085,43 @@ class IphoneTrustModel(
         return if (busy) null else shown
     }
 
-    /** Whether the Links page's presses may be pressed: the page stands alone and no ask of it or of the Sharing page runs. */
-    internal fun linksFree(): Boolean = !linksAsking() && !sharingAsking() && linksAlone() != null
+    /**
+     * Whether the Links page's presses may be pressed: the page stands alone, no ask of it or of the Sharing page runs,
+     * and no act of it waits for the name ([linksNameWait]).
+     */
+    internal fun linksFree(): Boolean = linksClosable() && !linksNameHeld()
+
+    /** Whether Close on the Links page may be pressed: as [linksFree], while an act of the page waits for the name too. */
+    internal fun linksClosable(): Boolean = !linksAsking() && !sharingAsking() && linksAlone() != null
+
+    /**
+     * The Links page's act that waits for the name, while the question for it stands, and the account it was asked for.
+     * It holds the page: from the tap until the question is cancelled or answered, nothing of the page that could change
+     * or repeat what is sent may be pressed. The question belongs to the page: once the page is not drawn, the content
+     * is another, another account is on show or the snapshot no longer passes what the act's tap checked
+     * ([LinksAsk.allowed]), the question closes and nothing is made ([followLinksNameWait]).
+     */
+    private var linksNameWait: LinksAsk? = null
+    private var linksNameWaitAccount: String? = null
+
+    private fun linksNameHeld(): Boolean = linksNameWait != null && nameAskFlow.value != null
+
+    /** Whether the act [wait] that waits for the name still belongs to the Links page drawn for [s]. */
+    private fun linksWaitHolds(wait: LinksAsk, s: AppSnapshot?): Boolean {
+        if (s == null || s.phase != AppPhase.UNLOCKED || !IphoneLinksRows.shows(placeOf(s), s) || !wait.allowed(s)) return false
+        return wait.content === listedContent() && linksNameWaitAccount == s.account?.accountId
+    }
+
+    /** On every snapshot: the question for the name of a Links-page act closes once that act no longer belongs to the page drawn. */
+    private fun followLinksNameWait(s: AppSnapshot) {
+        val wait = linksNameWait ?: return
+        if (nameAskFlow.value == null) {
+            linksNameWait = null
+            linksNameWaitAccount = null
+        } else if (!linksWaitHolds(wait, s)) {
+            closeAsks()
+        }
+    }
 
     /**
      * The Sharing page's press that opens the links: the engine opens its links screen ([LinksApi.openLinks]) once, by the
@@ -5122,6 +5168,30 @@ class IphoneTrustModel(
     }
 
     /**
+     * A link someone sent, scanned or pasted on the Links page: the engine opens [payload] as from [source]
+     * ([LinksApi.openInvite]), once, only while the page's presses may be pressed; a blank text asks nothing. Only an
+     * invite is acted on: on DONE the snapshot's opened link is drawn in front of the page, and any other answer is said
+     * in place. The text is handed on and kept nowhere here.
+     */
+    internal fun openSentLinkAnswering(payload: String, source: PayloadSource, after: (InviteResult) -> Unit): Job? {
+        if (payload.isBlank() || !linksFree()) return null
+        val shown = linksAlone() ?: return null
+        return linksRun(shown, { links.openInvite(payload, source) }, after)
+    }
+
+    /**
+     * The number of the Links page's opening drawn now, for the ids of the rows that open a link someone sent: it goes up
+     * whenever the page stops being drawn, is opened, or shows another account, so that a press or a scan read kept from
+     * an earlier drawing finds no row of its id and asks nothing. Never reset in this model's life.
+     */
+    private var linksOpening = 0L
+
+    /** The account the Links page's opening was counted for; null while none was. */
+    private var linksOpeningAccount: String? = null
+
+    internal fun linksOpening(): Long = linksOpening
+
+    /**
      * The numbers given to waiting shares, each by the share as a whole: its vault, its person and its role, for one
      * person can wait for two shares of one vault in two roles. A number binds to one opening of the Links page: they all
      * go whenever the page stops standing ([letGoLinksShareNumbers]), so that a press kept from an earlier opening shares
@@ -5130,17 +5200,192 @@ class IphoneTrustModel(
     private val linksShareNumbers = ArrayList<Pair<Triple<String, String, MemberRole>, Long>>()
     private var linksSharesCounted = 0L
 
-    /** Every number of the waiting shares goes: the opening of the Links page they were given in ended. */
+    /**
+     * Every number of the waiting shares goes, and with them the choices of a link to make ([letGoLinksChoices]), and the
+     * number of the page's opening goes up ([linksOpening]): the opening of the Links page they were given in ended.
+     */
     private fun letGoLinksShareNumbers() {
         linksShareNumbers.clear()
+        letGoLinksChoices()
+        linksOpening++
+        linksOpeningAccount = null
     }
 
     /**
      * On every snapshot: while the Links page is not drawn (the links closed, another screen over them, a lock, a sign-out,
-     * no vault open) the numbers of its waiting shares go.
+     * no vault open) the numbers of its waiting shares and the choices of a link to make go; the choices go too when the
+     * account on show is another than the one they were made for, and the page's opening number goes up then as well.
      */
     private fun followLinksOnShow(s: AppSnapshot) {
-        if (!IphoneLinksRows.shows(placeOf(s), s)) letGoLinksShareNumbers()
+        followLinksNameWait(s)
+        if (!IphoneLinksRows.shows(placeOf(s), s)) {
+            letGoLinksShareNumbers()
+            return
+        }
+        if (linksChoicesAccount != null && linksChoicesAccount != s.account?.accountId) {
+            letGoLinksChoices()
+        }
+        // The first drawing of an opening only notes its account; another account on show is another opening.
+        val account = s.account?.accountId
+        if (linksOpeningAccount == null) {
+            linksOpeningAccount = account
+        } else if (linksOpeningAccount != account) {
+            linksOpening++
+            linksOpeningAccount = account
+        }
+    }
+
+    // ---- making a link on the Links page ----
+
+    /** The lifetime chosen for a connect link, in minutes; the in-person one until another is chosen. */
+    private var linksMinutes: Int = LinkLifetimes.IN_PERSON_MINUTES
+
+    /**
+     * The numbers given to the account's vaults on the Links page, for their rows' ids, by vault: never reset in this
+     * model's life, let go with the opening they were given in, so that a tick kept from an earlier opening ticks nothing.
+     */
+    private val linksVaultNumbers = ArrayList<Pair<String, Long>>()
+    private var linksVaultsCounted = 0L
+
+    /**
+     * The role each ticked vault would give, by its number, where it is not the reader's. Whether a vault is ticked is
+     * the page's form's own ([IphoneLinksRows]), under an id that holds the vault's number; a role goes once its vault is
+     * drawn unticked, so that a vault ticked again gives the reader's role.
+     */
+    private val linksRoles = HashMap<Long, MemberRole>()
+
+    /** The account the choices were made for; null while none was. */
+    private var linksChoicesAccount: String? = null
+
+    /** The choices of a link to make go: the lifetime is the in-person one again, nothing is ticked, no number stands. */
+    private fun letGoLinksChoices() {
+        linksMinutes = LinkLifetimes.IN_PERSON_MINUTES
+        linksVaultNumbers.clear()
+        linksRoles.clear()
+        linksChoicesAccount = null
+    }
+
+    /** The vaults of the account the snapshot shows now, once each, in its order; empty where it cannot be read. */
+    private fun linksVaultsNow(): List<String> {
+        val vaults = snapshotOrNull()?.account?.vaults.orEmpty()
+        val seen = HashSet<String>()
+        return vaults.map { it.vaultId }.filter { seen.add(it) }
+    }
+
+    /** The vault of number [number] while it is still among the account's vaults now; null otherwise. */
+    private fun linksVaultOf(number: Long): String? {
+        val vaultId = linksVaultNumbers.firstOrNull { it.second == number }?.first ?: return null
+        return vaultId.takeIf { it in linksVaultsNow() }
+    }
+
+    /** The lifetime chosen on the Links page, in minutes. */
+    internal fun linksMinutes(): Int = linksMinutes
+
+    /** Choose [minutes] of the lifetimes the page offers ([IphoneLinksRows.lifetimes]), only while the page's presses may be pressed. */
+    internal fun chooseLinksMinutes(minutes: Int) {
+        if (minutes !in IphoneLinksRows.lifetimes || !linksFree()) return
+        linksMinutes = minutes
+    }
+
+    /**
+     * The model's own number of the vault [vaultId] on the Links page, for its rows' ids: the same while the vault stays
+     * among the account's vaults and the page stays open, never the vault's id. Numbers of vaults that left go with their ticks.
+     */
+    internal fun linksVaultNumber(vaultId: String): Long {
+        val account = snapshotOrNull()?.account?.accountId
+        if (linksChoicesAccount != account) {
+            letGoLinksChoices()
+            linksChoicesAccount = account
+        }
+        val listed = linksVaultsNow().toSet()
+        val left = linksVaultNumbers.filter { it.first != vaultId && it.first !in listed }
+        for (l in left) linksRoles.remove(l.second)
+        linksVaultNumbers.removeAll(left)
+        linksVaultNumbers.firstOrNull { it.first == vaultId }?.let { return it.second }
+        val n = ++linksVaultsCounted
+        linksVaultNumbers += vaultId to n
+        return n
+    }
+
+    /**
+     * The role the vault of number [number] would give while the page's form draws it [ticked]: the reader's unless
+     * switched; null where it is not ticked or no longer among the account's vaults, and then its switched role goes.
+     */
+    internal fun linksVaultRole(number: Long, ticked: Boolean): MemberRole? {
+        if (!ticked || linksVaultOf(number) == null) {
+            linksRoles.remove(number)
+            return null
+        }
+        return linksRoles[number] ?: MemberRole.READER
+    }
+
+    /** Switch the role of the vault of number [number] between reader and writer, only while the page's presses may be pressed. */
+    internal fun switchLinksVaultRole(number: Long) {
+        if (!linksFree() || linksVaultOf(number) == null) return
+        if (linksRoles.remove(number) == null) linksRoles[number] = MemberRole.WRITER
+    }
+
+    /**
+     * The connect link the page shows now: of the lifetime chosen now, sharing each vault still among the account's
+     * vaults whose number [ticked] answers true for, with its role, in the account's order ([LinkAct.makeConnectLink]).
+     */
+    private fun linksConnectAct(ticked: (Long) -> Boolean): LinkAct {
+        val shares = linksVaultsNow().mapNotNull { id ->
+            val number = linksVaultNumbers.firstOrNull { it.first == id }?.second ?: return@mapNotNull null
+            if (!ticked(number)) null else ShareChoice(id, linksRoles[number] ?: MemberRole.READER)
+        }
+        return LinkAct.makeConnectLink(shares, linksMinutes)
+    }
+
+    /**
+     * Make on the Links page: a connect link of what the page shows ([linksConnectAct]), [ticked] reading the form's
+     * ticks by the vaults' numbers; by the model's own road ([linksLinkAct]), so that the name is asked first where this
+     * phone keeps none, the page held meanwhile. Asked once, only while the page's presses may be pressed; once a link is
+     * made every vault takes a new number, so that nothing stays ticked, and the lifetime stays.
+     */
+    internal fun makeConnectLinkAnswering(ticked: (Long) -> Boolean, after: (IntentResult) -> Unit): Job? {
+        if (!linksFree()) return null
+        val opening = linksOpening
+        return linksLinkAct({ linksConnectAct(ticked) }) { r ->
+            // The ticks of this opening go once the link is made; a later opening's are its own.
+            if (r.done && linksOpening == opening) {
+                linksVaultNumbers.clear()
+                linksRoles.clear()
+            }
+            after(r)
+        }
+    }
+
+    /**
+     * The invitation on the Links page: an invitation of the in-person lifetime, whatever is chosen or ticked
+     * ([LinkAct.makeInvitation]), by the model's own road, once, only while the page's presses may be pressed and the
+     * links screen allows invitations. Where the name is asked first, the question closes once the links screen on show
+     * no longer allows them, and nothing is made.
+     */
+    internal fun makeInvitationAnswering(after: (IntentResult) -> Unit): Job? {
+        val allowed = { s: AppSnapshot -> s.account?.links?.invitationsAllowed == true }
+        if (!linksFree() || snapshotOrNull()?.let(allowed) != true) return null
+        return linksLinkAct({ LinkAct.makeInvitation(LinkLifetimes.IN_PERSON_MINUTES) }, allowed, after)
+    }
+
+    /**
+     * The act [act] reads by the model's own road ([startLinkAct]), marked as the Links page's one ask while the engine
+     * works on it. Where the name is asked first, the question holds the page ([linksNameWait]); the answer runs the act
+     * read again from the page through here, under the same mark ([giveOwnName]), only while [allowed] still holds.
+     */
+    private fun linksLinkAct(act: () -> LinkAct, allowed: (AppSnapshot) -> Boolean = { true }, after: (IntentResult) -> Unit): Job? {
+        val shown = linksAlone() ?: return null
+        val asked = LinksAsk(shown, act, allowed)
+        linksAsk = asked
+        val clear = { if (linksAsk === asked) linksAsk = null }
+        val job = try {
+            startLinkAct(act(), after)
+        } catch (t: Throwable) {
+            clear()
+            throw t
+        }
+        if (job == null) clear() else job.invokeOnCompletion { clear() }
+        return job
     }
 
     /** What tells waiting share [share] from every other: its vault, its person and its role. */
@@ -5183,7 +5428,9 @@ class IphoneTrustModel(
 
     /** Close on the Links page: the engine's links screen closes ([LinksApi.closeLinks]) as a plain act, only while the page's presses may be pressed. */
     internal fun closeLinksOnPage() {
-        if (!linksFree()) return
+        if (!linksClosable()) return
+        // A question for the name that the page's act waits for goes with the page.
+        if (linksNameWait != null) closeAsks()
         letGoLinksShareNumbers()
         act { links.closeLinks() }
     }
@@ -11259,6 +11506,8 @@ class IphoneTrustModel(
         forgetUnknownShownAtMs = null
         nameAskFlow.value = null
         nameAskAfter = null
+        linksNameWait = null
+        linksNameWaitAccount = null
         removeHeldAskFlow.value = false
         removeHeldFor = null
         forgetServerAskFlow.value = null
@@ -12370,6 +12619,10 @@ class IphoneTrustModel(
         nameAskFlow.value = NameAsk(act, null)
         nameAskAfter = after
         nameAskForSection = section
+        // Asked by an act of the Links page drawn now: the question holds that page and goes with it.
+        val links = linksAsk?.takeIf { it.remake != null && linksAsking() && IphoneLinksRows.shows(placeOf(s), s) }
+        linksNameWait = links
+        linksNameWaitAccount = if (links == null) null else s.account?.accountId
     }
 
     /**
@@ -12436,7 +12689,10 @@ class IphoneTrustModel(
         val ask = nameAskFlow.value ?: return
         val after = nameAskAfter ?: {}
         val section = nameAskForSection
-        if (!askHolds(AskKind.NAME) || snapshotOrNull()?.let { current(ask.act, it) } == null) {
+        val links = linksNameWait
+        if (!askHolds(AskKind.NAME) || snapshotOrNull()?.let { current(ask.act, it) } == null ||
+            (links != null && !linksWaitHolds(links, snapshotOrNull()))
+        ) {
             closeAsks()
             return
         }
@@ -12452,9 +12708,15 @@ class IphoneTrustModel(
         }
         when {
             r == OwnNameResult.DONE -> {
+                val linksHold = links != null && linksWaitHolds(links, snapshotOrNull())
                 closeAsks()
-                val act = current(ask.act, api.snapshot)
-                if (act != null) linkActAfterName(act, after, section)
+                if (links != null) {
+                    // The page that asked went while the name was kept: the name stays kept, and nothing is made.
+                    if (linksHold) linksActAfterName(links, after)
+                } else {
+                    val act = current(ask.act, api.snapshot)
+                    if (act != null) linkActAfterName(act, after, section)
+                }
             }
             r == OwnNameResult.NOT_A_NAME -> nameAskFlow.value = NameAsk(ask.act, CopyKey.LINK_NAME_NOT_A_NAME, name)
             else -> {
@@ -12464,11 +12726,23 @@ class IphoneTrustModel(
         }
     }
 
+    /**
+     * The act of the Links page that waited for the name, once the name is kept: read again from what the page shows and
+     * run under the page's own mark ([linksLinkAct]), only while the page that asked is still drawn and free of other asks.
+     */
+    private fun linksActAfterName(links: LinksAsk, after: (IntentResult) -> Unit) {
+        val remake = links.remake ?: return
+        if (linksAsking() || sharingAsking() || links.content !== listedContent()) return
+        linksLinkAct(remake, links.allowed, after)
+    }
+
     /** Close the question for the name: nothing is kept, and the act that waited is not done. */
     fun dropNameAsk() {
         if (askKind == AskKind.NAME) closeAsks()
         nameAskFlow.value = null
         nameAskAfter = null
+        linksNameWait = null
+        linksNameWaitAccount = null
     }
 
     /** The question for the name goes with the open vault, and with the opened link or the prompt its act was for. */

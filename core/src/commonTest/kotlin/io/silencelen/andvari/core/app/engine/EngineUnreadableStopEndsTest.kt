@@ -329,7 +329,8 @@ class EngineUnreadableStopEndsTest {
 
     /**
      * The twin: a copy that is not stopped and cannot be opened, the consent off, behaves as today: its mark says not
-     * stopped, so the unlock opens in memory, free, and the copy at rest goes (no copy is kept at rest).
+     * stopped, so the unlock opens in memory, free. The copy at rest stays: whether it holds changes never sent cannot
+     * be told while it cannot be opened, so it is not deleted for want of them.
      */
     @Test fun aCopyNotStoppedThatCannotBeOpenedBehavesAsBefore() = runBlocking<Unit> {
         val e = restartedLocked(stopped = false, consentOn = false)
@@ -339,7 +340,7 @@ class EngineUnreadableStopEndsTest {
         e.unlock()
         val v = assertNotNull(e.app.vault)
         assertFalse(v.keptAtRest || v.items.stoppedAtJump, "in memory, not stopped")
-        assertTrue(name in e.files.deleted, "the copy at rest goes, as where no copy is kept at rest")
+        assertFalse(name in e.files.deleted, "the copy at rest stays: what waits in it cannot be told")
         e.server.seen.clear()
         assertEquals(ActionResult.Ok, assertNotNull(e.app.content).syncQuietly())
         assertTrue(WireRoute.SYNC in e.server.seen, "it syncs")
