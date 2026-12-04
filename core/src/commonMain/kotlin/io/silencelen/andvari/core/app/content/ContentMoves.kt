@@ -110,6 +110,18 @@ internal class ContentMoves(private val store: Store) {
              * The sealed plans [rest] with those of [mine] put after them, as a plan is kept (the later one of the same
              * move stands), sealed again; null where either does not open or read.
              */
+            /**
+             * The sealed plans [rest] narrowed to those of [mine] that [rest] holds too, as [mine] holds them, sealed
+             * again. Empty where none is left; null where either does not open or read.
+             */
+            internal fun narrowed(records: LocalRecords, rest: ByteArray, mine: ByteArray): ByteArray? {
+                val there = records.opened(LocalRecords.MOVES, rest) { json.decodeFromString(serializer, it) } ?: return null
+                val here = records.opened(LocalRecords.MOVES, mine) { json.decodeFromString(serializer, it) } ?: return null
+                val left = here.filterKeys { it in there }
+                if (left.isEmpty()) return ByteArray(0)
+                return records.sealed(LocalRecords.MOVES, json.encodeToString(serializer, left))
+            }
+
             internal fun joined(records: LocalRecords, rest: ByteArray, mine: ByteArray): ByteArray? {
                 val there = records.opened(LocalRecords.MOVES, rest) { json.decodeFromString(serializer, it) } ?: return null
                 val here = records.opened(LocalRecords.MOVES, mine) { json.decodeFromString(serializer, it) } ?: return null

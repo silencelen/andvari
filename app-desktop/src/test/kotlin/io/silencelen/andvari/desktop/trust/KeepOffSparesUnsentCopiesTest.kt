@@ -136,7 +136,7 @@ class KeepOffSparesUnsentCopiesTest {
     private fun atRest(h: DesktopHome, kind: String) = File(h.dir, "content/" + kept(USER_A, kind))
 
     @Test
-    fun itsOwnAccountsOpeningTakesTheKeptRecordsIntoMemoryAndThenTheirFilesGo() {
+    fun itsOwnAccountsOpeningTakesTheKeptRecordsIntoMemoryAndTheirFilesStayUntilEachIsDone() {
         val h = startedOffWithAsRecords(root())
         val s = h.content.storage
         assertNull(s.record(kept(USER_A, ContentStores.KEPT_SAVES)).read(), "bed: unread with the switch off")
@@ -145,10 +145,88 @@ class KeepOffSparesUnsentCopiesTest {
         assertContentEquals(byteArrayOf(7), s.record(kept(USER_A, ContentStores.KEPT_SAVES)).read(), "the kept save is in this run's records")
         assertContentEquals(byteArrayOf(1), s.record(moves(USER_A)).read(), "and the move")
         assertContentEquals(byteArrayOf(8), s.blobs(kept(USER_A, ContentStores.FILES)).get(FILE_ID), "and the file")
-        for (kind in listOf(ContentStores.KEPT_SAVES, ContentStores.MOVES, ContentStores.FILES)) assertFalse(atRest(h, kind).exists(), "then $kind leaves the disk")
+        for (kind in listOf(ContentStores.KEPT_SAVES, ContentStores.MOVES, ContentStores.FILES)) assertTrue(atRest(h, kind).exists(), "$kind stays on disk until it is done")
         assertFalse(h.content.stores.unreadAtRest(ORIGIN, USER_A), "nothing is left at rest unread")
-        assertTrue(copyOf(h, USER_A).exists(), "the copy is left for the shared code, which deletes it once its queue is answered")
+        assertTrue(copyOf(h, USER_A).exists(), "the copy is left for the shared code")
         assertTrue(copyOf(h, USER_D).exists() && recordOf(h, USER_D).exists(), "another account's copy and record are not touched")
+        // Done one by one: each leaves the disk then, and what is left on disk follows what is left to do.
+        var allDone = 0
+        h.content.stores.whenNoneHeld(ORIGIN, USER_A) { allDone++ }
+        s.record(moves(USER_A)).delete()
+        assertFalse(atRest(h, ContentStores.MOVES).exists(), "the move done: its record leaves the disk")
+        assertTrue(atRest(h, ContentStores.KEPT_SAVES).exists() && atRest(h, ContentStores.FILES).exists(), "the save not yet")
+        assertTrue(s.record(kept(USER_A, ContentStores.KEPT_SAVES)).write(byteArrayOf(9)), "the save's record changes in the run")
+        assertContentEquals(byteArrayOf(7), atRest(h, ContentStores.KEPT_SAVES).readBytes(), "its file does not")
+        assertTrue(s.heldFile(kept(USER_A, ContentStores.KEPT_SAVES))!!.write(byteArrayOf(9)), "the file is written through its hold only")
+        assertContentEquals(byteArrayOf(9), atRest(h, ContentStores.KEPT_SAVES).readBytes())
+        s.blobs(kept(USER_A, ContentStores.FILES)).delete(FILE_ID)
+        assertFalse(atRest(h, ContentStores.FILES).exists(), "the file stored: it leaves the disk, its folder with it")
+        assertEquals(0, allDone, "the copy waits while the save is not done")
+        s.record(kept(USER_A, ContentStores.KEPT_SAVES)).delete()
+        assertFalse(atRest(h, ContentStores.KEPT_SAVES).exists(), "the save done: its record leaves the disk")
+        assertEquals(1, allDone, "case (4): with the last done, the copy may go")
+        assertFalse(h.content.stores.heldAtRest(ORIGIN, USER_A), "nothing is held at rest")
+        assertTrue(keptEntries(File(h.dir, "content"), ItemCacheNames.keptPrefix(crypto, ORIGIN, USER_A)).isEmpty(), "nothing of A's is left on disk")
+    }
+
+    /** Cases (1) and (3): an end of the app before a taken kept save or move is done loses neither; the next opening takes each once, as it was left. */
+    @Test
+    fun anEndOfTheAppBeforeATakenKeptSaveOrMoveIsDoneLosesNeither() {
+        for (kind in listOf(ContentStores.KEPT_SAVES, ContentStores.MOVES)) {
+            val root = root()
+            val h = startedOffWithAsRecords(root)
+            assertTrue(h.content.stores.carryIntoRun(ORIGIN, USER_A))
+            assertTrue(h.content.storage.record(kept(USER_A, kind)).write(byteArrayOf(5)), "$kind: the run went on with it")
+            // Core narrows the held file to what is left of the taken entries, as the run left them.
+            assertTrue(h.content.storage.heldFile(kept(USER_A, kind))!!.write(byteArrayOf(5)), "$kind: its file narrowed")
+            // The app ends here.
+            val next = home(root)
+            assertEquals(Keep.OFF, next.keepAtStart)
+            assertTrue(copyOf(next, USER_A).exists() && atRest(next, kind).exists(), "$kind: the copy and the record stay at the start")
+            assertTrue(next.content.stores.unreadAtRest(ORIGIN, USER_A), "$kind: unread by the new run")
+            assertTrue(next.content.stores.carryIntoRun(ORIGIN, USER_A))
+            assertTrue(next.content.stores.carryIntoRun(ORIGIN, USER_A), "$kind: a second opening of the run")
+            assertContentEquals(byteArrayOf(5), next.content.storage.record(kept(USER_A, kind)).read(), "$kind: one record, as the run left it")
+        }
+    }
+
+    /**
+     * With the switch off and a taken record held, what this run writes to it and every file it sets aside are this run's
+     * memory only: the files on disk keep what was taken from them, and an end of the app leaves just that.
+     */
+    @Test
+    fun theRunsNewEntriesOfATakenRecordStayInMemoryAndOffTheDisk() {
+        val root = root()
+        val h = startedOffWithAsRecords(root)
+        val s = h.content.storage
+        assertTrue(h.content.stores.carryIntoRun(ORIGIN, USER_A))
+        assertTrue(s.record(kept(USER_A, ContentStores.KEPT_SAVES)).write(byteArrayOf(7, 9)), "the run keeps a new save beside the taken one")
+        assertTrue(s.blobs(kept(USER_A, ContentStores.FILES)).put("f-new", byteArrayOf(4)), "and sets its file aside")
+        assertContentEquals(byteArrayOf(7, 9), s.record(kept(USER_A, ContentStores.KEPT_SAVES)).read(), "the run reads what it wrote")
+        assertContentEquals(byteArrayOf(4), s.blobs(kept(USER_A, ContentStores.FILES)).get("f-new"))
+        assertContentEquals(byteArrayOf(7), atRest(h, ContentStores.KEPT_SAVES).readBytes(), "the file on disk holds only what was taken")
+        assertFalse(File(atRest(h, ContentStores.FILES), "f-new").exists(), "the new file is not on disk")
+        // The app ends here.
+        val next = home(root)
+        assertTrue(next.content.stores.carryIntoRun(ORIGIN, USER_A))
+        assertContentEquals(byteArrayOf(7), next.content.storage.record(kept(USER_A, ContentStores.KEPT_SAVES)).read(), "the next run takes only what was taken")
+        assertNull(next.content.storage.blobs(kept(USER_A, ContentStores.FILES)).get("f-new"), "and no file of the run before")
+    }
+
+    /** Cases (2) and (3): a kept save or move done in one run is gone at the next start; nothing takes it again. */
+    @Test
+    fun aKeptSaveOrMoveDoneBeforeAnEndOfTheAppIsNotTakenAgain() {
+        for (kind in listOf(ContentStores.KEPT_SAVES, ContentStores.MOVES)) {
+            val root = root()
+            val h = startedOffWithAsRecords(root)
+            assertTrue(h.content.stores.carryIntoRun(ORIGIN, USER_A))
+            h.content.storage.record(kept(USER_A, kind)).delete()
+            // The app ends here.
+            val next = home(root)
+            assertFalse(atRest(next, kind).exists(), "$kind: its record is not at rest")
+            assertTrue(next.content.stores.carryIntoRun(ORIGIN, USER_A))
+            assertNull(next.content.storage.record(kept(USER_A, kind)).read(), "$kind: the next run has nothing of it to do again")
+        }
     }
 
     @Test

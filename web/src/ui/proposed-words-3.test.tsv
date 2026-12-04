@@ -1,0 +1,75 @@
+RECOVERY_CANCEL_REQUEST_UNKNOWN	The server says it doesn't know this request, so nothing was cancelled. If it's still shown here, ask the operator to stop it.
+RECOVERY_CANCEL_REFUSED	andvari couldn't cancel this request from this browser, so it wasn't cancelled. Ask the operator to stop it.
+RECOVERY_CANCEL_UPDATE_REQUIRED	This version of andvari is too old for this server, so the request wasn't cancelled. Load this page again to update andvari, then cancel it.
+SESSION_NOT_CONFIRMED	andvari couldn't confirm this browser's session with your server in time. It didn't try again, so none of your other sessions was ended. Sign in again on this browser: that also ends the session that couldn't be confirmed.
+UNSENT_LOST_NOT_CONFIRMED	{0} changes made in this browser weren't sent before andvari ended this browser's session, and they are lost.
+UNSENT_LOST_NOT_CONFIRMED_ONE	1 change made in this browser wasn't sent before andvari ended this browser's session, and it is lost.
+SIGN_OUT_NOT_CONFIRMED	You're signed out, but andvari couldn't confirm with your server that this browser's session ended. To end it, sign in again on this browser and then sign out, or remove this browser from your devices on another of your devices: Settings → Your devices. Otherwise it stays listed until it runs out.
+SIGN_OUT_KEPT_NOT_REMOVED	You're signed out, but andvari couldn't confirm with your server that this browser's session ended, and this browser still holds data of that session that it couldn't remove. To end it, remove this browser from your devices on another of your devices: Settings → Your devices.
+ANOTHER_ACCOUNT_SIGNED_IN	Another account is signed in on this browser now, so this tab's session ended here. To go on with your account, sign in again: the other account's session on this browser then ends.
+RENEWAL_NOT_SAVED	This browser couldn't store what andvari needs to renew your session, so nothing was sent. Free some space in the browser's storage, or sign in again.
+SESSION_NOT_CONFIRMED_COPY	andvari couldn't confirm this browser's session with your server in time, so it ended the session itself. You're reading the copy in this browser: nothing is sent, and nothing can be changed. To sync again, lock, then sign in.
+FORGET_STOPPED_EXPORT_FIRST	This browser's copy may hold saves the server no longer has. To keep them, make a backup file before you forget this server: open the copy in this browser with the button above, then export it. The file holds your items, but not their attached files. Forgetting this server then removes the copy from this browser. Nothing is sent to the server.
+FORGET_STOPPED_NO_BACKUP	This browser's copy may hold saves the server no longer has. It can't be opened from this screen, so no backup file can be made from it here. Forgetting this server removes the copy from this browser, and what only the copy holds is lost. Nothing is sent to the server.
+FORGET_STOPPED_ARMED_LABEL	Forget and remove the copy
+FORGET_KEEPS_COPIES	Forget this server removes this browser's record of it, so that you can connect again. What andvari keeps in this browser for accounts on this server stays. Your account on the server is not affected.
+CARD_RECORD_DAMAGED_FORGET_NO_SESSION	If you went back to an older version of andvari, update it. Otherwise choose Forget this server and connect again. That removes this browser's record of this server; what andvari keeps in this browser for accounts on it stays. Your account on the server is not affected.
+SHARE_ASK_WAITING	{0} changes you made in “{1}” before you were removed are waiting in this browser. If you accept, they're sent to the vault.
+SHARE_ASK_WAITING_ONE	1 change you made in “{0}” before you were removed is waiting in this browser. If you accept, it's sent to the vault.
+SHARE_DECLINE_NOT_STORED	You declined it. The owner may still see you as invited until your answer goes through.
+SHARE_DECLINE_FROZEN_UNKNOWN	You declined it here. andvari can't tell whether the server got your answer, and won't send it again, so the owner may still see you as invited.
+VAULT_LEFT_FROZEN_NOTICE	You left “{0}” from this browser. Its history has two versions that can't both be true, so this browser can't check whether anything else happened to it since. A sealed copy of its data, as the server last served it, is kept on this device for 30 days (Sharing, the trash icon).
+VAULT_GONE_UNCHECKED_NOTICE	The server no longer gives you a shared vault whose history this browser couldn't check. This browser doesn't know its name, and nothing of it is kept on this device.
+ITEMS_SET_ASIDE_PERSONAL_NOTICE	The server's list for your personal vault left out {0} that this browser held, without saying it deleted any. This browser can't tell why. A sealed copy is kept on this device for 30 days (Sharing, the trash icon), and what the server sends again unchanged goes back on its own.
+ITEMS_SET_ASIDE_SHARED_NOTICE	The server's list for “{1}” left out {0} that this browser held, without saying it deleted any. This browser can't tell why. A sealed copy is kept on this device for 30 days (Sharing, the trash icon), and what the server sends again unchanged goes back on its own.
+ITEMS_SET_ASIDE_FROZEN_NOTICE	The server's list for “{1}” left out {0} that this browser held, without saying it deleted any. This vault's history has two versions that can't both be true, so this browser can't check it: it can't tell why, or whether you still have access to the vault. A sealed copy is kept on this device for 30 days (Sharing, the trash icon), and what the server sends again unchanged goes back on its own.
+ITEMS_SET_ASIDE_OTHER_NOTICE	The server sent {0} from “{1}” again, with other content than the copy kept on this device. That copy stays set aside (Sharing, the trash icon).
+ITEMS_SET_ASIDE_TITLE	Items set aside
+ITEMS_SET_ASIDE_INTRO	Items this browser held that the server's list left out of their vault, without saying they were deleted. A sealed copy is kept on this device for 30 days. An item the server sends again unchanged goes back to its vault on its own; one sent again with other content stays here.
+ITEMS_SET_ASIDE_LINE	{0} · kept until {1}
+ITEMS_SET_ASIDE_PERSONAL_NAME	Your personal vault
+ITEMS_SET_ASIDE_COPY	Copy them to your personal vault
+ITEMS_SET_ASIDE_REMOVE_CONFIRM	Remove this browser's copy of the items set aside from “{0}”? They can't be brought back here afterwards. Nothing is sent to the server.
+SHARE_DECLINE_FROZEN_REFUSED	You declined it here, but the server didn't take your answer, and andvari won't send it again, so the owner may still see you as invited.
+SHARE_DECLINE_FROZEN_STORED	You declined it. The server says it took your answer; this browser can no longer check this vault's history.
+LOG_FROZEN	This vault's history has two versions that can't both be true, so andvari has stopped changing it in this browser, for good.
+LOG_FROZEN_NOT_SENT	This vault's history has two versions that can't both be true, so andvari has stopped changing it in this browser, for good. This change wasn't sent.
+LOG_LEAVE_FROZEN_TAKEN	The server says it took your leave. This browser can no longer check this vault's history.
+LOG_LEAVE_FROZEN_REFUSED	The server refused your leave. This vault's history has two versions that can't both be true, so andvari has stopped changing it in this browser.
+LOG_LEAVE_FROZEN_UNKNOWN	andvari can't tell whether the server took your leave. This browser can no longer check this vault's history.
+OFFLINE_COPY_KEPT_NOT_USED	This browser couldn't open or update its offline copy, so andvari isn't using it for now. The copy is kept here as it was, with any changes in it that haven't reached the server, and is used again once it can be opened.
+HELD_KEPT_UNSAVED	This copy stays in this browser while it holds changes that aren't saved anywhere else. It goes once they're saved elsewhere, or when you remove it.
+ITEM_BROUGHT_BACK_UNNAMED	One of your changes in “{0}” brought back an item that had been deleted elsewhere. It's back with your change, and no copy was made.
+ITEM_CLOSED	The item you had open is no longer in your vaults in this browser, so it was closed.
+ITEM_CLOSED_EDITING	The item you were editing is no longer in your vaults in this browser, so the editor was closed.
+ITEM_CLOSED_EDITING_NOT_KEPT	The item you were editing is no longer in your vaults in this browser, so the editor was closed. What you typed or added wasn't saved, and it isn't kept.
+ITEM_CLOSED_EDITING_SENT	The item you were editing is no longer in your vaults in this browser, so the editor was closed. Your save got no answer before that, so andvari can't tell whether it reached the vault.
+BACKUP_NOT_MADE_CHANGED	What you can read here changed while the backup was being made, so no backup was made and no file was saved.
+EDITOR_VAULT_GONE	You can no longer save into the vault you chose for this item. Choose another one. Nothing was saved.
+MOVE_OLD_FROZEN	The move stopped: “{0}” has a history with two versions that can't both be true, so it's read-only on this device, and andvari won't send its deletion. The items are in “{1}”, and “{0}” stays as it is.
+DELETED_PARKED_ONE	1 edit made in this browser hadn't reached the server. andvari keeps it with this browser's copy and sends it if the vault is restored while this browser still has that copy.
+REMADE_ACCOUNT_TITLE	This address belongs to another account on this device
+REMADE_ACCOUNT_REFUSAL	This device knows {0} on {1} as another account, so andvari stopped and nothing was changed.
+REMADE_ACCOUNT_IF_REMADE	Either the account under this address was deleted and made again, and this device still remembers the earlier one.
+REMADE_ACCOUNT_IF_SERVER	Or the server isn't giving this device the account it knows: then something is wrong with the server, and nothing should be forgotten.
+REMADE_ACCOUNT_HOW_TO_TELL	You know which: you, or the operator with your knowledge, deleted the account and made it again.
+REMADE_ACCOUNT_CONFIRM_TITLE	Forget the earlier account?
+REMADE_ACCOUNT_CONFIRM	This device forgets the earlier account under {0}. The server and what this device knows of it stay as they are.
+REMADE_ACCOUNT_CONFIRM_COPY_UNSENT	This device's copy of the earlier account is deleted. {1} changes made on this device under that account haven't been sent, and they are lost.
+REMADE_ACCOUNT_CONFIRM_COPY_ONE_UNSENT	This device's copy of the earlier account is deleted. 1 change made on this device under that account hasn't been sent, and it is lost.
+REMADE_ACCOUNT_CONFIRM_COPY_CANNOT_TELL	This device's copy of the earlier account is deleted. andvari can't tell whether changes made on this device under that account weren't sent: any that weren't are lost.
+REMADE_ACCOUNT_CONFIRM_COPY_ALL_SENT	This device's copy of the earlier account is deleted. Every change made on this device under that account was sent.
+REMADE_ACCOUNT_CONFIRM_ALWAYS	This can't be undone. If the account wasn't deleted and made again, forgetting means this device trusts whatever account the server gives it under this address from now on.
+REMADE_ACCOUNT_CONFIRM_FORGET	Forget it
+REMADE_ACCOUNT_FORGOTTEN	This device has forgotten the earlier account under {0}. Nothing was sent to the server, and andvari still checks the server as before. Try again to go on.
+REMADE_ACCOUNT_NOTHING_TO_FORGET	This device doesn't remember an earlier account under {0}, so there was nothing to forget. Nothing changed.
+REMADE_ACCOUNT_FORGET_ACCOUNT_OPEN	Nothing was forgotten: the earlier account is open or kept on this device. Sign out of it first (signing out says how many of its changes weren't sent), then try again.
+REMADE_ACCOUNT_FORGET_CANNOT_TELL_OPEN	Nothing was forgotten: this browser can't tell whether the earlier account is open in another of its tabs. Update the browser, or clear this site's data in the browser's settings, which forgets every account kept here, with any of their changes not sent.
+REMADE_ACCOUNT_FORGET_NOT_CONFIRMED	Nothing was forgotten: what you were asked to confirm has changed since. Read the confirmation again before you choose Forget it.
+REMADE_ACCOUNT_FORGET_FAILED	Forgetting the earlier account didn't finish: part of it may be done. Nothing was sent to the server. Choose Forget it again to finish it.
+REMADE_ACCOUNT_REMEMBERED	This device now remembers the new account under {0}.
+REMADE_ACCOUNT_FORGET_NO_LONGER_HOLDS	Nothing was forgotten: the account this device remembers under {0} is now the one the server gives, so there's no earlier account to forget. Try again to go on.
+REMADE_ACCOUNT_CONFIRM_HELD_UNSENT	{1} changes to shared vaults, made on this device under the earlier account, haven't been sent. Forgetting deletes them, and they are lost.
+REMADE_ACCOUNT_CONFIRM_HELD_ONE_UNSENT	1 change to a shared vault, made on this device under the earlier account, hasn't been sent. Forgetting deletes it, and it is lost.
+REMADE_ACCOUNT_CONFIRM_HELD_CANNOT_TELL	Forgetting deletes the changes to shared vaults made on this device under the earlier account. andvari can't tell whether they reached the server: any that didn't are lost.
+DELETION_MOST_LIKELY_DONE	Your session ended while your account was being deleted, and the server's answer never came, so the deletion most likely went through. This browser can forget the account here: its sign-in, its offline copy and its settings. It keeps only which account this address belongs to, and how to recognise that account, so that if it still exists, andvari knows it again when you sign in. Or sign in to check: if your account still exists, you can.

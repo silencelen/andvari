@@ -84,13 +84,13 @@ internal fun LinkDevicePasswordScreen(model: TrustModel, s: AppSnapshot, screen:
         PasswordStepTitle(screen.prompt.title?.let { UiText.of(it) }, screen.prompt.instance)
         if (!screen.codeNeeded) {
             SecretField(UiText.ph(Placeholder.PASSWORD_FIELD).shown(), password) { password = it }
-            Main(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = password.isNotEmpty() && !s.busy, busy = s.busy) {
+            Main(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = password.isNotEmpty() && !s.busy, busy = s.busy) {
                 val typed = password
                 model.run({ entry.submitLinkPassword(screen, typed) }) { password = "" }
             }
         } else {
             Field(UiText.ph(Placeholder.TWO_STEP_CODE_FIELD), code, KeyboardType.Number, mono = true) { code = it }
-            Main(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = code.isNotBlank() && !s.busy, busy = s.busy) {
+            Main(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = code.isNotBlank() && !s.busy, busy = s.busy) {
                 model.run({ entry.submitLinkCode(screen, code.trim()) }) { code = "" }
             }
         }

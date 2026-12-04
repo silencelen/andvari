@@ -156,9 +156,10 @@ class IphoneItemNotesFieldTest {
             b.open(item)
             val n = b.edit(item)
             val ids = b.ids()
-            val at = ids.indexOf("$EDIT$n.more.notDrawn")
-            assertTrue(at > 0, "$item: the quiet line stands")
-            assertEquals("$EDIT$n.notes", ids[at - 1], "$item: the notes directly before it")
+            val at = ids.indexOf("$EDIT$n.notes")
+            assertTrue(at > 0, "$item: the notes stand")
+            val next = ids.first { it == "$EDIT$n.save" || it.startsWith("${IphoneItemEditRows.EDITOR}.$n.") }
+            assertEquals(next, ids.getOrNull(at + 1), "$item: the notes directly before the files, or else the save")
             val input = b.input(n, "notes")
             assertEquals(IphoneInputKind.NO_LEARN, input.kind, item)
             assertTrue(input.lines, "$item: many lines")

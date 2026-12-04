@@ -2,6 +2,8 @@ package io.silencelen.andvari.core.app.engine
 
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.AppPhase
+import io.silencelen.andvari.core.app.InMemoryBlobs
+import io.silencelen.andvari.core.app.InMemoryFillSnapshots
 import io.silencelen.andvari.core.app.PlainResult
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.account
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.cacheName
@@ -224,9 +226,17 @@ class EngineConsentOffKeepsUnsentCopyTest {
         assertEquals(ActionResult.Ok, assertNotNull(e.app.content).syncQuietly())
         assertEquals(ActionResult.Ok, assertNotNull(e.app.content).syncQuietly())
         assertEquals(listOf("m-left-0"), e.leftPushed(), "its change is sent once")
+        assertFalse(name in e.files.deleted, "the copy stays while the kept save is not done")
+        // A kept save is finished after an unlock's first sync.
+        e.server.filesAnswer = true
+        e.app.lock()
+        e.unlock()
+        assertEquals(ActionResult.Ok, assertNotNull(e.app.content).syncQuietly())
+        assertEquals(0, assertNotNull(e.app.content).keptSavesWaiting(), "the kept save is done")
         assertTrue(name in e.files.deleted, "then the copy goes")
     }
 
+    /** Cases (1) and (4) through the engine: the copy stays beside the kept records until the last is done, then goes. */
     @Test fun theOwnAccountsKeptRecordsComeIntoTheOpeningWhereNothingIsQueued() = runBlocking<Unit> {
         val (e, name, prefix) = restartedOffWithKeptSave(0)
         var copyThereAtCarry: Boolean? = null
@@ -235,7 +245,55 @@ class EngineConsentOffKeepsUnsentCopyTest {
         assertEquals(true, copyThereAtCarry, "the records are carried before the copy goes")
         assertFalse(e.records.unreadAtRest(prefix), "nothing of them is left at rest unread")
         assertEquals(1, assertNotNull(e.app.content).keptSavesWaiting(), "the kept save is the opening's")
+        assertFalse(name in e.files.deleted, "the copy stays beside the kept save until it is done")
+        assertTrue(e.records.heldAtRest(prefix), "and so does the record")
+        e.server.filesAnswer = true
+        e.app.lock()
+        e.unlock()
+        assertEquals(ActionResult.Ok, assertNotNull(e.app.content).syncQuietly())
+        assertEquals(0, assertNotNull(e.app.content).keptSavesWaiting(), "the kept save is done")
+        assertFalse(e.records.heldAtRest(prefix), "its record and file are gone")
         assertTrue(name in e.files.deleted, "then the copy goes")
+    }
+
+    /**
+     * Case (2) through the engine: the kept save landed and a newer edit followed, but the app ended before its record
+     * left rest. The next opening takes the record again and does not save it a second time: the server's item names
+     * every new file of it ([landed], the store's own rule), so it is done, and the newer edit stays.
+     */
+    @Test fun aKeptSaveThatLandedBeforeAnEndOfTheAppIsNotSavedAgain() = runBlocking<Unit> {
+        val before = RestoredStopRig.env(crypto).also { it.server.fileMaxBytes = 1_000_000 }
+        before.copyAtRest()
+        val c = assertNotNull(before.app.content)
+        val id = c.state.items.single { it.name == "Bank" }.itemId
+        c.openAttachmentDraft(id)
+        assertEquals(ActionResult.Ok, c.addAttachment("a.txt", "bytes of a".encodeToByteArray()))
+        assertIs<ActionResult.Failed>(c.saveLogin(id, login("Bank"), null))
+        val prefix = before.account().let { (o, u) -> ItemCacheNames.keptPrefix(crypto, o, u) }
+        val left = before.records.records.filterKeys { it.startsWith(prefix) }.mapValues { it.value.read() }
+        val leftFiles = before.records.blobs.filterKeys { it.startsWith(prefix) }.mapValues { (_, b) -> b.ids().associateWith { b.get(it)!! } }
+        before.server.filesAnswer = true
+        before.app.lock()
+        before.unlock()
+        val c2 = assertNotNull(before.app.content)
+        assertEquals(ActionResult.Ok, c2.syncQuietly())
+        assertEquals(0, c2.keptSavesWaiting(), "bed: the kept save landed")
+        assertEquals(ActionResult.Ok, c2.saveLogin(id, login("Bank2"), null))
+        assertEquals(ActionResult.Ok, c2.syncQuietly())
+        before.app.lock()
+        before.app.close()
+        // Its record as the end of the app left it: still at rest, naming the save.
+        left.forEach { (n, b) -> if (b != null) before.records.records.getOrPut(n) { InMemoryFillSnapshots() }.write(b) }
+        leftFiles.forEach { (n, m) -> m.forEach { (fid, b) -> before.records.blobs.getOrPut(n) { InMemoryBlobs() }.put(fid, b) } }
+        before.consent.on = false
+        before.records.setAside(prefix)
+        val e = RestoredStopRig.env(crypto, from = before)
+        e.server.pushedIds.clear()
+        e.unlock()
+        assertEquals(ActionResult.Ok, assertNotNull(e.app.content).syncQuietly())
+        assertEquals(0, assertNotNull(e.app.content).keptSavesWaiting(), "the record is done")
+        assertEquals(emptyList(), e.server.pushedIds, "nothing is saved a second time")
+        assertEquals(listOf("Bank2"), assertNotNull(e.app.content).state.items.map { it.name }, "the newer edit stays")
     }
 
     @Test fun recordsThatCannotBeCarriedKeepTheCopyAsItIsAndTheSignOutCannotTell() = runBlocking<Unit> {
@@ -261,6 +319,6 @@ class EngineConsentOffKeepsUnsentCopyTest {
         assertEquals(1, check.unsentChanges, "the kept save is counted")
         assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, e.app.signOut())
         assertEquals(1, assertNotNull(e.app.content).keptSavesWaiting(), "not confirmed: the save is still kept")
-        assertTrue(name in e.files.deleted, "bed: the copy went after the carry")
+        assertFalse(name in e.files.deleted, "the copy stays beside the kept save, which is not done")
     }
 }

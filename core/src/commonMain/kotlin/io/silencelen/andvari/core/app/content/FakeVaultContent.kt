@@ -1029,6 +1029,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         draftItemId: String?,
         baseItemRev: Long?,
         onQueued: (() -> Unit)?,
+        mutationId: String?,
     ): ItemResult<SavedItem> {
         if (stopped) return ItemResult.Failed(ItemFailure.Halted)
         val existing = itemId?.let { item(it) ?: return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.ITEM_GONE)) }

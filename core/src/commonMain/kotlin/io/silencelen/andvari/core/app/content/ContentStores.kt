@@ -31,7 +31,8 @@ interface KeptStorage {
     /**
      * The records and files whose names start with [prefix] that lie at rest where this run does not read them (a
      * platform that keeps them in memory while its own consent to keep data at rest is off), carried into what [record]
-     * and [blobs] hand this run, and then removed from rest. True when none of them is left at rest unread, also where
+     * and [blobs] hand this run, and then removed from rest (at once, or once each is done: [heldAtRest]). True when none
+     * of them is left at rest unread, also where
      * there were none; false where one could not be carried: it stays at rest as it is. The default: the records are
      * read where they lie, so there is nothing to carry.
      */
@@ -43,6 +44,55 @@ interface KeptStorage {
      * The default: none.
      */
     fun unreadAtRest(prefix: String): Boolean = false
+
+    /**
+     * Whether records or files whose names start with [prefix] that hold something to finish lie at rest beside this run,
+     * taken into it by [carryIntoRun] or not: a platform that takes them into memory keeps each one's file until it is
+     * done, so that an end of the app before then loses nothing. The account's copy at rest stays while so. The default:
+     * none.
+     */
+    fun heldAtRest(prefix: String): Boolean = false
+
+    /** [then] once nothing of [prefix] is [heldAtRest] any more: at once where nothing is. */
+    fun whenNoneHeld(prefix: String, then: () -> Unit) = then()
+
+    /**
+     * The file at rest of the record [name] while this run holds it taken until done ([heldAtRest]), null otherwise. What
+     * [record] hands this run is then its memory only; the file holds what was taken from it, and is written here alone:
+     * narrowed as each of its entries is done ([KeptStorage.untilDone]), and deleted with the last (which ends its hold).
+     * The default: none.
+     */
+    fun heldFile(name: String): FillSnapshotStore? = null
+}
+
+/**
+ * [name]'s record as this run writes it: every write goes to [KeptStorage.record] whole, and where its file at rest is
+ * held until done ([KeptStorage.heldFile]) that file is narrowed to the entries it still holds, as this write holds them
+ * ([narrowed]: empty where none is left, null where it cannot tell): a new entry of this run never reaches it, and it
+ * goes with the last of its own. A deletion deletes both. A file that cannot be told stays as it is (nothing is lost).
+ */
+internal fun KeptStorage.untilDone(name: String, narrowed: (rest: ByteArray, mine: ByteArray) -> ByteArray?): FillSnapshotStore {
+    val base = record(name)
+    val storage = this
+    return object : FillSnapshotStore, StrictRecordStore {
+        override fun write(bytes: ByteArray): Boolean {
+            if (!base.write(bytes)) return false
+            val held = runCatching { storage.heldFile(name) }.getOrNull() ?: return true
+            val rest = runCatching { held.read() }.getOrNull() ?: return true
+            val left = runCatching { narrowed(rest, bytes) }.getOrNull() ?: return true
+            if (left.isEmpty()) runCatching { held.delete() } else runCatching { held.write(left) }
+            return true
+        }
+
+        override fun read(): ByteArray? = base.read()
+
+        override fun readOrThrow(): ByteArray? = if (base is StrictRecordStore) base.readOrThrow() else base.read()
+
+        override fun delete() {
+            runCatching { storage.heldFile(name)?.delete() }
+            base.delete()
+        }
+    }
 }
 
 /**
@@ -161,7 +211,7 @@ class ContentStores(
         if (offlineCacheAllowed && held != null) held.beside = disk != null && holdsAtRest(prefix)
         if (offlineCacheAllowed && disk != null && held == null) {
             return ContentKeeping(
-                account, disk.record("$prefix$MOVES"), disk.record("$prefix$KEPT_SAVES"), disk.blobs("$prefix$FILES"),
+                account, movesOf(disk, prefix, account), savesOf(disk, prefix, account), disk.blobs("$prefix$FILES"),
                 disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost,
             )
         }
@@ -237,7 +287,13 @@ class ContentStores(
     private inner class KeptRestoreRecords(private val prefix: String, private val allowed: () -> Boolean) : RestoreRecords {
         private fun checked(name: String) = name.also { require(BackupRestore.safeRecordName(it)) { "not a restore record's name" } }
 
-        private fun file(): FillSnapshotStore? = disk?.record("$prefix$RESTORES")
+        /** Narrowed at rest as each restore settles while held ([untilDone]): the restores of [mine] that [rest] names. */
+        private fun file(): FillSnapshotStore? = disk?.untilDone("$prefix$RESTORES") { rest, mine ->
+            val there = runCatching { all(InMemoryFillSnapshots().also { it.write(rest) }) }.getOrNull()
+            val here = runCatching { all(InMemoryFillSnapshots().also { it.write(mine) }) }.getOrNull()
+            if (there == null || here == null) null
+            else here.filterKeys { it in there }.let { left -> if (left.isEmpty()) ByteArray(0) else JsonObject(left.mapValues { JsonPrimitive(it.value) }).toString().encodeToByteArray() }
+        }
 
         /** The file, when the records' place is the file now. */
         private fun place(): FillSnapshotStore? = if (restoreRecordsAtRest(allowed())) file() else null
@@ -277,6 +333,18 @@ class ContentStores(
      * adds a record, the holder's the newer. A kind at rest that cannot be read is not written over, and a write that is
      * refused leaves the holder's record of that kind where it is. True when the holder keeps nothing.
      */
+    /** The account's kept moves at rest, narrowed at rest as each is done while held ([untilDone]). */
+    private fun movesOf(d: KeptStorage, prefix: String, account: OpenedAccount): FillSnapshotStore {
+        val records = LocalRecords(account, crypto)
+        return d.untilDone("$prefix$MOVES") { rest, mine -> ContentMoves.SealedStore.narrowed(records, rest, mine) }
+    }
+
+    /** The account's kept saves at rest, narrowed at rest as each is done while held ([untilDone]). */
+    private fun savesOf(d: KeptStorage, prefix: String, account: OpenedAccount): FillSnapshotStore {
+        val records = LocalRecords(account, crypto)
+        return d.untilDone("$prefix$KEPT_SAVES") { rest, mine -> ContentKeptSaves.narrowed(records, rest, mine) }
+    }
+
     private fun toRest(prefix: String, h: Held, d: KeptStorage, records: LocalRecords): Boolean = synchronized(restoreLock) {
         savesToRest(h, d.record("$prefix$KEPT_SAVES"), d.blobs("$prefix$FILES"), records)
         recordToRest(h.moves, d.record("$prefix$MOVES")) { a, b -> ContentMoves.SealedStore.joined(records, a, b) }
@@ -335,7 +403,7 @@ class ContentStores(
         val lost = unsavedOf(prefix)
         if (disk != null && (held == null || held.beside)) {
             return ContentKeeping(
-                account, disk.record("$prefix$MOVES"), disk.record("$prefix$KEPT_SAVES"), disk.blobs("$prefix$FILES"),
+                account, movesOf(disk, prefix, account), savesOf(disk, prefix, account), disk.blobs("$prefix$FILES"),
                 disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost,
             )
         }
@@ -529,6 +597,18 @@ class ContentStores(
     fun carryIntoRun(origin: String, userId: String): Boolean = synchronized(restoreLock) {
         val d = disk ?: return@synchronized true
         runCatching { d.carryIntoRun(ItemCacheNames.keptPrefix(crypto, origin, userId)) }.getOrDefault(false)
+    }
+
+    /** Whether records of [userId] at [origin] that hold something to finish lie at rest beside this run ([KeptStorage.heldAtRest]). */
+    fun heldAtRest(origin: String, userId: String): Boolean {
+        val d = disk ?: return false
+        return runCatching { d.heldAtRest(ItemCacheNames.keptPrefix(crypto, origin, userId)) }.getOrDefault(true)
+    }
+
+    /** [then] once nothing of [userId] at [origin] is [heldAtRest] any more ([KeptStorage.whenNoneHeld]). */
+    fun whenNoneHeld(origin: String, userId: String, then: () -> Unit) {
+        val d = disk ?: return then()
+        d.whenNoneHeld(ItemCacheNames.keptPrefix(crypto, origin, userId), then)
     }
 
     /** Whether records of [userId] at [origin] that hold something to finish lie at rest unread by this run ([KeptStorage.unreadAtRest]). */

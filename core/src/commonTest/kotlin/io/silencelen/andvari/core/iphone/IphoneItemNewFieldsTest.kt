@@ -219,8 +219,8 @@ class IphoneItemNewFieldsTest {
                 val ids = b.ids().filter { it.startsWith("$id.") }
                 val at = ids.indexOf("$id.name")
                 // A login's Generate press stands directly under its password.
-                val drawn = fields.flatMap { if (it == "password") listOf("$id.$it", "$id.generate") else listOf("$id.$it") } + "$id.more.notDrawn"
-                assertEquals(drawn, ids.subList(at + 1, at + 1 + drawn.size), "$kind: the fields after the name, the quiet line after them")
+                val drawn = fields.flatMap { if (it == "password") listOf("$id.$it", "$id.generate") else listOf("$id.$it") } + "$id.save"
+                assertEquals(drawn, ids.subList(at + 1, at + 1 + drawn.size), "$kind: the fields after the name, the save after them")
                 for (field in fields) {
                     val input = assertIs<IphoneRow.Input>(b.row("$id.$field"), field)
                     val (label, inputKind) = LOOKS.getValue(field)
@@ -395,7 +395,7 @@ class IphoneItemNewFieldsTest {
             val ids = b.ids().filter { it.startsWith("$id.") }
             // A login's Generate press stands directly under its password.
             val drawn = fields.flatMap { if (it == "password") listOf("$id.$it", "$id.generate") else listOf("$id.$it") }
-            assertEquals(listOf("$id.back", "$id.title", "$id.name") + drawn + listOf("$id.more.notDrawn", "$id.save"), ids, "$kind: its rows")
+            assertEquals(listOf("$id.back", "$id.title", "$id.name") + drawn + listOf("$id.save"), ids, "$kind: its rows")
             for (field in fields) {
                 val input = assertIs<IphoneRow.Input>(b.row("$id.$field"))
                 assertNotNull(input.start, "$kind $field: its start")
@@ -410,6 +410,46 @@ class IphoneItemNewFieldsTest {
             b.actions.leaveItemEditor(item, e)
             b.actions.closeItem()
             assertNull(b.m.itemOnShow.value, "the bed: the page closed")
+        }
+        b.crashes.none()
+    }
+
+    /**
+     * Attack: a line saying a part is not drawn kept in either editor, which Android draws nothing in place of; the notes
+     * no longer directly before the save.
+     */
+    @Test
+    fun neitherEditorSaysAPartIsNotDrawn() {
+        val b = Bed()
+        val items = mapOf(
+            "login" to b.fake().seedLogin(b.v, "Mail", "k11-user", "k11-pass", "https://k11.example"),
+            "card" to b.fake().seedCard(b.v, "Visa", "4111111111111111", "07", "2031"),
+            "note" to b.fake().seedNote(b.v, "Plans", "k11-note"),
+        )
+        b.seen()
+        assertTrue(items.size < 10, "the bed: a bounded walk")
+        for ((kind, item) in items) {
+            assertIs<IphoneRow.Many>(b.row(IphoneVaultRows.ITEMS)).entries.single { it.id == item }.tap.press(emptyMap())
+            b.tap("${IphoneItemEditRows.ROOT}.$item")
+            val e = assertNotNull(b.m.itemOnShow.value?.editor, "$kind: the editor stands").number
+            val id = "${IphoneItemEditRows.ROOT}.$e"
+            val ids = b.ids().filter { it.startsWith("$id.") }
+            assertTrue(ids.none { it.endsWith(".notDrawn") }, "$kind edited: $ids")
+            assertEquals("$id.save", ids.getOrNull(ids.indexOf("$id.${IphoneItemEditRows.NOTES}") + 1), "$kind edited: the save after the notes")
+            b.actions.askLeaveItemEditor(item, e)
+            b.actions.leaveItemEditor(item, e)
+            b.actions.closeItem()
+            assertNull(b.m.itemOnShow.value, "the bed: the page closed")
+        }
+        for (kind in KINDS) {
+            val n = b.add(kind)
+            val id = "$NEW$n"
+            val ids = b.ids().filter { it.startsWith("$id.") }
+            assertTrue("$id.save" in ids, "the bed: the new $kind's editor stands: $ids")
+            assertTrue(ids.none { it.endsWith(".notDrawn") }, "new $kind: $ids")
+            assertEquals("$id.save", ids.getOrNull(ids.indexOf("$id.${IphoneItemEditRows.NOTES}") + 1), "new $kind: the save after the notes")
+            b.actions.askLeaveAddingItem(n)
+            b.actions.leaveAddingItem(n)
         }
         b.crashes.none()
     }

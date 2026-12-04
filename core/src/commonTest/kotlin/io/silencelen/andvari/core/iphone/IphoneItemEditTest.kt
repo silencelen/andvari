@@ -140,7 +140,7 @@ class IphoneItemEditTest {
     private fun ph(t: IphoneText): IphoneText.Ph = assertIs(t)
 
     /** The rows of a login's editor: after the name, its four fields with the Generate press under the password, and the notes. */
-    private fun editorIds(n: Long) = listOf("$EDIT$n.back", "$EDIT$n.title", "$EDIT$n.name", "$EDIT$n.username", "$EDIT$n.password", "$EDIT$n.generate", "$EDIT$n.address", "$EDIT$n.totp", "$EDIT$n.notes", "$EDIT$n.more.notDrawn", "$EDIT$n.save")
+    private fun editorIds(n: Long) = listOf("$EDIT$n.back", "$EDIT$n.title", "$EDIT$n.name", "$EDIT$n.username", "$EDIT$n.password", "$EDIT$n.generate", "$EDIT$n.address", "$EDIT$n.totp", "$EDIT$n.notes", "$EDIT$n.save")
 
     private fun askIds(n: Long) = listOf("$EDIT$n.leave.ask", "$EDIT$n.leave.ask.line", "$EDIT$n.leave.yes", "$EDIT$n.leave.keep")
 
@@ -231,9 +231,7 @@ class IphoneItemEditTest {
         assertEquals(IphoneInputKind.NAME, input.kind)
         assertEquals(IphonePlaceholder.ITEM_NAME, ph(input.label).placeholder)
         assertFalse(input.echo, "not echoed")
-        val more = assertIs<IphoneRow.Line>(b.row("$EDIT$n.more.notDrawn"))
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, ph(more.text).placeholder)
-        assertEquals(IphoneLineLook.QUIET, more.look)
+        assertTrue(b.ids().none { it.startsWith("$EDIT$n.") && it.endsWith(".notDrawn") }, "no line of a part not drawn")
 
         val start = b.nameStart(n)
         assertEquals("Bank", start.start(), "the item's present name")

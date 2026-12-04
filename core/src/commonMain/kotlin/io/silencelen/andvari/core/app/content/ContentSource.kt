@@ -77,6 +77,8 @@ internal interface ContentSource {
         baseItemRev: Long?,
         /** [ItemEngine.save]'s: told when the put is handed to the queue. */
         onQueued: (() -> Unit)? = null,
+        /** [ItemEngine.save]'s: the change id the put goes under; null, a fresh one. */
+        mutationId: String? = null,
     ): ItemResult<SavedItem>
     suspend fun remove(itemId: String): ItemResult<Written>
 
@@ -169,7 +171,8 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
         draftItemId: String?,
         baseItemRev: Long?,
         onQueued: (() -> Unit)?,
-    ): ItemResult<SavedItem> = engine.save(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued)
+        mutationId: String?,
+    ): ItemResult<SavedItem> = engine.save(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued, mutationId)
     override suspend fun remove(itemId: String): ItemResult<Written> = engine.remove(itemId)
     override fun sealedPut(mutationId: String, itemId: String, doc: ItemDoc, vaultId: String, baseItemRev: Long, isNew: Boolean) =
         engine.sealedPut(mutationId, itemId, doc, vaultId, baseItemRev, isNew)

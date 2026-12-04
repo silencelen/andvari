@@ -145,23 +145,23 @@ export const RECOVERY_REQUEST_UNREADABLE_HERE = "The server says someone asked t
  */
 export const RECOVERY_REQUESTS_NOT_READ = "The server says someone asked the operator to reset this account, but this device couldn't read the list of requests just now. If a request shown here wasn't you, cancel it. If none is shown and it wasn't you, ask the operator to stop it.";
 /**
- * PLACEHOLDER: under the alert, after a Cancel the server answered 404 `request_unknown`. Must say:
+ * Approved wording: under the alert, after a Cancel the server answered 404 `request_unknown`. Must say:
  * the server says it doesn't know this request, so nothing was cancelled; if it is still shown here, ask the operator
  * to stop it.
  */
-export const RECOVERY_CANCEL_REQUEST_UNKNOWN = "⟦The server says it doesn't know this request, so nothing was cancelled. If it is still shown here, ask the operator to stop it.⟧";
+export const RECOVERY_CANCEL_REQUEST_UNKNOWN = "The server says it doesn't know this request, so nothing was cancelled. If it's still shown here, ask the operator to stop it.";
 /**
- * PLACEHOLDER: under the alert, after a Cancel refused as `bad_statement` (the server's 400 for the
+ * Approved wording: under the alert, after a Cancel refused as `bad_statement` (the server's 400 for the
  * signed statement, or this browser's own failure to sign it). Must say: this device's cancel was refused, so the request
  * wasn't cancelled; ask the operator to stop it.
  */
-export const RECOVERY_CANCEL_REFUSED = "⟦This device's cancel was refused, so the request wasn't cancelled. Ask the operator to stop it.⟧";
+export const RECOVERY_CANCEL_REFUSED = "andvari couldn't cancel this request from this browser, so it wasn't cancelled. Ask the operator to stop it.";
 /**
- * PLACEHOLDER: under the alert, after a Cancel the server answered 426. Must say: this version of
+ * Approved wording: under the alert, after a Cancel the server answered 426. Must say: this version of
  * andvari is too old for this server, so the request wasn't cancelled; load the page again to update andvari, then
  * cancel it.
  */
-export const RECOVERY_CANCEL_UPDATE_REQUIRED = "⟦This version of andvari is too old for this server, so the request wasn't cancelled. Load this page again to update andvari, then cancel it.⟧";
+export const RECOVERY_CANCEL_UPDATE_REQUIRED = "This version of andvari is too old for this server, so the request wasn't cancelled. Load this page again to update andvari, then cancel it.";
 /**
  * CARD_RECORD_DAMAGED, title and body: this browser's pin record of the origin does not decode, and
  * (as core's engine shows its orphan) a kept session whose origin holds no pin record. {0} the origin. Two paragraphs,
@@ -189,66 +189,67 @@ export const CARD_MOVED_UPDATE = "This server says it moved. Update andvari.";
 /** Approved wording: §4.4, the unlock card of a session the server ended, with the offline copy kept. */
 export const SESSION_ENDED_HELD = "The server signed this browser out. Your master password still opens the copy in this browser, to read only. Sign in again to sync and make changes.";
 /**
- * PLACEHOLDER: a session this browser could not confirm (a refresh whose answer never came had no try left, spec 03 §2),
+ * Approved wording: a session this browser could not confirm (a refresh whose answer never came had no try left, spec 03 §2),
  * said where the session ends and on the card the person lands on. No server ended it, so it is never said as ended by
  * the server, nor as revoked. Must say: andvari could not confirm this browser's session with its server in time; it sent
  * nothing again, so no other session was ended; sign in again on this browser, which also ends the session that could
  * not be confirmed (the server may still hold it).
  */
 export const SESSION_NOT_CONFIRMED =
-  "⟦andvari could not confirm this browser's session with its server in time. It sent nothing again, so no other session was ended. Sign in again on this browser: that also ends the session that could not be confirmed.⟧";
+  "andvari couldn't confirm this browser's session with your server in time. It didn't try again, so none of your other sessions was ended. Sign in again on this browser: that also ends the session that couldn't be confirmed.";
 /**
- * PLACEHOLDER: where a session this browser could not confirm ends on a browser without the offline copy, and changes
+ * Approved wording: where a session this browser could not confirm ends on a browser without the offline copy, and changes
  * made here were not sent (they go with the session: there is no copy to keep them). {0} the count. Never says the
  * session expired. Must say: how many changes made in this browser were not sent before it ended its session, and that
  * they are lost.
  */
-export const UNSENT_LOST_NOT_CONFIRMED = "⟦{0} changes made in this browser were not sent before it ended its session, and they are lost⟧";
+export const UNSENT_LOST_NOT_CONFIRMED = "{0} changes made in this browser weren't sent before andvari ended this browser's session, and they are lost.";
 /**
- * PLACEHOLDER: as UNSENT_LOST_NOT_CONFIRMED, for exactly one change. Never says the session expired. Must say: one
+ * Approved wording: as UNSENT_LOST_NOT_CONFIRMED, for exactly one change. Never says the session expired. Must say: one
  * change made in this browser was not sent before it ended its session, and it is lost.
  */
-export const UNSENT_LOST_NOT_CONFIRMED_ONE = "⟦1 change made in this browser was not sent before it ended its session, and it is lost⟧";
+export const UNSENT_LOST_NOT_CONFIRMED_ONE = "1 change made in this browser wasn't sent before andvari ended this browser's session, and it is lost.";
 /**
  * PLACEHOLDER: a request that needed the session renewed, where this browser could not save the mark that a renewal is
  * on its way (its storage refused the write), so nothing was sent. Must say: this browser could not save what it needs to
  * renew the session, so nothing was sent; free some space in the browser's storage, or sign in again.
  */
 /**
- * PLACEHOLDER: on the card after a person's own sign-out of an account whose session this browser could not confirm
+ * Approved wording: on the card after a person's own sign-out of an account whose session this browser could not confirm
  * with its server (a refresh that got no answer; the token kept for the next sign-in's name goes with the sign-out).
  * Must say: the end of that session could not be confirmed with the server; to end it, sign in again on this browser and
  * then sign out, or remove this browser from the list of devices on another device. (A sign-in again alone does not end
  * it: a browser's entry at the server ends only what a sign-in names, and the token is no longer kept to be named.)
  */
 export const SIGN_OUT_NOT_CONFIRMED =
-  "⟦Signed out, but andvari couldn't confirm with the server that this browser's session ended. To end it, sign in again on this browser and then sign out, or remove this browser from your devices on another device.⟧";
+  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended. To end it, sign in again on this browser and then sign out, or remove this browser from your devices on another of your devices: Settings → Your devices. Otherwise it stays listed until it runs out.";
 /**
- * PLACEHOLDER: on the card after a person's own sign-out of an account whose session this browser could not confirm
+ * Approved wording: on the card after a person's own sign-out of an account whose session this browser could not confirm
  * with its server, where removing what this browser kept of that session could not be written (tried twice). Must say:
  * the end of that session could not be confirmed with the server, and this browser still holds data of that session and
  * could not remove it; to end it, remove this browser from the list of devices on another device (the only way that
  * then works).
  */
 export const SIGN_OUT_KEPT_NOT_REMOVED =
-  "⟦Signed out, but andvari couldn't confirm with the server that this browser's session ended, and this browser still holds data of that session that it could not remove. To end it, remove this browser from your devices on another device.⟧";
+  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended, and this browser still holds data of that session that it couldn't remove. To end it, remove this browser from your devices on another of your devices: Settings → Your devices.";
 /**
- * PLACEHOLDER: on the card a tab lands on when its session ended because another account was signed in on this browser
+ * Approved wording: on the card a tab lands on when its session ended because another account was signed in on this browser
  * (with the offline copy on, a browser holds one account's session at a time; nothing was sent, and this account was not
  * signed out by anyone). Must say: another account is signed in on this browser now, so this tab's session ended here; to
  * go on with this account, sign in again (which takes this browser's session from the other account).
  */
 export const ANOTHER_ACCOUNT_SIGNED_IN =
-  "⟦Another account is signed in on this browser now, so this tab's session ended here. To go on with your account, sign in again; that takes this browser's session from the other account.⟧";
-export const RENEWAL_NOT_SAVED ="⟦This browser could not save what it needs to renew the session, so nothing was sent. Free some space in the browser's storage, or sign in again.⟧";
+  "Another account is signed in on this browser now, so this tab's session ended here. To go on with your account, sign in again: the other account's session on this browser then ends.";
+/** Approved wording: a renewal of the session whose new keys this browser could not save where every tab shares them; nothing was sent. */
+export const RENEWAL_NOT_SAVED = "This browser couldn't store what andvari needs to renew your session, so nothing was sent. Free some space in the browser's storage, or sign in again.";
 /**
- * PLACEHOLDER: the vault's notice while the copy of that session is open to read (in place of SESSION_ENDED_COPY, which
+ * Approved wording: the vault's notice while the copy of that session is open to read (in place of SESSION_ENDED_COPY, which
  * says the server signed the browser out). Must say: this browser could not confirm its session with the server in time
  * and ended it itself; you're reading the copy in this browser: nothing is sent, and nothing can be changed; to sync
  * again, lock, then sign in.
  */
 export const SESSION_NOT_CONFIRMED_COPY =
-  "⟦This browser could not confirm its session with the server in time and ended it. You're reading the copy in this browser: nothing is sent, and nothing can be changed. To sync again, lock, then sign in.⟧";
+  "andvari couldn't confirm this browser's session with your server in time, so it ended the session itself. You're reading the copy in this browser: nothing is sent, and nothing can be changed. To sync again, lock, then sign in.";
 /** Approved wording: §4.4, the line above the read-only open of that copy. */
 export const ENDED_COPY_READ = "You can open the copy in this browser with your master password to read, copy and export what's in it. Nothing is sent, and nothing can be changed until you sign in again.";
 /** Approved wording: the button that opens it. */
@@ -295,43 +296,43 @@ export const FORGET_KEEP = "Keep this server";
 // signing out, so it is not said here. The count follows each question ({@link unsentLine}) where there are any.
 
 /**
- * PLACEHOLDER: the first click of "Forget this server" on the fork card, where this browser keeps a
+ * Approved wording: the first click of "Forget this server" on the fork card, where this browser keeps a
  * session and its copy stopped after a jump of the server's counter, and the copy can be opened here read-only. Must
  * say: this browser's copy may hold saves the server no longer has; to keep them, make a backup file first, and the way
  * to it (open the copy in this browser with the button above, then export); the file holds the items, not their
  * attached files; forgetting this server then removes the copy from this browser; nothing is sent to the server.
  */
-export const FORGET_STOPPED_EXPORT_FIRST = "⟦This browser's copy may hold saves the server no longer has. To keep them, make a backup file before you forget this server: open the copy in this browser, then export it; the file holds your items, not their attached files. Forget this server then removes the copy from this browser. Nothing is sent to the server.⟧";
+export const FORGET_STOPPED_EXPORT_FIRST = "This browser's copy may hold saves the server no longer has. To keep them, make a backup file before you forget this server: open the copy in this browser with the button above, then export it. The file holds your items, but not their attached files. Forgetting this server then removes the copy from this browser. Nothing is sent to the server.";
 /**
- * PLACEHOLDER: the first click of "Forget this server" under a damaged record of the server, or a
+ * Approved wording: the first click of "Forget this server" under a damaged record of the server, or a
  * kept session with no record of it, where this browser keeps a session whose copy stopped after a jump of the server's
  * counter. No copy can be opened there. Must say: this browser's copy may hold saves the server no longer has; it can't
  * be opened from this screen, so no backup file can be made from it here; forgetting this server removes the copy from
  * this browser, and what only the copy holds is lost; nothing is sent to the server.
  */
-export const FORGET_STOPPED_NO_BACKUP = "⟦This browser's copy may hold saves the server no longer has. It can't be opened from this screen, so no backup file can be made from it here. Forget this server removes the copy from this browser, and what only the copy holds is lost. Nothing is sent to the server.⟧";
+export const FORGET_STOPPED_NO_BACKUP = "This browser's copy may hold saves the server no longer has. It can't be opened from this screen, so no backup file can be made from it here. Forgetting this server removes the copy from this browser, and what only the copy holds is lost. Nothing is sent to the server.";
 /**
- * PLACEHOLDER: the "Forget this server" button once armed over such a stopped copy, where no change
+ * Approved wording: the "Forget this server" button once armed over such a stopped copy, where no change
  * was counted as not sent (or this browser can't tell), in place of {@link FORGET_ARMED_LABEL}, which names unsent
  * changes. Must say: the second click forgets the server and removes this browser's copy.
  */
-export const FORGET_STOPPED_ARMED_LABEL = "⟦Forget and remove the copy⟧";
+export const FORGET_STOPPED_ARMED_LABEL = "Forget and remove the copy";
 /**
- * PLACEHOLDER: on the fork card where this browser keeps no session, in place of
+ * Approved wording: on the fork card where this browser keeps no session, in place of
  * {@link FORGET_DELETES_COPY}: forgetting the server there removes this browser's record of it only. Must say: Forget
  * this server removes this browser's record of the server, so that it can be connected to again; what andvari keeps in
  * this browser for accounts on it stays; the account on the server is not affected.
  */
-export const FORGET_KEEPS_COPIES = "⟦Forget this server removes this browser's record of it, so that you can connect again. What andvari keeps in this browser for accounts on this server stays. Your account on the server is not affected.⟧";
+export const FORGET_KEEPS_COPIES = "Forget this server removes this browser's record of it, so that you can connect again. What andvari keeps in this browser for accounts on this server stays. Your account on the server is not affected.";
 /**
- * PLACEHOLDER: the second paragraph of {@link CARD_RECORD_DAMAGED} where this
+ * Approved wording: the second paragraph of {@link CARD_RECORD_DAMAGED} where this
  * browser keeps no session, in its place: forgetting the server there removes this browser's record of it only, so the
  * entry's "removes this server's data from this device, including changes that hadn't synced" is not said. Must say:
  * what the entry's second paragraph says of an older version (update it) and of Forget this server (choose it, then
  * connect again); that this removes this browser's record of the server, and what andvari keeps in this browser for
  * accounts on it stays; the account on the server is not affected.
  */
-export const CARD_RECORD_DAMAGED_FORGET_NO_SESSION = "⟦If you went back to an older version of andvari, update it. Otherwise choose Forget this server and connect again. That removes this browser's record of this server; what andvari keeps in this browser for accounts on it stays. Your account on the server is not affected.⟧";
+export const CARD_RECORD_DAMAGED_FORGET_NO_SESSION = "If you went back to an older version of andvari, update it. Otherwise choose Forget this server and connect again. That removes this browser's record of this server; what andvari keeps in this browser for accounts on it stays. Your account on the server is not affected.";
 
 /** The paragraphs of {@link STOPPED_COPY_REMOVE}'s question for [email], with today's count of [unsent] changes not sent (null: cannot tell). */
 export function stoppedCopyRemoveAsk(email: string, unsent: number | null): string[] {
@@ -693,13 +694,13 @@ export const CONTACT_PROMPT_YES = "Use on this device";
 /** §3.6, the design's words: the acceptance prompt of a shared vault. `{name}` and `{vault}` are plain text. */
 export const SHARE_ASK = "{name} wants to share “{vault}” with you.";
 /**
- * PLACEHOLDER: under the acceptance prompt of a vault the person was removed from and added to again, when changes they
+ * Approved wording: under the acceptance prompt of a vault the person was removed from and added to again, when changes they
  * made before the removal wait on this browser (kept with the vault's sealed copy). Must say how many, and that accepting
  * sends them to the vault. `{0}`: the number; `{1}`: the vault's name, plain text.
  */
-export const SHARE_ASK_WAITING = "⟦{0} changes you made in “{1}” before you were removed wait on this browser. If you accept, they are sent to the vault.⟧";
-/** PLACEHOLDER: {@link SHARE_ASK_WAITING} for one change. `{0}`: the vault's name, plain text. */
-export const SHARE_ASK_WAITING_ONE = "⟦1 change you made in “{0}” before you were removed waits on this browser. If you accept, it is sent to the vault.⟧";
+export const SHARE_ASK_WAITING = "{0} changes you made in “{1}” before you were removed are waiting in this browser. If you accept, they're sent to the vault.";
+/** Approved wording: {@link SHARE_ASK_WAITING} for one change. `{0}`: the vault's name, plain text. */
+export const SHARE_ASK_WAITING_ONE = "1 change you made in “{0}” before you were removed is waiting in this browser. If you accept, it's sent to the vault.";
 export const SHARE_ACCEPT = "Accept";
 export const SHARE_DECLINE = "Decline";
 /** An answer the account state could not record: nothing changed. */
@@ -722,38 +723,38 @@ export const SHARE_ACCEPT_WAITS = "Your answer is saved. andvari checks the vaul
  */
 export const SHARE_DECLINE_WAITING = "You declined it. The owner may still see you as invited until andvari can tell the server, which it tries again the next time you unlock.";
 /**
- * PLACEHOLDER: the person declined a shared vault; the decline is saved on their account, but the server did not take
+ * Approved wording: the person declined a shared vault; the decline is saved on their account, but the server did not take
  * the message that tells the owner; andvari signs it again at a later unlock while the vault still lists them through
  * that invitation. Must say: you declined it; the owner may still see the invitation until it goes through; nothing to
  * do. Must say nothing more (no "try again", no "ask them to remove you": the share is no longer offered here).
  */
-export const SHARE_DECLINE_NOT_STORED = "⟦You declined it; the owner may still see the invitation until it goes through⟧";
+export const SHARE_DECLINE_NOT_STORED = "You declined it. The owner may still see you as invited until your answer goes through.";
 /**
- * PLACEHOLDER: as SHARE_DECLINE_NOT_STORED, on a shared vault frozen on this browser (the server's record of it
+ * Approved wording: as SHARE_DECLINE_NOT_STORED, on a shared vault frozen on this browser (the server's record of it
  * contradicts itself), where no answer told whether the server got the decline (no answer, an answer cut off), and andvari
  * never sends it again. Must say: you declined it here; andvari can't tell whether the server got the answer and will not
  * send it again, so the owner may still see you as invited. Never "until it goes through", never that it is tried again.
  */
-export const SHARE_DECLINE_FROZEN_UNKNOWN = "⟦You declined it here. andvari can't tell whether the server got your answer and won't send it again, so the owner may still see you as invited.⟧";
+export const SHARE_DECLINE_FROZEN_UNKNOWN = "You declined it here. andvari can't tell whether the server got your answer, and won't send it again, so the owner may still see you as invited.";
 /**
- * PLACEHOLDER: the notice when this browser learns that the person no longer has access to a shared vault frozen on this
+ * Approved wording: the notice when this browser learns that the person no longer has access to a shared vault frozen on this
  * browser (the server's record of it contradicts itself), after the person left that vault on this browser. {0} the
  * vault's name. Must say: you left this vault on this browser; for this vault, this browser can't check whether anything
  * else happened since; a sealed copy of the vault's data, as the server served it when this was learned, is kept on this
  * device for 30 days, and where to find it (as the notice of an unexpected removal says). Nothing more.
  */
-export const VAULT_LEFT_FROZEN_NOTICE = "⟦You left “{0}” on this browser. For this vault, this browser can't check whether anything else happened since. A sealed copy of its data, as the server served it when this was learned, is kept on this device for 30 days (Sharing → the trash icon).⟧";
+export const VAULT_LEFT_FROZEN_NOTICE = "You left “{0}” from this browser. Its history has two versions that can't both be true, so this browser can't check whether anything else happened to it since. A sealed copy of its data, as the server last served it, is kept on this device for 30 days (Sharing, the trash icon).";
 /**
- * PLACEHOLDER: the notice when this browser, holding nothing of it (the first sync after a sign-in, a reload with no
+ * Approved wording: the notice when this browser, holding nothing of it (the first sync after a sign-in, a reload with no
  * offline copy), learns that the server no longer gives this account a shared vault that was frozen on this browser (what
  * the server served of it did not match what this browser or this account had recorded of it, so this browser could not
  * check what happened to it), or that the person had left on this browser. No name: this browser does not know the vault's name. Must say: the server no longer gives
  * you a shared vault that this browser could not check; this browser does not know its name; nothing of it is kept on
  * this device. Nothing more (no "tell your admin": it may be the person's own leave).
  */
-export const VAULT_GONE_UNCHECKED_NOTICE = "⟦The server no longer gives you a shared vault that this browser couldn't check. This browser doesn't know its name, and no copy of it is kept on this device.⟧";
+export const VAULT_GONE_UNCHECKED_NOTICE = "The server no longer gives you a shared vault whose history this browser couldn't check. This browser doesn't know its name, and nothing of it is kept on this device.";
 /**
- * PLACEHOLDER: the notice when this browser synced again from the start (the server told it to) and the full list the
+ * Approved wording: the notice when this browser synced again from the start (the server told it to) and the full list the
  * server sent neither held in the personal vault nor marked as deleted items this browser held of it (an item the list
  * served only under another vault counts too). {0} how many ("1 item", "3 items"). What the browser knows: the list did
  * not hold them in that vault and did not say they were deleted; it cannot tell why (another device may have deleted
@@ -762,9 +763,9 @@ export const VAULT_GONE_UNCHECKED_NOTICE = "⟦The server no longer gives you a 
  * kept on this device for 30 days, and where to find it (as the notice of an unexpected removal says); if the server
  * sends them again unchanged they go back on their own. Never that they were deleted.
  */
-export const ITEMS_SET_ASIDE_PERSONAL_NOTICE = "⟦{0} from your personal vault weren't in the list the server sent for it, and the server didn't say they were deleted. This browser can't tell why. A sealed copy of them is kept on this device for 30 days (Sharing → the trash icon); if the server sends them again unchanged, they go back on their own.⟧";
+export const ITEMS_SET_ASIDE_PERSONAL_NOTICE = "The server's list for your personal vault left out {0} that this browser held, without saying it deleted any. This browser can't tell why. A sealed copy is kept on this device for 30 days (Sharing, the trash icon), and what the server sends again unchanged goes back on its own.";
 /**
- * PLACEHOLDER: as ITEMS_SET_ASIDE_PERSONAL_NOTICE, for items of a shared vault this browser still lists and that is not
+ * Approved wording: as ITEMS_SET_ASIDE_PERSONAL_NOTICE, for items of a shared vault this browser still lists and that is not
  * frozen here, whatever this browser could read of the vault's history at that moment (checked, or not checkable just
  * then). {0} how many ("1 item", "3 items"), {1} the vault's name. What the browser knows: the list did not hold the
  * items in that vault (an item it served only under another vault counts too) and did not say they were deleted;
@@ -772,18 +773,18 @@ export const ITEMS_SET_ASIDE_PERSONAL_NOTICE = "⟦{0} from your personal vault 
  * list for that vault and the server did not say they were deleted; this browser can't tell why; a sealed copy is kept
  * on this device for 30 days, and where; they go back on their own if the server sends them again unchanged.
  */
-export const ITEMS_SET_ASIDE_SHARED_NOTICE = "⟦{0} from “{1}” weren't in the list the server sent for that vault, and the server didn't say they were deleted. This browser can't tell why. A sealed copy of them is kept on this device for 30 days (Sharing → the trash icon); if the server sends them again unchanged, they go back on their own.⟧";
+export const ITEMS_SET_ASIDE_SHARED_NOTICE = "The server's list for “{1}” left out {0} that this browser held, without saying it deleted any. This browser can't tell why. A sealed copy is kept on this device for 30 days (Sharing, the trash icon), and what the server sends again unchanged goes back on its own.";
 /**
- * PLACEHOLDER: as ITEMS_SET_ASIDE_SHARED_NOTICE, for a shared vault frozen on this browser (what the server served of
+ * Approved wording: as ITEMS_SET_ASIDE_SHARED_NOTICE, for a shared vault frozen on this browser (what the server served of
  * it did not match what this browser or this account had recorded, so this browser cannot check its history). {0} how
  * many, {1} the vault's name. What the browser knows less of: it cannot tell whether the person still has access to the
  * vault, nor whether the items were deleted. Must say what ITEMS_SET_ASIDE_SHARED_NOTICE says (also that they go back
  * on their own if the server sends them again unchanged), and that for this vault this browser can't check its
  * history, so it can't tell whether you still have access to it.
  */
-export const ITEMS_SET_ASIDE_FROZEN_NOTICE = "⟦{0} from “{1}” weren't in the list the server sent for that vault, and the server didn't say they were deleted. For this vault, this browser can't check its history, so it can't tell why, or whether you still have access to it. A sealed copy of them is kept on this device for 30 days (Sharing → the trash icon); if the server sends them again unchanged, they go back on their own.⟧";
+export const ITEMS_SET_ASIDE_FROZEN_NOTICE = "The server's list for “{1}” left out {0} that this browser held, without saying it deleted any. This vault's history has two versions that can't both be true, so this browser can't check it: it can't tell why, or whether you still have access to the vault. A sealed copy is kept on this device for 30 days (Sharing, the trash icon), and what the server sends again unchanged goes back on its own.";
 /**
- * PLACEHOLDER: the notice when items set aside (see ITEMS_SET_ASIDE_PERSONAL_NOTICE) were sent again by the server, in
+ * Approved wording: the notice when items set aside (see ITEMS_SET_ASIDE_PERSONAL_NOTICE) were sent again by the server, in
  * their own vault, with other content than the copy kept on this device. Told once per item. {0} how many ("1 item",
  * "3 items"), {1} the vault: ITEMS_SET_ASIDE_PERSONAL_NAME for the personal vault, else the vault's name. What the
  * browser knows: only that the server sent these items again with other content than the copy kept here; not which is
@@ -791,40 +792,40 @@ export const ITEMS_SET_ASIDE_FROZEN_NOTICE = "⟦{0} from “{1}” weren't in t
  * server sent {0} of {1} again with other content than the copy kept on this device; the copy kept here stays set
  * aside, and where to find it. Never which one is right or newer.
  */
-export const ITEMS_SET_ASIDE_OTHER_NOTICE = "⟦The server sent {0} of {1} again, with other content than the copy kept on this device. That copy stays set aside (Sharing → the trash icon).⟧";
-/** PLACEHOLDER: the heading of the list of items set aside, beside "Recently removed" (Sharing → the trash icon). */
-export const ITEMS_SET_ASIDE_TITLE = "⟦Items set aside⟧";
+export const ITEMS_SET_ASIDE_OTHER_NOTICE = "The server sent {0} from “{1}” again, with other content than the copy kept on this device. That copy stays set aside (Sharing, the trash icon).";
+/** Approved wording: the heading of the list of items set aside, beside "Recently removed" (Sharing → the trash icon). */
+export const ITEMS_SET_ASIDE_TITLE = "Items set aside";
 /**
- * PLACEHOLDER: the line under ITEMS_SET_ASIDE_TITLE. Must say: items this browser held that the server's list left out
+ * Approved wording: the line under ITEMS_SET_ASIDE_TITLE. Must say: items this browser held that the server's list left out
  * of their vault without saying they were deleted; a sealed copy is kept on this device for 30 days; an item the server
  * sends again unchanged goes back to its vault on its own (one sent again with other content stays here). Nothing about
  * why (the browser does not know).
  */
-export const ITEMS_SET_ASIDE_INTRO = "⟦Items this browser held that the server's list left out of their vault without saying they were deleted. A sealed copy is kept on this device for 30 days; an item the server sends again unchanged goes back to its vault on its own.⟧";
-/** PLACEHOLDER: one vault's row in that list. {0} how many ("1 item", "3 items"), {1} the day the copy leaves this device. */
-export const ITEMS_SET_ASIDE_LINE = "⟦{0} · kept until {1}⟧";
-/** PLACEHOLDER: the name shown for the personal vault in that list. */
-export const ITEMS_SET_ASIDE_PERSONAL_NAME = "⟦Your personal vault⟧";
-/** PLACEHOLDER: the button that copies a vault's items set aside into the personal vault, each as a new item. */
-export const ITEMS_SET_ASIDE_COPY = "⟦Copy them to your personal vault⟧";
+export const ITEMS_SET_ASIDE_INTRO = "Items this browser held that the server's list left out of their vault, without saying they were deleted. A sealed copy is kept on this device for 30 days. An item the server sends again unchanged goes back to its vault on its own; one sent again with other content stays here.";
+/** Approved wording: one vault's row in that list. {0} how many ("1 item", "3 items"), {1} the day the copy leaves this device. */
+export const ITEMS_SET_ASIDE_LINE = "{0} · kept until {1}";
+/** Approved wording: the name shown for the personal vault in that list. */
+export const ITEMS_SET_ASIDE_PERSONAL_NAME = "Your personal vault";
+/** Approved wording: the button that copies a vault's items set aside into the personal vault, each as a new item. */
+export const ITEMS_SET_ASIDE_COPY = "Copy them to your personal vault";
 /**
- * PLACEHOLDER: the confirmation before "Remove from this device" on items set aside. {0} the vault's name (or
+ * Approved wording: the confirmation before "Remove from this device" on items set aside. {0} the vault's name (or
  * ITEMS_SET_ASIDE_PERSONAL_NAME). Must say: this browser's copy of the items set aside from {0} goes; nothing is sent.
  */
-export const ITEMS_SET_ASIDE_REMOVE_CONFIRM = "⟦Remove this browser's copy of the items set aside from “{0}”? Nothing is sent to the server.⟧";
+export const ITEMS_SET_ASIDE_REMOVE_CONFIRM = "Remove this browser's copy of the items set aside from “{0}”? They can't be brought back here afterwards. Nothing is sent to the server.";
 /**
- * PLACEHOLDER: as SHARE_DECLINE_FROZEN_UNKNOWN, where the server refused the decline (or it was never sent), so this
+ * Approved wording: as SHARE_DECLINE_FROZEN_UNKNOWN, where the server refused the decline (or it was never sent), so this
  * browser knows it was not stored; andvari never sends it again. Must say: you declined it here; the server did not take
  * your answer and andvari won't send it again, so the owner may still see you as invited. Never "can't tell", never that
  * it is tried again.
  */
-export const SHARE_DECLINE_FROZEN_REFUSED = "⟦You declined it here, but the server refused your answer and andvari won't send it again, so the owner may still see you as invited.⟧";
+export const SHARE_DECLINE_FROZEN_REFUSED = "You declined it here, but the server didn't take your answer, and andvari won't send it again, so the owner may still see you as invited.";
 /**
- * PLACEHOLDER: as SHARE_DECLINE_FROZEN_UNKNOWN, where the server answered naming the decline as stored. This browser can
+ * Approved wording: as SHARE_DECLINE_FROZEN_UNKNOWN, where the server answered naming the decline as stored. This browser can
  * no longer read the vault's history, so it cannot see the decline there itself. Must say: you declined it; the server
  * says it took your answer; this browser can no longer check this vault's history. Never "can't tell".
  */
-export const SHARE_DECLINE_FROZEN_STORED = "⟦You declined it. The server says it took your answer; this browser can no longer check this vault's history.⟧";
+export const SHARE_DECLINE_FROZEN_STORED = "You declined it. The server says it took your answer; this browser can no longer check this vault's history.";
 /**
  * PLACEHOLDER: a vault's new name whose outcome cannot be told (no answer, an answer cut off, a 5xx, an answer that is
  * not the server's). Must say: it may be stored; look at the vault's name after the next sync before renaming again.
@@ -903,38 +904,38 @@ export const LOG_NOT_CURRENT_CONTACT = "You can only add someone you've confirme
 export const LOG_NOT_COMPARED = "You haven't compared codes with this person yet. Compare codes in the andvari app first.";
 export const LOG_READ_ONLY = "This vault's history can't be checked in this browser right now, so nothing can be changed in it here. Nothing changed.";
 /**
- * PLACEHOLDER: a change to a shared vault ended because the vault froze on this browser after the change was sent and
+ * Approved wording: a change to a shared vault ended because the vault froze on this browser after the change was sent and
  * the server answered (its own follow-up read, or the moment the server's word was recorded, found the server's record
  * of the vault contradicting itself; also a waiting deletion the freeze dropped). Must say: the server's record of this
  * vault contradicts itself, and andvari has stopped changing this vault in this browser, for good. Never says whether
  * the change was made, never "nothing changed", never "right now".
  */
-export const LOG_FROZEN = "⟦The server's record of this vault contradicts itself, so andvari has stopped changing this vault in this browser, for good.⟧";
+export const LOG_FROZEN = "This vault's history has two versions that can't both be true, so andvari has stopped changing it in this browser, for good.";
 /**
- * PLACEHOLDER: a change to a shared vault refused because the vault was frozen on this browser before it (the server's
+ * Approved wording: a change to a shared vault refused because the vault was frozen on this browser before it (the server's
  * record of the vault contradicts itself); nothing of the change was sent. Must say: the server's record of this vault
  * contradicts itself, andvari has stopped changing this vault in this browser, for good, and this change was not sent.
  * Never "right now".
  */
-export const LOG_FROZEN_NOT_SENT = "⟦The server's record of this vault contradicts itself, so andvari has stopped changing this vault in this browser, for good. This change was not sent.⟧";
+export const LOG_FROZEN_NOT_SENT = "This vault's history has two versions that can't both be true, so andvari has stopped changing it in this browser, for good. This change wasn't sent.";
 /**
- * PLACEHOLDER: the person left a shared vault that was frozen on this browser (the server's record of it contradicts
+ * Approved wording: the person left a shared vault that was frozen on this browser (the server's record of it contradicts
  * itself), and the server answered that it took the leave. Must say: the server says it took the leave, and this browser
  * can no longer check this vault's history. Never "nothing changed", never "right now".
  */
-export const LOG_LEAVE_FROZEN_TAKEN = "⟦The server says it took your leave. This browser can no longer check this vault's history.⟧";
+export const LOG_LEAVE_FROZEN_TAKEN = "The server says it took your leave. This browser can no longer check this vault's history.";
 /**
- * PLACEHOLDER: as LOG_LEAVE_FROZEN_TAKEN, where the server refused the leave. Must say: the server refused the leave, and
+ * Approved wording: as LOG_LEAVE_FROZEN_TAKEN, where the server refused the leave. Must say: the server refused the leave, and
  * andvari has stopped changing this vault in this browser because the server's record of it contradicts itself. Never
  * "right now", never that it is sent again.
  */
-export const LOG_LEAVE_FROZEN_REFUSED = "⟦The server refused your leave. The server's record of this vault contradicts itself, so andvari has stopped changing it in this browser.⟧";
+export const LOG_LEAVE_FROZEN_REFUSED = "The server refused your leave. This vault's history has two versions that can't both be true, so andvari has stopped changing it in this browser.";
 /**
- * PLACEHOLDER: as LOG_LEAVE_FROZEN_TAKEN, where no answer told whether the server took the leave (no answer, an answer cut
+ * Approved wording: as LOG_LEAVE_FROZEN_TAKEN, where no answer told whether the server took the leave (no answer, an answer cut
  * off, a 5xx, or an answer that named no leave). Must say: andvari can't tell whether the server took the leave, and this
  * browser can no longer check this vault's history. Never that it is sent again, never "nothing changed".
  */
-export const LOG_LEAVE_FROZEN_UNKNOWN = "⟦andvari can't tell whether the server took your leave. This browser can no longer check this vault's history.⟧";
+export const LOG_LEAVE_FROZEN_UNKNOWN = "andvari can't tell whether the server took your leave. This browser can no longer check this vault's history.";
 export const LOG_HEAD_MOVED = "Someone else changed this vault at the same moment. Nothing changed. Try again.";
 /** §3.3, the design's words: a vault change refused because this device's clock is ahead of the server's. */
 export const LOG_CLOCK_AHEAD ="Your device's clock is ahead. Set the correct time and try again.";
@@ -1313,11 +1314,11 @@ export const OFFLINE_OPENED = "You opened this browser's offline copy, because t
 /** The top bar's retry while the vault is the offline copy (in place of "Sync now"). */
 export const OFFLINE_TRY_SERVER = "Try the server again";
 /**
- * Settings → Offline copy, when this browser could not open or keep its offline copy up to date this session: the copy
- * is kept in the browser as it was, with any changes in it that have not reached the server, and is not used until it
- * can be opened again. Draft text; final wording to come.
+ * Approved wording: Settings → Offline copy, when this browser could not open or keep its offline copy up to date this
+ * session: the copy is kept in the browser as it was, with any changes in it that have not reached the server, and is
+ * not used until it can be opened again.
  */
-export const OFFLINE_COPY_KEPT_NOT_USED = "⟦Settings, offline copy: this browser couldn't open or update its offline copy, so this session doesn't use it; the copy and any changes in it that haven't reached the server are kept in this browser, and it is used again once it can be opened⟧";
+export const OFFLINE_COPY_KEPT_NOT_USED = "This browser couldn't open or update its offline copy, so andvari isn't using it for now. The copy is kept here as it was, with any changes in it that haven't reached the server, and is used again once it can be opened.";
 /** Settings → Offline copy, what the copy is. */
 export const OFFLINE_COPY_ABOUT = "An encrypted copy of your vault kept in this browser, so you can open it in a tab you already have open, even when the server can't be reached. Only your master password can open it, and your password itself is never stored.";
 /** Settings → Offline copy, what it cannot do (no offline app shell; stated by mechanism, as the web app can be installed to a home screen). */
@@ -1386,12 +1387,12 @@ export function heldAddedAgainLine(vaultName: string | undefined, day: string): 
   return fill(HELD_ADDED_AGAIN, vaultName, day);
 }
 /**
- * PLACEHOLDER: the line of a copy kept in this browser (a vault in "Recently removed", or items set aside) while it holds
+ * Approved wording: the line of a copy kept in this browser (a vault in "Recently removed", or items set aside) while it holds
  * changes not saved elsewhere, in place of the line with the day it leaves (core CopyKey.HELD_KEPT_UNSAVED). Such a copy
  * has no end date. Must say: the copy stays in this browser while it holds changes not saved elsewhere, and goes once
  * they are saved elsewhere or the person removes it.
  */
-export const HELD_KEPT_UNSAVED = "⟦This copy stays in this browser while it holds changes that aren't saved anywhere else. It goes once they're saved elsewhere, or when you remove it.⟧";
+export const HELD_KEPT_UNSAVED = "This copy stays in this browser while it holds changes that aren't saved anywhere else. It goes once they're saved elsewhere, or when you remove it.";
 /**
  * PLACEHOLDER: copying a held vault's items into the personal vault refused because the
  * person's account is out of space. Never OWNER_OUT_OF_SPACE's "this vault's owner": the held vault may be someone else's.
@@ -1526,11 +1527,11 @@ export const MOVE_STOPPED_ADD_HELD_REMOVED = "Every item is in “{2}”, and ev
  */
 export const ITEM_BROUGHT_BACK = "Your change to “{0}” in “{1}” brought it back: it had been deleted elsewhere. It's back with your change, and no copy was made.";
 /**
- * PLACEHOLDER: ITEM_BROUGHT_BACK for exactly one change whose item this browser cannot name (it is not in the vault as
+ * Approved wording: ITEM_BROUGHT_BACK for exactly one change whose item this browser cannot name (it is not in the vault as
  * held here). {0} the vault's name. Must say: one of your changes in that vault brought back an item that had been
  * deleted elsewhere; it is back with your change, and no copy was made. Must not count it as "1 of your changes".
  */
-export const ITEM_BROUGHT_BACK_UNNAMED = "⟦One of your changes in “{0}” brought back an item that had been deleted elsewhere. It's back with your change, and no copy was made.⟧";
+export const ITEM_BROUGHT_BACK_UNNAMED = "One of your changes in “{0}” brought back an item that had been deleted elsewhere. It's back with your change, and no copy was made.";
 /** PLACEHOLDER: the same for several items of one vault. {0} how many, {1} the vault's name. */
 export const ITEM_BROUGHT_BACK_MANY = "{0} of your changes in “{1}” brought back items that had been deleted elsewhere. They're back with your changes, and no copies were made.";
 /**
@@ -1629,46 +1630,46 @@ export const MOVE_WAITING_REFUSED = "This vault's deletion is signed and waiting
 export const MOVE_WAITING_READ_ONLY = "“{0}” is read-only while its deletion waits for the server. Finish the move to go on.";
 
 /**
- * PLACEHOLDER: the one line above the vault list after the item the person had open (its detail, no editor) was closed
+ * Approved wording: the one line above the vault list after the item the person had open (its detail, no editor) was closed
  * because this browser no longer shows it: the person was removed from its vault, or it was deleted or moved elsewhere.
  * It names no field of the item (the screen keeps nothing of it). Must say: the item that was open is no longer in your
  * vaults on this browser, so it was closed.
  */
-export const ITEM_CLOSED = "⟦The item you had open is no longer in your vaults on this browser, so it was closed.⟧";
+export const ITEM_CLOSED = "The item you had open is no longer in your vaults in this browser, so it was closed.";
 /**
- * PLACEHOLDER: as ITEM_CLOSED, where the editor of the item was open and held nothing that was not saved. Must say: the
+ * Approved wording: as ITEM_CLOSED, where the editor of the item was open and held nothing that was not saved. Must say: the
  * item being edited is no longer in your vaults on this browser, so the editor was closed.
  */
-export const ITEM_CLOSED_EDITING = "⟦The item you were editing is no longer in your vaults on this browser, so the editor was closed.⟧";
+export const ITEM_CLOSED_EDITING = "The item you were editing is no longer in your vaults in this browser, so the editor was closed.";
 /**
- * PLACEHOLDER: as ITEM_CLOSED_EDITING, where the editor held typing (or files to attach) that was not saved. Nothing of it
+ * Approved wording: as ITEM_CLOSED_EDITING, where the editor held typing (or files to attach) that was not saved. Nothing of it
  * is kept and nothing is sent: nobody pressed Save. Must say: the editor was closed because the item is no longer in your
  * vaults on this browser; what was typed was not saved, and it is not kept.
  */
 export const ITEM_CLOSED_EDITING_NOT_KEPT =
-  "⟦The item you were editing is no longer in your vaults on this browser, so the editor was closed. What you typed was not saved, and it is not kept.⟧";
+  "The item you were editing is no longer in your vaults in this browser, so the editor was closed. What you typed or added wasn't saved, and it isn't kept.";
 /**
- * PLACEHOLDER: as ITEM_CLOSED_EDITING, where the person had pressed Save and the save had not been answered when the item
+ * Approved wording: as ITEM_CLOSED_EDITING, where the person had pressed Save and the save had not been answered when the item
  * was closed: its change may have reached the vault or not, and this browser cannot tell which. Must say: the editor was
  * closed because the item is no longer in your vaults on this browser; your save got no answer before that, so it may or
  * may not have reached the vault.
  */
 export const ITEM_CLOSED_EDITING_SENT =
-  "⟦The item you were editing is no longer in your vaults on this browser, so the editor was closed. Your save got no answer before that, so it may or may not have reached the vault.⟧";
+  "The item you were editing is no longer in your vaults in this browser, so the editor was closed. Your save got no answer before that, so andvari can't tell whether it reached the vault.";
 /**
- * PLACEHOLDER: on the backup panel, where a backup was not made because the vaults or items this browser shows changed
+ * Approved wording: on the backup panel, where a backup was not made because the vaults or items this browser shows changed
  * while it was being sealed (a removal from a shared vault carried out meanwhile), three times in a row, or until nothing
  * was left to back up. No file was saved. Must say: what you can read here changed while the backup was being made, so
  * no backup was made and no file was saved.
  */
-export const BACKUP_NOT_MADE_CHANGED = "⟦What you can read here changed while the backup was being made, so no backup was made and no file was saved.⟧";
+export const BACKUP_NOT_MADE_CHANGED = "What you can read here changed while the backup was being made, so no backup was made and no file was saved.";
 /**
- * PLACEHOLDER: in the editor of a NEW item, under the vault picker, when the vault the person chose for it is no longer
+ * Approved wording: in the editor of a NEW item, under the vault picker, when the vault the person chose for it is no longer
  * offered (they were removed from it, or it became read-only) while the editor was open. Nothing was saved, and nothing
  * is saved elsewhere in its place; Save waits until another vault is chosen. Must say: the vault chosen for this item is
  * no longer one you can save into; choose another; nothing was saved.
  */
-export const EDITOR_VAULT_GONE = "⟦The vault you chose for this item is no longer one you can save into. Choose another one. Nothing was saved.⟧";
+export const EDITOR_VAULT_GONE = "You can no longer save into the vault you chose for this item. Choose another one. Nothing was saved.";
 /** The mark on each member's role on that panel (its tooltip, and read after the role). */
 export const ROLE_LOCKED_NOW = "Can't be changed while the deletion waits";
 /** The old vault's own panel while its move's deletion waits. {0} the old vault's name, {1} the new vault's name. */
@@ -1681,19 +1682,19 @@ export const MOVE_UNFINISHED = "Moving “{0}” into “{1}” isn't finished. 
 /** The button that finishes such a move (the banner and the old vault's panel). */
 export const MOVE_FINISH = "Finish the move";
 /**
- * PLACEHOLDER: a move whose deletion of the old vault was dropped because the old vault froze on this browser (the
+ * Approved wording: a move whose deletion of the old vault was dropped because the old vault froze on this browser (the
  * server's answer about that deletion and its record of the vault disagree): said where the move stops, and on the first
  * screen after an unlock in place of MOVE_UNFINISHED, until dismissed. {0} the old vault's name, {1} the new vault's name.
  * Never says "waiting" or "finish the move", nor that anything failed. Must say: the server's record of “{0}” contradicts
  * itself, andvari has stopped writing to it on this browser, the items are in “{1}”, and “{0}” stays as it is here.
  */
-export const MOVE_OLD_FROZEN = "⟦The server's record of “{0}” contradicts itself, so andvari has stopped writing to it on this browser. The items are in “{1}”; “{0}” stays as it is here.⟧";
+export const MOVE_OLD_FROZEN = "The move stopped: “{0}” has a history with two versions that can't both be true, so it's read-only on this device, and andvari won't send its deletion. The items are in “{1}”, and “{0}” stays as it is.";
 /**
- * PLACEHOLDER: the end of the notice that a shared vault was deleted by its owner, where exactly one edit made on this
+ * Approved wording: the end of the notice that a shared vault was deleted by its owner, where exactly one edit made on this
  * device had not synced (two or more keep the counted sentence). Must say: one of the person's edits had not synced, and
  * it will be recovered if the vault is restored this week. Never "1 of your edits".
  */
-export const DELETED_PARKED_ONE = "⟦One of your edits hadn't synced; it will be recovered if the vault is restored this week.⟧";
+export const DELETED_PARKED_ONE = "1 edit made in this browser hadn't reached the server. andvari keeps it with this browser's copy and sends it if the vault is restored while this browser still has that copy.";
 /**
  * The notice when the server stored a move's signed deletion of the old vault outside a run of the move
  * (design §3.13). {0} the old vault's name, {1} the new vault's name. Followed by
@@ -1782,76 +1783,76 @@ export const IDENTITY_FAULT = "This account's keys failed a security check, so a
 // ---- Forget the earlier account on this device: the shared code's REMADE_ACCOUNT_* lines ----
 // Each line is the shared code's key of the same name, in the same words; every one but the button is a PLACEHOLDER that
 // says what the line must say.
-/** PLACEHOLDER (the shared code's REMADE_ACCOUNT_TITLE): heading of the refusal for an address this browser knows as another account. */
-export const REMADE_ACCOUNT_TITLE = "⟦Heading of the refusal for an address this device knows as another account: this address belongs to another account on this device⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_REFUSAL): {0} the address, {1} the server. Must say: known as another account, stopped, nothing changed. */
-export const REMADE_ACCOUNT_REFUSAL = "⟦The refusal: this device knows {0} on {1} as another account, so andvari stopped and nothing was changed⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_IF_REMADE): the first possibility, a sentence of its own. */
-export const REMADE_ACCOUNT_IF_REMADE = "⟦The first possibility, a sentence of its own: the account under this address was deleted and made again, and this device still remembers the earlier one⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_IF_SERVER): the second possibility, a sentence of its own, never preferred to the first. */
-export const REMADE_ACCOUNT_IF_SERVER = "⟦The second possibility, a sentence of its own: the server is not giving this device the account it knows; then something is wrong with the server, and nothing should be forgotten⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_HOW_TO_TELL): how to tell which. */
-export const REMADE_ACCOUNT_HOW_TO_TELL = "⟦How to tell: the person knows which, because they, or the operator with their knowledge, deleted the account and made it again⟧";
+/** Approved wording: (the shared code's REMADE_ACCOUNT_TITLE) heading of the refusal for an address this browser knows as another account. */
+export const REMADE_ACCOUNT_TITLE = "This address belongs to another account on this device";
+/** Approved wording: (REMADE_ACCOUNT_REFUSAL) {0} the address, {1} the server. Must say: known as another account, stopped, nothing changed. */
+export const REMADE_ACCOUNT_REFUSAL = "This device knows {0} on {1} as another account, so andvari stopped and nothing was changed.";
+/** Approved wording: (REMADE_ACCOUNT_IF_REMADE) the first possibility, a sentence of its own. */
+export const REMADE_ACCOUNT_IF_REMADE = "Either the account under this address was deleted and made again, and this device still remembers the earlier one.";
+/** Approved wording: (REMADE_ACCOUNT_IF_SERVER) the second possibility, a sentence of its own, never preferred to the first. */
+export const REMADE_ACCOUNT_IF_SERVER = "Or the server isn't giving this device the account it knows: then something is wrong with the server, and nothing should be forgotten.";
+/** Approved wording: (REMADE_ACCOUNT_HOW_TO_TELL) how to tell which. */
+export const REMADE_ACCOUNT_HOW_TO_TELL = "You know which: you, or the operator with your knowledge, deleted the account and made it again.";
 /** The offer's button (REMADE_ACCOUNT_FORGET). */
 export const REMADE_ACCOUNT_FORGET = "Forget the earlier account on this device";
-/** PLACEHOLDER (REMADE_ACCOUNT_CONFIRM_TITLE): heading of the second confirmation. */
-export const REMADE_ACCOUNT_CONFIRM_TITLE = "⟦Heading of the second confirmation: forget the earlier account?⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_CONFIRM): {0} the address. Must say what goes, and that the server and what is known of it stay. */
-export const REMADE_ACCOUNT_CONFIRM = "⟦What goes: this device forgets the earlier account under {0}; the server and what this device knows of it stay as they are⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_CONFIRM_COPY_UNSENT): {0} the address, {1} how many changes were not sent. */
-export const REMADE_ACCOUNT_CONFIRM_COPY_UNSENT = "⟦This device's copy of the earlier account is deleted; {1} changes made in it were not sent, and they are lost⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_CONFIRM_COPY_ONE_UNSENT): the same, for one change. */
-export const REMADE_ACCOUNT_CONFIRM_COPY_ONE_UNSENT = "⟦This device's copy of the earlier account is deleted; one change made in it was not sent, and it is lost⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_CONFIRM_COPY_CANNOT_TELL): the same, where the copy cannot be read to count. */
-export const REMADE_ACCOUNT_CONFIRM_COPY_CANNOT_TELL = "⟦This device's copy of the earlier account is deleted; andvari cannot tell whether changes made in it were not sent, and any that were not are lost⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_CONFIRM_COPY_ALL_SENT): the same, where nothing waits in it. */
-export const REMADE_ACCOUNT_CONFIRM_COPY_ALL_SENT = "⟦This device's copy of the earlier account is deleted; every change made in it was sent⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_CONFIRM_ALWAYS): the second confirmation's last line, always shown. */
-export const REMADE_ACCOUNT_CONFIRM_ALWAYS = "⟦Always: this cannot be undone; if the account was not deleted and made again, forgetting means this device trusts whatever account the server gives it under this address from now on⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_CONFIRM_FORGET): the second confirmation's button. */
-export const REMADE_ACCOUNT_CONFIRM_FORGET = "⟦The second confirmation's button: forget it⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_FORGOTTEN): {0} the address. Shown after the forgetting, above the refused form. */
-export const REMADE_ACCOUNT_FORGOTTEN = "⟦After the forgetting: this device has forgotten the earlier account under {0}; nothing was sent to the server, and andvari still checks the server as before; try again to go on⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_NOTHING_TO_FORGET): {0} the address. */
-export const REMADE_ACCOUNT_NOTHING_TO_FORGET = "⟦This device does not remember an earlier account under {0}, so there was nothing to forget; nothing changed⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_FORGET_ACCOUNT_OPEN): the earlier account is the session this browser keeps; its sign-out comes first. */
-export const REMADE_ACCOUNT_FORGET_ACCOUNT_OPEN = "⟦Nothing was forgotten: the earlier account is open or kept on this device; sign out of it first (its sign-out says how many changes were not sent), then try again⟧";
+/** Approved wording: (REMADE_ACCOUNT_CONFIRM_TITLE) heading of the second confirmation. */
+export const REMADE_ACCOUNT_CONFIRM_TITLE = "Forget the earlier account?";
+/** Approved wording: (REMADE_ACCOUNT_CONFIRM) {0} the address. Must say what goes, and that the server and what is known of it stay. */
+export const REMADE_ACCOUNT_CONFIRM = "This device forgets the earlier account under {0}. The server and what this device knows of it stay as they are.";
+/** Approved wording: (REMADE_ACCOUNT_CONFIRM_COPY_UNSENT) {0} the address, {1} how many changes were not sent. */
+export const REMADE_ACCOUNT_CONFIRM_COPY_UNSENT = "This device's copy of the earlier account is deleted. {1} changes made on this device under that account haven't been sent, and they are lost.";
+/** Approved wording: (REMADE_ACCOUNT_CONFIRM_COPY_ONE_UNSENT) the same, for one change. */
+export const REMADE_ACCOUNT_CONFIRM_COPY_ONE_UNSENT = "This device's copy of the earlier account is deleted. 1 change made on this device under that account hasn't been sent, and it is lost.";
+/** Approved wording: (REMADE_ACCOUNT_CONFIRM_COPY_CANNOT_TELL) the same, where the copy cannot be read to count. */
+export const REMADE_ACCOUNT_CONFIRM_COPY_CANNOT_TELL = "This device's copy of the earlier account is deleted. andvari can't tell whether changes made on this device under that account weren't sent: any that weren't are lost.";
+/** Approved wording: (REMADE_ACCOUNT_CONFIRM_COPY_ALL_SENT) the same, where nothing waits in it. */
+export const REMADE_ACCOUNT_CONFIRM_COPY_ALL_SENT = "This device's copy of the earlier account is deleted. Every change made on this device under that account was sent.";
+/** Approved wording: (REMADE_ACCOUNT_CONFIRM_ALWAYS) the second confirmation's last line, always shown. */
+export const REMADE_ACCOUNT_CONFIRM_ALWAYS = "This can't be undone. If the account wasn't deleted and made again, forgetting means this device trusts whatever account the server gives it under this address from now on.";
+/** Approved wording: (REMADE_ACCOUNT_CONFIRM_FORGET) the second confirmation's button. */
+export const REMADE_ACCOUNT_CONFIRM_FORGET = "Forget it";
+/** Approved wording: (REMADE_ACCOUNT_FORGOTTEN) {0} the address. Shown after the forgetting, above the refused form. */
+export const REMADE_ACCOUNT_FORGOTTEN = "This device has forgotten the earlier account under {0}. Nothing was sent to the server, and andvari still checks the server as before. Try again to go on.";
+/** Approved wording: (REMADE_ACCOUNT_NOTHING_TO_FORGET) {0} the address. */
+export const REMADE_ACCOUNT_NOTHING_TO_FORGET = "This device doesn't remember an earlier account under {0}, so there was nothing to forget. Nothing changed.";
+/** Approved wording: (REMADE_ACCOUNT_FORGET_ACCOUNT_OPEN) the earlier account is the session this browser keeps; its sign-out comes first. */
+export const REMADE_ACCOUNT_FORGET_ACCOUNT_OPEN = "Nothing was forgotten: the earlier account is open or kept on this device. Sign out of it first (signing out says how many of its changes weren't sent), then try again.";
 /**
- * PLACEHOLDER (the web's own, no key in the shared code yet): the forgetting was refused because this browser cannot tell
+ * Approved wording: (the web's own, no key in the shared code yet) the forgetting was refused because this browser cannot tell
  * whether another of its tabs has the earlier account open (it has no Web Locks). Must say: nothing was forgotten; this
  * browser cannot tell whether the earlier account is open in another tab; after updating this browser it can forget it, or
  * the person clears this site's data in the browser (which forgets every account here). Must not say "sign out first".
  */
-export const REMADE_ACCOUNT_FORGET_CANNOT_TELL_OPEN = "⟦Nothing was forgotten: this browser cannot tell whether the earlier account is open in another of its tabs; update this browser and try again, or clear this site's data in the browser, which forgets every account here⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_FORGET_NOT_CONFIRMED): what the second confirmation said has changed since; it is shown again. */
-export const REMADE_ACCOUNT_FORGET_NOT_CONFIRMED = "⟦Nothing was forgotten: the second confirmation was not given, or what it said has changed since (a lock took it back, or the count of changes not sent changed); read it again before confirming⟧";
+export const REMADE_ACCOUNT_FORGET_CANNOT_TELL_OPEN = "Nothing was forgotten: this browser can't tell whether the earlier account is open in another of its tabs. Update the browser, or clear this site's data in the browser's settings, which forgets every account kept here, with any of their changes not sent.";
+/** Approved wording: (REMADE_ACCOUNT_FORGET_NOT_CONFIRMED) what the second confirmation said has changed since; it is shown again. */
+export const REMADE_ACCOUNT_FORGET_NOT_CONFIRMED = "Nothing was forgotten: what you were asked to confirm has changed since. Read the confirmation again before you choose Forget it.";
 /**
- * PLACEHOLDER (the web's own, no key in the shared code yet): the forgetting failed on this browser part-way. Must say:
+ * Approved wording: (the web's own, no key in the shared code yet) the forgetting failed on this browser part-way. Must say:
  * part of it may be done; nothing was sent; confirm again to finish it.
  */
-export const REMADE_ACCOUNT_FORGET_FAILED = "⟦The forgetting failed on this device part-way; part of it may be done and nothing was sent; confirm again to finish it⟧";
-/** PLACEHOLDER (REMADE_ACCOUNT_REMEMBERED): {0} the address. Once, when the next account under the address is taken, until dismissed. */
-export const REMADE_ACCOUNT_REMEMBERED = "⟦Once, after the forgetting, when the next account under the address is taken: this device now remembers the new account under {0}⟧";
+export const REMADE_ACCOUNT_FORGET_FAILED = "Forgetting the earlier account didn't finish: part of it may be done. Nothing was sent to the server. Choose Forget it again to finish it.";
+/** Approved wording: (REMADE_ACCOUNT_REMEMBERED) {0} the address. Once, when the next account under the address is taken, until dismissed. */
+export const REMADE_ACCOUNT_REMEMBERED = "This device now remembers the new account under {0}.";
 /**
- * PLACEHOLDER (the web's own, no key in the shared code yet): {0} the address. The second confirmation was refused because
+ * Approved wording: (the web's own, no key in the shared code yet) {0} the address. The second confirmation was refused because
  * what the offer was made for no longer holds (the account this browser now remembers under the address is the one the
  * server gave, or the earlier account is that one). Must say: nothing was forgotten; try again to go on.
  */
-export const REMADE_ACCOUNT_FORGET_NO_LONGER_HOLDS = "⟦Nothing was forgotten: what this offer was made for no longer holds (the account this device now remembers under {0} is the one the server gave); try again to go on⟧";
+export const REMADE_ACCOUNT_FORGET_NO_LONGER_HOLDS = "Nothing was forgotten: the account this device remembers under {0} is now the one the server gives, so there's no earlier account to forget. Try again to go on.";
 /**
- * PLACEHOLDER (the web's own, no key in the shared code yet): {0} the address, {1} how many. A line of the second
+ * Approved wording: (the web's own, no key in the shared code yet) {0} the address, {1} how many. A line of the second
  * confirmation where this browser keeps no copy of the earlier account but holds changes to shared vaults it signed here,
  * which the server said it did not store. Must say: they go with the forgetting, were not sent, and are lost.
  */
-export const REMADE_ACCOUNT_CONFIRM_HELD_UNSENT = "⟦{1} changes to shared vaults made on this device under the earlier account were not sent; they are deleted with it and lost⟧";
-/** PLACEHOLDER (the web's own): the same, for one change. */
-export const REMADE_ACCOUNT_CONFIRM_HELD_ONE_UNSENT = "⟦One change to a shared vault made on this device under the earlier account was not sent; it is deleted with it and lost⟧";
+export const REMADE_ACCOUNT_CONFIRM_HELD_UNSENT = "{1} changes to shared vaults, made on this device under the earlier account, haven't been sent. Forgetting deletes them, and they are lost.";
+/** Approved wording: (the web's own) the same, for one change. */
+export const REMADE_ACCOUNT_CONFIRM_HELD_ONE_UNSENT = "1 change to a shared vault, made on this device under the earlier account, hasn't been sent. Forgetting deletes it, and it is lost.";
 /**
- * PLACEHOLDER (the web's own): the same, where it cannot be told whether such changes reached the server (an answer was
+ * Approved wording: (the web's own) the same, where it cannot be told whether such changes reached the server (an answer was
  * lost or never came). Must say: they go with the forgetting; andvari cannot tell whether they were sent; any that were
  * not are lost.
  */
-export const REMADE_ACCOUNT_CONFIRM_HELD_CANNOT_TELL = "⟦Changes to shared vaults made on this device under the earlier account are deleted with it; andvari cannot tell whether they reached the server, and any that did not are lost⟧";
+export const REMADE_ACCOUNT_CONFIRM_HELD_CANNOT_TELL = "Forgetting deletes the changes to shared vaults made on this device under the earlier account. andvari can't tell whether they reached the server: any that didn't are lost.";
 /**
  * The unlock card, when the account's keys the server serves are not the ones this browser knows and nothing
  * here opened to compare them with (spec 01 §7): the password opens the server's keys and not this browser's copy, or the

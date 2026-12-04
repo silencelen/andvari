@@ -187,7 +187,7 @@ class IphoneLinkPasswordRowsTest {
     }
 
     private fun checkMain(press: IphoneRow.Press, sends: List<String>, what: String) {
-        assertEquals(IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON).shown(), press.label.shown(), "$what: the send by its constant")
+        assertSharedSignIn(press.label, "$what: the send")
         assertEquals(IphonePressStyle.MAIN, press.style, "$what: the main press")
         assertTrue(press.enabled, "$what: enabled while the engine is not busy")
         assertFalse(press.busy, "$what: not drawn busy while the engine is not")

@@ -161,7 +161,7 @@ class IphoneSettingsPageTest {
         assertEquals(IphonePressStyle.QUIET, p.style)
         assertEquals(IphonePlaceholder.SETTINGS, ph(p.label, "label").placeholder)
         assertTrue(p.enabled, "free: enabled")
-        assertTrue(IphoneVaultRows.MORE in ids, "the quiet line stays")
+        assertFalse(IphoneVaultRows.MORE in ids, "nothing of the list is left undrawn")
         assertFalse(b.busyList().let { l -> b.press(SETTINGS, l).enabled }, "busy: not enabled")
 
         b.open()

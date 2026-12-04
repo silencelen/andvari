@@ -51,8 +51,20 @@ internal object IphoneHealthRows {
     const val OFFER_BAD_OPEN = "vault.health.offer.bad.open"
     const val OFFER_BAD_NEW = "vault.health.offer.bad.new"
 
-    /** The four answers of the check run, in Android's order and as the content takes them: it worked, it refused the password, gone, could not finish. */
-    internal val VERDICTS: List<String> = listOf("ok", "bad", "gone", "blocked")
+    /**
+     * The four answers of the check run, in Android's order: each with the code the content takes (it worked, it refused
+     * the password, gone, could not finish) and its own line. Code and line stand in one entry, so no code is drawn
+     * without its words and no other code can be drawn at all.
+     */
+    private enum class Verdict(val code: String, val line: IphonePlaceholder) {
+        OK("ok", IphonePlaceholder.HEALTH_VERDICT_OK),
+        BAD("bad", IphonePlaceholder.HEALTH_VERDICT_BAD),
+        GONE("gone", IphonePlaceholder.HEALTH_VERDICT_GONE),
+        BLOCKED("blocked", IphonePlaceholder.HEALTH_VERDICT_BLOCKED),
+    }
+
+    /** The codes of the four answers ([Verdict]), in their order. */
+    internal val VERDICTS: List<String> = Verdict.entries.map { it.code }
 
     /** What stands between the Breached count and what qualifies it, as Android's card says it. */
     private const val HINT_PARTS = " · "
@@ -237,8 +249,9 @@ internal object IphoneHealthRows {
                 actions.healthPasswordToCopy(itemId, position, mark)
             }
         }
-        for (result in VERDICTS) {
-            rows += form.press("$at.answer.$result", IphoneText.ph(IphonePlaceholder.HEALTH_VERDICT, result), null, IphonePressStyle.QUIET, writable, false, emptyList()) { _, run ->
+        for (verdict in Verdict.entries) {
+            val result = verdict.code
+            rows += form.press("$at.answer.$result", IphoneSentences.placeholder(verdict.line), null, IphonePressStyle.QUIET, writable, false, emptyList()) { _, run ->
                 actions.recordCheck(itemId, position, result) { run.done() }
             }
         }

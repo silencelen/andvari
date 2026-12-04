@@ -167,7 +167,7 @@ class IphoneJoinInviteRowsTest {
         assertNull(create.under, "no line under the create")
         assertTrue(create.sends.isEmpty(), "the create sends no typed text")
         val signIn = b.row<IphoneRow.Press>(JoinBed.SIGN_IN, l)
-        assertEquals(IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON).shown(), signIn.label.shown(), "the sign-in's label")
+        assertSharedSignIn(signIn.label, "the sign-in")
         assertEquals(IphonePressStyle.SECOND, signIn.style, "the phone's second button")
         assertTrue(signIn.enabled, "the sign-in enabled while the engine is not busy")
         assertFalse(signIn.busy, "the sign-in not busy")

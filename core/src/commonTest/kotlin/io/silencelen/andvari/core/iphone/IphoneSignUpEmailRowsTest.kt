@@ -335,7 +335,7 @@ class IphoneSignUpEmailRowsTest {
             assertTrue(w.hasPercent, "$percent: a bar")
             assertFalse(w.spinner, "$percent: no spinner")
             assertEquals(percent, w.percent, "$percent: the bar at the screen's percent")
-            assertEquals(IphoneText.ph(IphonePlaceholder.PROVING_WORK, "$percent%").shown(), w.text.shown(), "$percent: the note given the percent")
+            assertEquals(IphoneText.ph(IphonePlaceholder.PROVING_WORK, percent.toString()).shown(), w.text.shown(), "$percent: the note given the percent")
             val c = SignUpBed()
             val (_, off) = c.rowsWith(age = true, connectWith = null, proving = false, percent = percent)
             assertTrue(c.all(off).none { it is IphoneRow.Waiting && it.id.startsWith(SignUpBed.PREFIX) },"$percent: no waiting row once the work is not running")

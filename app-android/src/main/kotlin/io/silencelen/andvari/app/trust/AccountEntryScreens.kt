@@ -41,7 +41,7 @@ internal fun JoinInviteScreen(model: TrustModel, s: AppSnapshot, screen: EntrySc
         Title(UiText.of(screen.headline))
         InstanceName(screen.instance)
         Main(UiText.ph(Placeholder.CREATE_ACCOUNT_BUTTON), enabled = !s.busy, busy = s.busy) { model.run({ entry.joinFromInvite(screen) }) }
-        Second(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = !s.busy) { model.run({ entry.signInFromInvite(screen) }) }
+        Second(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = !s.busy) { model.run({ entry.signInFromInvite(screen) }) }
         SaidHere(model, s)
         BackRow(model, s)
     }
@@ -53,7 +53,7 @@ internal fun NotTakingAccountsScreen(model: TrustModel, s: AppSnapshot, screen: 
         Title(UiText.of(screen.headline))
         screen.whyNot?.let { Say(it) }
         InstanceName(screen.instance)
-        Second(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = !s.busy) { model.run({ entry.signInWhereInvited(screen) }) }
+        Second(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = !s.busy) { model.run({ entry.signInWhereInvited(screen) }) }
         SaidHere(model, s)
         BackRow(model, s)
     }
@@ -220,7 +220,7 @@ internal fun SignInScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen
         Field(UiText.ph(Placeholder.EMAIL_FIELD), email, KeyboardType.Email) { email = it }
         if (!screen.codeNeeded) {
             SecretField(UiText.ph(Placeholder.PASSWORD_FIELD).shown(), password) { password = it }
-            Main(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = email.isNotBlank() && password.isNotEmpty() && !s.busy, busy = s.busy) {
+            Main(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = email.isNotBlank() && password.isNotEmpty() && !s.busy, busy = s.busy) {
                 val typed = password
                 model.run({ entry.submitSignIn(screen, email.trim(), typed) }) { password = "" }
             }
@@ -231,7 +231,7 @@ internal fun SignInScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen
             Main(UiText.ph(Placeholder.SIGN_IN_START_AGAIN), enabled = !s.busy, busy = false) { model.act { entry.back() } }
         } else {
             Field(UiText.ph(Placeholder.TWO_STEP_CODE_FIELD), code, KeyboardType.Number, mono = true) { code = it }
-            Main(UiText.ph(Placeholder.SIGN_IN_BUTTON), enabled = code.isNotBlank() && !s.busy, busy = s.busy) {
+            Main(UiText.of(CopyKey.SERVER_SIGN_IN), enabled = code.isNotBlank() && !s.busy, busy = s.busy) {
                 model.submitSignInCode(screen, code.trim()) { code = "" }
             }
         }

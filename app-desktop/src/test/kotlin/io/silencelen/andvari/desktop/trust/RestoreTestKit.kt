@@ -359,6 +359,18 @@ internal abstract class RestoreTestKit {
                 .mapNotNull(::textOf)
         }
 
+        /**
+         * The texts of the topmost layer alone (a dialog open over the window), top to bottom: [lines] sorts every layer
+         * together by height, so a line of the window behind can fall between two lines of the dialog.
+         */
+        fun topLayerLines(): List<String> {
+            lines()
+            return owners.last().getAllSemanticsNodes(mergingEnabled = false)
+                .filter { it.boundsInRoot.let { b -> b.width > 0f && b.height > 0f } }
+                .sortedBy { it.boundsInRoot.top }
+                .mapNotNull(::textOf)
+        }
+
         fun close() = scene.close()
 
         /** Whether the control that shows [text] is drawn disabled (null when no such text is drawn). */

@@ -341,7 +341,6 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     VERIFY_CODE("verify", words = "Verify"),
     CREATE_ACCOUNT_BUTTON("create account", words = "Create account"),
     INVITED_BY("invited by", words = "Invited by {0} (as they call themselves)"),
-    SIGN_IN_BUTTON("sign in"),
     PUBLIC_INSTANCE_CHOICE("the public instance", words = "andvari"),
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
     OPERATOR_KEY("operator key", words = "Operator key"),
@@ -353,10 +352,10 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     ADDRESS_MISMATCH_INVITE("the link cannot be used: ask the person who sent it for a new one", words = "You can't use this invite. Ask the person who sent it for a new one."),
     ADDRESS_MISMATCH_DEVICE_LINK("start again from your other device", words = "Nothing was linked. Start again on your other device."),
     RECOVER_THERE("recover at the address the card names", words = "Recover at the address on its identity card"),
-    MAY_EXIST_SIGN_IN("the account may exist: sign in"),
+    MAY_EXIST_SIGN_IN("the account may exist: sign in", words = "Sign in"),
     RECOVERY_CHOICE_SELECTED("selected"),
     TAKEOVER_BODY_SHOWN("unsigned recovery-key change"),
-    OPERATOR_ACCOUNT_REFUSED("the operator account signs in only on a computer"),
+    OPERATOR_ACCOUNT_REFUSED("the operator account signs in only on a computer", words = "This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),
 
     // ---- linking this device, recovery ----
     LINK_DEVICE_WAITING("waiting for your other device", words = "Waiting for your other device…"),
@@ -457,7 +456,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     SYNC_STOPPED("server stopped on this device: readable, nothing can be saved", words = "andvari has stopped using this server on this device. What's here stays readable, but nothing can be saved."),
     ITEM_WAITING("not on the server yet", words = "Not on the server yet"),
     ITEM_BACK("back", words = "Back"),
-    ITEM_COPY_USERNAME("copy user name"),
+    ITEM_COPY_USERNAME("copy user name", words = "Copy username"),
     ITEM_PASSWORD("password", words = "Password"),
     ITEM_CARD_NUMBER("card number", words = "Card number"),
     ITEM_CARD_CODE("security code", words = "Security code"),
@@ -506,7 +505,10 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     HEALTH_UNSNOOZE("unsnooze", words = "Stop snoozing"),
     HEALTH_RUN_POSITION("checking login, of", words = "Login {0} of {1}"),
     HEALTH_OPEN_SITE("open the site to sign in", words = "Open the site to sign in"),
-    HEALTH_VERDICT("what happened"),
+    HEALTH_VERDICT_OK("signing in at the site went fine", words = "Signed in fine"),
+    HEALTH_VERDICT_BAD("the site refused the password", words = "Password didn't work"),
+    HEALTH_VERDICT_GONE("the account at the site is gone", words = "Account is gone"),
+    HEALTH_VERDICT_BLOCKED("the site blocked the sign-in", words = "Site blocked me"),
     HEALTH_SKIP("skip", words = "Skip"),
     HEALTH_STOP("stop the check", words = "Stop checking"),
     HEALTH_OFFER_GONE("marked as gone; move it to the trash?", words = "You said the account for {0} is gone. Move it to the trash?"),
@@ -597,8 +599,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     QUICK_UNLOCK_ON("quick unlock is on", words = "Quick unlock is on."),
     AUTOFILL_TRUST_TITLE("autofill: browsers trusted and apps remembered on this device", words = "Autofill on this device"),
     AUTOFILL_TRUST_NONE("no browser trusted and no app remembered", words = "No browser is trusted and no app is remembered yet."),
-    AUTOFILL_TRUSTED_BROWSER("browser trusted to fill on this device (name)"),
-    AUTOFILL_REMEMBERED_APP("app that fills its own logins without asking (package)"),
+    AUTOFILL_TRUSTED_BROWSER("browser trusted to fill on this device (name)", words = "{0}: trusted to fill in on this device"),
+    AUTOFILL_REMEMBERED_APP("app that fills its own logins without asking (package)", words = "{0}: fills its own logins without asking"),
     AUTOFILL_REVOKE("revoke", words = "Remove"),
     TWO_STEP_TITLE("two-step sign-in", words = "Two-step sign-in"),
     TWO_STEP_OPEN("show two-step sign-in", words = "Show two-step sign-in"),
@@ -650,7 +652,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     DEVICE_LINK_APPROVED("approved, waiting for the new device's password", words = "Approved. Now enter your master password on {0}."),
     VAULT_YOU("you", words = "You"),
     VAULT_OWNER("owner", words = "Owner: {0}"),
-    VAULT_LOG_STATE("history state without wording"),
+    VAULT_LOG_STATE("history state without wording", words = "andvari hasn't checked this vault's history yet, so it can't show who is in it."),
     VAULT_REMOVED_BY_OWNER("the owner removed you from this vault", words = "The owner removed you from this vault."),
     VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),
     VAULT_DELETED_IN_GRACE("deleted; can be restored until", words = "Deleted. It can be restored until {0}."),
@@ -706,7 +708,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     ROLE_READER_ALLOWS("a reader can see this vault's items but not change them", words = "A reader can see the items in this vault but can't change them."),
     LINKS("links", words = "Links"),
     LINK_LIFETIME("how long the link works", words = "How long the link works"),
-    LINK_MINUTES("minutes"),
+    LINK_MINUTES("minutes", words = "{0} minutes"),
     LINK_ROLE_SWITCH("switch between reader and writer", words = "Change role"),
     LINK_CREATE("make a connect link", words = "Make a connect link"),
     LINK_KIND_CONNECT("connect link (vaults to share)", words = "Connect link, sharing {0} vaults"),
@@ -786,6 +788,12 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     PASSWORD_CHANGED_THIS_PHONE("this phone opens with the new master password from now on; the old one no longer opens it", words = "andvari on this device opens with the new master password from now on. The old one no longer opens it."),
     PASSWORD_CHANGED_QUICK_UNLOCK("quick unlock after the change:"),
 
+    // ---- a new master password's strength, while it is typed ----
+    STRENGTH_TOO_WEAK("too weak for a master password (the strength's word)", words = "Too weak for a master password ({0}) — mix length with upper/lower case, digits, or symbols."),
+    STRENGTH_WEAKER_THAN_IT_LOOKS("the strength, cut by a pattern (the strength's word)", words = "strength: {0} — weaker than it looks"),
+    STRENGTH_LABEL("the strength (the strength's word)", words = "strength: {0}"),
+    STRENGTH_NON_ASCII("characters outside ASCII: allowed, but hard to type on some devices", words = "contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it"),
+
     // ---- work a lock overtook ----
     LOCK_OVERTOOK("not done: andvari locked before this finished; do it again once unlocked", words = "andvari locked before this was done. Do it again once you've unlocked."),
     // The same throw and the same STALE come when the SERVER ended the session: said as that, never as a lock.
@@ -794,7 +802,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     // the switch to another server's invitation): the server ended nothing, so the line says the work was not done.
     PERSON_ENDED_OVERTOOK("not done: this was still under way when you signed out, deleted the account, forgot the server or switched to another server here; nothing of it was done", words = "This wasn't done: you signed out, deleted the account, forgot the server or switched servers before it finished."),
     // At the autofill window's unlock, where the work overtaken is the unlock itself.
-    UNLOCK_NOT_FINISHED("not opened: the unlock did not finish; unlock again"),
+    UNLOCK_NOT_FINISHED("not opened: the unlock did not finish; unlock again", words = "The unlock didn't finish, so nothing was opened. Unlock again."),
 
     // ---- a fault the app contained ----
     VAULT_WENT_WRONG("something went wrong with this vault; your other vaults and the rest of andvari still work", words = "Something went wrong with this vault. Your other vaults and the rest of andvari still work."),
@@ -881,10 +889,10 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     ITEM_KEEP_EDITING("keep editing", words = "Keep editing"),
     ITEM_GENERATE_REPLACE("replace it?", words = "Replace it?"),
     STORAGE("your account's storage on this server", words = "Your space on this server"),
-    STORAGE_BYTES("stored: (used) of (limit)"),
-    STORAGE_ITEMS("items: (used) of (limit)"),
-    STORAGE_SHARED_VAULTS("shared vaults you own: (used) of (limit)"),
-    STORAGE_LINKS("open links: (used) of (limit)"),
+    STORAGE_BYTES("stored: (used) of (limit)", words = "Space: {0} of {1}"),
+    STORAGE_ITEMS("items: (used) of (limit)", words = "Items: {0} of {1}"),
+    STORAGE_SHARED_VAULTS("shared vaults you own: (used) of (limit)", words = "Shared vaults you own: {0} of {1}"),
+    STORAGE_LINKS("open links: (used) of (limit)", words = "Open links: {0} of {1}"),
     ITEM_GENERATE_REPLACE_NOTE("this replaces the password typed here: tap again to confirm, or change the field to cancel", words = "This replaces the password typed here. Tap again to confirm, or change the field to cancel."),
 
     // ---- the list's rows as the current app has them ----
@@ -920,7 +928,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     LINK_KIND_INVITATION_ONE("invitation sharing one vault", words = "Invitation, sharing 1 vault"),
     DEVICE_LINK_TIME_LEFT_ONE("one second left", words = "1 second left"),
     MOVE_FINISHED_INTO_ONE("done: one item is in the new vault now (vault)", words = "Done. 1 item is in “{0}” now."),
-    ITEM_COPIED_NOTE_ONE("copied: andvari clears it in one second while it's open, and your phone hides it from other apps"),
+    ITEM_COPIED_NOTE_ONE("copied: andvari clears it in one second while it's open, and your phone hides it from other apps", words = "Copied. andvari clears it in 1 second while it's open, and your phone hides it from other apps."),
 
     // ---- Sharing's per-vault page, as the current app's vault settings ----
     VAULT_SETTINGS("settings of the vault", words = "Settings for “{0}”"),

@@ -11,7 +11,7 @@ import io.silencelen.andvari.core.app.content.ContentState
  * password with Android's Generate press under it ([generateRows]), first address and one-time key, and for a card, its cardholder, number, expiry month, expiry year, security
  * code and postal code, each starting with the item's value read at the ask only
  * ([IphoneTrustModel.editorStart]); for every kind the notes (a note's text), of many lines, starting the same way; and
- * one quiet line for what is not drawn yet; the item's files with a Remove each and the limits ([fileRows]); the engine's message of a save that
+ * directly after the notes, as Android's editor has it, the item's files with a Remove each and the limits ([fileRows]); the engine's message of a save that
  * was not done, where one is held; and the save press, which changes what was typed alone. While the question for leaving stands, it is the editor's last row, in place; while a save
  * runs, neither the way back nor the question's answers are enabled. Every id carries the editor's number
  * ([IphoneTrustModel.ItemEditor.number]), so nothing kept from one editor (a press, a start, a typed text) is read or
@@ -82,7 +82,6 @@ internal object IphoneItemEditRows {
             null,
             lines = true,
         ) { owner.editorStart(itemId, opening, number, IphoneTrustModel.EditField.NOTES) }
-        rows += IphoneRow.Line("$id.more.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         rows += fileRows(form, state, actions.editorFilesSaid(number), !busy && !editor.saving, number, actions)
         editor.said?.let { rows += IphoneRow.Line("$id.said", IphoneText.Plain(it), IphoneLineLook.ERROR) }
         rows += savePress(form, id, itemId, opening, number, own, canSave && !busy && !editor.saving, editor.saving, actions)

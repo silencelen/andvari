@@ -70,12 +70,19 @@ function editorInput(screen: DrawnVault, label: string): HTMLInputElement {
   return input as HTMLInputElement;
 }
 
-/** What the page shows of the removal: the fields left, whether the editor and the item are open, and the lines. */
-const shown = (screen: DrawnVault) => ({
-  fieldsLeft: leftIn(screen),
-  editorOpen: screen.page.querySelector("form.sheet") !== null,
-  closedLine: [ITEM_CLOSED, ITEM_CLOSED_EDITING, ITEM_CLOSED_EDITING_NOT_KEPT].filter((l) => l !== undefined && screen.text().includes(l)),
-});
+/**
+ * What the page shows of the removal: the fields left, whether the editor and the item are open, and the lines. A line
+ * whose words begin another shown line's words is that longer line, not a second one.
+ */
+const shown = (screen: DrawnVault) => {
+  const lines = [ITEM_CLOSED, ITEM_CLOSED_EDITING, ITEM_CLOSED_EDITING_NOT_KEPT].filter((l) => l !== undefined);
+  const inText = lines.filter((l) => screen.text().includes(l));
+  return {
+    fieldsLeft: leftIn(screen),
+    editorOpen: screen.page.querySelector("form.sheet") !== null,
+    closedLine: inText.filter((l) => !inText.some((o) => o !== l && o.includes(l))),
+  };
+};
 
 /** Tab B of bob's browser profile (the same records at rest, its own key ring) syncs and carries the removal out. */
 async function anotherTabSyncs(f: Awaited<ReturnType<typeof opened>>): Promise<Browser> {

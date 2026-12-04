@@ -222,6 +222,10 @@ class IphoneHealthRunTest {
 
         fun word(itemId: String) = "k9-word-$itemId"
 
+        /** The entry an answer's press is drawn with: one of its own for each code, found by its name. */
+        fun verdictLine(code: String): IphonePlaceholder =
+            assertNotNull(IphonePlaceholder.entries.firstOrNull { it.name == "HEALTH_VERDICT_" + code.uppercase() }, "an entry for $code")
+
         fun at(position: Int, itemId: String) = "$RUN$position.$itemId"
 
         fun tiles() = HealthTilesView(2, 0, 0, null, null, 0, 0, 0)
@@ -376,8 +380,8 @@ class IphoneHealthRunTest {
         assertEquals(IphonePlaceholder.ITEM_COPY, ph(b.press("$a.copy").label, "copy").placeholder)
         for (w in WORDS) {
             val v = ph(b.press("$a.answer.$w").label, w)
-            assertEquals(IphonePlaceholder.HEALTH_VERDICT, v.placeholder)
-            assertEquals(listOf(w), v.args)
+            assertEquals(verdictLine(w), v.placeholder, w)
+            assertEquals(emptyList<String>(), v.args, w)
             assertTrue(b.press("$a.answer.$w").enabled, w)
         }
         assertEquals(IphonePlaceholder.HEALTH_SKIP, ph(b.press("$a.skip").label, "skip").placeholder)
@@ -387,6 +391,53 @@ class IphoneHealthRunTest {
         assertEquals(listOf(BACK, TITLE, SAID) + runRows(1, "z", site = false, copy = false) + TAIL + logins, page(b))
         assertEquals("k9-run-z", plain(b.line("${at(1, "z")}.name").text, "a name with no username"))
         b.crashes.none()
+    }
+
+    /**
+     * Attack: an answer drawn with another answer's words, with its code as a slot, with no words or with a placeholder's
+     * mark; the four out of order; a press recording another code than its own; an entry of the one shared line kept.
+     */
+    @Test
+    fun eachAnswerSaysItsOwnWordsAndRecordsItsOwnCode() {
+        assertTrue(IphonePlaceholder.entries.none { it.name == "HEALTH_VERDICT" }, "no entry of the one shared line")
+        assertEquals(listOf("ok", "bad", "gone", "blocked"), WORDS, "the bed: the codes in their order")
+        val b = Bed()
+        b.open()
+        b.runOn(on("x"))
+        val a = at(1, "x")
+        val answers = b.ids().filter { it.startsWith("$a.answer.") }
+        assertEquals(WORDS.map { "$a.answer.$it" }, answers, "the four in their order")
+        val shown = ArrayList<String>()
+        for (w in WORDS) {
+            val line = verdictLine(w)
+            val words = assertNotNull(line.words, "$w: its entry has words")
+            val label = ph(b.press("$a.answer.$w").label, w)
+            assertEquals(line, label.placeholder, "$w: its own entry")
+            assertEquals(emptyList<String>(), label.args, "$w: no slot")
+            val text = label.shown()
+            assertEquals(words, text, "$w: exactly its entry's words")
+            assertFalse(label.isPlaceholder, "$w: not a placeholder")
+            assertFalse(text.contains('⟦') || text.contains('⟧') || text.contains('{'), "$w: no mark and no open slot in $text")
+            assertFalse(text.endsWith(": $w"), "$w: the code is not shown as a value")
+            shown += text
+        }
+        assertEquals(WORDS.size, shown.toSet().size, "four different texts: $shown")
+        assertEquals(WORDS, IphoneHealthRows.VERDICTS, "the codes the rows draw")
+        b.actions.recordCheck("x", 1, "k9-fifth") {}
+        b.seen()
+        assertEquals(emptyList<String>(), b.api.asked.toList(), "a fifth code asks nothing")
+        assertTrue(b.ids().none { it.endsWith(".k9-fifth") }, "a fifth code is not drawn")
+        b.crashes.none()
+
+        for (w in WORDS) {
+            val c = Bed()
+            c.open()
+            c.runOn(on("x"))
+            c.tap("$a.answer.$w")
+            assertEquals(listOf("record:x:$w"), c.api.asked, "$w: its own code")
+            c.answer(ActionResult.Ok)
+            c.crashes.none()
+        }
     }
 
     /** Attack: an answer asking twice, another login or another word; a second answer, a kept tap or a direct call while one is awaited; enabled while nothing can be saved. */

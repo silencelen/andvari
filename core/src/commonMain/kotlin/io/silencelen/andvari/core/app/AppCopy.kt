@@ -61,7 +61,7 @@ enum class CopyKey(
      * day: the device's own estimate is shown nowhere, since how long a server keeps a deleted vault is its operator's
      * setting. No values.
      */
-    VAULT_DELETED_NO_DAY("⟦On a deleted shared vault where the server named no day: the vault is deleted and its owner can restore it for a limited time; names no day (the owner's list of deleted vaults shows until when)⟧", awaitingOwner = true),
+    VAULT_DELETED_NO_DAY("Deleted. It can be restored for a while: its owner's deleted vaults show until when."),
 
     /** §3.9: the log does not verify. */
     VAULT_HISTORY_FAILED("This shared vault's history doesn't check out — the server may be misbehaving."),
@@ -444,16 +444,16 @@ enum class CopyKey(
      * the server is forgotten with the account, its pin and address included. {0} the account's address,
      * {1} the server's name, {2} its address, all as this device knew them before the deletion.
      */
-    ACCOUNT_DELETED_SERVER_FORGOTTEN("⟦The first screen, once, after this device deleted the account: {0} on {1} ({2}) was deleted; everything only that account held is gone from the server; this device kept nothing of the account and has forgotten that server too, so using it again starts as on a new device, by its address⟧", awaitingOwner = true),
+    ACCOUNT_DELETED_SERVER_FORGOTTEN("{0} on {1} ({2}) was deleted. Everything only that account held is gone from the server, and nothing of it is left on this device. This device has also forgotten {1}: to use it again, connect to it by its address, as on a new device."),
 
     /** [ForgetUnknownDeletion.unsentLine]: {0} the number of changes made here and not sent that go (more than one). */
-    DELETION_UNKNOWN_FORGET_UNSENT("⟦Below the confirmation of forgetting an account whose deletion's outcome is not known: {0} changes made on this device and not sent, changes to shared vaults among them, go with it and cannot be sent afterwards⟧", awaitingOwner = true),
+    DELETION_UNKNOWN_FORGET_UNSENT("{0} changes made here haven't been sent, and they are lost."),
 
     /** [ForgetUnknownDeletion.unsentLine] for exactly one change not sent. */
-    DELETION_UNKNOWN_FORGET_ONE_UNSENT("⟦Same place: one change made on this device and not sent goes with it and cannot be sent afterwards⟧", awaitingOwner = true),
+    DELETION_UNKNOWN_FORGET_ONE_UNSENT("1 change made here hasn't been sent, and it is lost."),
 
     /** [ForgetUnknownDeletion.unsentLine] where every change made here was sent. */
-    DELETION_UNKNOWN_FORGET_ALL_SENT("⟦Same place: every change made on this device was sent; none is lost⟧", awaitingOwner = true),
+    DELETION_UNKNOWN_FORGET_ALL_SENT("Every change made here was sent."),
 
     /**
      * [ForgetServerCheck.countLine] where this device cannot count the changes made here that never reached the server,
@@ -463,51 +463,51 @@ enum class CopyKey(
      * read now, or, with no copy there stopped, the vault is locked. Forgetting the server deletes any there are with the
      * copies. This line offers no backup file.
      */
-    FORGET_SERVER_UNSENT_UNKNOWN("⟦Under the question before forgetting a server, where this device cannot tell now how many changes made here never reached the server (another copy is kept here: another account's, or a second one of this account's, such as a copy at rest beside a vault held in memory or one kept from a former address of the server; a part of what this device keeps cannot be read now; or the vault is locked while no copy there is stopped); forgetting the server deletes any there are with this device's copies⟧", awaitingOwner = true),
+    FORGET_SERVER_UNSENT_UNKNOWN("andvari can't tell how many changes made on this device aren't on the server. Any there are go with this device's copies when you forget this server."),
 
     /** [ForgetUnknownDeletion.unsentLine] where this device cannot count them (its copy is not open). */
-    DELETION_UNKNOWN_FORGET_UNSENT_CANNOT_TELL("⟦Same place: this device cannot tell now whether changes made here were not sent; any that were not go with it⟧", awaitingOwner = true),
+    DELETION_UNKNOWN_FORGET_UNSENT_CANNOT_TELL("andvari can't tell whether changes made here weren't sent: any that weren't are lost."),
 
     /**
      * [AccountDeletedNotice.line] where this device still keeps something of another account at that server (its copy, a
      * record of its identity key, a device's row or an address's record, a record kept under its id there; no copy is
      * claimed): {0} the address, {1} the server's name, {2} its address.
      */
-    ACCOUNT_DELETED_SERVER_KEPT("⟦The first screen, once, after this device deleted the account: {0} on {1} ({2}) was deleted; everything only that account held is gone from the server and from this device; this device keeps that server, because it still keeps something of another account there⟧", awaitingOwner = true),
+    ACCOUNT_DELETED_SERVER_KEPT("{0} on {1} ({2}) was deleted. Everything only that account held is gone from the server, and nothing of it is left on this device. This device still knows {1}, because it still keeps something of another account there."),
 
     /**
      * [LockedScreen.endLine] and [EntryScreen.FirstRun.sessionNotConfirmed]: the session ended on this device because it
      * could not be confirmed with its server in time; never "signed out by its server".
      */
-    SESSION_NOT_CONFIRMED("⟦On the lock screen, and once on the first screen after “Sign in again”: andvari could not confirm this device's session with its server in time; it sent nothing again, so no other session was ended; sign in again⟧", awaitingOwner = true),
+    SESSION_NOT_CONFIRMED("andvari couldn't confirm this device's session with your server in time. It didn't try again, so none of your other sessions was ended. Sign in again."),
 
     /**
      * [AppSnapshot.keptSignedOutSignOutFirstLine], [LockedScreen.endLineBesideSignOut] and
      * [EntryScreen.FirstRun.sessionNotConfirmedBesideSignOut]: the end of a session this device could not confirm, said
      * wherever a way out that signs that kept account out stands beside it. Must not tell them to sign in again. No values.
      */
-    SESSION_NOT_CONFIRMED_SIGN_OUT_FIRST("⟦Beside a kept account that must be signed out first: andvari could not confirm this account's session with its server in time; it sent nothing again, so no other session was ended⟧", awaitingOwner = true),
+    SESSION_NOT_CONFIRMED_SIGN_OUT_FIRST("andvari couldn't confirm this device's session with your server in time. It didn't try again, so none of your other sessions was ended."),
 
     /**
      * [AccountSnapshot.endLine]: the copy is open read-only after the session ended on this device because it could not be
      * confirmed with its server in time; never "signed out by its server".
      */
-    SESSION_NOT_CONFIRMED_COPY_OPEN("⟦Above a copy opened read-only: andvari could not confirm this device's session with its server in time, so this is the copy kept on this device and nothing can be changed or sent; sign in again to go on⟧", awaitingOwner = true),
+    SESSION_NOT_CONFIRMED_COPY_OPEN("andvari couldn't confirm this device's session with your server in time, so this is the copy kept on this device, read-only: nothing can be changed or sent. Sign in again to go on."),
 
     /** [LinkPasswordResult.PROOF_REFUSED]: the link's password screen stays on show with this line. */
-    LINK_PROOF_REFUSED_TYPE_CURRENT("⟦At a device link, on its password screen, which stays: the server did not take this master password, although it opens this device's copy of the account; the account's password may have been changed on another device since; the link is still open; type the account's current master password⟧", awaitingOwner = true),
+    LINK_PROOF_REFUSED_TYPE_CURRENT("The server didn't take this master password, although it opens this device's copy of the account: the account's password may have been changed on another device since this device last opened it. The link is still open. Enter the account's current master password. If it hasn't been changed, tell the person who runs this server."),
 
     /**
      * [ForgetUnknownDeletion.offerLine]: where a deletion's outcome is not known, the offer to forget the account on this
      * device (on the deletion screen, the lock screen and the first screen's notice).
      */
-    DELETION_UNKNOWN_FORGET_OFFER("⟦An offer beside “can't tell yet whether the account was deleted”: forget this account on this device⟧", awaitingOwner = true),
+    DELETION_UNKNOWN_FORGET_OFFER("Forget this account on this device"),
 
     /**
      * [ForgetUnknownDeletion.confirmLine]: the confirmation before that forgetting. {0} the account's address, {1} the
      * server's name, {2} its address.
      */
-    DELETION_UNKNOWN_FORGET_CONFIRM("⟦The confirmation before forgetting {0} on {1} ({2}) on this device after a deletion whose outcome is not known: this device's copy of the account and every change made here and not sent go; the server is kept; if the account was not deleted, it is still on the server and can be signed in to again; this device asks the server to end its session there⟧", awaitingOwner = true),
+    DELETION_UNKNOWN_FORGET_CONFIRM("Forget {0} on {1} ({2}) on this device? This device's copy of the account is deleted, with every change made here that wasn't sent. This device still knows {1}. If the account wasn't deleted, it is still on the server, and you can sign in to it again. andvari asks the server to end this device's session there."),
 
     /**
      * [DeletionOutcomeUnknownNotice.line]: the first screen, after a deletion sent from here got
@@ -761,7 +761,7 @@ enum class CopyKey(
      * what the line must say (that the backup holds this device's copy as it is now, saves the server may no longer have
      * included, and that attached files are not fetched from a stopped server).
      */
-    RESTORED_EXPORT_NOTE("⟦On the backup screen of a stopped copy: the backup holds this device's copy as it is now, saves the server may no longer have included; attached files are not fetched from a stopped server⟧", awaitingOwner = true),
+    RESTORED_EXPORT_NOTE("andvari stopped using this server on this device, so this export holds this device's copy as it is now, with saves the server may no longer have. A backup file holds the files you added here, but not files it would have to fetch from the server."),
 
     /**
      * [CodeResult.REQUEST_CANCELLED]: the right code for a request the server ended before its mailed code was typed.
@@ -769,7 +769,7 @@ enum class CopyKey(
      * too, and the device is told the same state then, so the sentence must be true of that cause as well. It names no
      * restore. No values.
      */
-    ASSIST_REQUEST_CANCELLED("This request was cancelled, because the account's master password or recovery setting changed, or the account was recovered, after it was made⟦, or it was ended by whoever runs the server⟧. If you still need help, ask again.", awaitingOwner = true),
+    ASSIST_REQUEST_CANCELLED("This request was cancelled, because the account's master password or recovery setting changed, or the account was recovered, after it was made, or the person who runs this server ended it. If you still need help, ask again."),
 
     /**
      * [EntryScreen.OperatorHelp.endedLine], at [OperatorHelpStage.VETOED]: the server answers "vetoed" for a request a
@@ -777,14 +777,14 @@ enum class CopyKey(
      * setting changed, and for one ended by whoever runs the server; the device cannot tell which, so the line is true of
      * every cause. It names no restore. No values.
      */
-    ASSIST_REQUEST_ENDED("⟦On a request for the operator's help, in place of its stage: this request was ended from the account's side (by one of its signed-in devices, or because the account's master password or recovery setting changed) or by whoever runs the server; if that was not you, tell whoever runs the server; you can ask again⟧", awaitingOwner = true),
+    ASSIST_REQUEST_ENDED("This request was ended: by one of the account's signed-in devices, by a change of its master password or recovery setting, or by the person who runs this server. If that wasn't you, tell the person who runs this server. You can ask again."),
 
     /**
      * [ReplacePasswordResult.REQUEST_ENDED]: the commit of a new master password after the operator's answer was opened
      * on this device, refused because the request can no longer be finished: it ran out of time or was used, or whoever
      * runs the server ended it. Nothing was changed. It names no restore. No values.
      */
-    ASSIST_ANSWERED_REQUEST_ENDED("⟦After the operator's answer was opened, at setting the new master password: this request can no longer be finished: it ran out of time or was used, or it was ended by whoever runs the server; nothing was changed; start again with a new request⟧", awaitingOwner = true),
+    ASSIST_ANSWERED_REQUEST_ENDED("This request can no longer be finished. Nothing was changed. Start again with a new request."),
 
     /** [TwoStepResult.PASSWORD_NEEDED]. */
     TWO_STEP_PASSWORD_NEEDED("To turn two-step sign-in off, or to get a new key for your authenticator app, enter your master password as well as the current code."),
@@ -851,21 +851,21 @@ enum class CopyKey(
     MOVE_DISCARD_UNCONFIRMED("The move isn't finished: the new vault an earlier try made holds only copies, and the server hasn't confirmed its deletion yet. Everything is still in “{1}”. Move everything again to finish the move."),
 
     /** [MoveStop.line]: the half-made vault of an earlier try could not be read, so nothing was deleted; {1} the old vault. */
-    MOVE_DISCARD_UNREAD("⟦The move isn't finished: the new vault an earlier try made could not be read just now, so it was not deleted and nothing is said of what it holds; everything is still in “{1}”; move everything again to finish the move⟧", awaitingOwner = true),
+    MOVE_DISCARD_UNREAD("The move isn't finished: andvari couldn't read the new vault an earlier try of this move made, so it didn't delete it and can't say what's in it. Everything is still in “{1}”. Move everything again to finish the move."),
 
     /**
      * [MoveStop.line] at [MoveStage.DELETE_OLD_VAULT] when a change this device signed for the old vault, or for a vault an
      * earlier try made, waits and is not the move's own (the person's own deletion of it waits for their word; another
      * change goes out with the next sync): the move does not send it. The same placeholders as [MOVE_STOPPED].
      */
-    MOVE_OTHER_CHANGE_WAITING("⟦The move stopped: a change made on this device to “{1}”, or to the vault an earlier try made, is waiting and is not the move's to send (a deletion waits for your word on that vault); everything is still in “{1}”; once that change is settled, move everything again⟧", awaitingOwner = true),
+    MOVE_OTHER_CHANGE_WAITING("The move stopped: a change made on this device, to “{1}” or to the new vault an earlier try made, is waiting to be sent, and it isn't the move's to send. If it's your deletion of that vault, it waits for your answer there. Everything is still in “{1}”. Once that change is settled, move everything again."),
 
     /**
      * [MoveStop.line]: the vault an earlier try made is frozen on this device, so it was not deleted. The same placeholders as
      * [MOVE_STOPPED]. No longer handed by the shared code: such a vault is kept with a note ([MOVE_HALF_MADE_FROZEN]) and
      * the move goes on; the key stays for the apps that still name it.
      */
-    MOVE_DISCARD_FROZEN("⟦The move isn't finished: the new vault an earlier try made is frozen on this device (its history shows two different changes at one place), so it was not deleted and its deletion will not be sent; everything is still in “{1}”⟧", awaitingOwner = true),
+    MOVE_DISCARD_FROZEN("The move isn't finished: the new vault an earlier try made has a history with two versions that can't both be true, so it's read-only on this device. andvari didn't delete it and won't send its deletion. Everything is still in “{1}”."),
 
     /** [MoveStop.line]: the old vault froze while the move's deletion of it waited; nothing more is sent. The same placeholders as [MOVE_STOPPED]. */
     MOVE_OLD_VAULT_FROZEN("⟦The move stopped: “{1}” is frozen on this device (its history shows two different changes at one place), so its deletion will not be sent and it stays read-only here; the {2} items copied into “{0}” stay there⟧", awaitingOwner = true),
@@ -874,16 +874,16 @@ enum class CopyKey(
     MOVE_HALF_MADE_KEPT("⟦“{0}”, the new vault an earlier try of this move made, holds {1} items the move did not make (someone saved or changed them there), so it was not deleted: it stays a vault of its own, with everyone who has it⟧", awaitingOwner = true),
 
     /** [MoveNote]: {0} the half-made vault's name; this device kept no record of what the move made in it. */
-    MOVE_HALF_MADE_KEPT_CANNOT_TELL("⟦“{0}”, the new vault an earlier try of this move made, was not deleted: this device cannot tell whether it holds only the move's copies, so it stays a vault of its own, with everyone who has it⟧", awaitingOwner = true),
+    MOVE_HALF_MADE_KEPT_CANNOT_TELL("“{0}”, the new vault an earlier try of this move made, wasn't deleted: andvari can't tell whether it holds only the move's copies. It stays a vault of its own, with everyone who has it."),
 
     /** [MoveNote], after the line above, where the move removes a member who has that vault: {0} its name; [MoveNote.member] names them. */
-    MOVE_HALF_MADE_KEPT_MEMBER_HOLDS("⟦The member this move removes still has “{0}” and everything in it, copies of the old vault's items included; delete that vault, or remove them from it, to cut them off⟧", awaitingOwner = true),
+    MOVE_HALF_MADE_KEPT_MEMBER_HOLDS("The person this move removes can still open “{0}” and everything in it, copies of the old vault's items included. To cut them off, delete “{0}”, or remove them from it."),
 
     /** [MoveNote]: {0} the half-made vault's name; it is frozen on this device, so the move kept it and went on with a new vault. */
-    MOVE_HALF_MADE_FROZEN("⟦“{0}”, the new vault an earlier try of this move made, is frozen on this device (its history shows two different changes at one place): it was not deleted and nothing of it is sent from here; it stays a vault of its own, read-only here, with everyone who has it, and the move went on with a new vault⟧", awaitingOwner = true),
+    MOVE_HALF_MADE_FROZEN("“{0}”, the new vault an earlier try of this move made, has a history with two versions that can't both be true, so it's read-only on this device. andvari didn't delete it and sends nothing of it from here. It stays a vault of its own, with everyone who has it, and this move made a new one."),
 
     /** [MoveNote], after [MOVE_HALF_MADE_FROZEN], where the move removes a member who has that vault: {0} its name; [MoveNote.member] names them. */
-    MOVE_HALF_MADE_FROZEN_MEMBER_HOLDS("⟦The member this move removes still has “{0}” and everything in it, copies of the old vault's items included; it cannot be deleted from this device, nor can they be removed from it here⟧", awaitingOwner = true),
+    MOVE_HALF_MADE_FROZEN_MEMBER_HOLDS("The person this move removes can still open “{0}” and everything in it, copies of the old vault's items included. Because “{0}” is read-only on this device, it can't be deleted from here, and they can't be removed from it here."),
 
     /** [MoveNote] and [MoveStoredNotice.keptBesideLines]: {0} how many, {1} the new vault's name. */
     MOVE_KEPT_BESIDE_CHANGED("⟦{0} earlier copies in “{1}” were changed there after the move made them, so they were not deleted: each stands beside its newer copy⟧", awaitingOwner = true),
@@ -940,28 +940,28 @@ enum class CopyKey(
     // kinds and numbers and no name ([io.silencelen.andvari.core.app.content.UnsavedAtLock]).
 
     /** One save a lock overtook before andvari was last closed; no item is named. */
-    UNSAVED_AT_REST_ONE("⟦One change made on this device before andvari was last closed wasn't saved: the vault locked first; this device no longer knows which item it was; make it again⟧", awaitingOwner = true),
+    UNSAVED_AT_REST_ONE("A change you made on this device before andvari was last closed wasn't saved: the vault locked first. This device no longer knows which item it was. Make it again."),
 
     /** {0} saves a lock overtook before andvari was last closed; no item is named. */
-    UNSAVED_AT_REST("⟦{0} changes made on this device before andvari was last closed weren't saved: the vault locked first; this device no longer knows which items they were; make them again⟧", awaitingOwner = true),
+    UNSAVED_AT_REST("{0} changes you made on this device before andvari was last closed weren't saved: the vault locked first. This device no longer knows which items they were. Make them again."),
 
     /** A move a lock cut short before andvari was last closed; no item and no vault is named. */
-    LOCK_CUT_MOVE_AT_REST("⟦Before andvari was last closed, the vault locked while an item was being moved into another vault, so the move may not have finished; this device no longer knows which item; check your vaults⟧", awaitingOwner = true),
+    LOCK_CUT_MOVE_AT_REST("Before andvari was last closed, the vault locked while an item was being moved into another vault, so the move may not have finished. This device no longer knows which item it was. Check your vaults."),
 
     /** A copy of one item a lock cut short before andvari was last closed; no item and no vault is named. */
-    LOCK_CUT_COPY_ITEM_AT_REST("⟦Before andvari was last closed, the vault locked while an item was being copied into another vault, so it may not have been copied; this device no longer knows which item; check your vaults⟧", awaitingOwner = true),
+    LOCK_CUT_COPY_ITEM_AT_REST("Before andvari was last closed, the vault locked while an item was being copied into another vault, so it may not have been copied. This device no longer knows which item it was. Check your vaults."),
 
     /** A delete a lock cut short before andvari was last closed; no item is named. */
-    LOCK_CUT_DELETE_AT_REST("⟦Before andvari was last closed, the vault locked while an item was being deleted, so it may still be there; this device no longer knows which item; check⟧", awaitingOwner = true),
+    LOCK_CUT_DELETE_AT_REST("Before andvari was last closed, the vault locked while an item was being deleted, so it may still be there. This device no longer knows which item it was. Check your vaults."),
 
     /** A file a lock took while it was being added, before andvari was last closed; no file is named. */
-    LOCK_CUT_FILE_AT_REST("⟦Before andvari was last closed, a file wasn't added to an item: the vault locked while it was being added; this device no longer knows which file; add it again⟧", awaitingOwner = true),
+    LOCK_CUT_FILE_AT_REST("Before andvari was last closed, a file wasn't added to an item: the vault locked while it was being added. This device no longer knows which file it was. Add it again."),
 
     /** A restore from the trash a lock cut short before andvari was last closed; no item is named. */
-    LOCK_CUT_RESTORE_AT_REST("⟦Before andvari was last closed, the vault locked while an item was being restored from the trash, so it may not have been; this device no longer knows which item; check the vault and the trash⟧", awaitingOwner = true),
+    LOCK_CUT_RESTORE_AT_REST("Before andvari was last closed, the vault locked while an item was being restored from the trash, so it may not have been. This device no longer knows which item it was. Check the vault and the trash."),
 
     /** An earlier version not put back because a lock came first, before andvari was last closed; no item is named. */
-    LOCK_CUT_VERSION_AT_REST("⟦Before andvari was last closed, an earlier version of an item wasn't put back: the vault locked first; this device no longer knows which item; put it back again from the item's history⟧", awaitingOwner = true),
+    LOCK_CUT_VERSION_AT_REST("Before andvari was last closed, an earlier version of an item wasn't put back: the vault locked first. This device no longer knows which item it was. Put it back again from the item's history."),
 
     /** A held vault's line when this account, its owner, deleted it. {0} until when this device keeps the copy (a sentence). */
     HELD_DELETED_BY_YOU("You deleted this vault. {0}"),
@@ -986,7 +986,7 @@ enum class CopyKey(
      * NEW. Said when a change to a vault is refused because a change of it waits on this device that this device cannot
      * read, which may be its signed deletion (a move of everything): this device cannot tell, so it holds the vault as if.
      */
-    VAULT_CLOSED_DELETION_MAY_BE_WAITING("⟦A vault closed for writing on this device: a change of this vault waits here that this device cannot read, and it may be the vault's signed deletion, so nothing can be added or changed in it here until its move is finished; items can still be copied out⟧", awaitingOwner = true),
+    VAULT_CLOSED_DELETION_MAY_BE_WAITING("A change to this vault is waiting for the server, and andvari can't tell whether it is the vault's deletion. So nothing can be added or changed in it here until its move is finished. You can still copy items out."),
 
     TRASH_IN_AGAIN("In the trash again: “{0}”, deleted again after your change, on another device or by another member."),
 
@@ -994,7 +994,7 @@ enum class CopyKey(
      * §6.3, §6.7: a link carries the name its account goes by, as the person chose it, and the server serves no account
      * its own name; on a device where the account was not made, the name is asked for before a link is made or answered.
      */
-    LINK_NAME_NEEDED("⟦Before making or answering a link on this device: this device does not know the name your account goes by in its links, because the account was made on another device; type the name the other person will see⟧", awaitingOwner = true),
+    LINK_NAME_NEEDED("This device doesn't know the name your account goes by in links, because the account was made on another device. Type the name people you connect with will see."),
 
     /**
      * After an action that proves the master password: the server refused the proof, although the password opened this
@@ -1015,19 +1015,19 @@ enum class CopyKey(
     DEVICE_APPROVAL_CANCELLED("Nothing was approved. The new device is still waiting: you can approve it again."),
 
     /** The name typed for this account's links is not one a link can carry. Nothing was kept. */
-    LINK_NAME_NOT_A_NAME("⟦That name cannot go in a link: it must be 1 to 64 bytes long, with no invisible or control characters and no space at its start or end⟧", awaitingOwner = true),
+    LINK_NAME_NOT_A_NAME("That name can't go in a link. Keep it to 64 characters or fewer (fewer with accents or other scripts), with no invisible characters and no space at the start or end."),
 
     /** §8.2: a device link whose pickup this device did not take, because it keeps another account's session. */
-    DEVICE_LINK_ANOTHER_SESSION_KEPT("⟦After linking this device: nothing was linked, because this device keeps another account; sign out of that account on this device first (changes it has not sent go with it), then start a new link from your other device⟧", awaitingOwner = true),
+    DEVICE_LINK_ANOTHER_SESSION_KEPT("Nothing was linked, because this device keeps another account. Sign out of that account on this device first (signing out says how many of its changes weren't sent, and those are lost), then start a new link from your other device."),
 
     /** "Ask the operator for help": the quiet line that opens the mailbox value's field. */
-    ASSIST_MAILBOX_VALUE_LINE("⟦A quiet line below the address on \"ask the operator for help\": have a value from a mail about a request you did not make?⟧", awaitingOwner = true),
+    ASSIST_MAILBOX_VALUE_LINE("Have a value from an email about a request you didn't make?"),
 
     /** The mailbox value's field, once its line was opened. */
-    ASSIST_MAILBOX_VALUE_FIELD("⟦The label of the field for that value: the value from that mail (four groups of four)⟧", awaitingOwner = true),
+    ASSIST_MAILBOX_VALUE_FIELD("Value from the email"),
 
     /** §8.2 step 6: the approval of a new device came after the link's time ran out. */
-    DEVICE_APPROVAL_LINK_EXPIRED("⟦After approving a new device too late: the link ran out of time before it was approved, so nothing was approved; start a new link from this device⟧", awaitingOwner = true),
+    DEVICE_APPROVAL_LINK_EXPIRED("Nothing was approved: the link ran out of time first. Start a new link from this device."),
 
     /** A move whose deletion was stored outside it carried the person's own waiting deletions. {0} how many, {1} the new vault. */
     MOVE_STORED_DELETIONS_CARRIED("⟦In the same notice: {0} items you had deleted in the old vault were deleted in {1} too; each is in {1}'s trash for 30 days, where you can restore it⟧", awaitingOwner = true),
@@ -1040,172 +1040,172 @@ enum class CopyKey(
     MOVE_STORED_DELETIONS_KEPT("⟦In the same notice: {0} items you had deleted in the old vault are still in {1}: this device deletes a copy there only when it can be sure nobody changed it after the move, and it could not be sure of these; delete them in {1} yourself if you still want them gone⟧", awaitingOwner = true),
 
     /** The mailbox value's field holds text that is not a value's form: nothing was sent. */
-    ASSIST_NOT_A_MAILBOX_VALUE("⟦Under the field: this is not a value from such a mail; check it, or empty the field to ask without it⟧", awaitingOwner = true),
+    ASSIST_NOT_A_MAILBOX_VALUE("That isn't a value from such an email: a value is 16 letters and digits, in four groups of four. Check it, or empty the field to ask without it."),
 
     /**
      * A recovery with the kit stopped before anything was committed because this device keeps another account (at another
      * server, or one this device must sign out first): [KitScanResult.ANOTHER_ACCOUNT_KEPT],
      * [ReplacePasswordResult.ANOTHER_ACCOUNT_KEPT_NOT_COMMITTED]. Names no account.
      */
-    RECOVERY_ANOTHER_ACCOUNT_KEPT("⟦During a recovery: nothing was changed, because this device keeps another account; sign out of that account on this device first (its sign-out says how many of its changes were not sent), then start the recovery again⟧", awaitingOwner = true),
+    RECOVERY_ANOTHER_ACCOUNT_KEPT("Nothing was changed, because this device keeps another account. Sign out of that account on this device first (signing out says how many of its changes weren't sent), then start the recovery again."),
 
     /** The request's screen, when the operator's answer cannot be used while this device keeps another account ([EntryScreen.OperatorHelp.anotherAccountKept]). */
-    ASSIST_ANOTHER_ACCOUNT_KEPT("⟦On the request's screen: the operator's answer cannot be used on this device while it keeps another account; nothing was changed and the request is kept; sign out of that account on this device first (its sign-out says how many of its changes were not sent), then look again⟧", awaitingOwner = true),
+    ASSIST_ANOTHER_ACCOUNT_KEPT("The operator's answer can't be used on this device while it keeps another account. Nothing was changed, and your request is kept. Sign out of that account on this device first (signing out says how many of its changes weren't sent), then look again."),
 
     /**
      * An address this device knows under another account or key ([LinkDeviceEnd.IDENTITY_FAULT], [LinkPasswordResult.IDENTITY_FAULT],
      * [ReplacePasswordResult.IDENTITY_FAULT], [EntryScreen.OperatorHelp.identityFault], [SignInAnswer.IDENTITY_FAULT],
      * [KitRecoverResult.IDENTITY_FAULT], [CreateAccountResult.IDENTITY_FAULT]): the identity fault a sign-in has.
      */
-    IDENTITY_FAULT_ADDRESS_KNOWN("⟦The identity fault: the account the server gave for this address does not match its own record, or is not the account this device knows under the address; nothing was changed on this device⟧", awaitingOwner = true),
+    IDENTITY_FAULT_ADDRESS_KNOWN("The account the server gave for this address isn't the one this device knows, or doesn't match the server's own record of it. andvari stopped, and nothing was changed on this device."),
 
     // ---- An address this device knows under an earlier account: "Forget the earlier account on this device" ----
 
     /** [EarlierAccountKnown.title]: the heading of the refusal that offers the forgetting. */
-    REMADE_ACCOUNT_TITLE("⟦Heading of the refusal for an address this device knows as another account: this address belongs to another account on this device⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_TITLE("This address belongs to another account on this device"),
 
     /** [EarlierAccountKnown.refusal]: {0} the address, {1} the server's name. */
-    REMADE_ACCOUNT_REFUSAL("⟦The refusal: this device knows {0} on {1} as another account, so andvari stopped and nothing was changed⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_REFUSAL("This device knows {0} on {1} as another account, so andvari stopped and nothing was changed."),
 
     /** [EarlierAccountKnown.ifRemade]: the first possibility, a sentence of its own. */
-    REMADE_ACCOUNT_IF_REMADE("⟦The first possibility, a sentence of its own: the account under this address was deleted and made again, and this device still remembers the earlier one⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_IF_REMADE("Either the account under this address was deleted and made again, and this device still remembers the earlier one."),
 
     /** [EarlierAccountKnown.ifServer]: the second possibility, a sentence of its own. */
-    REMADE_ACCOUNT_IF_SERVER("⟦The second possibility, a sentence of its own: the server is not giving this device the account it knows; then something is wrong with the server, and nothing should be forgotten⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_IF_SERVER("Or the server isn't giving this device the account it knows: then something is wrong with the server, and nothing should be forgotten."),
 
     /** [EarlierAccountKnown.howToTell]: how the person tells the two apart. */
-    REMADE_ACCOUNT_HOW_TO_TELL("⟦How to tell: the person knows which, because they, or the operator with their knowledge, deleted the account and made it again⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_HOW_TO_TELL("You know which: you, or the operator with your knowledge, deleted the account and made it again."),
 
     /** [EarlierAccountKnown.forgetLabel]: the button that offers the forgetting. Never preselected. */
     REMADE_ACCOUNT_FORGET("Forget the earlier account on this device"),
 
     /** [EarlierAccountKnown.confirmTitle]: the heading of the second confirmation. */
-    REMADE_ACCOUNT_CONFIRM_TITLE("⟦Heading of the second confirmation: forget the earlier account?⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_TITLE("Forget the earlier account?"),
 
     /** [EarlierAccountKnown.confirmLines], first: {0} the address. */
-    REMADE_ACCOUNT_CONFIRM("⟦What goes: this device forgets the earlier account under {0}; the server and what this device knows of it stay as they are⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM("This device forgets the earlier account under {0}. The server and what this device knows of it stay as they are."),
 
     /** [EarlierAccountKnown.confirmLines] with a kept copy: {0} the address, {1} the number of its changes not sent (more than one). */
-    REMADE_ACCOUNT_CONFIRM_COPY_UNSENT("⟦This device's copy of the earlier account is deleted; {1} changes made on this device under that account (in its copy or to shared vaults) were not sent, and they are lost⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_COPY_UNSENT("This device's copy of the earlier account is deleted. {1} changes made on this device under that account haven't been sent, and they are lost."),
 
     /** [EarlierAccountKnown.confirmLines] with a kept copy and one change not sent: {0} the address. */
-    REMADE_ACCOUNT_CONFIRM_COPY_ONE_UNSENT("⟦This device's copy of the earlier account is deleted; one change made on this device under that account (in its copy or to a shared vault) was not sent, and it is lost⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_COPY_ONE_UNSENT("This device's copy of the earlier account is deleted. 1 change made on this device under that account hasn't been sent, and it is lost."),
 
     /** [EarlierAccountKnown.confirmLines] with a kept copy whose unsent changes this device cannot count: {0} the address. */
-    REMADE_ACCOUNT_CONFIRM_COPY_CANNOT_TELL("⟦This device's copy of the earlier account is deleted; andvari cannot tell whether changes made on this device under that account were not sent, and any that were not are lost⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_COPY_CANNOT_TELL("This device's copy of the earlier account is deleted. andvari can't tell whether changes made on this device under that account weren't sent: any that weren't are lost."),
 
     /** [EarlierAccountKnown.confirmLines] with a kept copy that has nothing waiting: {0} the address. */
-    REMADE_ACCOUNT_CONFIRM_COPY_ALL_SENT("⟦This device's copy of the earlier account is deleted; every change made on this device under that account was sent⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_COPY_ALL_SENT("This device's copy of the earlier account is deleted. Every change made on this device under that account was sent."),
 
     /** [EarlierAccountKnown.confirmLines] without a kept copy, where that account's signed changes to shared vaults were never sent: {0} the address, {1} how many (more than one). */
-    REMADE_ACCOUNT_CONFIRM_SHARED_UNSENT("⟦No copy of the earlier account is kept here, but {1} changes to shared vaults made on this device under that account were never sent; they are deleted with it and lost⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_SHARED_UNSENT("{1} changes to shared vaults, made on this device under the earlier account, haven't been sent. Forgetting deletes them, and they are lost."),
 
     /** [EarlierAccountKnown.confirmLines] without a kept copy, with one such change: {0} the address. */
-    REMADE_ACCOUNT_CONFIRM_SHARED_ONE_UNSENT("⟦No copy of the earlier account is kept here, but one change to a shared vault made on this device under that account was never sent; it is deleted with it and lost⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_SHARED_ONE_UNSENT("1 change to a shared vault, made on this device under the earlier account, hasn't been sent. Forgetting deletes it, and it is lost."),
 
     /** [EarlierAccountKnown.confirmLines] without a kept copy where this device cannot count such changes: {0} the address. */
-    REMADE_ACCOUNT_CONFIRM_SHARED_CANNOT_TELL("⟦No copy of the earlier account is kept here; andvari cannot tell whether changes to shared vaults made on this device under that account were sent, and any that were not are deleted with it and lost⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_SHARED_CANNOT_TELL("Forgetting deletes the changes to shared vaults made on this device under the earlier account. andvari can't tell whether they reached the server: any that didn't are lost."),
 
     /** [EarlierAccountKnown.confirmLines] where [EarlierAccountKnown.restoredStop], after the line about the copy. */
     REMADE_ACCOUNT_CONFIRM_STOPPED_COPY("That copy goes too, with saves the server may no longer have. To keep them, cancel, open that account on this device with its master password, and make a backup file first."),
 
     /** [EarlierAccountKnown.confirmLines], last, always. */
-    REMADE_ACCOUNT_CONFIRM_ALWAYS("⟦Always: this cannot be undone; if the account was not deleted and made again, forgetting means this device trusts whatever account the server gives it under this address from now on⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_ALWAYS("This can't be undone. If the account wasn't deleted and made again, forgetting means this device trusts whatever account the server gives it under this address from now on."),
 
     /** [EarlierAccountKnown.confirmLabel]: the second confirmation's button. */
-    REMADE_ACCOUNT_CONFIRM_FORGET("⟦The second confirmation's button: forget it⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_CONFIRM_FORGET("Forget it"),
 
     /** [ForgetEarlierResult.FORGOTTEN]: {0} the address. */
-    REMADE_ACCOUNT_FORGOTTEN("⟦After the forgetting: this device has forgotten the earlier account under {0}; nothing was sent to the server, and andvari still checks the server as before; try again to go on⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_FORGOTTEN("This device has forgotten the earlier account under {0}. Nothing was sent to the server, and andvari still checks the server as before. Try again to go on."),
 
     /** [ForgetEarlierResult.NOTHING_TO_FORGET]: {0} the address. */
-    REMADE_ACCOUNT_NOTHING_TO_FORGET("⟦This device does not remember an earlier account under {0}, so there was nothing to forget; nothing changed⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_NOTHING_TO_FORGET("This device doesn't remember an earlier account under {0}, so there was nothing to forget. Nothing changed."),
 
     /** [ForgetEarlierResult.UNDER_WAY]: {0} the address. */
-    REMADE_ACCOUNT_FORGET_UNDER_WAY("⟦Nothing was forgotten: andvari is still doing something on this device for that address; try again in a moment⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_FORGET_UNDER_WAY("Nothing was forgotten: andvari is still doing something on this device that needs that account. Try again in a moment."),
 
     /** [ForgetEarlierResult.REQUEST_KEPT]: {0} the address. */
-    REMADE_ACCOUNT_FORGET_REQUEST_KEPT("⟦Nothing was forgotten: this device keeps a request for the operator's help at this server; leave that request first, on its screen, then try again⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_FORGET_REQUEST_KEPT("Nothing was forgotten: this device keeps a request for the operator's help for this address on this server. Leave that request first (Start again on its screen), then try again."),
 
     /** [ForgetEarlierResult.ACCOUNT_OPEN]: {0} the address. */
-    REMADE_ACCOUNT_FORGET_ACCOUNT_OPEN("⟦Nothing was forgotten: the earlier account is open or kept on this device; sign out of it first (its sign-out says how many changes were not sent), then try again⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_FORGET_ACCOUNT_OPEN("Nothing was forgotten: this device still keeps the earlier account, or holds it as its server's operator account. Sign out of it first, or remove it from this device if it is the operator's account, then try again."),
 
     /** [ForgetEarlierResult.NOT_CONFIRMED]: {0} the address. */
-    REMADE_ACCOUNT_FORGET_NOT_CONFIRMED("⟦Nothing was forgotten: the second confirmation was not given, or what it said has changed since (a lock took it back, or the count of changes not sent changed); read it again before confirming⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_FORGET_NOT_CONFIRMED("Nothing was forgotten: what you were asked to confirm has changed since. Read the confirmation again before you choose Forget it."),
 
     /**
      * [ForgetEarlierResult.ADDRESS_NOW_THE_SERVED_ACCOUNT]: the address came to name here the very account the server serves.
      * Must not say "read it again" (no offer stands). No values.
      */
-    REMADE_ACCOUNT_FORGET_ADDRESS_NOW_SERVED("⟦After “Forget”, where this device came to know the address as the account the server serves: nothing was forgotten, because this device now knows the address as that account; try again to go on⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_FORGET_ADDRESS_NOW_SERVED("Nothing was forgotten: the account this device remembers under this address is now the one the server gives, so there's no earlier account to forget. Try again to go on."),
 
     /** [NewAccountRememberedNotice.line]: once, at the next sign-in, registration, recovery or link taken under the address after the forgetting. {0} the address. */
-    REMADE_ACCOUNT_REMEMBERED("⟦Once, after the forgetting, when the next account under the address is taken: this device now remembers the new account under {0}⟧", awaitingOwner = true),
+    REMADE_ACCOUNT_REMEMBERED("This device now remembers the new account under {0}."),
 
     /** On the kit screen after a recovery whose session this device did not keep because it keeps another account ([KitScreen.notKeptLine]). */
-    KIT_RECOVERED_NOT_KEPT("⟦With the new kit: the new master password is in force and the old kit no longer works, so save this kit now; this device keeps another account, so the recovered account opens here with the new password only once that account is signed out on this device⟧", awaitingOwner = true),
+    KIT_RECOVERED_NOT_KEPT("Your new master password is set, and your old recovery kit no longer works: save this kit now. This device keeps another account, so the recovered account opens here only once that account is signed out on this device."),
 
     /** On the kit screen after a registration whose session this device did not keep because it keeps another account ([KitScreen.notKeptLine], [CreateAccountResult.ACCOUNT_MADE_NOT_KEPT]). */
-    KIT_REGISTERED_NOT_KEPT("⟦With the first kit of an account this device did not keep: the account was made, so save this kit now; this device keeps another account, so the new account opens here with its master password only once that account is signed out on this device⟧", awaitingOwner = true),
+    KIT_REGISTERED_NOT_KEPT("Your account was made: save this recovery kit now. This device keeps another account, so the new account opens here only once that account is signed out on this device."),
 
     /**
      * On the kit screen after a registration whose session this device did not keep because it came to hold its server's
      * operator account meanwhile ([KitScreen.notKeptLine], [CreateAccountResult.ACCOUNT_MADE_OPERATOR_ACCOUNT_HELD]).
      */
-    KIT_REGISTERED_OPERATOR_ACCOUNT_HELD("⟦With the first kit of an account this device did not keep: the account was made, so save this kit now; this device holds its server's operator account, so the new account opens here with its master password only once that operator account is removed from this device (signing out is not the way)⟧", awaitingOwner = true),
+    KIT_REGISTERED_OPERATOR_ACCOUNT_HELD("Your account was made: save this recovery kit now. This device holds its server's operator account, so the new account opens here only once that account is removed from this device. Signing it out isn't enough."),
 
     /**
      * [AppSnapshot.kitWiped] with [KitWipedNotice.unseen], after a recovery: the kit was made while andvari was not on the
      * screen and wiped before it came back. Never "the kit that was on the screen", never "save this kit".
      */
-    KIT_WIPED_UNSEEN_AFTER_RECOVERY("⟦Once, after a lock or a restart: a recovery kit was made while andvari was not on the screen, and it was taken away before it was ever shown; the recovery itself stands and the new master password is in force; the next sign-in with it, on any device, shows a new kit⟧", awaitingOwner = true),
+    KIT_WIPED_UNSEEN_AFTER_RECOVERY("Your recovery went through while andvari was in the background, and its new recovery kit was taken away before you saw it. Your new master password is set, and your old kit no longer works. The next time you sign in with the new password, andvari shows you a new kit."),
 
     /** As [KIT_WIPED_UNSEEN_AFTER_RECOVERY], after a registration. */
-    KIT_WIPED_UNSEEN_AFTER_REGISTRATION("⟦Once, after a lock or a restart: the new account's recovery kit was made while andvari was not on the screen, and it was taken away before it was ever shown; the account was made all the same; the next sign-in with its master password, on any device, shows a new kit⟧", awaitingOwner = true),
+    KIT_WIPED_UNSEEN_AFTER_REGISTRATION("Your account was made while andvari was in the background, and its recovery kit was taken away before you saw it. The next time you sign in to it, andvari shows you a new kit."),
 
     /** As [KIT_WIPED_UNSEEN_AFTER_RECOVERY], where this device cannot take the account now; shown with [KitWipedNotice.whyHere]. */
-    KIT_WIPED_UNSEEN_AFTER_RECOVERY_NOT_HERE("⟦Once, after a lock or a restart: a recovery kit was made while andvari was not on the screen, and it was taken away before it was ever shown; the recovery itself stands and the new master password is in force; the next sign-in to that account shows a new kit; on this device that sign-in waits until what stands in its way here is gone (the line below says what)⟧", awaitingOwner = true),
+    KIT_WIPED_UNSEEN_AFTER_RECOVERY_NOT_HERE("Your recovery went through while andvari was in the background, and its new recovery kit was taken away before you saw it. Your new master password is set, and your old kit no longer works. The next sign-in to the account shows you a new kit. On this device that sign-in has to wait until what stands in its way is gone: the line below says what."),
 
     /** As [KIT_WIPED_UNSEEN_AFTER_RECOVERY_NOT_HERE], after a registration. */
-    KIT_WIPED_UNSEEN_AFTER_REGISTRATION_NOT_HERE("⟦Once, after a lock or a restart: the new account's recovery kit was made while andvari was not on the screen, and it was taken away before it was ever shown; the account was made all the same; the next sign-in to that account shows a new kit; on this device that sign-in waits until what stands in its way here is gone (the line below says what)⟧", awaitingOwner = true),
+    KIT_WIPED_UNSEEN_AFTER_REGISTRATION_NOT_HERE("Your account was made while andvari was in the background, and its recovery kit was taken away before you saw it. The next sign-in to it shows you a new kit. On this device that sign-in has to wait until what stands in its way is gone: the line below says what."),
 
     /** [AppSnapshot.kitWiped] after a recovery: a lock (or the app's close) wiped the kit shown with a refusal. */
-    KIT_WIPED_AFTER_RECOVERY("⟦Once, after a lock or a restart: the recovery kit that was on the screen is gone; the recovery itself stands and the new master password is in force; the next sign-in with it, on any device, shows a new kit to save⟧", awaitingOwner = true),
+    KIT_WIPED_AFTER_RECOVERY("The recovery kit that was on the screen is gone. Your new master password is set, and your old kit no longer works. The next time you sign in with the new password, on any device, andvari shows you a new kit."),
 
     /** [AppSnapshot.kitWiped] after a registration: a lock (or the app's close) wiped the first kit shown with a refusal. */
-    KIT_WIPED_AFTER_REGISTRATION("⟦Once, after a lock or a restart: the recovery kit that was on the screen is gone; the account was made all the same; the next sign-in with its master password, on any device, shows a new kit to save⟧", awaitingOwner = true),
+    KIT_WIPED_AFTER_REGISTRATION("The recovery kit that was on the screen is gone. Your account was made. The next time you sign in to it, on any device, andvari shows you a new kit."),
 
     /**
      * [AppSnapshot.kitWiped] after a recovery, where this device cannot take the account now (another account kept, a
      * fault of the account's identity, its server's operator account held): never "on any device". Shown with
      * [KitWipedNotice.whyHere], the refusal's own line, which says what stands in the way here.
      */
-    KIT_WIPED_AFTER_RECOVERY_NOT_HERE("⟦Once, after a lock or a restart: the recovery kit that was on the screen is gone; the recovery itself stands and the new master password is in force; the next sign-in to that account shows a new kit to save; on this device that sign-in waits until what stands in its way here is gone (the line below says what)⟧", awaitingOwner = true),
+    KIT_WIPED_AFTER_RECOVERY_NOT_HERE("The recovery kit that was on the screen is gone. Your new master password is set, and your old kit no longer works. The next time you sign in to this account, andvari shows you a new kit. This device can't sign in to it now: the line below says why."),
 
     /** As [KIT_WIPED_AFTER_RECOVERY_NOT_HERE], after a registration. */
-    KIT_WIPED_AFTER_REGISTRATION_NOT_HERE("⟦Once, after a lock or a restart: the recovery kit that was on the screen is gone; the account was made all the same; the next sign-in to that account shows a new kit to save; on this device that sign-in waits until what stands in its way here is gone (the line below says what)⟧", awaitingOwner = true),
+    KIT_WIPED_AFTER_REGISTRATION_NOT_HERE("The recovery kit that was on the screen is gone. Your account was made. The next time you sign in to it, andvari shows you a new kit. This device can't sign in to it now: the line below says why."),
 
     /**
      * After a registration the server took, whose session this device refused for a fault of the account's identity
      * ([CreateAccountResult.ACCOUNT_MADE_IDENTITY_FAULT]); also the kit screen's line.
      */
-    KIT_REGISTERED_IDENTITY_FAULT("⟦With the first kit of an account this device did not keep: the account was made, so save this kit now; but what the server answered about the new account does not match what this device knows of that address (the identity fault), so nothing of the account is kept or opened here; sign in to it on another device⟧", awaitingOwner = true),
+    KIT_REGISTERED_IDENTITY_FAULT("Your account was made: save this recovery kit now. What the server answered about it doesn't match what this device knows of this address, so this device keeps nothing of the account. Sign in to it on another device."),
 
     // ---- a server's policy that forbids the offline copy ----
     // Values of every line below: {0} the changes that could not be sent, {1} the server's name, {2} the changes that may
     // or may not have arrived. [PolicyWipeNotice.lines] gives the opening line, then the "may or may not" line if any.
 
     /** [PolicyWipeNotice]: every change was sent first. */
-    POLICY_COPY_REMOVED_NOTHING_LOST("⟦Once, after the wipe: {1} doesn't allow a copy of the vault on devices, so andvari removed this device's copy; every change made here was sent first: nothing was lost⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_NOTHING_LOST("{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. Every change made here was sent first: nothing was lost."),
 
     /** [PolicyWipeNotice]: one change could not be sent. */
-    POLICY_COPY_REMOVED_ONE_LOST("⟦Once, after the wipe: {1} doesn't allow a copy of the vault on devices, so andvari removed this device's copy; 1 change made here couldn't be sent first, and it is lost⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_ONE_LOST("{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. 1 change made here couldn't be sent first, and it is lost."),
 
     /** [PolicyWipeNotice]: {0} changes could not be sent. */
-    POLICY_COPY_REMOVED_LOST("⟦Once, after the wipe: {1} doesn't allow a copy of the vault on devices, so andvari removed this device's copy; {0} changes made here couldn't be sent first, and they are lost⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_LOST("{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. {0} changes made here couldn't be sent first, and they are lost."),
 
     /** [PolicyWipeNotice]: part of the copy could not be read, so what was lost cannot be told (never "nothing"). */
-    POLICY_COPY_REMOVED_CANNOT_TELL("⟦Once, after the wipe: {1} doesn't allow a copy of the vault on devices, so andvari removed this device's copy; andvari couldn't open the copy to send what waited in it, so it can't tell whether changes made here were lost⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_CANNOT_TELL("{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. andvari couldn't open the copy to send what waited in it, so it can't tell whether changes made here were lost."),
 
     /**
      * [PolicyWipeNotice]: {0} changes are known to be lost, and more may be: part of what waited (saves kept to be
@@ -1218,31 +1218,31 @@ enum class CopyKey(
      * finished (a lock cut them short) could not be read, so whether they were lost cannot be told. Not "the copy could
      * not be opened": it was.
      */
-    POLICY_COPY_REMOVED_KEPT_UNREAD("⟦Once, after the wipe: {1} doesn't allow a copy of the vault on devices, so andvari removed this device's copy; andvari couldn't read the saves it had kept to finish later, so it can't tell whether any of them were lost⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_KEPT_UNREAD("{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. andvari couldn't read the saves it kept to finish later, so it can't tell whether any of them were lost."),
 
     /** [PolicyWipeNotice]: none is known to be lost, and some may or may not have arrived (the next line says how many). */
-    POLICY_COPY_REMOVED_NONE_KNOWN_LOST("⟦Once, after the wipe: {1} doesn't allow a copy of the vault on devices, so andvari removed this device's copy; no change made here is known to be lost⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_NONE_KNOWN_LOST("{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. No change made here is known to be lost."),
 
     /** [PolicyWipeNotice], second line: one change was sent and no answer came in time. */
-    POLICY_COPY_REMOVED_UNSURE_ONE("⟦1 change was sent, but no answer came in time: it may or may not have arrived; check the vault for it⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_UNSURE_ONE("1 change was sent, but no answer came in time: it may or may not have arrived. Check your vault for it."),
 
     /** [PolicyWipeNotice], second line: {2} changes were sent and no answer came in time. */
-    POLICY_COPY_REMOVED_UNSURE("⟦{2} changes were sent, but no answer came in time: they may or may not have arrived; check the vault for them⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_UNSURE("{2} changes were sent, but no answer came in time: they may or may not have arrived. Check your vault for them."),
 
     /**
      * [PolicyWipeNotice], last line: one "Move everything" this device started was not finished; it stands half-done at
      * the server, and this device's record of it went with the copy, so this device cannot finish it.
      */
-    POLICY_COPY_REMOVED_MOVE_UNFINISHED_ONE("⟦1 \"Move everything\" started on this device wasn't finished: it stands half-done on the server, and this device can no longer finish it; check both vaults and move what is left by hand⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_MOVE_UNFINISHED_ONE("1 move to a new vault, started on this device, wasn't finished. It stands half-done on the server, and this device can't finish it now. Check both vaults, and move what's left by hand."),
 
     /** As [POLICY_COPY_REMOVED_MOVE_UNFINISHED_ONE], {3} of them. */
-    POLICY_COPY_REMOVED_MOVES_UNFINISHED("⟦{3} \"Move everything\" runs started on this device weren't finished: they stand half-done on the server, and this device can no longer finish them; check the vaults and move what is left by hand⟧", awaitingOwner = true),
+    POLICY_COPY_REMOVED_MOVES_UNFINISHED("{3} moves to a new vault, started on this device, weren't finished. They stand half-done on the server, and this device can't finish them now. Check those vaults, and move what's left by hand."),
 
     /**
      * [ServerPolicy.capturesKeptLine]: on a phone, while the server's rules forbid keeping data on it, logins andvari
      * catches are still kept on the phone, sealed, until the person saves or discards them.
      */
-    POLICY_CAPTURES_KEPT_SEALED("⟦In Settings, with the server's rules, on a phone: the server doesn't allow keeping data on this phone, but logins andvari catches are kept here, sealed, until you save or discard them; opening them needs the server⟧", awaitingOwner = true),
+    POLICY_CAPTURES_KEPT_SEALED("Your server doesn't allow a copy of your vault on devices, but logins andvari catches in other apps are kept on this phone, sealed, until you save or discard them. Opening them needs your server."),
 
     /** The content's notice: one login andvari caught could not be read (opened) by the account, so it was removed. */
     CAPTURES_UNREADABLE_REMOVED_ONE("andvari couldn't open 1 login it caught on this phone, so it removed it. Save it again if you need it."),
@@ -1257,19 +1257,19 @@ enum class CopyKey(
      * A change the person makes while this device's copy is being removed for the policy (the content's refusal): it
      * was not made, why, and to make it again in a moment. What the person typed stays on the screen.
      */
-    SAVE_COPY_BEING_REMOVED("⟦This change wasn't made: the server doesn't allow a copy of the vault on devices, and andvari is removing this device's copy now; make it again in a moment⟧", awaitingOwner = true),
+    SAVE_COPY_BEING_REMOVED("This change wasn't made: your server doesn't allow a copy of your vault on devices, and andvari is removing this device's copy now. Make it again in a moment."),
 
     /**
      * [io.silencelen.andvari.core.app.content.ContentState.removingLine]: shown with the vault, where the stopped line would
      * be, for as long as this device's copy is being removed for the policy. Not a refusal: nothing was asked for.
      */
-    POLICY_COPY_BEING_REMOVED("⟦With the vault, while the copy is being removed: andvari is removing this device's copy of the vault because the server's rules don't allow keeping one; what waits here is being sent first; you can make changes again in a moment⟧", awaitingOwner = true),
+    POLICY_COPY_BEING_REMOVED("andvari is removing this device's copy of your vault, because your server doesn't allow a copy on devices. What was waiting here is sent first. You can make changes again in a moment."),
 
     /**
      * A save that was already in this device's copy when its removal began (the policy's one try sends it): it is not
      * said as "not made"; it may or may not arrive, and the notice after the removal says what could not be sent.
      */
-    SAVE_IN_POLICY_ATTEMPT("⟦This change was already on its way when andvari began removing this device's copy for the server's rules: it is sent in the one try before the removal, and may or may not arrive; the notice afterwards says what couldn't be sent⟧", awaitingOwner = true),
+    SAVE_IN_POLICY_ATTEMPT("This change was already on its way when andvari began removing this device's copy for your server's rules. It is sent in the one try before the removal, and may or may not arrive: the notice afterwards says what couldn't be sent."),
 
     /**
      * A change into a shared vault whose deletion stands (a new item, an edit, a deletion, a move or copy into it): the
@@ -1277,49 +1277,49 @@ enum class CopyKey(
      * that its owner can restore it for a limited time, and that nothing can be saved into it until then; no day and no
      * name of the owner.
      */
-    SAVE_VAULT_DELETED("⟦This vault was deleted. Its owner can restore it for a limited time; nothing can be saved into it until then⟧", awaitingOwner = true),
+    SAVE_VAULT_DELETED("This vault was deleted. Its owner can restore it for a while, and until then nothing can be saved in it."),
 
     /**
      * [AppSnapshot.closedForPolicy]: the server's policy as kept on this device cannot be read, so this device's copy
      * stays closed (not opened, not deleted) until the policy has been read from the server again; nothing is lost.
      */
-    POLICY_UNREADABLE_COPY_CLOSED("⟦This device couldn't read the server's rules it kept, so it keeps its copy of the vault closed, untouched, until it has read them from the server again; nothing was deleted; connect to the server to go on⟧", awaitingOwner = true),
+    POLICY_UNREADABLE_COPY_CLOSED("This device's copy stays closed for now: andvari can't read what this device kept of your server's rule about copies. It opens again once andvari reads the rule from the server."),
 
     /**
      * [LockedScreen.keysAtServerLine]: under a server policy that forbids keeping data on the device, this device keeps
      * no key that opens the account, so every unlock asks the server, and there is no unlock while it cannot be reached.
      */
-    UNLOCK_KEYS_AT_SERVER("⟦On the lock screen, while the server's rules forbid keeping data on this device: this device keeps no key that opens your account, so andvari asks the server each time you unlock; while the server can't be reached, andvari can't unlock, and nothing is removed⟧", awaitingOwner = true),
+    UNLOCK_KEYS_AT_SERVER("Your server doesn't allow a copy of your vault on devices, so this device keeps no key that opens your account, and andvari asks the server each time you unlock. While the server can't be reached, andvari can't unlock, and nothing on this device is removed."),
 
     /**
      * [LockedScreen.endLine]: the server ended this session while its rules keep the account's keys at the server, so no
      * password opens anything on this device. Must claim no copy. No values.
      */
-    SIGNED_OUT_KEYS_AT_SERVER("⟦On the lock screen, where the server ended this session and its rules keep the account's keys at the server: the server ended this session; this device keeps no key and no copy that opens your account, so nothing opens here until you sign in again; nothing was removed; logins andvari caught stay sealed until then⟧", awaitingOwner = true),
+    SIGNED_OUT_KEYS_AT_SERVER("The server signed this device out. Your server doesn't allow a copy of your vault on devices, so nothing on this device can open your vault until you sign in again. Nothing on this device was removed, and any logins andvari caught in other apps stay sealed until then."),
 
     /**
      * [LockedScreen.endLineBesideSignOut]: as [SIGNED_OUT_KEYS_AT_SERVER], said where a way out that signs this kept account
      * out stands beside it. Must not tell them to sign in again. No values.
      */
-    SIGNED_OUT_KEYS_AT_SERVER_SIGN_OUT_FIRST("⟦Beside a kept account that must be signed out first, where the server ended its session and its rules keep the account's keys at the server: the server ended this session; this device keeps no key and no copy that opens that account; nothing was removed; logins andvari caught stay sealed⟧", awaitingOwner = true),
+    SIGNED_OUT_KEYS_AT_SERVER_SIGN_OUT_FIRST("Its server signed this device out. That server doesn't allow a copy of the vault on devices, so nothing on this device can open that account. Nothing on this device was removed, and any logins andvari caught in other apps stay sealed."),
 
     /** [VaultUnlockResult.KEYS_AT_SERVER_UNREACHABLE]: said in place after the unlock. No values. */
-    UNLOCK_KEYS_AT_SERVER_UNREACHABLE("⟦After an unlock, while the server's rules keep the account's keys at the server and the server did not answer: nothing was opened and nothing was removed; your password could not be checked, because under this server's rules only the server can; try again when the server can be reached⟧", awaitingOwner = true),
+    UNLOCK_KEYS_AT_SERVER_UNREACHABLE("The server didn't answer, so andvari couldn't check your master password: under your server's rules, only the server can. Nothing was opened, and nothing on this device was removed. Try again once the server can be reached."),
 
     /** [VaultUnlockResult.KEYS_AT_SERVER_ENDED]: said in place after the unlock, beside [LockedScreen.endLine]. No values. */
-    UNLOCK_KEYS_AT_SERVER_ENDED("⟦After an unlock, while the server's rules keep the account's keys at the server and this session has ended: nothing was opened and nothing was removed; nothing opens on this device until you sign in again⟧", awaitingOwner = true),
+    UNLOCK_KEYS_AT_SERVER_ENDED("Nothing was opened, and nothing on this device was removed. Nothing opens here until you sign in again."),
 
     /**
      * [VaultUnlockResult.KEYS_AT_SERVER_REFUSED]: the server answered and refused to hand over the account's keys (not a
      * wait, not the session's end). Never "the server did not answer". No values.
      */
-    UNLOCK_KEYS_AT_SERVER_REFUSED("⟦After an unlock, while the server's rules keep the account's keys at the server: the server answered but refused to hand over your account's keys, so nothing was opened; nothing was removed; your password could not be checked⟧", awaitingOwner = true),
+    UNLOCK_KEYS_AT_SERVER_REFUSED("The server answered but refused to give this device your account's keys, so nothing was opened, and andvari couldn't check your master password. Nothing on this device was removed. If this keeps happening, ask the operator what happened."),
 
     /**
      * [KitScreen.idleWarningLine]: thirty seconds before the kit screen's idle limit locks the app, where the limit is longer
      * than thirty seconds (a shorter one has [KIT_IDLE_WARNING_SHORT]).
      */
-    KIT_IDLE_WARNING("⟦On the kit screen, thirty seconds before the idle limit: if nobody touches this screen, the app locks and the kit is wiped from the screen; touch the screen to keep it⟧", awaitingOwner = true),
+    KIT_IDLE_WARNING("In 30 seconds andvari locks and takes this kit off the screen. Tap, click or press a key to keep it here."),
 
     /**
      * [KitScreen.idleWarningLine] where the limit is thirty seconds or less, so the warning shows from the start of the
@@ -1331,114 +1331,114 @@ enum class CopyKey(
      * [KitWipedNotice.whyHere] and [KeptStops.lineWithoutKit]: why this device cannot open the account, once the kit shown
      * with the refusal is gone or typed back; none of them is about the kit. Another account is kept here.
      */
-    KIT_NOT_HERE_WHY_ANOTHER_KEPT("⟦Under the notice that a kit is gone, or on the first screen after such a kit was typed back: this device keeps another account, so it cannot open this one until that account is signed out here; signing out says first how many of its changes were not sent⟧", awaitingOwner = true),
+    KIT_NOT_HERE_WHY_ANOTHER_KEPT("This device keeps another account, so it can't open this one until that account is signed out here. Signing out says first how many of its changes weren't sent."),
 
     /** As [KIT_NOT_HERE_WHY_ANOTHER_KEPT]: this device holds its server's operator account. */
-    KIT_NOT_HERE_WHY_OPERATOR_HELD("⟦Same place: this device holds its server's operator account, so it cannot open this one until that account is removed from this device; signing it out is not enough⟧", awaitingOwner = true),
+    KIT_NOT_HERE_WHY_OPERATOR_HELD("This device holds its server's operator account, so it can't open this one until that account is removed from this device. Signing it out isn't enough."),
 
     /** As [KIT_NOT_HERE_WHY_ANOTHER_KEPT]: the identity fault. */
-    KIT_NOT_HERE_WHY_IDENTITY_FAULT("⟦Same place: this device knows this address as another account, or with other keys, so it keeps nothing of this account; sign in to it on another device⟧", awaitingOwner = true),
+    KIT_NOT_HERE_WHY_IDENTITY_FAULT("This device knows this address as another account, or with other keys, so it keeps nothing of this account. Sign in to it on another device."),
 
     /** As [KIT_NOT_HERE_WHY_ANOTHER_KEPT]: the server's keys are not the ones this device knows; the way out is the copy's removal. */
-    KIT_NOT_HERE_WHY_SERVER_KEYS("⟦Same place: the keys the server gave are not the ones this device knows for this account (the server serves other keys, or this device's copy is damaged); to go on here, remove this device's copy (it says first how many changes made here were not sent), then sign in again⟧", awaitingOwner = true),
+    KIT_NOT_HERE_WHY_SERVER_KEYS("The keys the server gave aren't the ones this device knows for this account: either the server is serving other keys, or this device's copy is damaged. To go on here, remove this device's copy (removing it says first how many changes made here weren't sent), then sign in again."),
 
     /** As [KIT_NOT_HERE_WHY_ANOTHER_KEPT]: this device's copy of the account is damaged; the way out is the copy's removal. */
-    KIT_NOT_HERE_WHY_COPY_DAMAGED("⟦Same place: this device's copy of the account is damaged, so andvari did not open it; remove this device's copy (it says first how many changes were not sent, or that it cannot tell), then sign in again⟧", awaitingOwner = true),
+    KIT_NOT_HERE_WHY_COPY_DAMAGED("This device's copy of the account is damaged, so andvari didn't open it. Remove this device's copy (it says first how many changes weren't sent, or that it can't tell), then sign in again."),
 
     /** As [KIT_NOT_HERE_WHY_ANOTHER_KEPT]: not opened here, for no reason this device can name. */
-    KIT_NOT_HERE_WHY_NOT_OPENED("⟦Same place: this device did not open the account; sign in to it again⟧", awaitingOwner = true),
+    KIT_NOT_HERE_WHY_NOT_OPENED("This device didn't open the account. Sign in to it again."),
 
     /**
      * [ReplacePasswordResult.ANOTHER_ACCOUNT_KEPT]: a recovery the server made, then not opened here because this device keeps
      * another account. Never "nothing was changed" ([RECOVERY_ANOTHER_ACCOUNT_KEPT] is the stop before the commit).
      */
-    RECOVERY_COMMITTED_ANOTHER_ACCOUNT_KEPT("⟦After a recovery that went through while this device keeps another account: the new master password is set and the old kit no longer works; this device keeps another account, so it did not open this one here; sign out of that account on this device first (its sign-out says how many of its changes were not sent), then sign in with the new password⟧", awaitingOwner = true),
+    RECOVERY_COMMITTED_ANOTHER_ACCOUNT_KEPT("Your new master password is set, and your old recovery kit no longer works. This device keeps another account, so it didn't open this one here. Sign out of that account on this device first (signing out says how many of its changes weren't sent), then sign in with the new password."),
 
     /**
      * [KitScreen.earlierKitVoidLine]: first on the reveal of a kit made because one shown on this device before was never
      * confirmed (a lock took it, or it was left).
      */
-    KIT_EARLIER_NOT_CONFIRMED_VOID("⟦First on a new kit's screen, before anything else: a recovery kit was shown on this device before and was not confirmed; it no longer works; do not keep it (destroy anything you wrote down or stored of it) and save this one instead⟧", awaitingOwner = true),
+    KIT_EARLIER_NOT_CONFIRMED_VOID("A recovery kit andvari showed you earlier on this device was never confirmed, and it no longer works. Don't keep it: destroy anything you wrote down, printed or saved of it. Save this one instead."),
 
     /** After a recovery's commit the server took, whose answer did not open the account here ([ReplacePasswordResult.COMMITTED_NOT_OPENED]). */
-    RECOVERY_COMMITTED_NOT_OPENED("⟦After a recovery that went through: the new master password is in force and the old kit no longer works, but what the server answered did not open the account on this device, so nothing of it is kept here and no new kit could be shown; sign in with the new master password, which shows a new kit to save⟧", awaitingOwner = true),
+    RECOVERY_COMMITTED_NOT_OPENED("Your new master password is set, and your old recovery kit no longer works. The server's answer didn't open the account on this device, so nothing of it is kept here, and no new kit could be shown. Sign in with the new master password: andvari then shows you a new kit to save."),
 
     /**
      * Beside every kit shown with a refusal after a commit ([KitScreen.notKeptHoldsLine]): how long the kit holds. This
      * device cannot tell the server that the kit was typed back, so the next sign-in to the account, on any device, shows
      * a new kit that replaces this one.
      */
-    KIT_NOT_KEPT_HOLDS_UNTIL_SIGN_IN("⟦How long this kit holds: keep it until you next sign in to this account, on any device; you will then be shown a new kit, and this one stops working⟧", awaitingOwner = true),
+    KIT_NOT_KEPT_HOLDS_UNTIL_SIGN_IN("Keep this kit until you next sign in to this account. That sign-in, on any device, shows you a new kit, and this one stops working."),
 
     /** On the kit screen after a recovery or registration whose session this device refused for another reason, which the result says ([KitScreen.notKeptLine]). */
-    KIT_NOT_KEPT_HERE("⟦With a new kit for an account this device did not keep: the account's old kit, if it had one, no longer works and this kit is the only one, so save it now; the line about why this device did not keep the account says what to do next⟧", awaitingOwner = true),
+    KIT_NOT_KEPT_HERE("This is now this account's only recovery kit: any earlier kit no longer works. Save it now."),
 
     /** After a recovery's commit the server took, refused here as the identity fault ([ReplacePasswordResult.IDENTITY_FAULT_COMMITTED]); also the kit screen's line. */
-    RECOVERY_COMMITTED_IDENTITY_FAULT("⟦With the new kit, after a recovery: the new master password is in force and the old kit no longer works, so save this kit now; but this device knows this address under another account or key, so it did not open the account (the identity fault); nothing of it is kept here⟧", awaitingOwner = true),
+    RECOVERY_COMMITTED_IDENTITY_FAULT("Your new master password is set, and your old recovery kit no longer works: save this kit now. This device knows this address as another account, or with other keys, so it didn't open the account and keeps nothing of it."),
 
     /** After a recovery's commit the server took, refused here because the session's key does not open this device's copy ([ReplacePasswordResult.SERVER_KEYS_NOT_KNOWN_HERE_COMMITTED]); also the kit screen's line. */
-    RECOVERY_COMMITTED_SERVER_KEYS_NOT_KNOWN_HERE("⟦With the new kit, after a recovery: the new master password is in force and the old kit no longer works, so save this kit now; but the keys the server gave are not the ones this device knows for the account (the server serves other keys, or this device's own copy is damaged), so it did not open the account; removing this device's copy (it says first how many changes were not sent) and signing in again is the way on⟧", awaitingOwner = true),
+    RECOVERY_COMMITTED_SERVER_KEYS_NOT_KNOWN_HERE("Your new master password is set, and your old recovery kit no longer works: save this kit now. The keys the server gave aren't the ones this device knows for this account: either the server is serving other keys, or this device's copy is damaged. So andvari didn't open the account here. To go on, sign out of this device's copy (Sign out first says how many changes made here weren't sent), then sign in with the new password."),
 
     /** After a recovery's commit the server took, refused here for another reason of the keeper's ([ReplacePasswordResult.COMMITTED_NOT_KEPT]); also the kit screen's line. */
-    RECOVERY_COMMITTED_NOT_KEPT("⟦With the new kit, after a recovery: the new master password is in force and the old kit no longer works, so save this kit now; this device did not open the account, and signing in with the new password is the way on⟧", awaitingOwner = true),
+    RECOVERY_COMMITTED_NOT_KEPT("Your new master password is set, and your old recovery kit no longer works: save this kit now. This device didn't open the account: sign in with the new password."),
 
     /** After a recovery's commit the server took, refused here because this device holds its server's operator account ([ReplacePasswordResult.OPERATOR_ACCOUNT_HELD_COMMITTED]); also the kit screen's line. */
-    RECOVERY_COMMITTED_OPERATOR_ACCOUNT_HELD("⟦With the new kit, after a recovery: the new master password is in force and the old kit no longer works, so save this kit now; this device holds the operator's account of a server, so it did not open the account; remove that account from this device first, then sign in with the new password⟧", awaitingOwner = true),
+    RECOVERY_COMMITTED_OPERATOR_ACCOUNT_HELD("Your new master password is set, and your old recovery kit no longer works: save this kit now. This device holds the operator's account of a server, so it didn't open this account. Remove the operator's account from this device first, then sign in with the new password."),
 
     /** After a recovery's commit the server took, refused here because this device's copy of the account is damaged ([ReplacePasswordResult.KEPT_COPY_DAMAGED_COMMITTED]); also the kit screen's line. */
-    RECOVERY_COMMITTED_KEPT_COPY_DAMAGED("⟦With the new kit, after a recovery: the new master password is in force and the old kit no longer works, so save this kit now; this device's copy of the account is damaged, so it did not open the account; remove this device's copy (it says first how many changes were not sent, or that it cannot tell), then sign in with the new password⟧", awaitingOwner = true),
+    RECOVERY_COMMITTED_KEPT_COPY_DAMAGED("Your new master password is set, and your old recovery kit no longer works: save this kit now. This device's copy of the account is damaged, so andvari didn't open it. Remove this device's copy (it says first how many changes weren't sent, or that it can't tell), then sign in with the new password."),
 
     /** A flow stopped because this device holds its server's operator account (the keeper's own reason, `operator_account_held`), at every place that can show it. */
-    OPERATOR_ACCOUNT_HELD_HERE("⟦This device holds the operator's account of a server; nothing was changed; remove that account from this device first (never just a sign-out), then try again⟧", awaitingOwner = true),
+    OPERATOR_ACCOUNT_HELD_HERE("This device holds the operator's account of a server, so nothing was changed. Remove that account from this device first (signing it out isn't enough), then try again."),
 
     /** A flow stopped because this device's copy of the account is damaged (the keeper's own reason, `kept_copy_damaged`), at every place that can show it. */
-    KEPT_COPY_DAMAGED("⟦This device's copy of the account is damaged; nothing was changed; remove it from this device (its removal says first how many changes were not sent, or that it cannot tell), then sign in or recover⟧", awaitingOwner = true),
+    KEPT_COPY_DAMAGED("This device's copy of the account is damaged, so nothing was changed. Remove it from this device, then sign in or recover the account. Removing it says first how many changes made here weren't sent, or that it can't tell."),
 
     /** [OperatorConsole.policyRefusal]: the server refused the policy, answering that its key cost is below the server's floor. */
-    OPERATOR_POLICY_KDF_TOO_WEAK("⟦Beside the policy, after a save: the server refused it, saying the key cost asked for is below what it accepts, so nothing was stored; said as the server's answer, never as a fact about the policy; raise it, then save again⟧", awaitingOwner = true),
+    OPERATOR_POLICY_KDF_TOO_WEAK("The server refused these rules: it doesn't accept master-password hashing set this low. Nothing was stored. Raise the passes or the memory, then save again."),
 
     /** [OperatorConsole.policyRefusal]: the server refused the policy, answering that the memory cost is not a whole number of KiB. */
-    OPERATOR_POLICY_KDF_MEM_NOT_KIB("⟦Beside the policy, after a save: the server refused it, saying the memory cost must be a whole number of KiB, so nothing was stored; said as the server's answer, never as a fact about the policy; correct it, then save again⟧", awaitingOwner = true),
+    OPERATOR_POLICY_KDF_MEM_NOT_KIB("The server refused these rules: it takes the master-password hashing's memory only as a multiple of 1024 bytes. Nothing was stored. Correct it, then save again."),
 
     /** [OperatorConsole.policyRefusal]: the server refused the policy, answering that one of its fields is outside its bounds. */
-    OPERATOR_POLICY_OUT_OF_BOUNDS("⟦Beside the policy, after a save: the server refused it, saying one of its values is outside what it accepts, so nothing was stored; said as the server's answer, never as a fact about the policy; check the values, then save again⟧", awaitingOwner = true),
+    OPERATOR_POLICY_OUT_OF_BOUNDS("The server refused these rules: it doesn't accept one of the values. Nothing was stored. Check the values, then save again."),
 
     /** [LinkDeviceEnd.TOO_MANY], on the new device: {0} the wait the server named ([AppApi.retryAfterSeconds]), where it named one. */
-    DEVICE_LINK_TOO_MANY("⟦A device link stopped on the new device because the server refused its requests as too many for now: nothing was linked; say the wait {0} where the server named one; then start again with a new link from the other device; never “unreachable”⟧", awaitingOwner = true),
+    DEVICE_LINK_TOO_MANY("The server refused this link's requests as too many for now, so the link stopped and nothing was linked. Wait {0}, then start again with a new link from your other device."),
 
     /** [DeviceLinkHost.Ended.line], on the device that showed the link: {0} the wait the server named, where it named one. */
-    DEVICE_LINK_HOST_TOO_MANY("⟦A device link stopped on the device that showed it because the server refused its requests as too many for now: nothing was linked; say the wait {0} where the server named one; then show a new link; never “unreachable”⟧", awaitingOwner = true),
+    DEVICE_LINK_HOST_TOO_MANY("The server refused this link's requests as too many for now, so the link stopped and nothing was linked. Wait {0}, then show a new link."),
 
     /**
      * [EntryScreen.LinkDeviceEnded.lineNow], on the new device, once the wait the server named at a [LinkDeviceEnd.TOO_MANY]
      * end has run out ([NamedWait.over]). In place of [DEVICE_LINK_TOO_MANY]; never "the server named no wait".
      */
-    DEVICE_LINK_TOO_MANY_WAIT_OVER("⟦A device link stopped on the new device because the server refused its requests as too many: nothing was linked; the wait the server named is over now; start again with a new link from the other device; never “unreachable”, never that the server named no wait⟧", awaitingOwner = true),
+    DEVICE_LINK_TOO_MANY_WAIT_OVER("The server refused this link's requests as too many for now, so the link stopped and nothing was linked. The wait it asked for is over: start again with a new link from your other device."),
 
     /**
      * [DeviceLinkHost.Ended.lineNow], on the device that showed the link, once the wait the server named at a too-many end has
      * run out ([NamedWait.over]). In place of [DEVICE_LINK_HOST_TOO_MANY]; never "the server named no wait".
      */
-    DEVICE_LINK_HOST_TOO_MANY_WAIT_OVER("⟦A device link stopped on the device that showed it because the server refused its requests as too many: nothing was linked; the wait the server named is over now; show a new link; never “unreachable”, never that the server named no wait⟧", awaitingOwner = true),
+    DEVICE_LINK_HOST_TOO_MANY_WAIT_OVER("The server refused this link's requests as too many for now, so the link stopped and nothing was linked. The wait it asked for is over: show a new link."),
 
     /** [LinkPasswordResult.CODE_REFUSED_LINK_STAYS]: the link's password screen is back at the password, and the link stays. */
-    DEVICE_LINK_CODE_REFUSED_LINK_STAYS("⟦At a device link's pickup: the server did not take the two-step code, most likely wrong or already used; never “wrong password”; the link is still open; type the master password and then the current code again⟧", awaitingOwner = true),
+    DEVICE_LINK_CODE_REFUSED_LINK_STAYS("The server didn't take the two-step code, most likely because it was wrong or already used. The link is still open: enter your master password and the current code again."),
 
     /** A sign-in refused after the two-step code ([SignInAnswer.REFUSED_AFTER_CODE]). */
-    SIGN_IN_REFUSED_AFTER_CODE("⟦The server did not take the two-step code; it answers a wrong code and a wrong master password alike, but it asked for the code only after this password, so most likely the code was wrong or already used; try again with a new code⟧", awaitingOwner = true),
+    SIGN_IN_REFUSED_AFTER_CODE("The server didn't take the two-step code. It answers a wrong code the same as a wrong master password, but it asked for the code only after this password, so most likely the code was wrong or already used. Try again with a new code."),
 
     /** A device link that stopped after the two-step code ([LinkDeviceEnd.REFUSED_AFTER_CODE]). */
-    DEVICE_LINK_REFUSED_AFTER_CODE("⟦The link stopped after the two-step code: the server did not take the code (most likely wrong or already used); start again with a new link from your other device⟧", awaitingOwner = true),
+    DEVICE_LINK_REFUSED_AFTER_CODE("The link stopped: the server didn't take the two-step code, most likely because it was wrong or already used. Nothing was linked. Start again with a new link from your other device."),
 
     /**
      * A device link stopped before its pickup for an address this device knows under another account, where it holds a
      * record of the link's account's key and the link alone cannot tell a remade account from a substitution
      * ([LinkDeviceEnd.IDENTITY_FAULT_CANNOT_TELL]): true of both causes, it points to the sign-in, which tells them apart.
      */
-    DEVICE_LINK_IDENTITY_CANNOT_TELL("⟦A device link stopped before it was picked up: this device knows this address at this server under another account, and from the link alone it cannot tell whether that account was deleted and made again or the server is not giving the account it knows; nothing was changed on this device; sign in on this device with the master password instead, which can tell and says what can be done⟧", awaitingOwner = true),
+    DEVICE_LINK_IDENTITY_CANNOT_TELL("andvari stopped this link before it was picked up: the account the server gives for it doesn't match what this device knows. Nothing was linked, and nothing changed. At this step andvari can't tell why. Sign in on this device with the account's email and master password instead: the sign-in can tell, and says what you can do."),
 
     /** An operator's answer that names another account than the one this device keeps for the address ([EntryScreen.OperatorHelp.notTheKeptAccount]). */
-    ASSIST_NOT_THE_KEPT_ACCOUNT("⟦On the request's screen: the operator's answer names an account that is not the one this device keeps for this address; nothing was changed and the request stays as it is; tell whoever runs the server⟧", awaitingOwner = true),
+    ASSIST_NOT_THE_KEPT_ACCOUNT("The operator's answer names another account than the one this device keeps for this address, so nothing was changed, and the request stays as it is. Tell the person who runs this server."),
 
     /**
      * Short only by the file sizes the items say they have, which another member may have
@@ -1485,13 +1485,13 @@ enum class CopyKey(
      * elsewhere (parked with it, a change the server refused for good and this device kept among them): such a copy has
      * no end date.
      */
-    HELD_KEPT_UNSAVED("⟦After a held vault's reason: this device keeps the copy while it holds changes not saved anywhere else; it goes once they are saved elsewhere or you remove it from this device; names no day⟧", awaitingOwner = true),
+    HELD_KEPT_UNSAVED("This device keeps its copy while the copy holds changes that aren't saved anywhere else. It goes once they're saved elsewhere, or when you remove it."),
 
     /**
      * [HELD_ADDED_AGAIN] while the copy holds changes not saved elsewhere, so it has no end date:
      * {0} the vault.
      */
-    HELD_ADDED_AGAIN_UNSAVED("⟦A held vault's whole line: you were added to {0} again; until you answer, this device can't open the copy it kept; accept to get it back, or decline to open the copy again; the copy holds changes not saved anywhere else and stays on this device until they are saved elsewhere or you remove it; names no day⟧", awaitingOwner = true),
+    HELD_ADDED_AGAIN_UNSAVED("You were added to “{0}” again. Until you answer, this device can't open the copy it kept. Accept to get it back, or decline to open the copy again. The copy holds changes that aren't saved anywhere else, so it stays on this device until they're saved elsewhere or you remove it."),
 
     /** {0} the vault. A notice: its owner deleted it, and its items left this device. */
     NOTICE_VAULT_DELETED("“{0}” was deleted by its owner. Its items were moved off this device."),
@@ -1501,7 +1501,7 @@ enum class CopyKey(
      * how long the server keeps a deleted vault restorable is the operator's setting (none to ten years), and this device
      * keeps its copy, with the edits, until the date the holding area shows.
      */
-    NOTICE_EDITS_KEPT_MANY("⟦Follows the deletion notice: {0} edits made on this device had not reached the server; they are kept with this device's copy and sent if the vault is restored while this device still keeps it⟧", awaitingOwner = true),
+    NOTICE_EDITS_KEPT_MANY("{0} edits made on this device hadn't reached the server. andvari keeps them with this device's copy and sends them if the vault is restored while this device still has that copy."),
 
     /** {0} the vault. A notice: its owner deleted it for good. */
     NOTICE_VAULT_PURGED("“{0}” was deleted for good by its owner. A copy stays on this device for 30 days under Recently removed."),
@@ -1519,10 +1519,10 @@ enum class CopyKey(
      * {0} the item, {1} the vault. A notice: a change this device sent brought back an item that had been deleted
      * elsewhere (by another device or another member); it is back with the change, and no copy was made.
      */
-    NOTICE_ITEM_BROUGHT_BACK_ONE("⟦A vault notice: your change to {0} in {1} brought it back, because it had been deleted elsewhere; it is back with your change, and no copy was made⟧", awaitingOwner = true),
+    NOTICE_ITEM_BROUGHT_BACK_ONE("Your change to “{0}” in “{1}” brought it back: it had been deleted elsewhere. It's back with your change, and no copy was made."),
 
     /** As [NOTICE_ITEM_BROUGHT_BACK_ONE], {0} changes in the vault {1} (or one whose item's name is not known). */
-    NOTICE_ITEM_BROUGHT_BACK_MANY("⟦A vault notice: {0} of your changes in {1} brought back items that had been deleted elsewhere; they are back with your changes, and no copies were made⟧", awaitingOwner = true),
+    NOTICE_ITEM_BROUGHT_BACK_MANY("{0} of your changes in “{1}” brought back items that had been deleted elsewhere. They're back with your changes, and no copies were made."),
 
     /** {0} the vault. A warning: the server stopped serving it with no verified reason (spec 02 §10.6). */
     NOTICE_WITHHELD("The server stopped showing you “{0}”, and nothing in the vault's history says why. andvari keeps this device's copy, read-only. If nobody you share it with did this, ask the operator: the server may be misbehaving."),
@@ -1534,10 +1534,10 @@ enum class CopyKey(
     NOTICE_REPLAY_DENIED_MANY("{0} recovered edits to “{1}” couldn't be applied — your access may have changed while the vault was deleted."),
 
     /** {0} the vault: as [NOTICE_REPLAY_DENIED_ONE], for a vault that was not deleted (taken away with no verified reason, or open again after a removal or a departure). */
-    NOTICE_REPLAY_DENIED_BACK_ONE("⟦A notice: an edit to {0} that waited on this device while the vault was not open to you here was sent when it came back, and the server refused it; your access may have changed meanwhile⟧", awaitingOwner = true),
+    NOTICE_REPLAY_DENIED_BACK_ONE("An edit to “{0}” that waited on this device while the vault wasn't open to you was sent when the vault came back, and the server refused it. Your access may have changed meanwhile."),
 
     /** {0} the count, {1} the vault: as [NOTICE_REPLAY_DENIED_BACK_ONE], for several edits. */
-    NOTICE_REPLAY_DENIED_BACK_MANY("⟦A notice: {0} edits to {1} that waited on this device while the vault was not open to you here were sent when it came back, and the server refused them; your access may have changed meanwhile⟧", awaitingOwner = true),
+    NOTICE_REPLAY_DENIED_BACK_MANY("{0} edits to “{1}” that waited on this device while the vault wasn't open to you were sent when the vault came back, and the server refused them. Your access may have changed meanwhile."),
 
     /** {0} the vault. One offline change refused because an attachment it named is gone. */
     NOTICE_WRITE_REJECTED_ATTACHMENT_ONE("An offline change to “{0}” couldn't be applied — an attachment it referenced no longer exists there."),
@@ -1557,10 +1557,10 @@ enum class CopyKey(
      * changed version is kept on this device, out of sight, and counted at sign-out and forget. Shown at the
      * moment it happens: beside a save of another item that the server stored, and at a sync.
      */
-    NOTICE_WRITE_DENIED_ONE("⟦A vault notice: the server refused your change to {0} in {1}, so the item shows the server's version again; your changed version is kept on this device and is not sent; your access to that vault may have changed⟧", awaitingOwner = true),
+    NOTICE_WRITE_DENIED_ONE("The server refused your change to “{0}” in “{1}”, so this device shows what the server has for it, and your change isn't sent. Anything you wrote in it is kept on this device, out of sight. Your access to that vault may have changed."),
 
     /** As [NOTICE_WRITE_DENIED_ONE], {0} how many items' changes in the vault {1} were refused; each changed version is kept on this device. */
-    NOTICE_WRITE_DENIED_MANY("⟦A vault notice: the server refused your changes to {0} items in {1}, so they show the server's versions again; your changed versions are kept on this device and are not sent; your access to that vault may have changed⟧", awaitingOwner = true),
+    NOTICE_WRITE_DENIED_MANY("The server refused your changes to {0} items in “{1}”, so this device shows what the server has for them, and your changes aren't sent. Anything you wrote in them is kept on this device, out of sight. Your access to that vault may have changed."),
 
     /** {0} the vault. One offline change the server refused for another reason. */
     NOTICE_WRITE_REJECTED_ONE("An offline change to “{0}” couldn't be applied — the server refused it."),
@@ -1599,16 +1599,16 @@ enum class CopyKey(
     KEPT_SAVE_FILES_ONLY_REMOVALS_KEPT("“{0}” was changed after a save with files was cut short: the files it added were added to it as it is now, and nothing else of that save was kept: the files it took off are still in the item."),
 
     /** {0} the item: a save with files that was cut short could not be finished because the server ended the session; it is tried again after the next sign-in. */
-    KEPT_SAVE_LATER_SIGN_IN("⟦A save with files that was cut short, for {0}: not saved yet because the server ended this session; still kept on this device, and andvari tries again after you sign in⟧", awaitingOwner = true),
+    KEPT_SAVE_LATER_SIGN_IN("“{0}” hasn't been saved with its files yet: the server ended this session. It's still kept on this device, and andvari tries again after you sign in."),
 
     /** {0} the new item, {1} why (a sentence), {2} the files ([COUNT_FILES_ONE] or many): a kept save of a new item let go for good. */
-    KEPT_SAVE_GIVEN_UP_NEW("⟦A save with files that was cut short, for the new item {0}, could not be finished and andvari stopped trying: {1} The new item and the {2} added to it are no longer kept on this device; add them again if you still need them⟧", awaitingOwner = true),
+    KEPT_SAVE_GIVEN_UP_NEW("The new item “{0}” couldn't be saved with its files, and andvari has stopped trying. {1} The new item and the {2} added to it are no longer kept on this device. Add them again if you still need them."),
 
     /** {0} the item, {1} why (a sentence), {2} the files ([COUNT_FILES_ONE] or many): a kept save of an edit let go for good. */
-    KEPT_SAVE_GIVEN_UP_EDIT("⟦A save with files that was cut short, for changes to {0}, could not be finished and andvari stopped trying: {1} Those changes and the {2} added with them are no longer kept on this device; make them again if you still need them⟧", awaitingOwner = true),
+    KEPT_SAVE_GIVEN_UP_EDIT("Your changes to “{0}” couldn't be saved with their files, and andvari has stopped trying. {1} Those changes and the {2} added with them are no longer kept on this device. Make them again if you still need them."),
 
     /** Why a kept save is let go: a file set aside for it is no longer on this device (a sentence that fills {1} above). */
-    KEPT_FILE_NOT_ON_DEVICE("⟦A file set aside for this save is no longer on this device.⟧", awaitingOwner = true),
+    KEPT_FILE_NOT_ON_DEVICE("A file set aside for this save is no longer on this device."),
 
     // ---- the vault's content, continued: what a lock cut short, copies out and in, and saved exports ----
 
@@ -1640,75 +1640,75 @@ enum class CopyKey(
     LOCK_CUT_IMPORT_KEPT_MANY_LOST_MANY("The import stopped when the vault locked: {0} items were saved and {1} were not. Import the file again for the rest."),
 
     /** [LOCK_CUT_COPY] when one item was copied: {0} the vault copied from, {1} the vault copied into, {2} how many it holds. */
-    LOCK_CUT_COPY_ONE("⟦The vault locked while andvari was copying the items of “{0}” into “{1}”. At least 1 of {2} was copied, and maybe a few more. Copy them again for the rest: that makes no duplicates.⟧", awaitingOwner = true),
+    LOCK_CUT_COPY_ONE("The vault locked while andvari was copying the items of “{0}” into “{1}”. At least 1 of {2} was copied, and maybe a few more. Copy them again for the rest: andvari copies only what isn't there yet. Where an item changed after it was copied, the newer version may end up beside the older one."),
 
     /**
      * A copy of a vault's items into the personal vault that a lock cut short: {0} the vault copied from, {1} the personal
      * vault, {2} items copied at least, {3} items in all. Copying again copies every item again, also those already
      * copied: the line must say so, and never that a second copy makes no duplicates.
      */
-    LOCK_CUT_COPY_TO_PERSONAL("⟦The vault locked while andvari was copying the items of “{0}” into “{1}”. At least {2} of {3} were copied, and maybe a few more. Copying again copies every item again, the ones already copied too.⟧", awaitingOwner = true),
+    LOCK_CUT_COPY_TO_PERSONAL("The vault locked while andvari was copying the items of “{0}” into “{1}”. At least {2} of {3} were copied, and maybe a few more. Check “{1}” before you copy again: copying again copies every item, the ones already copied too."),
 
     /** [LOCK_CUT_COPY_TO_PERSONAL] when one item was copied: {0} the vault copied from, {1} the personal vault, {2} how many it holds. */
-    LOCK_CUT_COPY_TO_PERSONAL_ONE("⟦The vault locked while andvari was copying the items of “{0}” into “{1}”. At least 1 of {2} was copied, and maybe a few more. Copying again copies every item again, the one already copied too.⟧", awaitingOwner = true),
+    LOCK_CUT_COPY_TO_PERSONAL_ONE("The vault locked while andvari was copying the items of “{0}” into “{1}”. At least 1 of {2} was copied, and maybe a few more. Check “{1}” before you copy again: copying again copies every item, the ones already copied too."),
 
     /** [NOTICE_EDITS_KEPT_MANY] for one edit. */
-    NOTICE_EDITS_KEPT_ONE("⟦Follows the deletion notice: 1 edit made on this device had not reached the server; it is kept with this device's copy and sent if the vault is restored while this device still keeps it⟧", awaitingOwner = true),
+    NOTICE_EDITS_KEPT_ONE("1 edit made on this device hadn't reached the server. andvari keeps it with this device's copy and sends it if the vault is restored while this device still has that copy."),
 
     /** [SPACE_SHORT_ITEMS] when the work would go one item over: {0} the limit of items. */
-    SPACE_SHORT_ITEMS_ONE_OVER("⟦This didn't start: it would go 1 item over your account's limit of {0} items on this server. Delete items you no longer need, or ask the operator to raise the limit.⟧", awaitingOwner = true),
+    SPACE_SHORT_ITEMS_ONE_OVER("This didn't start: it would go 1 item over your account's limit of {0} items on this server. Delete items you no longer need, or ask the operator to raise the limit."),
 
     /** [SPACE_SHORT_VAULTS] when the server allows one shared vault and the account owns it. */
-    SPACE_SHORT_VAULTS_ONE("⟦This didn't start: your account already owns 1 shared vault, the most this server allows, so a new one can't be made. Delete it if you no longer need it, or ask the operator to raise the limit.⟧", awaitingOwner = true),
+    SPACE_SHORT_VAULTS_ONE("This didn't start: your account already owns 1 shared vault, the most this server allows, so a new one can't be made. Delete it if you no longer need it, or ask the operator to raise the limit."),
 
     /** Under an item's history when it has no earlier versions (not the empty vault's line). */
-    ITEM_HISTORY_EMPTY("⟦This item has no earlier versions.⟧", awaitingOwner = true),
+    ITEM_HISTORY_EMPTY("This item has no earlier versions."),
 
     /** A save (or a deletion) the server refused for now because it ended the session: kept on this device, sent at the next sign-in. */
-    SAVE_KEPT_SESSION_ENDED("⟦Kept on this device: the server ended this session, so the change is sent when you sign in again.⟧", awaitingOwner = true),
+    SAVE_KEPT_SESSION_ENDED("Saved on this device. The server ended this session, so the change is sent when you sign in again."),
 
     /** A save (or a deletion) the server refused for now with too many requests: kept on this device, sent later by itself. */
-    SAVE_KEPT_TOO_MANY("⟦Kept on this device: the server asked andvari to wait, so the change is sent later by itself.⟧", awaitingOwner = true),
+    SAVE_KEPT_TOO_MANY("Saved on this device. The server asked andvari to wait, so the change is sent later by itself."),
 
     /** A save (or a deletion) the server refused for now with a fault of its own: kept on this device, sent when it answers again. */
-    SAVE_KEPT_SERVER_FAULT("⟦Kept on this device: the server had a problem, so the change is sent when it answers again.⟧", awaitingOwner = true),
+    SAVE_KEPT_SERVER_FAULT("Saved on this device. The server had a problem, so the change is sent when it answers again."),
 
     /** An import cut short on a copy kept only in memory: one item saved, one not, and that one is not sent later. */
-    IMPORT_STOPPED_SAVED_ONE_NOT_ONE("⟦The import stopped before it finished: 1 item was saved and 1 was not. The one not saved is not sent later.⟧", awaitingOwner = true),
+    IMPORT_STOPPED_SAVED_ONE_NOT_ONE("The import stopped before it finished: 1 item was saved and 1 wasn't. andvari won't send that one by itself."),
 
     /** As [IMPORT_STOPPED_SAVED_ONE_NOT_ONE]: one item saved, {0} not. */
-    IMPORT_STOPPED_SAVED_ONE_NOT_MANY("⟦The import stopped before it finished: 1 item was saved and {0} were not. The ones not saved are not sent later.⟧", awaitingOwner = true),
+    IMPORT_STOPPED_SAVED_ONE_NOT_MANY("The import stopped before it finished: 1 item was saved and {0} weren't. andvari won't send those by itself."),
 
     /** As [IMPORT_STOPPED_SAVED_ONE_NOT_ONE]: {0} items saved (at least two), one not. */
-    IMPORT_STOPPED_SAVED_MANY_NOT_ONE("⟦The import stopped before it finished: {0} items were saved and 1 was not. The one not saved is not sent later.⟧", awaitingOwner = true),
+    IMPORT_STOPPED_SAVED_MANY_NOT_ONE("The import stopped before it finished: {0} items were saved and 1 wasn't. andvari won't send that one by itself."),
 
     /** As [IMPORT_STOPPED_SAVED_ONE_NOT_ONE]: {0} items saved (at least two), {1} not. */
-    IMPORT_STOPPED_SAVED_MANY_NOT_MANY("⟦The import stopped before it finished: {0} items were saved and {1} were not. The ones not saved are not sent later.⟧", awaitingOwner = true),
+    IMPORT_STOPPED_SAVED_MANY_NOT_MANY("The import stopped before it finished: {0} items were saved and {1} weren't. andvari won't send those by itself."),
 
     /** Follows an IMPORT_STOPPED_ line when the import can be tried again: Retry imports what was not saved, without duplicates. */
-    IMPORT_RETRY_THE_REST("⟦Retry imports the ones not saved, without making duplicates.⟧", awaitingOwner = true),
+    IMPORT_RETRY_THE_REST("Try the import again for the rest: that makes no duplicates."),
 
     /** An import cut short on a copy kept at rest (no answer, too many requests, a server fault): one item kept here, sent later. */
-    IMPORT_KEPT_ONE("⟦1 imported item is kept on this device and sent when the server answers again.⟧", awaitingOwner = true),
+    IMPORT_KEPT_ONE("1 imported item is kept on this device and sent when the server answers again."),
 
     /** As [IMPORT_KEPT_ONE]: {0} items kept here, sent later. */
-    IMPORT_KEPT_MANY("⟦{0} imported items are kept on this device and sent when the server answers again.⟧", awaitingOwner = true),
+    IMPORT_KEPT_MANY("{0} imported items are kept on this device and sent when the server answers again."),
 
     /**
      * An import that is done whose items the list shows only after the next sync (the server took them all, and its last
      * answer did not come): {0} how many were added, {1} the vault. The line must say that they show after the next sync,
      * that importing the file again before then adds them twice, and (as the done line does) to delete the CSV file.
      */
-    IMPORT_DONE_LISTED_LATER("⟦Added {0} items to “{1}”. They show in the list after the next sync: don't import the file again before then, or they're added twice. Then delete the CSV file: it holds your passwords in plain text.⟧", awaitingOwner = true),
+    IMPORT_DONE_LISTED_LATER("Added {0} items to “{1}”. They show in the list after the next sync: don't import the file again before then, or they're added twice. Once they show, delete the CSV file: it holds your passwords in plain text."),
 
     /** [IMPORT_DONE_LISTED_LATER] for one item: {0} the vault. */
-    IMPORT_DONE_LISTED_LATER_ONE("⟦Added 1 item to “{0}”. It shows in the list after the next sync: don't import the file again before then, or it's added twice. Then delete the CSV file: it holds your passwords in plain text.⟧", awaitingOwner = true),
+    IMPORT_DONE_LISTED_LATER_ONE("Added 1 item to “{0}”. It shows in the list after the next sync: don't import the file again before then, or it's added twice. Once it shows, delete the CSV file: it holds your passwords in plain text."),
 
     /** An import cut short on a copy kept at rest because the server ended the session: one item kept here, sent at the next sign-in. */
-    IMPORT_KEPT_UNTIL_SIGN_IN_ONE("⟦1 imported item is kept on this device. The server ended this session, so it is sent when you sign in again.⟧", awaitingOwner = true),
+    IMPORT_KEPT_UNTIL_SIGN_IN_ONE("1 imported item is kept on this device. The server ended this session, so it's sent when you sign in again."),
 
     /** As [IMPORT_KEPT_UNTIL_SIGN_IN_ONE]: {0} items kept here, sent at the next sign-in. */
-    IMPORT_KEPT_UNTIL_SIGN_IN_MANY("⟦{0} imported items are kept on this device. The server ended this session, so they are sent when you sign in again.⟧", awaitingOwner = true),
+    IMPORT_KEPT_UNTIL_SIGN_IN_MANY("{0} imported items are kept on this device. The server ended this session, so they're sent when you sign in again."),
 
     /** One item copied out of a shared vault into the personal vault. */
     COPIED_TO_PERSONAL_ONE("Copied 1 item to your personal vault. Deleting the shared vault won't remove those copies."),
@@ -1758,157 +1758,157 @@ enum class CopyKey(
     // ---- §3.7: a change to a shared vault that waits to be sent ([WaitingChange], [WaitingResult], [WaitingNotice]) ----
 
     /** [WaitingChange.line] for a vault's deletion that waits. No values. */
-    WAITING_DELETE("⟦On a shared vault's row and panel: your deletion of this vault is signed and waits; nothing is sent until you choose to delete it now or keep the vault⟧", awaitingOwner = true),
+    WAITING_DELETE("Your deletion of this vault hasn't been confirmed by the server, and andvari sends it again only if you say so."),
 
     /** [WaitingChange.line]: the server said it took the change, and this device has not read it back yet. No values. */
-    WAITING_SERVER_SAYS_STORED("⟦On a shared vault's row and panel, beside the member it names: the server says it has this change; the vault's history as andvari read it does not show it yet; andvari keeps sending it as it is while it waits, and signs no other change to this vault's history from this device meanwhile⟧", awaitingOwner = true),
+    WAITING_SERVER_SAYS_STORED("The server says it has this change, but andvari hasn't read it back in the vault's history yet. Until it shows, andvari keeps sending it as it is, and makes no other change to this vault's history from this device."),
 
     /** [WaitingChange.line]: known not made yet (the server asked this device to slow down). No values. */
-    WAITING_NOT_MADE_YET("⟦On a shared vault's row and panel, beside the member it names: this change is not made yet (the server asked andvari to wait); andvari sends it again; you can withdraw it⟧", awaitingOwner = true),
+    WAITING_NOT_MADE_YET("This change hasn't left this device yet, so it isn't made."),
 
     /** [WaitingChange.line]: its outcome cannot be told yet. No values. */
-    WAITING_MAY_BE_MADE("⟦On a shared vault's row and panel, beside the member it names: andvari sent this change and got no answer that settles it, so it may already be made; it keeps sending the same change; you can withdraw it⟧", awaitingOwner = true),
+    WAITING_MAY_BE_MADE("andvari sent this change and got no answer that settles it, so it may already be made. andvari keeps sending the same change."),
 
     /** [WaitingChange.sendingLine]. No values. */
-    WAITING_SENDING("⟦Beside a waiting change: it is being sent now⟧", awaitingOwner = true),
+    WAITING_SENDING("Being sent now…"),
 
     /** [WaitingChange.withdrawLabel]: the button for a member's change. */
-    WAITING_WITHDRAW("⟦Button: withdraw this change⟧", awaitingOwner = true),
+    WAITING_WITHDRAW("Withdraw"),
 
     /** [WaitingChange.withdrawLabel] for a deletion, and the question's second button: the deletion is withdrawn. */
-    WAITING_KEEP_VAULT("⟦Button: keep the vault (the deletion is withdrawn)⟧", awaitingOwner = true),
+    WAITING_KEEP_VAULT("Keep the vault"),
 
     /** The question's first button ([WaitingChanges.deleteWaitingNow]). */
-    WAITING_DELETE_NOW("⟦Button: delete the vault now⟧", awaitingOwner = true),
+    WAITING_DELETE_NOW("Delete it now"),
 
     /**
      * The question for a deletion that waits ([WaitingChange.asksForWord]), asked only after a look in the vault's log
      * that sent nothing. {0} the vault's name, or [WAITING_UNNAMED_VAULT].
      */
-    WAITING_DELETE_ASK("⟦A notice: your deletion of {0} was signed and is still waiting; deleting it now deletes it for every member, with everything saved in it since; or keep the vault⟧", awaitingOwner = true),
+    WAITING_DELETE_ASK("Delete {0} now, and the vault goes for everyone in it, with anything saved in it since. Keep the vault, and the deletion is withdrawn."),
 
     /** [WaitingResult.WITHDRAWN_NOT_MADE]. No values. */
-    WAITING_WITHDRAWN_NOT_MADE("⟦After “withdraw”: the change was not made and will not be⟧", awaitingOwner = true),
+    WAITING_WITHDRAWN_NOT_MADE("Withdrawn: the change wasn't made, and it won't be."),
 
     /** [WaitingResult.WITHDRAWN_MAY_BE_MADE]. No values. */
-    WAITING_WITHDRAWN_MAY_BE_MADE("⟦After “withdraw”: this device will not send the change again; it may already be made; andvari reads the vault's history and tells you what it finds⟧", awaitingOwner = true),
+    WAITING_WITHDRAWN_MAY_BE_MADE("Withdrawn: andvari won't send it again. It may already have reached the server, so andvari checks the vault and tells you."),
 
     /** [WaitingResult.KEPT_NOT_DELETED]. No values. */
-    WAITING_KEPT_NOT_DELETED("⟦After “keep the vault”: the vault was not deleted and will not be by that deletion⟧", awaitingOwner = true),
+    WAITING_KEPT_NOT_DELETED("You kept the vault: it wasn't deleted, and that deletion won't be made."),
 
     /** [WaitingResult.KEPT_MAY_BE_DELETED]. No values. */
-    WAITING_KEPT_MAY_BE_DELETED("⟦After “keep the vault”: this device will not send the deletion again; the server may already have it; andvari reads the vault's history and tells you what it finds⟧", awaitingOwner = true),
+    WAITING_KEPT_MAY_BE_DELETED("You kept the vault: andvari won't send the deletion again. The server may already have it, so andvari checks the vault and tells you."),
 
     /** [WaitingResult.DELETED]. No values. */
-    WAITING_DELETED("⟦After “delete it now”: the vault is deleted; its owner can restore it for a limited time⟧", awaitingOwner = true),
+    WAITING_DELETED("The vault is deleted. Its owner can restore it for a while."),
 
     /** [WaitingResult.DELETE_STILL_WAITING]. No values. */
-    WAITING_DELETE_STILL_WAITING("⟦After “delete it now”: the deletion was sent and no answer settled it; it still waits, and you will be asked again⟧", awaitingOwner = true),
+    WAITING_DELETE_STILL_WAITING("andvari couldn't confirm the deletion this time, so it still waits. The vault's row says where it stands."),
 
     /** [WaitingResult.DELETE_DID_NOT_HAPPEN]. No values. */
-    WAITING_DELETE_DID_NOT_HAPPEN("⟦After “delete it now”: the deletion did not happen, because another change to the vault came first; delete the vault again if you still want to⟧", awaitingOwner = true),
+    WAITING_DELETE_DID_NOT_HAPPEN("The deletion didn't happen: another change to the vault came first. Delete the vault again if you still want to."),
 
     /** [WaitingResult.DELETE_REFUSED]. No values. */
-    WAITING_DELETE_REFUSED("⟦After “delete it now”: the server refused the deletion; the vault was not deleted⟧", awaitingOwner = true),
+    WAITING_DELETE_REFUSED("The server refused the deletion, so the vault wasn't deleted."),
 
     /** [WaitingResult.DELETE_GIVEN_UP]. No values. */
-    WAITING_DELETE_GIVEN_UP("⟦After “delete it now”: the deletion waited more than a day, so it was given up and nothing was sent; delete the vault again if you still want to⟧", awaitingOwner = true),
+    WAITING_DELETE_GIVEN_UP("andvari didn't send it: a day went by since you deleted the vault, so this deletion was given up. If you still want the vault deleted, delete it again."),
 
     /** [WaitingResult.STILL_SENDING]. No values. */
-    WAITING_STILL_SENDING("⟦The change is still being sent; try again once it has an answer⟧", awaitingOwner = true),
+    WAITING_STILL_SENDING("This change is still being sent. Try again once that has finished."),
 
     /** [WaitingResult.SERVER_SAYS_STORED]. No values. */
-    WAITING_SERVER_HAS_IT("⟦The server says it already has this change, so it cannot be withdrawn; if it shows up in the vault's history, undo it there the ordinary way⟧", awaitingOwner = true),
+    WAITING_SERVER_HAS_IT("The server says it already has this change, so it can't be withdrawn. To undo it, change it back once it shows."),
 
     /** [WaitingResult.NOTHING_WAITING]. No values. */
-    WAITING_NOTHING_WAITS("⟦Nothing waits for this vault any more; what became of the change is said in its own notice⟧", awaitingOwner = true),
+    WAITING_NOTHING_WAITS("Nothing waits for this vault any more. What became of the change shows in the vault, or in a notice of its own."),
 
     /** [WaitingResult.NOT_OFFERED]. No values. */
-    WAITING_NOT_OFFERED("⟦This change is not one that can be withdrawn or sent from here; nothing was done⟧", awaitingOwner = true),
+    WAITING_NOT_OFFERED("This change can't be withdrawn or sent from here. Nothing was done."),
 
     /** [WaitingResult.RECORD_UNREADABLE]. No values. */
-    WAITING_RECORD_UNREADABLE("⟦andvari cannot read this device's record of the change right now; nothing was done⟧", awaitingOwner = true),
+    WAITING_RECORD_UNREADABLE("andvari can't read this device's record of the change right now. Nothing was done."),
 
     /**
      * [WaitingResult.FROZEN]: a vault frozen at the read that shows its server contradicting itself takes no act. Says
      * nothing of whether a change sent before the freeze was made. No values.
      */
-    WAITING_VAULT_FROZEN("⟦The server's record of this vault contradicts itself, so andvari has stopped changing it on this device, for good; nothing was sent now⟧", awaitingOwner = true),
+    WAITING_VAULT_FROZEN("This vault's history has two versions that can't both be true, so andvari has stopped changing it on this device for good, and sends nothing more for it."),
 
     /** The words for {0} of a notice where this device cannot name the vault; never quoted, never another flow's words. */
-    WAITING_UNNAMED_VAULT("⟦a shared vault whose name this device cannot read⟧", awaitingOwner = true),
+    WAITING_UNNAMED_VAULT("a shared vault whose name this device can't read"),
 
     /** [WaitingNotice.line]: the person's own deletion, which waited for their word, is in the vault's log. {0} the vault. */
-    WAITING_FOUND_DELETED("⟦A notice: {0} was deleted after all, by your deletion that waited; its owner can restore it for a limited time⟧", awaitingOwner = true),
+    WAITING_FOUND_DELETED("Your deletion of {0}, which waited for your word, went through after all: the vault is deleted. Its owner can restore it for a while."),
 
     /** [WaitingNotice.line]: a deletion you withdrew (kept the vault) is in the log after all. {0} the vault. */
-    WAITING_FOUND_DELETED_AFTER_ALL("⟦A notice: the deletion of {0} that you withdrew was made after all; its owner can restore it for a limited time⟧", awaitingOwner = true),
+    WAITING_FOUND_DELETED_AFTER_ALL("Deleting {0}, which you withdrew, had reached the server after all: the vault is deleted. Its owner can restore it for a while."),
 
     /** [WaitingNotice.line]: the deletion of a vault a stopped move made, dropped by the move, is in the log after all. {0} the vault. */
-    WAITING_FOUND_HALF_MADE_DELETED("⟦A notice: {0}, a vault an earlier try of a move made, was deleted after all; its owner can restore it for a limited time⟧", awaitingOwner = true),
+    WAITING_FOUND_HALF_MADE_DELETED("An earlier, stopped move made {0}, and it was deleted after all. Its owner can restore it for a while."),
 
     /** [WaitingNotice.line]: a change withdrawn or given up is in the log after all; [WaitingNotice.undo] names the way back. {0} the vault. */
-    WAITING_FOUND_MADE_AFTER_ALL("⟦A notice: a change to {0} that andvari stopped sending was made after all; undo it if you do not want it⟧", awaitingOwner = true),
+    WAITING_FOUND_MADE_AFTER_ALL("A change to {0} that andvari stopped sending had reached the server after all. Undo it if you don't want it."),
 
     /** [WaitingNotice.line]: a withdrawn change that never will be made (another entry took its place). {0} the vault. */
-    WAITING_FOUND_NOT_MADE("⟦A notice: the change to {0} that you withdrew was not made, and never will be⟧", awaitingOwner = true),
+    WAITING_FOUND_NOT_MADE("The change to {0} that you withdrew wasn't made, and it never will be."),
 
     /** [WaitingNotice.line]: a withdrawn change the vault's log does not hold as read now; it may still be made later. {0} the vault. */
-    WAITING_FOUND_NOT_MADE_YET("⟦A notice: the change to {0} that you withdrew is not in the vault's history as andvari read it; if it shows up later, andvari tells you⟧", awaitingOwner = true),
+    WAITING_FOUND_NOT_MADE_YET("The change to {0} that you withdrew isn't in the vault's history as andvari read it. If it shows up later, andvari tells you."),
 
     /** [WaitingNotice.line]: given up after a day, known not made. {0} the vault. */
-    WAITING_GIVEN_UP_NOT_MADE("⟦A notice: a change to {0} waited more than a day and was given up; it was not made⟧", awaitingOwner = true),
+    WAITING_GIVEN_UP_NOT_MADE("A change to {0} waited more than a day, so andvari gave it up. It wasn't made."),
 
     /** [WaitingNotice.line]: given up after a day; not made at the last read, may still land. {0} the vault. */
-    WAITING_GIVEN_UP_ABSENT("⟦A notice: a change to {0} waited more than a day and was given up; it was not in the vault's history when andvari last read it; if it shows up later, andvari tells you⟧", awaitingOwner = true),
+    WAITING_GIVEN_UP_ABSENT("A change to {0} waited more than a day, so andvari gave it up. It wasn't in the vault's history when andvari last read it. If it shows up later, andvari tells you."),
 
     /** [WaitingNotice.line]: given up after a day, and nothing can be told of it. Never "nothing changed". {0} the vault. */
-    WAITING_GIVEN_UP_CANNOT_TELL("⟦A notice: a change to {0} waited more than a day and was given up; andvari cannot tell whether it was made; if it shows up later, andvari tells you⟧", awaitingOwner = true),
+    WAITING_GIVEN_UP_CANNOT_TELL("A change to {0} waited more than a day, so andvari gave it up. andvari can't tell whether it was made. If it shows up later, andvari tells you."),
 
     /** [WaitingNotice.line]: a change sent again will never be made: another entry took its place. {0} the vault. */
-    WAITING_FOUND_PLACE_TAKEN("⟦A notice: a change to {0} did not happen, because another change to the vault came first; make it again if you still want it⟧", awaitingOwner = true),
+    WAITING_FOUND_PLACE_TAKEN("A change to {0} didn't happen: another change to the vault came first. Make it again if you still want it."),
 
     /** [WaitingNotice.line]: a change sent again was refused for good. {0} the vault. */
-    WAITING_FOUND_REFUSED("⟦A notice: the server refused a change to {0}; it was not made⟧", awaitingOwner = true),
+    WAITING_FOUND_REFUSED("The server refused a change to {0}, so it wasn't made."),
 
     /**
      * [WaitingChange.line] for the person's deletion of a vault that the server's answer called stored, while the vault's
      * log as read here does not hold it: nothing is offered for it. No values.
      */
-    WAITING_DELETE_SERVER_SAYS_STORED("⟦On a shared vault's row and panel: the server says it has your deletion of this vault; the vault's history as andvari read it does not show it yet; andvari signs no other change to this vault's history (its members, its owner, its deletion) from this device meanwhile⟧", awaitingOwner = true),
+    WAITING_DELETE_SERVER_SAYS_STORED("The server says it has your deletion of this vault, but andvari hasn't read it back in the vault's history yet. Until it shows, andvari makes no other change to this vault's history from this device: its members, its owner or its deletion."),
 
     /** [WaitingResult.DELETE_REFUSED_CANNOT_TELL]. No values. */
-    WAITING_DELETE_REFUSED_CANNOT_TELL("⟦After “delete it now”: the server refused the deletion this time; an earlier send of it got no answer, so andvari cannot tell whether the vault was deleted; andvari does not send the deletion again; if it shows up in the vault's history later, andvari tells you⟧", awaitingOwner = true),
+    WAITING_DELETE_REFUSED_CANNOT_TELL("The server refused the deletion this time, but an earlier send of it got no answer, so andvari can't tell whether the vault was deleted. andvari won't send it again. If the deletion shows up in the vault's history later, andvari tells you."),
 
     /** [WaitingResult.MOVE_IN_PROGRESS]. No values. */
-    WAITING_MOVE_IN_PROGRESS("⟦A move of this vault is running, or the move's own deletion of it waits; nothing was sent; try again once the move has stopped or finished⟧", awaitingOwner = true),
+    WAITING_MOVE_IN_PROGRESS("A move of this vault is running, or the move's own deletion of it waits, so nothing was sent. Try again once the move has stopped or finished."),
 
     /** [VaultActionResult.OTHER_CHANGE_WAITS]: nothing was signed or sent, because another change of the vault waits. No values. */
-    WAITING_OTHER_CHANGE_FIRST("⟦Another change you made to this vault on this device is still waiting to be sent, so this one was not made: nothing was signed or sent for it; once the waiting change is settled or withdrawn, make this one again⟧", awaitingOwner = true),
+    WAITING_OTHER_CHANGE_FIRST("Another change you made to this vault on this device is still waiting to be sent, so this one wasn't made, and nothing was sent for it. Once the waiting change is settled or withdrawn, make this one again."),
 
     /** [VaultActionResult.SENT_PLACE_READ_FIRST]: nothing was signed or sent, because an earlier change sent from here and let go of is not settled yet. No values. */
-    WAITING_SENT_PLACE_READ_FIRST("⟦This change was not made: nothing was signed or sent for it; an earlier change to this vault that this device sent and then stopped waiting for may already be made, and andvari must read the vault's history first; make this one again afterwards⟧", awaitingOwner = true),
+    WAITING_SENT_PLACE_READ_FIRST("This change wasn't made, and nothing was sent for it: an earlier change to this vault that andvari sent and then stopped waiting for may already be made, and andvari has to read the vault's history first. Make this one again later."),
 
     /**
      * [WaitingNotice.line]: an addition was not sent again because its contact is gone, has another key or is no longer
      * compared, and an earlier send of it may have reached the server. {0} the vault.
      */
-    WAITING_FOUND_CONTACT_CHANGED("⟦A notice: a member's addition to {0} was not sent again, because the contact it names is gone from this device, has another key now, or is no longer compared; an earlier send of it may have reached the server, so it may still be made; if it shows up, andvari tells you and you can remove them⟧", awaitingOwner = true),
+    WAITING_FOUND_CONTACT_CHANGED("Adding someone to {0} wasn't sent again: the contact it names is gone from this device, has another key now, or is no longer compared. An earlier send may have reached the server, so they may still be added. If they are, andvari tells you, and you can remove them."),
 
     /** [WaitingNotice.line]: as [WAITING_FOUND_CONTACT_CHANGED], where it was known not stored. {0} the vault. */
-    WAITING_FOUND_CONTACT_CHANGED_NOT_MADE("⟦A notice: a member's addition to {0} was not sent again, because the contact it names is gone from this device, has another key now, or is no longer compared; it was not made⟧", awaitingOwner = true),
+    WAITING_FOUND_CONTACT_CHANGED_NOT_MADE("Adding someone to {0} wasn't sent again: the contact it names is gone from this device, has another key now, or is no longer compared. It wasn't made."),
 
     /** [WaitingNotice.line]: a re-send refused by the server where an earlier send of it may have stored it. {0} the vault. */
-    WAITING_FOUND_REFUSED_CANNOT_TELL("⟦A notice: the server refused a change to {0} when andvari sent it again; an earlier send of it got no answer, so andvari cannot tell whether it was made; andvari stopped sending it; if it shows up later, andvari tells you⟧", awaitingOwner = true),
+    WAITING_FOUND_REFUSED_CANNOT_TELL("The server refused a change to {0} when andvari sent it again, but an earlier send of it got no answer, so andvari can't tell whether it was made. andvari stopped sending it. If it shows up later, andvari tells you."),
 
     /** [WaitingNotice.line]: a deletion that was given up (never withdrawn by the person) is in the log after all. {0} the vault. */
-    WAITING_FOUND_GIVEN_UP_DELETED_AFTER_ALL("⟦A notice: your deletion of {0}, which andvari gave up sending, was made after all; its owner can restore it for a limited time⟧", awaitingOwner = true),
+    WAITING_FOUND_GIVEN_UP_DELETED_AFTER_ALL("Deleting {0}, which andvari gave up sending, had reached the server after all: the vault is deleted. Its owner can restore it for a while."),
 
     /** [WaitingNotice.line]: a deletion this device held was made, and the vault reads restored here since. {0} the vault. */
-    WAITING_FOUND_DELETED_RESTORED_SINCE("⟦A notice: a deletion of {0} that andvari held was made, and the vault has been restored since; it reads as a live vault on this device now⟧", awaitingOwner = true),
+    WAITING_FOUND_DELETED_RESTORED_SINCE("A deletion of {0} that andvari kept to send went through, and the vault has been restored since. It's back among your vaults on this device."),
 
     /** [WaitingNotice.line]: a deletion this device held was made, and the vault's state here offers no restore. {0} the vault. */
-    WAITING_FOUND_DELETED_NO_RESTORE("⟦A notice: a deletion of {0} that andvari held was made; this device cannot offer to restore the vault now⟧", awaitingOwner = true),
+    WAITING_FOUND_DELETED_NO_RESTORE("A deletion of {0} that andvari kept to send went through. This device can't offer to restore the vault now."),
 
     /**
      * [SharedVaultRow.frozenMoveClose]: what closing a move stopped on a frozen old vault does, said before the tap. {0} the

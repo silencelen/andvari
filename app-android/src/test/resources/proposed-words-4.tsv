@@ -1,0 +1,21 @@
+MAY_EXIST_SIGN_IN	Sign in
+OPERATOR_ACCOUNT_REFUSED	This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone.
+ITEM_COPY_USERNAME	Copy username
+AUTOFILL_TRUSTED_BROWSER	{0}: trusted to fill in on this device
+AUTOFILL_REMEMBERED_APP	{0}: fills its own logins without asking
+VAULT_LOG_STATE	andvari hasn't checked this vault's history yet, so it can't show who is in it.
+LINK_MINUTES	{0} minutes
+UNLOCK_NOT_FINISHED	The unlock didn't finish, so nothing was opened. Unlock again.
+STORAGE_BYTES	Space: {0} of {1}
+STORAGE_ITEMS	Items: {0} of {1}
+STORAGE_SHARED_VAULTS	Shared vaults you own: {0} of {1}
+STORAGE_LINKS	Open links: {0} of {1}
+ITEM_COPIED_NOTE_ONE	Copied. andvari clears it in 1 second while it's open, and your phone hides it from other apps.
+HEALTH_VERDICT_OK	Signed in fine
+HEALTH_VERDICT_BAD	Password didn't work
+HEALTH_VERDICT_GONE	Account is gone
+HEALTH_VERDICT_BLOCKED	Site blocked me
+STRENGTH_TOO_WEAK	Too weak for a master password ({0}) — mix length with upper/lower case, digits, or symbols.
+STRENGTH_WEAKER_THAN_IT_LOOKS	strength: {0} — weaker than it looks
+STRENGTH_LABEL	strength: {0}
+STRENGTH_NON_ASCII	contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it

@@ -258,7 +258,7 @@ class IphoneItemNewTest {
                 "card" -> listOf("cardholder", "cardNumber", "expMonth", "expYear", "cardCode", "postalCode")
                 else -> emptyList()
             } + "notes"
-            assertEquals(listOf("$id.back", "$id.title", "$id.name") + fields.map { "$id.$it" } + listOf("$id.more.notDrawn", "$id.save"), ids.filter { it.startsWith("$id.") }, "$kind: the editor's rows")
+            assertEquals(listOf("$id.back", "$id.title", "$id.name") + fields.map { "$id.$it" } + listOf("$id.save"), ids.filter { it.startsWith("$id.") }, "$kind: the editor's rows")
             assertEquals(IphoneVaultRows.LOCK, ids[ids.indexOf("$id.save") + 1], "$kind: the lock after the editor")
             assertEquals(above, ids.takeWhile { it != "$id.back" }, "$kind: the lines above stay")
             for (gone in listOf(IphoneVaultRows.SEARCH, IphoneVaultRows.ITEMS, IphoneVaultRows.EMPTY, ADD, IphoneVaultRows.MORE)) assertFalse(gone in ids, "$kind: no $gone")
@@ -269,7 +269,7 @@ class IphoneItemNewTest {
             val name = assertIs<IphoneRow.Input>(b.row("$id.name"))
             assertEquals(IphoneInputKind.NAME, name.kind)
             assertNull(name.start, "$kind: no start")
-            assertEquals(IphoneLineLook.QUIET, assertIs<IphoneRow.Line>(b.row("$id.more.notDrawn")).look)
+            assertTrue(ids.none { it.startsWith("$id.") && it.endsWith(".notDrawn") }, "$kind: no line of a part not drawn: $ids")
             val save = b.press("$id.save")
             assertEquals(IphonePressStyle.MAIN, save.style)
             assertEquals(IphonePlaceholder.ITEM_SAVE, assertIs<IphoneText.Ph>(save.label).placeholder)

@@ -8,8 +8,8 @@ import io.silencelen.andvari.core.app.content.VaultContent
  * for a new item, the choice of the vault, the personal one chosen until the person chooses another, and under a chosen
  * shared vault the line that everyone in it will see the item; the name, which starts empty; the kind's own fields as the
  * existing item's editor draws them ([IphoneItemEditRows.ownFields]) and the notes last, each with no start but a login's
- * password, which starts only with the password its Generate press made ([IphoneItemEditRows.generateRows]); one quiet
- * line for what is not drawn yet; the new item's files with a Remove each and the limits ([IphoneItemEditRows.fileRows]); the engine's message of a save that was not done, where one is held; and the save press. While the
+ * password, which starts only with the password its Generate press made ([IphoneItemEditRows.generateRows]); directly
+ * after the notes, as Android's editor has it, the new item's files with a Remove each and the limits ([IphoneItemEditRows.fileRows]); the engine's message of a save that was not done, where one is held; and the save press. While the
  * question for leaving stands, it is the editor's last row, in place; while a save runs, neither the way back, the
  * vault's choices nor the question's answers are enabled. Every id carries the editor's number
  * ([IphoneTrustModel.AddingItem.number]), so nothing kept from one editor acts in another.
@@ -73,7 +73,6 @@ internal object IphoneItemNewRows {
             null,
             lines = true,
         )
-        rows += IphoneRow.Line("$id.more.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         rows += IphoneItemEditRows.fileRows(form, content.state, actions.editorFilesSaid(number), !busy && !adding.saving, number, actions)
         adding.said?.let { rows += IphoneRow.Line("$id.said", IphoneText.Plain(it), IphoneLineLook.ERROR) }
         val name = "$id.name"

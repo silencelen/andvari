@@ -140,6 +140,8 @@ enum class Written {
  * otherwise): the item as the server holds it is this save's own row while its envelope is that one. [queued]: the id of
  * the durable queue row this save's put made, where the put was handed to the queue and not applied (null otherwise),
  * and [queuedSealed] the envelope that row carries: that row, and no other row of the item, is this save's change.
+ * [earlier]: the put went under a change id the server had already taken (an earlier send of the same save landed), and
+ * the server answered with that earlier revision, which this device already holds or passed: nothing was applied now.
  */
 class SavedItem(
     val itemId: String,
@@ -147,6 +149,7 @@ class SavedItem(
     val sealed: String? = null,
     val queued: String? = null,
     val queuedSealed: String? = null,
+    val earlier: Boolean = false,
 )
 
 /**

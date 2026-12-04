@@ -376,7 +376,7 @@ class IphoneItemSaveTest {
         val at = ids.indexOf("$EDIT$n.said")
         assertTrue(at > 0, "the said line stands")
         assertEquals("$EDIT$n.save", ids[at + 1], "the said line directly before the press")
-        assertTrue(ids.indexOf("$EDIT$n.more.notDrawn") in 1 until at, "the said line after the quiet line")
+        assertTrue(ids.indexOf("$EDIT$n.notes") in 1 until at, "the said line after the notes")
         assertEquals("${IphoneItemEditRows.EDITOR}.$n.files.add", ids[at - 1], "the said line after the files, as Android's editor has it")
         val line = assertIs<IphoneRow.Line>(b.row("$EDIT$n.said"))
         assertEquals(IphoneLineLook.ERROR, line.look)

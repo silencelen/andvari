@@ -349,7 +349,7 @@ internal class EngineVault private constructor(
                     copy.close()
                 }
             }
-            if (last) app.policyWipe.lock.now { app.deleteCopyAtRest(origin, userId, CopyRoad.Other(null)) }
+            if (last) copyGoesOnceRecordsDone(app, origin, userId)
         }
         watchQueue(
             { id ->
@@ -904,6 +904,13 @@ internal class EngineVault private constructor(
                     out = memory
                     return@now
                 }
+                // Kept records taken into this opening that stay at rest until each is done keep the copy beside them: it
+                // goes with the last of them, so that a start in between finds the two together.
+                if (queued.isEmpty() && app.copyStopRead(origin, userId) == false && app.stores.heldAtRest(origin, userId)) {
+                    copyGoesOnceRecordsDone(app, origin, userId)
+                    out = memory
+                    return@now
+                }
                 // Otherwise it goes now. A stopped copy stays at rest with its mark (it goes only by its person's own end):
                 // the composition goes on in memory beside it, and the sign-out's check asks about it. A copy that could
                 // not be deleted keeps what waits in it, for the next opening: none of it is taken from here.
@@ -912,6 +919,14 @@ internal class EngineVault private constructor(
             }
             return out ?: InMemoryVaultCache().also { carry?.into(it) }
         }
+
+        /**
+         * The account's copy at rest, whose queued changes are all answered (or held none), goes once none of its kept
+         * records lies at rest any more ([ContentStores.heldAtRest]): at once where none does, else when the last is done.
+         * Taken under the lock every wipe takes.
+         */
+        internal fun copyGoesOnceRecordsDone(app: EngineAppApi, origin: String, userId: String) =
+            app.stores.whenNoneHeld(origin, userId) { app.policyWipe.lock.now { app.deleteCopyAtRest(origin, userId, CopyRoad.Other(null)) } }
 
         /**
          * What waits to be sent in the account's own copy at rest [name], read as it is ([VaultCacheFiles.openToCarry]):

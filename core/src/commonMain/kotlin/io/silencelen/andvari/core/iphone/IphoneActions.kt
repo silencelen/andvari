@@ -550,6 +550,16 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         model.content.value?.dismissVaultNotice(id)
     }
 
+    /**
+     * Put away the open content's own notice ([VaultContent.dismissNotice]) that was drawn with [token]
+     * ([ContentState.noticeToken]): only on the content the model hands now, and only while that same notice stands, so
+     * a Close kept from an earlier notice never puts away the one after it.
+     */
+    fun dismissContentNotice(token: Long) {
+        val c = model.content.value ?: return
+        if ((c.state.noticeToken ?: IphoneVaultRows.NO_NOTICE_MARK) == token) c.dismissNotice()
+    }
+
     /** The vault list's sort turns to the other one ([IphoneTrustModel.toggleListSort]). */
     fun toggleListSort() = model.toggleListSort()
 

@@ -388,7 +388,7 @@ internal object IphoneEntryRows {
         rows += form.input(email, IphoneSentences.placeholder(IphonePlaceholder.EMAIL_FIELD), IphoneInputKind.USERNAME, false, false, false, true, emailNext)
         if (!screen.codeNeeded) {
             rows += form.input(password, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, send)
-            rows += form.press(send, IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(email, password)) { texts, run ->
+            rows += form.press(send, IphoneText.of(CopyKey.SERVER_SIGN_IN), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(email, password)) { texts, run ->
                 actions.submitSignIn(screen, texts[email].orEmpty().trim(), texts[password].orEmpty()) { run.answered(listOf(password)) }
             }
         } else if (spentLine != null) {
@@ -401,7 +401,7 @@ internal object IphoneEntryRows {
             }
         } else {
             rows += form.input(code, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_CODE_FIELD), IphoneInputKind.ONE_TIME_CODE, true, false, false, false, codeSend)
-            rows += form.press(codeSend, IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(code)) { texts, run ->
+            rows += form.press(codeSend, IphoneText.of(CopyKey.SERVER_SIGN_IN), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(code)) { texts, run ->
                 // The form hands on a secret of spaces only as typed: a code that is blank once trimmed asks nothing.
                 val trimmed = texts[code].orEmpty().trim()
                 if (trimmed.isEmpty()) run.done() else actions.submitSignInCode(screen, trimmed) { run.answered(listOf(code)) }
@@ -728,13 +728,13 @@ internal object IphoneEntryRows {
         }
         if (!screen.codeNeeded) {
             rows += form.input(passwordField, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.PASSWORD, false, true, false, false, send)
-            rows += form.press(send, IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(passwordField)) { texts, run ->
+            rows += form.press(send, IphoneText.of(CopyKey.SERVER_SIGN_IN), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(passwordField)) { texts, run ->
                 val typed = texts[passwordField].orEmpty()
                 if (typed.isEmpty()) run.done() else actions.submitLinkPassword(screen, typed) { run.answered(listOf(passwordField)) }
             }
         } else {
             rows += form.input(code, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_CODE_FIELD), IphoneInputKind.ONE_TIME_CODE, true, false, false, false, codeSend)
-            rows += form.press(codeSend, IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(code)) { texts, run ->
+            rows += form.press(codeSend, IphoneText.of(CopyKey.SERVER_SIGN_IN), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(code)) { texts, run ->
                 // The form hands on a secret of spaces only as typed: a code that is blank once trimmed asks nothing.
                 val trimmed = texts[code].orEmpty().trim()
                 if (trimmed.isEmpty()) run.done() else actions.submitLinkCode(screen, trimmed) { run.answered(listOf(code)) }
@@ -768,7 +768,7 @@ internal object IphoneEntryRows {
         rows += form.press("joinInvite.create", IphoneSentences.placeholder(IphonePlaceholder.CREATE_ACCOUNT_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
             actions.joinFromInvite(screen) { run.done() }
         }
-        rows += form.press("joinInvite.signIn", IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
+        rows += form.press("joinInvite.signIn", IphoneText.of(CopyKey.SERVER_SIGN_IN), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
             actions.signInFromInvite(screen) { run.done() }
         }
         rows += leave(form, "joinInvite", enabled, actions)
@@ -875,7 +875,7 @@ internal object IphoneEntryRows {
         rows += form.input(email, IphoneSentences.placeholder(IphonePlaceholder.EMAIL_FIELD), IphoneInputKind.EMAIL, false, false, false, true, send)
         if (ageAsked) rows += form.tickRow(age, IphoneText.of(CopyKey.AGE_13_OR_OLDER), enabled)
         if (screen.provingWork) {
-            rows += IphoneRow.Waiting("signUpEmail.work", IphoneText.ph(IphonePlaceholder.PROVING_WORK, "${screen.workPercent}%"), false, true, screen.workPercent)
+            rows += IphoneRow.Waiting("signUpEmail.work", IphoneText.ph(IphonePlaceholder.PROVING_WORK, screen.workPercent.toString()), false, true, screen.workPercent)
         }
         rows += form.press(send, IphoneSentences.placeholder(IphonePlaceholder.SEND_CODE), null, IphonePressStyle.MAIN, enabled && form.echoed(email).isNotBlank(), s.busy, listOf(email)) { texts, run ->
             val address = texts[email].orEmpty().trim()
@@ -1288,7 +1288,7 @@ internal object IphoneEntryRows {
         screen.whyNot?.let { rows += IphoneRow.Line("notTaking.why", IphoneSentences.line(it), IphoneLineLook.PLAIN) }
         rows += instanceRows("notTaking", screen.instance)
         rows += IphoneRow.Gap("notTaking.instanceGap")
-        rows += form.press("notTaking.signIn", IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON), null, IphonePressStyle.SECOND, enabled, s.busy, emptyList()) { _, run ->
+        rows += form.press("notTaking.signIn", IphoneText.of(CopyKey.SERVER_SIGN_IN), null, IphonePressStyle.SECOND, enabled, s.busy, emptyList()) { _, run ->
             actions.signInWhereInvited(screen) { run.done() }
         }
         rows += leave(form, "notTaking", enabled, actions)

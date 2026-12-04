@@ -91,7 +91,7 @@ class IphoneVaultRowsTest {
         val b = Bed()
         b.seedThree()
         val l = b.screens.rows
-        assertEquals(listOf(IphoneVaultRows.SEARCH, IphoneVaultRows.SORT, IphoneVaultRows.KIND, IphoneVaultRows.ADD, IphoneVaultRows.ITEMS, IphoneImportRows.ROOT, IphoneVaultRows.HEALTH, IphoneVaultRows.SYNC_NOW, IphoneVaultRows.TRASH, IphoneVaultRows.SHARING, IphoneVaultRows.SETTINGS, IphoneVaultRows.LOCK, IphoneVaultRows.MORE), b.ids(l).filter { it.startsWith("vault.") && it != IphoneVaultRows.SYNC })
+        assertEquals(listOf(IphoneVaultRows.SEARCH, IphoneVaultRows.SORT, IphoneVaultRows.KIND, IphoneVaultRows.ADD, IphoneVaultRows.ITEMS, IphoneImportRows.ROOT, IphoneVaultRows.HEALTH, IphoneVaultRows.SYNC_NOW, IphoneVaultRows.TRASH, IphoneVaultRows.SHARING, IphoneVaultRows.SETTINGS, IphoneVaultRows.LOCK), b.ids(l).filter { it.startsWith("vault.") && it != IphoneVaultRows.SYNC })
         assertEquals(b.ids(l).toSet().size, b.ids(l).size, "no id twice")
         val search = b.row<IphoneRow.Input>(IphoneVaultRows.SEARCH, l)
         assertTrue(search.echo && !search.kind.secret, "a plain echoed input")
@@ -110,7 +110,7 @@ class IphoneVaultRowsTest {
         assertEquals(words(IphonePlaceholder.LOCK), lock.label.shown())
         assertEquals(IphonePressStyle.SECOND, lock.style)
         assertTrue(lock.enabled)
-        assertEquals(words(IphonePlaceholder.SCREEN_NOT_DRAWN), b.row<IphoneRow.Line>(IphoneVaultRows.MORE, l).text.shown())
+        assertTrue(b.all(l).none { it.id == IphoneVaultRows.MORE }, "nothing of the list is left undrawn")
         assertTrue(texts(b.all(l)).none { it.contains("k9-") }, "no secret and no note's body stands in any row")
         b.k.crashes.none()
     }

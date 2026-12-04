@@ -182,7 +182,7 @@ class IphoneSignInCodeRowsTest {
         assertFalse(c.eye, "the code: no eye")
         assertEquals(CodeBed.CODE_SEND, c.returnKey, "the code's return key presses its send")
         val s = b.row<IphoneRow.Press>(CodeBed.CODE_SEND, l)
-        assertEquals(IphonePlaceholder.SIGN_IN_BUTTON, assertIs<IphoneText.Ph>(s.label, "the send's label").placeholder, "the send's words")
+        assertSharedSignIn(s.label, "the send")
         assertEquals(IphonePressStyle.MAIN, s.style, "the send: the main button")
         assertEquals(listOf(CodeBed.CODE_ID), s.sends, "the send: the code alone")
         assertTrue(s.enabled, "the send: enabled")

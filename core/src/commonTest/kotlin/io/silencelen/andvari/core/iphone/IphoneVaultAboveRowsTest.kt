@@ -88,10 +88,10 @@ class IphoneVaultAboveRowsTest {
         assertEquals(emptyList(), b.above(l).map { it.id })
         val ids = b.ids(l).filter { !it.startsWith(IphoneVaultRows.ITEMS + ".") && it != IphoneVaultRows.SYNC }
         assertEquals(IphoneVaultRows.SEARCH, ids.first())
-        assertEquals(listOf(IphoneImportRows.ROOT, IphoneVaultRows.HEALTH, IphoneVaultRows.SYNC_NOW, IphoneVaultRows.TRASH, IphoneVaultRows.SHARING, IphoneVaultRows.SETTINGS, IphoneVaultRows.LOCK, IphoneVaultRows.MORE), ids.takeLast(8))
+        assertEquals(listOf(IphoneImportRows.ROOT, IphoneVaultRows.HEALTH, IphoneVaultRows.SYNC_NOW, IphoneVaultRows.TRASH, IphoneVaultRows.SHARING, IphoneVaultRows.SETTINGS, IphoneVaultRows.LOCK), ids.takeLast(7))
         assertEquals(listOf(IphoneVaultRows.SORT, IphoneVaultRows.KIND, IphoneVaultRows.ADD), ids.subList(1, 4), "$ids")
         assertTrue(ids[4] == IphoneVaultRows.ITEMS || ids[4] == IphoneVaultRows.EMPTY, "$ids")
-        assertEquals(13, ids.size, "$ids")
+        assertEquals(12, ids.size, "$ids")
         b.crashes.none()
     }
 

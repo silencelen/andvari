@@ -148,7 +148,7 @@ class IphoneItemLoginFieldsTest {
         val drawn = FIELDS.flatMap { if (it == "password") listOf("$EDIT$n.$it", "$EDIT$n.generate") else listOf("$EDIT$n.$it") }
         assertEquals(drawn, ids.subList(at + 1, at + 6), "the four directly after the name")
         assertEquals("$EDIT$n.notes", ids[at + 6], "the notes after the four")
-        assertEquals("$EDIT$n.more.notDrawn", ids[at + 7])
+        assertEquals(ids.first { it == "$EDIT$n.save" || it.startsWith("${IphoneItemEditRows.EDITOR}.$n.") }, ids[at + 7], "the files, or else the save, directly after the notes")
         val kinds = listOf(IphoneInputKind.USERNAME, IphoneInputKind.NO_LEARN, IphoneInputKind.ADDRESS, IphoneInputKind.NO_LEARN)
         val labels = listOf(IphonePlaceholder.ITEM_USERNAME, IphonePlaceholder.ITEM_PASSWORD, IphonePlaceholder.ITEM_ADDRESS, IphonePlaceholder.ITEM_TOTP)
         for ((i, field) in FIELDS.withIndex()) {

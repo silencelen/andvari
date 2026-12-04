@@ -1,6 +1,6 @@
 // What a person removed from a shared vault changed before the removal, and what a resync's failed removal keeps: real
 // VaultStore, SharedLogSession and VaultLogStore against the fake server of fakesyncserver.testkit.ts.
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { initSodium } from "../crypto/sodium";
@@ -8,6 +8,9 @@ import { fill, SHARE_ASK_WAITING, SHARE_ASK_WAITING_ONE } from "../ui/copy";
 import { SharedPrompts } from "../ui/SharedPrompts";
 import { ALICE, BOB, type Browser, family, freshDb, listed, namesIn, noticesOf } from "./fakesyncserver.testkit";
 import { openVaultCache } from "./idbcache";
+
+/** [text] as the drawn markup holds it (an apostrophe or a quote mark escaped). */
+const asMarkup = (text: string): string => renderToStaticMarkup(createElement(Fragment, null, text));
 
 type Wire = { pushMutations: (...a: unknown[]) => Promise<unknown> };
 const wireOf = (b: Browser): Wire => (b.store as unknown as { wire: Wire }).wire;
@@ -76,7 +79,7 @@ describe("a person removed and added again", () => {
       await bob.store.sync().catch(() => {});
       expect({
         waiting: ask.waiting,
-        lineDrawn: drawn.includes(fill(SHARE_ASK_WAITING_ONE, ask.vaultName)),
+        lineDrawn: drawn.includes(asMarkup(fill(SHARE_ASK_WAITING_ONE, ask.vaultName))),
         toldBefore: noticesOf(bob, old).slice(0, 1),
         listed: listed(bob.store, old),
         writes: server.writes.slice(before),
@@ -95,7 +98,7 @@ describe("a person removed and added again", () => {
     await bob.store.sync().catch(() => {});
     const ask = bob.shared.pendingAsks().find((a) => a.vaultId === old)!;
     const drawn = renderToStaticMarkup(createElement(SharedPrompts, { shared: bob.shared, onChanged: () => {} }));
-    expect({ waiting: ask.waiting, one: drawn.includes(fill(SHARE_ASK_WAITING_ONE, ask.vaultName)), many: drawn.includes(SHARE_ASK_WAITING.slice(0, 12)) }).toEqual({ waiting: 0, one: false, many: false });
+    expect({ waiting: ask.waiting, one: drawn.includes(asMarkup(fill(SHARE_ASK_WAITING_ONE, ask.vaultName))), many: drawn.includes(SHARE_ASK_WAITING.slice(0, 12)) }).toEqual({ waiting: 0, one: false, many: false });
   });
 
   // Removed once (a held copy), added again, a yes, the vault listed again with its item; removed again; the next pull is

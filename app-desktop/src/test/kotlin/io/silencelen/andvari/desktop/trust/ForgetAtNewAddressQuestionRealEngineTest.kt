@@ -323,7 +323,7 @@ class ForgetAtNewAddressQuestionRealEngineTest {
         val card = r.movedOver(waiting = true)
         val d = r.question()
         try {
-            consecutive(d.lines(), ownLines(assertNotNull(r.api.instance.forgetServerAtNewAddressCheck(card))))
+            consecutive(d.topLayerLines(), ownLines(assertNotNull(r.api.instance.forgetServerAtNewAddressCheck(card))))
             r.holdThere(waiting = false, stopped = true)
             val now = assertNotNull(r.api.instance.forgetServerAtNewAddressCheck(card))
             assertTrue(now.restoredStop)
@@ -332,7 +332,7 @@ class ForgetAtNewAddressQuestionRealEngineTest {
             r.oldServerUntouched()
             val after = d.lines()
             assertTrue(cancel in after, "the question stays up: $after")
-            consecutive(after, ownLines(now))
+            consecutive(d.topLayerLines(), ownLines(now))
             r.yes(d)
             assertFalse(cancel in d.lines(), "the answer that held closes the question")
         } finally {
@@ -427,7 +427,7 @@ class ForgetAtNewAddressQuestionRealEngineTest {
         val d = r.question()
         try {
             val lines = d.lines()
-            consecutive(lines, ownLines(check))
+            consecutive(d.topLayerLines(), ownLines(check))
             assertTrue(UiText.of(CopyKey.RESTORED_KEEP_SAVES_FORGET).shown() in lines, "$lines")
             assertFalse(UiText.ph(Placeholder.EXPORT_BACKUP).shown() in lines, "no backup of a copy held at another server: $lines")
             r.keptThere(waiting = false)

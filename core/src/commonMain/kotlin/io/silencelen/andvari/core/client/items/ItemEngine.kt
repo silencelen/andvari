@@ -997,8 +997,14 @@ class ItemEngine(
         return upload
     }
 
-    private fun putMutation(provenance: SealProvenance, itemId: String, doc: ItemDoc, baseItemRev: Long): Mutation =
-        Mutation(codec.freshId(), MutationOp.PUT, itemId, provenance.vaultId, baseItemRev, sealFor(provenance, itemId, doc))
+    private fun putMutation(provenance: SealProvenance, itemId: String, doc: ItemDoc, baseItemRev: Long, mutationId: String? = null): Mutation =
+        Mutation(mutationId ?: codec.freshId(), MutationOp.PUT, itemId, provenance.vaultId, baseItemRev, sealFor(provenance, itemId, doc))
+
+    /**
+     * The puts the server answered as applied at a revision this device already held or passed: a change id it had taken
+     * before, answered from what it holds, so nothing was applied now. Taken by the save that sent it ([SavedItem.earlier]).
+     */
+    private val answeredEarlier = HashSet<String>()
 
     /**
      * A put of [doc] as [itemId] into [vaultId] from [baseItemRev], sealed now under [mutationId] by the one seal's rules,
@@ -1335,6 +1341,11 @@ class ItemEngine(
                     // version the server took is written into the store in the same transaction:
                     // a save taken just before the server failed, or before it was put back from a backup, is then
                     // still held on this device.
+                    // A fresh put's revision is above every one the item had; one at or below what this device holds was
+                    // answered for an earlier send of the same change id.
+                    if (r.status == MutationStatus.APPLIED && m.op == MutationOp.PUT && nr != null && (store.getItem(m.itemId)?.rev ?: -1L) >= nr) {
+                        answeredEarlier += m.mutationId
+                    }
                     store.atomically {
                         if (r.status == MutationStatus.APPLIED || (r.status == MutationStatus.CONFLICT && m.op == MutationOp.PUT)) takenAtOnce(m, nr)
                         store.dequeue(m.mutationId)
@@ -1675,11 +1686,17 @@ class ItemEngine(
          * edit of an item that already had a change waiting, stopped by a halt before its own was queued).
          */
         onQueued: (() -> Unit)? = null,
+        /**
+         * The change id the put goes under, where the caller keeps one for this save across sends (a save kept to finish
+         * after an end of the app): the server answers a change id it already took from what it holds and applies nothing
+         * again ([SavedItem.earlier]). Null: a fresh one.
+         */
+        mutationId: String? = null,
     ): ItemResult<SavedItem> {
         // Whether the put was sealed and queued here: a lock before that keeps nothing of the change (LockedBeforeKept).
         var kept = false
         try {
-            return saveKept(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev) {
+            return saveKept(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, mutationId) {
                 kept = true
                 onQueued?.invoke()
             }
@@ -1697,6 +1714,7 @@ class ItemEngine(
         onProgress: ((done: Int, total: Int) -> Unit)?,
         draftItemId: String?,
         baseItemRev: Long?,
+        mutationId: String?,
         queued: () -> Unit,
     ): ItemResult<SavedItem> = guard {
         live()
@@ -1733,19 +1751,23 @@ class ItemEngine(
         var sent: String? = null
         // The row this save's put left in the durable queue, where it was not applied ([SavedItem.queued]).
         var waits: Mutation? = null
+        // The change id this save's put went under ([SavedItem.earlier]).
+        var putId: String? = null
         val outcome = syncMutex.withLock {
             // The uploads and the mutex are waits: a lock in them seals nothing.
             live()
             // Queue coalescing (spec 03 §5): the item's unsent puts fold into this one, which carries the OLDEST
             // dropped row's base rev under a fresh mutationId. The rows are dequeued only once the seal succeeded.
             val folded = if (baseItemRev != null) null else queuedPutsToFold(id)
-            val m = putMutation(provenance, id, doc, folded?.base ?: baseItemRev ?: existing?.rev ?: 0)
+            val m = putMutation(provenance, id, doc, folded?.base ?: baseItemRev ?: existing?.rev ?: 0, mutationId)
             if (folded != null) dequeueFolded(folded, m.mutationId)
             // Sealed; push queues it before its first wait.
             queued()
+            putId = m.mutationId
             sendOrQueue(m, folded)?.also { waits = m } ?: reconcileAfterWrite(m).also { sent = m.item?.blob }
         }
-        SavedItem(id, outcome, sent, waits?.mutationId, waits?.item?.blob)
+        val earlier = putId?.let { answeredEarlier.remove(it) } == true
+        SavedItem(id, outcome, sent, waits?.mutationId, waits?.item?.blob, earlier)
     }
 
     /**

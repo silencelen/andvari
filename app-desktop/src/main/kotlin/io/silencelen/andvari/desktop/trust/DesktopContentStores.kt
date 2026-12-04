@@ -72,22 +72,41 @@ class DesktopContentStores(
         SafeDelete.entries(dir).forEach { f -> if (!stays(f.name, spared)) SafeDelete.tree(f, within) }
     }
 
+    /** What waits for the records of a prefix that stay on disk until done to be done ([KeptStorage.whenNoneHeld]). */
+    private val whenDone = HashMap<String, MutableList<() -> Unit>>()
+
+    /** A record kept on disk until done was done: what waited for the last of its prefix runs now, outside every lock. */
+    private fun settled() {
+        val due = synchronized(records) {
+            val gone = whenDone.keys.filter { !keptRecordsHold(dir, it) }
+            gone.flatMap { whenDone.remove(it).orEmpty() }
+        }
+        due.forEach { runCatching(it) }
+    }
+
+    /** Whether this run took the record or file set [name] into memory ([OptInRecord.carryOnce]). */
+    private fun taken(name: String): Boolean = records[name]?.carried == true || blobSets[name]?.carried == true
+
     /** The kept records by the names core gives ([io.silencelen.andvari.core.client.items.ItemCacheNames.keptPrefix] and a suffix). */
     val storage: KeptStorage = object : KeptStorage {
         override fun record(name: String): FillSnapshotStore = synchronized(records) {
-            records.getOrPut(name) { OptInRecord(File(dir, safe(name)), keepOnDisk) }
+            val restores = name.endsWith(ContentStores.RESTORES)
+            records.getOrPut(name) { OptInRecord(File(dir, safe(name)), untilDone(name), { b -> restores && noRestoreLeft(b) }, { settled() }, keepOnDisk) }
         }
 
         override fun blobs(name: String): BlobStore = synchronized(records) {
-            blobSets.getOrPut(name) { OptInBlobs(File(dir, safe(name)), within, keepOnDisk) }
+            blobSets.getOrPut(name) { OptInBlobs(File(dir, safe(name)), within, { settled() }, keepOnDisk) }
         }
 
         /**
          * The records and files of [prefix] that stayed on disk with their copy while the switch is off: each is copied
-         * into this run's memory, as the switch-off copies them, and only then is its file deleted. Each is taken once in a
-         * run ([OptInRecord.carryOnce]), so one whose file could not be deleted is never brought back over what this run
-         * did with it. With the switch on they are read where they lie; with settings that cannot be read nothing is
-         * carried and what lies there stays.
+         * into this run's memory, as the switch-off copies them. A kept save, its files, a move or a restore record keeps
+         * its file until it is done ([OptInRecord.carryOnce]): what this run adds is in memory only, the file shrinks as
+         * core finishes what was taken ([heldFile]) and leaves the disk with the last, so an end of the app before then
+         * loses nothing of what was taken. Any
+         * other record's file is deleted at once. Each is taken once in a run, so one whose file is there again after it
+         * was done is never brought back over what this run did with it. With the switch on they are read where they lie;
+         * with settings that cannot be read nothing is carried and what lies there stays.
          */
         override fun carryIntoRun(prefix: String): Boolean = synchronized(records) {
             if (keepOnDisk()) return@synchronized true
@@ -100,11 +119,28 @@ class DesktopContentStores(
                     SafeDelete.isRealDir(f) -> (blobs(f.name) as OptInBlobs).carryOnce()
                     else -> false
                 }
-            }.all { it } && keptEntries(dir, prefix).isEmpty()
+            }.all { it }
         }
 
-        /** While the switch is off, whether [prefix]'s records on disk hold something to finish ([keptRecordsHold]). */
-        override fun unreadAtRest(prefix: String): Boolean = !keepOnDisk() && keptRecordsHold(dir, prefix)
+        /** The file of a record this run took and holds on disk until done ([OptInRecord.restFile]); null otherwise. */
+        override fun heldFile(name: String): FillSnapshotStore? = synchronized(records) { records[name] }?.restFile()
+
+        /** While the switch is off, whether [prefix]'s records on disk that this run did not take hold something to finish ([keptRecordsHold]). */
+        override fun unreadAtRest(prefix: String): Boolean = !keepOnDisk() && synchronized(records) { keptRecordsHold(dir, prefix) { taken(it) } }
+
+        /** While the switch is off, whether [prefix]'s records on disk hold something to finish, taken by this run or not. */
+        override fun heldAtRest(prefix: String): Boolean = !keepOnDisk() && keptRecordsHold(dir, prefix)
+
+        override fun whenNoneHeld(prefix: String, then: () -> Unit) {
+            val now = synchronized(records) {
+                if (heldAtRest(prefix)) whenDone.getOrPut(prefix) { ArrayList() } += then
+                !heldAtRest(prefix)
+            }
+            if (now) {
+                synchronized(records) { whenDone[prefix]?.remove(then) }
+                runCatching(then)
+            }
+        }
     }
 
     val stores: ContentStores = ContentStores(crypto, storage)
@@ -126,8 +162,10 @@ class DesktopContentStores(
      */
     fun keepChanged(on: Boolean, spared: Set<String> = emptySet()) {
         synchronized(records) {
-            if (on) records.values.forEach { it.carried = false }
-            if (on) blobSets.values.forEach { it.carried = false }
+            if (on) records.values.forEach { it.carried = false; it.atRest = false }
+            if (on) blobSets.values.forEach { it.carried = false; it.atRest = false }
+            // With the switch on every record is read where it lies: nothing is held for an opening in memory any more.
+            if (on) whenDone.clear()
             records.forEach { (name, r) -> if (on || !stays(name, spared)) r.keepChanged(on) }
             blobSets.forEach { (name, b) -> if (on || !stays(name, spared)) b.keepChanged(on) }
         }
@@ -143,6 +181,15 @@ class DesktopContentStores(
         const val KEY_LENGTH = 32
 
         val NAME = Regex("^[A-Za-z0-9._-]{1,128}$")
+
+        /** The kinds whose file a taken record keeps until it is done: what makes a copy hold ([keptRecordsHold]). */
+        fun untilDone(name: String): Boolean =
+            listOf(ContentStores.KEPT_SAVES, ContentStores.MOVES, ContentStores.FILES, ContentStores.RESTORES).any { name.endsWith(it) }
+
+        /** A restore record that names no restore: every restore in it settled. */
+        fun noRestoreLeft(bytes: ByteArray): Boolean = runCatching {
+            (kotlinx.serialization.json.Json.parseToJsonElement(bytes.decodeToString()) as kotlinx.serialization.json.JsonObject).isEmpty()
+        }.getOrDefault(false)
 
         /** Core's names are hex and dashes; anything else never names a file here. */
         fun safe(name: String): String {
@@ -162,16 +209,17 @@ internal fun keptEntries(dir: File, prefix: String): List<File> =
  * record that names a restore. One that is there and cannot be read, or is not a plain file or folder, counts as
  * holding something.
  */
-internal fun keptRecordsHold(dir: File, prefix: String): Boolean {
+internal fun keptRecordsHold(dir: File, prefix: String, skip: (String) -> Boolean = { false }): Boolean {
     fun at(suffix: String) = File(dir, prefix + suffix)
-    if (SafeDelete.exists(at(ContentStores.MOVES)) || SafeDelete.exists(at(ContentStores.KEPT_SAVES))) return true
+    fun seen(f: File) = SafeDelete.exists(f) && !skip(f.name)
+    if (seen(at(ContentStores.MOVES)) || seen(at(ContentStores.KEPT_SAVES))) return true
     val files = at(ContentStores.FILES)
-    if (SafeDelete.exists(files)) {
+    if (seen(files)) {
         val names = if (SafeDelete.isRealDir(files)) files.list() else null
         if (names == null || names.isNotEmpty()) return true
     }
     val restores = at(ContentStores.RESTORES)
-    if (!SafeDelete.exists(restores)) return false
+    if (!seen(restores)) return false
     if (!SafeDelete.isRealFile(restores)) return true
     return runCatching {
         val o = kotlinx.serialization.json.Json.parseToJsonElement(restores.readBytes().decodeToString()) as kotlinx.serialization.json.JsonObject
@@ -248,12 +296,53 @@ internal class FileBlobs(private val dir: File, private val within: File = dir.a
 }
 
 /** A [FileRecord] while [keepOnDisk], memory otherwise; with both readers. */
-internal class OptInRecord(file: File, private val keepOnDisk: () -> Boolean) : FillSnapshotStore, StrictRecordStore {
+internal class OptInRecord(
+    file: File,
+    /** A kind whose file, once taken by this run ([carryOnce]), stays on disk until the record is done. */
+    private val untilDone: Boolean = false,
+    /** Whether a record written so holds nothing left to do (a restore record that names no restore). */
+    private val emptied: (ByteArray) -> Boolean = { false },
+    /** Told, outside this record's lock, that a record held on disk until done is done. */
+    private val done: () -> Unit = {},
+    private val keepOnDisk: () -> Boolean,
+) : FillSnapshotStore, StrictRecordStore {
     private val disk = FileRecord(file)
     private val memory = InMemoryFillSnapshots()
 
+    /**
+     * Taken by this run while the switch is off and kept on disk until done: the run's writes go to memory only, so that
+     * nothing new of this run reaches the file; the file holds what was taken from it and is changed only through
+     * [restFile] (narrowed as each of its entries is done) or deleted with the record. An end of the app in between
+     * leaves the file as it was last narrowed.
+     */
+    @Volatile
+    var atRest = false
+
     @Synchronized
     override fun write(bytes: ByteArray): Boolean = if (keepOnDisk()) disk.write(bytes) else memory.write(bytes)
+
+    /**
+     * The file while it is held ([atRest]) and the switch is off: written only while still held, and its deletion ends the
+     * hold (then what waited for it runs). Null otherwise.
+     */
+    fun restFile(): FillSnapshotStore? {
+        if (!atRest || keepOnDisk()) return null
+        val self = this
+        return object : FillSnapshotStore {
+            override fun write(bytes: ByteArray): Boolean = synchronized(self) { atRest && !keepOnDisk() && disk.write(bytes) }
+
+            override fun read(): ByteArray? = synchronized(self) { if (atRest) disk.read() else null }
+
+            override fun delete() {
+                val settled = synchronized(self) {
+                    if (!atRest || keepOnDisk()) return@synchronized false
+                    disk.delete()
+                    (!disk.there()).also { if (it) atRest = false }
+                }
+                if (settled) done()
+            }
+        }
+    }
 
     @Synchronized
     override fun readOrThrow(): ByteArray? = if (keepOnDisk()) disk.readOrThrow() else memory.read()
@@ -261,10 +350,13 @@ internal class OptInRecord(file: File, private val keepOnDisk: () -> Boolean) : 
     @Synchronized
     override fun read(): ByteArray? = if (keepOnDisk()) disk.read() else memory.read()
 
-    @Synchronized
     override fun delete() {
-        disk.delete()
-        memory.delete()
+        val settled = synchronized(this) {
+            disk.delete()
+            memory.delete()
+            atRest.also { atRest = false }
+        }
+        if (settled) done()
     }
 
     /** What the file holds goes to memory as well; the file stays. One that cannot be read is logged and not carried. */
@@ -280,11 +372,12 @@ internal class OptInRecord(file: File, private val keepOnDisk: () -> Boolean) : 
     var carried = false
 
     /**
-     * The file that stayed on disk with its copy while the switch is off goes into memory, which this run reads, and
-     * then the file is deleted. Taken once in a run: a file still there after it was taken (its deletion failed) is
-     * only deleted again, never read over what this run did with the record since. A file that cannot be read, or one
-     * whose bytes differ from a record memory already holds (the two cannot be joined without the account's key), stays
-     * as it is. True when the file is gone.
+     * The file that stayed on disk with its copy while the switch is off goes into memory, which this run reads. A kind
+     * kept until done keeps its file, held ([atRest]) until the record is done; any other file is deleted then. Taken once
+     * in a run: a file still there after it was done (its deletion failed) is only deleted again, never read over what
+     * this run did with the record since. A file that cannot be read, or one whose bytes differ from a record memory
+     * already holds (the two cannot be joined without the account's key), stays as it is. True when the file is gone or
+     * held.
      */
     @Synchronized
     fun carryOnce(): Boolean {
@@ -298,7 +391,9 @@ internal class OptInRecord(file: File, private val keepOnDisk: () -> Boolean) : 
                 if (mine == null && !memory.write(bytes)) return false
             }
             carried = true
+            atRest = untilDone && bytes != null && !emptied(bytes)
         }
+        if (atRest) return true
         disk.delete()
         return !disk.there()
     }
@@ -319,11 +414,24 @@ internal class OptInRecord(file: File, private val keepOnDisk: () -> Boolean) : 
 }
 
 /** [FileBlobs] while [keepOnDisk], memory otherwise; with both readers. */
-internal class OptInBlobs(dir: File, within: File, private val keepOnDisk: () -> Boolean) : BlobStore, StrictBlobStore {
+internal class OptInBlobs(
+    dir: File,
+    within: File,
+    /** Told, outside this set's lock, that files held on disk until done are all done. */
+    private val done: () -> Unit = {},
+    private val keepOnDisk: () -> Boolean,
+) : BlobStore, StrictBlobStore {
     private val disk = FileBlobs(dir, within)
     private val memory = InMemoryBlobs()
 
     private fun side(): BlobStore = if (keepOnDisk()) disk else memory
+
+    /**
+     * Taken by this run while the switch is off and kept on disk until done (as [OptInRecord.atRest]): a file this run
+     * puts is in memory only, a file deleted leaves the folder too, and the folder goes with its last file.
+     */
+    @Volatile
+    var atRest = false
 
     @Synchronized
     override fun put(id: String, bytes: ByteArray): Boolean = side().put(id, bytes)
@@ -334,8 +442,17 @@ internal class OptInBlobs(dir: File, within: File, private val keepOnDisk: () ->
     @Synchronized
     override fun getOrThrow(id: String): ByteArray? = if (keepOnDisk()) disk.getOrThrow(id) else memory.get(id)
 
-    @Synchronized
-    override fun delete(id: String) = side().delete(id)
+    override fun delete(id: String) {
+        val settled = synchronized(this) {
+            side().delete(id)
+            if (keepOnDisk() || !atRest) return@synchronized false
+            disk.delete(id)
+            if (runCatching { disk.idsOrThrow() }.getOrNull()?.isEmpty() != true) return@synchronized false
+            disk.clear()
+            (!disk.there()).also { if (it) atRest = false }
+        }
+        if (settled) done()
+    }
 
     @Synchronized
     override fun ids(): List<String> = side().ids()
@@ -343,10 +460,13 @@ internal class OptInBlobs(dir: File, within: File, private val keepOnDisk: () ->
     @Synchronized
     override fun idsOrThrow(): List<String> = if (keepOnDisk()) disk.idsOrThrow() else memory.ids()
 
-    @Synchronized
     override fun clear() {
-        disk.clear()
-        memory.clear()
+        val settled = synchronized(this) {
+            disk.clear()
+            memory.clear()
+            atRest.also { atRest = false }
+        }
+        if (settled) done()
     }
 
     /** Every file on disk is copied to memory as well; the files stay. What cannot be read is logged and not carried. */
@@ -366,7 +486,8 @@ internal class OptInBlobs(dir: File, within: File, private val keepOnDisk: () ->
 
     /**
      * As [OptInRecord.carryOnce], for the files set aside: every file goes into memory (one memory already holds under
-     * the same id must be the same bytes), and only when all of them are there is the folder deleted. True when it is gone.
+     * the same id must be the same bytes); a folder that holds a file is then held on disk until its files are done
+     * ([atRest]), an empty one is deleted. True when it is gone or held.
      */
     @Synchronized
     fun carryOnce(): Boolean {
@@ -387,7 +508,9 @@ internal class OptInBlobs(dir: File, within: File, private val keepOnDisk: () ->
                 }
             }
             carried = true
+            atRest = ids.isNotEmpty()
         }
+        if (atRest) return true
         disk.clear()
         return !disk.there()
     }

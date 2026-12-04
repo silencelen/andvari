@@ -54,6 +54,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.silencelen.andvari.app.trust.Placeholder
+import io.silencelen.andvari.app.trust.UiText
 import io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION
 import io.silencelen.andvari.core.client.Strength
 import kotlinx.coroutines.delay
@@ -282,17 +284,17 @@ internal fun MasterPasswordStrengthHints(password: String) {
     val pattern = Strength.patternWarning(password)
     when {
         !Strength.meetsMasterPasswordFloor(password) ->
-            Text("Too weak for a master password (${Strength.label(score)}) — mix length with upper/lower case, digits, or symbols.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(UiText.ph(Placeholder.STRENGTH_TOO_WEAK, Strength.label(score)).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         pattern != null ->
-            Text("strength: ${Strength.label(score)} — weaker than it looks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            Text(UiText.ph(Placeholder.STRENGTH_WEAKER_THAN_IT_LOOKS, Strength.label(score)).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
         else ->
-            Text("strength: ${Strength.label(score)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(UiText.ph(Placeholder.STRENGTH_LABEL, Strength.label(score)).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (pattern != null) {
         Text(pattern, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
     }
     if (Strength.masterPasswordHasNonAscii(password)) {
-        Text("contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+        Text(UiText.ph(Placeholder.STRENGTH_NON_ASCII).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
     }
 }
 

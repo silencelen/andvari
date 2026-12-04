@@ -16,6 +16,18 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+/**
+ * A press that signs in is drawn with the shared code's own Sign in line ([CopyKey.SERVER_SIGN_IN]), exactly its
+ * words, as plain words and with no placeholder's mark.
+ */
+internal fun assertSharedSignIn(label: IphoneText, what: String) {
+    assertIs<IphoneText.Plain>(IphoneText.of(CopyKey.SERVER_SIGN_IN), "$what: the shared line has its words")
+    assertIs<IphoneText.Plain>(label, "$what: words, not a placeholder")
+    assertEquals(CopyKey.SERVER_SIGN_IN.english, label.shown(), "$what: exactly the shared code's words")
+    assertEquals(IphoneText.of(CopyKey.SERVER_SIGN_IN).shown(), label.shown(), "$what: the shared code's line")
+    assertFalse(label.shown().contains('⟦') || label.shown().contains('⟧'), "$what: no placeholder's mark")
+}
+
 /** The engine's fake, keeping each sign-in it is asked; it may hold the call open, or answer in the fake's place. */
 private class SignInRecorder(val inner: FaultyEngine) : AppApi by inner {
     val asked = ArrayList<Triple<EntryScreen.SignIn, String, String>>()
@@ -103,6 +115,12 @@ class IphoneSignInRowsTest {
         assertTrue(b.api.snapshot.busy, "the bed: the engine is busy")
     }
 
+    /** Attack: the phone's own sign-in line kept beside the shared code's, so a press could still draw it. */
+    @Test
+    fun thePhoneHasNoSignInLineOfItsOwn() {
+        assertTrue(IphonePlaceholder.entries.none { it.name == "SIGN_IN_BUTTON" }, "no entry of that name")
+    }
+
     /** Attack: a row missing or out of the phone's order, the title not following the typed address, or the instance unnamed. */
     @Test
     fun theRowsAreThePhonesInItsOrderAndTheTitleFollowsTheAddress() {
@@ -134,7 +152,7 @@ class IphoneSignInRowsTest {
         assertFalse(p.echo, "the password: never echoed")
         assertEquals(send, p.returnKey, "the password's return key presses the send")
         val s = b.row<IphoneRow.Press>(l, send)
-        assertEquals(IphonePlaceholder.SIGN_IN_BUTTON, assertIs<IphoneText.Ph>(s.label, "the send's label").placeholder, "the send's words")
+        assertSharedSignIn(s.label, "the send")
         assertEquals(IphonePressStyle.MAIN, s.style, "the send: the main button")
         assertEquals(listOf(email, password), s.sends, "the send: both inputs")
         assertTrue(s.enabled, "the send: enabled")

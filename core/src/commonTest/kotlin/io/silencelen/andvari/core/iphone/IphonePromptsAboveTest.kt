@@ -3097,11 +3097,10 @@ class IphonePromptsAboveTest {
         return answers
     }
 
-    /** The line Android draws for [p]: its placeholder by [AccountPrompt.ConnectionNotMade.canRetry], the person and the words for why. */
+    /** The line Android draws for [p]: its line by [AccountPrompt.ConnectionNotMade.canRetry], with the person. */
     private fun connectionLine(p: AccountPrompt.ConnectionNotMade): String = IphoneText.ph(
         if (p.canRetry) IphonePlaceholder.CONNECTION_NOT_MADE_RETRY else IphonePlaceholder.CONNECTION_NOT_MADE,
         ItemText.label(p.from),
-        (IphoneText.forResult(p.why, 0) ?: IphoneText.ph(IphonePlaceholder.REFUSAL)).shown(),
     ).shown()
 
     /** Attack: a row missing, out of Android's order or weight, in other words; Try again without a retry; an id with the person's name; the quiet line counting this kind. */

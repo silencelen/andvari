@@ -155,7 +155,7 @@ class IphoneNotTakingAccountsRowsTest {
             }
             assertIs<IphoneRow.Gap>(b.all(l).single { it.id == NotTakingBed.INSTANCE_GAP }, "$what: a gap")
             val p = b.row<IphoneRow.Press>(NotTakingBed.SIGN_IN, l)
-            assertEquals(IphoneSentences.placeholder(IphonePlaceholder.SIGN_IN_BUTTON).shown(), p.label.shown(), "$what: the sign-in's label")
+            assertSharedSignIn(p.label, "$what: the sign-in")
             assertEquals(IphonePressStyle.SECOND, p.style, "$what: the phone's second button")
             assertTrue(p.enabled, "$what: enabled while the engine is not busy")
             assertFalse(p.busy, "$what: not busy")

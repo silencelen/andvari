@@ -17,6 +17,7 @@ import io.silencelen.andvari.core.app.WaitingUndo
 import io.silencelen.andvari.core.app.ServerPolicy
 import io.silencelen.andvari.core.app.TRASH_EXPLANATION
 import io.silencelen.andvari.core.app.TrashItemView
+import io.silencelen.andvari.core.app.content.ContentNoticeKind
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.ContentVault
 import io.silencelen.andvari.core.app.content.ItemText
@@ -25,10 +26,10 @@ import io.silencelen.andvari.core.app.content.VaultSyncState
 
 /**
  * The rows of the open vault ([AppPhase.UNLOCKED], none of the account's own screens open), in the phone's order: what
- * needs the person wherever they are ([above]), the search, the sort and the filter by kind ([controlRows]), the Add press
- * while something can be saved ([canAdd]), the items as the engine's state gives them, cut and ordered as those hold
- * ([listView]) (or one line where none stands), the lock, and one quiet line for
- * what is not drawn yet. While the model holds an item on show ([IphoneTrustModel.itemOnShow]) and the content still has
+ * needs the person wherever they are ([above]), the account's lines above the items ([accountLines]), the content's own
+ * notice ([contentNoticeRows]), what the content's state says ([stateLines]), the search, the sort and the filter by kind
+ * ([controlRows]), the Add press while something can be saved ([canAdd]), the items as the engine's state gives them, cut
+ * and ordered as those hold ([listView]) (or one line where none stands), and the lock. While the model holds an item on show ([IphoneTrustModel.itemOnShow]) and the content still has
  * it, that item's own page ([IphoneItemRows]) stands in place of the search and the items, under the same key; while a
  * new item's editor stands ([IphoneTrustModel.addingItem]), that editor ([IphoneItemNewRows]) stands there in the same
  * way; else, while the content holds its Trash open ([ContentState.trash]), the Trash's page ([trashRows]); else, while the
@@ -45,8 +46,22 @@ internal object IphoneVaultRows {
     const val ITEMS = "vault.items"
     const val EMPTY = "vault.empty"
     const val LOCK = "vault.lock"
+
+    /** The id the list's quiet line of what it did not draw had; the list now draws everything Android's does, and no row takes it. */
     const val MORE = "vault.more.notDrawn"
     const val CARD = "vault.card"
+
+    /** The line while live updates are not connected ([accountLines]). */
+    const val LIVE_UPDATES = "vault.liveUpdates"
+
+    /** The first part of the lines of vaults read only here ([accountLines]), a dot and the line's place among them. */
+    const val READ_ONLY = "vault.readOnly"
+
+    /** The first part of every row of the content's own notice ([contentNoticeRows]), a dot and the notice's token. */
+    const val CONTENT_NOTICE = "vault.contentNotice"
+
+    /** What stands for the notice's token where the content hands none (it hands one with every notice). */
+    const val NO_NOTICE_MARK = -1L
 
     /**
      * "Forget this server" on the card of a stopped or damaged server, and of a server moved to an address this device
@@ -325,6 +340,8 @@ internal object IphoneVaultRows {
         val vault = effectiveVault(model.listVault, state?.vaults.orEmpty())
         val items = listView(searched, model.listByRecent, model.listKind, vault)
         rows += above(form, model, s, actions, bare = true, handed = state, read = read)
+        rows += accountLines(s)
+        if (state != null) rows += contentNoticeRows(form, model, state, actions)
         if (state != null) rows += stateLines(form, model, state, rows.any { it.id == STOPPED }, s, actions)
         rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.PLAIN, false, false, false, true, null)
         if (state != null) rows += controlRows(form, model, s, actions)
@@ -360,8 +377,66 @@ internal object IphoneVaultRows {
         if (state != null) rows += sharingPress(form, model, state, s, actions)
         if (state != null) rows += settingsPress(form, model, state, s, actions)
         rows += lockPress(form, s, actions)
-        // What is not drawn yet: one quiet line in its place.
-        rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        return rows
+    }
+
+    /**
+     * The account's lines Android draws above the open vault's items, after the lines of [above], each one quiet line in
+     * the shared code's words: while live updates are not connected, the line the shared code hands for it
+     * ([io.silencelen.andvari.core.app.LiveUpdates.line]); then, in the vaults' order, the line of each vault that is
+     * read only here while a move's deletion of it waits ([io.silencelen.andvari.core.app.SharedVaultRow.readOnlyLine]),
+     * its id numbered by its place among those lines, never the vault's id or name.
+     */
+    private fun accountLines(s: AppSnapshot): List<IphoneRow> {
+        val a = s.account ?: return emptyList()
+        val rows = ArrayList<IphoneRow>()
+        a.liveUpdates.line?.let { rows += IphoneRow.Line(LIVE_UPDATES, IphoneSentences.line(it), IphoneLineLook.QUIET) }
+        a.vaults.mapNotNull { it.readOnlyLine }.forEachIndexed { i, line ->
+            rows += IphoneRow.Line("$READ_ONLY.$i", IphoneSentences.line(line), IphoneLineLook.QUIET)
+        }
+        return rows
+    }
+
+    /**
+     * What the content's own notice says, as Android draws it ([ContentState.notice]): for what a lock cut short (kind
+     * [ContentNoticeKind.LOCK]), each thing on its own line in the shared code's order and sentence
+     * ([ContentState.lockCut]); else the notice; nothing with no notice.
+     */
+    internal fun noticeLines(state: ContentState): List<String> {
+        val notice = state.notice ?: return emptyList()
+        if (state.noticeKind == ContentNoticeKind.LOCK && state.lockCut.isNotEmpty()) return state.lockCut.map { it.line }
+        return listOf(notice)
+    }
+
+    /**
+     * A notice is drawn as information when it says something went well, waits, was finished from what this device kept,
+     * or is in the trash again after a later deletion elsewhere; as a warning otherwise, a notice of no known kind too
+     * (the safer reading), as Android draws them.
+     */
+    internal fun noticeWarns(kind: ContentNoticeKind?): Boolean = when (kind) {
+        ContentNoticeKind.DONE, ContentNoticeKind.QUEUED, ContentNoticeKind.KEPT_SAVE, ContentNoticeKind.IN_TRASH_AGAIN -> false
+        else -> true
+    }
+
+    /**
+     * The content's own notice ([noticeLines]) in the error look where it [noticeWarns], else the plain one, then its quiet
+     * Close, always enabled as Android's is. Every id carries the notice's token ([ContentState.noticeToken]) and the
+     * Close hands that token on ([IphoneActions.dismissContentNotice]): a Close kept from one notice finds no row once
+     * another stands, and puts that other one away neither.
+     */
+    private fun contentNoticeRows(form: IphoneForm, model: IphoneTrustModel, state: ContentState, actions: IphoneActions): List<IphoneRow> {
+        val lines = noticeLines(state)
+        if (lines.isEmpty()) return emptyList()
+        val mark = state.noticeToken ?: NO_NOTICE_MARK
+        val at = "$CONTENT_NOTICE.$mark"
+        val look = if (noticeWarns(state.noticeKind)) IphoneLineLook.ERROR else IphoneLineLook.PLAIN
+        val rows = ArrayList<IphoneRow>()
+        lines.forEachIndexed { i, text -> rows += IphoneRow.Line("$at.$i", IphoneText.Plain(text), look) }
+        rows += form.press("$at.close", IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+            model.trashSaidGoes()
+            actions.dismissContentNotice(mark)
+            run.done()
+        }
         return rows
     }
 
@@ -1084,7 +1159,7 @@ internal object IphoneVaultRows {
 
     /**
      * A connection this account was made for whose answer could not be posted, as Android draws this prompt: its line
-     * (the placeholder by whether the answer can be sent again, with the person as one safe line and the words for why);
+     * (by whether the answer can be sent again, with the person as one safe line; its words have no place for why);
      * what the last Try again of this very object answered, in the error look ([IphoneTrustModel.connectionPromptSaid]);
      * Try again in the second look, only where the answer can be sent again ([IphoneActions.retryConnection], which asks
      * the name first where this phone keeps none); and the quiet press that drops it ([IphoneActions.dropConnection]).
@@ -1095,9 +1170,8 @@ internal object IphoneVaultRows {
         val at = "$CONNECTION_PROMPT.${actions.connectionPromptNumber(p)}"
         val free = model.connectionPromptFree(p)
         val rows = ArrayList<IphoneRow>()
-        val why = IphoneText.forResult(p.why, 0) ?: IphoneText.ph(IphonePlaceholder.REFUSAL)
         val line = if (p.canRetry) IphonePlaceholder.CONNECTION_NOT_MADE_RETRY else IphonePlaceholder.CONNECTION_NOT_MADE
-        rows += IphoneRow.Line("$at.line", IphoneText.ph(line, ItemText.label(p.from), why.shown()), IphoneLineLook.PLAIN)
+        rows += IphoneRow.Line("$at.line", IphoneText.ph(line, ItemText.label(p.from)), IphoneLineLook.PLAIN)
         model.connectionPromptSaid(p)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
         if (p.canRetry) {
             rows += form.press("$at.tryAgain", IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->

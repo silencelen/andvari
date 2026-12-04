@@ -787,8 +787,10 @@ internal class ContentController(
             val pendingBefore = source.pendingSyncItemIds()
             // A save with new files is kept ([keepSave]) and finished after the next unlock; any other is said there.
             var queuedHere = false
+            // A save kept here goes under the change id written with it, so its record, taken again, never puts it twice.
+            val changeId = if (d != null && d.added.isNotEmpty()) d.keptChange else null
             val r = notingUnkept(doc.name, itemId ?: draftId, kept = d?.keptId != null) {
-                source.save(itemId, withFiles, target, emptyList(), null, draftId, null) { queuedHere = true }
+                source.save(itemId, withFiles, target, emptyList(), null, draftId, null, { queuedHere = true }, changeId)
             }
             // The copy closed for the policy's wipe while this save ran, with its change already in the copy's queue: the
             // policy's one try sends it, so it is not said as "not made" (it may or may not arrive; the notice tells). The
@@ -807,6 +809,7 @@ internal class ContentController(
                         // queue has not landed: the save stays kept with its files until it has ([KeptSave.queuedAt]).
                         d.keptId?.let { if (r.value.outcome.waits) keepQueued(it) else kept.forget(it) }
                         d.keptId = null
+                        d.keptChange = null
                         d.keptFiles.clear()
                     }
                     if (d != null && draft === d) {
@@ -851,6 +854,7 @@ internal class ContentController(
             newFiles = d.added.map { it.id }, removedFiles = d.removed.toList(),
             before = rows.map { it.id }, beforeSeals = rows.mapNotNull { r -> r.sealed?.let(::sealDigest) },
             keptBefore = earlier,
+            changeId = freshId(crypto),
         )
         when (kept.keep(save)) {
             ContentKeptSaves.Kept.KEPT -> Unit
@@ -858,6 +862,7 @@ internal class ContentController(
             ContentKeptSaves.Kept.UNREADABLE -> return ActionResult.Failed(ContentCopy.KEPT_SAVES_UNREADABLE)
         }
         d.keptId = save.id
+        d.keptChange = save.changeId
         // Files an earlier try of this editor's save set aside and this one does not name (a vault changed: new ids).
         d.keptFiles.filter { it !in save.newFiles }.forEach {
             kept.dropBlob(it)
@@ -1094,7 +1099,11 @@ internal class ContentController(
      * what happened since ([keptOlder]) adds only its new files to the item as it is now; nothing else of it is applied,
      * the files it took off included.
      */
-    private suspend fun finishKept(p: KeptSave): KeptEnd {
+    private suspend fun finishKept(kept0: KeptSave): KeptEnd {
+        // Its change id is written with it before anything is sent: one of a build before it gets one now, and waits for
+        // a later try where it cannot be written (sent under an id the record does not hold, it could land twice).
+        val p = if (kept0.changeId != null) kept0 else kept0.withChange(freshId(crypto)).takeIf { kept.keep(it) == ContentKeptSaves.Kept.KEPT }
+            ?: return KeptEnd.Failed(ItemFailure.Unreachable(NoAnswerKind.TRANSPORT))
         val refs = p.doc.attachments.associateBy { it.id }
         if (!landed(p)) {
             for (id in p.newFiles) {
@@ -1120,8 +1129,9 @@ internal class ContentController(
             val removalsNotKept = current.doc.attachments.any { it.id in p.removedFiles }
             // Judged before this put: the saves kept after it that are the later ones over the item as it is now.
             val later = keptAfterAndLater(p, current)
-            when (val r = source.save(p.itemId, current.doc.copy(attachments = files), p.vaultId, emptyList(), null, null, null)) {
-                is ItemResult.Ok -> {
+            when (val r = source.save(p.itemId, current.doc.copy(attachments = files), p.vaultId, emptyList(), null, null, null, null, p.changeId)) {
+                // An earlier send of it landed (the server answered its change id from what it holds): done, as it landed.
+                is ItemResult.Ok -> if (r.value.earlier) KeptEnd.Finished(filesOnly = false, removalsNotKept = false, outcome = Written.APPLIED) else {
                     // Landing with its files only, or waiting in the queue so, does not make the saves kept after it the older ones.
                     if (r.value.outcome == Written.APPLIED) landedBefore(p, r.value.sealed, later) else queuedBefore(p, r.value, later)
                     KeptEnd.Finished(filesOnly = true, removalsNotKept = removalsNotKept, outcome = r.value.outcome)
@@ -1135,9 +1145,12 @@ internal class ContentController(
             // Moved, or waiting in the queue, by a change made before it: the files that change put on the item and this
             // save did not take off stay (an earlier save kept to finish, whose files this save's editor never saw).
             val doc = finishedDoc(p, current, older = false, keepHeld = overHeldChange(p, current))
-            val r = source.save(p.itemId, doc, p.vaultId, emptyList(), null, if (p.itemId == null) p.newItemId else null, if (p.itemId != null && !waiting && !moved) p.baseRev else null)
+            val r = source.save(
+                p.itemId, doc, p.vaultId, emptyList(), null, if (p.itemId == null) p.newItemId else null,
+                if (p.itemId != null && !waiting && !moved) p.baseRev else null, null, p.changeId,
+            )
             when (r) {
-                is ItemResult.Ok -> {
+                is ItemResult.Ok -> if (r.value.earlier) KeptEnd.Finished(filesOnly = false, removalsNotKept = false, outcome = Written.APPLIED) else {
                     if (r.value.outcome == Written.APPLIED) landedBefore(p, r.value.sealed) else queuedBefore(p, r.value)
                     KeptEnd.Finished(filesOnly = false, removalsNotKept = false, outcome = r.value.outcome)
                 }
@@ -1273,6 +1286,9 @@ internal class ContentController(
 
         /** The save this editor kept and has not finished ([KeptSave.id]), and the files set aside for it. */
         var keptId: String? = null
+
+        /** The change id of the save this editor kept last ([KeptSave.changeId]): its put goes under it. */
+        var keptChange: String? = null
         val keptFiles = LinkedHashSet<String>()
 
         /** The vault the uploads went to; a save into another vault sends them again under fresh ids. */

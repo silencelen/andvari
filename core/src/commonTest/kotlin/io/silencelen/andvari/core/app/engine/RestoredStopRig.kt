@@ -138,8 +138,71 @@ internal object RestoredStopRig {
     class Records : KeptStorage {
         val records = HashMap<String, InMemoryFillSnapshots>()
         val blobs = HashMap<String, InMemoryBlobs>()
-        override fun record(name: String): FillSnapshotStore = records.getOrPut(name) { InMemoryFillSnapshots() }
-        override fun blobs(name: String): BlobStore = blobs.getOrPut(name) { InMemoryBlobs() }
+        override fun record(name: String): FillSnapshotStore {
+            val base = records.getOrPut(name) { InMemoryFillSnapshots() }
+            return object : FillSnapshotStore by base {
+                override fun delete() {
+                    base.delete()
+                    if (rest.remove(name) != null) done()
+                }
+            }
+        }
+
+        override fun blobs(name: String): BlobStore {
+            val base = blobs.getOrPut(name) { InMemoryBlobs() }
+            return object : BlobStore by base {
+                override fun delete(id: String) {
+                    base.delete(id)
+                    val r = restBlobs[name] ?: return
+                    r.remove(id)
+                    if (r.isEmpty()) {
+                        restBlobs.remove(name)
+                        done()
+                    }
+                }
+                override fun clear() {
+                    base.clear()
+                    if (restBlobs.remove(name) != null) done()
+                }
+            }
+        }
+
+        /**
+         * The records and files taken into the run that stay at rest until each is done, as the desktop keeps them with its
+         * switch off, by name: what the run writes or puts is its own memory only; a file at rest changes only through
+         * [heldFile], and goes with its deletion or with the last of the files.
+         */
+        val rest = HashMap<String, ByteArray>()
+        val restBlobs = HashMap<String, HashMap<String, ByteArray>>()
+        private val whenDone = ArrayList<Pair<String, () -> Unit>>()
+
+        private fun done() {
+            val due = whenDone.filter { (p, _) -> !heldAtRest(p) }
+            whenDone.removeAll(due)
+            due.forEach { it.second() }
+        }
+
+        override fun heldFile(name: String): FillSnapshotStore? {
+            if (name !in rest) return null
+            return object : FillSnapshotStore {
+                override fun write(bytes: ByteArray): Boolean {
+                    if (name !in rest) return false
+                    rest[name] = bytes.copyOf()
+                    return true
+                }
+                override fun read(): ByteArray? = rest[name]?.copyOf()
+                override fun delete() {
+                    if (rest.remove(name) != null) done()
+                }
+            }
+        }
+
+        override fun heldAtRest(prefix: String): Boolean =
+            rest.keys.any { it.startsWith(prefix) } || restBlobs.keys.any { it.startsWith(prefix) } || unreadAtRest(prefix)
+
+        override fun whenNoneHeld(prefix: String, then: () -> Unit) {
+            if (heldAtRest(prefix)) whenDone += prefix to then else then()
+        }
 
         /**
          * Records set at rest where the run does not read them, as a platform whose own consent to keep them is off holds
@@ -164,8 +227,18 @@ internal object RestoredStopRig {
             if (!unreadAtRest(prefix)) return true
             onCarry?.invoke()
             if (carryFails) return false
-            unread.keys.filter { it.startsWith(prefix) }.forEach { n -> record(n).write(unread.remove(n)!!) }
-            unreadBlobs.keys.filter { it.startsWith(prefix) }.forEach { n -> unreadBlobs.remove(n)!!.forEach { (id, b) -> blobs(n).put(id, b) } }
+            // A kept save, its files and a move stay at rest until each is done.
+            fun untilDone(n: String) = listOf(ContentStores.KEPT_SAVES, ContentStores.FILES, ContentStores.MOVES).any { n.endsWith(it) }
+            unread.keys.filter { it.startsWith(prefix) }.forEach { n ->
+                val b = unread.remove(n)!!
+                record(n).write(b)
+                if (untilDone(n)) rest[n] = b.copyOf()
+            }
+            unreadBlobs.keys.filter { it.startsWith(prefix) }.forEach { n ->
+                val m = unreadBlobs.remove(n)!!
+                m.forEach { (id, b) -> blobs(n).put(id, b) }
+                if (untilDone(n) && m.isNotEmpty()) restBlobs[n] = HashMap(m)
+            }
             return true
         }
 

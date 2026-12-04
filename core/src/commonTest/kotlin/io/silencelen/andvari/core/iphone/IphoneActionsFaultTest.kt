@@ -52,6 +52,8 @@ import io.silencelen.andvari.core.app.SignUpStartResult
 import io.silencelen.andvari.core.app.TwoStepEnrolment
 import io.silencelen.andvari.core.app.VaultUnlockResult
 import io.silencelen.andvari.core.app.content.FakeVaultContent
+import io.silencelen.andvari.core.app.content.LockCutKind
+import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
@@ -139,6 +141,22 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
     override suspend fun openAppLink(url: String): InviteResult = member("openAppLink") { fake.openAppLink(url) }
     override suspend fun unlock(screen: LockedScreen, password: String): VaultUnlockResult = member("unlock") { fake.unlock(screen, password) }
     override suspend fun quickUnlock(screen: LockedScreen): QuickUnlockResult = member("quickUnlock") { fake.quickUnlock(screen) }
+
+    /** The fake's open content, the same object for the same content, with the members a plain call reaches made to throw as above. */
+    private var contentOver: VaultContent? = null
+    private var contentHanded: VaultContent? = null
+
+    override val content: VaultContent?
+        get() {
+            val c = fake.content ?: return null
+            if (contentOver !== c) {
+                contentOver = c
+                contentHanded = object : VaultContent by c {
+                    override fun dismissNotice() = member("content.dismissNotice") { c.dismissNotice() }
+                }
+            }
+            return contentHanded
+        }
 
     override val links: LinksApi = object : LinksApi by fake.links {
         override fun dismissOpened() = member("dismissOpened") { fake.links.dismissOpened() }
@@ -457,6 +475,12 @@ private val itemSeeded: (FaultBed) -> Unit = { b ->
     b.seen()
 }
 
+/** The open content says what a lock cut short: its own notice stands. */
+private val contentNoticeRaised: (FaultBed) -> Unit = { b ->
+    assertNotNull(b.api.fake.fakeContent).raiseLockCut(LockCutKind.SAVE, "k9-item", "", 1, 2)
+    b.seen()
+}
+
 /** One item in the open vault, its page on show. */
 private val itemOpen: (FaultBed) -> Unit = { b ->
     itemSeeded(b)
@@ -569,6 +593,11 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.removeHeldVaultCopy", FakeScene.VAULTS) { b -> { b.actions.removeHeldVaultCopy("k9-held", Int.MAX_VALUE) } },
     move("actions.dismissContentError", FakeScene.VAULTS) { b -> { b.actions.dismissContentError() } },
     move("actions.dismissVaultNotice", FakeScene.VAULTS) { b -> { b.actions.dismissVaultNotice("k9-notice") } },
+    // The content's own notice, put away by the token it was drawn with: made all the same where none stands.
+    move("actions.dismissContentNotice", FakeScene.VAULTS, contentNoticeRaised) { b ->
+        val mark = b.m.contentState.value?.noticeToken ?: -1L
+        { b.actions.dismissContentNotice(mark) }
+    },
     move("actions.toggleListSort", FakeScene.VAULTS) { b -> { b.actions.toggleListSort() } },
     move("actions.askListKinds", FakeScene.VAULTS) { b -> { b.actions.askListKinds() } },
     move("actions.chooseListKind", FakeScene.VAULTS, { b -> b.actions.askListKinds() }) { b -> { b.actions.chooseListKind("login") } },
