@@ -22,7 +22,7 @@ import { FORKED_COPY_OPEN, FORKED_NO_COPY, RESTORED_ASK_OPERATOR, RESTORED_KEEP_
 import { buttonNamed, buttonsNamed, click, closePage, draw, type Drawn, openPage, pressEnter, settle, type } from "./dom.testkit";
 import { cachedAccountKeys, createWebContext, enterVault, START_STOP_READ_MS, type WebContext } from "./opensession";
 import { filesWritten } from "./removal.testkit";
-import { login, markAt, RESTORE_JUMP, webStorage } from "./restorestop.testkit";
+import { cardReadsCarriedNothing, login, markAt, RESTORE_JUMP, watchCardReads, webStorage } from "./restorestop.testkit";
 import { applyOrgOfflineCachePolicy, copyChosenHere, policyWipeQuestion, saveSession, webCacheEnabled, WIPE_OWED_PREFIX } from "./session";
 import { SIGN_OUT_ARMED_LABEL, SIGN_OUT_LABEL, SIGN_OUT_QUESTION } from "./SignOutLink";
 import type { DrawnVault } from "./vaultscreen.testkit";
@@ -405,6 +405,7 @@ const notAllowed = (routes: string[]): string[] => routes.filter((r) => !ALLOWED
 
 describe("a stopped copy under a rule that forbids copies opens from its card, whatever the rule says", () => {
   it("(i) after a reload, the stopped card is drawn; the person unlocks; the copy opens and its items are read, and nothing but the list leaves", async () => {
+    const reads = watchCardReads();
     const c = await copyWithItems();
     await stoppedUnderTheRule(c);
     const app = await reload(c.userId, false);
@@ -413,7 +414,8 @@ describe("a stopped copy under a rule that forbids copies opens from its card, w
     expect(text).not.toContain(FORKED_NO_COPY);
     for (const name of ALL) expect(text, name).toContain(name);
     expect(stopBlock(app.page), "the open vault says the stop").toEqual(LINES);
-    expect(notAllowed(traffic)).toEqual([]);
+    expect(notAllowed(traffic)).toEqual([INSTANCE_READ]);
+    cardReadsCarriedNothing(reads);
   }, 180_000);
 
   it("(ii) the same in a new tab, where nothing is held in the tab's memory and its sessionStorage is empty: the copy opens and its items are read", async () => {
@@ -428,6 +430,7 @@ describe("a stopped copy under a rule that forbids copies opens from its card, w
   }, 180_000);
 
   it("(iii) on that open stopped copy, the save the server took last is listed and held in the copy, and the change that waits is kept in it, unsent", async () => {
+    const reads = watchCardReads();
     const c = await copyWithItems();
     await stoppedUnderTheRule(c);
     const app = await reload(c.userId, false);
@@ -437,10 +440,12 @@ describe("a stopped copy under a rule that forbids copies opens from its card, w
     await settle(200);
     expect(await copyAsLeft(c.userId)).toEqual({ stop: true, waiting: 1 });
     expect(traffic).not.toContain(PUSH);
-    expect(notAllowed(traffic)).toEqual([]);
+    expect(notAllowed(traffic)).toEqual([INSTANCE_READ]);
+    cardReadsCarriedNothing(reads);
   }, 180_000);
 
   it("(iv) from that open copy a backup file is written with the copy's items; then, locked, the card's sign-out asks about the backup file first, and its second click signs out and takes the copy and the stop away", async () => {
+    const reads = watchCardReads();
     const c = await copyWithItems();
     await stoppedUnderTheRule(c);
     const app = await reload(c.userId, false);
@@ -468,7 +473,8 @@ describe("a stopped copy under a rule that forbids copies opens from its card, w
     await vi.waitFor(() => expect(ask()).not.toBe(""), { timeout: 10_000, interval: 10 });
     expect(ask().startsWith(RESTORED_KEEP_SAVES)).toBe(true);
     expect(await copyAsLeft(c.userId), "asked, not yet signed out").toEqual({ stop: true, waiting: 1 });
-    expect(notAllowed(traffic), "the opening, the backup, the lock and the ask sent nothing but the list").toEqual([]);
+    expect(notAllowed(traffic), "the opening, the backup, the lock and the ask sent nothing but the list").toEqual([INSTANCE_READ]);
+    cardReadsCarriedNothing(reads);
     await click(buttonsNamed(app.page, SIGN_OUT_ARMED_LABEL)[0]!);
     await vi.waitFor(async () => expect(await copyAsLeft(c.userId)).toBeNull(), { timeout: 15_000, interval: 50 });
     expect(restoreStopped(c.userId)).toBe(false);

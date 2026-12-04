@@ -43,6 +43,7 @@ import type {
 import { assertServerKdfParams } from "../crypto/keys";
 import { decodeErrorExtras, type ErrorExtras } from "./wire";
 import { SAFE_ID } from "../vault/itemdoc-shape";
+import { CARD_READ_OVER_STOPPED_COPY, CARD_READ_ROUTE } from "./sends";
 import { refusedSession, sanitizeAccountKeys, sanitizeDeleteBlockers, sanitizeDeletedVaults, sanitizeDeletePreview, sanitizeMembers, type Refusal, type Sanitized } from "./wireids";
 
 export const CLIENT_VERSION = "0.30.0";
@@ -102,6 +103,33 @@ export class TrafficStoppedError extends ApiError {
   constructor(public readonly reason: string, public readonly sent: boolean) {
     super(0, "traffic_stopped", `nothing is sent to this server: ${reason}`);
     this.name = "TrafficStoppedError";
+  }
+}
+
+/**
+ * Design §4.4: what the transport asks before a request that carries a credential to a pinned origin
+ * ({@link ApiClient.cardFirst}). The app wires it to the pin store of the origin it dials (ui/opensession.ts).
+ */
+export interface CardFirst {
+  /** True while the origin is pinned and its card chain has not verified against the pin since this page loaded. */
+  needed(): boolean;
+  /** Reads the card chain (a request with no credential, sent with [signal]) and judges it against the pin. */
+  check(signal: AbortSignal | undefined): Promise<CardFirstAnswer>;
+}
+
+/** The card check's answer: verified; a fork (the pin is now marked, the gate stops the origin); or neither. */
+export type CardFirstAnswer = { readonly kind: "verified" } | { readonly kind: "fork" } | { readonly kind: "not_verified"; readonly verdict: string; readonly cause?: unknown };
+
+/**
+ * Design §4.4: a request that carries a credential, held back because the card chain the origin serves has not verified
+ * against its pin in this page load (an empty chain, a chain that does not verify, no chain at all). Nothing of it left
+ * the browser. It is a TypeError, the way a fetch that got no answer fails, so a change waits as it does offline and
+ * goes once the card verifies; the pin and the session's pair are kept.
+ */
+export class CardNotVerifiedError extends TypeError {
+  readonly sent = false;
+  constructor(readonly verdict: string, cause?: unknown) {
+    super(`the server's identity card does not verify (${verdict}): nothing is sent`, cause === undefined ? undefined : { cause });
   }
 }
 
@@ -693,6 +721,19 @@ export class ApiClient {
   stoppedCopyGate?: (sent: SentRoute) => string | null;
 
   /**
+   * Design §4.4 "no credential before the card verifies": asked by {@link send} before every request that carries a
+   * credential. While it says a check is needed, the card chain is read (with no credential) and judged first, and the
+   * request leaves only once it verified. Unset, no check is made.
+   */
+  cardFirst?: CardFirst;
+
+  /** The card check in flight: every request that carries a credential meanwhile waits for its answer. */
+  private cardCheck: Promise<CardFirstAnswer> | null = null;
+
+  /** The card reads made in front of a request, by the signal each is sent with: the request each stands in front of. */
+  private readonly inFrontOf = new WeakMap<AbortSignal, SentRoute>();
+
+  /**
    * What a sign-in, a sign-up or a kit recovery under way names before this client is bound to its account
    * (ui/tabsession.ts): read by the stop of a copy ({@link stoppedCopyGate}) only, and only while the client is still
    * bound as it was when the flow named them.
@@ -728,8 +769,12 @@ export class ApiClient {
     const watch = init.signal ? this.watches.get(init.signal) : undefined;
     watch?.sending(bodyBytes(init.body));
     // The stop of a copy reads the route ([behind]: the request a renewing is sent behind); it says nothing under a fork.
-    const sent = sentRouteOf(url, init.method, behind);
+    // A card read made in front of a request that carries a credential is asked of the stop as that request, where the
+    // stop lets such a read go (api/sends.ts CARD_READ_OVER_STOPPED_COPY).
+    const inFront = init.signal ? this.inFrontOf.get(init.signal) : undefined;
+    const sent = inFront !== undefined && CARD_READ_OVER_STOPPED_COPY && sentRouteOf(url, init.method).route === CARD_READ_ROUTE ? inFront : sentRouteOf(url, init.method, behind);
     refuseOverStoppedCopy(this, sent, false);
+    await this.cardBeforeCredential(url, init, sent);
     const credentialed = carriesCredential(url, init);
     this.assertTrafficAllowed(credentialed, false);
     const resp = await fetch(url, { ...init, redirect: "manual" });
@@ -738,6 +783,38 @@ export class ApiClient {
     watch?.progressed();
     if (isRedirect(resp)) throw new RedirectRefusedError(resp.status);
     return resp;
+  }
+
+  /**
+   * Design §4.4: a request that carries a credential to a pinned origin leaves only once the card chain the origin serves
+   * verified against its pin in this page load ({@link cardFirst}). A stop of the gate says so first, before any card
+   * read. Otherwise the chain is read (no credential; one read for every request waiting meanwhile) and judged: verified,
+   * the request goes; a fork marks the pin, and the gate then stops the request; anything else (an empty chain, a chain
+   * that does not verify, no chain) holds it back unsent ({@link CardNotVerifiedError}), the pin and the pair kept, and
+   * the next request checks again. [sent]: the request's route, for the stop of a copy, in front of which the read goes.
+   */
+  private async cardBeforeCredential(url: string, init: RequestInit, sent: SentRoute): Promise<void> {
+    const first = this.cardFirst;
+    if (first === undefined || !carriesCredential(url, init)) return;
+    this.assertTrafficAllowed(true, false);
+    if (!first.needed()) return;
+    let check = this.cardCheck;
+    if (check === null) {
+      const signal = deadlineSignal(this.answerTimeoutMs);
+      if (signal !== undefined) this.inFrontOf.set(signal, sent);
+      check = first.check(signal).catch((e: unknown): CardFirstAnswer => ({ kind: "not_verified", verdict: "unreachable", cause: e }));
+      this.cardCheck = check;
+      void check.finally(() => {
+        if (this.cardCheck === check) this.cardCheck = null;
+      });
+    }
+    const answer = await check;
+    if (answer.kind === "verified" && !first.needed()) return;
+    this.assertTrafficAllowed(true, false); // a fork: the gate's own stop
+    const cause = answer.kind === "not_verified" ? answer.cause : undefined;
+    // A stop the card's read met on its way (a held screen, the stop of a copy) is said as that stop: nothing of this request left.
+    if (cause instanceof TrafficStoppedError) throw new TrafficStoppedError(cause.reason, false);
+    throw new CardNotVerifiedError(answer.kind === "not_verified" ? answer.verdict : "not_verified", cause);
   }
 
   /** A same-origin static file (the downloads manifest), through the same gate as every API call. */
@@ -1101,7 +1178,7 @@ export class ApiClient {
     }
   }
 
-  private async refreshNow(secondTryOf: SecondTryOf | undefined, behind: string | null): Promise<RefreshOutcome> {
+  private async refreshNow(secondTryOf: SecondTryOf | undefined, behind: string | null, cardReads = 0): Promise<RefreshOutcome> {
     const held = this.tokens;
     if (!held) return "dropped";
     const generation = this.generation; // W2: the pair this refresh may replace
@@ -1143,6 +1220,18 @@ export class ApiClient {
     } else {
       asked = { ...bare(spending), refreshOutAt: now };
     }
+    // Design §4.4: the card is checked BEFORE the pair is marked or written. A read that hangs, fails or does not verify
+    // throws here: nothing is marked, nothing written, nothing sent, and the pair and the session stay as they were (a
+    // reload meanwhile finds the pair unmarked). Once it verified, every step above is taken again on the state as it is
+    // then (another tab's pair, the window of a second try), with no await between that and the write of the mark.
+    if (this.cardFirst?.needed() === true) {
+      if (cardReads >= 2) throw new CardNotVerifiedError("not_verified");
+      const url = this.baseUrl + "/api/v1/auth/refresh";
+      const sent = sentRouteOf(url, "POST", behind);
+      refuseOverStoppedCopy(this, sent, false);
+      await this.cardBeforeCredential(url, { method: "POST" }, sent);
+      return this.refreshNow(secondTryOf, behind, cardReads + 1);
+    }
     // Written with the pair before the request goes: whatever cuts it off (a lost answer, the tab closed, reloaded or
     // asleep) leaves it. Not a new pair (no W2 generation): the same session, marked. The write is read back where the
     // pair is kept: a mark that could not be written is not a mark, and nothing is sent without one.
@@ -1158,9 +1247,9 @@ export class ApiClient {
       if (outcome === "unanswered" && this.tokens?.refreshToken === asked.refreshToken) this.scheduleSecondTry(asked);
       return outcome;
     } catch (e) {
-      // The gate's stop (§4.4) refused it before it left: nothing reached the server, so the pair stands as it was before
+      // The gate's stop or the card check (§4.4) refused it before it left: nothing reached the server, so the pair stands as it was before
       // this try. Every other failure (no answer, a timeout, a redirect) leaves the mark.
-      if (e instanceof TrafficStoppedError && !e.sent && this.tokens === asked) {
+      if ((e instanceof TrafficStoppedError || e instanceof CardNotVerifiedError) && !e.sent && this.tokens === asked) {
         this.tokens = spending;
         this.onTokens(spending);
       } else if (this.tokens === asked) this.scheduleSecondTry(asked);

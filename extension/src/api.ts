@@ -230,8 +230,35 @@ export class AndvariApi {
    *  one is pending or unknown (serverstate.ts). Null = always allowed. */
   mayDial: (() => boolean) | null = null;
 
+  /** Design 2026-11-15 §4.4 and §4.6 step 2: asked before every request that carries a credential (a bearer, a refresh
+   *  token, a sign-in's values; every request but an anonymous client-policy read). True only once the server's identity
+   *  card verified against the pin in this worker life; the background reads the card, anonymously, when it has not
+   *  (cardBeforeCredential). While it answers false nothing is sent: a call throws `confirm_server` (status 0), a refresh
+   *  keeps its token, a sign-out reports false. Null = always allowed. */
+  cardFirst: (() => Promise<boolean>) | null = null;
+
   private dialAllowed(): boolean {
     return this.mayDial === null || this.mayDial();
+  }
+
+  /** Whether a request that carries a credential may go now ([cardFirst]). */
+  private async cardVerified(): Promise<boolean> {
+    return this.cardFirst === null || (await this.cardFirst());
+  }
+
+  /**
+   * The one road to the network of every request this client makes. A request that carries a credential waits for
+   * [cardFirst] and goes only on its true; the bearer is attached after that wait ([bearer]), from the pair held then.
+   * Throws `confirm_server` (nothing left the browser) under a block or a card that did not verify.
+   */
+  private async send(method: string, path: string, headers: Record<string, string>, body: string | undefined, bearer: boolean): Promise<Response> {
+    if (!this.dialAllowed()) throw this.refuseDial();
+    const credentialed = (bearer && this.accessToken !== null) || path !== "/api/v1/client-policy";
+    if (credentialed && !(await this.cardVerified())) throw this.refuseDial();
+    if (!this.dialAllowed()) throw this.refuseDial();
+    const h: Record<string, string> = { ...headers, "X-Andvari-Client": this.clientHeader };
+    if (bearer && this.accessToken) h["authorization"] = `Bearer ${this.accessToken}`;
+    return fetch(this.baseUrl + path, { method, headers: h, body, redirect: "manual" });
   }
 
   private refuseDial(): ApiError {
@@ -269,18 +296,7 @@ export class AndvariApi {
   }
 
   private async json<T>(method: string, path: string, body?: unknown, retrying = false): Promise<T> {
-    const headers: Record<string, string> = {
-      "content-type": "application/json",
-      "X-Andvari-Client": this.clientHeader,
-    };
-    if (this.accessToken) headers["authorization"] = `Bearer ${this.accessToken}`;
-    if (!this.dialAllowed()) throw this.refuseDial();
-    const resp = await fetch(this.baseUrl + path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      redirect: "manual",
-    });
+    const resp = await this.send(method, path, { "content-type": "application/json" }, body === undefined ? undefined : JSON.stringify(body), true);
     // No redirect is followed on the server's routes: the server never answers with one, so it is an answer that is not
     // the server's (a proxy, a captive portal), and what the server did cannot be told from it.
     if (isRedirect(resp)) throw new ApiError(0, "redirect_refused", `the answer was a redirect (HTTP ${resp.status}), not the server's own`);
@@ -362,6 +378,8 @@ export class AndvariApi {
       return "dropped";
     }
     if (!this.dialAllowed()) return "dropped"; // nothing consumed, nothing sent
+    // The card before the consume: a worker that stops while the card is read has spent nothing.
+    if (!(await this.cardVerified()) || this.refreshToken !== rt) return "dropped";
     const mark = this.refreshMark;
     if (mark !== null) {
       const now = Date.now();
@@ -412,13 +430,8 @@ export class AndvariApi {
     let answer: RefreshAnswer = null;
     let status = 0;
     try {
-      if (!this.dialAllowed()) throw this.refuseDial();
-      const resp = await fetch(this.baseUrl + "/api/v1/auth/refresh", {
-        method: "POST",
-        headers: { "content-type": "application/json", "X-Andvari-Client": this.clientHeader },
-        body: JSON.stringify({ refreshToken: rt }),
-        redirect: "manual", // a redirect is an answer that is not the server's
-      });
+      // A redirect is an answer that is not the server's (send asks for none to be followed).
+      const resp = await this.send("POST", "/api/v1/auth/refresh", { "content-type": "application/json" }, JSON.stringify({ refreshToken: rt }), false);
       status = resp.status;
       answer = isRedirect(resp) ? null : await refreshAnswer(resp);
     } catch (e) {
@@ -536,19 +549,16 @@ export class AndvariApi {
     if (!this.dialAllowed()) return "transient"; // nothing consumed, nothing sent: keep the blob
     // A token whose refresh got no answer is sent again only by doRefresh's rule (once, inside the window).
     if (this.refreshMark !== null) return "transient";
+    // The card before the consume: nothing is spent while it has not verified (the record is kept).
+    if (!(await this.cardVerified()) || this.refreshToken !== rt || this.refreshMark !== null) return "transient";
     this.refreshToken = null; // consume + persist the consumed state before the POST (AM1)
     const sentAt = Date.now();
     const atConsume = this.accessToken;
     await this.onTokensChanged?.();
     const owns = (): boolean => this.refreshToken === null && this.accessToken === atConsume;
     try {
-      if (!this.dialAllowed()) throw this.refuseDial(); // a block since the consume: restored below, like a transport failure
-      const resp = await fetch(this.baseUrl + "/api/v1/auth/refresh", {
-        method: "POST",
-        headers: { "content-type": "application/json", "X-Andvari-Client": this.clientHeader },
-        body: JSON.stringify({ refreshToken: rt }),
-        redirect: "manual", // a redirect is not ok and neither 401 nor 403: transient
-      });
+      // A block since the consume throws `confirm_server`: restored below. A redirect is not ok and neither 401 nor 403: transient.
+      const resp = await this.send("POST", "/api/v1/auth/refresh", { "content-type": "application/json" }, JSON.stringify({ refreshToken: rt }), false);
       const answer = isRedirect(resp) ? null : await refreshAnswer(resp);
       if (!owns()) return "transient";
       if (answer !== null && "pair" in answer) {
@@ -631,12 +641,7 @@ export class AndvariApi {
    *  rotates once via the shared single-flight so the revoke lands. Token clearing stays with
    *  the caller (doLock), which owns the pair's lifecycle. Resolves whether the server accepted. */
   async logout(): Promise<boolean> {
-    const post = (): Promise<Response> => {
-      if (!this.dialAllowed()) return Promise.reject(this.refuseDial());
-      const headers: Record<string, string> = { "X-Andvari-Client": this.clientHeader };
-      if (this.accessToken) headers["authorization"] = `Bearer ${this.accessToken}`;
-      return fetch(this.baseUrl + "/api/v1/auth/logout", { method: "POST", headers, redirect: "manual" }); // a redirect is not ok: unconfirmed
-    };
+    const post = (): Promise<Response> => this.send("POST", "/api/v1/auth/logout", {}, undefined, true); // a redirect is not ok: unconfirmed
     try {
       let resp = await post();
       if (resp.status === 401) {

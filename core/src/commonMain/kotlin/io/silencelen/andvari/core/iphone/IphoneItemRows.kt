@@ -269,13 +269,14 @@ internal object IphoneItemRows {
 
     /**
      * A size for people, as Android writes it: bytes below a kilobyte, whole kilobytes rounded up below a megabyte, else
-     * megabytes with one decimal, rounded half up.
+     * megabytes with one decimal, rounded half up. The whole megabytes and the rest are taken apart first, so that a size
+     * near the largest number does not wrap round when it is multiplied.
      */
     fun sizeText(bytes: Long): String = when {
         bytes < 1024 -> "$bytes B"
         bytes < 1024 * 1024 -> "${(bytes + 1023) / 1024} KB"
         else -> {
-            val tenths = (bytes * 10 + MEGABYTE / 2) / MEGABYTE
+            val tenths = bytes / MEGABYTE * 10 + (bytes % MEGABYTE * 10 + MEGABYTE / 2) / MEGABYTE
             "${tenths / 10}.${tenths % 10} MB"
         }
     }

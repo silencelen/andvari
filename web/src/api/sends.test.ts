@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { API_CLIENT_ROWS, namesThatChangeAVault, type SendRow, WIRE_API_ROWS } from "./sends";
 
 /** Every other way a request can start: the browser's own request primitives, and the api client's request functions. */
@@ -35,14 +35,33 @@ function modules(): string[] {
 const kindOf = (rel: string): ts.ScriptKind => (rel.endsWith(".tsx") ? ts.ScriptKind.TSX : rel.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS);
 
 /**
+ * Each module's syntax tree, read from the disk and parsed once for all the cases below (the parse is the slow part of
+ * this file; done once, the cases that walk the trees stay far inside their time).
+ */
+let parsedOnce: ReadonlyArray<readonly [rel: string, sf: ts.SourceFile]> | null = null;
+function parsedModules(): ReadonlyArray<readonly [rel: string, sf: ts.SourceFile]> {
+  parsedOnce ??= modules().map((rel) => [rel, ts.createSourceFile(rel, readFileSync(join(src, rel), "utf8"), ts.ScriptTarget.Latest, true, kindOf(rel))] as const);
+  return parsedOnce;
+}
+
+/** The TypeScript compiler's program over the web app's own configuration, built once for the cases that need types. */
+let programOnce: ts.Program | null = null;
+function webProgram(): ts.Program {
+  if (programOnce === null) {
+    const cfg = ts.parseJsonConfigFileContent(ts.readConfigFile(join(web, "tsconfig.json"), ts.sys.readFile).config, ts.sys, web);
+    programOnce = ts.createProgram(cfg.fileNames, cfg.options);
+  }
+  return programOnce;
+}
+
+/**
  * Every occurrence of each of [names] in a module's code, by TypeScript's own syntax tree: an identifier, a private
  * identifier, or a string or template literal whose whole text is the name (so `x.name(`, `x.name` handed on, `name:`
  * in an object, `{ name }`, `x["name"]` and a declaration all count). Comments are not code and do not count.
  */
 function occurrences(names: ReadonlySet<string>): Record<string, Record<string, number>> {
   const found: Record<string, Record<string, number>> = {};
-  for (const rel of modules()) {
-    const sf = ts.createSourceFile(rel, readFileSync(join(src, rel), "utf8"), ts.ScriptTarget.Latest, true, kindOf(rel));
+  for (const [rel, sf] of parsedModules()) {
     const visit = (n: ts.Node): void => {
       let text: string | null = null;
       if (ts.isIdentifier(n) || ts.isPrivateIdentifier(n)) text = n.text.replace(/^#/, "");
@@ -148,6 +167,12 @@ const PLACES: Record<string, Record<string, Place>> = {
 };
 
 describe("every place where a request can start in the web app is on one closed list", () => {
+  // The one parse of every module. Alone it takes about 1 s; beside a whole run of the web tests on a busy machine the
+  // parse with the first walk took up to 11 s, past the 5 s a case is given. Done here once, with 30 s for it.
+  beforeAll(() => {
+    parsedModules();
+  }, 30_000);
+
   it("the modules read are the web app's own, and no test, test kit or journey", () => {
     const m = modules();
     expect(m).toEqual(expect.arrayContaining(["api/client.ts", "api/wireclient.ts", "vault/store.ts", "vault/logstore.ts", "vault/policywipe.ts", "ui/App.tsx", "ui/Vault.tsx", "main.tsx"]));
@@ -186,8 +211,7 @@ describe("every place where a request can start in the web app is on one closed 
   it("each name that changes a vault is unique to its function: no other declaration in the web app's modules carries it", () => {
     const changing = new Set(namesThatChangeAVault());
     const declaredBy: Record<string, string[]> = {};
-    for (const rel of modules()) {
-      const sf = ts.createSourceFile(rel, readFileSync(join(src, rel), "utf8"), ts.ScriptTarget.Latest, true, kindOf(rel));
+    for (const [rel, sf] of parsedModules()) {
       const visit = (n: ts.Node): void => {
         const name = (ts.isMethodDeclaration(n) || ts.isMethodSignature(n) || ts.isPropertyDeclaration(n) || ts.isPropertySignature(n) || ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name && ts.isIdentifier(n.name) ? n.name.text : null;
         if (name !== null && changing.has(name)) (declaredBy[name] ??= []).push(rel);
@@ -223,8 +247,7 @@ describe("every place where a request can start in the web app is on one closed 
     // The type checker over the web app's own configuration: every method of the wire client and of the api client with
     // a parameter whose type has a field that holds entries of a vault's log (`entry`, the frame of an append; `leaves`,
     // the leave frames an account's deletion carries). Each such function changes a vault's log, whatever else it does.
-    const cfg = ts.parseJsonConfigFileContent(ts.readConfigFile(join(web, "tsconfig.json"), ts.sys.readFile).config, ts.sys, web);
-    const program = ts.createProgram(cfg.fileNames, cfg.options);
+    const program = webProgram();
     const checker = program.getTypeChecker();
     const LOG_FIELDS = ["entry", "leaves"];
     const carriers = (file: string, cls: string): string[] => {
@@ -259,8 +282,7 @@ describe("every place where a request can start in the web app is on one closed 
   it("no module reaches a wire or the api client through a name built at run time", () => {
     // The type checker over the web app's own configuration: every `x[k]` whose key is not a literal, where `x` is of a
     // type that has a function that changes a vault or starts a request, or is of type any.
-    const cfg = ts.parseJsonConfigFileContent(ts.readConfigFile(join(web, "tsconfig.json"), ts.sys.readFile).config, ts.sys, web);
-    const program = ts.createProgram(cfg.fileNames, cfg.options);
+    const program = webProgram();
     const checker = program.getTypeChecker();
     const watched = [...namesThatChangeAVault(), ...REQUEST_STARTS];
     const own = new Set(modules());

@@ -205,6 +205,17 @@ export function namesThatChangeAVault(): string[] {
  */
 export const RENEWAL_ROUTE = "POST /auth/refresh";
 
+/** The read of the server's identity card chain: it carries no credential. */
+export const CARD_READ_ROUTE = "GET /instance";
+
+/**
+ * Design §4.4, no credential before the card verifies: whether a stopped copy reads its server's card chain, with no
+ * sign-in, in front of the first request of a page load that carries the session's token and that the stop lets go
+ * (api/client.ts ApiClient.cardBeforeCredential); the read is asked of the stop as that request. Decided on
+ * 3 December 2026. False: the read is refused as its own route, so such a copy sends nothing that carries a credential.
+ */
+export const CARD_READ_OVER_STOPPED_COPY = true;
+
 /**
  * The person's own sign-in: its prelogin and its login leave a stopped copy only from a
  * sign-in flow begun with the address this browser binds to the stopped account (ui/tabsession.ts beginSignIn); the copy

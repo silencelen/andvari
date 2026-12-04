@@ -367,7 +367,7 @@ internal fun InstanceCard(model: TrustModel, s: AppSnapshot, instance: InstanceS
             CardDamagedWords(instance.label.origin)
             ForgetServerButton(model, s, instance)
         }
-        is InstanceCardState.Withheld -> Say(CopyKey.CARD_WITHHELD)
+        is InstanceCardState.Withheld -> Say(card.line)
         is InstanceCardState.NotVerified -> Say(UiText.approved("CARD_NOT_VERIFIED.body"))
         is InstanceCardState.Moved -> {
             Say(card.line)

@@ -138,6 +138,7 @@ enum class CopyKey(
 
     /** §4.4: the chain ends below the pinned card. Nothing stops. */
     CARD_WITHHELD("This server is showing an older version of its identity card"),
+    CARD_NOT_SERVED("⟦Under the server's name, while the server serves no identity card at all: this device keeps its copy open, takes changes and sends the server nothing (no sync, no sign-in) until a card verifies again⟧", awaitingOwner = true),
 
     /** §4.4: {0} the name, {1} the old origin, {2} the new origin. */
     CARD_MOVED("{0} ({1}) moved to {2}, signed by its operator"),

@@ -233,8 +233,8 @@ export class WireApi {
   }
 
   /** The card chain and rotations (spec 03 §17.1). Unverified: the pin store (vault/pinstore.ts) decides what they are. */
-  instance(): Promise<InstanceResponse> {
-    return this.call("GET", "/instance", undefined, decodeInstance, false);
+  instance(signal?: AbortSignal): Promise<InstanceResponse> {
+    return this.call("GET", "/instance", undefined, decodeInstance, false, signal);
   }
 
   // ---- Sign-up and registration ------------------------------------------------------------------

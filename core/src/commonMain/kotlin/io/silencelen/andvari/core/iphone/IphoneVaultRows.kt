@@ -17,11 +17,13 @@ import io.silencelen.andvari.core.app.WaitingUndo
 import io.silencelen.andvari.core.app.ServerPolicy
 import io.silencelen.andvari.core.app.TRASH_EXPLANATION
 import io.silencelen.andvari.core.app.TrashItemView
+import io.silencelen.andvari.core.app.content.AccountStorage
 import io.silencelen.andvari.core.app.content.ContentNoticeKind
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.ContentVault
 import io.silencelen.andvari.core.app.content.ItemText
 import io.silencelen.andvari.core.app.content.SpaceVerdict
+import io.silencelen.andvari.core.app.content.StorageMeter
 import io.silencelen.andvari.core.app.content.VaultSyncState
 
 /**
@@ -79,7 +81,20 @@ internal object IphoneVaultRows {
     const val RESTORED = "vault.restored"
     const val LINK_NOT_USED = "vault.linkNotUsed"
     const val LINK_NOT_USED_DISMISS = "vault.linkNotUsed.dismiss"
+    /**
+     * The id the quiet line for the kinds above the pages not drawn yet had. Every kind is drawn now, so no row carries
+     * it; it stays named so that the cases hold that none does.
+     */
     const val ABOVE_MORE = "vault.above.notDrawn"
+
+    /** The card of a recovery kit due after a server's move ([kitAfterMoveRows]), every id of it under this one. */
+    const val KIT_AFTER_MOVE = "vault.above.kitAfterMove"
+
+    /** The offers to finish an unfinished move ([unfinishedMoveRows]), each under this one, a dot and its number. */
+    const val UNFINISHED_MOVE = "vault.above.unfinishedMove"
+
+    /** The prompt to finish a server's setup, its one line under this one, a dot and its place among such prompts. */
+    const val FINISH_SETUP_PROMPT = "vault.above.prompts.finishSetup"
     const val MOVE_STORED = "vault.above.moveStored"
     const val MOVE_NOTE = "vault.above.moveNote"
     const val WAITING = "vault.above.waiting"
@@ -140,12 +155,23 @@ internal object IphoneVaultRows {
     const val SETTINGS_SERVER_HASH_LABEL = "vault.settings.server.hashLabel"
     const val SETTINGS_SERVER_HASH = "vault.settings.server.hash"
     const val SETTINGS_SERVER_FORGET = "vault.settings.server.forget"
+    const val SETTINGS_APPEARANCE_TITLE = "vault.settings.appearance.title"
+    const val SETTINGS_APPEARANCE_LINE = "vault.settings.appearance.line"
+    const val SETTINGS_APPEARANCE_AUTO = "vault.settings.appearance.auto"
+    const val SETTINGS_APPEARANCE_LIGHT = "vault.settings.appearance.light"
+    const val SETTINGS_APPEARANCE_DARK = "vault.settings.appearance.dark"
     const val SETTINGS_ASKING_LEFT_OUT = "vault.settings.askingLeftOut"
     const val SETTINGS_POLICY = "vault.settings.policy"
     const val SETTINGS_BACKUP_TITLE = "vault.settings.backup.title"
     const val SETTINGS_BACKUP_SAID = "vault.settings.backup.said"
     const val SETTINGS_BACKUP_BACKUP = "vault.settings.backup.backup"
     const val SETTINGS_BACKUP_CSV = "vault.settings.backup.csv"
+    const val SETTINGS_STORAGE = "vault.settings.storage"
+    const val SETTINGS_STORAGE_TITLE = "$SETTINGS_STORAGE.title"
+    const val SETTINGS_STORAGE_BYTES = "$SETTINGS_STORAGE.bytes"
+    const val SETTINGS_STORAGE_ITEMS = "$SETTINGS_STORAGE.items"
+    const val SETTINGS_STORAGE_SHARED_VAULTS = "$SETTINGS_STORAGE.sharedVaults"
+    const val SETTINGS_STORAGE_LINKS = "$SETTINGS_STORAGE.links"
     const val SETTINGS_MORE = "vault.settings.more.notDrawn"
     const val SETTINGS_LOCK = "vault.settings.lock"
     const val SETTINGS_SIGN_OUT = "vault.settings.signOut"
@@ -651,10 +677,11 @@ internal object IphoneVaultRows {
     /**
      * The Settings page, in Android's order: a way back to the list ([IphoneActions.closeSettings]) and its title; the
      * account's email; the account ID with its title and line, in groups of four ([accountIdGroups]); while a server is on
-     * show, its section ([serverRows]); on a copy stopped at
+     * show, its section ([serverRows]); the part Appearance ([appearanceRows]); on a copy stopped at
      * a jump of the server's counter, the note that the settings that ask the server are left out; the server's policy
      * ([policyLines]); the section Vault backup: its title, the answer of its last press [said] where there is one, in the
-     * error look, and its two presses, enabled as [backupEnabled] says; the card AutoFill ([IphoneAutofillRows]); one quiet line for the sections not drawn yet; a
+     * error look, and its two presses, enabled as [backupEnabled] says; the account's space on its server ([storageRows]),
+     * only while the content's [state] holds meters the server served; the card AutoFill ([IphoneAutofillRows]); one quiet line for the sections not drawn yet; a
      * Lock as the list's; and the lock screen's sign-out ([IphoneLockRows.signOut]), its press or its question, enabled
      * only while neither the engine nor the content ([state]) is busy.
      */
@@ -672,6 +699,7 @@ internal object IphoneVaultRows {
         rows += IphoneRow.Line(SETTINGS_ACCOUNT_ID_LINE, IphoneSentences.placeholder(IphonePlaceholder.ACCOUNT_ID_LINE), IphoneLineLook.QUIET)
         rows += IphoneRow.Line(SETTINGS_ACCOUNT_ID_VALUE, IphoneText.Plain(accountIdGroups(account.accountId)), IphoneLineLook.PLAIN)
         s.instance?.let { rows += serverRows(form, it, s, state, actions) }
+        rows += appearanceRows(form, model, actions)
         // As Android's: the note stands where the sections that ask the server are left out.
         if (account.restoredStop.isNotEmpty()) {
             rows += IphoneRow.Line(SETTINGS_ASKING_LEFT_OUT, IphoneSentences.placeholder(IphonePlaceholder.SETTINGS_ASKING_LEFT_OUT), IphoneLineLook.QUIET)
@@ -682,6 +710,7 @@ internal object IphoneVaultRows {
         val backup = backupEnabled(s.busy, state)
         rows += exportPress(form, SETTINGS_BACKUP_BACKUP, IphonePlaceholder.EXPORT_BACKUP, IphonePressStyle.MAIN, backup, ExportKind.BACKUP, actions)
         rows += exportPress(form, SETTINGS_BACKUP_CSV, IphonePlaceholder.EXPORT_CSV, IphonePressStyle.SECOND, backup, ExportKind.CSV, actions)
+        state.storage?.let { rows += storageRows(it) }
         rows += IphoneAutofillRows.rows(form, model, s.busy, contentBusy, actions)
         rows += IphoneQuickUnlockRows.rows(form, model, account.quickUnlock, s, contentBusy, actions)
         if (IphoneTwoStepRows.offered(account)) rows += IphoneTwoStepRows.rows(form, model, account.twoStep, s, contentBusy, actions)
@@ -721,8 +750,48 @@ internal object IphoneVaultRows {
         return rows
     }
 
+    /**
+     * Settings' part Appearance, where Android's Settings draws it, after the server's card: its title; its line, quiet;
+     * then Auto, Light and Dark as choices, the one this device keeps marked ([IphoneTrustModel.appearanceKept], read
+     * once for the part). A press hands its choice to the phone ([IphoneActions.chooseAppearance]); it asks the engine
+     * nothing, so the choices are enabled while the engine or the content is busy too, as Android's.
+     */
+    private fun appearanceRows(form: IphoneForm, model: IphoneTrustModel, actions: IphoneActions): List<IphoneRow> {
+        val kept = model.appearanceKept()
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title(SETTINGS_APPEARANCE_TITLE, IphoneSentences.placeholder(IphonePlaceholder.APPEARANCE), true, false)
+        rows += IphoneRow.Line(SETTINGS_APPEARANCE_LINE, IphoneSentences.placeholder(IphonePlaceholder.APPEARANCE_LINE), IphoneLineLook.QUIET)
+        for ((id, choice, words) in listOf(
+            Triple(SETTINGS_APPEARANCE_AUTO, IphoneAppearance.AUTO, IphonePlaceholder.APPEARANCE_AUTO),
+            Triple(SETTINGS_APPEARANCE_LIGHT, IphoneAppearance.LIGHT, IphonePlaceholder.APPEARANCE_LIGHT),
+            Triple(SETTINGS_APPEARANCE_DARK, IphoneAppearance.DARK, IphonePlaceholder.APPEARANCE_DARK),
+        )) {
+            rows += form.choice(id, IphoneSentences.placeholder(words), null, choice == kept, true) { actions.chooseAppearance(choice) }
+        }
+        return rows
+    }
+
     /** The section Vault backup's presses are enabled, as Android's: nothing is busy and no export is open. */
     internal fun backupEnabled(appBusy: Boolean, state: ContentState): Boolean = !appBusy && !state.busy && state.exporting == null
+
+    /**
+     * Settings' section about the account's space on its server, as Android's card: its title, then the four meters in
+     * Android's order (what it stores, its items, the shared vaults it owns, its open links), each a line of used and
+     * limit as the freshest sync served them. The bytes are written as a size ([IphoneItemRows.sizeText]), the rest as
+     * plain numbers; nothing is clamped, so a use above its limit or a limit of zero stands as served.
+     */
+    private fun storageRows(storage: AccountStorage): List<IphoneRow> {
+        fun meter(id: String, words: IphonePlaceholder, m: StorageMeter, text: (Long) -> String) =
+            IphoneRow.Line(id, IphoneText.ph(words, text(m.used), text(m.limit)), IphoneLineLook.PLAIN)
+        val count: (Long) -> String = { it.toString() }
+        return listOf(
+            IphoneRow.Title(SETTINGS_STORAGE_TITLE, IphoneSentences.placeholder(IphonePlaceholder.STORAGE), true, false),
+            meter(SETTINGS_STORAGE_BYTES, IphonePlaceholder.STORAGE_BYTES, storage.accountBytes, IphoneItemRows::sizeText),
+            meter(SETTINGS_STORAGE_ITEMS, IphonePlaceholder.STORAGE_ITEMS, storage.items, count),
+            meter(SETTINGS_STORAGE_SHARED_VAULTS, IphonePlaceholder.STORAGE_SHARED_VAULTS, storage.ownedSharedVaults, count),
+            meter(SETTINGS_STORAGE_LINKS, IphonePlaceholder.STORAGE_LINKS, storage.openLinks, count),
+        )
+    }
 
     /** A press of the section Vault backup: it asks the engine to open an export of [kind] ([IphoneActions.openExport]). */
     private fun exportPress(form: IphoneForm, id: String, words: IphonePlaceholder, style: IphonePressStyle, enabled: Boolean, kind: ExportKind, actions: IphoneActions): IphoneRow =
@@ -1060,10 +1129,11 @@ internal object IphoneVaultRows {
      * own page is drawn with nothing over it, for the content's state [handed] and the card [read] at the list read, whose
      * presses act only on that card); the line of a stopped server ([stoppedLine]); the lines of a copy stopped at a jump of the server's change counter, where
      * [restoredStopSaid] holds; the line of a link this account could not use, with the quiet press that puts it away
-     * ([IphoneActions.dismissLinkNotUsed]), enabled only while the engine is not busy; the notices of moves stored outside
-     * them ([moveStoredRows]), the notes of moves ([moveNoteRows]) and the notices of changes that waited
-     * ([waitingNoticeRows]); the section of prompts ([promptRows]); and one quiet line for the kit, the unfinished moves
-     * and the kinds of prompt not drawn in that section, which are drawn later.
+     * ([IphoneActions.dismissLinkNotUsed]), enabled only while the engine is not busy; the card of a kit due after a
+     * server's move ([kitAfterMoveRows]) and the offers to finish unfinished moves, in the snapshot's order
+     * ([unfinishedMoveRows]), as Android draws them there; the notices of moves stored outside them ([moveStoredRows]),
+     * the notes of moves ([moveNoteRows]) and the notices of changes that waited ([waitingNoticeRows]); and the section
+     * of prompts ([promptRows]).
      */
     private fun above(
         form: IphoneForm,
@@ -1097,47 +1167,98 @@ internal object IphoneVaultRows {
         // copy) another undo or copy that runs.
         val acts = model.aboveNoticesAct
         val free = acts && !model.noticeActRuns
+        a.kitAfterMove?.let { rows += kitAfterMoveRows(form, model, it, s, actions, acts) }
+        if (a.unfinishedMoves.isNotEmpty()) {
+            val finishFree = model.unfinishedMoveFree()
+            for (move in a.unfinishedMoves) rows += unfinishedMoveRows(form, move, s, actions, acts, finishFree)
+        }
         for (n in a.movesStoredOutside) rows += moveStoredRows(form, model, n, s, actions, acts, free)
         for (note in a.moveNotes) rows += moveNoteRows(form, note, s, actions, acts)
         for (n in a.waitingNotices) rows += waitingNoticeRows(form, model, n, s, actions, acts, free)
         rows += promptRows(form, model, a, actions)
-        // A kit due after a move, unfinished moves and the other kinds of prompt are drawn later: one quiet line in their place.
-        if (a.kitAfterMove != null || a.unfinishedMoves.isNotEmpty() || a.prompts.any { !promptDrawn(it) }) {
-            rows += IphoneRow.Line(ABOVE_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+        return rows
+    }
+
+    /**
+     * The card of a recovery kit due after a server's move, as Android draws it above every page: its title, small; the
+     * server as the sign-in names it ([IphoneEntryRows.instanceRows]); Make a new kit in the second look, which leads to
+     * Settings' card Recovery ([IphoneActions.openKitAfterMove]), where the kit is made with the master password typed
+     * there, so no field stands here; and Later, quiet ([IphoneActions.kitAfterMoveLater]), which the engine keeps until the
+     * next unlock. Make a new kit is enabled by the look its act takes at the tap ([IphoneTrustModel.kitAfterMoveFree]);
+     * Later wherever the notices act and the engine is not busy. Every id is the card's own: one card stands at a time.
+     */
+    private fun kitAfterMoveRows(
+        form: IphoneForm,
+        model: IphoneTrustModel,
+        prompt: io.silencelen.andvari.core.app.KitAfterMovePrompt,
+        s: AppSnapshot,
+        actions: IphoneActions,
+        acts: Boolean,
+    ): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Title("$KIT_AFTER_MOVE.title", IphoneSentences.placeholder(IphonePlaceholder.KIT_AFTER_MOVE), true, false)
+        rows += IphoneEntryRows.instanceRows(KIT_AFTER_MOVE, prompt.instance)
+        rows += form.press("$KIT_AFTER_MOVE.make", IphoneSentences.placeholder(IphonePlaceholder.KIT_AFTER_MOVE_MAKE), null, IphonePressStyle.SECOND, model.kitAfterMoveFree(prompt), false, emptyList()) { _, run ->
+            actions.openKitAfterMove(prompt) { run.done() }
+        }
+        rows += form.press("$KIT_AFTER_MOVE.later", IphoneSentences.placeholder(IphonePlaceholder.LATER), null, IphonePressStyle.QUIET, acts && !s.busy, false, emptyList()) { _, run ->
+            actions.kitAfterMoveLater(prompt)
+            run.done()
         }
         return rows
     }
 
     /**
-     * Whether the section of prompts draws [p]: a shared vault offered to the account, a contact's changed key, a recovery
-     * request, a changed recovery key of the server, the question whether the operator keeps the power to restore it,
-     * the people this account connected with on another device, a person another of the account's devices made, or a
-     * connection this account was made for whose answer could not be posted.
+     * The offer to finish an unfinished move of a vault, as Android draws it above every page: the shared code's own line
+     * in the error look; Finish in the second look, which opens the move's page for that move's vault
+     * ([IphoneActions.finishUnfinishedMove]), enabled by [finishFree]; and Later, quiet ([IphoneActions.unfinishedMoveLater]),
+     * enabled wherever the notices act and the engine is not busy. The ids carry the move's own number
+     * ([IphoneActions.unfinishedMoveNumber]), never a vault's id or name.
      */
-    private fun promptDrawn(p: AccountPrompt): Boolean =
-        p is AccountPrompt.IncomingVault || p is AccountPrompt.KeyChanged || p is AccountPrompt.RecoveryRequest ||
-            p is AccountPrompt.RecoveryKeyChanged || p is AccountPrompt.KeepOperatorRecovery || p is AccountPrompt.PeopleList ||
-            p is AccountPrompt.NewPerson || p is AccountPrompt.ConnectionNotMade
+    private fun unfinishedMoveRows(
+        form: IphoneForm,
+        move: io.silencelen.andvari.core.app.UnfinishedVaultMove,
+        s: AppSnapshot,
+        actions: IphoneActions,
+        acts: Boolean,
+        finishFree: Boolean,
+    ): List<IphoneRow> {
+        val n = actions.unfinishedMoveNumber(move)
+        val at = "$UNFINISHED_MOVE.$n"
+        val rows = ArrayList<IphoneRow>()
+        rows += IphoneRow.Line("$at.line", IphoneSentences.line(move.line), IphoneLineLook.ERROR)
+        rows += form.press("$at.finish", IphoneSentences.placeholder(IphonePlaceholder.MOVE_FINISH), null, IphonePressStyle.SECOND, finishFree, false, emptyList()) { _, run ->
+            actions.finishUnfinishedMove(n) { run.done() }
+        }
+        rows += form.press("$at.later", IphoneSentences.placeholder(IphonePlaceholder.LATER), null, IphonePressStyle.QUIET, acts && !s.busy, false, emptyList()) { _, run ->
+            actions.unfinishedMoveLater(n)
+            run.done()
+        }
+        return rows
+    }
 
     /**
-     * The prompts that wait for the person's answer, as Android draws them on its account page: only while one of the
-     * kinds drawn here stands ([promptDrawn]), one title, then each such prompt in the snapshot's order, an offered vault
+     * The prompts that wait for the person's answer, as Android draws them on its account page: only while one stands,
+     * one title, then each prompt in the snapshot's order, an offered vault
      * as [IphoneSharingRows.incomingRows] draws it, a changed key as [keyChangedRows] draws it, a recovery request as
      * [recoveryRequestRows] draws it, and a changed recovery key and Keep that as [recoveryKeyChangedRows] and
      * [keepOperatorRows] draw them, a list of people as [peopleListRows] draws it, and a person another device made as
-     * [personRows] draws it, and a connection whose answer was not posted as [connectionRows] draws it. Built in [above], so
+     * [personRows] draws it, and a connection whose answer was not posted as [connectionRows] draws it, and the prompt to
+     * finish a server's setup as its one line with no press, as Android draws it (that setup is finished on a computer),
+     * its id the prompt's place among such prompts. Built in [above], so
      * the section stands on the vault's list and on every page of the open vault, the Sharing page among them, and on no
      * page of the account that hides those pages. Every press is enabled by the look its act takes at the tap: an
      * offered vault's by the one look of the section's answers ([IphoneTrustModel.promptsFree]), a changed key's by that
      * look with no warning before a share standing ([IphoneTrustModel.keyChangedFree]).
      */
     private fun promptRows(form: IphoneForm, model: IphoneTrustModel, a: AccountSnapshot, actions: IphoneActions): List<IphoneRow> {
-        val drawn = a.prompts.filter { promptDrawn(it) }
+        val drawn = a.prompts
         if (drawn.isEmpty()) return emptyList()
         val free = model.promptsFree()
         val keyFree = model.keyChangedFree()
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Title(PROMPTS_TITLE, IphoneSentences.placeholder(IphonePlaceholder.PROMPTS), true, false)
+        var setups = 0
         for (p in drawn) {
             when (p) {
                 is AccountPrompt.IncomingVault -> rows += IphoneSharingRows.incomingRows(form, p, free, actions)
@@ -1148,7 +1269,7 @@ internal object IphoneVaultRows {
                 is AccountPrompt.PeopleList -> rows += peopleListRows(form, model, p, actions)
                 is AccountPrompt.NewPerson -> rows += personRows(form, model, p, actions)
                 is AccountPrompt.ConnectionNotMade -> rows += connectionRows(form, model, p, actions)
-                else -> {}
+                is AccountPrompt.FinishServerSetup -> rows += IphoneRow.Line("$FINISH_SETUP_PROMPT.${setups++}", IphoneText.of(p.label), IphoneLineLook.PLAIN)
             }
         }
         return rows
@@ -1606,7 +1727,7 @@ internal object IphoneVaultRows {
         val round = model.putOffRound(s)
         val rows = ArrayList<IphoneRow>()
         when (card) {
-            is InstanceCardState.Withheld -> rows += cardLine(IphoneText.of(CopyKey.CARD_WITHHELD))
+            is InstanceCardState.Withheld -> rows += cardLine(IphoneText.of(card.line))
             is InstanceCardState.NotVerified -> rows += cardLine(IphoneText.Plain(IphoneApproved.CARD_NOT_VERIFIED))
             is InstanceCardState.UpdateAndvari -> rows += cardLine(IphoneText.of(card.sentence))
             is InstanceCardState.Moved -> {

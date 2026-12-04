@@ -338,18 +338,17 @@ class IphoneVaultAboveRowsTest {
             if (!c.shows()) continue
             shown++
             val a = assertNotNull(c.snapshot().account)
-            // The notices of a move stored outside it, a move's notes, the notices of changes that waited, the offered
-            // vaults, the changed keys, a recovery request, a changed recovery key, Keep that, a list of people, a
-            // person another device made and a connection whose answer was not posted are drawn: they hold no quiet line.
-            val rest = a.kitAfterMove != null || a.unfinishedMoves.isNotEmpty() ||
-                a.prompts.any {
-                    it !is AccountPrompt.IncomingVault && it !is AccountPrompt.KeyChanged &&
-                        it !is AccountPrompt.RecoveryRequest &&
-                        it !is AccountPrompt.RecoveryKeyChanged && it !is AccountPrompt.KeepOperatorRecovery &&
-                        it !is AccountPrompt.PeopleList && it !is AccountPrompt.NewPerson &&
-                        it !is AccountPrompt.ConnectionNotMade
-                }
-            assertEquals(if (rest) 1 else 0, c.above(l).count { it.id == "vault.above.notDrawn" }, "$scene")
+            // Every kind above the pages is drawn (a kit due after a move, the unfinished moves and every kind of prompt
+            // among them): no quiet line stands for any, and each of those three is drawn where the scene holds it.
+            val above = c.above(l).map { it.id }
+            assertEquals(0, above.count { it == "vault.above.notDrawn" }, "$scene")
+            assertEquals(if (a.kitAfterMove != null) 1 else 0, above.count { it == "vault.above.kitAfterMove.title" }, "$scene: $above")
+            assertEquals(a.unfinishedMoves.size, above.count { it.startsWith("vault.above.unfinishedMove.") && it.endsWith(".line") }, "$scene: $above")
+            assertEquals(
+                a.prompts.count { it is AccountPrompt.FinishServerSetup },
+                above.count { it.startsWith("vault.above.prompts.finishSetup.") },
+                "$scene: $above",
+            )
         }
         assertTrue(shown > 0, "some scene opens the vault")
     }

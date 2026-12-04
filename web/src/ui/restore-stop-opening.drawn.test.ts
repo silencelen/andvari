@@ -21,7 +21,7 @@ import { FORKED_COPY_OPEN, FORKED_NO_COPY, RESTORED_ASK_OPERATOR, RESTORED_KEEP_
 import { buttonNamed, buttonsNamed, click, closePage, draw, type Drawn, openPage, settle, type } from "./dom.testkit";
 import { cachedAccountKeys, copyAsItIs, createWebContext, enterVault, type WebContext } from "./opensession";
 import { filesWritten } from "./removal.testkit";
-import { login, markAt, RESTORE_JUMP, webStorage } from "./restorestop.testkit";
+import { cardReadsCarriedNothing, login, markAt, RESTORE_JUMP, watchCardReads, webStorage } from "./restorestop.testkit";
 import { applyOrgOfflineCachePolicy, saveSession, setOfflineCopyEnabled, WIPE_OWED_PREFIX } from "./session";
 import { SIGN_OUT_ARMED_LABEL, SIGN_OUT_LABEL, SIGN_OUT_QUESTION } from "./SignOutLink";
 import type { DrawnVault } from "./vaultscreen.testkit";
@@ -249,9 +249,11 @@ async function reload(newTab: boolean): Promise<Drawn> {
 /**
  * From the stopped card [app], to its end: its open form opens the copy and its items are read; a backup file is written
  * with the copy's items; locked, the card's sign-out asks about the backup file first; up to that ask nothing outside the
- * list has left; and its second click signs out and takes the copy away.
+ * list has left; and its second click signs out and takes the copy away. [cardRead]: the tab holds the session's pair, so
+ * one read of the card chain, with no credential, goes in front of the list's read.
  */
-async function toItsEnd(app: Drawn, c: Course): Promise<void> {
+async function toItsEnd(app: Drawn, c: Course, cardRead = true): Promise<void> {
+  const reads = watchCardReads();
   const fields = [...app.page.querySelectorAll('input[type="password"]')] as HTMLInputElement[];
   expect(fields.length).toBe(1);
   await type(fields[0]!, PASSWORD);
@@ -285,7 +287,8 @@ async function toItsEnd(app: Drawn, c: Course): Promise<void> {
   await vi.waitFor(() => expect(ask()).not.toBe(""), { timeout: 10_000, interval: 10 });
   expect(ask().startsWith(RESTORED_KEEP_SAVES), "the sign-out asks about the backup file first").toBe(true);
   expect((await copyAsLeft(c.userId))?.waiting, "asked, not yet signed out: the copy is kept with its change").toBe(1);
-  expect(notAllowed(traffic), "the opening, the backup, the lock and the ask sent nothing but the list").toEqual([]);
+  expect(notAllowed(traffic), "the opening, the backup, the lock and the ask sent nothing but the list").toEqual(cardRead ? [INSTANCE_READ] : []);
+  if (cardRead) cardReadsCarriedNothing(reads);
   expect(traffic).not.toContain(PUSH);
   await click(buttonsNamed(app.page, SIGN_OUT_ARMED_LABEL)[0]!);
   await vi.waitFor(async () => expect(await copyAsLeft(c.userId)).toBeNull(), { timeout: 15_000, interval: 50 });
@@ -416,7 +419,7 @@ describe("a stopped copy that exists opens for its person, by whichever mark its
       traffic = [];
       const app = await reload(newTab);
       expect(localStorage.getItem(RESTORE_STOP_PREFIX + c.userId), "the mark outside is what tells the stop").not.toBeNull();
-      await toItsEnd(app, c);
+      await toItsEnd(app, c, !newTab);
     }, 300_000);
 
     it(`the copy's own mark, the storage refusing the mark outside, the opt-out and the rule, ${where}: the same`, async () => {
@@ -430,7 +433,7 @@ describe("a stopped copy that exists opens for its person, by whichever mark its
       expect(restoreStopped(c.userId), "only the copy's own mark tells the stop").toBe(false);
       traffic = [];
       if (newTab) vi.stubGlobal("sessionStorage", webStorage());
-      await toItsEnd(await stoppedCard(), c);
+      await toItsEnd(await stoppedCard(), c, !newTab);
     }, 300_000);
   }
 });

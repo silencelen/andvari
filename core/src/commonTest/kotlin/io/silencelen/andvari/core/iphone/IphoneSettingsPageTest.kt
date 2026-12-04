@@ -129,6 +129,10 @@ class IphoneSettingsPageTest {
         const val SERVER = "vault.settings.server."
         const val LOCK = "vault.settings.lock"
         const val SIGN_OUT = "vault.settings.signOut"
+        val APPEARANCE = listOf(
+            "vault.settings.appearance.title", "vault.settings.appearance.line", "vault.settings.appearance.auto",
+            "vault.settings.appearance.light", "vault.settings.appearance.dark",
+        )
 
         /** The rows of the list that never stand on the page. */
         val LIST_ONLY = listOf(
@@ -171,7 +175,7 @@ class IphoneSettingsPageTest {
         val backup = listOf(IphoneVaultRows.SETTINGS_BACKUP_TITLE, IphoneVaultRows.SETTINGS_BACKUP_BACKUP, IphoneVaultRows.SETTINGS_BACKUP_CSV)
         val server = b.ids().filter { it.startsWith(SERVER) }
         assertTrue(server.isNotEmpty(), "the server's section")
-        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + server + policyIds + backup + listOf(IphoneAutofillRows.TITLE, IphoneAutofillRows.LINE, IphoneQuickUnlockRows.TITLE, IphoneQuickUnlockRows.LINE, IphoneQuickUnlockRows.TURN_OFF, IphoneTwoStepRows.TITLE, IphoneTwoStepRows.OPEN, IphoneDevicesRows.OPEN, MORE, IphonePassChangeRows.OPEN, IphoneRecoveryRows.OPEN, IphoneDeletionRows.OPEN, LOCK, SIGN_OUT), page(b))
+        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + server + APPEARANCE + policyIds + backup + listOf(IphoneAutofillRows.TITLE, IphoneAutofillRows.LINE, IphoneQuickUnlockRows.TITLE, IphoneQuickUnlockRows.LINE, IphoneQuickUnlockRows.TURN_OFF, IphoneTwoStepRows.TITLE, IphoneTwoStepRows.OPEN, IphoneDevicesRows.OPEN, MORE, IphonePassChangeRows.OPEN, IphoneRecoveryRows.OPEN, IphoneDeletionRows.OPEN, LOCK, SIGN_OUT), page(b))
         for (id in LIST_ONLY) assertFalse(id in b.ids(), "not on the page: $id")
 
         val back = assertIs<IphoneRow.Back>(b.all().single { it.id == BACK })
@@ -242,6 +246,7 @@ class IphoneSettingsPageTest {
                 is IphoneRow.Title -> r.text
                 is IphoneRow.Back -> r.label
                 is IphoneRow.Press -> r.label
+                is IphoneRow.Pick -> r.label
                 else -> null
             }
             val t = assertNotNull(text, r.id)
@@ -284,7 +289,8 @@ class IphoneSettingsPageTest {
         c.open()
         val ids = page(c)
         val server = ids.filter { it.startsWith(SERVER) }
-        assertEquals(ids.indexOf(ID_VALUE) + 1 + server.size, ids.indexOf(LEFT_OUT), "after the ID and the server's section: $ids")
+        assertEquals(ids.indexOf(ID_VALUE) + 1 + server.size + APPEARANCE.size, ids.indexOf(LEFT_OUT), "after the ID, the server's section and appearance: $ids")
+        assertEquals(APPEARANCE, ids.subList(ids.indexOf(ID_VALUE) + 1 + server.size, ids.indexOf(LEFT_OUT)), "appearance between: $ids")
         assertEquals(ids.indexOf(LEFT_OUT) + 1, ids.indexOf("${POLICY}0"), "before the policy: $ids")
         val note = c.line(LEFT_OUT)
         assertEquals(IphonePlaceholder.SETTINGS_ASKING_LEFT_OUT, ph(note.text, "note").placeholder)

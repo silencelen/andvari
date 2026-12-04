@@ -338,6 +338,7 @@ class IphonePromptsAboveTest {
         const val PL_AT = "vault.above.prompts.people."
         const val NP_AT = "vault.above.prompts.newPerson."
         const val CN_AT = "vault.above.prompts.connection."
+        const val FINISH_AT = "vault.above.prompts.finishSetup."
         const val WORD_A = "q1w"
         const val WORD_B = "z9k"
         const val DAY_MS = 86_400_000L
@@ -345,7 +346,7 @@ class IphonePromptsAboveTest {
         /** The server named in the two operator prompts: its name and address must stand in no row's id. */
         fun hearth(): InstanceLabel = InstanceLabel("Hearth", "https://hearth.example", ServerKind.PRIVATE_SERVER, false)
 
-        /** A kind of prompt the section does not draw: the quiet line stands for it. */
+        /** A kind of prompt the section draws as one line with no press, beside the kind a case is about. */
         fun undrawn(): AccountPrompt = AccountPrompt.FinishServerSetup("https://setup.example")
 
         /** The kind of a row: its id with [root] and every number dropped. */
@@ -655,7 +656,8 @@ class IphonePromptsAboveTest {
 
         b.offer(offer, undrawn(), key)
         val withPerson = b.ids()
-        assertEquals(1, withPerson.count { it == IphoneVaultRows.ABOVE_MORE }, "$withPerson")
+        assertEquals(0, withPerson.count { it == IphoneVaultRows.ABOVE_MORE }, "$withPerson")
+        assertEquals(1, withPerson.count { it.startsWith(FINISH_AT) }, "$withPerson")
         assertEquals(drawnKinds(ids), drawnKinds(withPerson), "the two drawn kinds beside it")
         b.crashes.none()
     }
@@ -868,7 +870,8 @@ class IphonePromptsAboveTest {
 
         assertFalse(IphoneVaultRows.ABOVE_MORE in ids, "no quiet line for this kind: $ids")
         b.offer(p, undrawn())
-        assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "still for another kind")
+        assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
+        assertEquals(1, b.ids().count { it.startsWith(FINISH_AT) }, "another kind beside it")
         assertEquals(rec, b.recIds(), "drawn beside it")
         assertEquals(emptyList(), b.api.cancels, "nothing asked")
         assertEquals(emptyList(), b.api.wasMe, "nothing asked")
@@ -1809,7 +1812,8 @@ class IphonePromptsAboveTest {
         b.offer(ko)
         assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
         b.offer(rk, undrawn(), ko)
-        assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "${b.ids()}")
+        assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
+        assertEquals(1, b.ids().count { it.startsWith(FINISH_AT) }, "${b.ids()}")
         assertEquals(6, b.rkKinds().size, "drawn beside it")
         assertEquals(5, b.koKinds().size, "drawn beside it")
         b.asksNone("drawing asks nothing")
@@ -2340,7 +2344,8 @@ class IphonePromptsAboveTest {
         b.offer(pl)
         assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
         b.offer(pl, undrawn())
-        assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "${b.ids()}")
+        assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
+        assertEquals(1, b.ids().count { it.startsWith(FINISH_AT) }, "${b.ids()}")
         assertEquals(7, b.plKinds().size, "drawn beside it")
         b.plAsksNone("drawing asks nothing")
         b.crashes.none()
@@ -2750,7 +2755,8 @@ class IphonePromptsAboveTest {
 
         // The quiet line: not for this kind alone, still for another kind beside it.
         b.offer(d, undrawn())
-        assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "${b.ids()}")
+        assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
+        assertEquals(1, b.ids().count { it.startsWith(FINISH_AT) }, "${b.ids()}")
         assertEquals(4, b.npKinds().size, "drawn beside it")
         b.offer(d)
         assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
@@ -3146,7 +3152,8 @@ class IphonePromptsAboveTest {
 
         // The quiet line: not for this kind alone, still for another kind beside it.
         b.offer(a, undrawn())
-        assertEquals(1, b.ids().count { it == IphoneVaultRows.ABOVE_MORE }, "${b.ids()}")
+        assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")
+        assertEquals(1, b.ids().count { it.startsWith(FINISH_AT) }, "${b.ids()}")
         assertEquals(3, b.cnKinds().size, "drawn beside it")
         b.offer(a)
         assertFalse(IphoneVaultRows.ABOVE_MORE in b.ids(), "${b.ids()}")

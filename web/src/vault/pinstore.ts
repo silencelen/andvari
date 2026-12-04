@@ -202,10 +202,32 @@ type Fetched ={ kind: "cards"; cards: readonly VerifiedCard[] } | { kind: "refus
 export class PinStore {
   constructor(
     private readonly storage: KeyValue,
-    /** `GET /instance` of the origin this browser dials: the origin that served it. */
-    private readonly fetchInstance: (origin: string) => Promise<InstanceResponse>,
+    /** `GET /instance` of the origin this browser dials: the origin that served it ([signal]: the read's own, when given). */
+    private readonly fetchInstance: (origin: string, signal?: AbortSignal) => Promise<InstanceResponse>,
     private readonly baked: BakedInstance | null,
   ) {}
+
+  /**
+   * Design §4.4, no credential before the card verifies: per origin, the pin (its newest card's hash) whose served chain
+   * verified against it in this store's life (a page load). Every read of the chain that does not verify takes it away.
+   */
+  private readonly checked = new Map<string, string>();
+
+  private checkedNow(origin: string, yes: boolean): void {
+    const pin = yes ? this.pinFor(origin) : null;
+    if (pin !== null) this.checked.set(origin, pin.hash);
+    else this.checked.delete(origin);
+  }
+
+  /**
+   * True when [origin]'s pin is in force and the chain it serves verified against that same pin in this page load: a
+   * first pin made here, or a read that was ok, a move, a kind change or a chain ending below the pin. An empty chain,
+   * a chain that does not verify, no chain, a fork, a forget, or another tab's change of the record leave it false.
+   */
+  checkedHere(origin: string): boolean {
+    const pin = this.pinFor(origin);
+    return pin !== null && this.checked.get(origin) === pin.hash;
+  }
 
   /** True when [origin] is the baked public instance's origin (a store build's constants; none while they are placeholders). */
   isBaked(origin: string): boolean {
@@ -262,12 +284,13 @@ export class PinStore {
   /** "Forget this server" (§12.3): removes the pin and its fork or damage mark. The caller wipes the namespace's data. */
   forget(origin: string): void {
     this.storage.remove(KEY_PREFIX + origin);
+    this.checked.delete(origin);
   }
 
-  private async fetch(origin: string): Promise<Fetched> {
+  private async fetch(origin: string, signal?: AbortSignal): Promise<Fetched> {
     let resp: InstanceResponse;
     try {
-      resp = await this.fetchInstance(origin);
+      resp = await this.fetchInstance(origin, signal);
     } catch (error) {
       return { kind: "unreachable", error };
     }
@@ -285,7 +308,16 @@ export class PinStore {
   }
 
   /** Fetch the chain and verify it against the pin (§4.4: every policy probe or sync). A fork is marked durably; an ok chain advances the pin. */
-  async refresh(origin: string): Promise<CardStatus> {
+  async refresh(origin: string, signal?: AbortSignal): Promise<CardStatus> {
+    const j = await this.judged(origin, signal);
+    const { status } = "served" in j ? j : { status: j };
+    // A chain ending below the pin counts as verified only when cards were served (core CardTrust): never an empty one.
+    this.checkedNow(origin, status.kind === "ok" || status.kind === "moved" || status.kind === "kind_changed" || (status.kind === "withheld" && "served" in j));
+    return status;
+  }
+
+  /** [refresh]'s read and judgement: the judgement of a served chain comes with `served`, any other answer alone. */
+  private async judged(origin: string, signal: AbortSignal | undefined): Promise<CardStatus | { readonly status: CardStatus; readonly served: true }> {
     const st = this.state(origin);
     if (st.kind === "none") return { kind: "refused", verdict: "no_pin" };
     if (st.kind === "damaged") {
@@ -296,7 +328,7 @@ export class PinStore {
       this.reportStopped(origin);
       return { kind: "fork", pinned: st.pin };
     }
-    const f = await this.fetch(origin);
+    const f = await this.fetch(origin, signal);
     if (f.kind === "unreachable") return { kind: "unreachable", error: f.error };
     // A served chain that does not verify changes nothing: the pin stays, nothing is followed and nothing stops (core
     // EngineInstance maps `CardStatus.Refused` to `NotVerified`).
@@ -304,7 +336,7 @@ export class PinStore {
     const status = judgeChain(st.pin, f.cards, this.baked);
     if (status.kind === "fork") this.put(st.pin, true);
     if (status.kind === "ok") this.put(status.pin);
-    return status;
+    return { status, served: true };
   }
 
   /**
@@ -327,6 +359,7 @@ export class PinStore {
       if (j.kind === "withheld") return { kind: "refused", verdict: "withheld" };
       if (j.kind !== "ok") return { kind: "pin_changed", status: j };
       this.put(j.pin);
+      this.checkedNow(origin, true);
       return { kind: "pinned", pin: j.pin };
     }
     const baked = this.baked;
@@ -338,6 +371,7 @@ export class PinStore {
       if (newest.fields.origin !== baked.origin || newest.fields.kind !== baked.kind) return { kind: "refused", verdict: "update_required" };
       const pin: WebPin = { ...pinRecordOf(newest), root: "baked" };
       this.put(pin);
+      this.checkedNow(origin, true);
       return { kind: "pinned", pin };
     }
     const v = checkTypedRoot(cards, origin);
@@ -360,6 +394,7 @@ export class PinStore {
     if (c.origin !== ticket.origin) return { kind: "refused", verdict: "origin_mismatch", cardOrigin: c.origin };
     if (st.kind === "none") {
       this.put(c);
+      this.checkedNow(c.origin, true); // the chain the ticket holds was read and verified in this page load
       return { kind: "pinned", pin: c };
     }
     const existing = st.pin;
@@ -367,6 +402,7 @@ export class PinStore {
     if (existing.seq === c.seq && existing.hash !== c.hash) return { kind: "pin_conflict", pinned: existing };
     if (rank(c.root) <= rank(existing.root)) return { kind: "pinned", pin: existing };
     this.put(c);
+    this.checkedNow(c.origin, true);
     return { kind: "pinned", pin: c };
   }
 
@@ -387,6 +423,7 @@ export class PinStore {
     if (now.newest.hash !== shown.newestHash) return { kind: "refused", verdict: "stale_prompt" };
     const pin = now.newest.origin === origin ? now.newest : { ...st.pin, kind: now.newest.kind };
     this.put(pin);
+    this.checkedNow(origin, true);
     return { kind: "ok", pin };
   }
 }

@@ -69,7 +69,7 @@ internal object IphoneServerRows {
         val rows = ArrayList<IphoneRow>()
         val lineId = "$prefix.card.line"
         when (val card = instance.card) {
-            is InstanceCardState.Withheld -> rows += line(lineId, IphoneText.of(CopyKey.CARD_WITHHELD))
+            is InstanceCardState.Withheld -> rows += line(lineId, IphoneText.of(card.line))
             is InstanceCardState.NotVerified -> rows += line(lineId, IphoneText.Plain(IphoneApproved.CARD_NOT_VERIFIED))
             is InstanceCardState.UpdateAndvari -> rows += line(lineId, IphoneText.of(card.sentence))
             is InstanceCardState.Moved -> if (card.alreadyPinnedThere) {

@@ -94,9 +94,21 @@ class CopyStopMark(private val outer: CopyStopMark?) : AbstractCoroutineContextE
 }
 
 /**
+ * Set around the check of the server's card that is made before an allowed request carries a credential to a pinned
+ * origin ([io.silencelen.andvari.core.client.pin.CardFirst], design §4.4). Inside it, and only there, the read of the
+ * card chain ([WireRoute.INSTANCE]: no credential, nothing changed at the server) leaves a stopped copy too: without it
+ * the keys' read, the reset requests' list, the Cancel and the sign-out a stopped copy still sends could never go,
+ * since none of them goes before the card verified.
+ */
+class CardCheckRun internal constructor() : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<CardCheckRun>
+}
+
+/**
  * [inner] behind [StoppedCopyRule]: at every request it asks [holds] (the kept session is this client's server and
  * account, and that copy is stopped, or its stop cannot be read), and where it holds, a route the rule does not allow
- * is refused with [COPY_STOPPED] and never sent. [cancelOverStop] is the Cancel's switch.
+ * is refused with [COPY_STOPPED] and never sent, but the card's read inside a [CardCheckRun]. [cancelOverStop] is the
+ * Cancel's switch.
  */
 internal class CopyStopGuard(
     private val inner: WireClient,
@@ -108,6 +120,7 @@ internal class CopyStopGuard(
 
     private suspend fun refused(route: WireRoute): WireResult.Refused? {
         if (StoppedCopyRule.allows(route, cancelOverStop()) || !holds()) return null
+        if (route == WireRoute.INSTANCE && currentCoroutineContext()[CardCheckRun] != null) return null
         currentCoroutineContext()[CopyStopMark]?.tick()
         return StoppedCopyRule.refusal(route)
     }

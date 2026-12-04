@@ -50,7 +50,9 @@ class ServedCostFenceTest {
                 val reopen = w.run(me, "item", "list", "personal", dial = p.address, crypto = counted)
                 refusedAsTheServers(reopen)
                 assertEquals(emptyList(), counted.derivations, "nothing derived")
-                assertEquals(listOf("GET /api/v1/account/keys"), p.seen.drop(mark).map { it.substringBefore('?') }, "only the keys were read")
+                // In front of the run's first credential, the server's card is read with nothing on it (design §4.4).
+                assertEquals(listOf("GET /api/v1/instance", "GET /api/v1/account/keys"), p.seen.drop(mark).map { it.substringBefore('?') }, "only the keys were read")
+                assertFalse(p.carried[mark], "the card's read carries no bearer and no body")
 
                 // The sign-in's first exchange on a new device: the prelogin's cost is ragged. No derivation, no login.
                 p.lie = mapOf(WireRoute.PRELOGIN to ::raggedCost)

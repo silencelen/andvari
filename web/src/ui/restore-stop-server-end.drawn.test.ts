@@ -10,7 +10,7 @@ import { clearRestoreStop, resetRestoreStopHoldsForTest, restoreStopped } from "
 import { ANOTHER_ACCOUNT_SIGNED_IN, FORKED_COPY_OPEN, FORKED_NO_COPY, UNSENT_LOST_ONE } from "./copy";
 import { buttonNamed, click, closePage, type Drawn, openPage, pressEnter, settle, type } from "./dom.testkit";
 import { serverEndStopWithin, START_STOP_READ_MS } from "./opensession";
-import { RESTORE_JUMP, webStorage } from "./restorestop.testkit";
+import { cardReadsCarriedNothing, RESTORE_JUMP, watchCardReads, webStorage } from "./restorestop.testkit";
 import { copyAsLeft, type Course, copyWithItems, INSTANCE_READ, install, LINES, net, notAllowed, ORIGIN, PASSWORD, PUSH, REFRESH, rules, start, stopBlock, TAKEN } from "./restorestop-course.testkit";
 import { loadSession, saveSession, SESSION_STORAGE_KEY, TAB_TOKENS_KEY, tokensKeptAcrossLock } from "./session";
 import { endSessionByServer, sessionEndLine } from "./sessionend";
@@ -78,6 +78,7 @@ async function openStoppedUnderTheRule(c: Course): Promise<Drawn> {
 
 describe("an end the server orders over an open stopped copy, under a rule that forbids copies", () => {
   it("a refused renewing: the tab's session ends, and the copy, its change and its stop stay; the card is the stopped one", async () => {
+    const reads = watchCardReads();
     const c = await copyWithItems(true);
     const clients = new Set<ApiClient>();
     const cut = ApiClient.prototype.cutLiveTraffic;
@@ -97,7 +98,8 @@ describe("an end the server orders over an open stopped copy, under a rule that 
     await settle(300);
     const sent = net.traffic.slice(before);
     expect(sent, "the keys' read, refused, and the renewing behind it, refused").toEqual(["GET /api/v1/account/keys", REFRESH]);
-    expect(notAllowed(net.traffic)).toEqual([]);
+    expect(notAllowed(net.traffic)).toEqual([INSTANCE_READ]);
+    cardReadsCarriedNothing(reads);
     expect(net.traffic).not.toContain(PUSH);
 
     await vi.waitFor(() => expect(app.page.textContent ?? "").not.toContain(TAKEN), { timeout: 15_000, interval: 20 }); // the vault has closed
@@ -111,6 +113,7 @@ describe("an end the server orders over an open stopped copy, under a rule that 
   }, 240_000);
 
   it("an end raised while the tab still holds its pair (App's hook of the server's end called directly, as an end that no refused renewing raised): the pair goes, and the copy and its stop stay", async () => {
+    const reads = watchCardReads();
     const c = await copyWithItems(true);
     const clients = new Set<ApiClient>();
     const cut = ApiClient.prototype.cutLiveTraffic;
@@ -128,7 +131,8 @@ describe("an end the server orders over an open stopped copy, under a rule that 
     expect(stopBlock(app.page)).toEqual(LINES);
     expect(client.getTokens(), "the tab's session ended").toBeNull();
     expect(loadSession()?.tokens ?? null).toBeNull();
-    expect(notAllowed(net.traffic)).toEqual([]);
+    expect(notAllowed(net.traffic)).toEqual([INSTANCE_READ]);
+    cardReadsCarriedNothing(reads);
   }, 240_000);
 
   it("the same end where this tab's memory holds nothing of the stop at that moment (its hold let go: only the copy's own mark tells it): the copy and its stop stay", async () => {

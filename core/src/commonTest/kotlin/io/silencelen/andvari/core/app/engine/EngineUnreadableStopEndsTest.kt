@@ -11,6 +11,8 @@ import io.silencelen.andvari.core.app.engine.RestoredStopRig.STRONG
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.account
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.cache
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.cacheName
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.cardReadCarriedNothing
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.cardReadFirst
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.copyAtRest
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.login
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.signInAgain
@@ -297,7 +299,8 @@ class EngineUnreadableStopEndsTest {
         val e = restartedLocked(stopped = true, consentOn = false)
         val name = e.cacheName()
         if (reread) e.files.rereadFails = true else e.files.openFails = true
-        assertEquals(askedHeld, ask(e), "at the lock screen only the allowed routes leave")
+        assertEquals(cardReadFirst(askedHeld), ask(e), "at the lock screen only the allowed routes leave")
+        e.cardReadCarriedNothing()
         val pushed = e.server.items.size
         e.server.seen.clear()
         val un = runCatching { e.app.unlock(assertNotNull(e.app.snapshot.locked), STRONG) }
@@ -336,7 +339,8 @@ class EngineUnreadableStopEndsTest {
         val e = restartedLocked(stopped = false, consentOn = false)
         val name = e.cacheName()
         e.files.openFails = true
-        assertEquals(asked, ask(e), "at the lock screen every route asked leaves")
+        assertEquals(cardReadFirst(asked), ask(e), "at the lock screen every route asked leaves")
+        e.cardReadCarriedNothing()
         e.unlock()
         val v = assertNotNull(e.app.vault)
         assertFalse(v.keptAtRest || v.items.stoppedAtJump, "in memory, not stopped")

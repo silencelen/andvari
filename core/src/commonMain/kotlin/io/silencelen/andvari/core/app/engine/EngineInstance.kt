@@ -125,7 +125,7 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         else -> when (status) {
             null, is CardStatus.Ok, CardStatus.Unreachable -> InstanceCardState.Ok()
             is CardStatus.Fork -> InstanceCardState.Stopped()
-            is CardStatus.Withheld -> InstanceCardState.Withheld()
+            is CardStatus.Withheld -> InstanceCardState.Withheld(noCard = status.servedSeq == null)
             is CardStatus.Refused -> InstanceCardState.NotVerified()
             is CardStatus.Moved ->
                 if (status.storeBuildMustUpdate) InstanceCardState.UpdateAndvari(CopyKey.CARD_MOVED_UPDATE)

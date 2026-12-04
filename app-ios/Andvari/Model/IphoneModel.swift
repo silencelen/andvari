@@ -173,6 +173,11 @@ final class IphoneModel: ObservableObject {
                 MainActor.assumeIsolated {
                     self?.changed()
                 }
+            }, keptAppearance: {
+                // The appearance this device keeps, under the earlier screens' own key: both roots follow one choice.
+                UserDefaults.standard.string(forKey: Appearance.storageKey)
+            }, keepAppearance: { kept in
+                UserDefaults.standard.set((Appearance(rawValue: kept) ?? .system).rawValue, forKey: Appearance.storageKey)
             })
             guard let built else {
                 couldNotBuild("IphoneApp.screens returned nil: the app's seam is not built yet")

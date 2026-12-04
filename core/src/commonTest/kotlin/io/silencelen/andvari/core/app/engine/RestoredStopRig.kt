@@ -53,8 +53,10 @@ import io.silencelen.andvari.core.model.wire.WireRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeout
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -329,8 +331,14 @@ internal object RestoredStopRig {
          */
         val during = HashMap<WireRoute, suspend () -> Unit>()
 
+        /** Every request as it reached this server since the last start of a process over it: route, bearer or not, body. */
+        class Sent(val route: WireRoute, val authenticated: Boolean, val body: String?)
+
+        val sent = ArrayList<Sent>()
+
         override suspend fun <T> call(route: WireRoute, pathParams: Map<String, String>, query: String?, bodyJson: String?, authenticated: Boolean, decode: (String) -> T): WireResult<T> {
             seen += route
+            sent += Sent(route, authenticated, bodyJson)
             during.remove(route)?.invoke()
             override[route]?.let { r ->
                 return when (r) {
@@ -434,6 +442,7 @@ internal object RestoredStopRig {
     ): Env {
         val instance = from?.instance ?: FakeInstance(crypto)
         val server = from?.server ?: Server(instance)
+        server.sent.clear()
         val same = from?.takeIf { !otherDevice }
         val files = same?.files ?: Files()
         val state = same?.state ?: MemoryDeviceState()
@@ -448,6 +457,25 @@ internal object RestoredStopRig {
             cacheFiles = files, keepsAtRest = { consent.on }, contentStores = ContentStores(crypto, records, queue), keyWrap = keyWrap, clocks = clocks)
         val app = (if (desktop) EngineDesktopAppApi(engine) else EngineAppApi(engine)).also { it.start() }
         return Env(instance, server, files, state, secure, records, queue, consent, app, stop)
+    }
+
+    /**
+     * [routes] as the first requests of a new start send them (design §4.4): the server's card is read, with no
+     * credential, before the first of them that carries one.
+     */
+    fun cardReadFirst(routes: List<WireRoute>): List<WireRoute> {
+        val i = routes.indexOfFirst { !it.credentialFree }
+        return if (i < 0) routes else routes.take(i) + WireRoute.INSTANCE + routes.drop(i)
+    }
+
+    /** Since this process started, the card's read went before every request that carries a credential, with no bearer and no body. */
+    fun Env.cardReadCarriedNothing() {
+        val all = server.sent
+        val card = all.indexOfFirst { it.route == WireRoute.INSTANCE }
+        val credentialed = all.indexOfFirst { it.authenticated || !it.route.credentialFree }
+        assertTrue(card >= 0 && (credentialed < 0 || card < credentialed), "the card is read before any credential goes: ${all.map { it.route }}")
+        assertFalse(all[card].authenticated, "the card's read carries no bearer")
+        assertNull(all[card].body, "the card's read carries no body")
     }
 
     inline fun <reified T : EntryScreen> EngineAppApi.at(): T = assertIs<T>(snapshot.entry, "on ${snapshot.entry}")

@@ -175,6 +175,21 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
             member("openInvite") { fake.links.openInvite(payload, source) }
     }
 
+    override val recovery: io.silencelen.andvari.core.app.RecoveryApi = object : io.silencelen.andvari.core.app.RecoveryApi by fake.recovery {
+        override suspend fun openRecovery(): PlainResult = member("openRecovery") { fake.recovery.openRecovery() }
+        override fun kitAfterMoveLater(prompt: io.silencelen.andvari.core.app.KitAfterMovePrompt) =
+            member("kitAfterMoveLater") { fake.recovery.kitAfterMoveLater(prompt) }
+    }
+
+    override val vaults: io.silencelen.andvari.core.app.SharedVaultsApi = object :
+        io.silencelen.andvari.core.app.SharedVaultsApi by fake.vaults,
+        io.silencelen.andvari.core.app.MoveNotes by (fake.vaults as io.silencelen.andvari.core.app.MoveNotes) {
+        override suspend fun openMoveEverything(vault: io.silencelen.andvari.core.app.SharedVaultRow): io.silencelen.andvari.core.app.VaultActionResult =
+            member("openMoveEverything") { fake.vaults.openMoveEverything(vault) }
+        override fun unfinishedMoveLater(move: io.silencelen.andvari.core.app.UnfinishedVaultMove) =
+            member("unfinishedMoveLater") { fake.vaults.unfinishedMoveLater(move) }
+    }
+
     override val kit: KitApi = object : KitApi by fake.kit {
         override suspend fun retryKit(screen: KitScreen, password: String): KitConfirmResult = member("retryKit") { fake.kit.retryKit(screen, password) }
     }
@@ -310,7 +325,25 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
 internal class FaultBed(row: FaultRow) {
     val crashes = Crashes()
     val api = FaultyEngine(fake(row.scene))
-    val m = model(api, crashes)
+    /** How often the phone's store of the Appearance choice was asked (a read or a write). */
+    var storeAsked = 0
+
+    /** How often the phone's store threw: it throws whenever the engine's members do. */
+    var storeThrew = 0
+
+    private fun storeFaultNow(what: String) {
+        storeAsked++
+        if (api.membersThrow) {
+            storeThrew++
+            throw IllegalStateException("the phone's store cannot be asked: $what")
+        }
+    }
+
+    val m = model(
+        api, crashes,
+        keptAppearance = { storeFaultNow("read"); null },
+        keepAppearance = { storeFaultNow("write") },
+    )
     val screens = IphoneScreens(m, crashes.scope, onChange = {})
     val actions = screens.actions
 
@@ -474,6 +507,31 @@ private val linkNotUsed: (FaultBed) -> Unit = { b ->
     assertNotNull(b.api.snapshot.account?.inviteNotUsed, "the bed: the link was not used")
 }
 
+/** The server this account is on moved and this device followed: the card of a new kit stands above the list. */
+private val kitDue: (FaultBed) -> Unit = { b ->
+    val fake = b.api.fake
+    fake.newKitDue += assertNotNull(fake.session).server.origin
+    fake.publish()
+    b.seen()
+    assertNotNull(b.api.snapshot.account?.kitAfterMove, "the bed: a kit due")
+}
+
+/** The card of a new kit as it stands now, read while the snapshot can be read. */
+private fun kitPrompt(b: FaultBed) = assertNotNull(b.api.snapshot.account?.kitAfterMove, "the bed: a kit due")
+
+/** A move of the shared vault stopped part-way: its offer to finish stands above the list. */
+private val moveUnfinished: (FaultBed) -> Unit = { b ->
+    val fake = b.api.fake
+    assertNotNull(fake.session).account.vaults.first().moveUnfinishedInto = "Elsewhere"
+    fake.publish()
+    b.seen()
+    assertEquals(1, b.api.snapshot.account?.unfinishedMoves?.size, "the bed: one unfinished move")
+}
+
+/** The number of the unfinished move that stands now, read while the snapshot can be read. */
+private fun unfinishedNumber(b: FaultBed): Long =
+    b.actions.unfinishedMoveNumber(assertNotNull(b.api.snapshot.account?.unfinishedMoves?.single(), "the bed: one unfinished move"))
+
 /** One item in the open vault. */
 private val itemSeeded: (FaultBed) -> Unit = { b ->
     assertNotNull(b.api.fake.fakeContent).seedNote(FakeVaultContent.PERSONAL_VAULT_ID, "Plans", "x")
@@ -585,6 +643,14 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.dismissLinkNotUsed", FakeScene.VAULTS, linkNotUsed) { b -> val l = assertNotNull(b.api.snapshot.account?.inviteNotUsed); { b.actions.dismissLinkNotUsed(l) } },
     FaultRow("actions.bringLateIntoMove", FakeScene.VAULTS) { b -> { _ -> b.actions.bringLateIntoMove(1L) {} } },
     move("actions.dismissMoveStored", FakeScene.VAULTS) { b -> { b.actions.dismissMoveStored(1L) } },
+    asking("actions.openKitAfterMove", FakeScene.VAULTS, kitDue) { b -> val p = kitPrompt(b); { cb -> b.actions.openKitAfterMove(p, cb) } },
+    move("actions.kitAfterMoveLater", FakeScene.VAULTS, kitDue) { b -> val p = kitPrompt(b); { b.actions.kitAfterMoveLater(p) } },
+    FaultRow("actions.unfinishedMoveNumber", FakeScene.VAULTS, setUp = moveUnfinished) { b ->
+        val mv = assertNotNull(b.api.snapshot.account?.unfinishedMoves?.single());
+        { _ -> b.actions.unfinishedMoveNumber(mv) }
+    },
+    asking("actions.finishUnfinishedMove", FakeScene.VAULTS, moveUnfinished) { b -> val n = unfinishedNumber(b); { cb -> b.actions.finishUnfinishedMove(n, cb) } },
+    move("actions.unfinishedMoveLater", FakeScene.VAULTS, moveUnfinished) { b -> val n = unfinishedNumber(b); { b.actions.unfinishedMoveLater(n) } },
     move("actions.dismissMoveNote", FakeScene.VAULTS) { b -> { b.actions.dismissMoveNote(1L) } },
     move("actions.dismissWaitingNotice", FakeScene.VAULTS) { b -> { b.actions.dismissWaitingNotice(1L) } },
     FaultRow("actions.undoWaitingNotice", FakeScene.VAULTS) { b -> { _ -> b.actions.undoWaitingNotice(1L) {} } },
@@ -679,6 +745,7 @@ internal val faultRows: List<FaultRow> = listOf(
     move("actions.quickUnlockNotNow", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.quickUnlockNotNow() } },
     move("actions.turnOffQuickUnlock", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.turnOffQuickUnlock() } },
     move("actions.openAutofillSettings", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.openAutofillSettings() } },
+    move("actions.chooseAppearance", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.chooseAppearance(IphoneAppearance.LIGHT) } },
     FaultRow("actions.recoveryRequestNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b ->
         { _ -> b.actions.recoveryRequestNumber(RecoveryRequestRow("request-0", OperatorHelpStage.HOLDING, 1L, 1L, 1L, AppPlatform.IOS)) }
     },
@@ -1318,7 +1385,12 @@ class IphoneActionsFaultTest {
     /** Attack: the engine's member the call reaches throws: the fault leaves the call, or the model is left stuck. */
     @Test
     fun aMemberOfTheEngineThatThrowsLeavesNoCall() {
-        for (row in faultRows) faultThenAgain(row, 1) { it.membersThrow = true }
+        for (row in faultRows) {
+            val b = faultThenAgain(row, 1) { it.membersThrow = true }
+            if (row.name == "actions.chooseAppearance") {
+                assertTrue(b.storeThrew >= 1, "${row.name}: the call asked the phone's store while it threw (asked ${b.storeAsked}, threw ${b.storeThrew})")
+            }
+        }
     }
 
     /** Attack: a fault after the code send's guard was taken: the callback is not answered, or the guard stays taken. */

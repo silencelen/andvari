@@ -309,6 +309,26 @@ interface InstanceTrust {
         PinState.Damaged -> OriginAccess.BLOCKED
     }
 
+    /**
+     * True when the served chain of [origin] was verified against its pin by this trust since it was made, and no
+     * later read of it failed to verify ([CardFirst]: no credential goes to a pinned origin before that). False where
+     * this trust keeps no such record.
+     */
+    fun checkedHere(origin: String): Boolean = false
+
+    /**
+     * The server's own refusal of the last read of [origin]'s card chain (its status and error envelope, nothing of a
+     * card); null when that read was answered with a chain, got no answer, or this trust keeps no such record.
+     */
+    fun cardReadRefused(origin: String): io.silencelen.andvari.core.client.net.WireResult.Refused? = null
+
+    /**
+     * [status], the verdict of a read of [origin]'s card made in front of a credential ([CardFirst]), stands for the
+     * next [refresh] of [origin] while the pin it verified is still the one in force and no other read came between:
+     * that refresh then reads nothing. A trust that keeps no such record reads again.
+     */
+    fun lendToNextRead(origin: String, status: CardStatus) {}
+
     /** The pin of [origin]'s namespace when it is in force; null when none, forked or damaged. */
     fun pinFor(origin: String): CardPin?
 

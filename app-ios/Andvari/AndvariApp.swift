@@ -20,10 +20,12 @@ struct AndvariApp: App {
                     .preferredColorScheme((Appearance(rawValue: appearance) ?? .system).scheme)
             } else {
                 NewRootView()
+                    .preferredColorScheme((Appearance(rawValue: appearance) ?? .system).scheme)
             }
             #else
             // A Release build always draws the new engine's screens: it reads no launch argument and has no other root.
             NewRootView()
+                .preferredColorScheme((Appearance(rawValue: appearance) ?? .system).scheme)
             #endif
         }
     }

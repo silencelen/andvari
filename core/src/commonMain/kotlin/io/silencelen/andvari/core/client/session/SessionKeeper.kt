@@ -839,12 +839,21 @@ class SessionKeeper(
      * request carries them.
      */
     private fun dial(origin: String, tokens: TokenSource?): WireClient = guard.guard(
+        // A route a stopped copy does not send is refused first, so that it never sets off a check of the card.
         io.silencelen.andvari.core.client.net.CopyStopGuard(
-            AnswerWatch(transport.open(origin, tokens?.let { guard.guard(origin, it) })) { route, r -> answered(origin, route, r) },
+            cardFirst.guard(
+                AnswerWatch(transport.open(origin, tokens?.let { guard.guard(origin, it) })) { route, r -> answered(origin, route, r) },
+            ),
             { holdsStoppedCopy(origin) },
             { cancelOverStop },
         ),
     )
+
+    /**
+     * Design §4.4: no credential (a bearer, a refresh token, a proof) goes to a pinned origin before its served chain
+     * verified against the pin since this keeper's trust was made ([CardFirst]).
+     */
+    private val cardFirst = io.silencelen.andvari.core.client.pin.CardFirst { trust }
 
     /**
      * Whether the copy of the account the kept session holds at [origin] is stopped at a jump of the server's change

@@ -393,6 +393,12 @@ class Host(
      */
     val dialer: Dialer = Dialer(pins, http, platform)
 
+    /**
+     * Design §4.4: no credential of this run (a saved session's tokens, a proof) goes to a pinned origin before its served
+     * chain verified against the pin ([io.silencelen.andvari.core.client.pin.CardFirst]); a fork found there stops the origin.
+     */
+    val cardFirst = io.silencelen.andvari.core.client.pin.CardFirst(lendRead = true) { trust }
+
     private val clients = HashMap<String, WireClient>()
 
     private val tooLarge = ArrayList<Pair<String, WireRoute>>()
@@ -406,9 +412,10 @@ class Host(
 
     /**
      * Every client this host uses: [dialer]'s guarded one, with each answer the engine refused as too large noted in
-     * [answersTooLarge]. Nothing else about the answer is looked at or changed.
+     * [answersTooLarge]. Nothing else about the answer is looked at or changed. Before the first request of a run that
+     * carries a credential to a pinned origin, the server's card is verified against the pin ([cardFirst]).
      */
-    fun open(origin: String, tokens: TokenSource?): WireClient = TooLargeWatch(dialer.open(origin, tokens), { route ->
+    fun open(origin: String, tokens: TokenSource?): WireClient = TooLargeWatch(cardFirst.guard(dialer.open(origin, tokens)), { route ->
         synchronized(tooLarge) { tooLarge += origin to route }
     }, { params -> synchronized(costsRefused) { costsRefused += origin to params } }, { params ->
         synchronized(policyCosts) { policyCosts[origin] = params }

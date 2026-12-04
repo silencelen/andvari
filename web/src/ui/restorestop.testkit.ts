@@ -1,5 +1,5 @@
 import { act, createElement, useEffect, useState } from "react";
-import { expect, onTestFinished } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import type { ApiClient } from "../api/client";
 import type { ItemDoc } from "../api/types";
 import { ALICE, BOB, browser, type Browser, contact, FakeSyncServer, type FakeSnapshot, person } from "../vault/fakesyncserver.testkit";
@@ -16,6 +16,28 @@ import type { DrawnVault } from "./vaultscreen.testkit";
  * a stopped copy made by writing its two marks with their own functions, or by the stop's own course (a server put back
  * from a backup, then a sync), and the vault screen drawn over it as App draws it, App's listener of a stop included.
  */
+
+/**
+ * Watches the reads of the server's card chain from here on: the `fetch` in place is wrapped, and each read of the chain
+ * records what it carried (an `Authorization` header, a body). The case's own `fetch` still answers every request.
+ */
+export function watchCardReads(): { bearer: boolean; body: boolean }[] {
+  const reads: { bearer: boolean; body: boolean }[] = [];
+  const inner = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    if ((init?.method ?? "GET") === "GET" && new URL(url, "https://relative.invalid").pathname === "/api/v1/instance") {
+      reads.push({ bearer: new Headers(init?.headers).has("Authorization"), body: init?.body !== undefined && init.body !== null });
+    }
+    return inner(url, init);
+  });
+  return reads;
+}
+
+/** At least one read of the card chain was watched, and none carried a bearer or a body. */
+export function cardReadsCarriedNothing(reads: { bearer: boolean; body: boolean }[]): void {
+  expect(reads.length, "a read of the card chain was sent").toBeGreaterThan(0);
+  expect(reads.filter((r) => r.bearer || r.body), "the card chain's read carried no bearer and no body").toEqual([]);
+}
 
 /** The browser's localStorage: one per test, as a fresh browser profile has. [refuses]: keys whose writes it refuses. */
 export function webStorage(refuses: (key: string) => boolean = () => false): Storage {

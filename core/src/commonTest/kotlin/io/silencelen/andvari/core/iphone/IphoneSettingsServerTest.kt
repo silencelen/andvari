@@ -173,6 +173,10 @@ private class SettingsServerBed(scene: FakeScene = FakeScene.VAULTS, wrap: Boole
         const val BACK = "vault.settings.back"
         const val ID_VALUE = "vault.settings.accountId.value"
         const val POLICY_FIRST = "vault.settings.policy.0"
+        val APPEARANCE = listOf(
+            "vault.settings.appearance.title", "vault.settings.appearance.line", "vault.settings.appearance.auto",
+            "vault.settings.appearance.light", "vault.settings.appearance.dark",
+        )
         const val ROOT = "vault.settings.server."
         const val TITLE = "vault.settings.server.title"
         const val NAME = "vault.settings.server.instance"
@@ -236,7 +240,7 @@ class IphoneSettingsServerTest {
         assertEquals(expected, b.section(), "the section's rows")
         val at = ids.indexOf(SettingsServerBed.ID_VALUE)
         assertEquals(expected, ids.subList(at + 1, at + 1 + expected.size), "directly after the account's ID: $ids")
-        assertEquals(SettingsServerBed.POLICY_FIRST, ids[at + 1 + expected.size], "what followed the ID follows the section: $ids")
+        assertEquals(SettingsServerBed.APPEARANCE + SettingsServerBed.POLICY_FIRST, ids.subList(at + 1 + expected.size, at + 2 + expected.size + SettingsServerBed.APPEARANCE.size), "what followed the ID follows the section: $ids")
 
         val title = b.row<IphoneRow.Title>(SettingsServerBed.TITLE)
         assertEquals(IphonePlaceholder.SERVER_SECTION, ph(title.text, "title").placeholder)
@@ -273,7 +277,8 @@ class IphoneSettingsServerTest {
         none.showWith(null, noServer = true)
         assertTrue(none.section().isEmpty(), "no server: no section: ${none.ids()}")
         val noneIds = none.ids()
-        assertEquals(SettingsServerBed.POLICY_FIRST, noneIds[noneIds.indexOf(SettingsServerBed.ID_VALUE) + 1], "no server: $noneIds")
+        val afterId = noneIds.indexOf(SettingsServerBed.ID_VALUE) + 1
+        assertEquals(SettingsServerBed.APPEARANCE + SettingsServerBed.POLICY_FIRST, noneIds.subList(afterId, afterId + 1 + SettingsServerBed.APPEARANCE.size), "no server: $noneIds")
         none.crashes.none()
 
         // The fake's own server as the engine hands it.

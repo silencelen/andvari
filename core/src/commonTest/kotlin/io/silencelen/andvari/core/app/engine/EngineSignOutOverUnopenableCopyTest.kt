@@ -20,6 +20,7 @@ import io.silencelen.andvari.core.app.engine.RestoredStopRig.STRONG
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.account
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.at
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.cacheName
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.cardReadCarriedNothing
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.copyAtRest
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.jumpNow
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.login
@@ -78,6 +79,15 @@ class EngineSignOutOverUnopenableCopyTest {
 
     /** What left since [Env.server]'s record was cleared, and what leaves when asked now, beyond the routes a stopped copy may send. */
     private suspend fun beyondAllowed(e: Env): List<WireRoute> = (e.server.seen.toList() + ask(e)).filter { it !in allowed }
+
+    /**
+     * The one read of the server's card that a new start makes in front of its first request that carries a credential
+     * (design §4.4), where it falls among [routes]: listed once, and only when it is this process's only read of the
+     * card, made before any credential and carrying nothing.
+     */
+    private fun Env.cardReadOfThisStart(routes: List<WireRoute>): List<WireRoute> =
+        if (WireRoute.INSTANCE !in routes || server.sent.count { it.route == WireRoute.INSTANCE } != 1) emptyList()
+        else { cardReadCarriedNothing(); listOf(WireRoute.INSTANCE) }
 
     private fun Env.markOf(name: String): String? = files.caches[name]?.clientState(ItemStore.RESTORED_STOP)
 
@@ -238,7 +248,8 @@ class EngineSignOutOverUnopenableCopyTest {
             assertNull(d.e.app.content, "$cause: no vault opens")
             assertFalse(d.name in d.e.files.deleted, "$cause: the copy stays")
             assertNotNull(d.e.markOf(d.name), "$cause: with its mark")
-            assertEquals(emptyList(), beyondAllowed(d.e), "$cause: nothing beyond the allowed routes leaves")
+            val beyond = beyondAllowed(d.e)
+            assertEquals(d.e.cardReadOfThisStart(beyond), beyond, "$cause: nothing beyond the allowed routes leaves")
             assertSame(check, assertDeadEndCheck(d.e, "$cause, after"), "$cause: the same check stays valid")
             assertEquals(PlainResult.FAILED, d.e.app.tryOpeningAgain(check), "$cause: and again")
             assertEquals(PlainResult.DONE, d.e.app.signOutConfirmed(check), "$cause: its confirmation still works")
@@ -657,7 +668,8 @@ class EngineSignOutOverUnopenableCopyTest {
                 assertSame(c, d.e.app.signOutCheck(), "$cause: the same check next")
             }
             val sent = d.e.server.seen.toList()
-            assertEquals(emptyList(), (sent + ask(d.e)).filter { it !in allowed }, "$cause: beyond allowed (sent by tries: $sent)")
+            val beyond = (sent + ask(d.e)).filter { it !in allowed }
+            assertEquals(d.e.cardReadOfThisStart(beyond), beyond, "$cause: beyond allowed (sent by tries: $sent)")
         }
     }
 

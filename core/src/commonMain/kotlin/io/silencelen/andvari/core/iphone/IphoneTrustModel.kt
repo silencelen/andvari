@@ -125,6 +125,10 @@ import kotlin.random.Random
  *   reads "no session": the person lands on the first screen, and [savedSignInUnreadable] says why.
  * @param sessionReplaced a new session opened ([AppPhase.UNLOCKED]): the unreadable file has been replaced and its kept
  *   copy may go.
+ * @param keptAppearance the phone's read of the appearance this device keeps, as the plain value [IphoneAppearance.kept]
+ *   names; null where it keeps none. Read at each drawing of Settings ([appearanceKept]), never kept here.
+ * @param keepAppearance the phone's write of a new appearance, the plain value [IphoneAppearance.kept] of the choice
+ *   ([chooseAppearance]). Nothing of it reaches the engine.
  */
 class IphoneTrustModel(
     val api: AppApi,
@@ -133,6 +137,8 @@ class IphoneTrustModel(
     private val monotonicMs: () -> Long,
     private val sessionFileUnreadable: () -> Boolean = { false },
     private val sessionReplaced: () -> Unit = {},
+    private val keptAppearance: () -> String? = { null },
+    private val keepAppearance: (String) -> Unit = {},
 ) {
     private val unreadableFlow = MutableStateFlow(false)
     private var unreadableDismissed = false
@@ -3186,7 +3192,18 @@ class IphoneTrustModel(
      */
     private fun recoverySettingsAlone(prompt: AccountPrompt.RecoveryRequest): GuardedContent? {
         val shown = operatorPromptAlone(prompt) ?: return null
-        if (!prompt.offersRecoverySettings || recoveryCardOpen()) return null
+        if (!prompt.offersRecoverySettings) return null
+        return recoveryCardReachable(shown)
+    }
+
+    /**
+     * [shown], while the way to Settings' card Recovery can be taken in it: the card is offered and not drawn open
+     * ([recoveryCardOpen]), and the person can stand on the Settings page with nothing over it, as it stands already
+     * ([settingsDrawn]) or as the list stands alone, with no other page of the open vault held or being opened, so that
+     * Settings opens in its place; null otherwise.
+     */
+    private fun recoveryCardReachable(shown: GuardedContent): GuardedContent? {
+        if (recoveryCardOpen()) return null
         val account = snapshotOrNull()?.account ?: return null
         if (!IphoneRecoveryRows.offered(account)) return null
         if (settingsDrawn()?.first === shown) return shown
@@ -3240,6 +3257,17 @@ class IphoneTrustModel(
      */
     internal fun openRecoveryFromPromptAnswering(prompt: AccountPrompt.RecoveryRequest, after: (PlainResult) -> Unit): Job? {
         val shown = recoverySettingsAlone(prompt) ?: return null
+        return openRecoveryCardFrom(shown, after)
+    }
+
+    /**
+     * The way to Settings' card Recovery from above the vault's pages, asked in [shown] once its own look allowed it: the
+     * Settings page stands in place of the list where it did not ([openSettings]), and the engine opens the recovery
+     * screen once ([io.silencelen.andvari.core.app.RecoveryApi.openRecovery]) by [runIn] with the recovery section, under
+     * the card's one mark ([askRecovery]) and a mark of the section's answers ([sharingAsk]); both marks go when the work
+     * ends, whatever its end, also when the call throws. Null where Settings does not stand for [shown] after all.
+     */
+    private fun openRecoveryCardFrom(shown: GuardedContent, after: (PlainResult) -> Unit): Job? {
         if (!settingsOnShow()) {
             trashSaidGoes()
             openSettings()
@@ -3270,6 +3298,105 @@ class IphoneTrustModel(
 
     /** Whether the presses of a recovery request above the vault's pages may be pressed now ([recoveryPromptAlone]). */
     internal fun recoveryPromptFree(): Boolean = recoveryPromptAlone() != null
+
+    /**
+     * The content handed now while Make a new kit on the card of a kit due after a server's move may be pressed: the
+     * section's answers may be given and no ask of Settings' card Recovery runs ([recoveryPromptAlone]), [prompt] is that
+     * very card of the snapshot now, and the way to Settings' card Recovery can be taken ([recoveryCardReachable]); null
+     * otherwise. The one gate of that press: the act takes it at the tap and the rows draw the press by it.
+     */
+    private fun kitAfterMoveAlone(prompt: io.silencelen.andvari.core.app.KitAfterMovePrompt): GuardedContent? {
+        val shown = recoveryPromptAlone() ?: return null
+        if (snapshotOrNull()?.account?.kitAfterMove !== prompt) return null
+        return recoveryCardReachable(shown)
+    }
+
+    /** Whether Make a new kit on the card of a kit due after a server's move may be pressed now ([kitAfterMoveAlone]). */
+    internal fun kitAfterMoveFree(prompt: io.silencelen.andvari.core.app.KitAfterMovePrompt): Boolean = kitAfterMoveAlone(prompt) != null
+
+    /**
+     * Make a new kit on the card of a kit due after a server's move, for [prompt], that very card. Android's press makes
+     * the kit with the master password typed on its card; the iPhone's leads to Settings' card Recovery, where the kit is
+     * made with the password typed there ([openRecoveryCardFrom]), so no password is asked or kept above a page. Only while
+     * [kitAfterMoveAlone] reads; otherwise nothing changes, nothing is asked and null is answered.
+     */
+    internal fun openKitAfterMoveAnswering(prompt: io.silencelen.andvari.core.app.KitAfterMovePrompt, after: (PlainResult) -> Unit): Job? {
+        val shown = kitAfterMoveAlone(prompt) ?: return null
+        return openRecoveryCardFrom(shown, after)
+    }
+
+    /**
+     * Later on the card of a kit due after a server's move ([io.silencelen.andvari.core.app.RecoveryApi.kitAfterMoveLater]),
+     * for [prompt], that very card, as Android's Later: only while the notices above the vault's pages are on show
+     * ([aboveNoticesOnShow]), the engine is not busy and [prompt] is the snapshot's card now; otherwise nothing. The engine
+     * puts the card off until the next unlock.
+     */
+    internal fun kitAfterMoveLater(prompt: io.silencelen.andvari.core.app.KitAfterMovePrompt) {
+        if (aboveNoticesOnShow() == null || appBusy()) return
+        if (snapshotOrNull()?.account?.kitAfterMove !== prompt) return
+        act { recovery.kitAfterMoveLater(prompt) }
+    }
+
+    /** The number of each offer to finish an unfinished move, in the order the model first saw them stand. */
+    private val unfinishedMoveNumbers = ArrayList<Pair<io.silencelen.andvari.core.app.UnfinishedVaultMove, Long>>()
+
+    /** The last number given to such an offer; never given twice in this model's life. */
+    private var unfinishedMoveCounted = 0L
+
+    /**
+     * The number of [move] for its offer's ids above the vault's pages, as [moveStoredNumber] numbers a notice: by the
+     * object itself, from a counter never used twice, let go once the object no longer stands in the snapshot. So a press
+     * drawn for one move never reaches another vault's move, also when the list of moves changed before the tap.
+     */
+    internal fun unfinishedMoveNumber(move: io.silencelen.andvari.core.app.UnfinishedVaultMove): Long {
+        val standing = snapshotOrNull()?.account?.unfinishedMoves.orEmpty()
+        unfinishedMoveNumbers.removeAll { n -> n.first !== move && standing.none { it === n.first } }
+        for (n in standing + move) {
+            if (unfinishedMoveNumbers.none { it.first === n }) unfinishedMoveNumbers += n to ++unfinishedMoveCounted
+        }
+        return unfinishedMoveNumbers.first { it.first === move }.second
+    }
+
+    /** The unfinished move of the number [number] while that very object stands in the snapshot now; null otherwise. */
+    private fun unfinishedMoveAt(number: Long): io.silencelen.andvari.core.app.UnfinishedVaultMove? {
+        val held = unfinishedMoveNumbers.firstOrNull { it.second == number }?.first ?: return null
+        return snapshotOrNull()?.account?.unfinishedMoves.orEmpty().firstOrNull { it === held }
+    }
+
+    /**
+     * The content handed now while Finish on an offer to finish an unfinished move may be pressed: the section's answers
+     * may be given ([promptsAlone]) and no move asked from the move's page runs ([moveRun]); null otherwise.
+     */
+    private fun unfinishedMoveAlone(): GuardedContent? {
+        if (moveRun != null) return null
+        return promptsAlone()
+    }
+
+    /** Whether Finish on an offer to finish an unfinished move may be pressed now ([unfinishedMoveAlone]). */
+    internal fun unfinishedMoveFree(): Boolean = unfinishedMoveAlone() != null
+
+    /**
+     * Finish on the offer of the number [number], as Android's: the engine opens the move's page for the old vault of the
+     * unfinished move that stands now under that number ([io.silencelen.andvari.core.app.SharedVaultsApi.openMoveEverything]
+     * with that move's own vault row), once, by the road of the section's answers ([promptRun]). Only while
+     * [unfinishedMoveAlone] reads and that very object stands; otherwise nothing is asked and null is answered.
+     */
+    internal fun finishUnfinishedMoveAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
+        val shown = unfinishedMoveAlone() ?: return null
+        val move = unfinishedMoveAt(number) ?: return null
+        return promptRun(shown, { vaults.openMoveEverything(move.vault) }, { wordsFor(it) }, after)
+    }
+
+    /**
+     * Later on the offer of the number [number] ([io.silencelen.andvari.core.app.SharedVaultsApi.unfinishedMoveLater]), with
+     * the move that stands now under that number, as Android's Later: only while the notices above the vault's pages are
+     * on show and the engine is not busy; otherwise nothing. The engine puts that offer off until the next unlock.
+     */
+    internal fun unfinishedMoveLaterNumbered(number: Long) {
+        if (aboveNoticesOnShow() == null || appBusy()) return
+        val move = unfinishedMoveAt(number) ?: return
+        act { vaults.unfinishedMoveLater(move) }
+    }
 
     /**
      * Whether Settings' card Recovery is drawn open now, by the very look by which the vault's pages draw the Settings
@@ -9657,6 +9784,33 @@ class IphoneTrustModel(
      */
     private fun letGoAutofillSettingsAsk() {
         autofillSettingsAskFlow.value = false
+    }
+
+    /**
+     * The appearance this device keeps, read from the phone at this call ([keptAppearance]); a missing or unknown value is
+     * Auto. The choice is the device's, not the account's: nothing of it is kept here or asked of the engine. A read that
+     * throws is contained and said above the screen once, as every fault the model contains ([fault]), and reads as Auto,
+     * so that Settings always draws one choice marked. A closed model reads nothing.
+     */
+    internal fun appearanceKept(): IphoneAppearance {
+        if (closed) return IphoneAppearance.AUTO
+        return try {
+            IphoneAppearance.of(keptAppearance())
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            fault(null)
+            IphoneAppearance.AUTO
+        }
+    }
+
+    /**
+     * A choice of Settings' part Appearance: the phone keeps [choice] ([keepAppearance]), once, and the next drawing reads
+     * it back. The choice that stands already writes nothing. The engine is asked nothing and no snapshot is read. A write
+     * that throws is contained and said above the screen once ([fault]): the phone keeps what it kept, and the mark stays.
+     */
+    internal fun chooseAppearance(choice: IphoneAppearance) {
+        if (closed || appearanceKept() == choice) return
+        contained { keepAppearance(choice.kept) }
     }
 
     /** The one mark of the lock screen's quick unlock, while it is awaited; null otherwise. */

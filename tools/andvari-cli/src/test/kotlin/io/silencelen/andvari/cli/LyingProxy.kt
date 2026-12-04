@@ -40,6 +40,9 @@ class LyingProxy(private val s: TestServer) : AutoCloseable {
     /** Every request that passed, in order, as `METHOD /path?query`: what a test counts, and what a [lie] may read. */
     val seen: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
 
+    /** For each request of [seen], at the same place: true when it carried an `Authorization` header or a body. */
+    val carried: MutableList<Boolean> = java.util.Collections.synchronizedList(ArrayList())
+
     private val born = System.nanoTime()
 
     /**
@@ -85,8 +88,12 @@ class LyingProxy(private val s: TestServer) : AutoCloseable {
         createContext("/") { ex ->
             val at = ms()
             try {
-                seen += "${ex.requestMethod} ${ex.requestURI}"
-                val body = withWrongProof(ex.requestBody.readBytes())
+                val sentBody = ex.requestBody.readBytes()
+                synchronized(seen) {
+                    seen += "${ex.requestMethod} ${ex.requestURI}"
+                    carried += ex.requestHeaders.containsKey("Authorization") || sentBody.isNotEmpty()
+                }
+                val body = withWrongProof(sentBody)
                 val path = ex.requestURI.rawPath
                 val req = HttpRequest.newBuilder(URI.create(s.origin + ex.requestURI.toString())).method(ex.requestMethod, HttpRequest.BodyPublishers.ofByteArray(body))
                 for ((k, vs) in ex.requestHeaders) if (k.lowercase() !in RESTRICTED) vs.forEach { req.header(k, it) }

@@ -35,7 +35,10 @@ internal fun model(
     clock: () -> Long = { 0L },
     unreadable: () -> Boolean = { false },
     replaced: () -> Unit = {},
-): IphoneTrustModel = IphoneTrustModel(api, crashes.scope, JOIN_BASE, clock, unreadable, replaced).also { it.onSnapshot(api.snapshot) }
+    keptAppearance: () -> String? = { null },
+    keepAppearance: (String) -> Unit = {},
+): IphoneTrustModel =
+    IphoneTrustModel(api, crashes.scope, JOIN_BASE, clock, unreadable, replaced, keptAppearance, keepAppearance).also { it.onSnapshot(api.snapshot) }
 
 /** Signed in on the iPhone's fake with the vault open, through the model. */
 internal fun openVault(crashes: Crashes = Crashes()): Pair<FakeAppApi, IphoneTrustModel> {

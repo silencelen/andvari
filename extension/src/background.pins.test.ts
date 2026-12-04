@@ -283,7 +283,7 @@ test("§4.4 — the card chain is checked before anything password-derived leave
   assert.ok(unlockFn.includes("dialer.login(email, toB64(ak), deviceObject(device.rec), undefined, replaces)"), "the device object rides the login, with the session it replaces");
   const redeem = spanOf(bg, "async function finishRedeem(", "\n}\n");
   assert.ok(redeem.indexOf("await ensureCardFresh();") < redeem.indexOf("api.forceRefresh()"), "the card before the refresh token is spent");
-  const fresh = spanOf(bg, "async function ensureCardFresh(): Promise<void> {", "\n}\n");
+  const fresh = spanOf(bg, "async function readCardAgainstPin(): Promise<void> {", "\n}\n");
   assert.ok(fresh.includes("await recordFork(origin, stored, r.stored);"), "a fork is stored and blocks, through the one fork routine");
   const fork = spanOf(bg, "async function recordFork(origin: string, judged: StoredPin, forked: StoredPin): Promise<void> {", "\n}\n");
   assert.ok(fork.includes('dialBlock = { kind: "fork", origin };') && fork.includes("await trusted.set({ [pinKeyFor(origin)]: forked });"));

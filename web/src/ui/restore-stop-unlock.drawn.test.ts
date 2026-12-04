@@ -30,7 +30,7 @@ import { CARD_FORK, DEVICES_UNAVAILABLE, FORKED_COPY_OPEN, FORKED_COPY_READ, RES
 import { buttonsNamed, click, closePage, draw, type Drawn, openPage, settle, type } from "./dom.testkit";
 import { UNREACHABLE } from "./errors";
 import { copyRestoreStopped, createWebContext, enterVault, type LoginMeta, type WebContext } from "./opensession";
-import { failingOpens, login, markAt, RESTORE_JUMP, statusOf, webStorage } from "./restorestop.testkit";
+import { cardReadsCarriedNothing, failingOpens, login, markAt, RESTORE_JUMP, statusOf, watchCardReads, webStorage } from "./restorestop.testkit";
 import { loadSession, saveSession, type Session, WIPE_OWED_PREFIX, wipeIsOwed } from "./session";
 import type { Mutation } from "../api/types";
 import { UNSENT_SEND_FIRST, unsentLine } from "./copy";
@@ -56,6 +56,7 @@ const EMAIL = "alice@example.org";
 const LINES = [RESTORED_STOPPED, RESTORED_KEEP_SAVES, RESTORED_ASK_OPERATOR];
 /** The open vault's read of the account's reset requests: a stopped copy still sends it. */
 const ALERT_READ = `GET ${ORIGIN}/api/v1/account/recovery-requests`;
+const CARD_READ = `GET ${ORIGIN}/api/v1/instance`;
 
 /** The server double: every request and socket the web client makes. */
 class CountingServer {
@@ -444,6 +445,7 @@ describe("the copy's own mark, read from the copy", () => {
 
 describe("the unlock card of a stopped copy, after a reload", () => {
   it("shows the stopped card, opens the copy read-only with the master password, and the server counts no request from the first paint to the open vault but its read of the reset requests", async () => {
+    const reads = watchCardReads();
     const { ctx, session } = await heldCopy(server, { localMark: true, copyMark: true });
     const { card, opened } = await drawCard(ctx, session);
     expect(cardOf(card.page)).toEqual(STOPPED_CARD);
@@ -457,7 +459,8 @@ describe("the unlock card of a stopped copy, after a reload", () => {
     expect(statusOf(vault.page)).toBe(RESTORED_STATUS);
     // Nothing left but the read of the reset requests: no pin refresh, no policy probe, no key request, no sync, no
     // socket; so no `revoked` frame could end the session, and no answer of the vault's could be taken.
-    expect(server.traffic).toEqual([ALERT_READ]);
+    expect(server.traffic).toEqual([CARD_READ, ALERT_READ]);
+    cardReadsCarriedNothing(reads);
   }, 120_000);
 
   it("only the copy's mark (the localStorage mark lost): the card reads it, raises the localStorage mark again, and sends nothing more", async () => {
@@ -534,6 +537,7 @@ describe("the unlock card of a stopped copy, after a reload", () => {
   }, 120_000);
 
   it("after the stop's own course (a server put back from a backup, then a sync), a reload: the stopped card, the copy opens with every item it held, nothing is sent but the vault's read of the reset requests", async () => {
+    const reads = watchCardReads();
     const ctx = await pinnedContext(server);
     const { keys, userId, personalVaultId } = await registered(ctx);
     const session = keepSession(ctx, userId, personalVaultId);
@@ -568,7 +572,8 @@ describe("the unlock card of a stopped copy, after a reload", () => {
     const vault = await drawOpenVault(o);
     expect(stopBlock(vault.page)).toEqual(LINES);
     expect(vault.page.textContent).toContain("three");
-    expect(server.traffic, "nothing but the vault's read of the reset requests").toEqual([ALERT_READ]);
+    expect(server.traffic, "nothing but the vault's read of the reset requests").toEqual([CARD_READ, ALERT_READ]);
+    cardReadsCarriedNothing(reads);
   }, 180_000);
 
   it("a session the server ended whose copy is stopped: the stopped card, not the ended card with its line and its sign-in, which would send (the store's rank puts the stop above the end)", async () => {

@@ -31,17 +31,18 @@ object IphoneApp {
      * The watcher over the model, built at the first call that can build it and the same one afterwards until [close];
      * null while the seam cannot be built yet ([AndvariBridgeApp.app] says when to call again). [onChange] is the
      * callback of the watcher this call builds; a later call hands the one already built, with its callback. Must be
-     * called on the main thread.
+     * called on the main thread. [keptAppearance] and [keepAppearance] are the phone's read and write of the appearance
+     * this device keeps ([IphoneAppearance.kept]), handed as they are to the model this call builds.
      */
     @Throws(Exception::class)
-    fun screens(onChange: (IphoneScreenPart) -> Unit): IphoneScreens? {
+    fun screens(onChange: (IphoneScreenPart) -> Unit, keptAppearance: () -> String?, keepAppearance: (String) -> Unit): IphoneScreens? {
         built?.let { return it }
         val seam = AndvariBridgeApp.app() ?: return null
         var model: IphoneTrustModel? = null
         val scope = CoroutineScope(
             SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, t -> if (Contained.isFault(t)) model?.fault(null) },
         )
-        val m = IphoneTrustModel(seam.api, scope, seam.joinBase ?: NO_LINK_BASE, IosClocks::monotonicMs, { seam.savedSignInUnreadable }, { seam.signedInAgain() })
+        val m = IphoneTrustModel(seam.api, scope, seam.joinBase ?: NO_LINK_BASE, IosClocks::monotonicMs, { seam.savedSignInUnreadable }, { seam.signedInAgain() }, keptAppearance, keepAppearance)
         model = m
         val screens = IphoneScreens(m, scope, onChange)
         built = screens

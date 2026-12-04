@@ -65,6 +65,10 @@ class CommandCoverageTest {
             assertFalse(removed.out.contains("Thing"), removed.out)
 
             // offer and accept: the vault moves to Alice; then leave: I am gone from its members.
+            // A minute passes, as it does between a person's commands. The test clock stands still otherwise, and the
+            // server allows 60 card reads a minute from one address: three people's whole story would count as one
+            // minute of one address, where each run of the tool reads the server's card before its first credential.
+            s.advance(60_000)
             w.run(me, "vault", "offer", v, aliceId).ok()
             w.run(alice, "vault", "accept", v).ok()
             assertTrue(w.run(alice, "vault", "list").ok().lines().first { it.startsWith(v) }.contains("owner $aliceId"))

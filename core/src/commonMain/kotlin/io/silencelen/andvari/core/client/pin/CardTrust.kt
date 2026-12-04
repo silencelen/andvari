@@ -751,6 +751,54 @@ class CardTrust(
 
     override fun pinFor(origin: String): CardPin? = store.get(origin)
 
+    /**
+     * The origins whose served chain this trust verified against the pin (or pinned from a chain it verified) since it
+     * was made, and whose last read verified: in memory only, so every new start checks again ([CardFirst]). A chain that ends
+     * below the pin with the pinned card 0 counts (design §4.4: withheld "does not stop anything"); an empty chain,
+     * a fork or a chain the verifier refuses do not.
+     */
+    private val checked = HashSet<String>()
+    private val checkedLock = SynchronizedObject()
+
+    override fun checkedHere(origin: String): Boolean = synchronized(checkedLock) { origin in checked }
+
+    private fun checkedNow(origin: String, yes: Boolean) = synchronized(checkedLock) { if (yes) checked += origin else checked -= origin }
+
+    /** Per origin: the server's refusal of the last read of its card chain ([cardReadRefused]). */
+    private val readRefused = HashMap<String, WireResult.Refused>()
+
+    /** An ok verdict with the operator accounts named by every card of the verified chain it was judged on. */
+    private class Judged(val status: CardStatus.Ok, val operators: Set<String>)
+
+    /** Per origin: the ok verdict of the last read of its chain, with that chain's operators; any other answer drops it. */
+    private val lastOk = HashMap<String, Judged>()
+
+    /** Per origin: a verdict lent to the next [refresh] ([lendToNextRead]); every read of the chain takes it back. */
+    private val lent = HashMap<String, Judged>()
+
+    override fun cardReadRefused(origin: String): WireResult.Refused? = synchronized(checkedLock) { readRefused[origin] }
+
+    /** Lends [status] only when it is the very verdict of this trust's last read of [origin], whose chain it carries. */
+    override fun lendToNextRead(origin: String, status: CardStatus) {
+        if (status !is CardStatus.Ok) return
+        synchronized(checkedLock) { lastOk[origin]?.takeIf { it.status === status }?.let { lent[origin] = it } }
+    }
+
+    /**
+     * The lent verdict of [origin], taken once, when the pin it verified is still in force and verified in this trust. The
+     * chain is read again when this device now holds a key for an account that ANY card of that chain names as operator
+     * (the newest one or any before it): the lent verdict may have been judged before that key was held (a session opens
+     * after the read in front of its first credential), without its `operator_key_mismatch` check on that card. A key for
+     * an account no card names changes no check of the chain, so the lend stands for it.
+     */
+    private fun takeLent(origin: String): CardStatus.Ok? {
+        val l = synchronized(checkedLock) { lent.remove(origin) } ?: return null
+        val ok = l.status
+        if (keys.signKeyOf(ok.pin.operator) != null) return null
+        if (l.operators.any { keys.signKeyOf(it) != null }) return null
+        return ok.takeIf { (store.state(origin) as? PinState.Pinned)?.pin == it.pin && checkedHere(origin) }
+    }
+
     override fun pins(): List<CardPin> = store.origins().mapNotNull(store::get)
 
     override fun gatePins(): List<GatePin> = store.origins().mapNotNull { o ->
@@ -771,7 +819,9 @@ class CardTrust(
     }
 
     private suspend fun fetch(origin: String): Fetch {
+        synchronized(checkedLock) { lent.remove(origin) }
         val r = clientFor(origin).call(WireRoute.INSTANCE, decode = { WireJson.json.decodeFromString(InstanceResponse.serializer(), it) })
+        synchronized(checkedLock) { if (r is WireResult.Refused) readRefused[origin] = r else readRefused.remove(origin) }
         val resp = (r as? WireResult.Ok)?.value ?: return Fetch.Unreachable
         if (resp.cards.isEmpty()) return Fetch.Empty
         val frames = resp.cards.map { runCatching { Bytes.fromB64(it) }.getOrNull() ?: return Fetch.Cards(ChainCheck.Refused("bad_frame")) }
@@ -835,10 +885,12 @@ class CardTrust(
                 ORIGIN_MISMATCH -> return null to FirstPin.OriginMismatch(origin, c.cards.last().origin)
                 else -> return null to FirstPin.Refused(v)
             }
+            // The first pin is made from this chain: it is verified in this run.
+            checkedNow(origin, true)
             return c to null
         }
         return when (val j = CardChainRules.judge(existing, c.cards, baked, storeBuild)) {
-            is CardStatus.Ok -> c to null
+            is CardStatus.Ok -> c to null.also { checkedNow(origin, true) }
             // Marked only while the pin judged is still the stored one; else the record changed meanwhile.
             is CardStatus.Fork -> null to (if (store.markForked(existing)) FirstPin.Blocked(store.state(origin)) else lostRace(origin))
             is CardStatus.Withheld -> null to FirstPin.Refused("withheld")
@@ -1124,7 +1176,8 @@ class CardTrust(
             OriginAccess.BLOCKED -> return null to CardStatus.Refused(null, "damaged")
             OriginAccess.OPEN, OriginAccess.FORKED -> {}
         }
-        val status = when (val f = fetch(origin)) {
+        val f = fetch(origin)
+        val status = when (f) {
             Fetch.Unreachable -> CardStatus.Unreachable
             Fetch.Empty -> CardStatus.Withheld(pin, null)
             is Fetch.Cards -> when (val c = f.check) {
@@ -1132,11 +1185,22 @@ class CardTrust(
                 is ChainCheck.Ok -> CardChainRules.judge(pin, c.cards, baked, storeBuild)
             }
         }
+        val chain = ((f as? Fetch.Cards)?.check as? ChainCheck.Ok)?.cards
+        synchronized(checkedLock) {
+            if (status is CardStatus.Ok && chain != null) lastOk[origin] = Judged(status, chain.mapTo(HashSet()) { it.operator })
+            else lastOk.remove(origin)
+        }
         if (status is CardStatus.Fork && !store.markForked(pin)) return null
+        checkedNow(origin, when (status) {
+            is CardStatus.Ok, is CardStatus.Moved, is CardStatus.KindChanged -> true
+            is CardStatus.Withheld -> status.servedSeq != null
+            else -> false
+        })
         return pin to status
     }
 
     override suspend fun refresh(origin: String): CardStatus {
+        takeLent(origin)?.let { return it }
         repeat(RACE_RETRIES) {
             val (read, status) = judged(origin)
             // The write is a compare-and-set against the pin judged: a fork marked during the fetch, a forget or another

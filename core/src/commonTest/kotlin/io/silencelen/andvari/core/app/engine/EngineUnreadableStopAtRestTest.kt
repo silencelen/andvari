@@ -16,6 +16,8 @@ import io.silencelen.andvari.core.app.engine.RestoredStopRig.STRONG
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.account
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.at
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.cacheName
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.cardReadCarriedNothing
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.cardReadFirst
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.copyAtRest
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.login
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.signUp
@@ -99,7 +101,8 @@ class EngineUnreadableStopAtRestTest {
     @Test fun withTheConsentOffAnUnreadableStopRefusesAtTheLockAndAfterTheUnlock() = runBlocking<Unit> {
         val b = restarted(stopped = true, consentOn = false, unreadable = true)
         val e = b.e
-        assertEquals(askedHeld, ask(e), "at the lock screen only the allowed routes leave")
+        assertEquals(cardReadFirst(askedHeld), ask(e), "at the lock screen only the allowed routes leave")
+        e.cardReadCarriedNothing()
         val pushed = e.server.items.size
         e.server.seen.clear()
         val un = e.tryUnlock()
@@ -120,7 +123,8 @@ class EngineUnreadableStopAtRestTest {
     /** The consent on with a readable mark: held; the unlock opens the copy at rest, stopped. */
     @Test fun withTheConsentOnAReadableStopHolds() = runBlocking<Unit> {
         val e = restarted(stopped = true, consentOn = true, unreadable = false).e
-        assertEquals(askedHeld, ask(e), "at the lock screen")
+        assertEquals(cardReadFirst(askedHeld), ask(e), "at the lock screen")
+        e.cardReadCarriedNothing()
         e.unlock()
         val v = assertNotNull(e.app.vault)
         assertTrue(v.keptAtRest && v.items.stoppedAtJump, "the copy at rest opens, stopped")
@@ -131,7 +135,8 @@ class EngineUnreadableStopAtRestTest {
     /** The consent on with an unreadable mark: refused at the lock, and the unlock fails. */
     @Test fun withTheConsentOnAnUnreadableStopRefusesAndTheUnlockFails() = runBlocking<Unit> {
         val e = restarted(stopped = true, consentOn = true, unreadable = true).e
-        assertEquals(askedHeld, ask(e), "at the lock screen")
+        assertEquals(cardReadFirst(askedHeld), ask(e), "at the lock screen")
+        e.cardReadCarriedNothing()
         e.server.seen.clear()
         assertTrue(e.tryUnlock().isFailure, "the unlock fails")
         assertNull(e.app.content)
@@ -142,7 +147,8 @@ class EngineUnreadableStopAtRestTest {
     @Test fun withTheConsentOffAReadableStopHolds() = runBlocking<Unit> {
         val b = restarted(stopped = true, consentOn = false, unreadable = false)
         val e = b.e
-        assertEquals(askedHeld, ask(e), "at the lock screen")
+        assertEquals(cardReadFirst(askedHeld), ask(e), "at the lock screen")
+        e.cardReadCarriedNothing()
         e.unlock()
         val v = assertNotNull(e.app.vault)
         assertTrue(v.keptAtRest && v.items.stoppedAtJump, "the copy at rest opens as it is, stopped")
@@ -157,7 +163,8 @@ class EngineUnreadableStopAtRestTest {
      */
     @Test fun withTheConsentOffAMarkThatSaysNotStoppedLeavesTheCopyFree() = runBlocking<Unit> {
         val e = restarted(stopped = false, consentOn = false, unreadable = false).e
-        assertEquals(asked, ask(e), "at the lock screen every route asked leaves")
+        assertEquals(cardReadFirst(asked), ask(e), "at the lock screen every route asked leaves")
+        e.cardReadCarriedNothing()
         e.unlock()
         val v = assertNotNull(e.app.vault)
         assertFalse(v.items.stoppedAtJump, "not stopped")
@@ -192,7 +199,8 @@ class EngineUnreadableStopAtRestTest {
      */
     @Test fun onceTheFileCanBeReadAgainTheMarkDecides() = runBlocking<Unit> {
         val free = restarted(stopped = false, consentOn = false, unreadable = true)
-        assertEquals(askedHeld, ask(free.e), "unreadable: cannot tell")
+        assertEquals(cardReadFirst(askedHeld), ask(free.e), "unreadable: cannot tell")
+        free.e.cardReadCarriedNothing()
         free.e.files.unreadable -= free.name
         assertEquals(asked, ask(free.e), "readable again, in the same process: the copy that is not stopped asks freely")
 
@@ -203,7 +211,8 @@ class EngineUnreadableStopAtRestTest {
         b.e.files.unreadable -= b.name
         val again = RestoredStopRig.env(crypto, from = b.e)
         assertEquals(AppPhase.LOCKED, again.app.snapshot.phase)
-        assertEquals(askedHeld, ask(again), "readable at the next start: stopped by its mark")
+        assertEquals(cardReadFirst(askedHeld), ask(again), "readable at the next start: stopped by its mark")
+        again.cardReadCarriedNothing()
         again.unlock()
         val v = assertNotNull(again.app.vault)
         assertTrue(v.keptAtRest && v.items.stoppedAtJump, "the copy opens as it is, stopped")

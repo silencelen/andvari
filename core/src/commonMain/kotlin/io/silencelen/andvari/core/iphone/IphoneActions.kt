@@ -470,6 +470,32 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     /** Close the notice of the number [number], the object that stands now, only where the notices above the list are on show. */
     fun dismissMoveStored(number: Long) = model.dismissMoveStoredNumbered(number)
 
+    /**
+     * Make a new kit on the card of a kit due after a server's move, for [prompt], the very card the press was drawn from
+     * ([IphoneTrustModel.openKitAfterMoveAnswering]): the Settings page stands and the engine opens its card Recovery
+     * once, where the kit is made with the master password typed there. [answer] gets the engine's answer, or null where
+     * nothing was asked.
+     */
+    fun openKitAfterMove(prompt: io.silencelen.andvari.core.app.KitAfterMovePrompt, answer: (PlainResult?) -> Unit) =
+        answerOnce(answer) { after -> model.openKitAfterMoveAnswering(prompt, after) }
+
+    /** Later on the card of a kit due after a server's move, for that very card ([IphoneTrustModel.kitAfterMoveLater]). */
+    fun kitAfterMoveLater(prompt: io.silencelen.andvari.core.app.KitAfterMovePrompt) = model.kitAfterMoveLater(prompt)
+
+    /** The number of the unfinished move [move] for its offer's ids above the vault's pages ([IphoneTrustModel.unfinishedMoveNumber]). */
+    fun unfinishedMoveNumber(move: io.silencelen.andvari.core.app.UnfinishedVaultMove): Long = model.unfinishedMoveNumber(move)
+
+    /**
+     * Finish on the offer of the number [number] ([IphoneTrustModel.finishUnfinishedMoveAnswering]): the engine opens the
+     * move's page for that move's own vault, once. [answer] gets the engine's answer, or null where nothing was asked or
+     * the answer came late.
+     */
+    fun finishUnfinishedMove(number: Long, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.finishUnfinishedMoveAnswering(number, after) }
+
+    /** Later on the offer of the number [number], the move that stands now ([IphoneTrustModel.unfinishedMoveLaterNumbered]). */
+    fun unfinishedMoveLater(number: Long) = model.unfinishedMoveLaterNumbered(number)
+
     /** Close the move's note of the number [number] ([moveNoteNumber]), as [dismissMoveStored] closes a notice. */
     fun dismissMoveNote(number: Long) = model.dismissMoveNoteNumbered(number)
 
@@ -929,6 +955,12 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      * of the engine, which the phone takes from the model and answers ([IphoneTrustModel.takeAutofillSettingsAsk]).
      */
     fun openAutofillSettings() = model.openAutofillSettings()
+
+    /**
+     * A choice of Settings' part Appearance ([IphoneTrustModel.chooseAppearance]): the phone keeps [appearance] as this
+     * device's own, the engine is asked nothing; the chosen one again writes nothing.
+     */
+    fun chooseAppearance(appearance: IphoneAppearance) = model.chooseAppearance(appearance)
 
     /** The question of the copies open on the page, while its group and member are in the view; null otherwise. */
     val healthDuplicateAsked: Any? get() = model.healthDuplicateAsked

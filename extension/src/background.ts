@@ -582,6 +582,8 @@ function makeApi(url: string): AndvariApi {
   // session hydrated under a block (the trusted store timed out while the seal's key answered) still dialed.
   // §4.4: while a session the server ended stands, nothing is sent either (endSessionByServer).
   a.mayDial = () => dialBlock === null && session?.serverEnded !== true;
+  // §4.4, §4.6 step 2: nothing that carries a credential goes before the card verified in this worker life.
+  a.cardFirst = () => cardBeforeCredential(url);
   // §4.4 "A session the server ends does not delete the device's copy": a definitive refusal of this session's refresh
   // ends the session (endSessionByServer), never deletes what it holds. A redeem's refusal is the redeem's own (it
   // holds no session yet, and wipes the quick-unlock record itself).
@@ -1469,11 +1471,11 @@ async function servedCards(origin: string): Promise<{ ok: true; cards: readonly 
 
 /** Fetch [origin]'s chain and verify it forward from [stored]'s pin: the prefix by hash, then only the cards
  *  after the pin. A refresh's verdict, or why there is none. */
-async function servedAgainstPin(origin: string, stored: StoredPin): Promise<{ ok: true; refreshed: ReturnType<typeof refreshPinForward> } | { ok: false; code: "unavailable" | "card_invalid" } | { ok: false; code: "redirected"; to: string | null }> {
+async function servedAgainstPin(origin: string, stored: StoredPin): Promise<{ ok: true; refreshed: ReturnType<typeof refreshPinForward>; noCard: boolean } | { ok: false; code: "unavailable" | "card_invalid" } | { ok: false; code: "redirected"; to: string | null }> {
   const fetched = await fetchInstanceChain(origin, clientHeader());
   if (!fetched.ok) return fetched;
   const fwd = verifyForward(fetched.frames, stored.pin);
-  return fwd.ok ? { ok: true, refreshed: refreshPinForward(stored, fwd) } : { ok: false, code: "card_invalid" };
+  return fwd.ok ? { ok: true, refreshed: refreshPinForward(stored, fwd), noCard: fetched.frames.length === 0 } : { ok: false, code: "card_invalid" };
 }
 
 /** A chain that could not be had, as `chooseServer` answers it: a redirect carries where it points, when that is known. */
@@ -1758,13 +1760,33 @@ class CardStopError extends Error {
  * a move or kind change waits for the person (or, for the baked instance, is never followed). Throws [CardStopError] for
  * a stop and a TypeError (network) when the chain cannot be fetched; resync swallows both, a sign-in does not.
  */
-async function ensureCardFresh(): Promise<void> {
+function ensureCardFresh(): Promise<void> {
+  // One read at a time per pin: a check asked while a read of the same pin is in flight takes that read's outcome.
+  const c = cardReading;
+  if (c !== null && c.origin === serverUrl && c.pin === currentPin) return c.whole;
+  const read = readCardAgainstPin();
+  // §12.2 rule 7 at every card refresh, not only at unlock; after the read has settled, since the sign-out it may make
+  // sends its revoke through the card gate, which waits for a read in flight.
+  const whole = read
+    .finally(() => {
+      if (cardReading?.read === read) cardReading = null;
+    })
+    .then(() => refuseHeldOperator())
+    .then(() => {});
+  cardReading = { origin: serverUrl, pin: currentPin, read, whole };
+  return whole;
+}
+
+/** ensureCardFresh's read and verdict; [cardReading] while it runs. */
+async function readCardAgainstPin(): Promise<void> {
   if (BUILD_TARGET === "safari") return;
   await serverReady;
   const origin = serverUrl;
   const stored = currentPin;
   if (dialBlock !== null || stored === null) throw new CardStopError(dialBlock?.kind === "fork" ? "server_fork" : "confirm_server");
   const served = await servedAgainstPin(origin, stored);
+  // A read that does not verify makes the next request that carries a credential read the card again.
+  if (!served.ok || served.noCard || served.refreshed.verdict === "fork") cardUnchecked(origin);
   if (!served.ok) {
     if (served.code === "card_invalid") {
       if (serverUrl === origin && currentPin === stored) cardInvalid = true;
@@ -1779,12 +1801,61 @@ async function ensureCardFresh(): Promise<void> {
     await recordFork(origin, stored, r.stored); // blocks and stops traffic; the session stays readable (§4.4)
     throw new CardStopError("server_fork");
   }
+  if (served.noCard) {
+    // §4.6 step 2: at a pinned address an empty chain is no card at all, so nothing that carries a credential goes; the
+    // copy stays usable and the pin and the session's pair are kept until a card verifies. Said as a card served
+    // shorter than the pin, as before; the request fails as one with no answer.
+    cardWithheld = true;
+    throw new TypeError("the server serves no identity card");
+  }
   if (r.stored !== stored) {
     currentPin = r.stored;
     await trusted.set({ [pinKeyFor(origin)]: r.stored }).catch(() => {}); // an advance not kept is re-derived next time
   }
   cardWithheld = r.verdict === "withheld";
-  await refuseHeldOperator(); // §12.2 rule 7: at every card refresh, not only at unlock
+  if (serverUrl === origin && currentPin === r.stored) cardChecked = { origin, pin: r.stored };
+}
+
+/**
+ * Whether a card read at [origin] verified against the pin in force, in this worker life (ensureCardFresh). Tied to the
+ * pin object it verified: a switch, a Forget, a move or `kind` change followed, a fork or an advance makes a new one, and
+ * the card is then read again before the next request that carries a credential. The card is judged by the pin alone
+ * (verifyForward); what the card says of the signed-in account is checked at every read and at every sign-in.
+ */
+let cardChecked: { origin: string; pin: StoredPin } | null = null;
+/** The card read in flight (ensureCardFresh), for the origin and pin it judges: a request that carries a credential
+ *  waits for its verdict ([read]); a check of the same pin asked meanwhile takes it whole ([whole]). */
+let cardReading: { origin: string; pin: StoredPin | null; read: Promise<void>; whole: Promise<void> } | null = null;
+
+function cardCheckedHere(origin: string): boolean {
+  return cardChecked !== null && cardChecked.origin === origin && serverUrl === origin && currentPin === cardChecked.pin && dialBlock === null;
+}
+
+function cardUnchecked(origin: string): void {
+  if (cardChecked?.origin === origin) cardChecked = null;
+}
+
+/**
+ * The one switch of the anonymous card read in front of the first request that carries a credential (§4.4, §4.6 step
+ * 2): true, as decided on 3 December 2026. False: such a request waits for a resync's or a sign-in's own card read and is
+ * refused until then. Under a block or a session the server ended nothing is sent at all, this read included
+ * (AndvariApi.send asks mayDial first).
+ */
+const CARD_READ_BEFORE_FIRST_CREDENTIAL = true;
+
+/**
+ * The api's card gate (AndvariApi.cardFirst) for a client of [origin]: true once the card verified in this worker life
+ * against the pin in force. A request that comes while a card read is in flight waits for that read's verdict; one that
+ * comes when the card is not verified and none is in flight reads it, anonymously, once for every request waiting. A
+ * fork found stops the origin (recordFork); an empty chain, no answer or a card that does not verify answers false, and
+ * the request is refused with nothing sent: the pair, the pin and the copy are kept.
+ */
+async function cardBeforeCredential(origin: string): Promise<boolean> {
+  if (BUILD_TARGET === "safari") return true; // the app's server: no card is pinned here
+  const noop = (): void => {};
+  if (cardReading !== null) await cardReading.read.then(noop, noop);
+  else if (!cardCheckedHere(origin) && CARD_READ_BEFORE_FIRST_CREDENTIAL && origin === serverUrl) await ensureCardFresh().then(noop, noop);
+  return cardCheckedHere(origin);
 }
 
 /**
@@ -2757,6 +2828,7 @@ async function revokePair(origin: string, pair: TokenPair): Promise<void> {
   if (origin !== serverUrl || dialBlock !== null || pair.access === null) return;
   const revoker = new AndvariApi(origin, chrome.runtime.getManifest().version);
   revoker.mayDial = () => origin === serverUrl && dialBlock === null;
+  revoker.cardFirst = () => cardBeforeCredential(origin);
   revoker.setTokens(pair.access, pair.refresh);
   await Promise.race([revoker.logout(), delay(5000)]);
   revoker.setTokens(null, null);
@@ -2961,10 +3033,16 @@ async function resync(): Promise<void> {
   if (session.serverEnded) return; // §4.4: the server ended this session — nothing is dialed until a new sign-in
   try {
     // §4.4 "on every policy probe or sync": a fork found here blocks the origin and locks the session.
-    await ensureCardFresh().catch((e) => {
-      if (e instanceof CardStopError && e.code === "server_fork") throw e;
-    });
-    if (!session || dialBlock) return;
+    // A card that did not verify (no answer, an empty chain, a newer card that does not verify): the pull is not sent,
+    // since it carries the session's token (§4.6 step 2); the next resync reads the card again.
+    const verified = await ensureCardFresh().then(
+      () => true,
+      (e: unknown) => {
+        if (e instanceof CardStopError && e.code === "server_fork") throw e;
+        return false;
+      },
+    );
+    if (!verified || !session || dialBlock) return;
     // Work that outlives a lock: the feed belongs to the session that asked for it. A lock, a sign-out or
     // another account's sign-in while it was on the wire ends that session, and the feed is then dropped: never
     // decrypted with, nor installed into, the session that holds the worker now.

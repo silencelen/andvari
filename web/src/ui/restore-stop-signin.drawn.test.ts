@@ -20,7 +20,7 @@ import type { VaultStore } from "../vault/store";
 import { FORKED_COPY_OPEN, RESTORED_ASK_OPERATOR, RESTORED_KEEP_SAVES, RESTORED_STOPPED, SIGN_IN, UNSENT_SEND_FIRST_SIGN_IN, UNSENT_SEND_FIRST_UNLOCK } from "./copy";
 import { buttonsNamed, click, closePage, draw, type Drawn, openPage, pressEnter, settle, type } from "./dom.testkit";
 import { createWebContext, endRestoreStopAtSignOut, type LoginMeta, type WebContext } from "./opensession";
-import { failingOpens, login, markAt, RESTORE_JUMP, webStorage } from "./restorestop.testkit";
+import { cardReadsCarriedNothing, failingOpens, login, markAt, RESTORE_JUMP, watchCardReads, webStorage } from "./restorestop.testkit";
 import { OFFLINE_COPY_UNREADABLE, OPERATOR_NOT_ON_WEB } from "./copy";
 
 // The verified card's operator, as a server could serve it: true for the account named here (null: the card's own answer).
@@ -1042,10 +1042,12 @@ describe("the first screen's other roads for the address of a stopped account", 
     vi.stubGlobal("localStorage", webStorage());
     server.requests.length = 0;
     server.sockets.length = 0;
+    const reads = watchCardReads();
     const stopped = await course(true);
     expect(stopped.o.store.readOnlyCopyReason()).toBe("restored");
     // Beside the sign-in's two, the routes a stopped copy still sends: the keys' read and the read of the reset requests.
-    expect(stopped.traffic.filter((r) => r !== PRELOGIN && r !== LOGIN && r !== "GET /api/v1/account/keys" && r !== "GET /api/v1/account/recovery-requests")).toEqual([]);
+    expect(stopped.traffic.filter((r) => r !== PRELOGIN && r !== LOGIN && r !== "GET /api/v1/account/keys" && r !== "GET /api/v1/account/recovery-requests")).toEqual(["GET /api/v1/instance"]);
+    cardReadsCarriedNothing(reads);
     expect(stopped.traffic).toEqual(expect.arrayContaining([PRELOGIN, LOGIN]));
   }, 180_000);
 });

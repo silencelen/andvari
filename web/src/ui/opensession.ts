@@ -54,7 +54,17 @@ export interface WebContext {
  */
 export function createWebContext(client: ApiClient, origin: string, storage: KeyValue, baked: BakedInstance | null, device?: DeviceIdentity, screenHold?: () => string | null): WebContext {
   const wire = new WireApi(client, device);
-  const pins = new PinStore(storage, () => wire.instance(), baked);
+  const pins = new PinStore(storage, (_origin, signal) => wire.instance(signal), baked);
+  // Design §4.4, no credential before the card verifies: the transport's check in front of a request that carries one.
+  client.cardFirst = {
+    needed: () => pins.state(origin).kind === "pinned" && !pins.checkedHere(origin),
+    check: async (signal) => {
+      const status = await pins.refresh(origin, signal);
+      if (pins.checkedHere(origin)) return { kind: "verified" };
+      if (status.kind === "fork") return { kind: "fork" };
+      return { kind: "not_verified", verdict: status.kind === "not_verified" || status.kind === "refused" ? status.verdict : status.kind, ...(status.kind === "unreachable" ? { cause: status.error } : {}) };
+    },
+  };
   client.stoppedCopyGate = (sent) => {
     // A fork's reason comes first: the transport's other gate refuses with it.
     if (pinStopsTraffic(pins.state(origin)) !== null) return null;

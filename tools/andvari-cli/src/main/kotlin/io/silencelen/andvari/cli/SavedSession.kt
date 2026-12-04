@@ -213,7 +213,14 @@ class SavedSessions(private val secure: DeviceState) {
         })
         val served = probe.call(WireRoute.ACCOUNT_KEYS, decode = { WireJson.json.decodeFromString(AccountKeys.serializer(), it) })
         // A stopped origin is not the server refusing the session: the saved session is kept for after "forget".
-        if (served.originStopped) { password.fill('\u0000'); throw stoppedError(origin, host.access(origin)) }
+        // A card that did not verify against the pin (and is no fork): nothing of the session was sent, and it is kept.
+        val card = if (served is WireResult.NoAnswer && served.neverLeft || served.originStopped) host.cardFirst.refusal(origin) else null
+        if (served.originStopped || card != null) {
+            password.fill('\u0000')
+            val access = host.access(origin)
+            throw if (access == io.silencelen.andvari.core.client.pin.OriginAccess.OPEN && card != null) CliError("the server's identity card does not verify: $card")
+                else stoppedError(origin, access)
+        }
         val ended = refreshRefused?.takeIf { Host.endsSession(it) }
         if (ended != null) { password.fill('\u0000'); forget(origin, emailNorm); return Reopen.Ended(ended.code) }
         if (refreshWithheld) { password.fill('\u0000'); return Reopen.RefreshUnanswered }

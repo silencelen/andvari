@@ -147,19 +147,37 @@ class CardForkTest {
     }
 
     /**
-     * §4.6 step 2, §4.4: after an operator reset the instance serves no card (withheld: the device keeps working), and
-     * then a NEW card 0 under the same instance id: "a served chain whose card 0 does not hash to it is a fork at once,
-     * however short that chain is".
+     * §4.6 step 2, §4.4: after an operator reset the instance serves no card. That is withheld, not a fork: the pin and
+     * the session stay on the device, but nothing that carries the session goes to the server until a card verifies,
+     * so the member's sync answers as no answer and the server only ever sees reads of the card. Then a NEW card 0
+     * under the same instance id: "a served chain whose card 0 does not hash to it is a fork at once, however short
+     * that chain is".
      */
-    @Test fun aNewCardZeroAfterAnOperatorResetIsAForkAndTheEmptyChainBeforeItOnlyWithheld() = world {
+    @Test fun afterAnOperatorResetTheEmptyChainHoldsBackThePinnedSessionAndANewCardZeroIsAFork() = world {
         operator()
         val ah = member("alice")
         val pinned = ah.trust.pinFor(origin)!!
+        val held = ah.session(origin)!!
         val out = server.admin("reset-instance-identity", "--confirm", pinned.instanceId)
         val setupLink = out.trim().lines().last()
         assertNull(assertIs<CardStatus.Withheld>(ah.trust.refresh(origin), "no card served is withheld, not a fork").servedSeq)
         assertEquals(pinned, ah.trust.pinFor(origin))
-        account(ah).synced()
+
+        // The member's sync while the server serves no card: the recording first, then the outcome.
+        val mark = proxy.mark()
+        val outcome = account(ah).sync()
+        val sent = proxy.requests(tag = "alice", since = mark)
+        val keys = listOf(held.accessToken, held.refreshToken)
+        fun carriesSession(r: io.silencelen.andvari.hostile.proxy.Req): Boolean =
+            r.bearer != null || r.header("Authorization") != null || r.route?.credentialFree != true ||
+                keys.any { k -> r.path.contains(k) || r.query?.contains(k) == true || r.text.contains(k) || r.headers.values.flatten().any { it.contains(k) } }
+        assertTrue(sent.none(::carriesSession), "nothing that carries the session left the device:\n${sent.filter(::carriesSession).joinToString("\n") { "$it  (bearer: ${it.bearer != null})" }}")
+        assertTrue(sent.isNotEmpty(), "the sync asked for the card")
+        assertEquals(listOf(WireRoute.INSTANCE), sent.map { it.route }.distinct(), "reads of the card are all the server saw:\n${sent.joinToString("\n")}")
+        assertTrue(sent.size <= 60, "the card reads of one sync stay inside the server's 60 a minute: ${sent.size}")
+        assertEquals(SyncOutcome.Unreachable, outcome, "no card verified, so the sync does not go through")
+        assertEquals(pinned, ah.trust.pinFor(origin), "the pin stays as it is")
+        assertEquals(listOf(held.accessToken, held.refreshToken), ah.session(origin)?.let { listOf(it.accessToken, it.refreshToken) }, "the session is kept on the device")
 
         val op2 = device("op2")
         Steps.registerThrough(op2, origin, setupLink, "op2@example.org")

@@ -25,7 +25,7 @@ import { buttonsNamed, click, closePage, type Drawn, openPage, pressEnter, settl
 import { UNREACHABLE } from "./errors";
 import { fmtDate } from "./format";
 import { HOLD_MS, wasMeKey } from "./recoveryalert";
-import { markAt } from "./restorestop.testkit";
+import { cardReadsCarriedNothing, markAt, watchCardReads } from "./restorestop.testkit";
 import { copyAsLeft, copyWithItems, type Course, INSTANCE_READ, install, LINES, net, ORIGIN, PASSWORD, POLICY_READ, PUSH, REFRESH, start, stopBlock, SYNC, TAKEN } from "./restorestop-course.testkit";
 import { saveSession } from "./session";
 import { friendlyError } from "./Sharing";
@@ -137,8 +137,10 @@ async function stoppedOpen(): Promise<{ c: Course; app: Drawn; opening: string[]
 
 describe("over a copy stopped after a jump of the server's counter", () => {
   it("a copy with one request opens: of the routes allowed, only the list's read leaves (the copy holds its keys, so the keys' read is not needed); the alert says so, with the line that it can still be cancelled; Cancel: exactly the veto and the list's read leave, and the alert goes; nothing else is sent", async () => {
+    const reads = watchCardReads();
     const { c, app, opening } = await stoppedOpen();
-    expect(opening, "the opening").toEqual([LIST]);
+    expect(opening, "the opening").toEqual([INSTANCE_READ, LIST]);
+    cardReadsCarriedNothing(reads);
     const lines = alertText(app.page);
     expect(lines[0]).toBe(RECOVERY_ALERT);
     expect(lines[1], "directly under the alert's line").toBe(RECOVERY_ALERT_STOPPED);
@@ -211,8 +213,10 @@ describe("over a copy stopped after a jump of the server's counter", () => {
 
   it("two requests, one with an id this browser cannot read: the line that says so, and the other request with its details and its Cancel; only the list's read leaves", async () => {
     served.list = () => json([row(A.slice(0, 21)), row(B)]);
+    const reads = watchCardReads();
     const { app, opening } = await stoppedOpen();
-    expect(opening, "the opening").toEqual([LIST]);
+    expect(opening, "the opening").toEqual([INSTANCE_READ, LIST]);
+    cardReadsCarriedNothing(reads);
     expect(alertText(app.page)).toEqual([
       RECOVERY_ALERT,
       RECOVERY_ALERT_STOPPED,

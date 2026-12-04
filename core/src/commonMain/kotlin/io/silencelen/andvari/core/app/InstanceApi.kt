@@ -88,8 +88,18 @@ sealed class InstanceCardState {
      */
     class Damaged internal constructor() : InstanceCardState()
 
-    /** Withheld (`CardStatus.Withheld`): the chain ends below the pin. Nothing stops; show [CopyKey.CARD_WITHHELD]. */
-    class Withheld internal constructor() : InstanceCardState()
+    /**
+     * Withheld (`CardStatus.Withheld`): the chain ends below the pin. Show [line]. A chain served below the pin stops
+     * nothing ([CopyKey.CARD_WITHHELD]); where no card is served at all ([noCard]), nothing that carries a credential is
+     * sent until a card verifies, while the copy stays open and changes wait on the device (§4.6 step 2).
+     */
+    class Withheld internal constructor(
+        /** The server serves no card at all (an empty chain). Additive. */
+        val noCard: Boolean = false,
+    ) : InstanceCardState() {
+        /** [CopyKey.CARD_NOT_SERVED] where [noCard], else [CopyKey.CARD_WITHHELD]. Additive. */
+        val line: CopyKey get() = if (noCard) CopyKey.CARD_NOT_SERVED else CopyKey.CARD_WITHHELD
+    }
 
     /**
      * A newer card failed verification (`CardStatus.Refused`). The pin stays and nothing is followed.

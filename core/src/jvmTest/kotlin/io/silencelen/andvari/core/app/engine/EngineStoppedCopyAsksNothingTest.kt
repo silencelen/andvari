@@ -5,6 +5,8 @@ import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.at
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.account
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.cacheName
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.cardReadCarriedNothing
+import io.silencelen.andvari.core.app.engine.RestoredStopRig.cardReadFirst
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.copyAtRest
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.jumpNow
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.mark
@@ -873,11 +875,13 @@ class EngineStoppedCopyAsksNothingTest {
             return e.server.seen.toList()
         }
         val readable = locked(stopped = false)
-        assertEquals(asked, ask(readable), "a copy whose mark reads as not stopped asks freely")
+        assertEquals(cardReadFirst(asked), ask(readable), "a copy whose mark reads as not stopped asks freely")
+        readable.cardReadCarriedNothing()
         for (stopped in listOf(false, true)) {
             val e = locked(stopped)
             e.files.failOpen = true
-            assertEquals(listOf(WireRoute.ACCOUNT_KEYS, WireRoute.ACCOUNT_RECOVERY_REQUESTS), ask(e), "a stop that cannot be read refuses (stopped before: $stopped)")
+            assertEquals(cardReadFirst(listOf(WireRoute.ACCOUNT_KEYS, WireRoute.ACCOUNT_RECOVERY_REQUESTS)), ask(e), "a stop that cannot be read refuses (stopped before: $stopped)")
+            e.cardReadCarriedNothing()
         }
     }
 
