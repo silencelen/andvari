@@ -5,13 +5,14 @@ import nacl from "tweetnacl";
 /**
  * The signed-statement frame and the strict statement parser for the two purposes the extension reads
  * (design 2026-11-15-onboarding-trust §2.1, §2.2, §2.4, §12.2 rule 5): 0x04 `instance-card` and 0x05
- * `account-genesis`. It is the third implementation beside core and the web twin, and it shares no code
+ * `account-genesis`, and the shared strict parse ({@link parseTemplated}) that the vault log's ten templates
+ * use too (vaultlogframe.ts). It is the third implementation beside core and the web twin, and it shares no code
  * with either: core re-encodes after a platform parse, the web twin walks the template text; this one refuses
  * nesting on the bytes (§2.2), then runs `JSON.parse`, checks the key list and every value's type, then renders the values canonically and
- * compares the bytes. `statement-v2.json` (the rows with purposeCode 4 or 5) is the arbiter.
+ * compares the bytes. `statement-v2.json` (the rows with purposeCode 4 or 5) and `vaultlog.json` are the arbiters.
  *
- * Signer binding here is the Ed25519 form only (§2.1): the signer is compared byte for byte with the key
- * the caller hands in. The extension has no Montgomery map, so it never compares X25519 images.
+ * Signer binding here is the Ed25519 form (§2.1): the signer is compared byte for byte with the key the
+ * caller hands in. The X25519 form, which the vault log uses, is in vaultlogframe.ts over x25519image.ts.
  *
  * LEAF module: no chrome, so `node --test` grades the production code.
  */
@@ -45,9 +46,19 @@ export type ParseVerdict = "bad_frame" | "unknown_format" | "non_canonical" | "b
 
 export type Parsed<T, V extends string> = { ok: true; value: T } | { ok: false; verdict: V };
 
-type ValueType = "v" | "purpose" | "uuid" | "int" | "ms" | "hex64" | "hex64n" | "b64_32" | "origin" | "name" | "instance_kind";
+type ValueType =
+  | "v" | "purpose" | "uuid" | "int" | "ms" | "hex64" | "hex64n" | "b64_16" | "b64_32" | "origin" | "name" | "instance_kind" | "role"
+  | "log_kind";
 
-const TEMPLATES: Readonly<Record<ExtPurpose, readonly (readonly [string, ValueType])[]>> = {
+/** One field of a template: its key and its value type (§2.2). */
+export type Field = readonly [string, ValueType];
+
+/** The ten kinds of a vault-log entry (§3.1), the values of the `log_kind` type. */
+export const LOG_KINDS = ["genesis", "add", "role", "remove", "leave", "offer", "cancel", "accept", "delete", "restore"] as const;
+export type LogKind = (typeof LOG_KINDS)[number];
+export const isLogKind = (v: unknown): v is LogKind => typeof v === "string" && (LOG_KINDS as readonly string[]).includes(v);
+
+const TEMPLATES: Readonly<Record<ExtPurpose, readonly Field[]>> = {
   "instance-card": [
     ["v", "v"], ["purpose", "purpose"], ["instanceId", "uuid"], ["seq", "int"], ["prev", "hex64"], ["origin", "origin"],
     ["name", "name"], ["kind", "instance_kind"], ["operator", "uuid"], ["operatorSignKey", "b64_32"], ["recoveryFp", "hex64n"],
@@ -109,6 +120,7 @@ export function b64Encode(bytes: Uint8Array): string {
 }
 
 const isB64_32 = (s: string): boolean => s.length === 43 && b64Strict(s)?.length === 32;
+const isB64_16 = (s: string): boolean => s.length === 22 && b64Strict(s)?.length === 16;
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const HTTPS_RE = /^https:\/\/([^:]*)(?::([0-9]+))?$/;
@@ -190,8 +202,14 @@ function typed(type: ValueType, v: unknown): boolean {
       return typeof v === "string" && isHex64(v);
     case "hex64n":
       return typeof v === "string" && (v === "none" || isHex64(v));
+    case "b64_16":
+      return typeof v === "string" && isB64_16(v);
     case "b64_32":
       return typeof v === "string" && isB64_32(v);
+    case "role":
+      return v === "writer" || v === "reader";
+    case "log_kind":
+      return isLogKind(v);
     case "origin":
       return typeof v === "string" && isOrigin(v);
     case "name":
@@ -216,26 +234,41 @@ export function isFlatStatement(statement: Uint8Array): boolean {
 }
 
 /** The canonical rendering of typed values: no white space, numbers in decimal, strings with nothing to escape. */
-function render(fields: readonly (readonly [string, ValueType])[], obj: Record<string, unknown>): string {
+function render(fields: readonly Field[], obj: Record<string, unknown>): string {
   const parts = fields.map(([k, type]) => (type === "v" || type === "int" || type === "ms" ? `"${k}":${String(obj[k])}` : `"${k}":"${String(obj[k])}"`));
   return `{${parts.join(",")}}`;
 }
 
 /**
- * The strict parse of a statement under `purpose` (spec 01 §5.1 steps 2–6): printable ASCII, a JSON object
- * with exactly the template's keys in its order, every value in its type, and a byte-identical canonical
- * rendering (`non_canonical` otherwise); then `v` must be 2 and `purpose` must name this purpose
- * (`bad_statement`). Neither template has a further rule of its own section here: card 0's zero `prev` is
- * the chain's `bad_prev`.
+ * The strict parse of a statement under `purpose` (spec 01 §5.1 steps 2–6): {@link parseTemplated} with the
+ * purpose's template; then `v` must be 2 and `purpose` must name this purpose (`bad_statement`). Neither
+ * template has a further rule of its own section here: card 0's zero `prev` is the chain's `bad_prev`.
  */
 export function parseStatement(purpose: ExtPurpose, statement: Uint8Array): Parsed<Values, ParseVerdict> {
+  const parsed = parseTemplated(statement, () => TEMPLATES[purpose]);
+  if (!parsed.ok) return parsed;
+  if (parsed.value.v !== 2 || parsed.value.purpose !== purpose) return { ok: false, verdict: "bad_statement" };
+  return parsed;
+}
+
+/**
+ * The strict parse of spec 01 §5.1 steps 2–5, for the template `templateOf` picks from the parsed object
+ * (null: no template fits, `non_canonical`): `bad_frame` for a length outside 2..1024; then printable ASCII,
+ * one flat JSON object with exactly the template's keys in its order, every value in its type, and a
+ * byte-identical canonical rendering (`non_canonical` otherwise). The caller checks `v`, the purpose literal
+ * and its section's template rules (`bad_statement`).
+ */
+export function parseTemplated(
+  statement: Uint8Array,
+  templateOf: (obj: Readonly<Record<string, unknown>>) => readonly Field[] | null,
+): Parsed<Values, ParseVerdict> {
   if (statement.length < MIN_STATEMENT_BYTES || statement.length > MAX_STATEMENT_BYTES) return { ok: false, verdict: "bad_frame" };
   let text = "";
   for (const b of statement) {
     if (b < 0x20 || b > 0x7e) return { ok: false, verdict: "non_canonical" };
     text += String.fromCharCode(b);
   }
-  // §2.2: no nesting, decided on the bytes before any general JSON parser sees the text (a parser that recurses once
+  // §2.2: no nesting, judged on the bytes before any general JSON parser sees the text (a parser that recurses once
   // per level can be made to overflow its stack by a statement of a thousand brackets: a crash, not a verdict).
   if (!isFlatStatement(statement)) return { ok: false, verdict: "non_canonical" };
   let obj: unknown;
@@ -245,36 +278,48 @@ export function parseStatement(purpose: ExtPurpose, statement: Uint8Array): Pars
     return { ok: false, verdict: "non_canonical" };
   }
   if (obj === null || typeof obj !== "object" || Array.isArray(obj)) return { ok: false, verdict: "non_canonical" };
-  const fields = TEMPLATES[purpose];
   const rec = obj as Record<string, unknown>;
+  const fields = templateOf(rec);
+  if (fields === null) return { ok: false, verdict: "non_canonical" };
   const keys = Object.keys(rec);
   if (keys.length !== fields.length || fields.some(([k], i) => keys[i] !== k)) return { ok: false, verdict: "non_canonical" };
   for (const [k, type] of fields) if (!typed(type, rec[k])) return { ok: false, verdict: "non_canonical" };
   if (render(fields, rec) !== text) return { ok: false, verdict: "non_canonical" };
-  if (rec.v !== 2 || rec.purpose !== purpose) return { ok: false, verdict: "bad_statement" };
   return { ok: true, value: rec as Values };
 }
 
+/** The three parts of a frame after its first five bytes, split and NOT verified. */
+export interface FrameParts {
+  readonly signerPub: Uint8Array;
+  readonly signature: Uint8Array;
+  readonly statement: Uint8Array;
+}
+
 /**
- * The whole §2 parse of `frame` by the helper for `purpose`, in §2.4's order (VR-8): `bad_frame` under 4
- * bytes; `unknown_format` for a wrong magic (version byte included), read before the length; `bad_frame` for
- * a length outside 103..1125, a reserved code, or another purpose than `purpose`; then the statement.
- * No signature is checked here.
+ * The §2.1 split of `frame` for the purpose `code`, in §2.4's order (VR-8): `bad_frame` under 4 bytes;
+ * `unknown_format` for a wrong magic (version byte included), read before the length; `bad_frame` for a
+ * length outside 103..1125, a reserved code, or another code than `code`. The statement is not looked at.
  */
-export function parseFrame(frame: Uint8Array, purpose: ExtPurpose): Parsed<ParsedFrame, ParseVerdict> {
+export function splitFrame(frame: Uint8Array, code: number): Parsed<FrameParts, ParseVerdict> {
   if (frame.length < 4) return { ok: false, verdict: "bad_frame" };
   if (MAGIC.some((b, i) => frame[i] !== b)) return { ok: false, verdict: "unknown_format" };
   if (frame.length < STATEMENT_OFFSET + MIN_STATEMENT_BYTES || frame.length > STATEMENT_OFFSET + MAX_STATEMENT_BYTES) {
     return { ok: false, verdict: "bad_frame" };
   }
-  if (frame[4] !== PURPOSE_CODES[purpose]) return { ok: false, verdict: "bad_frame" }; // reserved, or another purpose
-  const statement = frame.slice(STATEMENT_OFFSET);
-  const parsed = parseStatement(purpose, statement);
+  if (frame[4] !== code) return { ok: false, verdict: "bad_frame" }; // reserved, or another purpose
+  return { ok: true, value: { signerPub: frame.slice(5, 37), signature: frame.slice(37, STATEMENT_OFFSET), statement: frame.slice(STATEMENT_OFFSET) } };
+}
+
+/**
+ * The whole §2 parse of `frame` by the helper for `purpose`, in §2.4's order: {@link splitFrame}, then the
+ * statement. No signature is checked here.
+ */
+export function parseFrame(frame: Uint8Array, purpose: ExtPurpose): Parsed<ParsedFrame, ParseVerdict> {
+  const split = splitFrame(frame, PURPOSE_CODES[purpose]!);
+  if (!split.ok) return split;
+  const parsed = parseStatement(purpose, split.value.statement);
   if (!parsed.ok) return parsed;
-  return {
-    ok: true,
-    value: { purpose, signerPub: frame.slice(5, 37), signature: frame.slice(37, STATEMENT_OFFSET), statement, values: parsed.value },
-  };
+  return { ok: true, value: { purpose, ...split.value, values: parsed.value } };
 }
 
 /** The signed message M of §2.1. */

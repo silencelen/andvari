@@ -172,7 +172,8 @@ internal object IphoneVaultRows {
     const val SETTINGS_STORAGE_ITEMS = "$SETTINGS_STORAGE.items"
     const val SETTINGS_STORAGE_SHARED_VAULTS = "$SETTINGS_STORAGE.sharedVaults"
     const val SETTINGS_STORAGE_LINKS = "$SETTINGS_STORAGE.links"
-    const val SETTINGS_MORE = "vault.settings.more.notDrawn"
+    const val SETTINGS_OLD_DATA = "vault.settings.oldData"
+    const val SETTINGS_OLD_DATA_TRY_AGAIN = "vault.settings.oldData.tryAgain"
     const val SETTINGS_LOCK = "vault.settings.lock"
     const val SETTINGS_SIGN_OUT = "vault.settings.signOut"
     const val SETTINGS_SIGN_OUT_ASK = "vault.settings.signOutAsk"
@@ -284,9 +285,19 @@ internal object IphoneVaultRows {
         if (query.isNotEmpty()) form.typed(SEARCH, query)
     }
 
+    /**
+     * How a page of the open vault draws the presses of the server's card ([cardRows]): as the list draws them; drawn off
+     * where the person types an item's fields, so that no press of the card can drop what was typed there; or, in
+     * Settings, without the card's "Forget this server" where the server section draws that press itself.
+     */
+    private enum class CardPresses { ON, OFF, SETTINGS }
+
     private fun rows(form: IphoneForm, model: IphoneTrustModel, now: () -> AppSnapshot, actions: IphoneActions, read: InstanceCardState?): List<IphoneRow> {
         val s = now()
         val content = model.content.value
+        // Every page draws the server's card over the content's state read here, for the card read at the list read.
+        val handed = content?.state
+        fun top(presses: CardPresses = CardPresses.ON): List<IphoneRow> = above(form, model, s, actions, presses, handed, read)
         // The item's page, read from the content at every build: an item that is gone draws the list again.
         val onShow = model.itemOnShowDetail()
         // The list's opening while the list is the page on show; on any other page what its captured logins showed goes.
@@ -295,7 +306,7 @@ internal object IphoneVaultRows {
         // The import the content holds open stands first, in place of every other page of the open vault.
         val csvImport = content?.state?.csvImport
         if (content != null && csvImport != null) {
-            rows += above(form, model, s, actions)
+            rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneImportRows.rows(form, content.state, csvImport, actions)
             rows += lockPress(form, s, actions)
@@ -304,14 +315,16 @@ internal object IphoneVaultRows {
         // The export the content holds open stands next, in place of every other page of the open vault.
         val exporting = content?.state?.exporting
         if (content != null && exporting != null) {
-            rows += above(form, model, s, actions)
+            rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneExportRows.rows(form, exporting, model.exportOpeningNow(), model.exportFileMaking, model.exportFileRuns, actions)
             rows += lockPress(form, s, actions)
             return rows
         }
         if (content != null && onShow != null) {
-            rows += above(form, model, s, actions)
+            // An item's page with its editor open: the person types the item's fields there.
+            val editing = actions.itemOnShow?.takeIf { it.itemId == onShow.itemId }?.editor != null
+            rows += top(if (editing) CardPresses.OFF else CardPresses.ON)
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneItemRows.rows(form, content, onShow, s.busy, actions)
             rows += lockPress(form, s, actions)
@@ -320,7 +333,7 @@ internal object IphoneVaultRows {
         // A new item's editor of this opening stands in place of the search, the items and the Add.
         val adding = model.addingOnShow()
         if (content != null && adding != null) {
-            rows += above(form, model, s, actions)
+            rows += top(CardPresses.OFF)
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneItemNewRows.rows(form, content, adding, s.busy, actions)
             rows += lockPress(form, s, actions)
@@ -329,7 +342,7 @@ internal object IphoneVaultRows {
         // The Trash the content holds open stands in place of the search, the items and the Add.
         val trash = content?.state?.trash
         if (content != null && trash != null) {
-            rows += above(form, model, s, actions)
+            rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += trashRows(form, model, content.state, trash, s, actions)
             rows += lockPress(form, s, actions)
@@ -339,7 +352,7 @@ internal object IphoneVaultRows {
         // content holds its health view.
         val health = content?.state?.health
         if (content != null && health != null && model.healthOnShow()) {
-            rows += above(form, model, s, actions)
+            rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneHealthRows.rows(form, content.state, health, s, actions)
             return rows
@@ -347,14 +360,14 @@ internal object IphoneVaultRows {
         // The Settings page of this content stands in place of the search, the items and the Add.
         val account = s.account
         if (content != null && account != null && model.settingsOnShow()) {
-            rows += above(form, model, s, actions)
+            rows += top(CardPresses.SETTINGS)
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += settingsRows(form, model, account, s, content.state, model.backupSaid, actions)
             return rows
         }
         // The import's first page of this content stands in place of the search, the items and the Add.
         if (content != null && model.importSourceOnShow()) {
-            rows += above(form, model, s, actions)
+            rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneImportRows.sourceRows(form, model.importHelpOpen, model.importSourceSaid, s.busy, actions)
             rows += lockPress(form, s, actions)
@@ -362,8 +375,9 @@ internal object IphoneVaultRows {
         }
         // The Sharing page of this content stands in place of the search, the items and the Add, drawn from this snapshot.
         if (content != null && account != null && model.sharingOnShow()) {
-            rows += above(form, model, s, actions)
-            rows += openVaultLines(form, model, s, content.state, actions)
+            rows += top()
+            // As Android's Sharing screen: a read-only vault is said in its own block on this page, not above it.
+            rows += openVaultLines(form, model, s, content.state, actions, readOnlyAbove = false)
             rows += IphoneSharingRows.rows(form, account, actions)
             rows += lockPress(form, s, actions)
             return rows
@@ -375,7 +389,7 @@ internal object IphoneVaultRows {
         val searched = state?.items.orEmpty()
         val vault = effectiveVault(model.listVault, state?.vaults.orEmpty())
         val items = listView(searched, model.listByRecent, model.listKind, vault)
-        rows += above(form, model, s, actions, bare = true, handed = state, read = read)
+        rows += above(form, model, s, actions, CardPresses.ON, state, read)
         rows += openVaultLines(form, model, s, state, actions)
         if (state != null) rows += stateLines(form, model, state, rows.any { it.id == STOPPED }, s, actions)
         rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.PLAIN, false, false, false, true, null)
@@ -420,10 +434,13 @@ internal object IphoneVaultRows {
      * ([accountLines]), then the content's own notice with its Close ([contentNoticeRows]) where a content's [state]
      * stands. The list and every other page of the open vault draw these same rows under the same ids: a notice that
      * arrives while any page stands is drawn on that page, and as the pages share the list's key, a Close drawn on one
-     * page and pressed on another acts only as that page's Close of the same notice.
+     * page and pressed on another acts only as that page's Close of the same notice. The Sharing page alone leaves out
+     * the read-only vaults' lines ([readOnlyAbove] false): it says each in that vault's own block.
      */
-    private fun openVaultLines(form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, state: ContentState?, actions: IphoneActions): List<IphoneRow> {
-        val rows = ArrayList<IphoneRow>(accountLines(s))
+    private fun openVaultLines(
+        form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, state: ContentState?, actions: IphoneActions, readOnlyAbove: Boolean = true,
+    ): List<IphoneRow> {
+        val rows = ArrayList<IphoneRow>(accountLines(s, readOnlyAbove))
         if (state != null) rows += contentNoticeRows(form, model, state, actions)
         return rows
     }
@@ -433,13 +450,13 @@ internal object IphoneVaultRows {
      * the shared code's words: while live updates are not connected, the line the shared code hands for it
      * ([io.silencelen.andvari.core.app.LiveUpdates.line]); then, in the vaults' order, the line of each vault that is
      * read only here while a move's deletion of it waits ([io.silencelen.andvari.core.app.SharedVaultRow.readOnlyLine]),
-     * its id numbered by its place among those lines, never the vault's id or name.
+     * its id numbered by its place among those lines, never the vault's id or name; those only where [readOnly] holds.
      */
-    private fun accountLines(s: AppSnapshot): List<IphoneRow> {
+    private fun accountLines(s: AppSnapshot, readOnly: Boolean): List<IphoneRow> {
         val a = s.account ?: return emptyList()
         val rows = ArrayList<IphoneRow>()
         a.liveUpdates.line?.let { rows += IphoneRow.Line(LIVE_UPDATES, IphoneSentences.line(it), IphoneLineLook.QUIET) }
-        a.vaults.mapNotNull { it.readOnlyLine }.forEachIndexed { i, line ->
+        if (readOnly) a.vaults.mapNotNull { it.readOnlyLine }.forEachIndexed { i, line ->
             rows += IphoneRow.Line("$READ_ONLY.$i", IphoneSentences.line(line), IphoneLineLook.QUIET)
         }
         return rows
@@ -681,8 +698,9 @@ internal object IphoneVaultRows {
      * a jump of the server's counter, the note that the settings that ask the server are left out; the server's policy
      * ([policyLines]); the section Vault backup: its title, the answer of its last press [said] where there is one, in the
      * error look, and its two presses, enabled as [backupEnabled] says; the account's space on its server ([storageRows]),
-     * only while the content's [state] holds meters the server served; the card AutoFill ([IphoneAutofillRows]); one quiet line for the sections not drawn yet; a
-     * Lock as the list's; and the lock screen's sign-out ([IphoneLockRows.signOut]), its press or its question, enabled
+     * only while the content's [state] holds meters the server served; the card AutoFill ([IphoneAutofillRows]); the cards
+     * that follow it; the note that old data is still on this device with its Try again ([oldDataRows]); a Lock as the
+     * list's; and the lock screen's sign-out ([IphoneLockRows.signOut]), its press or its question, enabled
      * only while neither the engine nor the content ([state]) is busy.
      */
     private fun settingsRows(form: IphoneForm, model: IphoneTrustModel, account: AccountSnapshot, s: AppSnapshot, state: ContentState, said: IphoneText?, actions: IphoneActions): List<IphoneRow> {
@@ -715,13 +733,31 @@ internal object IphoneVaultRows {
         rows += IphoneQuickUnlockRows.rows(form, model, account.quickUnlock, s, contentBusy, actions)
         if (IphoneTwoStepRows.offered(account)) rows += IphoneTwoStepRows.rows(form, model, account.twoStep, s, contentBusy, actions)
         if (IphoneDevicesRows.offered(account)) rows += IphoneDevicesRows.rows(form, model, account.devices, s, contentBusy, actions)
-        rows += IphoneRow.Line(SETTINGS_MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         if (model.passwordChangeOffered(account)) rows += IphonePassChangeRows.rows(form, model, s, actions)
         if (IphoneRecoveryRows.offered(account)) rows += IphoneRecoveryRows.rows(form, model, account.recovery, s, contentBusy, actions)
         if (IphoneDeletionRows.offered(account)) rows += IphoneDeletionRows.rows(form, model, account.deletion, s, contentBusy, actions)
+        rows += oldDataRows(form, s, actions)
         rows += lockPress(form, s, actions, SETTINGS_LOCK)
         rows += IphoneLockRows.signOut(form, SETTINGS_SIGN_OUT, SETTINGS_SIGN_OUT_ASK, !s.busy && !contentBusy, actions, state, s.busy)
         return rows
+    }
+
+    /**
+     * Where Android's Settings draws it, after its sections and before the Lock: while old stores the first-launch wipe
+     * could not delete are still there ([AppSnapshot.oldData]) and the person was told already (not [io.silencelen.andvari.core.app.OldDataLeft.tellNow]),
+     * the note that says so, plain, and its quiet Try again ([IphoneActions.retryOldDataRemoval]), enabled only while the
+     * engine is not busy. Nothing otherwise.
+     */
+    private fun oldDataRows(form: IphoneForm, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val old = s.oldData ?: return emptyList()
+        if (old.tellNow) return emptyList()
+        return listOf(
+            IphoneRow.Line(SETTINGS_OLD_DATA, IphoneText.Plain(IphoneApproved.OLD_DATA_NOT_REMOVED_TITLE), IphoneLineLook.PLAIN),
+            form.press(SETTINGS_OLD_DATA_TRY_AGAIN, IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.QUIET, !s.busy, false, emptyList()) { _, run ->
+                actions.retryOldDataRemoval()
+                run.done()
+            },
+        )
     }
 
     /**
@@ -772,7 +808,7 @@ internal object IphoneVaultRows {
     }
 
     /** The section Vault backup's presses are enabled, as Android's: nothing is busy and no export is open. */
-    internal fun backupEnabled(appBusy: Boolean, state: ContentState): Boolean = !appBusy && !state.busy && state.exporting == null
+    internal fun backupEnabled(appBusy: Boolean, state: ContentState): Boolean = !appBusy && !state.busy && state.exporting == null && state.csvImport == null
 
     /**
      * Settings' section about the account's space on its server, as Android's card: its title, then the four meters in
@@ -1125,9 +1161,9 @@ internal object IphoneVaultRows {
         ItemText.label(host) + (if (username.isEmpty()) "" else "  ·  " + ItemText.label(username))
 
     /**
-     * What needs the person above the search, in the phone's order: the server's card ([cardRows]; [bare] where the vault's
-     * own page is drawn with nothing over it, for the content's state [handed] and the card [read] at the list read, whose
-     * presses act only on that card); the line of a stopped server ([stoppedLine]); the lines of a copy stopped at a jump of the server's change counter, where
+     * What needs the person above the search, in the phone's order: the server's card ([cardRows], its presses drawn as
+     * [presses] says, for the content's state [handed] and the card [read] at the list read, whose presses act only on
+     * that card); the line of a stopped server ([stoppedLine]); the lines of a copy stopped at a jump of the server's change counter, where
      * [restoredStopSaid] holds; the line of a link this account could not use, with the quiet press that puts it away
      * ([IphoneActions.dismissLinkNotUsed]), enabled only while the engine is not busy; the card of a kit due after a
      * server's move ([kitAfterMoveRows]) and the offers to finish unfinished moves, in the snapshot's order
@@ -1140,15 +1176,15 @@ internal object IphoneVaultRows {
         model: IphoneTrustModel,
         s: AppSnapshot,
         actions: IphoneActions,
-        bare: Boolean = false,
-        handed: ContentState? = null,
-        read: InstanceCardState? = null,
+        presses: CardPresses,
+        handed: ContentState?,
+        read: InstanceCardState?,
     ): List<IphoneRow> {
         val a = s.account ?: return emptyList()
         val instance = s.instance
         val card = instance?.card
         val rows = ArrayList<IphoneRow>()
-        if (instance != null) rows += cardRows(form, model, instance, s, actions, bare, handed, read)
+        if (instance != null) rows += cardRows(form, model, instance, s, actions, presses, handed, read)
         stoppedLine(model, s, a)?.let { rows += IphoneRow.Line(STOPPED, it, IphoneLineLook.ERROR) }
         if (restoredStopSaid(a.serverStopped, a.signedOutByServer, card)) {
             a.restoredStop.forEachIndexed { i, line -> rows += IphoneRow.Line("$RESTORED.$i", IphoneSentences.line(line), IphoneLineLook.ERROR) }
@@ -1574,21 +1610,20 @@ internal object IphoneVaultRows {
         n.names?.let { rows += IphoneRow.Line("$at.person", IphoneText.Plain(IphoneSharingRows.personLine(it)), IphoneLineLook.PLAIN) }
         if (model.waitingActs() == null) return rows
         model.waitingNoticeSaid(n)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
-        if (undoDrawn(n)) {
-            val label = when (n.undo) {
+        val undo = n.undo
+        if (undo != null && undoDrawn(n)) {
+            // Every kind has its label, with no fallback: a new kind does not compile until it has one.
+            val label = when (undo) {
                 WaitingUndo.RESTORE_VAULT -> IphoneSentences.placeholder(IphonePlaceholder.VAULT_RESTORE)
                 WaitingUndo.CANCEL_OFFER -> IphoneSentences.placeholder(IphonePlaceholder.VAULT_CANCEL_OFFER)
                 WaitingUndo.REMOVE_MEMBER -> IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER)
                 WaitingUndo.CHANGE_ROLE_BACK -> IphoneSentences.placeholder(IphonePlaceholder.ROLE_CHANGE_CONFIRM)
                 WaitingUndo.ADD_MEMBER -> IphoneText.ph(IphonePlaceholder.VAULT_ADD_THIS_PERSON, n.names?.let { IphoneSharingRows.personLine(it) } ?: CopyKey.MEMBER_UNVERIFIED.english)
-                else -> null
             }
-            val asks = n.undo == WaitingUndo.REMOVE_MEMBER || n.undo == WaitingUndo.CHANGE_ROLE_BACK
+            val asks = undo == WaitingUndo.REMOVE_MEMBER || undo == WaitingUndo.CHANGE_ROLE_BACK
             // The undos on a member, the addition back among them, act only from the bare vault list.
-            val onMember = asks || n.undo == WaitingUndo.ADD_MEMBER
-            if (label == null) {
-                rows += IphoneRow.Line("$at.undo.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
-            } else if (asks && model.waitingUndoAsked(n)) {
+            val onMember = asks || undo == WaitingUndo.ADD_MEMBER
+            if (asks && model.waitingUndoAsked(n)) {
                 rows += waitingUndoAskRow(form, n, "$at.undo.ask", label, number, actions, !s.busy && free)
             } else {
                 rows += form.press("$at.undo", label, null, IphonePressStyle.QUIET, !s.busy && free && (!onMember || model.waitingMemberUndoOpens()), false, emptyList()) { _, run ->
@@ -1697,7 +1732,7 @@ internal object IphoneVaultRows {
 
     /**
      * The server's card as the changed server's screen draws it, its titles, bodies and lines, with the same texts and
-     * looks. Where the vault's own page is drawn with nothing over it ([bare]): for a card that is stopped or damaged,
+     * looks, and its presses, as Android draws them above every page of the open vault: for a card that is stopped or damaged,
      * "Forget this server" with its question ([IphoneAskRows.forgetServer], over the content's state [handed]), its press
      * enabled only where the question would open ([IphoneTrustModel.forgetServerOpens]); for a move to an address this
      * device already holds, after its title and body, "Forget the server at the new address"
@@ -1710,7 +1745,10 @@ internal object IphoneVaultRows {
      * change of kind, the gate as that screen draws it ([IphoneServerRows.kindChangeRows]), its "answer now" held for one
      * round of put-off cards ([IphoneTrustModel.putOffRound]). These presses act only while the card on show is the very
      * object [read] at the list read: a tap made after the engine put another card in its place asks nothing, and the
-     * list is read again. Anywhere else one quiet line stands in the presses' place.
+     * list is read again. Where [presses] is [CardPresses.OFF] (a page on which the person types an item's fields) every
+     * press stands drawn off and no question of the card is drawn open, so that nothing typed there can be lost by a press
+     * of the card; where it is [CardPresses.SETTINGS] the card leaves "Forget this server" of a move to Settings' server
+     * section, which draws that press itself, so that one question and one yes stand on the page.
      */
     private fun cardRows(
         form: IphoneForm,
@@ -1718,13 +1756,14 @@ internal object IphoneVaultRows {
         instance: InstanceSnapshot,
         s: AppSnapshot,
         actions: IphoneActions,
-        bare: Boolean,
+        presses: CardPresses,
         handed: ContentState?,
         read: InstanceCardState?,
     ): List<IphoneRow> {
         val card = instance.card
         val origin = instance.label.origin
         val round = model.putOffRound(s)
+        val off = presses == CardPresses.OFF
         val rows = ArrayList<IphoneRow>()
         when (card) {
             is InstanceCardState.Withheld -> rows += cardLine(IphoneText.of(card.line))
@@ -1735,25 +1774,19 @@ internal object IphoneVaultRows {
                 if (card.alreadyPinnedThere) {
                     rows += IphoneRow.Title("$CARD.title", IphoneText.Plain(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_TITLE), false, false)
                     rows += IphoneRow.Line("$CARD.body", IphoneText.approved(IphoneApproved.CARD_MOVE_NOT_FOLLOWED_BODY, card.toOrigin), IphoneLineLook.PLAIN)
-                    if (bare) {
-                        val same = card === read
-                        rows += IphoneAskRows.forgetOtherServer(card, s, CARD_FORGET_OTHER, form, actions, content = handed, opens = same && model.forgetOtherOpens(card))
-                        rows += IphoneAskRows.forgetServer(instance, s, CARD_FORGET, form, actions, quiet = false, settings = handed, opens = same && model.forgetServerOpens(instance))
-                        return rows
+                    val same = card === read && !off
+                    rows += IphoneAskRows.forgetOtherServer(card, s, CARD_FORGET_OTHER, form, actions, content = handed, opens = same && model.forgetOtherOpens(card), off = off)
+                    if (presses != CardPresses.SETTINGS) {
+                        rows += IphoneAskRows.forgetServer(instance, s, CARD_FORGET, form, actions, quiet = false, settings = handed, opens = same && model.forgetServerOpens(instance), off = off)
                     }
-                } else if (bare) {
-                    val enabled = !s.busy && handed?.busy != true && card === read
+                } else {
+                    val enabled = !off && !s.busy && handed?.busy != true && card === read
                     rows += form.press("$CARD_FOLLOW.${moveMark(card)}", IphoneSentences.placeholder(IphonePlaceholder.FOLLOW_MOVE), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
                         actions.followMove(card) { run.done() }
                     }
-                    return rows
                 }
             }
-            is InstanceCardState.KindChanged -> if (bare) {
-                return rows + IphoneServerRows.kindChangeRows(form, actions, card, card === read, s.busy, CARD, ".$round")
-            } else if (card.putOff) {
-                rows += IphoneRow.Line("$CARD.putOff", IphoneSentences.placeholder(IphonePlaceholder.KIND_CHANGE_PUT_OFF), IphoneLineLook.PLAIN)
-            }
+            is InstanceCardState.KindChanged -> rows += IphoneServerRows.kindChangeRows(form, actions, card, card === read && !off, s.busy, CARD, ".$round")
             is InstanceCardState.Stopped -> rows += IphoneRow.Line("$CARD.line", IphoneText.of(CopyKey.CARD_FORK), IphoneLineLook.ERROR)
             is InstanceCardState.Damaged -> {
                 rows += IphoneRow.Title("$CARD.title", IphoneText.Plain(IphoneApproved.CARD_RECORD_DAMAGED_TITLE), false, false)
@@ -1761,13 +1794,9 @@ internal object IphoneVaultRows {
             }
             else -> Unit
         }
-        val ended = card is InstanceCardState.Stopped || card is InstanceCardState.Damaged
-        if (ended && bare) {
-            rows += IphoneAskRows.forgetServer(instance, s, CARD_FORGET, form, actions, quiet = false, settings = handed, opens = model.forgetServerOpens(instance))
-            return rows
+        if (card is InstanceCardState.Stopped || card is InstanceCardState.Damaged) {
+            rows += IphoneAskRows.forgetServer(instance, s, CARD_FORGET, form, actions, quiet = false, settings = handed, opens = card === read && !off && model.forgetServerOpens(instance), off = off)
         }
-        val pressed = ended || card is InstanceCardState.Moved || card is InstanceCardState.KindChanged
-        if (pressed) rows += IphoneRow.Line("$CARD.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
     }
 

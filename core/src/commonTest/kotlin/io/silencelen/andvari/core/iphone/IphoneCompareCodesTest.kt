@@ -475,7 +475,7 @@ class IphoneCompareCodesTest {
         for (id in b.comparePresses()) for (c in people) assertFalse(id.contains(c.userId) || id.contains(c.label), id)
         val ids = b.ids()
         assertEquals(ids.indexOf(IphoneSharingRows.LINKS) - 1, ids.indexOf("$COMPARE_AT.${numbers.last()}"), "the group stands just before the links' press")
-        assertEquals(ids.indexOf(IphoneSharingRows.MORE) - 1, ids.indexOf(IphoneSharingRows.LINKS), "then the page's last line")
+        assertTrue(ids.none { it.startsWith("vault.sharing.") && it.endsWith(".notDrawn") }, "no quiet line of the page: $ids")
         assertFalse(IphoneSharingRows.PEOPLE_OPEN in ids, "the people's press stands before the links' press only while the contacts are not open: $ids")
         // One ask while it is awaited.
         val first = offered.first()

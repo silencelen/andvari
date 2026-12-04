@@ -162,7 +162,6 @@ class IphoneSharingPageTest {
         const val BACK = "vault.sharing.back"
         const val TITLE = "vault.sharing.title"
         const val VAULTS_TITLE = "vault.sharing.vaults.title"
-        const val MORE = "vault.sharing.more.notDrawn"
         const val DAY_MS = 1_800_000_000_000L
 
         fun withVaults(a: AccountSnapshot, rows: List<SharedVaultRow>) = AccountSnapshot(
@@ -256,8 +255,8 @@ class IphoneSharingPageTest {
         val sharedVault = IphoneText.ph(IphonePlaceholder.LIST_SHARED_VAULT).shown()
         assertEquals("$sharedVault · reader", role.text.shown())
         assertEquals(sharedVault, b.line(IphoneSharingRows.vaultRowId("v-1", IphoneSharingRows.ROLE)).text.shown(), "no role")
-        assertEquals(listOf(IphoneSharingRows.PEOPLE_OPEN, IphoneSharingRows.LINKS, MORE, IphoneVaultRows.LOCK), page.takeLast(4), "the people's press, the links' press, the line last, then the list's Lock: $page")
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, ph(b.line(MORE).text, "more").placeholder)
+        assertEquals(listOf(IphoneSharingRows.PEOPLE_OPEN, IphoneSharingRows.LINKS, IphoneVaultRows.LOCK), page.takeLast(3), "the people's press, the links' press, then the list's Lock: $page")
+        assertTrue(page.none { it.startsWith("vault.sharing.") && it.endsWith(".notDrawn") }, "no quiet line of the page: $page")
         b.crashes.none()
     }
 
@@ -268,7 +267,7 @@ class IphoneSharingPageTest {
         b.api.shared = emptyList()
         b.seen()
         b.open()
-        assertEquals(listOf(BACK, TITLE, VAULTS_TITLE, IphoneSharingRows.CREATE_NAME, IphoneSharingRows.CREATE, IphoneSharingRows.DELETED_OPEN, IphoneSharingRows.PEOPLE_OPEN, IphoneSharingRows.LINKS, MORE), b.page().map { it.id }.filter { it != IphoneVaultRows.LOCK })
+        assertEquals(listOf(BACK, TITLE, VAULTS_TITLE, IphoneSharingRows.CREATE_NAME, IphoneSharingRows.CREATE, IphoneSharingRows.DELETED_OPEN, IphoneSharingRows.PEOPLE_OPEN, IphoneSharingRows.LINKS), b.page().map { it.id }.filter { it != IphoneVaultRows.LOCK })
         b.crashes.none()
     }
 

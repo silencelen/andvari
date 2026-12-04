@@ -7648,8 +7648,8 @@ class IphoneTrustModel(
 
     /**
      * The page the question "Forget this server" or "Forget the server at the new address" is drawn on while the vault
-     * is open (Settings, or the vault's own page with nothing over it for a stopped or damaged server's card and for a
-     * move to an address this device already holds) stops being the page drawn by a step of this model's own, which need
+     * is open (Settings, or, for a stopped or damaged server's card and for a move to an address this device already
+     * holds, any page of the open vault on which the card draws it) stops being the page drawn by a step of this model's own, which need
      * not hand a new snapshot to follow, or the content it was drawn over goes: the question closes now, so that it never
      * stands undrawn and comes back with its hold spent. Every caller runs with the vault open or leaving it; the
      * server-changed screen before sign-in, which draws both questions too, is never under one of these steps.
@@ -8179,6 +8179,44 @@ class IphoneTrustModel(
         }
         job.invokeOnCompletion { if (devicesAsking === mark) devicesAsking = null }
         return job
+    }
+
+    /**
+     * Try again on the first notice that old data is still on this device, or on Settings' note of it: the engine
+     * deletes the old stores once more ([AppApi.retryOldDataRemoval]) for the notice the snapshot holds now, as a plain
+     * act, as Android's press calls it. Only while the engine is not busy and either the notice stands (the person is
+     * still to be told, [io.silencelen.andvari.core.app.OldDataLeft.tellNow]: it is drawn above every screen) or the
+     * Settings page stands with nothing over it and the snapshot holds old stores the person was told of already (the
+     * note is drawn); otherwise nothing is asked.
+     */
+    internal fun retryOldData() {
+        val s = snapshotOrNull() ?: return
+        val old = s.oldData ?: return
+        if (s.busy) return
+        if (!old.tellNow) {
+            settingsDrawn() ?: return
+            if (!IphoneVaultRows.shows(placeOf(s), s)) return
+        }
+        act { retryOldDataRemoval(old) }
+    }
+
+    /** The notice of old data the engine took the person's Continue for: no second Continue is passed on for it. */
+    private var oldDataAcknowledged: io.silencelen.andvari.core.app.OldDataLeft? = null
+
+    /**
+     * Continue on the first notice that old data is still on this device: the engine is told the person was told
+     * ([AppApi.acknowledgeOldData]) of the notice the snapshot holds now, as a plain act, as Android's press calls it.
+     * Only while that notice stands (the person is still to be told), it was not passed on already and the engine is not
+     * busy; otherwise nothing is asked.
+     */
+    internal fun acknowledgeOldData() {
+        val s = snapshotOrNull() ?: return
+        val old = s.oldData ?: return
+        if (!old.tellNow || s.busy || old === oldDataAcknowledged) return
+        act {
+            acknowledgeOldData(old)
+            oldDataAcknowledged = old
+        }
     }
 
     /**
@@ -11970,18 +12008,38 @@ class IphoneTrustModel(
 
     /**
      * While the vault is open, the page "Forget this server" for [instance] is drawn on, with the content handed now and
-     * its state: for a card that is stopped or damaged, the vault's own page with nothing over it ([vaultPageDrawn]), where
-     * the card draws it; for a move to an address this device already holds, that same page, where the card draws it
-     * too, or else the Settings page ([settingsDrawn]); for any other card, the Settings page, whose server section draws
-     * it; null while none of these is the page drawn.
+     * its state: for a card that is stopped or damaged, and for a move to an address this device already holds, any page
+     * of the open vault on which the card's presses act ([cardPageDrawn]: the card draws it there, or in Settings, for a
+     * move, the server section); for any other card, the Settings page ([settingsDrawn]), whose server section draws it;
+     * null while none of these is the page drawn.
      */
     private fun forgetServerPage(instance: InstanceSnapshot): Pair<GuardedContent, ContentState>? {
         val card = instance.card
         return when {
-            card is InstanceCardState.Stopped || card is InstanceCardState.Damaged -> vaultPageDrawn()
-            card is InstanceCardState.Moved && card.alreadyPinnedThere -> vaultPageDrawn() ?: settingsDrawn()
+            card is InstanceCardState.Stopped || card is InstanceCardState.Damaged -> cardPageDrawn()
+            card is InstanceCardState.Moved && card.alreadyPinnedThere -> cardPageDrawn()
             else -> settingsDrawn()
         }
+    }
+
+    /**
+     * The content handed now with its state, while a page of the open vault stands on which the server's card draws its
+     * presses on: the vault's own page or any page over it, with no screen of the engine over the vault's pages; null
+     * while the person types an item's fields (a new item's editor, or an item's editor on its page), where the card's
+     * presses are drawn off so that nothing typed there can be lost by one of them.
+     */
+    private fun cardPageDrawn(): Pair<GuardedContent, ContentState>? {
+        if (adding != null || itemFlow.value?.editor != null) return null
+        val s = snapshotOrNull() ?: return null
+        if (!IphoneVaultRows.shows(placeOf(s), s)) return null
+        val shown = listedContent() ?: return null
+        val state = try {
+            shown.state
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        return shown to state
     }
 
     /**
@@ -12014,7 +12072,8 @@ class IphoneTrustModel(
         val asked = forgetServerAskFlow.value ?: return false
         if (asked.check?.backupOffered != true) return false
         val s = snapshotOrNull() ?: return false
-        return s.phase == AppPhase.UNLOCKED && asked.link == null && forgetServerOnShow(s, asked.instance, null) && vaultPageDrawn() != null
+        val state = cardPageDrawn()?.second ?: return false
+        return s.phase == AppPhase.UNLOCKED && asked.link == null && forgetServerOnShow(s, asked.instance, null) && state.exporting == null && state.csvImport == null
     }
 
     /**
@@ -12213,7 +12272,7 @@ class IphoneTrustModel(
         AppPhase.UNLOCKED -> if (link != null) {
             link.instance.card === card && openedChangedOnShow(s) === link
         } else {
-            s.instance?.card === card && IphoneVaultRows.shows(placeOf(s), s) && vaultPageDrawn() != null
+            s.instance?.card === card && IphoneVaultRows.shows(placeOf(s), s) && cardPageDrawn() != null
         }
         else -> false
     }
@@ -12228,7 +12287,7 @@ class IphoneTrustModel(
      * the engine's own busy holds its presses there.
      */
     private fun forgetOtherContentBusy(s: AppSnapshot, link: OpenedInvite.ServerChanged?): Boolean =
-        s.phase == AppPhase.UNLOCKED && link == null && vaultPageDrawn()?.second?.busy != false
+        s.phase == AppPhase.UNLOCKED && link == null && cardPageDrawn()?.second?.busy != false
 
     /**
      * The press "Forget the server at the new address" for [card] would open its question now

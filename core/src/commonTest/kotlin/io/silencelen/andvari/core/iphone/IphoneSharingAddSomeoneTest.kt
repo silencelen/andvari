@@ -436,7 +436,7 @@ class IphoneSharingAddSomeoneTest {
         val screen = assertNotNull(b.api.members)
         val page = b.ids()
         assertEquals(page.indexOf(IphoneSharingRows.PEOPLE_OPEN) + 1, page.indexOf(IphoneSharingRows.LINKS), "the people's press, then the links' press: $page")
-        assertEquals(page.indexOf(IphoneSharingRows.MORE) - 1, page.indexOf(IphoneSharingRows.LINKS), "then the page's last line: $page")
+        assertTrue(page.none { it.startsWith("vault.sharing.") && it.endsWith(".notDrawn") }, "no quiet line of the page: $page")
         b.actions.closeSharing()
         b.seen()
         b.api.members = screen

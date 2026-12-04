@@ -150,7 +150,6 @@ class IphoneSharingCreateTest {
     private companion object {
         const val SHARING = "vault.sharing"
         const val BACK = "vault.sharing.back"
-        const val MORE = "vault.sharing.more.notDrawn"
         const val NAME = "vault.sharing.create.name"
         const val CREATE = "vault.sharing.create"
     }
@@ -167,7 +166,7 @@ class IphoneSharingCreateTest {
         assertEquals(1, ids.count { it == NAME }, "$ids")
         assertEquals(1, ids.count { it == CREATE }, "$ids")
         assertEquals(ids.indexOf(NAME) + 1, ids.indexOf(CREATE), "the press after the field: $ids")
-        assertEquals(ids.indexOf(CREATE) + 4, ids.indexOf(MORE), "the last line after the press, the recently deleted press, the press that opens the people and the links' press: $ids")
+        assertTrue(ids.none { it.startsWith("vault.sharing.") && it.endsWith(".notDrawn") }, "no quiet line of the page: $ids")
         assertEquals(IphoneSharingRows.PEOPLE_OPEN, ids[ids.indexOf(CREATE) + 2], "$ids")
         assertEquals(IphoneSharingRows.LINKS, ids[ids.indexOf(CREATE) + 3], "$ids")
         assertEquals(IphoneSharingRows.DELETED_OPEN, ids[ids.indexOf(CREATE) + 1], "$ids")

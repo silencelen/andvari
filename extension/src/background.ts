@@ -5510,45 +5510,31 @@ async function activePageHost(): Promise<string | null> {
 /**
  * The build that moved to the app's vault retires the session an earlier Safari build signed in with: its tokens,
  * quick-unlock record, cached wraps and item homes, for EVERY server it ever used (every `ns.<originKey>.` prefix in
- * the store, and the origin in effect at start). The local erase is immediate and comes first. The server-side revoke
- * may not be possible yet (offline, or a server awaiting confirmation): the token pair is then kept, alone, in the
- * trusted store, and the revoke is tried again at every worker start until the server confirms it or says the
- * session is already dead. The marker is set only then.
+ * the store, and the origin in effect at start), and the token pair an earlier version of this retirement kept so as
+ * to end the session at its server. Everything is erased here, on the device, and NOTHING is sent: this build pins no
+ * server card, so no address can be checked before a token goes to it, and a pair sent unchecked could reach another
+ * server answering at that address. The session is left to run out on the server. The marker is set once the erase
+ * has landed; a store that did not answer leaves it unset, and the next start erases again.
  */
 async function retireOwnSession(): Promise<void> {
   const DONE = "safari.ownSessionRetired";
   const OWED = "safari.ownSessionRevokeOwed";
   try {
     const got = await trusted.get(null);
-    if (got[DONE] === true) return;
-    const originAtStart = serverUrl;
+    if (got[DONE] === true && !(OWED in got)) return;
     const keys = new Set<string>([currentOriginKey]);
     for (const k of Object.keys(got)) {
       const m = /^ns\.([0-9a-f]{16})\./.exec(k);
       if (m) keys.add(m[1]!);
     }
-    // The erase, now: the lock hands back the pair it saw, which is all the revoke needs.
-    const seen: { tokens?: TokenPair } = {};
-    await doLock("signout", seen);
+    // The erase, now. The pair the lock saw is dropped with the rest: it is not kept, and it is not sent.
+    await doLock("signout");
     void clearBioCred();
     for (const k of keys) await purgeOriginNamespace(k);
-    let owed = got[OWED] as { origin?: unknown; access?: unknown; refresh?: unknown } | undefined;
-    if (seen.tokens?.access) {
-      owed = { origin: originAtStart, access: seen.tokens.access, refresh: seen.tokens.refresh };
-      await trusted.set({ [OWED]: owed });
-    }
-    if (owed !== undefined && typeof owed.origin === "string" && typeof owed.access === "string") {
-      if (dialBlock !== null) return; // A16 review R4: nothing is dialed while a server is pending; the revoke stays owed
-      const revoker = new AndvariApi(owed.origin, chrome.runtime.getManifest().version);
-      revoker.setTokens(owed.access, typeof owed.refresh === "string" ? owed.refresh : null);
-      const revoked = await Promise.race([revoker.logout(), delay(5000).then(() => false)]);
-      revoker.setTokens(null, null);
-      if (!revoked) return; // not confirmed: the pair stays owed, and the next start tries again
-      await trusted.remove(OWED);
-    }
+    await trusted.remove(OWED);
     await trusted.set({ [DONE]: true });
   } catch {
-    /* the store did not answer: the next worker start tries again */
+    /* the store did not answer: the next worker start erases again, and still sends nothing */
   }
 }
 /** Settles once the retirement has run for this worker life (done, or owed again). Resolved at once in other builds. */

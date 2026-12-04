@@ -180,7 +180,7 @@ export function unlockErrorMessage(code: UnlockCode | undefined, email?: string)
 export const SERVER_FORK =
   "This server's identity changed in a way andvari can't verify. Don't continue. If you trust the operator, ask them what happened.";
 
-/** PLACEHOLDER: `remade_account`, the sign-in refused because this extension knows the address
+/** Approved wording: `remade_account`, the sign-in refused because this extension knows the address
  *  {0} at this server as another account. Must say: andvari stopped and nothing was changed; the two possibilities in
  *  plain words (the account under this address was deleted and made again, and the extension still remembers the earlier
  *  one; or the server is not giving this extension the account it knows, and then something is wrong with the server
@@ -189,12 +189,12 @@ export const SERVER_FORK =
  *  the line) lets this extension take the new account; and, if the account was NOT
  *  deleted and made again, forgetting means trusting whatever account the server serves under this address from now on. */
 export const REMADE_ACCOUNT =
-  "⟦This extension knows {0} on this server as another account, so andvari stopped and nothing was changed. Either the account was deleted and made again, and the extension still remembers the earlier one; or the server isn't giving this extension the account it knows, and then something is wrong with the server and nothing should be forgotten. You know which: you, or the operator with your knowledge, deleted the account and made it again. If it was, forget the earlier account on this device. If it wasn't, forgetting means trusting whatever account the server gives under this address from now on.⟧";
+  "This device knows {0} on this server as another account, so andvari stopped and nothing was changed. Either the account under this address was deleted and made again, and this device still remembers the earlier one. Or the server isn't giving this device the account it knows: then something is wrong with the server, and nothing should be forgotten. You know which: you, or the operator with your knowledge, deleted the account and made it again. If it was, choose Forget the earlier account on this device. If it wasn't, forgetting means this device trusts whatever account the server gives it under this address from now on.";
 
-/** PLACEHOLDER: the offer's button below REMADE_ACCOUNT. Must say: Forget the earlier account on
+/** Approved wording: the offer's button below REMADE_ACCOUNT. Must say: Forget the earlier account on
  *  this device. */
-export const FORGET_EARLIER_OFFER = "⟦Forget the earlier account on this device⟧";
-/** PLACEHOLDER: the second confirmation of FORGET_EARLIER_OFFER; {0} the address. Must say: this extension forgets the
+export const FORGET_EARLIER_OFFER = "Forget the earlier account on this device";
+/** Approved wording: the second confirmation of FORGET_EARLIER_OFFER; {0} the address. Must say: this extension forgets the
  *  earlier account under {0} on this server: which account the address is, and what it keeps of that account here (where
  *  its items live, its cached keys, what it remembers of its account state, this browser's device record for the address,
  *  and quick unlock where it is set up for that account); it keeps no changes of that account waiting to be sent (each
@@ -202,31 +202,31 @@ export const FORGET_EARLIER_OFFER = "⟦Forget the earlier account on this devic
  *  signs in next; it cannot be undone; the server's identity stays checked as before; and if the account was NOT deleted
  *  and made again, forgetting means trusting whatever account the server serves under this address from now on. */
 export const FORGET_EARLIER_CONFIRM =
-  "⟦This extension will forget the earlier account under {0} on this server: which account the address is, where its items live, its cached keys, what it remembers of its account state, this browser's device record for the address, and quick unlock if it's set up for that account. It holds no changes of that account waiting to be sent. A login you asked to save while the extension was locked is saved in the account that signs in next. This can't be undone. The server is still checked as before. If the account wasn't deleted and made again, forgetting means trusting whatever account the server gives under this address from now on.⟧";
-/** PLACEHOLDER: the button that carries out FORGET_EARLIER_CONFIRM. Must say: forget it (the earlier account). */
-export const FORGET_EARLIER_CONFIRM_BUTTON = "⟦Forget it⟧";
-/** PLACEHOLDER: said where a click on FORGET_EARLIER_CONFIRM_BUTTON came within a second of the confirmation appearing
+  "This device forgets the earlier account under {0}. It forgets which account this address belongs to and what this extension keeps of that account: where its items are kept, its keys, what it remembers of the account, this browser's place among the account's devices, and quick unlock if it's set up for that account. No change of that account waits here to be sent: each save is sent at once. A login you asked to save while the extension was locked is saved in the account that signs in next. andvari still checks the server as before. This can't be undone. If the account wasn't deleted and made again, forgetting means this device trusts whatever account the server gives it under this address from now on.";
+/** Approved wording: the button that carries out FORGET_EARLIER_CONFIRM. Must say: forget it (the earlier account). */
+export const FORGET_EARLIER_CONFIRM_BUTTON = "Forget it";
+/** Approved wording: said where a click on FORGET_EARLIER_CONFIRM_BUTTON came within a second of the confirmation appearing
  *  (or from a held key), so it was not taken; shown above the confirmation, which stays. Must say: read the confirmation
  *  first, then choose the button again to forget the earlier account. */
-export const FORGET_EARLIER_READ_FIRST = "⟦Read the confirmation below first, then choose the button again to forget the earlier account.⟧";
-/** PLACEHOLDER: the forgetting could not read or remove what it had to (`failed`): nothing is said forgotten. Must say: the
+export const FORGET_EARLIER_READ_FIRST = "Read the confirmation below first, then choose Forget it again.";
+/** Approved wording: the forgetting could not read or remove what it had to (`failed`): nothing is said forgotten. Must say: the
  *  earlier account could not be forgotten, and why it may be (this browser's storage); its quick unlock may already be
  *  gone (it is removed first); try again. */
-export const FORGET_EARLIER_FAILED = "⟦andvari couldn't forget the earlier account: this browser's storage didn't answer. Its quick unlock may already be gone. Try again.⟧";
-/** PLACEHOLDER: the forgetting refused because a session of the earlier account is open here (`open`). Must say: that
+export const FORGET_EARLIER_FAILED = "andvari couldn't forget the earlier account: this browser's storage didn't answer. Its quick unlock may already be gone. Nothing was sent to the server. Try again.";
+/** Approved wording: the forgetting refused because a session of the earlier account is open here (`open`). Must say: that
  *  account is open in this extension; lock or sign out of it first. */
-export const FORGET_EARLIER_OPEN = "⟦That account is open in this extension. Lock it or sign out of it first.⟧";
-/** PLACEHOLDER: the forgetting refused because no refusal of another account under that address stands any more
+export const FORGET_EARLIER_OPEN = "Nothing was forgotten: the earlier account is open in this extension. Lock it or sign out of it first, then try again.";
+/** Approved wording: the forgetting refused because no refusal of another account under that address stands any more
  *  (`not_offered`; the offer lives in the extension's memory only, so a browser that stopped the extension in between
  *  also lands here). Must say: there is nothing to forget for that address now; signing in again brings the refusal and
  *  the offer to forget the earlier account back. */
-export const FORGET_EARLIER_NOT_OFFERED = "⟦There's nothing to forget for that address now. Sign in again: if the address still belongs to another account here, the refusal and the offer to forget the earlier account come back.⟧";
-/** PLACEHOLDER: said once the earlier account is forgotten. Must say: this extension forgot the earlier account under
+export const FORGET_EARLIER_NOT_OFFERED = "Nothing was forgotten: there's nothing to forget for that address now. Sign in again: if this device still knows the address as another account, the refusal comes back, with Forget the earlier account on this device.";
+/** Approved wording: said once the earlier account is forgotten. Must say: this extension forgot the earlier account under
  *  this address; sign in to take the account the server gives now. */
-export const FORGET_EARLIER_DONE = "⟦The earlier account is forgotten on this device. Sign in to use the account under this address now.⟧";
-/** PLACEHOLDER: said once, at the first sign-in taken under the address after the forgetting (`account_remembered`).
+export const FORGET_EARLIER_DONE = "This device has forgotten the earlier account under this address. Nothing was sent to the server, and andvari still checks the server as before. Sign in to use the account the server gives now.";
+/** Approved wording: said once, at the first sign-in taken under the address after the forgetting (`account_remembered`).
  *  Must say: this extension now remembers this account under this address at this server. */
-export const ACCOUNT_REMEMBERED = "⟦This extension now remembers this account for this address on this server.⟧";
+export const ACCOUNT_REMEMBERED = "This device now remembers the new account under this address.";
 
 /** PLACEHOLDER: `memory_unreadable`, a sign-in or a quick unlock refused because this extension could not read what it
  *  remembers of this server's accounts (which account an address is, each account's identity key). Must say: the
@@ -277,22 +277,22 @@ export const SAVE_REFUSED_SERVER_ENDED_CAUGHT = "Not saved: the server signed th
  * would delete them.
  */
 /**
- * PLACEHOLDER: after a person's own sign-out of an account whose session this extension could not confirm with its
+ * Approved wording: after a person's own sign-out of an account whose session this extension could not confirm with its
  * server (a refresh that got no answer; its token was kept for the next sign-in's name and goes with the sign-out). Must
  * say: the end of that session could not be confirmed with the server; to end it, sign in again in the extension (its
  * sign-in ends its earlier sessions), or remove the extension from the list of devices on another device.
  */
-export const SIGN_OUT_NOT_CONFIRMED = "⟦Signed out, but andvari couldn't confirm with the server that the extension's session ended. To end it, sign in again in the extension, or remove the extension from your devices on another device.⟧";
+export const SIGN_OUT_NOT_CONFIRMED = "You're signed out, but andvari couldn't confirm with your server that the extension's session ended. To end it, sign in again in the extension, or remove the extension from your devices on another of your devices: Settings → Your devices.";
 /**
- * PLACEHOLDER: in place of SERVER_ENDED_NOTICE where no server ended the session: a refresh whose answer never came had
+ * Approved wording: in place of SERVER_ENDED_NOTICE where no server ended the session: a refresh whose answer never came had
  * no try left, so the extension sent nothing again and ended the session itself. Never said as signed out by the server,
  * nor as revoked. Must say: andvari could not confirm this browser's session with its server in time; it sent nothing
  * again, so no other session was ended; you're reading the copy in this browser: nothing is sent, and nothing can be
  * changed; sign in again on this browser, which also ends the session that could not be confirmed.
  */
-export const SESSION_NOT_CONFIRMED_NOTICE = "⟦andvari could not confirm this browser's session with its server in time and sent nothing again, so no other session was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. Sign in again on this browser: that also ends the session that could not be confirmed.⟧";
+export const SESSION_NOT_CONFIRMED_NOTICE = "andvari couldn't confirm this browser's session with your server in time. It didn't try again, so none of your other sessions was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. Sign in again on this browser: that also ends the session that couldn't be confirmed.";
 /**
- * PLACEHOLDER: SESSION_NOT_CONFIRMED_NOTICE where this browser holds logins or cards it caught on pages and has not
+ * Approved wording: SESSION_NOT_CONFIRMED_NOTICE where this browser holds logins or cards it caught on pages and has not
  * saved: signing in again starts with a lock, and a lock deletes them, so the line advises no step that deletes them (as
  * SERVER_ENDED_NOTICE_UNSAVED_ONE does for the server's end). ONE: one such capture; MANY: {0} of them (a number);
  * UNKNOWN: the number cannot be told. Must say: andvari could not confirm this browser's session with its server in time
@@ -300,19 +300,19 @@ export const SESSION_NOT_CONFIRMED_NOTICE = "⟦andvari could not confirm this b
  * nothing can be changed; how many logins or cards caught on pages are not saved yet, that a lock would delete them and
  * signing in again starts with one: keep what you need from them first. Must not advise locking or signing in now.
  */
-export const SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_ONE = "⟦andvari could not confirm this browser's session with its server in time and sent nothing again, so no other session was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. 1 login or card caught on a page and not saved yet would be deleted by a lock, and signing in again starts with one: keep what you need from it first.⟧";
-/** PLACEHOLDER: as SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_ONE, for {0} (a number above one) such captures. */
-export const SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_MANY = "⟦andvari could not confirm this browser's session with its server in time and sent nothing again, so no other session was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. {0} logins or cards caught on pages and not saved yet would be deleted by a lock, and signing in again starts with one: keep what you need from them first.⟧";
-/** PLACEHOLDER: as SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_ONE, where the number of such captures cannot be told. */
-export const SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_UNKNOWN = "⟦andvari could not confirm this browser's session with its server in time and sent nothing again, so no other session was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. Logins or cards caught on pages and not saved yet would be deleted by a lock, and signing in again starts with one: keep what you need from them first.⟧";
+export const SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_ONE = "andvari couldn't confirm this browser's session with your server in time. It didn't try again, so none of your other sessions was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. 1 login or card caught on a page isn't saved yet. Signing in again starts with a lock, and a lock deletes it: keep what you need from it first.";
+/** Approved wording: as SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_ONE, for {0} (a number above one) such captures. */
+export const SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_MANY = "andvari couldn't confirm this browser's session with your server in time. It didn't try again, so none of your other sessions was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. {0} logins or cards caught on pages aren't saved yet. Signing in again starts with a lock, and a lock deletes them: keep what you need from them first.";
+/** Approved wording: as SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_ONE, where the number of such captures cannot be told. */
+export const SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_UNKNOWN = "andvari couldn't confirm this browser's session with your server in time. It didn't try again, so none of your other sessions was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. Some logins or cards caught on pages aren't saved yet. Signing in again starts with a lock, and a lock deletes them: keep what you need from them first.";
 /**
- * PLACEHOLDER: a quick unlock (PIN or biometrics) that found no refresh token in its record because a refresh of the
+ * Approved wording: a quick unlock (PIN or biometrics) that found no refresh token in its record because a refresh of the
  * session got no answer before the lock (`not_confirmed`). Nothing was sent and nothing was deleted; quick unlock is off
  * on this browser until the next sign-in. Never said as the session's end by the server. Must say: andvari could not
  * confirm this browser's session with its server in time and sent nothing; sign in with the master password on this
  * browser, which also ends the session that could not be confirmed.
  */
-export const QUICK_UNLOCK_NOT_CONFIRMED = "⟦andvari couldn't confirm this browser's session with its server in time, so it sent nothing. Sign in with your master password: that also ends the session that couldn't be confirmed.⟧";
+export const QUICK_UNLOCK_NOT_CONFIRMED = "andvari couldn't confirm this browser's session with your server in time, so it sent nothing. Sign in with your master password: that also ends the session that couldn't be confirmed. Quick unlock is off until you do.";
 
 /** The notice beside the vault for a session this browser could not confirm: as [serverEndedNotice], it says how many
  *  captures are not saved yet and advises no step that deletes them. */

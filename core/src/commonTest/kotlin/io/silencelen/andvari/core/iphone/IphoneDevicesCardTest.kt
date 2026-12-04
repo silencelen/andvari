@@ -198,7 +198,6 @@ class IphoneDevicesCardTest {
         const val ROOT = "vault.settings.devices."
         const val SETTINGS = "vault.settings"
         const val BACK = "vault.settings.back"
-        const val MORE = "vault.settings.more.notDrawn"
         const val TWO_STEP_ROOT = "vault.settings.twoStep."
         const val TWO_STEP_OPEN = "vault.settings.twoStep.open"
         const val DELETION_ROOT = "vault.settings.deletion."
@@ -250,7 +249,7 @@ class IphoneDevicesCardTest {
 
     /** Attack: the press out of place, drawn on a stopped copy, or enabled while the engine is busy. */
     @Test
-    fun theClosedPressStandsAfterTheTwoStepCardAndBeforeTheMoreLine() {
+    fun theClosedPressStandsAfterTheTwoStepCardAndBeforeThePasswordCard() {
         val b = Bed()
         b.open()
         val ids = b.ids()
@@ -258,7 +257,7 @@ class IphoneDevicesCardTest {
         val lastTwoStep = ids.indexOfLast { it.startsWith(TWO_STEP_ROOT) }
         assertTrue(lastTwoStep >= 0, "the bed: the two-step card: $ids")
         assertEquals(lastTwoStep + 1, ids.indexOf(OPEN), "directly after the two-step card: $ids")
-        assertEquals(ids.indexOf(OPEN) + 1, ids.indexOf(MORE), "directly before the quiet line: $ids")
+        assertEquals(ids.indexOf(OPEN) + 1, ids.indexOf(IphonePassChangeRows.OPEN), "directly before the password's card: $ids")
         assertEquals(listOf(OPEN), b.card(), "closed: the press alone")
         val p = b.press(OPEN)
         assertEquals(IphonePlaceholder.DEVICES, ph(p.label, "label").placeholder)

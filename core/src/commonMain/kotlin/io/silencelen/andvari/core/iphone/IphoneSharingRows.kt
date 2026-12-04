@@ -29,9 +29,7 @@ import io.silencelen.andvari.core.trust.MemberRole
  * Delete, Leave), the name field and the press that creates a shared vault, the shared vaults this account deleted
  * recently with Restore, while the contacts are open the press Compare codes of each contact whose codes can be
  * compared ([compareRows]), while the contacts are not open the press that opens the page of the account's people
- * ([peopleRows]), the press that opens the account's links ([linksPress]),
- * and one quiet line for what the page does not draw yet. Those presses are the only ones on it that act; the vaults'
- * other rows change nothing. Every row is made from the snapshot
+ * ([peopleRows]), the press that opens the account's links ([linksPress]). Every row is made from the snapshot
  * of this drawing, so a vault that leaves the account's list leaves the page. A name a person or a server chose is shown
  * as one safe line ([ItemText.label]), inside a sentence too.
  */
@@ -39,7 +37,6 @@ internal object IphoneSharingRows {
     const val BACK = "vault.sharing.back"
     const val TITLE = "vault.sharing.title"
     const val VAULTS_TITLE = "vault.sharing.vaults.title"
-    const val MORE = "vault.sharing.more.notDrawn"
     const val CREATE_NAME = "vault.sharing.create.name"
     const val CREATE = "vault.sharing.create"
 
@@ -243,7 +240,6 @@ internal object IphoneSharingRows {
         rows += compareRows(form, account, actions)
         rows += peopleRows(form, account, actions)
         rows += linksPress(form, actions)
-        rows += IphoneRow.Line(MORE, IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
         return rows
     }
 

@@ -313,7 +313,7 @@ class IphonePeopleListTest {
         val sharing = b.ids()
         assertFalse(sharing.any { it.startsWith(IphonePeopleRows.ROOT) }, "no row of the page: $sharing")
         assertEquals(sharing.indexOf(IphoneSharingRows.LINKS) - 1, sharing.indexOf(IphoneSharingRows.PEOPLE_OPEN), "just before the links' press")
-        assertEquals(sharing.indexOf(IphoneSharingRows.MORE) - 1, sharing.indexOf(IphoneSharingRows.LINKS), "then the page's last line")
+        assertTrue(sharing.none { it.startsWith("vault.sharing.") && it.endsWith(".notDrawn") }, "no quiet line of the page: $sharing")
         val open = b.press(IphoneSharingRows.PEOPLE_OPEN)
         assertEquals(IphonePlaceholder.PEOPLE, assertIs<IphoneText.Ph>(open.label).placeholder)
         assertEquals(IphonePressStyle.QUIET, open.style)

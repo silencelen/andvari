@@ -177,7 +177,8 @@ internal object IphoneAskRows {
      * its place and only cancel can be pressed. Every press is enabled only while [s] is not busy, and with the vault
      * open while its content is not busy either. Where [quiet], the press that opens the
      * question is drawn in the quiet style instead, as Android draws it in Settings. Where not [opens] (the model would
-     * not open the question now), the press that opens it is drawn off.
+     * not open the question now), the press that opens it is drawn off. Where [off] (a page on which the person types
+     * an item's fields), only the press that opens the question is drawn, off, whatever the question's state.
      */
     fun forgetServer(
         instance: InstanceSnapshot,
@@ -188,13 +189,14 @@ internal object IphoneAskRows {
         quiet: Boolean = false,
         settings: ContentState? = null,
         opens: Boolean = true,
+        off: Boolean = false,
     ): List<IphoneRow> {
         val enabled = !s.busy && settings?.busy != true
         val label = IphoneText.of(CopyKey.FORGET_THIS_SERVER)
         val opening = if (quiet) IphonePressStyle.QUIET else IphonePressStyle.SECOND
-        val asked = actions.forgetServerAsked?.takeIf { it.instance === instance }
+        val asked = actions.forgetServerAsked?.takeIf { it.instance === instance && !off }
             ?: return listOf(
-                form.press("$id.forget", label, null, opening, enabled && opens, false, emptyList()) { _, run ->
+                form.press("$id.forget", label, null, opening, enabled && opens && !off, false, emptyList()) { _, run ->
                     actions.askToForgetServer(instance)
                     run.done()
                 },
@@ -241,7 +243,8 @@ internal object IphoneAskRows {
      * session, never of a copy held at the other server. Every press is enabled only while [s] is not busy, and, drawn
      * with the vault open ([content], the state of the content the vault's own page is drawn for), while that content is
      * not busy either. Where not [opens] (the model would not open the question now), the press that opens it is drawn
-     * off.
+     * off. Where [off] (a page on which the person types an item's fields), only the press that opens the question is
+     * drawn, off, whatever the question's state.
      */
     fun forgetOtherServer(
         card: InstanceCardState.Moved,
@@ -251,12 +254,13 @@ internal object IphoneAskRows {
         actions: IphoneActions,
         content: ContentState? = null,
         opens: Boolean = true,
+        off: Boolean = false,
     ): List<IphoneRow> {
         val enabled = !s.busy && content?.busy != true
         val what = IphoneSentences.placeholder(IphonePlaceholder.FORGET_OTHER_SERVER)
-        val asked = actions.forgetOtherServerAsked?.takeIf { it.card === card }
+        val asked = actions.forgetOtherServerAsked?.takeIf { it.card === card && !off }
             ?: return listOf(
-                form.press("$id.forget", what, null, IphonePressStyle.SECOND, enabled && opens, false, emptyList()) { _, run ->
+                form.press("$id.forget", what, null, IphonePressStyle.SECOND, enabled && opens && !off, false, emptyList()) { _, run ->
                     actions.askToForgetOtherServer(card)
                     run.done()
                 },

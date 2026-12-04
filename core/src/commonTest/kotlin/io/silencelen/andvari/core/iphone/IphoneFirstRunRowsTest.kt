@@ -273,7 +273,11 @@ class IphoneFirstRunRowsTest {
             when {
                 shown == EntryScreen.FirstRun::class -> {
                     firstRuns++
-                    val got = ids(each, l)
+                    val all = ids(each, l)
+                    // Old data still on the device: its first notice stands first, above the first screen's rows.
+                    val notice = all.takeWhile { it.startsWith("frame.oldData.") }
+                    assertEquals(if (scene == FakeScene.OLD_DATA_LEFT) 4 else 0, notice.size, "$scene: the notice of old data: $all")
+                    val got = all.drop(notice.size)
                     assertTrue(got.isNotEmpty() && got.all { it.startsWith("firstRun.") }, "$scene: the first screen's rows: $got")
                 }
                 shown != null && shown in built -> assertEquals(built[shown], ids(each, l), "$scene: as before")

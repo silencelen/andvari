@@ -726,3 +726,15 @@ test("an unlocked session with every request failing still fills a login it alre
   world.servers.set(server.origin, server);
   await w.alarm("resync");
 });
+
+// The Chrome and Firefox builds keep their own sign-out revoke: the pair goes to its own server, after the card check.
+test("a sign-out in this build still ends the session at its own server with its own token", async () => {
+  const { world, server, acct, w } = await signedInWorld();
+  const from = world.log.length;
+  assert.deepEqual(await w.popup({ type: "signOut" }), { ok: true });
+  await settle();
+  const ends = world.log.slice(from).filter((l) => l.method === "POST" && l.path === "/api/v1/auth/logout");
+  assert.equal(ends.length, 1, "one revoke is sent");
+  assert.equal(ends[0]!.origin, server.origin);
+  assert.equal(ends[0]!.headers.authorization, `Bearer at-${acct.userId}`);
+});

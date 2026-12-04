@@ -113,10 +113,15 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
         throwing = null
     }
 
+    /** The old stores a case says are still there, told already or not; null: the fake's own. */
+    var oldData: io.silencelen.andvari.core.app.OldDataLeft? = null
+
     override val snapshot: AppSnapshot
         get() {
             if (failNow()) throw fault()
-            return fake.snapshot
+            val s = fake.snapshot
+            val old = oldData ?: return s
+            return AppSnapshot(s.phase, s.entry, s.locked, s.account, s.instance, old, s.busy)
         }
 
     override val snapshots: StateFlow<AppSnapshot>
@@ -137,6 +142,10 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
     override fun returnedToForeground() = member("returnedToForeground") { fake.returnedToForeground() }
     override fun wentAway() = member("wentAway") { fake.wentAway() }
     override fun networkReturned() = member("networkReturned") { fake.networkReturned() }
+    override fun retryOldDataRemoval(notice: io.silencelen.andvari.core.app.OldDataLeft): Boolean =
+        member("retryOldDataRemoval") { fake.retryOldDataRemoval(notice) }
+    override fun acknowledgeOldData(notice: io.silencelen.andvari.core.app.OldDataLeft) =
+        member("acknowledgeOldData") { fake.acknowledgeOldData(notice) }
     override fun signOutCheck(): SignOutCheck? = member("signOutCheck") { fake.signOutCheck() }
     override suspend fun signOut(): PlainResult = member("signOut") { fake.signOut() }
     override suspend fun signOutConfirmed(check: SignOutCheck): PlainResult = member("signOutConfirmed") { fake.signOutConfirmed(check) }
@@ -936,6 +945,14 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.checkDeletion", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.checkDeletion {} } },
     FaultRow("actions.openDevices", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.openDevices {} } },
     move("actions.closeDevices", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.closeDevices() } },
+    move("actions.retryOldDataRemoval", FakeScene.VAULTS, { b ->
+        b.api.oldData = io.silencelen.andvari.core.app.OldDataLeft(listOf(io.silencelen.andvari.core.app.PreCutoverStore.OFFLINE_CACHE), tellNow = false)
+        b.actions.openSettings()
+    }) { b -> { b.actions.retryOldDataRemoval() } },
+    move("actions.acknowledgeOldData", FakeScene.VAULTS, { b ->
+        b.api.oldData = io.silencelen.andvari.core.app.OldDataLeft(listOf(io.silencelen.andvari.core.app.PreCutoverStore.OFFLINE_CACHE), tellNow = true)
+        b.seen()
+    }) { b -> { b.actions.acknowledgeOldData() } },
     FaultRow("actions.deviceNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.deviceNumber(DeviceRow("device", AppPlatform.IOS, "Ann", "1", 0L, 0L, true, HowDeviceJoined.REGISTERED, "", false)) } },
     FaultRow("actions.revokeDevice", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.revokeDevice(1L, "") {} } },
     FaultRow("actions.setRequireLink", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.setRequireLink(true, "") {} } },

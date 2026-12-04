@@ -293,9 +293,9 @@ class IphoneListCardPressesTest {
         b.crashes.none()
     }
 
-    /** Attack: a page over the list draws a press of the card's move or of its changed kind. */
+    /** Attack: a page over the list loses a press of the card's move or of its changed kind, or draws a quiet line. */
     @Test
-    fun aPageOverTheListDrawsNoPressOfTheCard() {
+    fun aPageOverTheListDrawsThePressesOfTheCard() {
         val scenes = listOf(FakeScene.CARD_MOVED, FakeScene.CARD_KIND_CHANGED, FakeScene.CARD_KIND_CHANGE_PUT_OFF)
         val pages = listOf<Pair<String, (PressBed) -> Unit>>(
             "an item's page" to { b ->
@@ -311,10 +311,12 @@ class IphoneListCardPressesTest {
             for ((what, away) in pages) {
                 val b = PressBed(scene)
                 assertTrue(b.bare(), "$scene: the bed: the bare list")
+                val onList = b.all().filter { it.id.startsWith(PressBed.CARD) }.map { r -> r.id to (r as? IphoneRow.Press)?.enabled }
+                assertTrue(onList.any { it.second == true }, "$scene: the bed: a press on the list")
                 away(b)
                 val ids = b.ids()
-                noPressOfTheCard(ids, "$scene $what")
-                assertTrue(ids.contains(PressBed.NOT_DRAWN), "$scene $what: the quiet line: $ids")
+                assertEquals(onList, b.all().filter { it.id.startsWith(PressBed.CARD) }.map { r -> r.id to (r as? IphoneRow.Press)?.enabled }, "$scene $what: the card's rows and presses as on the list")
+                assertFalse(ids.contains(PressBed.NOT_DRAWN), "$scene $what: no quiet line: $ids")
                 when (val card = b.card()) {
                     is InstanceCardState.Moved -> assertTrue(ids.contains(PressBed.LINE), "$scene $what: the card's line: $ids")
                     is InstanceCardState.KindChanged -> if (card.putOff) assertTrue(ids.contains(PressBed.PUT_OFF), "$scene $what: the put-off line: $ids")

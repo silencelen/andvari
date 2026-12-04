@@ -336,13 +336,20 @@ class IphoneListCardMovedHeldTest {
                 c.away(b)
                 assertNull(q.asked(b), "${q.what} ${c.what}: no question stands")
                 assertTrue(b.parts.contains(q.part), "${q.what} ${c.what}: the page is told: ${b.parts}")
-                assertTrue(b.ids().none { it.startsWith(other.prefix) || it.startsWith(own.prefix) }, "${q.what} ${c.what}: nothing of the card's questions: ${b.ids()}")
+                // Settings draws this server's press in its own section, so the card draws only the other one there.
+                val closed = if (c.what == "Settings") listOf(other.opening) else listOf(other.opening, own.opening)
+                assertEquals(closed, b.ids().filter { it.startsWith(other.prefix) || it.startsWith(own.prefix) }, "${q.what} ${c.what}: nothing of the card's questions but their closed presses: ${b.ids()}")
                 keptYes.tap.press(emptyMap())
                 b.answer(q, ask)
-                // Settings draws this server's question in its own section, so only the card's other question is refused there.
+                assertEquals(0, b.api.forgotten(), "${q.what} ${c.what}: a kept yes forgets nothing")
+                // The card's presses act above the page: the question opens there anew, and its cancel closes it.
                 if (q !== own || c.what != "Settings") {
                     q.ask(b)
-                    assertNull(q.asked(b), "${q.what} ${c.what}: a direct call opens nothing")
+                    assertNotNull(q.asked(b), "${q.what} ${c.what}: the question opens above the page")
+                    b.row<IphoneRow.Press>(q.yes).tap.press(emptyMap())
+                    assertEquals(0, b.api.forgotten(), "${q.what} ${c.what}: its yes waits for its own hold")
+                    b.row<IphoneRow.Press>(q.cancel).tap.press(emptyMap())
+                    assertNull(q.asked(b), "${q.what} ${c.what}: cancel closes it")
                 }
                 b.t += 10 * HeldBed.HOLD
                 c.back(b)

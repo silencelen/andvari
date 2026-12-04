@@ -104,7 +104,6 @@ class IphoneSettingsStorageTest {
             "vault.settings.twoStep.title",
             "vault.settings.twoStep.open",
             "vault.settings.devices.open",
-            "vault.settings.more.notDrawn",
             "vault.settings.passChange.open",
             "vault.settings.recovery.open",
             "vault.settings.deletion.open",

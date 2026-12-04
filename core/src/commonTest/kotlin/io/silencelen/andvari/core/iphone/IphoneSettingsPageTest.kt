@@ -175,7 +175,7 @@ class IphoneSettingsPageTest {
         val backup = listOf(IphoneVaultRows.SETTINGS_BACKUP_TITLE, IphoneVaultRows.SETTINGS_BACKUP_BACKUP, IphoneVaultRows.SETTINGS_BACKUP_CSV)
         val server = b.ids().filter { it.startsWith(SERVER) }
         assertTrue(server.isNotEmpty(), "the server's section")
-        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + server + APPEARANCE + policyIds + backup + listOf(IphoneAutofillRows.TITLE, IphoneAutofillRows.LINE, IphoneQuickUnlockRows.TITLE, IphoneQuickUnlockRows.LINE, IphoneQuickUnlockRows.TURN_OFF, IphoneTwoStepRows.TITLE, IphoneTwoStepRows.OPEN, IphoneDevicesRows.OPEN, MORE, IphonePassChangeRows.OPEN, IphoneRecoveryRows.OPEN, IphoneDeletionRows.OPEN, LOCK, SIGN_OUT), page(b))
+        assertEquals(listOf(BACK, TITLE, EMAIL, ID_TITLE, ID_LINE, ID_VALUE) + server + APPEARANCE + policyIds + backup + listOf(IphoneAutofillRows.TITLE, IphoneAutofillRows.LINE, IphoneQuickUnlockRows.TITLE, IphoneQuickUnlockRows.LINE, IphoneQuickUnlockRows.TURN_OFF, IphoneTwoStepRows.TITLE, IphoneTwoStepRows.OPEN, IphoneDevicesRows.OPEN, IphonePassChangeRows.OPEN, IphoneRecoveryRows.OPEN, IphoneDeletionRows.OPEN, LOCK, SIGN_OUT), page(b))
         for (id in LIST_ONLY) assertFalse(id in b.ids(), "not on the page: $id")
 
         val back = assertIs<IphoneRow.Back>(b.all().single { it.id == BACK })
@@ -183,8 +183,7 @@ class IphoneSettingsPageTest {
         assertEquals(IphonePlaceholder.SETTINGS, ph(assertIs<IphoneRow.Title>(b.all().single { it.id == TITLE }).text, "title").placeholder)
         assertEquals(IphonePlaceholder.ACCOUNT_ID_TITLE, ph(assertIs<IphoneRow.Title>(b.all().single { it.id == ID_TITLE }).text, "id title").placeholder)
         assertEquals(IphonePlaceholder.ACCOUNT_ID_LINE, ph(b.line(ID_LINE).text, "id line").placeholder)
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, ph(b.line(MORE).text, "more").placeholder)
-        assertEquals(IphoneLineLook.QUIET, b.line(MORE).look)
+        assertFalse(MORE in page(b), "no line stands for something not drawn")
         for (id in policyIds) assertEquals(IphoneLineLook.QUIET, b.line(id).look, id)
         val lock = b.press(LOCK)
         assertEquals(IphonePlaceholder.LOCK, ph(lock.label, "lock").placeholder)

@@ -146,6 +146,31 @@ internal class IphoneForm(
         return noticeNumber
     }
 
+    /**
+     * The first notice of old data [oldDataMark] was last asked for, and the mark it was given: a slot of its own, apart
+     * from the wiped kit's, so that both notices on show keep their marks.
+     */
+    private var oldDataNotice: Any? = null
+    private var oldDataNumber = 0L
+
+    /**
+     * The mark of [of], the first notice of old data on show ([io.silencelen.andvari.core.app.AppSnapshot.oldData]), for
+     * the ids of its rows, as [noticeMark] gives one: the same while [of] is the very object asked for last, a number
+     * never given before once another object is asked for. Compared by identity only; never the stores it lists. Null
+     * for no notice, which lets go of the one held.
+     */
+    fun oldDataMark(of: Any?): Long? {
+        if (of == null) {
+            oldDataNotice = null
+            return null
+        }
+        if (of !== oldDataNotice) {
+            oldDataNotice = of
+            oldDataNumber++
+        }
+        return oldDataNumber
+    }
+
     /** The ids the newest list draws as an echoed input and as an enabled tick: only these take [typed] and [tick]. */
     private var echoIds: Set<String> = emptySet()
     private var tickIds: Set<String> = emptySet()

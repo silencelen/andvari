@@ -163,12 +163,13 @@ test("each capture is queued under its own id, and the old session is retired be
   assert.ok(!viaApp.includes("id:") && !bg.includes("appSaveId"), "the worker names no entry: queueSaveToApp mints an id per attempt");
   assert.ok(!bg.includes("id: `t${tabId}-${pending.frameId}`"));
   const retire = bg.slice(bg.indexOf("async function retireOwnSession("), bg.indexOf("const ownSessionRetired"));
-  const erase = retire.indexOf('await doLock("signout", seen);');
+  const erase = retire.indexOf('await doLock("signout");');
   const purge = retire.indexOf("for (const k of keys) await purgeOriginNamespace(k);");
-  const revoke = retire.indexOf("revoker.logout()");
+  const owed = retire.indexOf("await trusted.remove(OWED);");
   const done = retire.indexOf("await trusted.set({ [DONE]: true });");
-  assert.ok(erase > 0 && erase < purge && purge < revoke && revoke < done, "erase, purge every namespace, revoke, and only then the marker");
-  assert.match(retire, /if \(!revoked\) return;/);
+  assert.ok(erase > 0 && erase < purge && purge < owed && owed < done, "erase, purge every namespace, drop the kept pair, and only then the marker");
+  // This build pins no server card: the retirement sends nothing (safarileftover.harness.test.ts runs it).
+  assert.ok(!retire.includes("new AndvariApi(") && !retire.includes(".logout()"), "no client is built and no revoke is sent");
   assert.match(retire, /\^ns\\\.\(\[0-9a-f\]\{16\}\)\\\./);
   const sync = bg.slice(bg.indexOf("function syncAppServer("), bg.indexOf("function syncAppServer(") + 1500);
   assert.match(sync, /await Promise\.race\(\[ownSessionRetired, delay\(APP_SERVER_START_WAIT_MS\)\]\);/);

@@ -142,7 +142,6 @@ class IphoneQuickUnlockCardTest {
         const val NOT_NOW = "vault.settings.quick.notNow"
         const val TURN_OFF = "vault.settings.quick.turnOff"
         const val BACKUP_CSV = "vault.settings.backup.csv"
-        const val MORE = "vault.settings.more.notDrawn"
         val QUIET_ANSWERS = setOf(QuickEnrolResult.DONE, QuickEnrolResult.CANCELLED, QuickEnrolResult.NOT_AVAILABLE)
     }
 
@@ -206,7 +205,7 @@ class IphoneQuickUnlockCardTest {
         assertEquals(listOf(TITLE, LINE, TURN_OFF), c.card())
         assertTrue(ids.indexOf(BACKUP_CSV) < ids.indexOf(TITLE), "after the backup: $ids")
         assertEquals(ids.indexOf(IphoneAutofillRows.LINE) + 1, ids.indexOf(TITLE), "directly after the AutoFill card: $ids")
-        assertTrue(ids.indexOf(TURN_OFF) < ids.indexOf(MORE), "before the quiet line: $ids")
+        assertTrue(ids.indexOf(TURN_OFF) < ids.indexOf(IphoneVaultRows.SETTINGS_LOCK), "before the lock: $ids")
         c.crashes.none()
     }
 

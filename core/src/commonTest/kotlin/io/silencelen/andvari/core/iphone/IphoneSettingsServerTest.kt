@@ -177,6 +177,7 @@ private class SettingsServerBed(scene: FakeScene = FakeScene.VAULTS, wrap: Boole
             "vault.settings.appearance.title", "vault.settings.appearance.line", "vault.settings.appearance.auto",
             "vault.settings.appearance.light", "vault.settings.appearance.dark",
         )
+        const val CARD_YES = "vault.card.forget.yes"
         const val ROOT = "vault.settings.server."
         const val TITLE = "vault.settings.server.title"
         const val NAME = "vault.settings.server.instance"
@@ -291,7 +292,10 @@ class IphoneSettingsServerTest {
         real.crashes.none()
     }
 
-    /** Attack: forget offered on a stopped or a damaged card, loud instead of quiet, or opened there by a direct call. */
+    /**
+     * Attack: the section offers forget on a stopped or a damaged card, loud instead of quiet, or opens a question of its
+     * own there beside the card's.
+     */
     @Test
     fun forgetIsOfferedOnlyWhereAndroidOffersItAndQuiet() {
         val b = SettingsServerBed()
@@ -311,7 +315,10 @@ class IphoneSettingsServerTest {
             assertTrue(c.forgetIds().isEmpty(), "$card: no forget: ${c.section()}")
             c.actions.askToForgetServer(inst)
             c.seen()
-            assertNull(c.actions.forgetServerAsked, "$card: a direct ask opens nothing")
+            // The section opens nothing of its own: the question is the card's above the page, with one yes.
+            assertNotNull(c.actions.forgetServerAsked, "$card: the card's question opens")
+            assertTrue(c.forgetIds().isEmpty(), "$card: none in the section: ${c.section()}")
+            assertEquals(1, c.ids().count { it == SettingsServerBed.CARD_YES }, "$card: one yes, the card's: ${c.ids()}")
             c.crashes.none()
         }
 
@@ -322,7 +329,9 @@ class IphoneSettingsServerTest {
             assertTrue(r.forgetIds().isEmpty(), "$scene: no forget: ${r.section()}")
             r.actions.askToForgetServer(r.instance())
             r.seen()
-            assertNull(r.actions.forgetServerAsked, "$scene: a direct ask opens nothing")
+            assertNotNull(r.actions.forgetServerAsked, "$scene: the card's question opens")
+            assertTrue(r.forgetIds().isEmpty(), "$scene: none in the section: ${r.section()}")
+            assertEquals(1, r.ids().count { it == SettingsServerBed.CARD_YES }, "$scene: one yes, the card's: ${r.ids()}")
             r.crashes.none()
         }
     }

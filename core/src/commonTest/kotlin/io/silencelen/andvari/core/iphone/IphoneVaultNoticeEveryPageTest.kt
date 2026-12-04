@@ -33,7 +33,8 @@ import kotlin.test.assertTrue
 /**
  * The live-updates line, the read-only vaults' lines and the content's own notice with its Close stand above every page
  * of the open vault, not on the list alone: the item's page, the editors, the Trash, Health, Settings, Sharing, the
- * import's pages and the export. A notice that arrives while another page stands is drawn there, and its Close puts away
+ * import's pages and the export; the Sharing page says a read-only vault in that vault's own block instead of above
+ * it. A notice that arrives while another page stands is drawn there, and its Close puts away
  * the notice drawn with it, from whichever page it is pressed.
  */
 class IphoneVaultNoticeEveryPageTest {
@@ -185,8 +186,11 @@ class IphoneVaultNoticeEveryPageTest {
             val rows = b.all()
             val ids = b.ids()
             assertTrue(at(ids, page.mark) >= 0, "${page.name}: still the page: $ids")
-            val trio = listOf(LIVE, "${READ_ONLY_PREFIX}0", "${READ_ONLY_PREFIX}1", "$NOTICE_PREFIX$mark.0", "$NOTICE_PREFIX$mark.close")
+            // The Sharing page says a read-only vault in the vault's own block only, as Android's Sharing screen does.
+            val readOnlyAbove = if (page.name == "sharing") emptyList() else listOf("${READ_ONLY_PREFIX}0", "${READ_ONLY_PREFIX}1")
+            val trio = listOf(LIVE) + readOnlyAbove + listOf("$NOTICE_PREFIX$mark.0", "$NOTICE_PREFIX$mark.close")
             assertEquals(trio, ids.take(trio.size), "${page.name}: first, in Android's order: $ids")
+            if (page.name == "sharing") assertTrue(ids.none { it.startsWith(READ_ONLY_PREFIX) }, "${page.name}: none above: $ids")
             assertTrue(at(ids, page.mark) > trio.size - 1,"${page.name}: the page's rows after them")
             assertEquals(ids.size, ids.toSet().size, "${page.name}: no id twice: $ids")
 
@@ -194,7 +198,7 @@ class IphoneVaultNoticeEveryPageTest {
             assertEquals(IphoneLineLook.QUIET, live.look, page.name)
             assertEquals(IphoneSentences.line(assertNotNull(b.api.snapshot.account?.liveUpdates?.line)).shown(), live.text.shown(), page.name)
             val wanted = assertNotNull(b.api.shared).mapNotNull { it.readOnlyLine }
-            for ((i, want) in wanted.withIndex()) {
+            for ((i, want) in (if (page.name == "sharing") emptyList() else wanted).withIndex()) {
                 val l = assertIs<IphoneRow.Line>(rows.single { it.id == "$READ_ONLY_PREFIX$i" }, page.name)
                 assertEquals(IphoneLineLook.QUIET, l.look, page.name)
                 assertEquals(IphoneSentences.line(want).shown(), l.text.shown(), page.name)
@@ -393,7 +397,7 @@ class IphoneVaultNoticeEveryPageTest {
             b.lines()
             b.put(Put(notice = "k9-said", kind = ContentNoticeKind.REFUSED, mark = 7L, exporting = b.put.exporting, csvImport = b.put.csvImport))
             val mine = b.all().filter { it.id == LIVE || it.id.startsWith(READ_ONLY_PREFIX) || it.id.startsWith(NOTICE_PREFIX) }
-            assertEquals(5, mine.size, page.name)
+            assertEquals(if (page.name == "sharing") 3 else 5, mine.size, page.name)
             val email = b.api.snapshot.account?.email
             for (r in mine) {
                 assertTrue(shape.matches(r.id), "${page.name}: ${r.id}")
@@ -466,7 +470,7 @@ class IphoneVaultNoticeEveryPageTest {
                 "vault.settings.policy.1", "vault.settings.backup.title", "vault.settings.backup.backup", "vault.settings.backup.csv",
                 "vault.settings.autofill.title", "vault.settings.autofill.line", "vault.settings.quick.title",
                 "vault.settings.quick.line", "vault.settings.quick.turnOff", "vault.settings.twoStep.title",
-                "vault.settings.twoStep.open", "vault.settings.devices.open", "vault.settings.more.notDrawn",
+                "vault.settings.twoStep.open", "vault.settings.devices.open",
                 "vault.settings.passChange.open", "vault.settings.recovery.open", "vault.settings.deletion.open",
                 "vault.settings.lock", "vault.settings.signOut",
             ),
@@ -480,7 +484,7 @@ class IphoneVaultNoticeEveryPageTest {
                 "vault.sharing.vault.<vault-2>.members", "vault.sharing.vault.<vault-2>.copyItems",
                 "vault.sharing.vault.<vault-2>.leave",
                 "vault.sharing.create.name", "vault.sharing.create", "vault.sharing.deleted.open", "vault.sharing.people",
-                "vault.sharing.links", "vault.sharing.more.notDrawn", "vault.lock",
+                "vault.sharing.links", "vault.lock",
             ),
             "import source" to listOf(
                 "vault.import.source.back", "vault.import.source.title", "vault.import.source.sources",

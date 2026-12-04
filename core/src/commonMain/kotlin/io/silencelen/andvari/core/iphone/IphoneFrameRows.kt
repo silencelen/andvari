@@ -8,7 +8,7 @@ import io.silencelen.andvari.core.app.SignInAnswer
 
 /**
  * The rows that stand above every screen, in front of the screen's own rows, in the order the phone stacks them: the
- * update notice, a contained fault with its close, then what was said on the screen on show and, under it, what can be
+ * first notice of old data that could not be deleted, the update notice, a contained fault with its close, then what was said on the screen on show and, under it, what can be
  * done about it ([waysOut]). Built inside the list's
  * build, so that a tap acts on the frame as it stands at that moment.
  */
@@ -20,6 +20,8 @@ internal object IphoneFrameRows {
     fun inFront(form: IphoneForm, model: IphoneTrustModel, now: () -> AppSnapshot, actions: IphoneActions, own: List<IphoneRow>): List<IphoneRow> {
         val s = now()
         val frame = buildList {
+            // Old data an earlier version left that could not be deleted: told once, first, above every screen.
+            addAll(oldDataNotice(form, now, s, actions))
             // A notice above the screen that stays usable, never a wall.
             if (model.updateNoticeOn(s)) {
                 add(IphoneRow.Line("frame.update", IphoneSentences.placeholder(IphonePlaceholder.UPDATE_REQUIRED), IphoneLineLook.ERROR))
@@ -104,6 +106,35 @@ internal object IphoneFrameRows {
             run.done()
         }
         return rows
+    }
+
+    /**
+     * The first notice that old stores an earlier version left could not be deleted ([AppSnapshot.oldData]), as the
+     * phone's other app draws it above every screen while the person is still to be told
+     * ([io.silencelen.andvari.core.app.OldDataLeft.tellNow]): the title, the body, a quiet Try again
+     * ([IphoneActions.retryOldDataRemoval]) and a quiet Continue ([IphoneActions.acknowledgeOldData]), both enabled only
+     * while the engine is not busy. The presses' ids hold the notice's mark ([IphoneForm.oldDataMark]), never the stores,
+     * and a press acts only while the notice it was drawn for is still the one on show, so that a press kept from an
+     * earlier drawing does nothing once the notice was acknowledged or went. Once told, Settings
+     * keeps the quiet note in its place. Nothing otherwise.
+     */
+    private fun oldDataNotice(form: IphoneForm, now: () -> AppSnapshot, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
+        val old = s.oldData?.takeIf { it.tellNow }
+        val mark = form.oldDataMark(old) ?: return emptyList()
+        if (old == null) return emptyList()
+        val free = !s.busy
+        return listOf(
+            IphoneRow.Title("frame.oldData.title", IphoneText.Plain(IphoneApproved.OLD_DATA_NOT_REMOVED_TITLE), true, false),
+            IphoneRow.Line("frame.oldData.body", IphoneText.Plain(IphoneApproved.OLD_DATA_NOT_REMOVED_BODY), IphoneLineLook.PLAIN),
+            form.press("frame.oldData.tryAgain.$mark", IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                if (now().oldData === old) actions.retryOldDataRemoval()
+                run.done()
+            },
+            form.press("frame.oldData.continue.$mark", IphoneSentences.placeholder(IphonePlaceholder.CONTINUE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                if (now().oldData === old) actions.acknowledgeOldData()
+                run.done()
+            },
+        )
     }
 
     /** The answer [r] as a part of an id: its kind and its name. */

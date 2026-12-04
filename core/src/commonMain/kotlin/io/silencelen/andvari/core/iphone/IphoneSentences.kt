@@ -220,6 +220,13 @@ internal object IphoneApproved {
     const val COMPARE_MATCHED_NOT_SAVED =
         "The codes match, but your account couldn't be updated, so your other devices still show this person as not compared. Try again."
 
+    /** Settings' note that old stores the first-launch wipe could not delete are still there ([io.silencelen.andvari.core.app.OldDataLeft]). */
+    const val OLD_DATA_NOT_REMOVED_TITLE = "Some old andvari data is still on this device"
+
+    /** The first notice's body under [OLD_DATA_NOT_REMOVED_TITLE], above whatever screen stands, until the person is told. */
+    const val OLD_DATA_NOT_REMOVED_BODY =
+        "andvari couldn't remove data that an earlier version left on this device. This version never opens it. andvari will try again each time it starts."
+
     /** {0} the contact's label. Beside this device's own code. */
     const val COMPARE_READ_THIS = "Read this to {0}."
 
@@ -688,7 +695,10 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     DEVICE_LINK_TIME_LEFT_ONE("one second left", words = "1 second left"),
     DEVICE_LINK_WRONG_PASSWORD("the master password is wrong; nothing was approved", words = "That master password isn't right. Nothing was approved, and the new device is still waiting: try again."),
     DEVICE_LINK_CHANGED_ELSEWHERE("the master password was changed on another device meanwhile; nothing was approved", words = "Your master password was changed on another device meanwhile. Nothing was approved."),
-    DEVICE_LINK_APPROVE("approve adding (name, platform)"),
+    DEVICE_LINK_APPROVE("approve adding (name, platform)", words = "The digits matched. Add {0} ({1}) to your account? Enter your master password and press Add this device, or press Cancel and it isn't added."),
+
+    /** {0} the new device's name, {1} its platform: [DEVICE_LINK_APPROVE] on a page that also draws [DEVICE_LINK_APPROVE_BIOMETRIC]. */
+    DEVICE_LINK_APPROVE_WITH_BIOMETRIC("approve adding (name, platform), with fingerprint or face offered too", words = "The digits matched. Add {0} ({1}) to your account? Enter your master password and press Add this device, or press Approve with fingerprint or face. Press Cancel and it isn't added."),
     DEVICE_LINK_APPROVE_BUTTON("approve", words = "Add this device"),
     DEVICE_LINK_APPROVE_BIOMETRIC("approve with fingerprint or face", words = "Approve with fingerprint or face"),
     DEVICE_LINK_APPROVED("approved, waiting for the new device's password", words = "Approved. Now enter your master password on {0}."),
@@ -916,16 +926,16 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- the lines under a new master password, while it is typed ([IphoneStrengthLines]) ----
 
     /** {0} the strength's label ([io.silencelen.andvari.core.client.Strength.label]): the text is below the master-password floor. */
-    STRENGTH_TOO_WEAK("Too weak for a master password (label) — mix length with upper/lower case, digits, or symbols."),
+    STRENGTH_TOO_WEAK("Too weak for a master password (label) — mix length with upper/lower case, digits, or symbols.", words = "Too weak for a master password ({0}) — mix length with upper/lower case, digits, or symbols."),
 
     /** {0} the strength's label: above the floor, but a repeated block or a run cost it a score. */
-    STRENGTH_WEAKER_THAN_IT_LOOKS("strength: label — weaker than it looks"),
+    STRENGTH_WEAKER_THAN_IT_LOOKS("strength: label — weaker than it looks", words = "strength: {0} — weaker than it looks"),
 
     /** {0} the strength's label: above the floor, with no pattern. */
-    STRENGTH_LABEL("strength: label"),
+    STRENGTH_LABEL("strength: label", words = "strength: {0}"),
 
     /** A character outside ASCII in the text. */
-    STRENGTH_NON_ASCII("contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it"),
+    STRENGTH_NON_ASCII("contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it", words = "contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it"),
     PASSWORDS_DIFFER("the two passwords differ", words = "The two passwords don't match."),
     DISPLAY_NAME_FIELD("your name, as people you connect with will see it", words = "Your name"),
     DISPLAY_NAME_UNDER("under the name field: people you connect with see this name", words = "People you connect with see this name."),

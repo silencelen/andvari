@@ -74,11 +74,6 @@ class IphoneVaultAboveRowsTest {
     private fun dismissPress(rows: List<IphoneRow>): IphoneRow.Press =
         assertIs<IphoneRow.Press>(rows.single { it.id.startsWith(IphoneVaultRows.LINK_NOT_USED_DISMISS) })
 
-    private fun notDrawn(r: IphoneRow.Line) {
-        assertEquals(IphoneLineLook.QUIET, r.look, r.id)
-        assertEquals(shown(IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN)), shown(r.text), r.id)
-    }
-
     /** Attack: a plain open vault gains a row above its search, or its ids change. */
     @Test
     fun aPlainVaultDrawsNothingAbove() {
@@ -119,7 +114,7 @@ class IphoneVaultAboveRowsTest {
         }
     }
 
-    /** What the changed-server screen draws for [card], by id and text, before the not-drawn line. */
+    /** What the changed-server screen draws for [card], by id and text, before its presses. */
     private fun cardWords(card: InstanceCardState, origin: String): List<Pair<String, String>> = when (card) {
         is InstanceCardState.Withheld -> listOf("vault.card.line" to shown(IphoneText.of(CopyKey.CARD_WITHHELD)))
         is InstanceCardState.NotVerified -> listOf("vault.card.line" to IphoneApproved.CARD_NOT_VERIFIED)
@@ -138,7 +133,7 @@ class IphoneVaultAboveRowsTest {
         else -> emptyList()
     }
 
-    /** Where the changed-server screen has a press for [card] that the open vault does not draw yet. */
+    /** A move free to follow or a changed kind: the card draws a follow press or a gate ([IphoneListCardPressesTest]). */
     private fun hasPress(card: InstanceCardState): Boolean =
         (card is InstanceCardState.Moved && !card.alreadyPinnedThere) || card is InstanceCardState.KindChanged
 
@@ -179,15 +174,15 @@ class IphoneVaultAboveRowsTest {
             val presses = (if (held(card)) listOf(otherPress) else emptyList()) + (if (forgets(card)) listOf(forgetPress) else emptyList())
             assertEquals(presses, above.filter { it is IphoneRow.Press }.map { it.id }, "$scene: the presses above the search")
             val cardRows = above.filter { it.id.startsWith("vault.card.") }
-            val quiet = if (hasPress(card)) listOf("vault.card.notDrawn" to shown(IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN))) else emptyList()
+            assertFalse(hasPress(card), "$scene: the bed: no follow or gate here")
+            assertTrue(b.ids().none { it == "vault.card.notDrawn" }, "$scene: no quiet line anywhere")
             val other = if (held(card)) listOf(otherPress to shown(IphoneSentences.placeholder(IphonePlaceholder.FORGET_OTHER_SERVER))) else emptyList()
             val forget = if (forgets(card)) listOf(forgetPress to shown(IphoneText.of(CopyKey.FORGET_THIS_SERVER))) else emptyList()
-            val want = cardWords(card, instance.label.origin) + quiet + other + forget
+            val want = cardWords(card, instance.label.origin) + other + forget
             assertEquals(want, cardRows.map { it.id to text(it) }, "$scene")
             for (r in cardRows) {
                 when {
                     r.id == forgetPress || r.id == otherPress -> assertTrue(assertIs<IphoneRow.Press>(r).enabled, "$scene: the press is drawn on")
-                    r.id == "vault.card.notDrawn" -> notDrawn(assertIs(r))
                     r is IphoneRow.Line && card is InstanceCardState.Stopped -> assertEquals(IphoneLineLook.ERROR, r.look, "$scene ${r.id}")
                     r is IphoneRow.Line -> assertEquals(IphoneLineLook.PLAIN, r.look, "$scene ${r.id}")
                 }

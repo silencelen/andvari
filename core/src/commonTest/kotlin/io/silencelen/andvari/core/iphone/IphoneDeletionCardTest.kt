@@ -162,7 +162,6 @@ class IphoneDeletionCardTest {
         const val ROOT = "vault.settings.deletion."
         const val SETTINGS = "vault.settings"
         const val BACK = "vault.settings.back"
-        const val MORE = "vault.settings.more.notDrawn"
         const val LOCK = "vault.settings.lock"
         const val OPEN = "vault.settings.deletion.open"
         const val SAID = "vault.settings.deletion.said"
@@ -210,13 +209,13 @@ class IphoneDeletionCardTest {
 
     /** Attack: the press out of place, drawn on a stopped copy, or enabled while the engine is busy. */
     @Test
-    fun theClosedPressStandsAfterTheMoreLineAndBeforeTheLock() {
+    fun theClosedPressStandsAfterThePasswordCardAndBeforeTheLock() {
         val b = Bed()
         b.open()
         val ids = b.ids()
         assertEquals(1, ids.count { it == OPEN }, "once: $ids")
         assertEquals(ids.indexOf("vault.settings.recovery.open") + 1, ids.indexOf(OPEN), "directly after the recovery card: $ids")
-        assertTrue(ids.indexOf(MORE) < ids.indexOf(OPEN), "after the quiet line: $ids")
+        assertTrue(ids.indexOf(IphonePassChangeRows.OPEN) in 0 until ids.indexOf(OPEN), "after the password's card: $ids")
         assertEquals(ids.indexOf(OPEN) + 1, ids.indexOf(LOCK), "directly before the lock: $ids")
         assertEquals(listOf(OPEN), b.card(), "closed: the press alone")
         val p = b.press(OPEN)

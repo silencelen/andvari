@@ -187,7 +187,7 @@ class IphonePassChangeTest {
             api.fake.publish()
             seen()
             if (!m.settingsOnShow()) open()
-            assertTrue(MORE in ids(), "the bed: Settings drawn")
+            assertTrue(BACK in ids(), "the bed: Settings drawn")
             assertEquals(stopped, assertNotNull(api.snapshot.account).serverStopped, "the bed: the server")
         }
 
@@ -242,7 +242,6 @@ class IphonePassChangeTest {
         const val ROOT = "vault.settings.passChange."
         const val SETTINGS = "vault.settings"
         const val BACK = "vault.settings.back"
-        const val MORE = "vault.settings.more.notDrawn"
         const val DELETION_OPEN = "vault.settings.deletion.open"
         const val OPEN = "vault.settings.passChange.open"
         const val TITLE = "vault.settings.passChange.title"
@@ -277,12 +276,12 @@ class IphonePassChangeTest {
 
     /** Attack: the card in another place, offered on a stopped copy or server, more than a press while closed, or an ask at open or close. */
     @Test
-    fun theCardStandsAfterTheQuietLineOpensInOrderAndAsksNothing() {
+    fun theCardStandsAfterTheDevicesCardOpensInOrderAndAsksNothing() {
         val b = Bed()
         b.open()
         val ids = b.ids()
         assertEquals(listOf(OPEN), b.card(), "closed: the press alone")
-        assertEquals(ids.indexOf(MORE) + 1, ids.indexOf(OPEN), "directly after the quiet line: $ids")
+        assertEquals(ids.indexOf(IphoneDevicesRows.OPEN) + 1, ids.indexOf(OPEN), "directly after the card Your devices: $ids")
         assertEquals(ids.indexOf(OPEN) + 1, ids.indexOf("vault.settings.recovery.open"), "directly before the recovery card: $ids")
         assertTrue(ids.indexOf(OPEN) < ids.indexOf(DELETION_OPEN), "before the deletion card: $ids")
         val closed = b.press(OPEN)
@@ -333,7 +332,7 @@ class IphonePassChangeTest {
         s.seen()
         assertTrue(assertNotNull(s.api.snapshot.account).serverStopped, "the bed: the server stopped")
         if (!s.m.settingsOnShow()) s.open()
-        assertTrue(MORE in s.ids(), "the bed: Settings drawn")
+        assertTrue(BACK in s.ids(), "the bed: Settings drawn")
         assertEquals(emptyList(), s.card(), "not offered while the server is stopped")
         for (x in listOf(b, c, s)) {
             assertEquals(0, x.asks.changes)

@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.ForgetServerCheck
 import io.silencelen.andvari.core.app.InstanceApi
 import io.silencelen.andvari.core.app.InstanceCardState
@@ -29,7 +30,8 @@ import kotlin.test.assertTrue
 /**
  * The engine's fake, keeping every forgetting asked of it (each answered done): its check is [standIn] where [useStandIn];
  * the content's state says busy while [contentBusy]; [over] is the snapshot read in place of the fake's where set. The
- * engine's own snapshots never reach the model: only what a case hands with [ListBed.seen] does.
+ * engine's own snapshots never reach the model: only what a case hands with [ListBed.seen] does, and the screens draw
+ * that same snapshot ([shown]).
  */
 private class ListForgetRecorder(val inner: FaultyEngine) : AppApi by inner {
     val plain = ArrayList<InstanceSnapshot>()
@@ -58,7 +60,10 @@ private class ListForgetRecorder(val inner: FaultyEngine) : AppApi by inner {
 
     override val snapshot: AppSnapshot get() = over ?: inner.snapshot
 
-    override val snapshots: StateFlow<AppSnapshot> = MutableStateFlow(inner.snapshot)
+    /** The snapshot last handed to the model, which the screens draw. */
+    val shown = MutableStateFlow(inner.snapshot)
+
+    override val snapshots: StateFlow<AppSnapshot> = shown
 
     override val instance: InstanceApi = object : InstanceApi by inner.instance {
         override suspend fun forgetServer(instance: InstanceSnapshot): PlainResult {
@@ -86,7 +91,11 @@ private class ListBed(scene: FakeScene) {
     val screens = IphoneScreens(m, crashes.scope, {})
     val actions: IphoneActions get() = screens.actions
 
-    fun seen() = m.onSnapshot(api.snapshot)
+    /** The snapshot read now, handed to the model and drawn by the screens. */
+    fun seen() {
+        api.shown.value = api.snapshot
+        m.onSnapshot(api.shown.value)
+    }
 
     fun all(): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
 
@@ -192,7 +201,8 @@ private val overs = listOf(
 
 /**
  * "Forget this server" on the server's card above the open vault, for a server that stopped or whose record is
- * damaged: drawn only while nothing is over the vault's own page, acting once for the server whose question was drawn.
+ * damaged: drawn above every page of the open vault (off over the new item's editor), acting once for the server whose
+ * question was drawn.
  */
 class IphoneListCardForgetTest {
     /** Attack: no way to forget, the check's lines missing or after the yes, a yes before its hold, twice, or a dead cancel. */
@@ -249,7 +259,7 @@ class IphoneListCardForgetTest {
                 val ask = assertNotNull(b.actions.forgetServerAsked)
                 o.away(b)
                 assertNull(b.actions.forgetServerAsked, "$scene ${o.what}: no question stands")
-                assertTrue(b.forgetIds().isEmpty(), "$scene ${o.what}: nothing of it drawn: ${b.ids()}")
+                assertEquals(listOf(ListBed.FORGET), b.forgetIds(), "$scene ${o.what}: nothing of it drawn but the closed press: ${b.ids()}")
                 b.t += 10 * ListBed.HOLD
                 o.back(b)
                 assertTrue(b.bare(), "$scene ${o.what}: the bed: back")
@@ -284,20 +294,37 @@ class IphoneListCardForgetTest {
         }
     }
 
-    /** Attack: a page over the vault draws the press, or a direct call opens the question there. */
+    /**
+     * Attack: a page over the vault draws the quiet line, no press, a second one in Settings, or a question that opens
+     * over the new item's editor.
+     */
     @Test
-    fun underAPageTheCardKeepsItsQuietLine() {
-        val pages = overs.filter { it.what == "Settings" || it.what == "Sharing" || it.what == "an item's page" }
-        assertEquals(3, pages.size, "the bed: three pages")
+    fun underAPageTheCardDrawsItsForgetPress() {
+        val pages = overs.filter { it.what == "Settings" || it.what == "Sharing" || it.what == "an item's page" || it.what == "a new item" }
+        assertEquals(4, pages.size, "the bed: four pages")
         for (scene in ListBed.ENDED) {
             for (o in pages) {
                 val b = ListBed(scene)
                 o.away(b)
-                assertTrue(b.ids().contains(ListBed.CARD_NOT_DRAWN), "$scene ${o.what}: the quiet line: ${b.ids()}")
-                assertTrue(b.forgetIds().isEmpty(), "$scene ${o.what}: no press")
+                // An item saved for the bed changes the engine's snapshot: the model is handed the one on show.
+                b.seen()
+                val typing = o.what == "a new item"
+                assertFalse(b.ids().contains(ListBed.CARD_NOT_DRAWN), "$scene ${o.what}: no quiet line: ${b.ids()}")
+                assertEquals(listOf(ListBed.FORGET), b.forgetIds(), "$scene ${o.what}: the closed press")
+                assertSame(b.api.snapshot.instance, b.m.snapshots.value.instance, "$scene ${o.what}: the bed: the rows draw the server handed")
+                assertEquals(!typing, b.row<IphoneRow.Press>(ListBed.FORGET).enabled, "$scene ${o.what}: on, but off over the editor")
                 assertTrue(b.ids().none { it.startsWith(IphoneVaultRows.SETTINGS_SERVER_FORGET) }, "$scene ${o.what}: no Forget in Settings")
                 b.actions.askToForgetServer(b.instance())
-                assertNull(b.actions.forgetServerAsked, "$scene ${o.what}: a direct call opens nothing")
+                if (typing) {
+                    assertNull(b.actions.forgetServerAsked, "$scene ${o.what}: a direct call opens nothing")
+                } else {
+                    assertNotNull(b.actions.forgetServerAsked, "$scene ${o.what}: the question opens")
+                    assertEquals(1, b.ids().count { it == ListBed.YES }, "$scene ${o.what}: one yes")
+                    b.press(ListBed.YES)
+                    assertEquals(0, b.asked(), "$scene ${o.what}: its yes waits for its own hold")
+                    b.press(ListBed.CANCEL)
+                    assertNull(b.actions.forgetServerAsked, "$scene ${o.what}: cancel closes it")
+                }
                 assertEquals(0, b.asked(), "$scene ${o.what}: nothing forgotten")
                 b.crashes.none()
             }
@@ -399,20 +426,56 @@ class IphoneListCardForgetTest {
     }
 
     /**
-     * Attack: a move free to follow or a changed kind gains "Forget this server" here. A move to an address this device
-     * already holds draws it ([IphoneListCardMovedHeldTest]).
+     * Attack: above the CSV import page, where the export cannot open, the question draws its backup press on, or a tap
+     * on it opens the export over the import. (A stopped server's content refuses an import, so the damaged card stands.)
      */
     @Test
-    fun aMovedOrKindChangedCardKeepsItsQuietLine() {
+    fun aboveTheCsvImportTheBackupPressIsDrawnOff() {
+        val b = ListBed(FakeScene.CARD_DAMAGED)
+        b.api.useStandIn = true
+        b.api.standIn = ListBed.offeringBackup()
+        b.open()
+        assertTrue(b.row<IphoneRow.Press>(ListBed.Q_BACKUP).enabled, "the bed: on the list the backup press is drawn on")
+        b.press(ListBed.CANCEL)
+        assertNull(b.actions.forgetServerAsked, "the bed: closed")
+        val file = "name,url,username,password\nGH,https://gh.test,jordan,pw\n".encodeToByteArray()
+        assertEquals(ActionResult.Ok, runBlocking { b.fakeContent().importCsv(file) }, "the bed: the import, read")
+        assertNotNull(b.fakeContent().state.csvImport, "the bed: the CSV import page")
+        // The import changes the engine's snapshot: the model is handed the one on show.
+        b.seen()
+        assertTrue(b.ids().none { it == IphoneVaultRows.SEARCH }, "the bed: the import stands in place of the list")
+        assertTrue(b.row<IphoneRow.Press>(ListBed.FORGET).enabled, "above the import the card's press is drawn on")
+        b.open()
+        val backup = b.row<IphoneRow.Press>(ListBed.Q_BACKUP)
+        assertFalse(backup.enabled, "above the import the backup press is drawn off")
+        backup.tap.press(emptyMap())
+        b.actions.openExport(ExportKind.BACKUP) {}
+        assertNull(b.fakeContent().state.exporting, "no export opens over the import")
+        assertNotNull(b.fakeContent().state.csvImport, "the import stays")
+        assertEquals(0, b.asked(), "nothing forgotten")
+        b.crashes.none()
+    }
+
+    /**
+     * Attack: a move free to follow or a changed kind gains "Forget this server" on the card, on the list or over a page,
+     * or a quiet line. A move to an address this device already holds draws it ([IphoneListCardMovedHeldTest]).
+     */
+    @Test
+    fun aMovedOrKindChangedCardDrawsNoForgetThisServer() {
         for (scene in listOf(FakeScene.CARD_MOVED, FakeScene.CARD_KIND_CHANGED, FakeScene.CARD_KIND_CHANGE_PUT_OFF)) {
-            val b = ListBed(scene)
-            assertTrue(b.bare(), "$scene: the bed: the vault open")
-            val card = b.instance().card
-            assertTrue(card is InstanceCardState.Moved || card is InstanceCardState.KindChanged, "$scene: the bed: the card")
-            assertTrue(b.forgetIds().isEmpty(), "$scene: no press")
-            b.actions.askToForgetServer(b.instance())
-            assertNull(b.actions.forgetServerAsked, "$scene: a direct call opens nothing")
-            b.crashes.none()
+            for (o in listOf(null) + overs.filter { it.what != "Settings" }) {
+                val b = ListBed(scene)
+                assertTrue(b.bare(), "$scene: the bed: the vault open")
+                o?.away?.invoke(b)
+                val where = o?.what ?: "the list"
+                val card = b.instance().card
+                assertTrue(card is InstanceCardState.Moved || card is InstanceCardState.KindChanged, "$scene: the bed: the card")
+                assertTrue(b.forgetIds().isEmpty(), "$scene $where: no press")
+                assertFalse(b.ids().contains(ListBed.CARD_NOT_DRAWN), "$scene $where: no quiet line")
+                b.actions.askToForgetServer(b.instance())
+                assertNull(b.actions.forgetServerAsked, "$scene $where: a direct call opens nothing")
+                b.crashes.none()
+            }
         }
     }
 }

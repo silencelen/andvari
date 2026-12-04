@@ -567,19 +567,19 @@ object MailTemplates {
     private const val IGNORE = "$NOTHING_WITHOUT_THE_CODE If you didn't ask for it, ignore this email."
 
     /**
-     * The code mail's paragraph above its mailbox value (spec 03 §18.1). Its final text is not set yet
-     * ([MAILBOX_VALUE_PARAGRAPH_AWAITING]): until it is, it is a marked placeholder that says what the
-     * paragraph must say. It never stands under a sentence that tells the reader to ignore the mail. A test names it by
-     * this constant, never by its text.
+     * The code mail's paragraph above its mailbox value (spec 03 §18.1), in its approved words
+     * ([MAILBOX_VALUE_PARAGRAPH_AWAITING] is false). It never stands under a sentence that tells the reader to ignore the
+     * mail. A test names it by this constant, never by its text.
      */
     const val MAILBOX_VALUE_PARAGRAPH =
-        "⟦Says: someone typed your address to ask the operator for help with an account; if that was not you, you need " +
-            "do nothing else, but keep the value below; if you ever ask for help yourself, enter it with your request, under " +
-            "the app's line for a value from a mail (the line as the apps word it); it works once, for this address, for " +
-            "seven days⟧"
+        "Someone typed your email address to ask the operator for help with an andvari account. " +
+            "If that wasn't you, you don't need to do anything else, but keep this email. " +
+            "If you ever ask for help yourself, enter the value below with your request, under " +
+            "“Have a value from an email about a request you didn't make?”. " +
+            "It works once, for this address only, for 7 days."
 
     /** Whether [MAILBOX_VALUE_PARAGRAPH] still awaits its final text. */
-    const val MAILBOX_VALUE_PARAGRAPH_AWAITING = true
+    const val MAILBOX_VALUE_PARAGRAPH_AWAITING = false
 
     private const val NEXT_STEP ="If this wasn't you, open andvari on a device you trust → Settings → Your devices, and change your master password. If no device is left, use your recovery kit."
 

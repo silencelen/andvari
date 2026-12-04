@@ -174,15 +174,15 @@ export const FILL_OTHER_SITE = "This login is saved for {0}. You are on {1}. Fil
 /** Approved wording (the released extension's own words): the site a login is saved for, in that question, when none of its addresses has a host. */
 export const ANOTHER_SITE = "another site";
 /**
- * PLACEHOLDER: in that question and on its button, a page served over plain http, named with its scheme; {0} the page
+ * Approved wording: in that question and on its button, a page served over plain http, named with its scheme; {0} the page
  * (`http://` and its host). Must say that the page is not secure, after the address, in a word or two.
  */
-export const FILL_PAGE_NOT_SECURE = "⟦{0} (not secure)⟧";
+export const FILL_PAGE_NOT_SECURE = "{0} (not secure)";
 /**
- * PLACEHOLDER: a second line of that question, where the page's host is longer than its site's registrable domain;
+ * Approved wording: a second line of that question, where the page's host is longer than its site's registrable domain;
  * {0} that domain. Must say which site the page belongs to, so that a long address whose end is out of view cannot hide it.
  */
-export const FILL_OTHER_SITE_DOMAIN = "⟦This page belongs to {0}.⟧";
+export const FILL_OTHER_SITE_DOMAIN = "This page belongs to {0}.";
 /** Approved wording (the released extension's own words): the button that fills it there anyway; {0} this page. */
 export const FILL_ON = "Fill on {0}";
 /** Approved wording (the released extension's own words): the button that cancels a question. */

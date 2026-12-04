@@ -982,6 +982,21 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun closeSettings() = model.closeSettings()
 
     /**
+     * Try again on the first notice that old data is still on this device, or on Settings' note of it
+     * ([IphoneTrustModel.retryOldData]): the engine deletes the old stores once more, as Android's press asks it, only
+     * while the notice stands or the Settings page stands with the note on show, and the engine is not busy; otherwise
+     * nothing is asked.
+     */
+    fun retryOldDataRemoval() = model.retryOldData()
+
+    /**
+     * Continue on the first notice that old data is still on this device ([IphoneTrustModel.acknowledgeOldData]): the
+     * engine is told the person was told of the notice on show, once, only while that notice stands and the engine is
+     * not busy; otherwise nothing is asked.
+     */
+    fun acknowledgeOldData() = model.acknowledgeOldData()
+
+    /**
      * Sharing on the vault's list: its page of the shared vaults, read only, stands in place of the list
      * ([IphoneTrustModel.openSharing]), only while the list stands and nothing is busy. Nothing is asked of the engine.
      */

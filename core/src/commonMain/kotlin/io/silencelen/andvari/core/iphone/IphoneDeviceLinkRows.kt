@@ -136,9 +136,11 @@ internal object IphoneDeviceLinkRows {
                 }
             }
             is DeviceLinkHost.Approvable -> {
+                // The line names the press of fingerprint or face exactly where this page draws it (the same value below).
+                val approveLine = if (host.biometricsOffered) IphonePlaceholder.DEVICE_LINK_APPROVE_WITH_BIOMETRIC else IphonePlaceholder.DEVICE_LINK_APPROVE
                 rows += IphoneRow.Line(
                     APPROVE_LINE,
-                    IphoneText.ph(IphonePlaceholder.DEVICE_LINK_APPROVE, ItemText.label(host.deviceName), ItemText.label(host.platform.wireName)),
+                    IphoneText.ph(approveLine, ItemText.label(host.deviceName), ItemText.label(host.platform.wireName)),
                     IphoneLineLook.PLAIN,
                 )
                 val approve = "$APPROVE.$number"

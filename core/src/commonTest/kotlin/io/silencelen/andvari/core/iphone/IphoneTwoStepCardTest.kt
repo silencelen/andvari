@@ -201,7 +201,6 @@ class IphoneTwoStepCardTest {
         const val ROOT = "vault.settings.twoStep."
         const val SETTINGS = "vault.settings"
         const val BACK = "vault.settings.back"
-        const val MORE = "vault.settings.more.notDrawn"
         const val BACKUP_SAID = "vault.settings.backup.said"
         const val DELETION_SAID = "vault.settings.deletion.said"
         const val TITLE = "vault.settings.twoStep.title"
@@ -228,14 +227,14 @@ class IphoneTwoStepCardTest {
 
     /** Attack: the card out of place, drawn on a stopped copy, or its press enabled while the engine is busy. */
     @Test
-    fun theClosedCardStandsDirectlyBeforeTheMoreLine() {
+    fun theClosedCardStandsDirectlyBeforeTheDevicesCard() {
         val b = Bed()
         b.open()
         val ids = b.ids()
         assertEquals(1, ids.count { it == OPEN }, "once: $ids")
         assertEquals(ids.indexOf(TITLE) + 1, ids.indexOf(OPEN), "the title, then the press: $ids")
         assertEquals(ids.indexOf(OPEN) + 1, ids.indexOf(IphoneDevicesRows.OPEN), "directly before the card Your devices: $ids")
-        assertEquals(ids.indexOf(OPEN) + 2, ids.indexOf(MORE), "then the quiet line: $ids")
+        assertEquals(ids.indexOf(OPEN) + 2, ids.indexOf(IphonePassChangeRows.OPEN), "then the password's card: $ids")
         assertEquals(listOf(TITLE, OPEN), b.card(), "closed: the title and the press alone")
         assertEquals(IphonePlaceholder.TWO_STEP_TITLE, ph(assertIs<IphoneRow.Title>(b.all().single { it.id == TITLE }).text, "title").placeholder)
         val p = b.press(OPEN)

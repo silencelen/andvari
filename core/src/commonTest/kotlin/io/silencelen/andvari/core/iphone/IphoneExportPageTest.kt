@@ -174,7 +174,6 @@ class IphoneExportPageTest {
 
     private companion object {
         const val SETTINGS_TITLE = "vault.settings.title"
-        const val SETTINGS_MORE = "vault.settings.more.notDrawn"
         const val SECTION = "vault.settings.backup."
         const val SECTION_TITLE = "vault.settings.backup.title"
         const val SAID = "vault.settings.backup.said"
@@ -228,14 +227,14 @@ class IphoneExportPageTest {
     }
 
     @Test
-    fun theSectionStandsBeforeTheLineNotDrawnAndItsPressesFollowTheState() {
+    fun theSectionStandsBeforeTheLockAndItsPressesFollowTheState() {
         val b = Bed()
         b.settings()
         assertEquals(listOf(SECTION_TITLE, BACKUP, CSV), b.section())
         val ids = b.ids()
         assertEquals(ids.indexOf(IphoneAutofillRows.TITLE) - 1, ids.indexOf(CSV))
         assertTrue(ids.indexOf(CSV) < ids.indexOf(IphoneQuickUnlockRows.TITLE))
-        assertTrue(ids.indexOf(CSV) < ids.indexOf(SETTINGS_MORE))
+        assertTrue(ids.indexOf(CSV) < ids.indexOf(IphoneVaultRows.SETTINGS_LOCK))
         assertEquals(ids.indexOf(BACKUP) + 1, ids.indexOf(CSV))
         assertEquals(IphonePlaceholder.VAULT_BACKUP, placeholderOf(assertIs<IphoneRow.Title>(b.row(SECTION_TITLE)).text))
         assertEquals(IphonePlaceholder.EXPORT_BACKUP, placeholderOf(b.press(BACKUP).label))
