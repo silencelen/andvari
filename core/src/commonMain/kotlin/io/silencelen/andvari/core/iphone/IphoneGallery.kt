@@ -6,8 +6,8 @@ package io.silencelen.andvari.core.iphone
  * a fault, a return-key chain, an input that starts with a text, a tick and a pick that change a line, an ask with a body in place and over the screen, a
  * notice with its two presses, waiting in its three forms, a busy press, a press that returns a file, a press that gives
  * a clip and says each one on its page's line). The Swift view
- * is walked over it. None of its words is a sentence for a person: every one is a part of the one placeholder
- * [IphonePlaceholder.GALLERY], so nothing of it can be taken for final copy.
+ * is walked over it. None of its words is a sentence for a person, and none is a line of the app's: each is plain text
+ * whose parts, joined by [PARTS], say what the row shows. Only a build made for developers shows the gallery.
  */
 internal class IphoneGallery(private val form: IphoneForm) {
     /** The run of the slow press, answered by its own answer press. */
@@ -31,7 +31,7 @@ internal class IphoneGallery(private val form: IphoneForm) {
         }
     }
 
-    private fun g(vararg parts: String): IphoneText = IphoneText.ph(IphonePlaceholder.GALLERY, *parts)
+    private fun g(vararg parts: String): IphoneText = IphoneText.Plain(parts.joinToString(PARTS))
 
     /** What a press of the page said, as the line under the page's title. */
     private fun said(page: String): List<IphoneRow> = form.said?.let { listOf(IphoneRow.Line("$page.said", it, IphoneLineLook.QUIET)) } ?: emptyList()
@@ -237,6 +237,9 @@ internal class IphoneGallery(private val form: IphoneForm) {
 
     companion object {
         const val PAGES = 6
+
+        /** What stands between the parts of a gallery text. */
+        internal const val PARTS = ", "
         private const val ENTRIES = 40
         private const val MOMENT_MS = 1_764_000_000_000L
         private const val FILE_NAME = "gallery.txt"

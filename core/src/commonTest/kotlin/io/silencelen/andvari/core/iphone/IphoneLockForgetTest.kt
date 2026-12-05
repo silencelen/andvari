@@ -379,7 +379,7 @@ class IphoneLockForgetTest {
         o.open()
         val ids = o.forgetIds()
         assertEquals(listOf(LockForgetBed.TITLE, LockForgetBed.NAME, LockForgetBed.ORIGIN, LockForgetBed.LINE + 1, LockForgetBed.LINE + 2, LockForgetBed.NOT_DRAWN, LockForgetBed.CANCEL), ids, "no yes")
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, assertIs<IphoneText.Ph>(o.row<IphoneRow.Line>(LockForgetBed.NOT_DRAWN).text).placeholder, "the not-drawn line")
+        assertEquals(IphonePlaceholder.FORGET_SERVER_YES_ELSEWHERE, assertIs<IphoneText.Ph>(o.row<IphoneRow.Line>(LockForgetBed.NOT_DRAWN).text).placeholder, "the line in place of the yes")
         o.t += 10 * LockForgetBed.HOLD
         for (p in o.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(LockForgetBed.PREFIX) && it.id != LockForgetBed.CANCEL }) p.tap.press(emptyMap())
         o.actions.forgetServer(assertNotNull(o.actions.forgetServerAsked)) {}

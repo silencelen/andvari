@@ -78,23 +78,23 @@ sealed class IphoneText {
     val isPlaceholder: Boolean get() = this is Ph && (ownGloss != null || placeholder.words == null)
 
     internal companion object {
-        /** A key's sentence, from the shared code: the design's or the owner's approved words. A key still reserved there (an empty sentence) is a placeholder. */
+        /**
+         * A key's sentence, from the shared code: the design's or the owner's approved words. No key of the shared code
+         * has an empty sentence; one that did would need a line of its own here before it could be drawn.
+         */
         fun of(key: CopyKey): IphoneText = when {
-            key.reserved -> Ph(IphonePlaceholder.RESERVED_COPY, listOf(key.name))
             // A key awaiting the owner's wording: its english is a gloss, shown as a placeholder.
             key.awaitingOwner -> Ph(IphonePlaceholder.AWAITING_OWNER, listOf(unbracket(key.english)))
             else -> Plain(key.english)
         }
 
         fun of(line: CopyLine): IphoneText = when {
-            line.key.reserved -> Ph(IphonePlaceholder.RESERVED_COPY, listOf(line.key.name) + line.values)
             line.key.awaitingOwner -> Ph(IphonePlaceholder.AWAITING_OWNER, listOf(unbracket(line.english)))
             else -> Plain(line.english)
         }
 
         /** A key's sentence with [values] in place of `{0}`, `{1}`, … (the way the shared code fills a [CopyLine]). */
         fun of(key: CopyKey, vararg values: String): IphoneText = when {
-            key.reserved -> Ph(IphonePlaceholder.RESERVED_COPY, listOf(key.name) + values)
             key.awaitingOwner -> Ph(IphonePlaceholder.AWAITING_OWNER, listOf(unbracket(fillTemplate(key.english, values.toList()))))
             else -> Plain(fillTemplate(key.english, values.toList()))
         }
@@ -121,7 +121,7 @@ sealed class IphoneText {
 
         /** A key's sentence as [of] with values, with [approvedNamed]'s rule for its name slots. */
         fun ofNamed(key: CopyKey, vararg slots: NameSlot): IphoneText =
-            if (key.reserved || key.awaitingOwner) of(key, *slots.map { it.text }.toTypedArray())
+            if (key.awaitingOwner) of(key, *slots.map { it.text }.toTypedArray())
             else Plain(fillNames(key.english, slots.map { it.text }, unnamedOf(slots)))
 
         /** A placeholder as [ph], with [approvedNamed]'s rule for its name slots once it has words. */
@@ -360,14 +360,12 @@ internal fun counted(n: Long, many: IphonePlaceholder, one: IphonePlaceholder, v
  */
 enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- generic ----
-    RESERVED_COPY("reserved copy key"),
     AWAITING_OWNER("awaiting the owner's words"),
     INCOMING_ACCEPT_WAITS(
         "your accept is saved: the vault opens here once this device has read its history",
         words = "Your answer is saved. andvari checks the vault's history with the server before it opens the vault here. You don't need to do anything.",
     ),
     REFUSAL("result without wording", words = "andvari couldn't do that."),
-    TROUBLE("trouble without wording"),
     WORKING("working", words = "Working…"),
 
     // ---- the model's own lines ----
@@ -628,10 +626,10 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     EXPORT_COUNT_ONE("one item in the export", words = "1 item in this export"),
     VAULT_BACKUP("vault backup", words = "Vault backup"),
     STORAGE("your account's storage on this server", words = "Your space on this server"),
-    STORAGE_BYTES("stored: (used) of (limit)"),
-    STORAGE_ITEMS("items: (used) of (limit)"),
-    STORAGE_SHARED_VAULTS("shared vaults you own: (used) of (limit)"),
-    STORAGE_LINKS("open links: (used) of (limit)"),
+    STORAGE_BYTES("stored: (used) of (limit)", words = "Space: {0} of {1}"),
+    STORAGE_ITEMS("items: (used) of (limit)", words = "Items: {0} of {1}"),
+    STORAGE_SHARED_VAULTS("shared vaults you own: (used) of (limit)", words = "Shared vaults you own: {0} of {1}"),
+    STORAGE_LINKS("open links: (used) of (limit)", words = "Open links: {0} of {1}"),
     EXPORT_CHOOSE_PLACE("choose where to save it", words = "Choose where to save it"),
     EXPORT_FILES("include attached files", words = "Include attached files ({0})"),
     EXPORT_PASSPHRASE("backup passphrase", words = "Backup passphrase"),
@@ -711,7 +709,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     KIT_SAVED_NEXT("I have saved it", words = "I've saved my kit"),
     KIT_PRINT("print or save as PDF", words = "Print or save as PDF"),
     // The Android app's sentence of this place names Android's print service, which is not true of an iPhone.
-    KIT_PRINT_HANDS_OVER_IPHONE("what printing hands over: the kit goes to the phone's own print panel and to the printer or the PDF the person picks; a print job that waits or fails may keep a copy there until it is cancelled; andvari writes no file of its own"),
+    KIT_PRINT_HANDS_OVER_IPHONE("what printing hands over: the kit goes to the phone's own print panel and to the printer or the PDF the person picks; a print job that waits or fails may keep a copy there until it is cancelled; andvari writes no file of its own", words = "Printing hands your kit to the phone's print panel, and from there to the printer, file or app you choose. If a print job waits or fails, the phone may keep a copy until you cancel the job."),
     KIT_GROUP_FIELD("group", words = "Group {0}"),
     KIT_CONFIRM("confirm", words = "Confirm"),
     KIT_FAILED_TRIES("wrong tries", words = "Tries used: {0} of 3"),
@@ -1001,7 +999,14 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
 
     // ---- the rows of a screen ([IphoneRow]) ----
     /** The one line of a screen whose rows are not built yet. */
-    SCREEN_NOT_DRAWN("this screen is not drawn yet"),
+    SCREEN_NOT_DRAWN("this screen is not drawn yet", words = "This isn't in andvari for iPhone yet."),
+
+    /**
+     * The line in place of the yes of "Forget this server" where the check offers a backup file and the question is drawn
+     * outside the open vault's own pages, so no backup press can stand beside it: there is no yes there, and the server's
+     * card on the vault's own pages draws the question with the backup press and the yes.
+     */
+    FORGET_SERVER_YES_ELSEWHERE("no yes here while a backup is offered: the vault's own page has it", words = "You can't forget this server here while a backup is offered. In your vault, Forget this server on the server's card offers the backup first."),
 
     /** The one line of a screen whose rows could not be built when it was read: the fault is said above the screen. */
     SCREEN_DRAW_FAILED("this screen could not be drawn", words = "andvari couldn't show this screen."),
@@ -1011,9 +1016,6 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
      * reaches it without a model, through [IphoneSentences.placeholder]; the fault's own text is never shown with it.
      */
     APP_NOT_STARTED("the app could not start its screens", words = "andvari couldn't start. Close it and open it again."),
-
-    /** Every word of the gallery of rows: none of it is a sentence for a person. Its parts say what the row shows. */
-    GALLERY("gallery"),
 }
 
 /**

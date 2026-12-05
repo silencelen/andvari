@@ -3,21 +3,29 @@ package io.silencelen.andvari.core.iphone
 import io.silencelen.andvari.core.app.AccountPrompt
 import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.ConnectResult
 import io.silencelen.andvari.core.app.DeviceLinkHost
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.ForgetServerCheck
+import io.silencelen.andvari.core.app.InstanceApi
+import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.Trouble
 import io.silencelen.andvari.core.app.content.ItemText
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeHostStep
 import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.client.Strength
+import io.silencelen.andvari.core.model.wire.QuotaMeter
+import io.silencelen.andvari.core.model.wire.QuotaUse
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -37,6 +45,19 @@ class IphoneProposedWordsTest {
     private fun second(): List<Given> = given(FIXTURE_2)
 
     private fun words2(name: String): String = second().single { it.name == name }.words
+
+    /** The third fixture's rows (the four lines of the account's space on its server). */
+    private fun third(): List<Given> = given(FIXTURE_3)
+
+    private fun words3(name: String): String = third().single { it.name == name }.words
+
+    /** The fourth fixture's rows (the line before the recovery kit's Print press). */
+    private fun fourth(): List<Given> = given(FIXTURE_4)
+
+    /** The fifth fixture's rows (the line of a screen not in the app yet, and the line in place of the forget question's yes). */
+    private fun fifth(): List<Given> = given(FIXTURE_5)
+
+    private fun words5(name: String): String = fifth().single { it.name == name }.words
 
     /** A fixture's rows, header left out. */
     private fun given(fixture: String): List<Given> {
@@ -95,12 +116,13 @@ class IphoneProposedWordsTest {
 
     /**
      * Attack: a line lost its words. The count is a floor and not a total: a later piece may bring a new line with
-     * its words, and a total would then fail for a reason that is no fault. The floor is the count before the second
-     * fixture's lines were given words, the first fixture's lines among them, and then each line of the second.
+     * its words, and a total would then fail for a reason that is no fault. The floor is the count before the third
+     * fixture's lines were given words, the first and second fixtures' lines among them, and then each line of the third,
+     * the fourth and the fifth.
      */
     @Test
     fun noLineLostItsWords() {
-        val rows = second()
+        val rows = third() + fourth() + fifth()
         val worded = IphonePlaceholder.entries.count { it.words != null }
         assertTrue(worded >= WORDS_BEFORE + rows.size, "lines with words: $worded")
     }
@@ -111,15 +133,20 @@ class IphoneProposedWordsTest {
         assertEquals(FIXTURE_ROWS, given().size, "the fixture's rows")
     }
 
-    /** Attack: words for a line that keeps none; a line that went still an entry, or named in the fixture. */
+    /**
+     * Attack: words for a line that keeps none, or a line that lost its words, beside the lines a fixture gives words;
+     * a line that went still an entry, or named in a fixture. The lines with no words are exactly [KEEP_NO_WORDS].
+     */
     @Test
     fun theLinesThatKeepNoWordsStillHaveNone() {
-        val names = given().map { it.name }.toSet()
-        for (p in listOf(IphonePlaceholder.SCREEN_NOT_DRAWN)) {
-            assertNull(p.words, p.name)
-            assertFalse(p.name in names, "${p.name}: not in the fixture")
+        val names = (given() + second() + third() + fourth() + fifth()).map { it.name }.toSet()
+        val none = IphonePlaceholder.entries.filter { it.words == null }.map { it.name }.toSet()
+        assertEquals(KEEP_NO_WORDS, none, "the lines with no words")
+        for (name in KEEP_NO_WORDS) {
+            assertNull(entry(name).words, name)
+            assertFalse(name in names, "$name: not in a fixture")
         }
-        for (gone in listOf("SIGN_IN_BUTTON", "HEALTH_VERDICT")) {
+        for (gone in listOf("SIGN_IN_BUTTON", "HEALTH_VERDICT", "RESERVED_COPY", "TROUBLE", "GALLERY")) {
             assertTrue(IphonePlaceholder.entries.none { it.name == gone }, "$gone: not an entry")
             assertFalse(gone in names, "$gone: not in the fixture")
         }
@@ -310,6 +337,268 @@ class IphoneProposedWordsTest {
         }
     }
 
+    /** Attack: one byte of a line's words other than the third fixture's; a name of it that is no line here; a row lost. */
+    @Test
+    fun everyLineOfTheThirdFixtureHoldsItsWordsByteForByte() {
+        val rows = third()
+        assertEquals(STORAGE_LINES, rows.map { it.name }, "the third fixture's rows, in the section's order")
+        val earlier = (given() + second()).map { it.name }.toSet()
+        for (g in rows) {
+            assertFalse(g.name in earlier, "${g.name}: in no earlier fixture")
+            val words = assertNotNull(entry(g.name).words, "${g.name}: words")
+            assertEquals(g.words, words, g.name)
+            assertTrue(g.words.encodeToByteArray().contentEquals(words.encodeToByteArray()), "${g.name}: the same bytes")
+            assertEquals(setOf(0, 1), slots(g.words), "${g.name}: what is used, then the limit")
+        }
+    }
+
+    /** Attack: a line of the section drawn as a placeholder, with a slot open, or with its limit before its use. */
+    @Test
+    fun theSpaceLinesSayTheirUseBeforeTheirLimit() {
+        val b = StorageBed()
+        // Eight different numbers, so a swap of any two shows.
+        val served = QuotaUse(QuotaMeter(1536L, 104_857_600L), QuotaMeter(37L, 1000L), QuotaMeter(2L, 5L), QuotaMeter(3L, 20L))
+        b.serve(served)
+        val pairs = b.pairs(served)
+        assertEquals(4, pairs.map { it.second }.toSet().size, "the bed: four different pairs")
+        for ((id, pair) in pairs) {
+            val (used, limit) = pair
+            assertTrue(used != limit, "the bed: $id")
+            val line = b.line(id)
+            assertEquals(listOf(used, limit), line.args, "$id: used first, then the limit")
+            val words = words3(line.placeholder.name)
+            val text = line.shown()
+            assertWhole(text, id)
+            assertEquals(words.replace("{0}", used).replace("{1}", limit), text, id)
+            assertTrue(text != words.replace("{0}", limit).replace("{1}", used), "$id: the swap would show")
+        }
+        b.crashes.none()
+    }
+
+    /** Attack: a use above its limit or a limit of zero clamped, hidden or drawn as a placeholder. */
+    @Test
+    fun aUseAboveItsLimitAndALimitOfZeroStandAsServed() {
+        val b = StorageBed()
+        val served = QuotaUse(QuotaMeter(3_145_728L, 1_048_576L), QuotaMeter(5L, 0L), QuotaMeter(7L, 2L), QuotaMeter(9L, 0L))
+        b.serve(served)
+        val expected = mapOf(BYTES to ("3.0 MB" to "1.0 MB"), ITEMS to ("5" to "0"), SHARED to ("7" to "2"), LINKS to ("9" to "0"))
+        assertEquals(expected, b.pairs(served).toMap(), "the bed: the values as served")
+        for ((id, pair) in expected) {
+            val line = b.line(id)
+            val text = line.shown()
+            assertWhole(text, id)
+            assertEquals(words3(line.placeholder.name).replace("{0}", pair.first).replace("{1}", pair.second), text, id)
+        }
+        b.crashes.none()
+    }
+
+    /** Attack: the bytes written otherwise than as the item rows write a size, or a size drawn with its slot open. */
+    @Test
+    fun theBytesLineWritesSizesAsTheItemRowsDo() {
+        val b = StorageBed()
+        val sizes = listOf(0L to 1023L, 1536L to 1_048_575L, 1_048_576L + 52_429L to 104_857_600L, Long.MAX_VALUE to 1_000_000_000_000_000_000L)
+        for ((used, limit) in sizes) {
+            b.serve(QuotaUse(QuotaMeter(used, limit), QuotaMeter(1L, 2L), QuotaMeter(3L, 4L), QuotaMeter(5L, 6L)))
+            val line = b.line(BYTES)
+            assertEquals(IphonePlaceholder.STORAGE_BYTES, line.placeholder)
+            val shownUsed = IphoneItemRows.sizeText(used)
+            val shownLimit = IphoneItemRows.sizeText(limit)
+            assertEquals(listOf(shownUsed, shownLimit), line.args, "$used of $limit")
+            val text = line.shown()
+            assertWhole(text, "$used of $limit")
+            assertEquals(words3(line.placeholder.name).replace("{0}", shownUsed).replace("{1}", shownLimit), text)
+        }
+        b.crashes.none()
+    }
+
+    /** Attack: one byte of the line's words other than the fourth fixture's; a name or a row more or less; a slot in it. */
+    @Test
+    fun theLineBeforeThePrintPressHoldsItsWordsByteForByte() {
+        val rows = fourth()
+        assertEquals(listOf(PRINT_LINE), rows.map { it.name }, "the fourth fixture's one row")
+        val earlier = (given() + second() + third()).map { it.name }.toSet()
+        assertFalse(PRINT_LINE in earlier, "$PRINT_LINE: in no earlier fixture")
+        val words = assertNotNull(entry(PRINT_LINE).words, "$PRINT_LINE: words")
+        assertEquals(rows.single().words, words, PRINT_LINE)
+        assertTrue(rows.single().words.encodeToByteArray().contentEquals(words.encodeToByteArray()), "$PRINT_LINE: the same bytes")
+        assertTrue(slots(words).isEmpty(), "$PRINT_LINE: no slot to fill")
+    }
+
+    /** Attack: the kit's reveal drawn with the line as a placeholder, with other words, or after the Print press. */
+    @Test
+    fun theKitsRevealSaysItsWordsBeforeThePrintPress() {
+        val crashes = Crashes()
+        val api = fake(FakeScene.KIT_REVEAL)
+        val m = model(api, crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+        m.onSnapshot(api.snapshot)
+        val ids = drawn(screens.rows).map { it.id }
+        val at = ids.indexOf(PRINT_LINE_ROW)
+        assertTrue(at >= 0, "the line is drawn on the reveal")
+        assertEquals(PRINT_PRESS, ids[at + 1], "the line stands before the Print press")
+        val line = assertIs<IphoneRow.Line>(drawn(screens.rows).single { it.id == PRINT_LINE_ROW }, PRINT_LINE_ROW)
+        val text = line.text.shown()
+        assertWhole(text, PRINT_LINE_ROW)
+        assertEquals(fourth().single().words, text, PRINT_LINE_ROW)
+        crashes.none()
+    }
+
+    /**
+     * Attack: one byte of either line's words other than the fifth fixture's; a name or a row more or less; a slot in
+     * them; the two places sharing one entry or one text.
+     */
+    @Test
+    fun theTwoNotDrawnLinesHoldTheirWordsByteForByte() {
+        val rows = fifth()
+        assertEquals(listOf(NOT_IN_APP, YES_ELSEWHERE), rows.map { it.name }, "the fifth fixture's two rows")
+        val earlier = (given() + second() + third() + fourth()).map { it.name }.toSet()
+        for (g in rows) {
+            assertFalse(g.name in earlier, "${g.name}: in no earlier fixture")
+            val words = assertNotNull(entry(g.name).words, "${g.name}: words")
+            assertEquals(g.words, words, g.name)
+            assertTrue(g.words.encodeToByteArray().contentEquals(words.encodeToByteArray()), "${g.name}: the same bytes")
+            assertTrue(slots(words).isEmpty(), "${g.name}: no slot to fill")
+        }
+        assertNotEquals(rows[0].words, rows[1].words, "each place its own words")
+    }
+
+    /**
+     * Attack: outside the vault's own pages, with a backup offered, a yes drawn; the line in its place given the words of a
+     * screen not in the app, or other words; its id or its quiet look changed; cancel gone.
+     */
+    @Test
+    fun outsideTheVaultABackupOfferedDrawsTheLineInPlaceOfTheYes() {
+        val check = stoppedCheck(open = true)
+        assertTrue(check.backupOffered, "the bed: a backup offered")
+        val b = ForgetQuestionBed(FakeScene.SERVER_STOPPED, check)
+        b.open(ENTRY_FORGET)
+        assertEquals(questionIds(ENTRY_FORGET, listOf("line.1", "line.2", "notDrawn")), b.ids(ENTRY_FORGET), "no yes: the line in its place, then cancel")
+        val line = assertIs<IphoneRow.Line>(b.all().single { it.id == ENTRY_FORGET + "notDrawn" }, "the line")
+        assertEquals(IphoneLineLook.QUIET, line.look, "its quiet look")
+        assertEquals(YES_ELSEWHERE, assertIs<IphoneText.Ph>(line.text).placeholder.name, "its own entry")
+        val text = line.text.shown()
+        assertWhole(text, YES_ELSEWHERE)
+        assertEquals(words5(YES_ELSEWHERE), text, "its words")
+        assertTrue(b.placeholders().none { it == NOT_IN_APP }, "not the line of a screen not in the app")
+        assertIs<IphoneRow.Press>(b.all().single { it.id == ENTRY_FORGET + "cancel" }, "cancel")
+        b.crashes.none()
+    }
+
+    /** Attack: on the open vault's server card, with a backup offered, the backup press or the yes gone, or that line drawn. */
+    @Test
+    fun inTheVaultTheBackupPressAndTheYesStandAndNotThatLine() {
+        for (scene in listOf(FakeScene.CARD_STOPPED, FakeScene.CARD_DAMAGED)) {
+            val b = ForgetQuestionBed(scene, stoppedCheck(open = true))
+            b.open(CARD_FORGET)
+            assertEquals(questionIds(CARD_FORGET, listOf("line.1", "backup", "line.2", "yes")), b.ids(CARD_FORGET), "$scene: the backup press and the yes")
+            assertIs<IphoneRow.Press>(b.all().single { it.id == CARD_FORGET + "yes" }, "$scene: the yes")
+            assertTrue(b.placeholders().none { it == YES_ELSEWHERE || it == NOT_IN_APP }, "$scene: no line in place of the yes")
+            assertTrue(b.texts().none { it == words5(YES_ELSEWHERE) }, "$scene: not its words either")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: with no backup offered, the yes gone, or the line drawn in its place, outside the vault or on its card. */
+    @Test
+    fun withNoBackupOfferedTheYesStandsAndNotThatLine() {
+        val check = stoppedCheck(open = false)
+        assertFalse(check.backupOffered, "the bed: no backup offered")
+        val places = listOf(FakeScene.SERVER_STOPPED to ENTRY_FORGET, FakeScene.CARD_STOPPED to CARD_FORGET, FakeScene.CARD_DAMAGED to CARD_FORGET)
+        for ((scene, prefix) in places) {
+            val b = ForgetQuestionBed(scene, check)
+            b.open(prefix)
+            assertEquals(questionIds(prefix, listOf("line.1", "line.2", "yes")), b.ids(prefix), "$scene: the yes, then cancel")
+            assertIs<IphoneRow.Press>(b.all().single { it.id == prefix + "yes" }, "$scene: the yes")
+            assertTrue(b.placeholders().none { it == YES_ELSEWHERE || it == NOT_IN_APP }, "$scene: no line in place of the yes")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: a screen no rows builder claims drawn without its line, under another id, or with the forget line's words. */
+    @Test
+    fun aScreenNoBuilderClaimsSaysItIsNotInTheAppYet() {
+        val b = ForgetQuestionBed(FakeScene.SERVER_STOPPED, stoppedCheck(open = false))
+        val snapshot = b.api.snapshot
+        assertFalse(snapshot.entry is EntryScreen.FirstRun, "the bed: another screen is on show")
+        val list = IphoneScreenRows.of(b.screens.form, b.m, Place(AppPhase.ENTRY, EntryScreen.FirstRun::class), snapshot, b.screens.actions) { snapshot }
+        val own = drawn(list).filter { it.id.startsWith("notDrawn.") }
+        assertEquals(listOf("notDrawn.FirstRun"), own.map { it.id }, "the line, its id naming the screen")
+        val line = assertIs<IphoneRow.Line>(own.single(), "the line")
+        assertEquals(IphoneLineLook.QUIET, line.look, "its quiet look")
+        assertEquals(NOT_IN_APP, assertIs<IphoneText.Ph>(line.text).placeholder.name, "its own entry")
+        val text = line.text.shown()
+        assertWhole(text, NOT_IN_APP)
+        assertEquals(words5(NOT_IN_APP), text, "its words")
+        b.crashes.none()
+    }
+
+    /** The engine's fake whose forget question's check is [check], whatever server it is asked for. */
+    private class CheckStandIn(val inner: FakeAppApi, val check: ForgetServerCheck) : AppApi by inner {
+        override val instance: InstanceApi = object : InstanceApi by inner.instance {
+            override fun forgetServerCheck(instance: InstanceSnapshot): ForgetServerCheck? = check
+        }
+    }
+
+    /** The iPhone's model and screens over [scene], the forget question asking [check]. */
+    private class ForgetQuestionBed(scene: FakeScene, check: ForgetServerCheck) {
+        val crashes = Crashes()
+        val api = CheckStandIn(fake(scene), check)
+        val m = model(api, crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+
+        init {
+            m.onSnapshot(api.snapshot)
+        }
+
+        fun all(): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
+        fun ids(prefix: String): List<String> = all().map { it.id }.filter { it.startsWith(prefix) }
+        fun placeholders(): List<String> = all().mapNotNull { ((it as? IphoneRow.Line)?.text as? IphoneText.Ph)?.placeholder?.name }
+        fun texts(): List<String> = all().mapNotNull { (it as? IphoneRow.Line)?.text?.shown() }
+
+        /** The question opened by its press under [prefix]. */
+        fun open(prefix: String) {
+            assertIs<IphoneRow.Press>(all().single { it.id == prefix + "forget" }, prefix + "forget").tap.press(emptyMap())
+            assertNotNull(screens.actions.forgetServerAsked, "the bed: the question is open")
+        }
+    }
+
+    /** Settings with the account's space on its server, on the iPhone's fake. */
+    private class StorageBed {
+        val crashes = Crashes()
+        val api = fake(FakeScene.VAULTS)
+        val m = model(api, crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+
+        init {
+            seen()
+            assertIs<IphoneRow.Press>(all().single { it.id == SETTINGS }, SETTINGS).tap.press(emptyMap())
+            seen()
+            assertTrue(m.settingsOnShow(), "the bed: Settings")
+        }
+
+        fun seen() = m.onSnapshot(api.snapshot)
+        fun all(): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
+
+        /** The pretend server serves [q] from now on, and a sync runs. */
+        fun serve(q: QuotaUse) {
+            val content = assertNotNull(api.fakeContent, "the bed: the vault is open")
+            content.setQuota(q)
+            crashes.scope.launch { content.syncQuietly() }
+            seen()
+        }
+
+        fun line(id: String): IphoneText.Ph =
+            assertIs<IphoneText.Ph>(assertIs<IphoneRow.Line>(all().single { it.id == id }, id).text, id)
+
+        /** Each line's id with what is used and the limit, as the section writes them for [q]. */
+        fun pairs(q: QuotaUse): List<Pair<String, Pair<String, String>>> = listOf(
+            BYTES to (IphoneItemRows.sizeText(q.accountBytes.used) to IphoneItemRows.sizeText(q.accountBytes.limit)),
+            ITEMS to (q.items.used.toString() to q.items.limit.toString()),
+            SHARED to (q.ownedSharedVaults.used.toString() to q.ownedSharedVaults.limit.toString()),
+            LINKS to (q.openLinks.used.toString() to q.openLinks.limit.toString()),
+        )
+    }
+
     /** The page of a device link on its step of approval, from the card's press, on the iPhone's fake. */
     private class LinkBed {
         val crashes = Crashes()
@@ -422,8 +711,46 @@ class IphoneProposedWordsTest {
         /** The start of the names of the check run's four answers. */
         const val VERDICT = "HEALTH_VERDICT_"
 
-        /** The lines of [IphonePlaceholder] that had words before the second fixture's were given. */
-        const val WORDS_BEFORE = 525
+        const val FIXTURE_3 = "/iphone-proposed-words-3.tsv"
+
+        /** The lines of [IphonePlaceholder] that had words before the third fixture's were given. */
+        const val WORDS_BEFORE = 531
+
+        /** The lines of [IphonePlaceholder] that keep no words. */
+        val KEEP_NO_WORDS = setOf("AWAITING_OWNER", "OUTCOME")
+
+        const val FIXTURE_4 = "/iphone-proposed-words-4.tsv"
+
+        const val FIXTURE_5 = "/iphone-proposed-words-5.tsv"
+
+        /** The line of a screen no rows builder claims, and the line in place of the forget question's yes. */
+        const val NOT_IN_APP = "SCREEN_NOT_DRAWN"
+        const val YES_ELSEWHERE = "FORGET_SERVER_YES_ELSEWHERE"
+
+        /** The forget question's ids on the screen of a changed server and on the open vault's server card. */
+        const val ENTRY_FORGET = "serverChanged.forget."
+        const val CARD_FORGET = "vault.card.forget."
+        const val STOPPED_AT = "https://stopped.example"
+
+        /** A check over a stopped copy with changes not sent; [open] says whether the vault is open, so a backup is offered. */
+        fun stoppedCheck(open: Boolean) = ForgetServerCheck(STOPPED_AT, true, 3, open)
+
+        /** The question's rows under [prefix]: its title, the server's name and address, [middle], and cancel last. */
+        fun questionIds(prefix: String, middle: List<String>): List<String> =
+            (listOf("title", "name", "origin") + middle + "cancel").map { prefix + it }
+
+        /** The line before the recovery kit's Print press, and the ids of its row and of the press, on the reveal step. */
+        const val PRINT_LINE = "KIT_PRINT_HANDS_OVER_IPHONE"
+        const val PRINT_LINE_ROW = IphoneKitRows.ENTRY + "printHandsOver"
+        const val PRINT_PRESS = IphoneKitRows.ENTRY + "print"
+
+        /** The four lines of the account's space on its server, in the section's order. */
+        val STORAGE_LINES = listOf("STORAGE_BYTES", "STORAGE_ITEMS", "STORAGE_SHARED_VAULTS", "STORAGE_LINKS")
+
+        const val BYTES = "vault.settings.storage.bytes"
+        const val ITEMS = "vault.settings.storage.items"
+        const val SHARED = "vault.settings.storage.sharedVaults"
+        const val LINKS = "vault.settings.storage.links"
 
         /** The approve line of a device link on a page that also draws the press of fingerprint or face. */
         const val WITH_BIOMETRIC = "DEVICE_LINK_APPROVE_WITH_BIOMETRIC"

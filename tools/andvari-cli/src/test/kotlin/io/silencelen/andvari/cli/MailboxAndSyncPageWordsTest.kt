@@ -40,7 +40,7 @@ class MailboxAndSyncPageWordsTest {
         TestServer(extraSetup = listOf("--recovery-pubkey", Bytes.toB64(pub))).use { s -> LyingProxy(s).use { proxy ->
             val w = CliWorld(s)
             val alice = w.account(email)
-            w.run(alice, "recovery", "operator", "--i-understand").ok()
+            w.onceTheOfferComes(alice, "recovery", "operator", "--i-understand").ok()
             val mark = proxy.seen.size
             val r = w.run(File(w.tmp, "alice new"), "recover", "assist", "--email", email, "--trust-card", w.card0,
                 env = { if (it == MailboxValue.ENV) "ABCD EFGH JKMN PQRS" else null }, stdin = { "000000" }, dial = proxy.address)

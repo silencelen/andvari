@@ -60,7 +60,7 @@ class IphoneSentencesEveryValueTest {
     private fun assertOwnWords(text: IphoneText?, what: String, vararg names: String) {
         assertNotNull(text, "$what shows nothing")
         if (text is IphoneText.Ph) {
-            assertTrue(text.placeholder != IphonePlaceholder.REFUSAL && text.placeholder != IphonePlaceholder.TROUBLE, "$what has no placeholder of its own: ${text.shown()}")
+            assertTrue(text.placeholder != IphonePlaceholder.REFUSAL, "$what has no placeholder of its own: ${text.shown()}")
             assertTrue((text.ownGloss ?: text.placeholder.gloss).isNotBlank(), "$what: an empty gloss")
         }
         assertNoInternalName(text.shown(), what, *names)
@@ -99,6 +99,17 @@ class IphoneSentencesEveryValueTest {
             assertTrue(!r.done && r.sentence == null && r.trouble == null, "${e.javaClass.simpleName}.$e needs no entry")
         }
         assertTrue(IphoneOutcomeWords.refusals.values.all { it.isNotBlank() && internalName.find(it) == null })
+    }
+
+    /** Attack: a trouble drawn with the generic refusal, or two troubles drawn as one line. */
+    @Test
+    fun everyTroubleHasALineOfItsOwn() {
+        val shown = Trouble.entries.map { t ->
+            val text = IphoneOutcomeWords.trouble(t, 30)
+            assertOwnWords(text, "Trouble.$t", t.name)
+            text.shown()
+        }
+        assertEquals(Trouble.entries.size, shown.toSet().size, "each trouble its own line: $shown")
     }
 
     @Test

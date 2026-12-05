@@ -288,7 +288,7 @@ class IphoneFormAskFileTest {
 
     private fun saidArgs(b: RowsBed): List<String> {
         val line = b.all(b.screens.gallery(pressesPage)).filterIsInstance<IphoneRow.Line>().single { it.id == "presses.said" }
-        return assertIs<IphoneText.Ph>(line.text).args
+        return assertIs<IphoneText.Plain>(line.text).text.split(IphoneGallery.PARTS)
     }
 
     private fun asked(b: RowsBed): IphoneRow.Press = b.row(b.screens.gallery(pressesPage), "presses.fileAsked")

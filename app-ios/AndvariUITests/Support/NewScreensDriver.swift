@@ -1845,8 +1845,20 @@ extension UITestCase {
             print("feature: the two-step card could not be opened; two-step sign-in may be left on, with the key \(key)")
             return
         }
+        // A Verify the server took but answered as unreachable leaves the card showing the setup's key while the account
+        // is on: the card is closed and opened again, and only what it then shows is judged.
+        if !newTwoStepTurnOff.exists && !reopenNewTwoStepCard() {
+            print("feature: the two-step card could not be closed and opened again, so whether two-step sign-in is on cannot be told; it may be left on, with the key \(key)")
+            return
+        }
         if !newTwoStepTurnOff.exists {
-            print("feature: two-step sign-in is off; nothing is left to turn off")
+            // Off is told only by the rows the card draws while it is off with no setup under way: the field of Turn on.
+            // A setup's key or its expired line on the card opened again leaves the account's state untold.
+            if newTwoStepTurnOnField.exists {
+                print("feature: two-step sign-in is off on the card opened again; nothing is left to turn off")
+            } else {
+                print("feature: the card opened again still shows a setup under way, so whether two-step sign-in is on cannot be told; it may be left on, with the key \(key)")
+            }
             return
         }
         if turnNewTwoStepOff(key: key) {
@@ -1854,5 +1866,248 @@ extension UITestCase {
         } else {
             print("feature: two-step sign-in could not be turned off; the account is left asking for a code made from the key \(key)")
         }
+    }
+
+    /// In Settings with the two-step card open: the card closed by its Close press, then opened again by its open press,
+    /// so that its rows are drawn anew rather than kept from the answer before. False after a failure, which says what the
+    /// screen showed.
+    func reopenNewTwoStepCard(file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let close = newTwoStepClose
+        let open = newTwoStepOpen
+        let state = newTwoStepState
+        if !expectNewFeatureRow(close, "the two-step card's Close press", file: file, line: line) { return false }
+        pressNew(close, "the two-step card's Close press", file: file, line: line)
+        if !waitUntil(30, { open.exists && !state.exists }) {
+            dumpTree(app, as: "two-step-card-not-closed")
+            XCTFail("the two-step card did not close within 30 s of its Close press; \(newFeatureOnShow(state))", file: file, line: line)
+            return false
+        }
+        return openNewTwoStepCard(file: file, line: line)
+    }
+}
+
+/// What another device or another account did, as the new screens show it after a sync: the vault list's sync press,
+/// the notices the list draws of shared vaults that left or came back, the account's shared vaults on the page of shared
+/// vaults, and a vault the list chooses by its name. A notice's id carries the notice's own id, which the test does not
+/// know, so a notice is told by the prefix of its id and a text its line holds. Each helper's failure says what the
+/// screen showed: the screen, the row it waited for where that row stands, the sync's lines and the notices that stand.
+extension UITestCase {
+    /// The vault list's sync press: drawn off while the engine or the content is busy, or a sync runs.
+    var newSyncNowPress: XCUIElement { element("vault.syncNow") }
+    /// The engine's answer where the last sync of the press was not done.
+    var newSyncNowSaid: XCUIElement { element("vault.syncNow.said") }
+    /// What the content's state says of its sync.
+    var newVaultSyncLine: XCUIElement { element("vault.sync") }
+    var newVaultErrorLine: XCUIElement { element("vault.error") }
+    /// The first part of the id of a notice of the vault list; its Close carries the notice's id and ends with .close.
+    var newVaultNoticePrefix: String { "vault.notice." }
+
+    /// What is on show, for the failure of a step of what another side did: what a vault's features say, then the sync
+    /// press's state, the sync's lines and every notice that stands on the vault list, with what each reads.
+    func newOtherSideOnShow(_ waited: XCUIElement? = nil) -> String {
+        var parts = [newFeatureOnShow(waited)]
+        let press = newSyncNowPress
+        if press.exists { parts.append(press.isEnabled ? "the sync press stands enabled" : "the sync press stands drawn off") }
+        let lines: [(String, XCUIElement)] = [
+            ("the sync line", newVaultSyncLine),
+            ("the answer said at the sync press", newSyncNowSaid),
+            ("the vault list's error", newVaultErrorLine),
+        ]
+        for (what, row) in lines where row.exists {
+            parts.append(what + " reads: " + row.label)
+        }
+        let notices = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND NOT (identifier ENDSWITH %@)",
+            newVaultNoticePrefix, ".close"
+        ))
+        for row in notices.allElementsBoundByIndex.prefix(10) {
+            parts.append("the notice " + row.identifier + " reads: " + row.label)
+        }
+        return parts.joined(separator: "; ")
+    }
+
+    /// On the vault list: its sync press, once it is enabled, and the end of the sync it started, told by the press
+    /// enabled again. False where the press stayed drawn off (the test then fails) or where the sync was not done (the
+    /// engine's answer is printed to the test log with a line that starts with otherSide:, and a later look says it).
+    @discardableResult
+    func syncNewVaultNow(file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        if !expectNewVaultListFor("the sync press", file: file, line: line) { return false }
+        let press = newSyncNowPress
+        if !expectNewFeatureRow(press, "the vault list's sync press", file: file, line: line) { return false }
+        // The press sends no input: it is drawn off only while the engine is busy or a sync runs, its own sync too.
+        if !waitUntil(120, { press.exists && press.isEnabled }) {
+            dumpTree(app, as: "sync-press-off-before")
+            XCTFail("the vault list's sync press stayed drawn off for 120 s before it could be pressed; \(newOtherSideOnShow(press))", file: file, line: line)
+            return false
+        }
+        pressNew(press, "the vault list's sync press", file: file, line: line)
+        // The press is drawn off while the sync it started runs; a sync that ends at once may never be seen drawn off.
+        waitUntil(5) { !press.exists || !press.isEnabled }
+        if !waitUntil(180, { press.exists && press.isEnabled }) {
+            dumpTree(app, as: "sync-press-off-after")
+            XCTFail("the vault list's sync press stayed drawn off for 180 s after it was pressed, so the sync did not end; \(newOtherSideOnShow(press))", file: file, line: line)
+            return false
+        }
+        let said = newSyncNowSaid
+        if said.exists {
+            print("otherSide: the sync of the press was not done: " + said.label)
+            return false
+        }
+        return true
+    }
+
+    /// On the vault list: the id of a notice whose line holds [text], other than the notice of the id [other]; nil where
+    /// none stands. It looks once and fails nothing.
+    func newVaultNoticeId(holding text: String, otherThan other: String? = nil) -> String? {
+        let prefix = newVaultNoticePrefix
+        let rows = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND NOT (identifier ENDSWITH %@) AND label CONTAINS %@",
+            prefix, ".close", text
+        ))
+        for row in rows.allElementsBoundByIndex.prefix(20) {
+            let id = row.identifier
+            if id.count > prefix.count && id != other { return id }
+        }
+        return nil
+    }
+
+    /// On the vault list: a sync, then a look of 15 s for a notice whose line holds [text], other than the notice of the
+    /// id [other], [syncs] times at most; the notice's id, or nil after a failure, which says [what] did not stand.
+    func syncNewUntilVaultNotice(holding text: String, otherThan other: String?, _ what: String, syncs: Int = 6, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        for round in 1...max(1, syncs) {
+            syncNewVaultNow(file: file, line: line)
+            if !expectNewVaultListFor(what, file: file, line: line) { return nil }
+            var found: String?
+            let stood = waitUntil(15) {
+                found = self.newVaultNoticeId(holding: text, otherThan: other)
+                return found != nil
+            }
+            if stood, let id = found { return id }
+            print("otherSide: \(what) did not stand after sync \(round) of \(syncs)")
+        }
+        dumpTree(app, as: "no-vault-notice")
+        XCTFail("\(what) did not stand on the vault list after \(syncs) syncs; \(newOtherSideOnShow())", file: file, line: line)
+        return nil
+    }
+
+    /// On the vault list: the Close of the notice of the id [id] ([what]), and that notice and its Close then gone.
+    func closeNewVaultNotice(id: String, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        if !expectNewVaultListFor("the Close of \(what)", file: file, line: line) { return }
+        let row = element(id)
+        let close = element(id + ".close")
+        if !expectNewFeatureRow(close, "the Close of \(what)", file: file, line: line) { return }
+        pressNew(close, "the Close of \(what)", file: file, line: line)
+        if !waitUntil(30, { !row.exists && !close.exists }) {
+            dumpTree(app, as: "vault-notice-not-closed")
+            XCTFail("\(what) still stood 30 s after its Close was pressed; \(newOtherSideOnShow(row))", file: file, line: line)
+        }
+    }
+
+    /// From the vault list: a sync, then the page of shared vaults, where the vault named [name] ([what]) is looked for
+    /// 20 s by the row that shows its name, then the way back, [syncs] times at most, until that vault stands there and
+    /// is not marked deleted. The root of that vault's rows on the page, or nil after a failure.
+    @discardableResult
+    func syncNewUntilSharedVault(named name: String, _ what: String, syncs: Int = 6, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        var seen = "it was not looked for"
+        for round in 1...max(1, syncs) {
+            syncNewVaultNow(file: file, line: line)
+            openNewSharing(file: file, line: line)
+            let row = app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@ AND label == %@",
+                "vault.sharing.vault.", ".name", name
+            )).firstMatch
+            if waitUntil(20, { row.exists }) {
+                let root = String(row.identifier.dropLast(".name".count))
+                let deleted = element(root + ".deleted")
+                if !deleted.exists {
+                    leaveNewSharing(file: file, line: line)
+                    return root
+                }
+                seen = "it stood marked deleted, with the line: " + deleted.label
+            } else {
+                seen = "it did not stand; " + newOtherSideOnShow(row)
+            }
+            print("otherSide: \(what) after sync \(round) of \(syncs): \(seen)")
+            leaveNewSharing(file: file, line: line)
+        }
+        dumpTree(app, as: "shared-vault-not-shown")
+        XCTFail("\(what), named \(name), did not stand among the shared vaults unmarked as deleted after \(syncs) syncs; at the last look \(seen); now \(newOtherSideOnShow())", file: file, line: line)
+        return nil
+    }
+
+    /// On the vault list: the id of the vault named [name] among the list's choices of a vault, which are opened for the
+    /// look and closed again by their Cancel; nil where no choice shows that name, or where the list offers no choice
+    /// (the account holds one vault).
+    func newListVaultChoiceId(named name: String, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        if !expectNewVaultListFor("the vault list's choices of a vault", file: file, line: line) { return nil }
+        let cancel = newListVaultCancel
+        if !cancel.exists {
+            if !newListVaultPress.exists { return nil }
+            pressNew(newListVaultPress, "the vault list's press of the vault it lists", file: file, line: line)
+            if !expectNewFeatureRow(cancel, "the Cancel of the vault list's choices of a vault", file: file, line: line) { return nil }
+        }
+        let prefix = "vault.in."
+        let choice = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND NOT (identifier ENDSWITH %@) AND label == %@",
+            prefix, ".closed", name
+        )).firstMatch
+        let id = choice.exists ? String(choice.identifier.dropFirst(prefix.count)) : ""
+        pressNew(cancel, "the Cancel of the vault list's choices of a vault", file: file, line: line)
+        if !waitUntil(30, { !cancel.exists }) {
+            dumpTree(app, as: "list-vault-choices-not-closed")
+            XCTFail("the vault list's choices of a vault still stood 30 s after their Cancel; \(newOtherSideOnShow(cancel))", file: file, line: line)
+            return nil
+        }
+        return id.isEmpty ? nil : id
+    }
+
+    /// From the vault list: a sync, then the vault named [vault] chosen among the list's choices once it is one of them,
+    /// and the item named [item] ([what]) looked for 15 s in that vault's list, [syncs] times at most. The vault's id,
+    /// with the list listing that vault, or nil after a failure.
+    func syncNewUntilListedInVault(named vault: String, item: String, _ what: String, syncs: Int = 6, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        var vaultId = ""
+        for round in 1...max(1, syncs) {
+            syncNewVaultNow(file: file, line: line)
+            if vaultId.isEmpty, let found = newListVaultChoiceId(named: vault, file: file, line: line) {
+                vaultId = found
+                chooseNewListVault(id: vaultId, "the vault \(vault)", file: file, line: line)
+            }
+            if !vaultId.isEmpty && newVaultListShows(item, listed: true, timeout: 15, file: file, line: line) { return vaultId }
+            print("otherSide: \(what) not listed after sync \(round) of \(syncs); the vault \(vault) \(vaultId.isEmpty ? "is not among the list's choices" : "is chosen")")
+        }
+        dumpTree(app, as: "not-listed-in-vault")
+        let chosen = vaultId.isEmpty ? "the vault \(vault) never stood among the vault list's choices" : "the vault \(vault) was chosen"
+        XCTFail("\(what), named \(item), did not stand in the vault \(vault) after \(syncs) syncs: \(chosen); \(newOtherSideOnShow(newVaultEntry(named: item)))", file: file, line: line)
+        return nil
+    }
+
+    /// From the open vault list: the list searched for [name], the item named [name] opened by its entry, and its id read
+    /// off its page's press of a move or copy (the one row of the page whose id begins so while the choices are closed);
+    /// nil after a failure, which also says that press did not stand.
+    func openNewEntryByItsMovePress(named name: String, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        if !newVaultListShows(name, listed: true, file: file, line: line) {
+            XCTFail("the item \(name) is not in the vault list to be opened; \(newOtherSideOnShow(newVaultEntry(named: name)))", file: file, line: line)
+            return nil
+        }
+        let entry = newVaultEntry(named: name)
+        if !reachNewEntry(entry) {
+            print("otherSide: the vault list's entry of \(name) could not be brought where it can be tapped; the press is tried as it stands")
+        }
+        pressNew(entry, "the vault list's entry of \(name)", file: file, line: line)
+        expectNewScreen(.itemPage, timeout: 30, file: file, line: line)
+        let prefix = "vault.item.move."
+        let press = newElement(beginningWith: prefix)
+        if !waitUntil(30, { press.exists }) {
+            dumpTree(app, as: "no-item-move-press")
+            XCTFail("the page of \(name) drew no press of a move or copy within 30 s; \(newOtherSideOnShow(press))", file: file, line: line)
+            return nil
+        }
+        let id = String(press.identifier.dropFirst(prefix.count))
+        if id.isEmpty || id.hasPrefix("to.") || ["back", "none", "said"].contains(id) {
+            dumpTree(app, as: "item-move-press-no-id")
+            XCTFail("the press of a move or copy of \(name) has the id \(press.identifier), which holds no item's id; \(newOtherSideOnShow(press))", file: file, line: line)
+            return nil
+        }
+        return id
     }
 }

@@ -1,18 +1,19 @@
+import type { AcceptedRecord, VaultRecord } from "./accountstate.ts";
+import { checkHeldKey, checkWrap, judgedState, memberAddOf, type RecordStanding, roleIn } from "./adoption.ts";
 import { fromB64, open } from "./crypto.ts";
-import { openSharedWrap, type WrapRecords } from "./wraps.ts";
+import type { VaultState } from "./vaultlogchain.ts";
+import type { HeldJudgement } from "./vaultloghold.ts";
 
 /**
- * Shared-vault keys in the extension (design 2026-11-15-onboarding-trust §12.2 rule 1). LEAF module (no chrome), so
- * `node --test` grades the production code path.
+ * Shared-vault keys in the extension (design 2026-11-15-onboarding-trust §3.6, §12.2 rule 1). LEAF module (no chrome),
+ * so `node --test` grades the production code path.
  *
- * The extension takes UVK WRAPS ONLY: an owner wrap or a member self-wrap on the account's grant row, which a full
- * client minted after its own checks. Each opens under the genesis-bound AD (wraps.ts), with the genesis hash from the
- * account state's `vaults` record, and is tried only when the account state's `accepted[vaultId].decision` is
- * `accept` and the served account state is not below the extension's high-water mark (`records` null otherwise). It
- * NEVER opens a grant seal (`signedGrant`): a v2 grant must be verified against a pinned identity and the vault's log,
- * which the extension does not do. A row that carries a grant but no wrap, or a wrap the rule does not open, is
- * WAITING: the popup says so (errors.ts GRANTS_WAITING), and a full client verifies it and posts the self-wrap. After an MV3
- * eviction (no UVK in memory) nothing new is adopted at all.
+ * The extension takes UVK WRAPS ONLY: an owner wrap or a member self-wrap on the account's grant row. A wrap is taken
+ * only by the web's adoption check (adoption.ts) on the state of the vault's log this browser holds as verified
+ * (vaultloghold.ts), with the account state's records (served at or above the extension's high-water mark), and a key
+ * held from an earlier wake is judged again on the standing held now. It NEVER opens a grant seal (`signedGrant`). A
+ * row that carries a grant but no wrap, a vault whose log is not verified here yet, or a wrap the rule does not take, is
+ * WAITING: the popup says so (errors.ts GRANTS_WAITING). After an MV3 eviction (no UVK in memory) nothing new is adopted.
  *
  * The personal vault's key comes from `AccountKeys.personalWrap` (wraps.ts personalVaultKey), never from a grant row.
  */
@@ -25,38 +26,83 @@ export interface GrantRow {
   signedGrant?: string | null;
 }
 
-export interface VaultKeysFromWraps {
+/** A shared vault's key held from an earlier wake, with the seq of the `add` it was adopted under (0: the creator). */
+export interface HeldKey {
+  readonly vk: Uint8Array;
+  readonly addSeq: number;
+}
+
+/** What one judgement of the shared-vault keys works from. */
+export interface SharedKeyInput {
+  readonly grants: readonly GrantRow[];
+  /** The UVK, or null (a session restored from its snapshot): then no new key is opened, held ones are judged. */
+  readonly uvk: Uint8Array | null;
+  readonly userId: string;
+  readonly personalVaultId: string;
+  /** The account's records of its vaults (spec 03 §3), by vault id: (e). */
+  readonly records: Readonly<Record<string, VaultRecord>>;
+  /** The account state's `accepted` records, or null while no usable account state is held: then no new key opens. */
+  readonly accepted: Readonly<Record<string, AcceptedRecord>> | null;
+  /** Each shared vault's held standing after the wake (vaultloghold.ts heldLogJudgement). */
+  readonly logs: ReadonlyMap<string, HeldJudgement>;
+  readonly held: ReadonlyMap<string, HeldKey>;
+}
+
+export interface SharedKeys {
   vaultKeys: Map<string, Uint8Array>;
+  /** The role beside each key, from the VERIFIED state's members, never from a served grant row. */
   vaultRoles: Map<string, string>;
-  /** A wrap on the row, accepted, that does not open: the vault stays keyless (never a seal fallback). */
-  keyUnreadable: Set<string>;
-  /** Rows the extension will not open yet: no wrap (a grant only), or no `accept` decision / usable account state. */
+  /** A vault whose key (e) gives read-only: the record ahead of a withheld log, or beside a frozen one. */
+  readOnly: Map<string, RecordStanding>;
+  keyAdds: Map<string, number>;
+  /** Held keys the standing no longer gives: the caller wipes and forgets them, with their items. */
+  dropped: Set<string>;
+  /** Rows whose log is not verified here yet (not read, read in part, unknown, unavailable, unreadable, failed). */
+  notVerified: Set<string>;
+  /** Rows whose key is not taken: a grant only, no usable account state, a vault not yet verified, or refused by §3.6. */
   waiting: Set<string>;
 }
 
-/** The shared-vault keys of `grants` (the personal vault's row is skipped: its key is the personal wrap's). */
-export function buildVaultKeys(grants: readonly GrantRow[], uvk: Uint8Array, userId: string, personalVaultId: string, records: WrapRecords | null): VaultKeysFromWraps {
-  const vaultKeys = new Map<string, Uint8Array>();
-  const vaultRoles = new Map<string, string>();
-  const keyUnreadable = new Set<string>();
-  const waiting = new Set<string>();
-  for (const g of grants) {
-    if (g.vaultId === personalVaultId) continue;
-    if (!g.wrappedVk) {
-      if (g.signedGrant) waiting.add(g.vaultId); // never opened here (§12.2 rule 1)
+/**
+ * The shared-vault keys after a wake (design §3.6, §12.2 rule 1): each key held from before is judged again on the
+ * standing held now (adoption.ts `checkHeldKey`), and each wrap on a grant row not held is judged by `checkWrap` on the
+ * held verified state ({@link judgedState}). The personal vault's row is skipped (its key is the personal wrap's). A key
+ * refused is never opened another way: no grant seal, no served role.
+ */
+export function adoptVaultKeys(i: SharedKeyInput): SharedKeys {
+  const out: SharedKeys = { vaultKeys: new Map(), vaultRoles: new Map(), readOnly: new Map(), keyAdds: new Map(), dropped: new Set(), notVerified: new Set(), waiting: new Set() };
+  const rows = new Map(i.grants.filter((g) => g.vaultId !== i.personalVaultId).map((g) => [g.vaultId, g] as const));
+  const ids = new Set([...rows.keys(), ...[...i.held.keys()].filter((id) => id !== i.personalVaultId)]);
+  for (const vaultId of ids) {
+    const j = i.logs.get(vaultId);
+    const state = judgedState(j);
+    const record = i.records[vaultId] ?? null;
+    const log = j === undefined ? null : j.standing;
+    const keep = (vk: Uint8Array, readOnly: RecordStanding | null, s: VaultState): void => {
+      out.vaultKeys.set(vaultId, vk);
+      out.vaultRoles.set(vaultId, roleIn(s, i.userId) ?? "reader");
+      out.keyAdds.set(vaultId, memberAddOf(s, i.userId));
+      if (readOnly !== null) out.readOnly.set(vaultId, readOnly);
+    };
+    if (state === null) out.notVerified.add(vaultId);
+    const held = i.held.get(vaultId);
+    if (held !== undefined) {
+      const c = checkHeldKey(i.userId, held.vk, held.addSeq, state, j?.hashes ?? [], record, log);
+      if (c.adopt && state !== null) keep(held.vk, c.readOnly, state);
+      else out.dropped.add(vaultId);
       continue;
     }
-    const got = openSharedWrap(g.vaultId, g.wrappedVk, uvk, userId, records);
-    if (!got.opened) {
-      if (got.why === "unopenable") keyUnreadable.add(g.vaultId); // damaged or substituted wrap: NO seal fallback
-      else waiting.add(g.vaultId);
+    const g = rows.get(vaultId)!;
+    if (!g.wrappedVk || i.uvk === null || i.accepted === null || state === null) {
+      // A grant only is never opened here (§12.2 rules 1 and 8); a vault not yet verified waits for its log.
+      if (g.wrappedVk || g.signedGrant) out.waiting.add(vaultId);
       continue;
     }
-    vaultKeys.set(g.vaultId, got.vk);
-    // G21: the role beside the key — "reader" means the server denies every push to this vault.
-    vaultRoles.set(g.vaultId, g.role);
+    const c = checkWrap(i.userId, i.uvk, state, j!.hashes, g.wrappedVk, record, i.accepted[vaultId] ?? null, log);
+    if (c.adopt) keep(c.vk, c.readOnly, state);
+    else out.waiting.add(vaultId);
   }
-  return { vaultKeys, vaultRoles, keyUnreadable, waiting };
+  return out;
 }
 
 /** Rows still waiting for a full client, computed WITHOUT the UVK (a resync after an eviction can refresh it). */

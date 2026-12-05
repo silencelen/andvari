@@ -14,6 +14,7 @@ dependencies {
     // The real server in its test mode, the mail sink, the test clock and a device's engine, as the journeys use them.
     testImplementation(testFixtures(project(":tools:andvari-cli")))
     testImplementation(project(":tools:andvari-cli"))
+    testImplementation(project(":tools:uitest-seed"))
     testImplementation(project(":core"))
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.core)

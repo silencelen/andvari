@@ -42,8 +42,8 @@ internal class RowsBed(scene: FakeScene = FakeScene.FIRST_RUN, unreadable: () ->
     fun pages(): List<IphoneRowList> = (0 until screens.galleryPages).map { screens.gallery(it) }
 }
 
-/** The parts of a gallery line: its words say what the row shows, as parts of the one placeholder. */
-private fun parts(t: IphoneText): List<String> = assertIs<IphoneText.Ph>(t).args
+/** The parts of a gallery line: its plain words say what the row shows, part by part. */
+private fun parts(t: IphoneText): List<String> = assertIs<IphoneText.Plain>(t).text.split(IphoneGallery.PARTS)
 
 /**
  * The iPhone's screens as rows ([IphoneRowList]): ids, the taps' containment, what a press gets, one run in flight,

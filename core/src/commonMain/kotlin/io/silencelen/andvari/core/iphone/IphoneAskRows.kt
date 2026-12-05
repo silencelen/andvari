@@ -173,8 +173,8 @@ internal object IphoneAskRows {
      * file: drawn with the vault open ([settings], the state of the content the page is drawn for: Settings, or the
      * vault's own page for a stopped or damaged server's card), the press "Export an encrypted backup" stands under the
      * first line, as Android draws it, and opens the export Settings' own Backup press opens ([IphoneActions.openExport];
-     * the question closes with it), and the yes stays; anywhere else there is no yes at all: the not-drawn line stands in
-     * its place and only cancel can be pressed. Every press is enabled only while [s] is not busy, and with the vault
+     * the question closes with it), and the yes stays; anywhere else there is no yes at all: the line that says so
+     * ([IphonePlaceholder.FORGET_SERVER_YES_ELSEWHERE]) stands in its place and only cancel can be pressed. Every press is enabled only while [s] is not busy, and with the vault
      * open while its content is not busy either. Where [quiet], the press that opens the
      * question is drawn in the quiet style instead, as Android draws it in Settings. Where not [opens] (the model would
      * not open the question now), the press that opens it is drawn off. Where [off] (a page on which the person types
@@ -217,7 +217,7 @@ internal object IphoneAskRows {
             }
         }
         if (check != null && check.backupOffered && !backupBeside) {
-            rows += IphoneRow.Line("$id.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.SCREEN_NOT_DRAWN), IphoneLineLook.QUIET)
+            rows += IphoneRow.Line("$id.notDrawn", IphoneSentences.placeholder(IphonePlaceholder.FORGET_SERVER_YES_ELSEWHERE), IphoneLineLook.QUIET)
         } else {
             rows += form.press("$id.yes", label, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
                 actions.forgetServer(asked) { run.done() }

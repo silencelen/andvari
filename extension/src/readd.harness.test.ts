@@ -16,7 +16,7 @@ import { adVkShared } from "./wraps.ts";
 const SITE = "https://shop.example";
 
 type Row = { itemId: string; vaultId: string };
-type Grant = { vaultId: string };
+type Grant = { vaultId: string; wrappedVk?: string };
 type Acct = {
   userId: string;
   uvk: Uint8Array;
@@ -29,6 +29,7 @@ type Acct = {
   state: { seq: number; vaults: Record<string, { genesisHash: string }> };
   addSharedVault(o?: { decision?: string; role?: string }): string;
   addItem(vaultId: string, doc: unknown): string;
+  addLogEntry(vaultId: string, kind: string, role?: string): void;
 };
 type W = { popup: (m: unknown) => Promise<any>; page: (m: unknown, tab: number, origin: string) => Promise<any>; alarm: (name: string) => Promise<void> };
 
@@ -62,21 +63,24 @@ function withdraw(acct: Acct, v: string, { vault = false }: { vault?: boolean } 
   return { grants, rows, vk };
 }
 
-test("(a) removed and added again under the same key: no row of V is shown again before an unlock has made its checks", async () => {
+test("(a) removed and added again under the same key: V's rows come back only through the adoption check on its verified log", async () => {
   const { acct, w, v } = await sharedWorld();
   const held = withdraw(acct, v);
   await w.alarm("resync");
   assert.deepEqual(await names(w), ["own"], "the pull without V shows none of V's items");
-  // Added again: the same grant row (a wrap of the same key) and the same rows.
+  // Added again: the same grant row (a wrap of the same key) and the same rows. The verified log still names the
+  // account through the add its account state accepts, so the next pull's wake takes the key again, as the web does.
   acct.grants.push(...held.grants);
   acct.items.push(...held.rows);
   await w.alarm("resync");
-  assert.deepEqual(await names(w), ["own"], "V's items are not shown again on the server's word alone");
-  assert.equal((await w.popup({ type: "status" })).waitingGrants, 1, "V is counted as a vault that waits, as a newly granted one is");
-  // The unlock's checks pass for V (the account state still accepts it): its items come back with the unlock.
-  await w.popup({ type: "lock" });
-  assert.equal((await w.popup({ type: "unlock", email: acct.email, password: acct.password })).ok, true);
-  assert.deepEqual(await names(w), ["own", "shared"], "after an unlock V's items are shown again");
+  await settle(80);
+  assert.deepEqual(await names(w), ["own", "shared"], "V's items are shown again through the check on its verified log");
+  assert.equal((await w.popup({ type: "status" })).waitingGrants, 0);
+  // The log now shows the account removed: the next pull's wake drops the key and V's items.
+  acct.addLogEntry(v, "remove");
+  await w.alarm("resync");
+  await settle(80);
+  assert.deepEqual(await names(w), ["own"], "a removal in the verified log closes V");
 });
 
 test("(b) removed and added again, the server replaying rows sealed under the old key although the key was changed: none is shown", async () => {
@@ -95,7 +99,7 @@ test("(b) removed and added again, the server replaying rows sealed under the ol
   assert.deepEqual(await names(w), ["own"], "rows sealed under the key of before the removal are not shown");
 });
 
-test("(c) V deleted and put back under the same id: no row of V is shown again before an unlock has made its checks", async () => {
+test("(c) V deleted and put back under the same id: its rows show again only as its verified log allows", async () => {
   const { acct, w, v } = await sharedWorld();
   const held = withdraw(acct, v, { vault: true });
   await w.alarm("resync");
@@ -103,8 +107,11 @@ test("(c) V deleted and put back under the same id: no row of V is shown again b
   acct.vaultKeys.set(v, held.vk);
   acct.grants.push(...held.grants);
   acct.items.push(...held.rows);
+  // The log put back with it shows the account removed: nothing of V opens.
+  acct.addLogEntry(v, "remove");
   await w.alarm("resync");
-  assert.deepEqual(await names(w), ["own"], "the vault put back under the same id shows nothing on the server's word alone");
+  await settle(80);
+  assert.deepEqual(await names(w), ["own"], "the vault put back under the same id shows nothing its verified log refuses");
 });
 
 test("(d) the ordinary road: V served in every pull keeps its items, and an item another member adds appears", async () => {
@@ -142,6 +149,7 @@ test("today: an account state served below this browser's mark keeps every share
   const unlockAgain = async () => {
     await w.popup({ type: "lock" });
     assert.equal((await w.popup({ type: "unlock", email: acct.email, password: acct.password })).ok, true, "the unlock itself is not refused");
+    await settle(80); // the shared keys come after the unlock's log read
   };
   // Another client wrote the account state up to seq 5; this browser sees it at an unlock and keeps 5 as its mark.
   acct.state.seq = 5;
@@ -177,6 +185,7 @@ test("today: after an account state served below the mark, a state served exactl
   const unlockAgain = async () => {
     await w.popup({ type: "lock" });
     assert.equal((await w.popup({ type: "unlock", email: acct.email, password: acct.password })).ok, true);
+    await settle(80); // the shared keys come after the unlock's log read
   };
   acct.state.seq = 5;
   await unlockAgain();
@@ -281,24 +290,26 @@ test("a failed pull (an error answer, then no network) leaves the key set alone"
   assert.deepEqual(await names(w), ["own", "shared"]);
 });
 
-test("a well-formed empty list of grants closes the shared vaults until the next unlock; the personal vault stays open", async () => {
+test("a well-formed empty list of grants closes the shared vaults; the personal vault stays open; V opens again only through its verified log", async () => {
   const { server, acct, w } = await sharedWorld();
   onceSync(server as unknown as Overridable, () => json(200, bodyOf(acct as Acct & { rev: number }, { grants: [] })));
   await w.alarm("resync");
   assert.deepEqual(await names(w), ["own"], "the personal vault stays open, V closes");
   await w.alarm("resync");
-  assert.deepEqual(await names(w), ["own"], "V stays closed although the next answer grants it");
-  assert.equal((await w.popup({ type: "status" })).waitingGrants, 1);
-  await w.popup({ type: "lock" });
-  assert.equal((await w.popup({ type: "unlock", email: acct.email, password: acct.password })).ok, true);
-  assert.deepEqual(await names(w), ["own", "shared"], "the unlock opens V again");
+  await settle(80);
+  assert.deepEqual(await names(w), ["own", "shared"], "the next answer grants V, and its verified log takes the key again");
+  assert.equal((await w.popup({ type: "status" })).waitingGrants, 0);
 });
 
 test("the popup's line for a vault closed in this session and served again is the waiting line, which no longer sends the person to review it", async () => {
-  const { server, acct, w } = await sharedWorld();
+  const { server, acct, w, v } = await sharedWorld();
   onceSync(server as unknown as Overridable, () => json(200, bodyOf(acct as Acct & { rev: number }, { grants: [] })));
   await w.alarm("resync");
-  await w.alarm("resync"); // V is served again
+  // V is served again, its row wrapping a key the verified log's commitment refuses: it waits.
+  const g = acct.grants.find((x) => x.vaultId === v)!;
+  g.wrappedVk = toB64(seal(acct.uvk, rand(32), adVkShared(v, acct.userId, acct.state.vaults[v]!.genesisHash)));
+  await w.alarm("resync");
+  await settle(80);
   const p = await drawPopup((msg) => w.popup(msg));
   try {
     await p.settle(150);
@@ -585,6 +596,7 @@ test("a shared vault served again after a removal: its item fills, and a one-tim
   await w.alarm("resync");
   await w.popup({ type: "lock" });
   assert.equal((await w.popup({ type: "unlock", email: acct.email, password: acct.password })).ok, true);
+  await settle(80); // the shared key comes after the unlock's log read
   const host = new URL(SITE).host;
   const found = (await w.page({ type: "matches", host }, 3, SITE)).matches as { itemId: string; name: string }[];
   const shared = found.find((m) => m.name === "shared");

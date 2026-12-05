@@ -1,0 +1,5 @@
+name	words
+STORAGE_BYTES	Space: {0} of {1}
+STORAGE_ITEMS	Items: {0} of {1}
+STORAGE_SHARED_VAULTS	Shared vaults you own: {0} of {1}
+STORAGE_LINKS	Open links: {0} of {1}

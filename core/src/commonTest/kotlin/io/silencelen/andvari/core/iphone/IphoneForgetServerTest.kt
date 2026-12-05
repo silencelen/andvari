@@ -277,7 +277,7 @@ class IphoneForgetServerTest {
         val l = b.list()
         val lineIds = listOf(ForgetBed.LINE + 1, ForgetBed.LINE + 2)
         assertEquals(nameIds(b) + ForgetBed.INSTANCE_GAP + ForgetBed.CARD_LINE + questionHead() + lineIds + ForgetBed.NOT_DRAWN + ForgetBed.CANCEL + ForgetBed.GAP + ForgetBed.BACK, b.ids(l), "the rows")
-        assertEquals(IphonePlaceholder.SCREEN_NOT_DRAWN, assertIs<IphoneText.Ph>(b.row<IphoneRow.Line>(ForgetBed.NOT_DRAWN, l).text).placeholder, "the not-drawn line")
+        assertEquals(IphonePlaceholder.FORGET_SERVER_YES_ELSEWHERE, assertIs<IphoneText.Ph>(b.row<IphoneRow.Line>(ForgetBed.NOT_DRAWN, l).text).placeholder, "the line in place of the yes")
         assertTrue(b.all(l).filterIsInstance<IphoneRow.Press>().none { it.id == ForgetBed.YES || (it.id.startsWith("serverChanged.forget.") && it.enabled && it.id != ForgetBed.CANCEL) }, "only cancel can be pressed")
         b.t += 10 * ForgetBed.HOLD
         for (p in b.all(b.list()).filterIsInstance<IphoneRow.Press>().filter { it.id != ForgetBed.CANCEL }) p.tap.press(emptyMap())

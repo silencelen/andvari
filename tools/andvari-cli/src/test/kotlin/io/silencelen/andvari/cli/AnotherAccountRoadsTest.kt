@@ -36,7 +36,7 @@ class AnotherAccountRoadsTest {
         w.s.advance(2 * 3_600_000L)
         w.run(home, "enrol", Steps.enrolLink(w.s, email), "--email", email, "--kit-out", kit.path, "--trust-card", w.card0).ok()
         w.run(home, "sign-in", "--trust-card", w.card0).ok()
-        assertTrue(w.run(home, "recovery", "operator", "--i-understand").ok().contains("recovery: operator"))
+        assertTrue(w.onceTheOfferComes(home, "recovery", "operator", "--i-understand").ok().contains("recovery: operator"))
         val accountId = Regex("account ([0-9a-f]{32})").find(kit.readLines().first())!!.groupValues[1]
         return w.userId(email) to accountId
     }

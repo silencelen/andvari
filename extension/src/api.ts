@@ -622,6 +622,12 @@ export class AndvariApi {
     return decodeLogPage(await this.json<unknown>("GET", path), vaultId, after);
   }
 
+  /** One page of a shared vault's log after [after] (null: from the genesis), as the parsed body, for the holder's own
+   *  strict read (vaultloghold.ts refreshHeldLog). Sent like every credentialed call, card first. */
+  logPageBody(vaultId: string, after: number | null): Promise<unknown> {
+    return this.json<unknown>("GET", logPagePath(vaultId, after));
+  }
+
   /** Every page of a shared vault's log after [after] up to the served head, within the page cap (vaultlogread.ts
    *  readServedLog). */
   async fullLog(vaultId: string, after: number | null): Promise<ServedLog> {

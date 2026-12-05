@@ -270,7 +270,7 @@ class IphoneFormMayBeEmptyTest {
         assertNull(b.form.said, "nothing runs while the sent input is missing")
         tap.press(mapOf("inputs.start" to "s", "inputs.empty.a" to "", "inputs.three.a" to "y"))
         val said = b.row<IphoneRow.Line>(b.screens.gallery(inputsPage), "inputs.said")
-        assertEquals(listOf("inputs.empty.a inputs.start"), assertIs<IphoneText.Ph>(said.text).args.drop(1))
+        assertEquals(listOf("inputs.empty.a inputs.start"), assertIs<IphoneText.Plain>(said.text).text.split(IphoneGallery.PARTS).drop(1))
         b.crashes.none()
     }
 }

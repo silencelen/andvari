@@ -8,10 +8,28 @@ import java.io.File
 import java.io.PrintStream
 import kotlin.test.assertEquals
 
-/** One run of the tool: its exit code, standard output and standard error. */
-class CliRun(val code: Int, val out: String, val err: String) {
+/**
+ * One run of the tool: its exit code, standard output and standard error. [record], when the run had a test server,
+ * gives that server's record of the run's requests (each path with its status, or how it got no answer); a failure
+ * message shows it after the tool's output, and only a failure reads it.
+ */
+class CliRun(val code: Int, val out: String, val err: String, private val record: (() -> String)? = null) {
     /** Standard output of a run that must succeed. */
-    fun ok(): String { assertEquals(0, code, out + err); return out }
+    fun ok(): String { assertEquals(0, code, if (code == 0) null else out + err + recordText()); return out }
+
+    /**
+     * This run, once it is known to have ended with [expected]; otherwise a failure that carries [why] (when given), the
+     * run's standard output and its standard error, so a run that ended another way says what the tool answered.
+     */
+    fun exits(expected: Int, why: String? = null): CliRun {
+        assertEquals(
+            expected, code,
+            if (code == expected) null else (why?.let { "$it\n" } ?: "") + "--- standard output:\n$out--- standard error:\n$err" + recordText(),
+        )
+        return this
+    }
+
+    private fun recordText(): String = record?.let { "\n" + it() } ?: ""
 
     companion object {
         private val errLock = Any()
@@ -32,14 +50,38 @@ class CliRun(val code: Int, val out: String, val err: String) {
             val http = dial?.let { d -> { Redirect.client(origin ?: s.origin, d) } }
             val view = crypto?.let { c -> { p: io.silencelen.andvari.core.crypto.CryptoProvider -> c.over(p) } }
             val err = ByteArrayOutputStream()
-            if (!captureErr) return CliRun(Cli.runWith(global + args, PrintStream(out, true), env, stdin, clock, http, view), out.toString(), "")
+            val mark = s.record.mark()
+            val record = { s.record.text(since = mark) }
+            if (!captureErr) return CliRun(Cli.runWith(global + args, PrintStream(out, true), env, stdin, clock, http, view), out.toString(), "", record)
             val code = synchronized(errLock) {
                 val old = System.err
                 System.setErr(PrintStream(err, true))
                 try { Cli.runWith(global + args, PrintStream(out, true), env, stdin, clock, http, view) } finally { System.setErr(old) }
             }
-            return CliRun(code, out.toString(), err.toString())
+            return CliRun(code, out.toString(), err.toString(), record)
         }
+
+        /**
+         * [run], asked again while the tool says the server offers no operator recovery. A read that got no answer reads the
+         * same as an offer the server does not make, and under load that happened right after a sign-up although the server
+         * offers recovery; a step that only needs the choice to be ON waits for the offer with at most 20 runs, and says on
+         * standard error each time it ran again. The last run is returned whatever its code, so the caller judges it as before.
+         */
+        fun onceTheOfferComes(s: TestServer, home: File, vararg args: String): CliRun {
+            var run = run(s, home, *args)
+            var tries = 1
+            while (run.code == 1 && run.err.contains(NO_OFFER) && tries < OFFER_RUNS) {
+                System.err.println("OFFER-ASKED-AGAIN tool try $tries\n${run.recordText()}")
+                Thread.sleep(OFFER_WAIT_MS)
+                run = run(s, home, *args)
+                tries++
+            }
+            return run
+        }
+
+        private const val NO_OFFER = "this server offers no operator recovery"
+        private const val OFFER_RUNS = 20
+        private const val OFFER_WAIT_MS = 250L
 
         /** [run] with [text]'s non-empty lines as standard input. */
         fun lines(text: String): () -> String? {

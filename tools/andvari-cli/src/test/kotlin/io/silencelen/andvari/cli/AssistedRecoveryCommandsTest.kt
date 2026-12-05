@@ -40,8 +40,8 @@ class AssistedRecoveryCommandsTest {
             val accountId = Regex("account ([0-9a-f]{32})").find(aliceKit.readLines().first())!!.groupValues[1]
 
             // The person chooses operator recovery, only with --i-understand.
-            assertEquals(2, CliRun.run(s, alice, "recovery", "operator").code)
-            assertTrue(CliRun.run(s, alice, "recovery", "operator", "--i-understand").ok().contains("recovery: operator"))
+            CliRun.onceTheOfferComes(s, alice, "recovery", "operator").exits(2, "without --i-understand the choice is refused")
+            assertTrue(CliRun.onceTheOfferComes(s, alice, "recovery", "operator", "--i-understand").ok().contains("recovery: operator"))
             assertTrue(CliRun.run(s, alice, "recovery", "show").ok().contains("posture:  operator"))
 
             // A fresh device asks for help; the emailed code is typed in the same run.
@@ -49,7 +49,7 @@ class AssistedRecoveryCommandsTest {
             var seen = Steps.mailCount(s, "alice@example.org", "recovery_request_code")
             val asked = CliRun.run(s, d, "recover", "assist", "--email", "alice@example.org", "--trust-card", card0, env = pw(newPw),
                 stdin = { Steps.awaitCode(s, "alice@example.org", "recovery_request_code", seen) })
-            assertEquals(0, asked.code, asked.out + asked.err)
+            asked.exits(0)
             val requestCode = Regex("request code: ([A-Za-z0-9 -]+?)\\s{3}").find(asked.out)!!.groupValues[1].trim()
             assertTrue(asked.out.contains("holding"), asked.out)
             assertTrue(CliRun.run(s, d, "recover", "assist").ok().contains("request kept: holding"))
@@ -84,19 +84,16 @@ class AssistedRecoveryCommandsTest {
             assertTrue(CliRun.run(s, op, "operator", "recovery-requests").ok().contains("answered ("), "an answered row says so")
 
             // The fresh device: the account ID must be confirmed; then a new password and a new kit.
-            val check = CliRun.run(s, d, "recover", "assist", env = pw(newPw))
-            assertEquals(2, check.code, check.err)
+            val check = CliRun.run(s, d, "recover", "assist", env = pw(newPw)).exits(2)
             assertTrue(check.out.contains("account ID $accountId"), check.out)
             // A mistyped ID: the IDs differ, nothing changes, and the request is kept.
             val typo = accountId.dropLast(1) + (if (accountId.last() == '0') '1' else '0')
-            val slip = CliRun.run(s, d, "recover", "assist", "--account-id", typo, env = pw(newPw))
-            assertEquals(1, slip.code, slip.out + slip.err)
+            val slip = CliRun.run(s, d, "recover", "assist", "--account-id", typo, env = pw(newPw)).exits(1)
             assertTrue(slip.err.contains("[$KEY_ACCOUNT_ID_DIFFERS]") && slip.err.contains("differs from the account delivered") &&
                 slip.err.contains("this device keeps the request"), slip.err)
             assertTrue(CliRun.run(s, d, "recover", "assist", env = pw(newPw)).out.contains("account ID $accountId"), "the request is still there")
             val newKit = File(tmp, "new-kit.txt")
-            val done = CliRun.run(s, d, "recover", "assist", "--account-id", accountId, "--kit-out", newKit.path, env = pw(newPw))
-            assertEquals(0, done.code, done.out + done.err)
+            val done = CliRun.run(s, d, "recover", "assist", "--account-id", accountId, "--kit-out", newKit.path, env = pw(newPw)).exits(0)
             assertTrue(done.out.contains("recovered: alice@example.org"), done.out)
             assertTrue(newKit.readText().startsWith("andvari recovery kit for account $accountId"))
             CliRun.run(s, d, "whoami", env = pw(newPw)).ok()
@@ -110,8 +107,7 @@ class AssistedRecoveryCommandsTest {
             val live = CliRun.run(s, d, "recovery-requests", env = pw(newPw)).ok()
             val vetoId = live.lines().first { it.contains("holding") }.substringBefore(' ')
             assertTrue(CliRun.run(s, d, "recovery-requests", "veto", vetoId, env = pw(newPw)).ok().contains("cancelled"))
-            val stopped = CliRun.run(s, e, "recover", "assist")
-            assertEquals(1, stopped.code, stopped.out + stopped.err)
+            CliRun.run(s, e, "recover", "assist").exits(1)
 
             // A third request, cancelled on the device that made it: nothing is sent, and nothing is kept afterwards.
             val f = File(tmp, "third")
@@ -123,7 +119,7 @@ class AssistedRecoveryCommandsTest {
                 assertTrue(CliRun.run(s, f, "recover", "assist", "--cancel", dial = counter.address).ok().contains("nothing was sent"))
                 assertEquals(0, counter.settled(), "cancelling sends nothing")
             }
-            assertEquals(2, CliRun.run(s, f, "recover", "assist").code, "no request is kept any more")
+            CliRun.run(s, f, "recover", "assist").exits(2, "no request is kept any more")
         }
     }
 
@@ -135,12 +131,11 @@ class AssistedRecoveryCommandsTest {
         val home = File(tmp, name)
         val kit = File(tmp, "$name-kit.txt")
         CliRun.run(s, home, "enrol", Steps.enrolLink(s, email), "--email", email, "--kit-out", kit.path, "--trust-card", card0).ok()
-        CliRun.run(s, home, "recovery", "operator", "--i-understand").ok()
+        CliRun.onceTheOfferComes(s, home, "recovery", "operator", "--i-understand").ok()
         val d = File(tmp, "$name new phone")
         val seen = Steps.mailCount(s, email, "recovery_request_code")
         val asked = CliRun.run(s, d, "recover", "assist", "--email", email, "--trust-card", card0, env = pw(newPw),
-            stdin = { Steps.awaitCode(s, email, "recovery_request_code", seen) })
-        assertEquals(0, asked.code, asked.out + asked.err)
+            stdin = { Steps.awaitCode(s, email, "recovery_request_code", seen) }).exits(0)
         val code = Regex("request code: ([A-Za-z0-9 -]+?)\\s{3}").find(asked.out)!!.groupValues[1].trim()
         return Asking(email, kit, Regex("account ([0-9a-f]{32})").find(kit.readLines().first())!!.groupValues[1], d, code)
     }
@@ -188,8 +183,7 @@ class AssistedRecoveryCommandsTest {
             val boOut = File(tmp, "bo-answer.txt").apply { writeText(assist(boRequest, boKey, bo.requestCode, bo.email, boUser, bo.accountId, boCopy).getOrThrow()) }
             // F1: each answer given to the other's row is refused before the password, and nothing is sent.
             for ((request, file) in listOf(boRequest to annOut, annRequest to boOut)) {
-                val r = CliRun.run(s, op, "operator", "fulfil", request, "--sealed-file", file.path)
-                assertEquals(2, r.code, r.out + r.err)
+                val r = CliRun.run(s, op, "operator", "fulfil", request, "--sealed-file", file.path).exits(2)
                 assertTrue("another request" in r.err && "nothing was sent" in r.err, r.err)
             }
             // A bare sealed answer (the old tool's last line) is refused as well.
@@ -199,13 +193,11 @@ class AssistedRecoveryCommandsTest {
             CliRun.run(s, op, "operator", "fulfil", annRequest, "--sealed-file", annOut.path).ok()
             CliRun.run(s, op, "operator", "fulfil", boRequest, "--sealed-file", boOut.path).ok()
             for (p in listOf(ann, bo)) {
-                val check = CliRun.run(s, p.device, "recover", "assist", env = pw(newPw))
-                assertEquals(2, check.code, check.err)
+                val check = CliRun.run(s, p.device, "recover", "assist", env = pw(newPw)).exits(2)
                 assertTrue(check.out.contains("account ID ${p.accountId}"), check.out)
             }
             // And a recovery that works: Ann finishes, with a new password and kit.
-            val done = CliRun.run(s, ann.device, "recover", "assist", "--account-id", ann.accountId, "--kit-out", File(tmp, "ann-new-kit.txt").path, env = pw(newPw))
-            assertEquals(0, done.code, done.out + done.err)
+            val done = CliRun.run(s, ann.device, "recover", "assist", "--account-id", ann.accountId, "--kit-out", File(tmp, "ann-new-kit.txt").path, env = pw(newPw)).exits(0)
             assertTrue(done.out.contains("recovered: ${ann.email}"), done.out)
         }
     }

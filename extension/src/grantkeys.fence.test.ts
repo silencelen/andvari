@@ -11,7 +11,7 @@ test("Q8 fence: background.ts never opens a grant seal", () => {
   const bg = read("./background.ts");
   assert.ok(!/\bopenSharedGrant\s*\(/.test(bg), "background.ts must not call openSharedGrant");
   assert.ok(!/\bsealOpen\s*\(/.test(bg), "background.ts must not call sealOpen");
-  assert.ok(/buildVaultKeys\(grants, uvk, userId, personalVaultId, records\)/.test(bg), "the key map is built by the UVK-wraps-only leaf");
+  assert.ok(/adoptVaultKeys\(\{ grants, uvk: s\.uvk \?\? null/.test(bg), "the key map is built by the UVK-wraps-only leaf");
 });
 
 test("Q8 fence: the leaf opens UVK wraps only, and no new dependency", () => {

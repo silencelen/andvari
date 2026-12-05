@@ -81,12 +81,12 @@ test("H69 — the popup sends forCopy from the click path and NEVER from the tic
 
 // ---- H70: the G21 reader gate's input is refreshed by the periodic pull ----
 
-test("H70 — resync refreshes vaultRoles from the delivered grants", () => {
+test("H70 — resync refreshes vaultRoles after its pull, from the verified state", () => {
   const rs = spanOf(bg, "async function resync(): Promise<void> {", "// ---- live change-push");
-  assert.ok(
-    rs.includes("for (const g of sync.grants) if (session.vaultKeys.has(g.vaultId)) session.vaultRoles.set(g.vaultId, g.role);"),
-    "every delivered grant for a vault we hold must refresh its role",
-  );
+  assert.ok(!rs.includes("session.vaultRoles.set(g.vaultId, g.role)"), "never the served row's role");
+  assert.ok(rs.includes("await settleSharedKeys(asker, sync.grants);"), "every pull is followed by the keys and roles of the verified states");
+  const settle = spanOf(bg, "async function settleSharedKeys(", "\n}\n");
+  assert.ok(settle.includes("s.vaultRoles.set(id, got.vaultRoles.get(id)!);"), "the role beside each key taken or kept");
   assert.ok(
     rs.includes("if (!granted.has(vaultId)) session.vaultRoles.delete(vaultId);"),
     "a vanished grant must not leave a stale role behind",
@@ -271,7 +271,8 @@ test("§12.2 rules 1–2 — both session builds verify the genesis and take the
   assert.ok(build.includes("verifyGenesis(frame, { own: ownKeysFromSeed(seed), sessionUserId: userId, pinnedInstanceId: instanceId"), "the genesis against the seed's own keys and the pin");
   assert.ok(build.indexOf("if (!g.ok) throw new GenesisRefused(g.verdict);") < build.indexOf("personalVaultKey("), "the identity fault comes before any key");
   assert.ok(build.includes("const personalVaultId = g.genesis.personalVaultId;"));
-  assert.ok(build.includes("buildVaultKeys(grants, uvk, userId, personalVaultId, records)"), "shared wraps only under the account state's records");
+  assert.ok(build.includes("const records = await readAccountStateRecords(uvk, userId);"), "the account state is read at every unlock");
+  assert.ok(build.includes("accepted: records?.accepted ?? null"), "shared wraps are judged later only with its answers");
   assert.equal((bg.match(/type === "personal"/g) ?? []).length, 0, "no SW decision reads the server's personal label");
   assert.equal((bg.match(/await buildUnlockKeys\(s\.accountKeys, uvk, seed, s\.userId, sync\.grants\)/g) ?? []).length, 1, "the password unlock");
   assert.equal((bg.match(/await buildUnlockKeys\(keys, begin\.uvk, seed, begin\.userId, sync\.grants\)/g) ?? []).length, 1, "the quick redeem");

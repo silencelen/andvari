@@ -57,7 +57,7 @@ class JsonMoreCommandsTest {
         TestServer(extraSetup = listOf("--recovery-pubkey", Bytes.toB64(pub))).use { s ->
             val w = CliWorld(s)
             val me = w.account("me@example.org")
-            w.run(me, "recovery", "operator", "--i-understand").ok()
+            w.onceTheOfferComes(me, "recovery", "operator", "--i-understand").ok()
             val seen = Steps.mailCount(s, "me@example.org", "recovery_request_code")
             w.run(File(w.tmp, "someone"), "recover", "assist", "--email", "me@example.org", "--trust-card", w.card0,
                 stdin = { Steps.awaitCode(s, "me@example.org", "recovery_request_code", seen) }).ok()

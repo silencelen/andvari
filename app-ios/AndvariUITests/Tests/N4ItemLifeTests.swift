@@ -5,12 +5,11 @@ import XCTest
 /// restored. Each test starts the app anew, reaches the open vault list by its own way, adds the login it works on under
 /// a name of its own for each run, and ends on the vault list.
 final class N4ItemLifeTests: UITestCase {
-    /// Six digits of the time, the same width at every run, so that no run's name is the beginning of another run's.
-    private let stamp = String(format: "%06ld", Int(Date().timeIntervalSince1970) % 1_000_000)
-
     /// A deleted login leaves the list and stands in the Trash; restored there, it stands in the list again; deleted
     /// again and deleted for good in the Trash, it stands neither in the Trash nor in the list.
     func test01_ADeletedLoginIsRestoredFromTheTrashThenDeletedForGood() {
+        // Drawn at the test's start, so that a retry of the test on the same instance gets a name of its own.
+        let stamp = newRunStamp()
         let name = "Life Trash " + stamp
         let typed = "Tr9-" + stamp + "-wK4p"
         var itemId = ""
@@ -65,6 +64,8 @@ final class N4ItemLifeTests: UITestCase {
     /// A login's password typed at its making is shown on its page; a password the editor generates replaces it; the
     /// earlier version that holds the first password, restored, brings the first password back to the page.
     func test02_AnEarlierVersionRestoresTheFirstPassword() {
+        // Drawn at the test's start, so that a retry of the test on the same instance gets a name of its own.
+        let stamp = newRunStamp()
         let name = "Life History " + stamp
         let typed = "Hy4-" + stamp + "-qM7z"
         var itemId = ""

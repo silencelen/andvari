@@ -216,6 +216,7 @@ async function sharedPutBack() {
   await w.alarm("resync");
   await w.popup({ type: "lock" });
   assert.equal((await w.popup({ type: "unlock", email: acct.email, password: acct.password })).ok, true);
+  await settle(80); // the shared key comes after the unlock's log read
   return { ...made, w, acct, v, server: made.server as unknown as { pushes: { mutations: Mutation[] }[] } };
 }
 

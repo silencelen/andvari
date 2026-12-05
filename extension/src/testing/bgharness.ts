@@ -16,7 +16,9 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { adIdkey, adItem, adUvk, adVkPersonal, authKey, boxKeypairFromSeed, seal, toB64, wrapKey } from "../crypto.ts";
 import { adVkShared } from "../wraps.ts";
 import { adAccountState } from "../accountstate.ts";
-import { b64Encode, frameHash, MAGIC, PURPOSE_CODES, signedMessage, ZERO_HASH } from "../statement.ts";
+import { b64Encode, b64Strict, frameHash, MAGIC, PURPOSE_CODES, signedMessage, ZERO_HASH } from "../statement.ts";
+import { vkCommit } from "../vaultlogchain.ts";
+import { readFileSync } from "node:fs";
 
 // ---- the loader hook: background.ts imports "./api", node needs "./api.ts" ----
 const HOOK = `export async function resolve(spec, ctx, next) {
@@ -291,6 +293,19 @@ export function signedFrame(code, signer, statement) {
   return frame;
 }
 
+/** The owner who signs every shared vault's log here: the vectors' first account (its X25519 key is its signing key's image). */
+const wrapadVectors = JSON.parse(readFileSync(new URL("../../../spec/test-vectors/wrapad.json", import.meta.url), "utf-8"));
+const LOG_OWNER = {
+  userId: wrapadVectors.accounts.alice.userId,
+  identityPub: wrapadVectors.accounts.alice.identityPubB64,
+  signer: nacl.sign.keyPair.fromSeed(b64Strict(wrapadVectors.accounts.alice.seedB64)),
+};
+/** One vault-log entry signed by the owner, its statement in the template's key order. */
+function vaultLogFrame({ vaultId, seq, prev, kind, at, extra }) {
+  const st = `{"v":2,"purpose":"vault-log","vaultId":"${vaultId}","seq":${seq},"prev":"${prev}","kind":"${kind}","actor":"${LOG_OWNER.userId}","at":${at},${extra}}`;
+  return signedFrame(PURPOSE_CODES["vault-log"], LOG_OWNER.signer, utf8(st));
+}
+
 /** An instance's card chain: card 0 at `origin`, then whatever a test appends. */
 export class Chain {
   constructor({ origin, name = "Smith Vault", kind = "private" }) {
@@ -352,6 +367,7 @@ export class Account {
     this.personalVaultId = uuid();
     this.vaultKeys = new Map([[this.personalVaultId, rand(32)]]);
     this.grants = [];
+    this.logs = new Map(); // vaultId → the log's frames (bytes), served at the log route
     this.items = [];
     this.state = null;
     this.instanceId = instanceId;
@@ -375,18 +391,33 @@ export class Account {
       genesis: toB64(this.genesisFrame()),
     };
   }
-  /** A shared vault this account holds a wrap for, recorded in the account state with `decision`. */
+  /**
+   * A shared vault this account holds a wrap for, recorded in the account state with `decision`. Its log is real and
+   * served at the log route: a genesis by another account (the vectors' first account, as owner), then an `add` of
+   * this account with [role]; the account's record names the `add`, and `accepted` answers it.
+   */
   addSharedVault({ decision = "accept", role = "writer" } = {}) {
     const vaultId = uuid();
     const vk = rand(32);
-    const genesisHash = bytesToHex(rand(32));
+    const owner = LOG_OWNER;
+    const genesis = vaultLogFrame({ vaultId, seq: 0, prev: ZERO_HASH, kind: "genesis", at: 1763164800000, extra: `"ownerKey":"${owner.identityPub}","vkCommit":"${vkCommit(vk, vaultId)}"` });
+    const genesisHash = frameHash(genesis);
+    const memberKey = b64Encode(boxKeypairFromSeed(this.seed).publicKey);
+    const add = vaultLogFrame({ vaultId, seq: 1, prev: genesisHash, kind: "add", at: 1763164860000, extra: `"member":"${this.userId}","memberKey":"${memberKey}","role":"${role}","grantId":"${b64Encode(rand(16))}"` });
+    this.logs.set(vaultId, [genesis, add]);
     this.vaultKeys.set(vaultId, vk);
     this.grants.push({ vaultId, userId: this.userId, role, wrappedVk: toB64(seal(this.uvk, vk, adVkShared(vaultId, this.userId, genesisHash))) });
     const s = this.state ?? { v: 2, userId: this.userId, seq: 0, vaults: {}, accepted: {} };
-    s.vaults[vaultId] = { genesisHash, seq: 0, hash: bytesToHex(rand(32)) };
-    s.accepted[vaultId] = { owner: uuid(), addSeq: 1, at: 1, decision };
+    s.vaults[vaultId] = { genesisHash, seq: 1, hash: frameHash(add) };
+    s.accepted[vaultId] = { owner: owner.userId, addSeq: 1, at: 1, decision };
     this.state = s;
     return vaultId;
+  }
+  /** A further entry of [vaultId]'s log, signed by its owner: `role` of this account, or its `remove`. */
+  addLogEntry(vaultId, kind, role = "reader") {
+    const frames = this.logs.get(vaultId);
+    const extra = kind === "role" ? `"member":"${this.userId}","role":"${role}"` : `"member":"${this.userId}"`;
+    frames.push(vaultLogFrame({ vaultId, seq: frames.length, prev: frameHash(frames[frames.length - 1]), kind, at: 1763164860000 + frames.length * 60000, extra }));
   }
   /** The account state document at in-blob `seq`, with the shared vault's decision as given (a copy). */
   stateAt(seq, decisions = {}) {
@@ -446,6 +477,13 @@ export class Server {
     }
     if (method === "GET" && path.startsWith("/api/v1/sync")) {
       return json(200, { rev: a.rev, vaults: [...a.vaultKeys.keys()].map((vaultId) => ({ vaultId, type: "x" })), grants: [{ vaultId: a.personalVaultId, userId: a.userId, role: "owner", wrappedVk: "" }, ...a.grants], items: a.items });
+    }
+    const logRoute = /^\/api\/v1\/vaults\/([0-9a-f-]{36})\/log(?:\?after=(\d+))?$/.exec(path);
+    if (method === "GET" && logRoute && a.logs.has(logRoute[1])) {
+      const frames = a.logs.get(logRoute[1]);
+      const from = logRoute[2] === undefined ? 0 : Number(logRoute[2]) + 1;
+      const last = frames[frames.length - 1];
+      return json(200, { entries: frames.slice(from, from + 500).map(b64Encode), head: { seq: frames.length - 1, hash: frameHash(last), at: 1 } });
     }
     if (method === "POST" && path === "/api/v1/sync/push") {
       this.pushes.push(body);
@@ -593,6 +631,8 @@ export async function signedInWorld({ origin = "https://vault.smith.example", ac
   if (signIn) {
     const r = await w.popup({ type: "unlock", email: acct.email, password: acct.password });
     if (!r?.ok) throw new Error(`unlock: ${JSON.stringify(r)}`);
+    // A shared vault's key comes after the unlock's log read and a pull (settleSharedKeys): let them land.
+    if (acct.grants.length > 0) await settle(80);
   }
   return { world, chain, server, acct, w };
 }

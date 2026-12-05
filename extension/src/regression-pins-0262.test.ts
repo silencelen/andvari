@@ -48,20 +48,15 @@ test("G14 — the totp SW handler refuses tab senders BEFORE it looks the item u
 
 // ---- G21: a reader-vault login is never OFFERED a write the server will refuse ----
 
-test("G21 — buildVaultKeys records each opened grant's role beside its key", () => {
-  // A6 (Q8): the builder moved to the UVK-wraps-only leaf grantkeys.ts (buildVaultKeys).
+test("G21 — adoptVaultKeys records each opened vault's role beside its key, from the verified state", () => {
+  // The builder is the UVK-wraps-only leaf grantkeys.ts (adoptVaultKeys); the role is the verified log's.
   const leaf = readFileSync(new URL("./grantkeys.ts", import.meta.url), "utf-8");
-  const build = spanOf(leaf, "export function buildVaultKeys(", "\nexport function ");
-  const keySet = at(build, "vaultKeys.set(g.vaultId, got.vk);", "the key record");
-  const roleSet = at(build, "vaultRoles.set(g.vaultId, g.role);", "the role record");
-  assert.ok(keySet < roleSet, "the role is recorded for exactly the vaults whose key opened");
-  // H64 added a third member of the same triple (`memberGranted`, the sealedVk provenance the
-  // personal-vault choice refuses on); the pin still says what it always said — everything
-  // buildVaultKeys learns about a grant leaves it together, so no caller can see the keys
-  // without the role.
-  // Root cause A §3.1 (security review 2026-10) added the refused-key set; A6 (Q8) dropped the seal compare
-  // (vkMismatch) and added the waiting set — all still leave the builder together.
-  assert.ok(build.includes("return { vaultKeys, vaultRoles, keyUnreadable, waiting };"), "every map leaves the builder together");
+  const build = spanOf(leaf, "export function adoptVaultKeys(", "\n}\n");
+  const keySet = at(build, "out.vaultKeys.set(vaultId, vk);", "the key record");
+  const roleSet = at(build, "out.vaultRoles.set(vaultId, roleIn(s, i.userId)", "the role record");
+  assert.ok(keySet < roleSet, "the role is recorded for exactly the vaults whose key was taken");
+  assert.ok(!build.includes("g.role"), "never the served row's role");
+  assert.ok(build.includes("return out;"), "every map leaves the builder together");
 });
 
 test("§12.2 rule 4 — writableItem is the one gate: only the personal vault is writable", () => {
@@ -114,5 +109,8 @@ test("G21 — vaultRoles survives a service-worker restart (persisted with the s
   const persist = spanOf(bg, "function persistSession(): Promise<void> {", "\nfunction ");
   assert.ok(persist.includes("vaultRoles: Object.fromEntries(session.vaultRoles),"), "written to the snapshot");
   const load = spanOf(bg, "function ensureLoaded(): Promise<void> {", "\nfunction ");
-  assert.ok(load.includes("vaultRoles: new Map(Object.entries(snap.vaultRoles ?? {})),"), "read back — a pre-G21 snapshot defaults to the fail-open pre-fix behaviour");
+  // Read back for the personal vault; a shared vault's role is the verified state's, judged again at the restore.
+  assert.ok(load.includes("vaultRoles: snapKeys.vaultRoles,"), "read back with the keys judged at the restore");
+  const judged = spanOf(bg, "async function snapshotKeysJudged(", "\n}\n");
+  assert.ok(judged.includes("const role = roles.get(id);"), "the personal vault's role read back from the snapshot");
 });

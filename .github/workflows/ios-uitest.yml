@@ -33,8 +33,10 @@ jobs:
     name: UI tests on the iOS simulator
     runs-on: macos-26
     # The whole suite takes about 90 minutes of test time on a hosted runner, after about 15 of setup and build. At
-    # 120 the job was cancelled while it collected logs, so a run's screenshots were never kept.
-    timeout-minutes: 180
+    # 120 the job was cancelled while it collected logs, so a run's screenshots were never kept. A failed test is run
+    # up to three times, so a run in which several new tests fail takes far longer than a green one: the limit leaves
+    # room for that, because a job cut off at its limit may keep no log of which test failed.
+    timeout-minutes: 300
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

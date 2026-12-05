@@ -60,6 +60,9 @@ class TestServer(
      */
     private val listener: Relay = Relay()
 
+    /** What the [listener] passed on to the server and what came back: methods, paths, statuses, times; never a body. */
+    val record: RelayRecord get() = listener.record
+
     /** The port the server accepts connections on, [origin]'s port: the [listener]'s. */
     val port: Int = listener.port
 

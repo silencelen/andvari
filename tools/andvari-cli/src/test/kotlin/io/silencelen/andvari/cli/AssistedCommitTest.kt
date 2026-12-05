@@ -42,7 +42,7 @@ class AssistedCommitTest {
     private fun world(s: TestServer): World {
         val w = CliWorld(s)
         val alice = w.account("alice@example.org")
-        assertTrue(w.run(alice, "recovery", "operator", "--i-understand").ok().contains("recovery: operator"))
+        assertTrue(w.onceTheOfferComes(alice, "recovery", "operator", "--i-understand").ok().contains("recovery: operator"))
         val accountId = Regex("account ([0-9a-f]{32})").find(w.kit("alice@example.org").readLines().first())!!.groupValues[1]
         return World(s, w, alice, w.userId("alice@example.org"), accountId)
     }

@@ -175,10 +175,13 @@ const servedLogs = new WeakSet<ServedLog>();
  * Every page of [vaultId]'s log after [after] up to the served head, through [fetchPage] (one GET of the route with the
  * cursor it is given, answering the parsed body). The loop of the web's wire client: it asks again after the last seq
  * it was given until a page is empty or reaches the head, and refuses a log that does not reach it within
- * {@link LOG_MAX_PAGES} pages, or whose served head goes back between pages.
+ * {@link LOG_MAX_PAGES} pages, or whose served head goes back between pages. [maxPages], below that cap, ends a read
+ * that has not reached the head after that many pages with `page_budget` and the pages read, as the cap does: what
+ * verifies is held, the read is never verified, and the next read goes on from what is held.
  */
-export async function readServedLog(vaultId: string, after: number | null, fetchPage: (after: number | null) => Promise<unknown>): Promise<ServedLog> {
+export async function readServedLog(vaultId: string, after: number | null, fetchPage: (after: number | null) => Promise<unknown>, maxPages: number = LOG_MAX_PAGES): Promise<ServedLog> {
   checkCursor(vaultId, after);
+  if (!Number.isSafeInteger(maxPages) || maxPages < 1 || maxPages > LOG_MAX_PAGES) throw new TypeError("maxPages: 1 to the page cap");
   const pages: LogPage[] = [];
   let cursor = after;
   let headSeq = -1;
@@ -188,7 +191,7 @@ export async function readServedLog(vaultId: string, after: number | null, fetch
     servedLogs.add(read);
     throw new LogReadRefused(reason, read);
   };
-  for (let n = 0; n < LOG_MAX_PAGES; n++) {
+  for (let n = 0; n < maxPages; n++) {
     const body = await fetchPage(cursor);
     let page: LogPage;
     try {
@@ -212,7 +215,7 @@ export async function readServedLog(vaultId: string, after: number | null, fetch
   // refusal, so that what verified, and the served head seen, are held, while the read itself is never verified.
   const read: ServedLog = Object.freeze({ vaultId, after, pages: Object.freeze(pages) });
   servedLogs.add(read);
-  throw new LogReadRefused("over_page_cap", read);
+  throw new LogReadRefused(maxPages < LOG_MAX_PAGES ? "page_budget" : "over_page_cap", read);
 }
 
 /** A sync row's `logHead`: `{seq, hash}` exactly, or null for anything else. A hint only: nothing judges by it. */

@@ -108,7 +108,7 @@ class RecoveryTest {
         val bh = member("bob")
         val instanceId = oh.trust.pinFor(origin)!!.instanceId
         val settings = ah.recoverySettings(ah.session(origin)!!)
-        assertIs<Reauthed.Done<RecoveryRecord>>(settings.setPosture(RecoveryChoiceKind.OPERATOR, assertNotNull(settings.operatorOffer()), understood = true, password = password))
+        assertIs<Reauthed.Done<RecoveryRecord>>(settings.setPosture(RecoveryChoiceKind.OPERATOR, settings.offerOnceItComes(), understood = true, password = password))
 
         // Whoever holds the operator's signing key publishes a card naming its own recovery key, and serves that key.
         assertEquals(1L, assertIs<CardWrite.Stored>(CardOps(oh, oh.session(origin)!!).sign(password, recoveryFp = evilFp)).seq)

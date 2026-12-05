@@ -37,7 +37,7 @@ class MailboxValueTest {
         val card0 = Regex("card0Hash:\\s+([0-9a-f]{64})").find(CliRun.run(s, op, "card", "show").ok())!!.groupValues[1]
         val alice = File(tmp, "alice")
         CliRun.run(s, alice, "enrol", Steps.enrolLink(s, email), "--email", email, "--kit-out", File(tmp, "alice-kit.txt").path, "--trust-card", card0).ok()
-        CliRun.run(s, alice, "recovery", "operator", "--i-understand").ok()
+        CliRun.onceTheOfferComes(s, alice, "recovery", "operator", "--i-understand").ok()
         return World(s, tmp, card0)
     }
 

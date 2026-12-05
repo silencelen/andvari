@@ -467,7 +467,7 @@ test("a record edited in the store: another vault's, account's or server's recor
   const edits: [string, unknown][] = [
     ["another vault's record copied in", { ...raw, vaultId: OTHER_V }],
     ["another account's record copied in", { ...raw, userId: user("carol") }],
-    ["another server's record copied in", { ...raw, originKey: "fedcba9876543210" }],
+    ["another server's record copied in, its key out of form", { ...raw, originKey: "not-a-key" }],
     ["the head raised alone", { ...raw, head: { seq: 6, hash: hashOf(LIFE[6]!) } }],
     ["the head's hash changed alone", { ...raw, head: { seq: 5, hash: "ab".repeat(32) } }],
     ["a hash list shorter than the head", { ...raw, hashes: (raw.hashes as string[]).slice(0, 5) }],
@@ -486,6 +486,14 @@ test("a record edited in the store: another vault's, account's or server's recor
     assert.deepEqual(srv.asked, [], `${why}: nothing read on a damaged record`);
     assert.deepEqual(store.backing.get(NAME), edited, `${why}: the damaged record is kept, never replaced`);
   }
+  // A record whose body names another server's key, and agrees with this name in all else, is what a server move left
+  // before a move named the new key: it is read under the key it names (the log is signed by the vault's members, not
+  // by the server), so its freeze and places hold rather than closing the vault for good.
+  store.backing.set(NAME, raw);
+  const asWritten = await heldLogStanding(store.area, BOB, null);
+  store.backing.set(NAME, { ...raw, originKey: "fedcba9876543210" });
+  assert.notEqual(asWritten.kind, "unreadable");
+  assert.deepEqual(await heldLogStanding(store.area, BOB, null), asWritten, "read under the key it names");
   // A record of another vault, stored under its own name, is never read for this one.
   const otherStore = memArea();
   otherStore.backing.set(vaultLogRecordName(ORIGIN, user("bob"), OTHER_V), raw);

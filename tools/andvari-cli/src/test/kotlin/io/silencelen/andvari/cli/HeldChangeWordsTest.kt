@@ -129,7 +129,7 @@ class HeldChangeWordsTest {
         TestServer(extraSetup = listOf("--recovery-pubkey", Bytes.toB64(crypto.boxKeypairFromSeed(crypto.randomBytes(32)).publicKey))).use { s ->
             val w = CliWorld(s)
             val other = "asking@example.org"
-            w.run(w.account(other), "recovery", "operator", "--i-understand").ok()
+            w.onceTheOfferComes(w.account(other), "recovery", "operator", "--i-understand").ok()
             val a = File(w.tmp, "a")
             val seen = Steps.mailCount(s, other, "recovery_request_code")
             w.run(a, "recover", "assist", "--email", other, "--trust-card", w.card0, stdin = { Steps.awaitCode(s, other, "recovery_request_code", seen) }).ok()

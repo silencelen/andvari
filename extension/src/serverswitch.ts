@@ -84,6 +84,12 @@ export async function purgeServerDataFor(
   return { ok: canonical !== null };
 }
 
+/** [v], a held log's stored form, naming the server key [toKey]; anything else as it is (a damaged record stays damaged). */
+function heldLogAt(v: unknown, toKey: string): unknown {
+  if (v === null || typeof v !== "object" || Array.isArray(v) || typeof (v as { originKey?: unknown }).originKey !== "string") return v;
+  return { ...(v as Record<string, unknown>), originKey: toKey };
+}
+
 /**
  * Design 2026-11-15 §4.4, "A namespace's trust records move with its pin" (§12.2 rule 6): when a move is followed,
  * every record of [area] under `ns.<fromKey>.` (the pin, the account-state high-water marks and vault records, the item
@@ -92,6 +98,10 @@ export async function purgeServerDataFor(
  * target already holds an account-state record with a higher mark, that record is kept. [overrides] (full target keys)
  * ride the same write: the caller's new pin, which must replace the moved copy of the old one. Returns the target keys
  * written, for the caller's rollback; the caller removes the old namespace only once the switch took effect.
+ *
+ * A shared vault's held log (vaultloghold.ts) names its server's key in its body as well as in its name, and is read
+ * only where the two agree: its moved copy names [toKey], in the same write, so every held place and every freeze is
+ * read at the new address as it was at the old one.
  */
 export async function moveNamespaceRecords(area: KvArea, fromKey: string, toKey: string, overrides: Readonly<Record<string, unknown>> = {}): Promise<string[]> {
   if (!/^[0-9a-f]{16}$/.test(fromKey) || !/^[0-9a-f]{16}$/.test(toKey) || fromKey === toKey) throw new Error("moveNamespaceRecords: not two namespaces");
@@ -107,7 +117,7 @@ export async function moveNamespaceRecords(area: KvArea, fromKey: string, toKey:
     const name = k.slice(from.length);
     const target = nsKey(toKey, name);
     if (name.startsWith("accountStateMemory:") && target in all && mark(all[target]) > mark(v)) continue;
-    out[target] = v;
+    out[target] = name.startsWith("vaultLog:") ? heldLogAt(v, toKey) : v;
   }
   for (const [k, v] of Object.entries(overrides)) {
     if (!k.startsWith(nsKey(toKey, ""))) throw new Error("moveNamespaceRecords: an override outside the target namespace");

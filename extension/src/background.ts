@@ -1,7 +1,8 @@
 import { decodeItemHomes, decodePersonalWrap, encodeItemHomes } from "./trustrecords";
 import { otherSiteConfirmation, otherSiteQuestion } from "./othersite";
-import { buildVaultKeys, vaultNameFromMeta, waitingGrantCount } from "./grantkeys";
-import { applyServedState, decodeStateMemory, openAccountState, type StateMemory } from "./accountstate";
+import { adoptVaultKeys, type HeldKey, vaultNameFromMeta, waitingGrantCount } from "./grantkeys";
+import { applyServedState, decodeStateMemory, openAccountState, type AcceptedRecord, type StateMemory, type VaultRecord } from "./accountstate";
+import type { RecordStanding } from "./adoption";
 import { firstPin, MAX_FIRST_PIN_CARDS, verifyChain, verifyForward, type Card } from "./instancecard";
 import { confirmKindChange, confirmMove, decodeStoredPin, newStoredPin, PIN_KEY, refreshPinForward, type StoredPin } from "./pinstore";
 import { bakedRoot, PUBLIC_INSTANCE } from "./publicinstance";
@@ -83,6 +84,8 @@ import { buildKnownLoginDigests, knownLoginDigest, LOCKED_PENDING_TTL_MS, reoffe
 import { QuickUnlock, PIN_KDF_MIN_MEM_BYTES, PIN_KDF_MIN_OPS, type BeginRedeemOk, type QuBiometric, type QuCoKey, type QuDeps, type QuRecord, type QuStore } from "./quickunlock";
 import { canonicalizeServerUrl, NO_SERVER_ORIGIN, nsKey, originKeyFor, originMatchPattern, setServerUrl, SERVER_URL_KEY } from "./serverurl";
 import { idbKv, openBoundedIdb, trustedStore, type KvArea } from "./trustedkv";
+import { type HeldJudgement, heldLogJudgement, vaultLogRecordsOf } from "./vaultloghold";
+import { oneRunAtATime, vaultLogTurnName } from "./vaultlogwake";
 import { plainSessionArea, SEAL_DB_NAME, SessionSeal } from "./sessionseal";
 import { autofillExcludeMatches, dialRefusal, loadServerState, type ServerBlock } from "./serverstate";
 import { offerDownloadUrl, readUpdateOffer } from "./updateoffer";
@@ -390,6 +393,14 @@ interface Session {
    *  REFRESHED on every resync() from the delivered grant rows — unlike vaultKeys, a role needs
    *  no key to read, so there is no reason to make a mid-session demotion wait for a full unlock. */
   vaultRoles: Map<string, string>;
+  /** A shared vault whose key §3.6 (e) gives read-only here (the record ahead of a withheld log, or beside a frozen
+   *  one), beside its role; set with the key from the verified state (adoptSharedKeys). */
+  vaultReadOnly?: Map<string, RecordStanding>;
+  /** The seq of the `add` each shared vault's key was adopted under (0: the creator), judged again at every wake. */
+  keyAdds?: Map<string, number>;
+  /** The account state's `accepted` records read at this session's unlock, MEMORY-ONLY like the UVK: a new shared key
+   *  is judged with them at a later wake. Absent on a snapshot-restored session (nothing new opens then). */
+  accepted?: Readonly<Record<string, AcceptedRecord>> | null;
   personalVaultId: string;
   /** Security review 2026-10, branch A11 (q14): vaultId → the vault's meta CIPHERTEXT from the last full sync, so the
    *  save banner can name the destination vault (decrypted on demand under a HELD key, never a server label). */
@@ -450,6 +461,9 @@ interface SessionSnapshot {
   /** Optional: joined the snapshot with G21 (2026-08-30) — a pre-G21 snapshot lacks it, and the
    *  empty default merely restores the pre-fix behavior (every vault treated writable). */
   vaultRoles?: Record<string, string>;
+  /** The `add` each shared key was adopted under; a shared key without one is not restored. */
+  keyAdds?: Record<string, number>;
+  vaultReadOnly?: Record<string, RecordStanding>;
   /** A6: the waiting-grant count (a count, no key material); absent in an older snapshot = 0. */
   waitingGrants?: number;
   /** A1b: the item homes (ids only, no key material); absent in an older snapshot = reloaded from storage.local. */
@@ -2356,6 +2370,8 @@ function ensureLoaded(): Promise<void> {
     // install below, so nothing is awaited between the hydrateGen check and the install.
     // A record that cannot be read (null) installs nothing: the session stays locked rather than guess its homes.
     const snapHomes = snap && !session ? (snap.homes ? new Map(Object.entries(snap.homes)) : await loadHomes(snap.userId)) : null;
+    // Design §3.6: each shared key the snapshot carries is judged on the standing held now before it is used.
+    const snapKeys = snap && !session && snapHomes ? await snapshotKeysJudged(snap) : null;
     if (gen !== hydrateGen) return; // a lock or a browser-start report ran meanwhile: install nothing read before it
     // Design §4.4: under a fork what this browser holds stays readable, so the session is restored (it dials nothing:
     // the block refuses every request). Under any other block — a damaged pin above all, where nothing it holds can be
@@ -2363,11 +2379,11 @@ function ensureLoaded(): Promise<void> {
     const readable = dialBlock === null || dialBlock.kind === "fork";
     // §12.2 rule 7: a session of the account the pin names as operator is never restored (the refresh that stored such
     // a pin signed it out; a worker that stopped half-way through that sign-out restores nothing either).
-    if (snap && !session && snapHomes && readable && !cardNamesOperator(snap.userId)) {
+    if (snap && !session && snapHomes && snapKeys && readable && !cardNamesOperator(snap.userId)) {
       tokenOwner++; // the restored session's pair now owns the api (endAbandonedSignIn)
       api.setTokens(snap.access || null, snap.refresh);
       pairUser.set(api, snap.userId);
-      const vaultKeys = new Map(Object.entries(snap.vaultKeys).map(([id, b]) => [id, fromB64(b)]));
+      const vaultKeys = snapKeys.vaultKeys;
       session = {
         userId: snap.userId,
         email: snap.email,
@@ -2377,9 +2393,10 @@ function ensureLoaded(): Promise<void> {
         provenance: snap.provenance ?? "PASSWORD",
         lastFullUnlockAt: typeof snap.lastFullUnlockAt === "number" ? snap.lastFullUnlockAt : 0,
         vaultKeys,
-        // vaultRoles joined the snapshot with G21 (2026-08-30) — a pre-G21 snapshot lacks it;
-        // empty = every vault treated writable, exactly the pre-fix behavior (the server still refuses).
-        vaultRoles: new Map(Object.entries(snap.vaultRoles ?? {})),
+        // A shared vault's role and read-only mark come from the verified state its key was judged on just now.
+        vaultRoles: snapKeys.vaultRoles,
+        keyAdds: snapKeys.keyAdds,
+        vaultReadOnly: snapKeys.readOnly,
         waitingGrants: typeof snap.waitingGrants === "number" ? snap.waitingGrants : 0,
         homes: snapHomes,
         homesKnown: snap.homesUnknown !== true,
@@ -2458,6 +2475,8 @@ function persistSession(): Promise<void> {
     lastFullUnlockAt: session.lastFullUnlockAt,
     vaultKeys: Object.fromEntries([...session.vaultKeys].map(([id, vk]) => [id, toB64(vk)])),
     vaultRoles: Object.fromEntries(session.vaultRoles),
+    keyAdds: Object.fromEntries(session.keyAdds ?? []),
+    vaultReadOnly: Object.fromEntries(session.vaultReadOnly ?? []),
     waitingGrants: session.waitingGrants ?? 0,
     homes: Object.fromEntries(session.homes),
     ...(session.homesKnown ? {} : { homesUnknown: true as const }),
@@ -3052,8 +3071,8 @@ async function resync(): Promise<void> {
     // A shared vault this answer no longer grants loses its key here, before anything is decrypted, in the same step
     // that drops its role entry and its opened items, and the sealed snapshot is written again at once without them
     // (that write also rebuilds the known-logins digest from the items left). A vault the server serves
-    // again later (the person added again, the vault put back under the same id) then opens only through an unlock and
-    // its checks (buildUnlockKeys), never on the server's word inside this session; until then it counts as waiting.
+    // again later (the person added again, the vault put back under the same id) then opens only through the adoption
+    // check on its verified log (settleSharedKeys), never on the server's word; until then it counts as waiting.
     // The personal vault's key comes from the personal wrap, not from a grant row, and is kept.
     // A key goes only on a list of grants the server sent whole (api.ts sync, grantedVaultIds): an answer without one
     // drops no key, a row refused as malformed still counts as a grant of the vault it names, and a row whose vault id
@@ -3075,23 +3094,9 @@ async function resync(): Promise<void> {
     // resumes from its homes write makes it stop before its install (writesInFlight below); one that already landed
     // is overwritten by the install, until the next pull.
     if (dropped) session.items = itemsUnderHeldKeys(session.items, session.vaultKeys);
-    // H70 (2026-09-13 audit): refresh the G21 reader gate's input as well as the item projection.
-    // A grant's `role` needs no key to read and the server re-delivers the grant row on every role
-    // change (spec 03 §4), but this pull only ever rebuilt the items — so an owner demoting a
-    // member to reader mid-session left this client still OFFERING Update / TOTP-add against that
-    // vault, and the server's refusal rendered as the pre-G21 lying "Could not save — try again."
-    // until the next full unlock. That window is longest here of all four clients: quick-unlock
-    // can carry one session across days. Web is the twin that already gets this right (store.ts
-    // routes every delivered grant through addGrant, so a role change always applies).
-    //
-    // Scoped to vaults we hold a key for: a brand-new grant still needs uvk/identity to open and
-    // lands at the next real unlock (this function's contract above), and a role for a vault whose
-    // items we cannot decrypt would gate nothing. A grant that has VANISHED from the feed loses
-    // its role entry, and nothing is offered or sent because of that: this extension writes only
-    // to the personal vault (writableItem, putItem), so an item of a shared vault is read-only here
-    // whatever its role, and a role is read only for the vault a landed write was made to, before
-    // its conflict copy (materializeConflictCopy).
-    for (const g of sync.grants) if (session.vaultKeys.has(g.vaultId)) session.vaultRoles.set(g.vaultId, g.role);
+    // A shared vault's role comes from its VERIFIED log (the member's role there), set beside its key after this pull's
+    // wake (settleSharedKeys), never from the served grant row: a server cannot raise a reader to a writer. A grant that
+    // has VANISHED from the feed loses its role entry here, with its key above.
     for (const vaultId of [...session.vaultRoles.keys()]) if (!granted.has(vaultId)) session.vaultRoles.delete(vaultId);
     if (dropped) void persistSession();
     // A1b INV-HOME: the snapshot's rows are admitted against this browser's homes BEFORE anything is decrypted.
@@ -3109,9 +3114,147 @@ async function resync(): Promise<void> {
     // Built from the RAW sync feed (not session.items), so an item this SW can't decrypt (newer fv,
     // unheld VK) keeps its cross-device usage instead of being pruned away as "gone".
     void flushUsage(new Set(sync.items.filter((it) => !it.deleted).map((it) => it.itemId)));
+    // Each shared vault's held log, after the pull, as the web brings each one up at every pull (vaultlogwake.ts), then
+    // each key judged again on the standing it left.
+    if (session === asker) await settleSharedKeys(asker, sync.grants);
   } catch {
     /* tolerated */
   }
+}
+
+/** One run at a time in this worker: an unlock, a resync and a bell that meet share the run under way. */
+const sharedLogRun = oneRunAtATime();
+
+/**
+ * Brings each shared vault's held log up by one wake's bound (vaultlogwake.ts), at unlock and at each resync: for every
+ * vault the account's records list in this browser's memory of the account state (written at unlock), never the
+ * personal vault. A page goes only while this session is open and its server not blocked, and only through api.ts
+ * `send`, which sends it after the server's card verified in this worker life (cardBeforeCredential). A memory that
+ * cannot be read or is damaged asks nothing. The standing is held only; nothing here decides with it. Never throws.
+ */
+async function refreshSharedVaultLogs(): Promise<void> {
+  const s = session;
+  if (s === null || dialBlock || s.serverEnded) return;
+  const memKey = nsk(`accountStateMemory:${s.userId}`);
+  let memory: StateMemory | null;
+  try {
+    const raw = (await trusted.get(memKey))[memKey];
+    memory = raw === undefined ? null : decodeStateMemory(raw);
+  } catch {
+    return; // the store refused: nothing is asked, and the next wake reads it again
+  }
+  if (memory === null) return;
+  const client = api;
+  const open = (): boolean => session === s && !dialBlock && !s.serverEnded && api === client;
+  if (!open()) return;
+  await sharedLogRun({
+    area: trusted,
+    originKey: currentOriginKey,
+    userId: s.userId,
+    personalVaultId: s.personalVaultId,
+    records: memory.vaults,
+    stillOpen: open,
+    fetchPage: (vaultId, after) => client.logPageBody(vaultId, after),
+  }).catch(() => {});
+}
+
+/**
+ * Each of [ids]' held log standing with its hashes (vaultloghold.ts heldLogJudgement), and the account's records of its
+ * vaults from this browser's memory of the account state. Null when that memory cannot be read or is damaged: a trust
+ * record that cannot be read is not an empty one (§4.4), so no shared key is taken or kept then.
+ */
+async function heldJudgements(userId: string, ids: readonly string[]): Promise<{ records: Readonly<Record<string, VaultRecord>>; logs: Map<string, HeldJudgement> } | null> {
+  const memKey = nsk(`accountStateMemory:${userId}`);
+  let records: Readonly<Record<string, VaultRecord>> = {};
+  try {
+    const raw = (await trusted.get(memKey))[memKey];
+    if (raw !== undefined) {
+      const memory = decodeStateMemory(raw);
+      if (memory === null) return null;
+      records = memory.vaults;
+    }
+  } catch {
+    return null;
+  }
+  const logs = new Map<string, HeldJudgement>();
+  for (const vaultId of ids) {
+    try {
+      logs.set(vaultId, await heldLogJudgement(trusted, { originKey: currentOriginKey, userId, vaultId }, records[vaultId] ?? null));
+    } catch {
+      // An id out of form: no standing, so no key.
+    }
+  }
+  return { records, logs };
+}
+
+/**
+ * The shared vaults' keys after a wake (design §3.6, §12.2 rule 1), at unlock and at each resync after its pull, in the
+ * web's order: the card first (the unlock's sign-in, the resync's ensureCardFresh), then the wake's log read
+ * (refreshSharedVaultLogs), then the keys from the standings it leaves (grantkeys.ts adoptVaultKeys):
+ *
+ * - a key held from before is judged again on the standing held now; one the standing no longer gives is wiped and
+ *   forgotten with its role, its read-only mark and its items (the web's `keyWorks`, account.ts:861-865);
+ * - a wrap not held opens only with this session's UVK and the account state's answers read at its unlock, and only
+ *   by the adoption check on the held verified state; a new key brings its vault's items in with a pull;
+ * - the role and the read-only mark come from the verified state, never from the served grant row.
+ */
+async function settleSharedKeys(asker: Session, grants: SyncResponse["grants"]): Promise<void> {
+  await refreshSharedVaultLogs();
+  const s = session;
+  if (s === null || s !== asker) return;
+  const held = new Map<string, HeldKey>();
+  for (const [id, vk] of s.vaultKeys) if (id !== s.personalVaultId) held.set(id, { vk, addSeq: s.keyAdds?.get(id) ?? Number.NaN });
+  const ids = [...new Set([...grants.map((g) => g.vaultId), ...held.keys()])].filter((id) => id !== s.personalVaultId);
+  if (ids.length === 0) return;
+  const judged = await heldJudgements(s.userId, ids);
+  if (session !== s) return;
+  const got = adoptVaultKeys({ grants, uvk: s.uvk ?? null, userId: s.userId, personalVaultId: s.personalVaultId, records: judged?.records ?? {}, accepted: s.accepted ?? null, logs: judged?.logs ?? new Map(), held });
+  let added = false;
+  for (const id of got.dropped) {
+    s.vaultKeys.get(id)?.fill(0);
+    s.vaultKeys.delete(id);
+    s.vaultRoles.delete(id);
+  }
+  for (const [id, vk] of got.vaultKeys) {
+    if (!s.vaultKeys.has(id)) added = true;
+    s.vaultKeys.set(id, vk);
+    s.vaultRoles.set(id, got.vaultRoles.get(id)!);
+  }
+  s.keyAdds = got.keyAdds;
+  s.vaultReadOnly = got.readOnly;
+  if (got.dropped.size > 0) s.items = itemsUnderHeldKeys(s.items, s.vaultKeys);
+  s.waitingGrants = waitingGrantCount(grants, new Set(s.vaultKeys.keys()), s.personalVaultId);
+  void persistSession();
+  if (added) void resync();
+}
+
+/**
+ * A worker restart (design §3.6): the session snapshot's shared-vault keys are judged again on the standing held now,
+ * before any is used, so a snapshot cannot carry a key past a standing that refuses it. A key without the `add` it was
+ * adopted under (a snapshot of an older build) is not restored. The personal vault's key is kept as it was.
+ */
+async function snapshotKeysJudged(snap: SessionSnapshot): Promise<{ vaultKeys: Map<string, Uint8Array>; vaultRoles: Map<string, string>; keyAdds: Map<string, number>; readOnly: Map<string, RecordStanding> }> {
+  const roles = new Map(Object.entries(snap.vaultRoles ?? {}));
+  const vaultKeys = new Map<string, Uint8Array>();
+  const vaultRoles = new Map<string, string>();
+  const held = new Map<string, HeldKey>();
+  for (const [id, b] of Object.entries(snap.vaultKeys)) {
+    const vk = fromB64(b);
+    if (id === snap.personalVaultId) {
+      vaultKeys.set(id, vk);
+      const role = roles.get(id);
+      if (role !== undefined) vaultRoles.set(id, role);
+    } else held.set(id, { vk, addSeq: typeof snap.keyAdds?.[id] === "number" ? snap.keyAdds[id]! : Number.NaN });
+  }
+  if (held.size === 0) return { vaultKeys, vaultRoles, keyAdds: new Map(), readOnly: new Map() };
+  const judged = await heldJudgements(snap.userId, [...held.keys()]);
+  const got = adoptVaultKeys({ grants: [], uvk: null, userId: snap.userId, personalVaultId: snap.personalVaultId, records: judged?.records ?? {}, accepted: null, logs: judged?.logs ?? new Map(), held });
+  for (const id of got.dropped) held.get(id)?.vk.fill(0);
+  for (const [id, vk] of got.vaultKeys) {
+    vaultKeys.set(id, vk);
+    vaultRoles.set(id, got.vaultRoles.get(id)!);
+  }
+  return { vaultKeys, vaultRoles, keyAdds: got.keyAdds, readOnly: got.readOnly };
 }
 
 // ---- live change-push (dirty-bell WebSocket — design 2026-07-13-ext-live-sync.md) ----
@@ -3762,7 +3905,7 @@ const rememberSaid = new Set<string>();
  * "Forget the earlier account on this device" (the person's own act, behind the popup's second
  * confirmation). Only for the address and server of a refusal that named another account than the one served, and never
  * while a session of the earlier account is open. Removes, at this server only: the address's record (which account the
- * address is), the earlier account's own records (item homes, personal wrap, account-state memory), the device record
+ * address is), the earlier account's own records (item homes, personal wrap, account-state memory, held shared-vault logs), the device record
  * kept under the address, the quick-unlock record and the biometric reuse record where they are that account's, and a
  * token kept for that address's next sign-in. KEEPS the record of the earlier account's identity key, the server's pin
  * and every other account's records: it is not "Forget this server" and does not purge the server's namespace. Writes
@@ -3787,10 +3930,13 @@ async function forgetEarlierAccount(email: unknown): Promise<Res<"forgetEarlierA
   let qu: { userId: string } | null;
   let bio: unknown;
   let bound: string | null;
+  let heldLogs: string[];
   try {
     const got = await trusted.get([addressName, nsk(BKEY)]);
     bound = readRecord(got[addressName]);
     bio = got[nsk(BKEY)];
+    // The earlier account's held shared-vault logs at this server, whatever the vault (vaultloghold.ts).
+    heldLogs = vaultLogRecordsOf(Object.keys(await trusted.get(null)), currentOriginKey, u);
     qu = await quStore.read();
   } catch {
     return { ok: false, code: "failed" };
@@ -3799,7 +3945,7 @@ async function forgetEarlierAccount(email: unknown): Promise<Res<"forgetEarlierA
   // records changed since the refusal, and nothing is forgotten on what was not offered.
   if (bound !== null && bound !== u) return { ok: false, code: "not_offered" };
   if (session !== null && session.userId === u) return { ok: false, code: "open" }; // opened while the reads were out
-  const names = [addressName, nsk(`itemHomes:${u}`), nsk(`personalWrap:${u}`), nsk(`accountStateMemory:${u}`), ...(device === null ? [] : [nsk(deviceKey(device))])];
+  const names = [addressName, nsk(`itemHomes:${u}`), nsk(`personalWrap:${u}`), nsk(`accountStateMemory:${u}`), ...heldLogs, vaultLogTurnName(currentOriginKey, u), ...(device === null ? [] : [nsk(deviceKey(device))])];
   if ((bio as { userId?: unknown } | undefined)?.userId === u) names.push(nsk(BKEY));
   try {
     // The quick unlock goes first: a failure after it leaves every protective record as it was (the line for a failure
@@ -3849,6 +3995,8 @@ interface UnlockKeys {
   vaultRoles: Map<string, string>;
   personalVaultId: string;
   waiting: number;
+  /** The account state's `accepted` records, or null when no usable account state was read (no shared key opens). */
+  accepted: Readonly<Record<string, AcceptedRecord>> | null;
 }
 
 /**
@@ -3859,8 +4007,9 @@ interface UnlockKeys {
  *  2. the personal vault is the genesis's `personalVaultId`, its key the served personal wrap when it names that vault
  *     and opens — or, when the server withholds it or it does not open, the wrap this browser cached the last time it
  *     saw one (UVK-sealed, so the cache is safe; an anomaly is logged); otherwise there is no personal vault;
- *  3. the account state is opened under the UVK and checked against the high-water mark (accountstate.ts); shared-vault
- *     wraps open only under its records (grantkeys.ts buildVaultKeys).
+ *  3. the account state is opened under the UVK and checked against the high-water mark (accountstate.ts); its
+ *     `accepted` records are handed on, and the shared-vault wraps are judged after the wake's log read
+ *     (settleSharedKeys, grantkeys.ts adoptVaultKeys).
  */
 async function buildUnlockKeys(
   keys: AccountKeys,
@@ -3905,12 +4054,11 @@ async function buildUnlockKeys(
     vaultKeys.set(personalVaultId, personalVk);
     vaultRoles.set(personalVaultId, "owner");
   }
+  // The shared vaults' keys come after the wake's log read (settleSharedKeys), judged with these records' answers.
   const records = await readAccountStateRecords(uvk, userId);
-  const shared = buildVaultKeys(grants, uvk, userId, personalVaultId, records);
-  for (const [id, vk] of shared.vaultKeys) vaultKeys.set(id, vk);
-  for (const [id, role] of shared.vaultRoles) vaultRoles.set(id, role);
-  warnKeyState(shared.keyUnreadable, shared.waiting);
-  return { vaultKeys, vaultRoles, personalVaultId: personalVk === null ? "" : personalVaultId, waiting: shared.waiting.size };
+  const waiting = waitingGrantCount(grants, new Set(vaultKeys.keys()), personalVaultId);
+  if (waiting > 0) console.info(`andvari: ${waiting} shared vault(s) wait for their log to be verified here`);
+  return { vaultKeys, vaultRoles, personalVaultId: personalVk === null ? "" : personalVaultId, waiting, accepted: records?.accepted ?? null };
 }
 
 /**
@@ -3965,11 +4113,6 @@ async function readAccountStateRecords(uvk: Uint8Array, userId: string): Promise
   return applied.usable;
 }
 
-/** Key-state anomalies the popup does not render: the full clients raise those notices. */
-function warnKeyState(keyUnreadable: ReadonlySet<string>, waiting: ReadonlySet<string>): void {
-  if (keyUnreadable.size > 0) console.warn(`andvari: ${keyUnreadable.size} vault key wrap(s) do not open; those vaults stay locked (no seal fallback)`);
-  if (waiting.size > 0) console.info(`andvari: ${waiting.size} shared vault(s) wait for a full client to verify them`);
-}
 
 /** Policy fetch — a failed fetch must never mean "no idle lock at all" (web resolveAutoLockSeconds
  *  falls back to a persisted value; here the conservative defaults stand in). Also captures the
@@ -4218,7 +4361,7 @@ async function hydrateSession(
       return { ok: false, code: "aborted" };
     }
     // §12.2: the genesis verified, the personal wrap, the account state, the shared-vault wraps (buildUnlockKeys).
-    const { vaultKeys, vaultRoles, personalVaultId, waiting } = await buildUnlockKeys(s.accountKeys, uvk, seed, s.userId, sync.grants);
+    const { vaultKeys, vaultRoles, personalVaultId, waiting, accepted } = await buildUnlockKeys(s.accountKeys, uvk, seed, s.userId, sync.grants);
     const homed = await homeAndDecrypt(sync, vaultKeys, s.userId, personalVaultId);
     if (gen !== redeemGen || session) {
       await endAbandonedSignIn(from, minted, s.userId, mine, true); // a switch/lock landed meanwhile — install nothing (the sync-time rule above)
@@ -4232,6 +4375,7 @@ async function hydrateSession(
       items: itemsUnderHeldKeys(homed.items, vaultKeys),
       vaultKeys,
       vaultRoles,
+      accepted,
       personalVaultId,
       uvk,
       waitingGrants: waiting,
@@ -4281,6 +4425,7 @@ async function hydrateSession(
     kindDeferred = null; // a deferred kind change asks again at the next unlock
     void startResyncAlarm();
     void ensureSocket(true); // T2: live bell up within ~1 s of unlock
+    void settleSharedKeys(installed, sync.grants); // each shared vault's held log, then its key, at unlock
     armAutoLock();
     reofferPendingSaves();
     if (!sessionSaved) return { ok: true, notice: "session_not_saved" };
@@ -4690,7 +4835,7 @@ async function finishRedeem(begin: BeginRedeemOk, gen: number): Promise<RedeemDa
           await fetchPolicyInto(() => gen === redeemGen); // breaker B6: re-fetch autoLockSeconds — done BEFORE the final owns-check so
           if (gen !== redeemGen) return { ok: false, code: "aborted" };
           // §12.2: the same reduced rule as the full unlock — the genesis verified at every unlock (buildUnlockKeys).
-          const { vaultKeys, vaultRoles, personalVaultId, waiting } = await buildUnlockKeys(keys, begin.uvk, seed, begin.userId, sync.grants);
+          const { vaultKeys, vaultRoles, personalVaultId, waiting, accepted } = await buildUnlockKeys(keys, begin.uvk, seed, begin.userId, sync.grants);
           const homed = await homeAndDecrypt(sync, vaultKeys, begin.userId, personalVaultId);
           if (gen !== redeemGen) return { ok: false, code: "aborted" };
           // Provenance QUICK + the COPIED stamp (breaker A4).
@@ -4700,6 +4845,7 @@ async function finishRedeem(begin: BeginRedeemOk, gen: number): Promise<RedeemDa
             items: itemsUnderHeldKeys(homed.items, vaultKeys),
             vaultKeys,
             vaultRoles,
+            accepted,
             personalVaultId,
             uvk: begin.uvk, // UVK retained in memory (breaker B1) so a re-enroll from this QUICK session works
             waitingGrants: waiting,
@@ -4743,6 +4889,7 @@ async function finishRedeem(begin: BeginRedeemOk, gen: number): Promise<RedeemDa
           kindDeferred = null; // a deferred kind change asks again at the next unlock
           void startResyncAlarm();
           void ensureSocket(true);
+          void settleSharedKeys(installed, sync.grants); // each shared vault's held log, then its key, at unlock
           armAutoLock();
           reofferPendingSaves();
           return sessionSaved && recordUpdated ? { ok: true } : { ok: true, notice: "quick_unlock_not_updated" };

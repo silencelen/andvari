@@ -10,6 +10,7 @@ import {
   holdOf,
   judgeServedLogHolding,
   judgeServedTail,
+  LOG_MAX_PAGES,
   LogReadRefused,
   type LogReading,
   readServedLog,
@@ -39,10 +40,16 @@ import {
  * would thaw a freeze). The store is trusted as the web's storage is: someone who can write it can write a record that
  * reads back well, which no check here can tell from one this client wrote.
  *
- * The record goes only when the server's records go: "Forget this server" removes every `ns.<originKey>.` record;
- * "Remove data for this server" keeps it, as a trust record (serverswitch.ts `isTrustRecord`).
+ * A followed server move carries the record to the new server's namespace and names the new key in its body in the
+ * same write (serverswitch.ts `moveNamespaceRecords`), so a freeze and every held place survive the move; a record a
+ * move left naming the old key is read under the key it names (`movedBefore`).
  *
- * LEAF module: no chrome. Nothing calls it yet.
+ * The record goes only when the server's records go: "Forget this server" removes every `ns.<originKey>.` record;
+ * "Remove data for this server" keeps it, as a trust record (serverswitch.ts `isTrustRecord`); "Forget the earlier
+ * account" removes that account's records at the server ({@link vaultLogRecordsOf}).
+ *
+ * LEAF module: no chrome. Called at unlock and at each resync through vaultlogwake.ts; after each wake the worker
+ * judges every shared vault's key on the held standing ({@link heldLogJudgement}, adoption.ts); no write path reads it yet.
  */
 
 /** The start of a record's name after its server's namespace. */
@@ -113,6 +120,12 @@ export type LogStanding =
 export function vaultLogRecordName(originKey: string, userId: string, vaultId: string): string {
   if (!/^[0-9a-f]{16}$/.test(originKey) || !isUuid(userId) || !isUuid(vaultId)) throw new TypeError("vault log record: an id out of form");
   return nsKey(originKey, `${VAULT_LOG_RECORD}${userId}:${vaultId}`);
+}
+
+/** The names among [names] of every held log of the account [userId] at the server [originKey], whatever the vault. */
+export function vaultLogRecordsOf(names: Iterable<string>, originKey: string, userId: string): string[] {
+  const prefix = nsKey(originKey, `${VAULT_LOG_RECORD}${userId}:`);
+  return [...names].filter((n) => n.startsWith(prefix));
 }
 
 const RECORD_VERSION = 1;
@@ -239,8 +252,22 @@ async function readHeld(area: KvArea, ids: LogIds): Promise<{ held: Held | null 
     return { standing: unavailable(ids.vaultId, e) };
   }
   if (!isObj(got) || !Object.prototype.hasOwnProperty.call(got, name) || got[name] === undefined) return { held: null };
-  const held = decodeHeldLog(got[name], ids) ?? decodeUnverifiedMark(got[name], ids);
+  const held = decodeHeldLog(got[name], ids) ?? decodeUnverifiedMark(got[name], ids) ?? movedBefore(got[name], ids);
   return held === null ? { standing: { kind: "unreadable", vaultId: ids.vaultId } } : { held };
+}
+
+/**
+ * A record carried by a server move before a move named the new key in its body (serverswitch.ts
+ * `moveNamespaceRecords`): it sits under [ids]' name but its body names the server key it was written at. It is read
+ * under the key it names, so its freeze and its places hold; anything else in it must agree with [ids] exactly. It is
+ * answered as [ids]' own, so the next write names the key it now sits under (a frozen record is never written again,
+ * and is read this way at every wake).
+ */
+function movedBefore(raw: unknown, ids: LogIds): Held | null {
+  if (!isObj(raw) || typeof raw.originKey !== "string" || raw.originKey === ids.originKey || !/^[0-9a-f]{16}$/.test(raw.originKey)) return null;
+  const named = { ...ids, originKey: raw.originKey };
+  const held = decodeHeldLog(raw, named) ?? decodeUnverifiedMark(raw, named);
+  return held === null ? null : Object.freeze({ ...held, originKey: ids.originKey });
 }
 
 /** Where [ids]' log stands as held, without asking the server; [record] is the account's record of the vault, or null. */
@@ -248,6 +275,27 @@ export async function heldLogStanding(area: KvArea, ids: LogIds, record: VaultRe
   const r = await readHeld(area, ids);
   if ("standing" in r) return r.standing;
   return r.held === null ? { kind: "unknown", vaultId: ids.vaultId } : standingOf(r.held, record);
+}
+
+/**
+ * What a shared vault's key is judged on (adoption.ts): the held standing, the hash of every verified seq up to the held
+ * head, and whether the log is still short of a head the server named (`partRead`: a place held above the head other
+ * than the account record's own, as a first read cut by a wake's bound leaves it).
+ */
+export interface HeldJudgement {
+  readonly standing: LogStanding;
+  readonly hashes: readonly string[];
+  readonly partRead: boolean;
+}
+
+/** [ids]' held standing with its hashes ({@link HeldJudgement}), without asking the server. */
+export async function heldLogJudgement(area: KvArea, ids: LogIds, record: VaultRecord | null): Promise<HeldJudgement> {
+  const r = await readHeld(area, ids);
+  if ("standing" in r) return { standing: r.standing, hashes: [], partRead: false };
+  if (r.held === null) return { standing: { kind: "unknown", vaultId: ids.vaultId }, hashes: [], partRead: false };
+  const h = r.held;
+  const partRead = h.places.some((p) => record === null || p.seq !== record.seq || p.hash !== record.hash);
+  return { standing: standingOf(h, record), hashes: h.hashes, partRead };
 }
 
 /** Writes [next] as [ids]' record; false when the store refused (the record is then as it was). Never over a frozen record. */
@@ -303,9 +351,18 @@ function readHashes(state: VaultState, served: ServedLog, held: HeldLog | null):
  *   web's reader does not make (`LogReadRefused.served`): the pages read are judged then, and what verified is held as
  *   the web holds it, a freeze frozen and anything else withheld or failed, while the read answers `refused`;
  * - the judge's answer is written (a verified state with its hashes, or the flag on the held state), and a write the
- *   store refuses answers `unavailable` (frozen stays frozen), leaving the record as it was.
+ *   store refuses answers `unavailable` (frozen stays frozen), leaving the record as it was;
+ * - [maxPages] below the cap bounds the pages one read asks for (a worker's life): a read that ends short of the served
+ *   head holds what verified and the served head as a place, exactly as a read past the cap does, and answers what is
+ *   held then (withheld, never verified); the next read goes on from the held head.
  */
-export async function refreshHeldLog(area: KvArea, ids: LogIds, record: VaultRecord | null, fetchPage: (after: number | null) => Promise<unknown>): Promise<LogStanding> {
+export async function refreshHeldLog(
+  area: KvArea,
+  ids: LogIds,
+  record: VaultRecord | null,
+  fetchPage: (after: number | null) => Promise<unknown>,
+  maxPages: number = LOG_MAX_PAGES,
+): Promise<LogStanding> {
   const { vaultId, userId: me } = ids;
   const r = await readHeld(area, ids);
   if ("standing" in r) return r.standing;
@@ -340,7 +397,7 @@ export async function refreshHeldLog(area: KvArea, ids: LogIds, record: VaultRec
   const read = async (after: number | null): Promise<ServedLog | LogStanding> => {
     refusal = null;
     try {
-      return took(await readServedLog(vaultId, after, fetchPage));
+      return took(await readServedLog(vaultId, after, fetchPage, maxPages));
     } catch (e) {
       if (e instanceof LogReadRefused && e.served !== null) {
         refusal = e.reason;
@@ -416,7 +473,9 @@ export async function refreshHeldLog(area: KvArea, ids: LogIds, record: VaultRec
 
   const served = lastRead as ServedLog | null;
   const refused = refusal as string | null;
-  const refusedStanding: LogStanding | null = refused === null ? null : refused === "over_page_cap" ? { kind: "too_long", vaultId } : { kind: "refused", vaultId, reason: refused };
+  // A read cut at its page budget answers what it held (withheld below the served head), never a refusal.
+  const refusedStanding: LogStanding | null =
+    refused === null || refused === "page_budget" ? null : refused === "over_page_cap" ? { kind: "too_long", vaultId } : { kind: "refused", vaultId, reason: refused };
   const servedSeq = served === null ? null : served.pages[served.pages.length - 1]!.head.seq;
   switch (reading.kind) {
     case "unknown": {

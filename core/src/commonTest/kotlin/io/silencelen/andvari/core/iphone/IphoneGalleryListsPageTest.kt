@@ -21,7 +21,7 @@ class IphoneGalleryListsPageTest {
 
     private fun said(b: RowsBed): IphoneRow.Line? = b.all(b.screens.gallery(5)).filterIsInstance<IphoneRow.Line>().singleOrNull { it.id == "lists.said" }
 
-    private fun saidArgs(b: RowsBed): List<String> = (assertNotNull(said(b)).text as IphoneText.Ph).args
+    private fun saidArgs(b: RowsBed): List<String> = (assertNotNull(said(b)).text as IphoneText.Plain).text.split(IphoneGallery.PARTS)
 
     @Test
     fun theSixthPageHoldsTheLongList() {

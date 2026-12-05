@@ -156,7 +156,7 @@ class KeptAccountStopsTest {
             val w = CliWorld(s)
             val ann = w.account("ann@example.org")
             val bo = w.account(bob)
-            for (h in listOf(ann, bo)) w.run(h, "recovery", "operator", "--i-understand").ok()
+            for (h in listOf(ann, bo)) w.onceTheOfferComes(h, "recovery", "operator", "--i-understand").ok()
             val seen = Steps.mailCount(s, "ann@example.org", "recovery_request_code")
             val asked = w.run(ann, "recover", "assist", "--email", "ann@example.org", "--trust-card", w.card0,
                 stdin = { Steps.awaitCode(s, "ann@example.org", "recovery_request_code", seen) })

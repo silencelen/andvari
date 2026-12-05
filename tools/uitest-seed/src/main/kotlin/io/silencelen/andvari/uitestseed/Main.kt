@@ -1,10 +1,26 @@
 package io.silencelen.andvari.uitestseed
 
 import io.silencelen.andvari.cli.Cli
+import io.silencelen.andvari.cli.Host
+import io.silencelen.andvari.cli.SyncOutcome
 import io.silencelen.andvari.cli.useOwnLogging
 import io.silencelen.andvari.core.client.CardData
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
+import io.silencelen.andvari.core.client.MemoryDeviceState
+import io.silencelen.andvari.core.client.log.AppendOutcome
+import io.silencelen.andvari.core.client.log.LogAction
+import io.silencelen.andvari.core.client.log.VaultLogStatus
+import io.silencelen.andvari.core.client.onboard.SignIn
+import io.silencelen.andvari.core.client.pin.FirstPin
+import io.silencelen.andvari.core.client.pin.GateDecision
+import io.silencelen.andvari.core.client.pin.GateEntry
+import io.silencelen.andvari.core.client.pin.GateInput
+import io.silencelen.andvari.core.client.pin.GatePurpose
+import io.silencelen.andvari.core.client.pin.PasswordGate
+import io.silencelen.andvari.core.client.pin.TrustGateWording
+import io.silencelen.andvari.core.trust.TrustGrammar
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,7 +38,9 @@ import kotlin.system.exitProcess
  * (app-ios/uitest/start-backend.sh). Every step is a command of andvari-cli, run in this process, so the accounts are
  * made and filled exactly as the command-line tool makes and fills them: through an enrol link, past the Trust Gate
  * with the card 0 hash setup printed, the recovery kit captured and confirmed, the items written by the item engine.
- * A password is only ever read from a file, never taken as an argument.
+ * `seed`, `verify` and `sign-in` read a password only from a file. `vault` and `share` take the test account's
+ * password as the test site passes it (a fixture of a throwaway server, on loopback) and hand it to andvari-cli through
+ * a file in their own owner-only work folder; they never print it.
  *
  *   seed <origin> <setup output> <email> <password file> <https site origin> <http site origin>
  *        [<throwaway email> <throwaway password file>]
@@ -33,10 +51,16 @@ import kotlin.system.exitProcess
  *                     every given name is there
  *   sign-in <origin> <email> <password file>
  *                     sign in as a new device; exit 0 only when the server lets the account in
- *   vault ..., share ...
- *                     not rebuilt for this server: they exit 3
+ *   vault create|delete|restore <origin> <email> <password> <name>
+ *                     sign in as another device of the account and create, delete (as its owner) or restore the shared
+ *                     vault of that name; `delete` keeps the deleted vault's id in a record for `restore` (a file named
+ *                     by a hash, in UITEST_SEED_STATE, else in andvari-uitest-seed-state in the temporary folder)
+ *   share <origin> <email> <password> <vault name> <item name>
+ *                     a second account, enrolled with a register link the test account makes, shares a new vault holding
+ *                     one login read-only with the test account; another device of the test account types the sharer's
+ *                     code and accepts it
  *
- * `verify` and `sign-in` pass the Trust Gate with the card 0 hash in UITEST_CARD0. Nothing here is a backdoor: the
+ * `verify`, `sign-in`, `vault` and `share` pass the Trust Gate with the card 0 hash in UITEST_CARD0. Nothing here is a backdoor: the
  * server is unmodified and every call is one the command-line tool makes.
  */
 fun main(args: Array<String>) {
@@ -49,14 +73,202 @@ fun main(args: Array<String>) {
         }
         "verify" -> if (args.size >= 5) verify(args[1], args[2], args[3], args.drop(4)) else usage()
         "sign-in" -> if (args.size == 4) signIn(args[1], args[2], args[3]) else usage()
-        "vault", "share" -> {
-            System.err.println("uitest-seed: ${args[0]} is not rebuilt for this server yet")
-            exitProcess(3)
-        }
+        "vault", "share" -> exitProcess(runControl(args.toList(), card0FromEnvironment()))
         else -> usage()
     }
     // The HTTP client's threads are not daemons.
     exitProcess(0)
+}
+
+/** A step of a control command that did not happen: [why] is said on standard error and the command exits 1. */
+private class Stopped(val why: String) : Exception(why)
+
+/**
+ * The control commands the test site runs (app-ios/uitest/serve-site.py), as `<command> <origin> <email> <password> ...`:
+ *
+ *   vault create|delete|restore <origin> <email> <password> <name>
+ *   share <origin> <email> <password> <vault name> <item name>
+ *
+ * Answers the exit code: 0 when the server holds the change, 1 when a step was refused (said why on standard error),
+ * 2 for a wrong call. Each device is a home of its own in this run's work folder, so every one of them is a new device
+ * to the server. [card0] is the server's card 0 hash, for the Trust Gate; [beforeAccept] runs in `share` after the
+ * second account added the test account and before the test account's device accepts; [state] is the folder of the
+ * records `vault delete` leaves for `vault restore`.
+ */
+fun runControl(args: List<String>, card0: String, beforeAccept: () -> Unit = {}, state: File = stateFolder()): Int {
+    val vaultCall = args.size == 6 && args[0] == "vault" && args[1] in setOf("create", "delete", "restore")
+    val shareCall = args.size == 6 && args[0] == "share"
+    if (!(vaultCall || shareCall) || args.any { it.isBlank() }) {
+        System.err.println(
+            "usage: uitest-seed vault create|delete|restore <origin> <email> <password> <name> | " +
+                "share <origin> <email> <password> <vault name> <item name>",
+        )
+        return 2
+    }
+    val (origin, email, given) = if (vaultCall) Triple(args[2], args[3], args[4]) else Triple(args[1], args[2], args[3])
+    return try {
+        inWorkDir { dir ->
+            // andvari-cli reads a password only from a file: this run's folder is its user's alone.
+            val passFile = File(dir, "account-pass").also { it.writeText(given + "\n") }
+            val device = account(File(dir, "device"), origin, email, passFile.path, card0)
+            if (vaultCall) vault(device, args[1], args[5], origin, email, given, card0, state) else share(dir, device, origin, card0, args[4], args[5], beforeAccept)
+        }
+        0
+    } catch (e: Stopped) {
+        System.err.println("uitest-seed: ${e.why}")
+        1
+    }
+}
+
+/** One andvari-cli run that must succeed; its result lines. */
+private fun step(args: List<String>, what: String, input: String? = null): String {
+    val r = cli(args, input)
+    if (r.code != 0) throw Stopped("$what (andvari-cli exit ${r.code})")
+    return r.out
+}
+
+/** The rows of a `--json` list andvari-cli printed. */
+private fun rows(out: String, what: String): List<JsonObject> =
+    runCatching { Json.parseToJsonElement(out).jsonArray.map { it.jsonObject } }.getOrNull()
+        ?: throw Stopped("andvari-cli printed no JSON list for $what")
+
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** The ids of the shared vaults named [name] that [device] holds, after a sync (`andvari-cli vault list`). */
+private fun sharedVaults(device: List<String>, name: String): List<String> =
+    rows(step(device + listOf("vault", "list", "--json"), "the vaults could not be read"), "the vaults")
+        .filter { it.text("kind") == "shared" && it.text("name") == name }
+        .mapNotNull { it.text("vaultId") }
+
+/**
+ * `vault create|delete|restore <name>` from [device], another device of the test account [email]. A deleted vault drops
+ * out of every list a new device can read by name (its name is read with a key only a device that held it before the
+ * deletion is offered), so `delete` leaves the vault's id in a record ([recordFile]) and `restore` restores that id.
+ */
+private fun vault(device: List<String>, action: String, name: String, origin: String, email: String, given: String, card0: String, state: File) {
+    val record = recordFile(state, origin, email, name)
+    when (action) {
+        "create" -> step(device + listOf("vault", "create", name), "the shared vault $name was not created")
+        "delete" -> {
+            // By its id, so that the record names exactly the vault deleted: one shared vault of that name, or nothing.
+            val ids = sharedVaults(device, name)
+            if (ids.size != 1) throw Stopped(if (ids.isEmpty()) "no shared vault $name to delete" else "$name names ${ids.size} shared vaults: none was deleted")
+            step(device + listOf("vault", "delete", ids[0]), "the shared vault $name was not deleted")
+            writeOwnerOnly(record, ids[0] + "\n")
+        }
+        else -> {
+            val id = record.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: throw Stopped("no deleted shared vault $name is on record")
+            restore(origin, email, given, card0, id, name)
+            if (id !in sharedVaults(device, name)) throw Stopped("the server does not show $name live again after the restore")
+            record.delete()
+        }
+    }
+    println("vault $action: $name")
+}
+
+/**
+ * The owner's `restore` of the vault [vaultId]. andvari-cli's `vault restore` cannot do it from a new device: its sync
+ * never fetches a deleted vault's log, so it answers `log_not_verified`, and no command of it fetches one. So this does
+ * what andvari-cli's host does, through the shared code: a new device of the account in memory, past the Trust Gate
+ * with [card0] and the password gate, signs in with [given], fetches and verifies the vault's log
+ * (`VaultLogEngine.refresh`, forced) and appends the owner's `restore` (`VaultLogEngine.append`, as `vault restore` does).
+ * The id must be a deleted shared vault of the account, as its verified log says; otherwise nothing is sent.
+ */
+private fun restore(origin: String, email: String, given: String, card0: String, vaultId: String, name: String) = runBlocking {
+    val h = Host(MemoryDeviceState(), MemoryDeviceState(), System::currentTimeMillis, http = Host.defaultHttp(), deviceName = "uitest-seed")
+    val gate = h.trust.beginTrustGate(origin, TrustGateWording.TYPED_ADDRESS) as? FirstPin.NeedsTrustGate
+        ?: throw Stopped("the server showed no Trust Gate to a new device")
+    if (gate.confirm.card0Hash != card0) throw Stopped("the server's card 0 is not the one in UITEST_CARD0: nothing was trusted or sent")
+    if (h.trust.confirmTrustGate(gate.confirm) !is FirstPin.Pinned) throw Stopped("the Trust Gate was not passed")
+    val gateInput = GateInput(GatePurpose.SIGN_IN, GateEntry.SERVER_CHOICE, null, origin, TrustGrammar.emailNorm(email), h.trust.gatePins())
+    val decision = PasswordGate.decide(gateInput)
+    if (decision != GateDecision.PROCEED) throw Stopped("the password gate did not let the sign-in of $email proceed ($decision)")
+    val typed = given.toCharArray()
+    val signedIn = try { h.onboarding(origin).signIn(email, typed) } finally { typed.fill(' ') }
+    if (signedIn !is SignIn.SignedIn) throw Stopped("the sign-in of $email as a new device was refused")
+    val s = h.account(origin) ?: throw Stopped("the sign-in of $email kept no session")
+    if (s.sync() !is SyncOutcome.Synced) throw Stopped("the sync of $email was refused")
+    val status = s.logs.refresh(vaultId, null, null, force = true)
+    val state = (status as? VaultLogStatus.Verified)?.state ?: throw Stopped("the vault on record for $name has no verified log here (${status::class.simpleName})")
+    if (state.owner != s.userId || state.deletedId == null) throw Stopped("the vault on record for $name is not a deleted shared vault of $email")
+    when (val r = s.logs.append(vaultId, LogAction.Restore)) {
+        is AppendOutcome.Appended -> Unit
+        is AppendOutcome.Refused -> throw Stopped("the restore of $name was refused (${r.code})")
+        else -> throw Stopped("the restore of $name was not stored (${r::class.simpleName})")
+    }
+}
+
+/** The folder of the records of deleted vaults: UITEST_SEED_STATE, else `andvari-uitest-seed-state` in the system's temporary folder. */
+private fun stateFolder(): File =
+    System.getenv("UITEST_SEED_STATE")?.takeIf { it.isNotEmpty() }?.let(::File)
+        ?: File(System.getProperty("java.io.tmpdir"), "andvari-uitest-seed-state")
+
+/** The record of [name]'s deleted vault for [email] at [origin]: its file's name is a hash of the three and nothing else. */
+private fun recordFile(state: File, origin: String, email: String, name: String): File {
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest("$origin\n$email\n$name".toByteArray(Charsets.UTF_8))
+    return File(state, digest.joinToString("") { "%02x".format(it) })
+}
+
+/** [text] into [file], its folder made first; both owner-only where the file system allows it. */
+private fun writeOwnerOnly(file: File, text: String) {
+    val dir = file.parentFile.toPath()
+    Files.createDirectories(dir)
+    runCatching { Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")) }
+    file.writeText(text)
+    runCatching { Files.setPosixFilePermissions(file.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")) }
+}
+
+private val random = java.security.SecureRandom()
+
+private fun randomHex(bytes: Int): String = ByteArray(bytes).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+
+/** The code `andvari-cli link code` shows for a contact: what the other side types. */
+private fun contactCode(device: List<String>, contact: String, what: String): String =
+    Regex("Your code: ([0-9][0-9 ]*[0-9])").find(step(device + listOf("link", "code", contact), what))?.groupValues?.get(1)
+        ?: throw Stopped("andvari-cli showed no code for $what")
+
+/**
+ * `share <vault name> <item name>`: a second account, enrolled with a register link the test account's [device] makes,
+ * creates the vault, saves one login into it and adds the test account as a reader; the test account's device then
+ * types the sharer's code and accepts. Every step is a command of andvari-cli.
+ */
+private fun share(dir: File, device: List<String>, origin: String, card0: String, vaultName: String, itemName: String, beforeAccept: () -> Unit) {
+    val sharerPass = File(dir, "sharer-pass").also { it.writeText(randomHex(24) + "\n") }
+    val sharer = account(File(dir, "sharer"), origin, "uitest-sharer-${randomHex(6)}@example.org", sharerPass.path, card0)
+
+    // The invite: a register link of the test account (never printed: it is a capability), and the second account's enrolment.
+    val link = step(device + listOf("link", "create", "--kind", "register", "--name", "UI test"), "the test account's invite was refused")
+        .lines().lastOrNull { it.isNotBlank() }?.trim() ?: throw Stopped("andvari-cli printed no invite")
+    step(sharer + listOf("enrol", "-", "--name", "UI test sharer", "--kit-out", File(dir, "sharer-kit.txt").path), "the second account's enrolment was refused", link)
+
+    // The two accounts are contacts now: each side reads its code, and the sharer types the test account's.
+    val answers = rows(step(device + listOf("link", "answers", "--json"), "the invite's answer was not processed"), "the invite's answer")
+    val sharerId = answers.singleOrNull { it.text("outcome") == "connected" }?.text("userId")
+        ?: throw Stopped("the invite's answer did not connect the two accounts")
+    val testId = rows(step(sharer + listOf("contacts", "--json"), "the second account's contacts could not be read"), "the contacts")
+        .singleOrNull()?.text("userId") ?: throw Stopped("the second account does not hold the test account as its one contact")
+    val testCode = contactCode(device, sharerId, "the test account's code")
+    val sharerCode = contactCode(sharer, testId, "the second account's code")
+    step(sharer + listOf("link", "compare", testId, "--code", testCode), "the second account's comparison of the codes failed")
+
+    // The vault, its one login, and the test account added as a reader.
+    step(sharer + listOf("vault", "create", vaultName), "the vault $vaultName was not created")
+    val login = ItemDoc(type = "login", name = itemName, login = LoginData("uitest-friend", randomHex(12), listOf("https://shared.example.com/")))
+    step(sharer + listOf("item", "put", vaultName), "the login $itemName was not stored", Json.encodeToJsonElement(ItemDoc.serializer(), login).toString())
+    step(sharer + listOf("vault", "add", vaultName, testId, "--role", "reader"), "the test account was not added to $vaultName")
+    val vaultId = sharedVaults(sharer, vaultName).singleOrNull() ?: throw Stopped("the second account does not hold one vault $vaultName")
+
+    beforeAccept()
+
+    // The acceptance on another device of the test account: the sharer's code typed first, as the tool asks for it.
+    step(device + listOf("link", "compare", sharerId, "--code", sharerCode), "the test account's comparison of the codes failed")
+    step(device + listOf("vault", "incoming", vaultId, "--accept"), "the test account did not accept $vaultName")
+    if (vaultId !in sharedVaults(device, vaultName)) throw Stopped("the test account does not hold $vaultName after accepting it")
+    val names = rows(step(device + listOf("item", "list", vaultId, "--json"), "$vaultName could not be read"), "the items")
+        .mapNotNull { (it["doc"] as? JsonObject)?.text("name") }
+    if (names != listOf(itemName)) throw Stopped("$vaultName does not hold the one login $itemName")
+    println("shared read-only: $vaultName with $itemName")
 }
 
 private fun usage(): Nothing {

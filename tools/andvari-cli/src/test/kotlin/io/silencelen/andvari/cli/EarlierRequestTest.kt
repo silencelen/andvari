@@ -21,7 +21,7 @@ class EarlierRequestTest {
             val w = CliWorld(s)
             val me = "asked@example.org"
             val a = w.account(me)
-            w.run(a, "recovery", "operator", "--i-understand").ok()
+            w.onceTheOfferComes(a, "recovery", "operator", "--i-understand").ok()
             val seen = Steps.mailCount(s, me, "recovery_request_code")
             w.run(a, "recover", "assist", "--email", me, "--trust-card", w.card0, stdin ={ Steps.awaitCode(s, me, "recovery_request_code", seen) }).ok()
             val request = "${Host.KEPT_ASSIST}${s.origin}"

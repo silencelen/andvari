@@ -53,7 +53,7 @@ class RecoveryRouteLiesTest {
     /** [h] opts in to operator recovery (the escrow sealed to the pinned card's key): `PUT /account/recovery`. */
     private suspend fun World.optIn(h: Host): RecoveryRecord {
         val s = h.recoverySettings(h.session(origin)!!)
-        return assertIs<Reauthed.Done<RecoveryRecord>>(s.setPosture(RecoveryChoiceKind.OPERATOR, assertNotNull(s.operatorOffer()), understood = true, password = password)).value
+        return assertIs<Reauthed.Done<RecoveryRecord>>(s.setPosture(RecoveryChoiceKind.OPERATOR, s.offerOnceItComes(), understood = true, password = password)).value
     }
 
     /** A fresh device [tag] confirms "ask the operator" for [email]: the device, and the answer of `POST /recovery/requests`. */
@@ -183,7 +183,7 @@ class RecoveryRouteLiesTest {
             // Only a stored change is lied about: a refusal (a `stale_state` after an earlier lie's seq) passes as it is.
             val rule = proxy.on(WireRoute.ACCOUNT_RECOVERY_PUT, "alice", handler = io.silencelen.andvari.hostile.proxy.Handler { x -> x.forward().let { if (it.ok) lie(it) else it } })
             val out = if (operatorOn) settings.setPosture(RecoveryChoiceKind.PRIVATE, null, understood = true, password = password)
-            else settings.setPosture(RecoveryChoiceKind.OPERATOR, assertNotNull(settings.operatorOffer()), understood = true, password = password)
+            else settings.setPosture(RecoveryChoiceKind.OPERATOR, settings.offerOnceItComes(), understood = true, password = password)
             operatorOn = !operatorOn
             rule.remove()
             assertTrue(out is Reauthed.Done || out is Reauthed.Unknown, "$what: the server stored it; the device says done or unknown: $out")
@@ -195,7 +195,7 @@ class RecoveryRouteLiesTest {
         server.advance(61_000)
         val settings = ah.recoverySettings(ah.session(origin)!!)
         val next = if (operatorOn) settings.setPosture(RecoveryChoiceKind.PRIVATE, null, understood = true, password = password)
-        else settings.setPosture(RecoveryChoiceKind.OPERATOR, assertNotNull(settings.operatorOffer()), understood = true, password = password)
+        else settings.setPosture(RecoveryChoiceKind.OPERATOR, settings.offerOnceItComes(), understood = true, password = password)
         assertIs<Reauthed.Done<RecoveryRecord>>(next, "the next change after the lies")
     }
 

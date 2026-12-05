@@ -31,6 +31,9 @@ class CliWorld(val s: TestServer) {
         crypto: CountingCrypto? = null,
     ): CliRun = CliRun.run(s, home, *args, origin = origin, env = env, stdin = stdin, dial = dial, out = out, crypto = crypto)
 
+    /** [run], asked again while the tool says the server offers no operator recovery (see [CliRun.onceTheOfferComes]). */
+    fun onceTheOfferComes(home: File, vararg args: String): CliRun = CliRun.onceTheOfferComes(s, home, *args)
+
     /** [email] through a host enrol link on its own device, then one password sign-in (an enrol pin is no password pin). */
     fun account(email: String): File {
         val home = home(email)

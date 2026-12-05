@@ -70,7 +70,7 @@ class RecoveryRequestListLiesTest {
             val oh = operator()
             val ah = member("alice")
             val settings = ah.recoverySettings(ah.session(origin)!!)
-            assertIs<Reauthed.Done<*>>(settings.setPosture(RecoveryChoiceKind.OPERATOR, settings.operatorOffer()!!, true, Steps.PASSWORD.toCharArray()))
+            assertIs<Reauthed.Done<*>>(settings.setPosture(RecoveryChoiceKind.OPERATOR, settings.offerOnceItComes(), true, Steps.PASSWORD.toCharArray()))
             val uvk = ah.session(origin)!!.session.account.uvk.copyOut()
             val instanceId = oh.trust.pinFor(origin)!!.instanceId
             val (d, waiting) = asking("d")

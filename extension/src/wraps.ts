@@ -8,13 +8,10 @@ import type { AcceptedRecord, VaultRecord } from "./accountstate.ts";
  * - The personal wrap (`AccountKeys.personalWrap`) is in force when it names the genesis's `personalVaultId`
  *   and opens under the UVK with the v1 personal AD `andvari/v1|vk-personal|{vaultId}|{userId}`.
  * - A shared-vault wrap (an owner wrap or a member self-wrap on the account's grant row) opens with
- *   `andvari/v2|vk-shared|{vaultId}|{userId}|{genesisHash}`, the genesis hash read from the account state's
- *   `vaults[vaultId].genesisHash`; it is tried only when `accepted[vaultId].decision` is `accept`, and only
- *   while the served account state is not below the extension's high-water mark (the caller passes null
- *   records then). A wrong or withheld genesis hash simply fails the AEAD and the vault stays closed.
+ *   `andvari/v2|vk-shared|{vaultId}|{userId}|{genesisHash}`, the genesis hash that of the log this browser holds as
+ *   verified, and the key is taken only by §3.6's adoption check on that state (adoption.ts `checkWrap`).
  *
- * The extension opens no grant seal and verifies no vault log; it cannot check `addSeq`, membership or the
- * key commitment (R24). Graded by `wrapad.json` (`expect.extensionOpens`) and `accountgenesis.json`.
+ * The extension opens no grant seal. Graded by `wrapad.json` (`ad`, `open`, `adopt`) and `accountgenesis.json`.
  * LEAF module: no chrome.
  */
 
@@ -39,22 +36,8 @@ export function personalVaultKey(wrappedVkB64: string, wrapVaultId: string, pers
   return openKey(uvk, wrappedVkB64, adVkPersonal(wrapVaultId, userId));
 }
 
-/** The records a shared-vault wrap is opened under: from a served account state at or above the mark. */
+/** The account state's records a shared-vault wrap is judged with: from a served account state at or above the mark. */
 export interface WrapRecords {
   readonly vaults: Readonly<Record<string, VaultRecord>>;
   readonly accepted: Readonly<Record<string, AcceptedRecord>>;
-}
-
-export type SharedWrapOutcome =
-  | { opened: true; vk: Uint8Array }
-  | { opened: false; why: "no_state" | "not_accepted" | "no_vault_record" | "unopenable" };
-
-/** §12.2 rule 1 for one shared-vault wrap. `records` is null while no usable account state is held. */
-export function openSharedWrap(vaultId: string, wrappedVkB64: string, uvk: Uint8Array, userId: string, records: WrapRecords | null): SharedWrapOutcome {
-  if (records === null) return { opened: false, why: "no_state" };
-  if (records.accepted[vaultId]?.decision !== "accept") return { opened: false, why: "not_accepted" };
-  const genesisHash = records.vaults[vaultId]?.genesisHash;
-  if (genesisHash === undefined) return { opened: false, why: "no_vault_record" };
-  const vk = openKey(uvk, wrappedVkB64, adVkShared(vaultId, userId, genesisHash));
-  return vk === null ? { opened: false, why: "unopenable" } : { opened: true, vk };
 }

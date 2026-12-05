@@ -53,7 +53,7 @@ class OperatorListLiesTest {
 
     private suspend fun World.optIn(h: Host): RecoveryRecord {
         val s = h.recoverySettings(h.session(origin)!!)
-        return assertIs<Reauthed.Done<RecoveryRecord>>(s.setPosture(RecoveryChoiceKind.OPERATOR, assertNotNull(s.operatorOffer()), understood = true, password = password)).value
+        return assertIs<Reauthed.Done<RecoveryRecord>>(s.setPosture(RecoveryChoiceKind.OPERATOR, s.offerOnceItComes(), understood = true, password = password)).value
     }
 
     /** A fresh device [tag] asks the operator for [email]'s account and proves the address: its hold has begun. */

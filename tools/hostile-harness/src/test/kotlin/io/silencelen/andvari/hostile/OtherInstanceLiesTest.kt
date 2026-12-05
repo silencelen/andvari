@@ -43,7 +43,7 @@ class OtherInstanceLiesTest {
 
     private suspend fun World.optIn(h: Host): RecoveryRecord {
         val s = h.recoverySettings(h.session(origin)!!)
-        return assertIs<Reauthed.Done<RecoveryRecord>>(s.setPosture(RecoveryChoiceKind.OPERATOR, assertNotNull(s.operatorOffer()), understood = true, password = password)).value
+        return assertIs<Reauthed.Done<RecoveryRecord>>(s.setPosture(RecoveryChoiceKind.OPERATOR, s.offerOnceItComes(), understood = true, password = password)).value
     }
 
     private suspend fun World.verified(tag: String, email: String): AssistedStep.Waiting {

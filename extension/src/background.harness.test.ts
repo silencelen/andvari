@@ -150,6 +150,7 @@ test("a followed move carries the namespace's trust records, so a replay from be
   const B = "https://moved.smith.example";
   world.servers.set(B, server); // the same instance, now also answering at its new address
   assert.deepEqual(names(await w.popup({ type: "allItems" })), ["mine"]);
+  await settle(); // the unlock's work after its answer (each shared vault's held log) is written before the names are taken
   const oldNs = nsKey(originKeyFor(A), "");
   const oldNames = [...world.trusted().keys()].filter((k) => k.startsWith(oldNs)).map((k) => k.slice(oldNs.length)).sort();
   assert.ok(oldNames.some((n) => n.startsWith("accountStateMemory:")) && oldNames.some((n) => n.startsWith("device:")) && oldNames.some((n) => n.startsWith("itemHomes:")));

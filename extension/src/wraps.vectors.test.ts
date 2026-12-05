@@ -1,16 +1,19 @@
 // Vault keys from UVK wraps (wraps.ts) and the account state the extension reads (accountstate.ts), graded
 // by the shared vectors (design 2026-11-15-onboarding-trust §12.2 rule 1, §5.4, §17):
-//  - wrapad.json: the shared and personal AD strings (`ad`), which envelopes open (`open`), and EVERY
-//    `expect.extensionOpens` of the `adopt` rows, the high-water rows included;
+//  - wrapad.json: the shared and personal AD strings (`ad`), which envelopes open (`open`), and EVERY `adopt`
+//    row by the full client's answer (adoption.ts checkWrap on the replayed log);
 //  - next/accountstate.json: the blob's AD and envelope, the merge rows whose `records` is ["vaults"], and
-//    the acceptance rows' `extensionOpens`.
+//    the acceptance rows' `answer`.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { adVkPersonal, fromB64, open, toB64 } from "./crypto.ts";
-import { adAccountState, applyServedState, isRollback, mergeVaults, openAccountState, type ExtAccountState, type VaultRecord } from "./accountstate.ts";
-import { adVkShared, openSharedWrap } from "./wraps.ts";
+import { adAccountState, applyServedState, isRollback, mergeVaults, openAccountState, type VaultRecord } from "./accountstate.ts";
+import { acceptAnswers, checkWrap } from "./adoption.ts";
+import { frameHash } from "./statement.ts";
+import { NONE_HELD, replayLog } from "./vaultlogchain.ts";
+import { adVkShared } from "./wraps.ts";
 
 const vectorsDir = fileURLToPath(new URL("../../spec/test-vectors/", import.meta.url));
 const load = (name: string) => JSON.parse(readFileSync(vectorsDir + name, "utf-8"));
@@ -41,23 +44,28 @@ test("wrapad.json open: which envelopes open under which AD", () => {
   }
 });
 
-test("wrapad.json adopt: every expect.extensionOpens, by §12.2 rule 1 and the high-water mark", () => {
+test("wrapad.json adopt: every row's expect.adopt, expect.failed and expect.vkB64, by the web's adoption check on the verified log", () => {
   assert.ok(wa.adopt.length >= 25, `adopt rows: ${wa.adopt.length}`);
-  let highWaterRows = 0;
+  let differ = 0;
   for (const r of wa.adopt) {
-    assert.equal(typeof r.expect.extensionOpens, "boolean", `${r.name} carries extensionOpens`);
     const me = wa.accounts[r.me];
     assert.ok(me, `${r.name}: account ${r.me}`);
-    const served: ExtAccountState = { seq: r.accountState.seq ?? 0, vaults: r.accountState.vaults, accepted: r.accountState.accepted, dropped: 0 };
-    const memory = r.extensionHighWater === undefined ? null : { highWater: r.extensionHighWater, vaults: {} };
-    if (memory !== null) highWaterRows++;
-    const { usable } = applyServedState(memory, served);
-    const got = openSharedWrap(wa.vaultId, r.wrappedVkB64, fromB64(r.uvkB64), me.userId, usable);
-    assert.equal(got.opened, r.expect.extensionOpens, `${r.name}: ${r.why}`);
-    // A key the extension opens but a full client refuses (it fails the commitment) is not the vault's key.
-    if (got.opened && r.expect.vkB64 !== undefined) assert.equal(toB64(got.vk), r.expect.vkB64, r.name);
+    const frames = (r.frames ?? wa.logs[r.log].frames).map((f: string) => fromB64(f));
+    const replay = replayLog(wa.vaultId, frames, null, NONE_HELD);
+    const state = replay.verdict === null ? replay.state : null;
+    const hashes = frames.map((f: Uint8Array) => frameHash(f));
+    const record = r.accountState.vaults[wa.vaultId] ?? null;
+    const accepted = r.accountState.accepted[wa.vaultId] ?? null;
+    const got = checkWrap(me.userId, fromB64(r.uvkB64), state, hashes, r.wrappedVkB64, record, accepted);
+    assert.equal(got.adopt, r.expect.adopt, `${r.name}: ${r.why}`);
+    if (got.adopt) {
+      assert.equal(toB64(got.vk), r.expect.vkB64, r.name);
+      // A row that states a read-only outcome is graded on it; the others take the key for writing too.
+      assert.equal(got.readOnly, r.expect.readOnly ?? null, `${r.name}: read-only`);
+    } else assert.deepEqual(got.failed, r.expect.failed, `${r.name}: failed`);
+    if (r.expect.adopt !== r.expect.extensionOpens) differ++;
   }
-  assert.ok(highWaterRows >= 5, `the high-water rows are graded: ${highWaterRows}`);
+  assert.equal(differ, 14, "the rows where the full client's answer and the old extension rule differ");
 });
 
 test("next/accountstate.json: the blob's AD, and the sample envelope opens to the sample document", () => {
@@ -96,12 +104,11 @@ test("next/accountstate.json merge: every row whose records is [\"vaults\"]", ()
   }
 });
 
-test("next/accountstate.json acceptance: extensionOpens reads decision alone", () => {
+test("next/accountstate.json acceptance: the record answers the latest add with accept only where expect.answer is accept", () => {
   assert.equal(as.acceptance.length, 8);
   for (const r of as.acceptance) {
-    const records = { vaults: { v: { genesisHash: "0".repeat(64), seq: 0, hash: "0".repeat(64) } }, accepted: r.record ? { v: r.record } : {} };
-    const got = openSharedWrap("v", "AAAA", new Uint8Array(32), "u", records);
-    // The decision gate is the only thing graded here: an accepted vault goes on to the (failing) AEAD.
-    assert.equal(got.opened === false && got.why === "not_accepted", !r.expect.extensionOpens, `${r.name}: ${r.why}`);
+    // (d)'s second half for a member: the record must answer the verified log's latest add (never the genesis owner here).
+    const answers = acceptAnswers(r.latestAddSeq ?? null, false, r.record ?? null);
+    assert.equal(answers, r.expect.answer === "accept", `${r.name}: ${r.why}`);
   }
 });

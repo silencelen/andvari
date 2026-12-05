@@ -21,7 +21,7 @@ class IphoneGalleryClipPressTest {
 
     private fun said(b: RowsBed): IphoneRow.Line? = b.all(b.screens.gallery(pressesPage)).filterIsInstance<IphoneRow.Line>().singleOrNull { it.id == "presses.said" }
 
-    private fun saidArgs(b: RowsBed): List<String> = (assertNotNull(said(b), "the page's said line").text as IphoneText.Ph).args
+    private fun saidArgs(b: RowsBed): List<String> = (assertNotNull(said(b), "the page's said line").text as IphoneText.Plain).text.split(IphoneGallery.PARTS)
 
     private val before = listOf(
         listOf("words.mark", "words.title", "words.title.small", "words.title.shrink", "words.line.plain", "words.line.quiet", "words.line.mono", "words.line.error", "words.moment", "words.gap", "words.code.numbered", "words.code.large", "words.back"),
