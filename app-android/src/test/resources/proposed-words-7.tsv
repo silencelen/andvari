@@ -1,0 +1,17 @@
+Placeholder.UPDATE_REQUIRED	This server needs a newer version of andvari, so update andvari to keep using it. Until then, you can read and fill from what's on this device, but not change it.
+Placeholder.RECOVERY_IDLE_DROPPED	This recovery was left unfinished for too long, so andvari dropped it and nothing was changed. Start again.
+Placeholder.PASSWORD_CHANGE_WEAK	The new master password is too weak, and nothing was sent. Choose a longer one.
+Placeholder.PASSWORD_CHANGE_CHANGED_ELSEWHERE	Your master password was changed on another device, or by a recovery, while you were changing it here, so nothing was changed here. Sign in again with the new one.
+Placeholder.PASSWORD_CHANGE_NO_ANSWER	The server didn't answer, so andvari can't tell whether your master password changed. Next time you sign in, try the new one: if it doesn't work, the old one still does.
+Placeholder.VAULT_LOG_STATE	andvari hasn't checked this vault yet, so it can't show who is in it.
+Placeholder.DELETION_WRONG_CODE	That code isn't right, or it was already used, so nothing was deleted. Wait for the next one and try again.
+Placeholder.DELETION_CHANGED_ELSEWHERE	Your master password was changed on another device meanwhile, so nothing was deleted. Sign in again with the new one.
+Placeholder.DELETION_CANNOT_TELL	The server signed this device out while your account was being deleted, so andvari can't tell whether it was deleted, and the copy on this device is kept. Sign in again to find out: if your account still exists, you can.
+Placeholder.TROUBLE_STALE	That screen changed before andvari could act on it, so nothing was done. Try again.
+Placeholder.SIGN_OUT_CAUGHT_LOGINS_KEPT	Logins from autofill on this phone aren't in the backup file. Signing out keeps them here, and andvari can save them after you sign in again.
+CopyKey.CONTAINED_FAULT	Something went wrong in the background, but andvari stopped it and nothing was lost. If it keeps happening, restart andvari.
+CopyKey.RECOVERY_COMMITTED_IDENTITY_FAULT	Your new master password is set, and your old recovery kit no longer works: save this kit now. This device knows this address as another account, or with different security details, so it didn't open the account and keeps nothing of it.
+CopyKey.RECOVERY_COMMITTED_SERVER_KEYS_NOT_KNOWN_HERE	Your new master password is set, and your old recovery kit no longer works: save this kit now. This account's security details from the server don't match this device's copy, so andvari didn't open the account here: either the server is giving different ones, or this copy is damaged. Remove this device's copy (it says first how many changes made here weren't sent), then sign in with the new password.
+CopyKey.KIT_NOT_HERE_WHY_IDENTITY_FAULT	This device knows this address as another account, or with different security details, so it keeps nothing of this account. Sign in to it on another device.
+CopyKey.KIT_NOT_HERE_WHY_SERVER_KEYS	This account's security details from the server don't match this device's copy: either the server is giving different ones, or this copy is damaged. To go on here, remove this device's copy (it says first how many changes made here weren't sent), then sign in again.
+CopyKey.KEYS_NOT_KNOWN_HERE	andvari couldn't confirm your account's security details with this server, so nothing was changed. That isn't a wrong password: ask the server's admin what changed.

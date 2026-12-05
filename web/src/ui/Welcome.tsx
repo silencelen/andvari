@@ -48,6 +48,7 @@ import {
   FORGET_KEEP,
   FORGET_KEEPS_COPIES,
   FORGET_STOPPED_ARMED_LABEL,
+  FORGET_FORK_EXPORT_FIRST,
   FORGET_STOPPED_EXPORT_FIRST,
   FORGET_STOPPED_NO_BACKUP,
   FORGET_THIS_SERVER,
@@ -489,7 +490,9 @@ export type ForgetWhere = "export" | "no_backup";
  * pin is not in force, so nothing goes to it. Over a copy stopped after a jump of the server's counter, read with the
  * sign-out's own probe, it always asks first, also with nothing unsent: the copy may hold
  * saves the server no longer has. Its question says, by [where], how a backup file is made first or that none can be
- * made from this screen, then the count. A stop that cannot be read is not said, as in the sign-out.
+ * made from this screen, then the count. A stop that cannot be read is not said, as in the sign-out. On the fork card
+ * (`export`), a copy that is not stopped with changes not sent (or a count it can't tell) is offered the backup file
+ * first too, with its own line, then the count.
  */
 export async function forgetServerAsk(
   userId: string | null,
@@ -511,7 +514,10 @@ export async function forgetServerAsk(
   }
   const line = unsentLine(n);
   if (stopped) return { text: [over.where === "export" ? FORGET_STOPPED_EXPORT_FIRST : FORGET_STOPPED_NO_BACKUP, line].filter(Boolean).join(" "), unsent: n, stopped: true };
-  return line === undefined ? null : { text: line, unsent: n };
+  if (line === undefined) return null;
+  // On the fork card the copy opens here read-only and can be exported: the changes the forgetting would delete can be
+  // kept in a backup file first, so that way is said before the count. The offer is a choice; the second click forgets.
+  return { text: over.where === "export" ? `${FORGET_FORK_EXPORT_FIRST} ${line}` : line, unsent: n };
 }
 
 /**

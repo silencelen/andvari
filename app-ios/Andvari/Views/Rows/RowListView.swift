@@ -7,7 +7,8 @@ import UniformTypeIdentifiers
 /// row shows, its words, whether a press is enabled. This view keeps only what a person types, the focus, and a file
 /// waiting to be saved, and obeys the list's own properties: centred rows on a first screen, a refused way back, and a
 /// screen that does not dim. A new screen key forgets every typed text and tells a screen reader that the screen
-/// changed. A new page mark shows the new page from its top.
+/// changed. A new page mark shows the new page from its top and takes the focus away. A search field that takes the
+/// focus is brought to the top of the shown part; a focused field that the list empties gives the focus up.
 struct RowListView: View {
     let list: IphoneRowList
     let screens: IphoneScreens
@@ -29,7 +30,9 @@ struct RowListView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             ForEach(RowItem.of(list.rows)) { item in
+                                // The row's own id, the same at every drawing: what the reader scrolls a row to by.
                                 RowView(row: item.row, ctx: ctx, desk: desk)
+                                    .id(item.id)
                             }
                         }
                         .padding(.horizontal, 20)
@@ -57,10 +60,20 @@ struct RowListView: View {
                             RowListView.answer(asker, result)
                         }
                     }
-                    // Another page: shown from its top, at once, never left at the offset of the page before. The mark
-                    // stays the same while one page is typed into or drawn again, so this runs once per new page.
+                    // Another page: shown from its top, at once, never left at the offset of the page before, and with no
+                    // field focused, so the keyboard goes away with the page it was raised on. The mark stays the same
+                    // while one page is typed into or drawn again, so this runs once per new page.
                     .onChange(of: list.pageMark) { _, _ in
+                        focused = nil
                         scroller.scrollTo(Anchor.top, anchor: .top)
+                    }
+                    // The focus arrives at a search field of the list: its row goes to the top of the shown part, so what
+                    // it finds below it has the room above the keyboard. Only when the focus moves to it, never while
+                    // it is typed into; every other field keeps the system's own scrolling to a focused field.
+                    .onChange(of: focused) { _, now in
+                        if let now, RowListView.isSearch(now, in: list.rows) {
+                            scroller.scrollTo(now, anchor: .top)
+                        }
                     }
                 }
             }
@@ -139,6 +152,13 @@ struct RowListView: View {
         .onChange(of: shape.signature) { _, _ in
             desk.keep(shape)
         }
+        // The list emptied the focused field (its reset number went up under the same key): the focus is given up, so
+        // the keyboard does not stay over the page. A move of the focus to another field changes the id, not this.
+        .onChange(of: RowListView.focusedReset(focused, shape)) { before, now in
+            if let before, let now, before.key == now.key, before.id == now.id, before.reset != now.reset {
+                focused = nil
+            }
+        }
         .onChange(of: RowNames.fileMark(list)) { _, _ in
             desk.takeFile(list)
         }
@@ -181,6 +201,27 @@ struct RowListView: View {
             data.resetBytes(in: 0..<data.count)
         } catch {
             RowNames.fileNotRead(tap)
+        }
+    }
+
+    /// The focused input with the list's key and the reset number the list gives it now; nothing while no input of the
+    /// list holds the focus.
+    struct FocusedReset: Equatable {
+        let key: String
+        let id: String
+        let reset: Int32
+    }
+
+    static func focusedReset(_ focused: String?, _ shape: RowShape) -> FocusedReset? {
+        guard let id = focused, let reset = shape.resets[id] else { return nil }
+        return FocusedReset(key: shape.key, id: id, reset: reset)
+    }
+
+    /// Whether `id` names an input of the search kind among the list's own rows, the rows the scroll view finds by id.
+    static func isSearch(_ id: String, in rows: [IphoneRow]) -> Bool {
+        rows.contains { row in
+            guard let input = row as? IphoneRow.Input else { return false }
+            return RowNames.id(input) == id && input.kind == RowNames.kindSearch
         }
     }
 

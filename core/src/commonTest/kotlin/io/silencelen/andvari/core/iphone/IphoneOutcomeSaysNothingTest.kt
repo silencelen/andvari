@@ -149,13 +149,26 @@ class IphoneOutcomeSaysNothingTest {
         val standIn = assertNotNull(
             IphoneOutcomeWords.refusals.keys.firstOrNull { key ->
                 val r = key as IntentResult
-                plain(r) && key !in IphoneOutcomeWords.words && key.declaringClass() in quietTypes(quiet)
+                plain(r) && key !in IphoneOutcomeWords.words && key !in ownEntry && key.declaringClass() in quietTypes(quiet)
             },
             "a result without approved words, of a type the set also holds",
         )
         val shown = assertIs<IphoneText.Ph>(IphoneText.forResult(standIn as IntentResult, 0), standIn.name)
         assertTrue(shown.isPlaceholder, "${standIn.name}: a stand-in")
         assertEquals(IphoneOutcomeWords.refusals[standIn], shown.ownGloss, standIn.name)
+    }
+
+    /** Results said by an entry of their own, neither quiet nor a stand-in. */
+    private val ownEntry: Set<Any> = setOf(MoveResult.NOT_FINISHED)
+
+    /** Attack: a move that did not finish said as a stand-in, or not at all. */
+    @Test
+    fun aMoveNotFinishedIsSaidByItsOwnEntry() {
+        val line = assertIs<IphoneText.Ph>(IphoneText.forResult(MoveResult.NOT_FINISHED, 0), "a line")
+        assertEquals(IphonePlaceholder.MOVE_NOT_FINISHED_AGAIN, line.placeholder)
+        assertNull(line.ownGloss, "no gloss of its own")
+        assertTrue(line.args.isEmpty(), "no value")
+        assertFalse(MoveResult.NOT_FINISHED in IphoneOutcomeWords.saysNothing, "not quiet")
     }
 
     private fun Enum<*>.declaringClass(): Any = this::class

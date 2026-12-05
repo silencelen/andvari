@@ -7,7 +7,8 @@ import io.silencelen.andvari.core.app.LockedScreen
 
 /**
  * The rows of the lock screen ([AppSnapshot.locked]), drawn in the phone's order: the title; the server's card where it is
- * stopped or its record damaged, with "Forget this server" under a damaged record; the line of the session's end, the line of keys kept at the server, the line of a
+ * stopped or its record damaged, with "Forget this server" under a damaged record, and in its place, while a followed move
+ * has not finished, the move's line with the old and the new address and the press that tries again; the line of the session's end, the line of keys kept at the server, the line of a
  * previous password that still opens the copy, the deletion's line; the password field and its unlock; the second ways
  * on; the sign-out. The master password typed here is read only at the unlock press and handed to the engine once per
  * press; the field is emptied after every answer of the engine, and kept after a throw. Every press acts only for the lock
@@ -27,7 +28,15 @@ internal object IphoneLockRows {
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Title("lock.title", title(locked), false, false)
         val instance = s.instance
-        when (instance?.card) {
+        val move = instance?.unfinishedMove
+        // A followed move whose data has not reached the new address stands in place of the card; the unlock still
+        // answers that the server blocks it.
+        if (instance != null && move != null) {
+            rows += IphoneRow.Line("lock.move.line", IphoneText.ph(IphonePlaceholder.MOVE_UNFINISHED, move.fromOrigin, instance.label.origin), IphoneLineLook.ERROR)
+            rows += form.press("lock.move.finish", IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
+                actions.finishMove(move) { run.done() }
+            }
+        } else when (instance?.card) {
             is InstanceCardState.Stopped -> rows += IphoneRow.Line("lock.card.line", IphoneText.of(CopyKey.CARD_FORK), IphoneLineLook.ERROR)
             is InstanceCardState.Damaged -> {
                 rows += IphoneRow.Title("lock.card.title", IphoneText.Plain(IphoneApproved.CARD_RECORD_DAMAGED_TITLE), false, false)

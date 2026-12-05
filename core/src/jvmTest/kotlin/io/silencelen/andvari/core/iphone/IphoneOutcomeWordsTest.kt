@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.LinkDeviceEnd
+import io.silencelen.andvari.core.app.MoveResult
 import io.silencelen.andvari.core.app.VaultLogState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,6 +111,10 @@ class IphoneOutcomeWordsTest {
                 continue
             }
             val text = assertNotNull(IphoneText.forResult(key, 0), "${valueOf(key)}: a line").shown()
+            if (key in OWN_ENTRY) {
+                assertTrue(text in approvedWords(), "${valueOf(key)}: drawn in approved words")
+                continue
+            }
             if (!marked(text)) assertTrue(valueOf(key) in values, "${valueOf(key)}: drawn in words the table holds")
         }
         assertEquals(IphoneOutcomeWords.saysNothing.size, quiet, "each result drawn as nothing is a result of the map")
@@ -138,7 +143,7 @@ class IphoneOutcomeWordsTest {
         val values = rows().map { it.value }.toSet()
         var seen = 0
         for ((key, gloss) in IphoneOutcomeWords.refusals) {
-            if (valueOf(key) in values || key as IntentResult in IphoneOutcomeWords.saysNothing) continue
+            if (valueOf(key) in values || key as IntentResult in IphoneOutcomeWords.saysNothing || key in OWN_ENTRY) continue
             val line = assertNotNull(IphoneText.forResult(key, 0), "${valueOf(key)}: a line")
             assertTrue(line.isPlaceholder, "${valueOf(key)}: a stand-in")
             assertEquals(gloss, assertIs<IphoneText.Ph>(line, valueOf(key)).ownGloss, valueOf(key))
@@ -149,6 +154,9 @@ class IphoneOutcomeWordsTest {
 
     private companion object {
         const val TABLE = "/iphone-outcome-words-1.tsv"
+
+        /** Results said by an entry of their own beside the table, as the desktop says them. */
+        val OWN_ENTRY: Set<Any> = setOf(MoveResult.NOT_FINISHED)
 
         /** A bound on the table's rows, so a damaged table cannot run on. */
         const val MAX_ROWS = 400

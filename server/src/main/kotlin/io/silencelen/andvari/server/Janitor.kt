@@ -1,7 +1,10 @@
 package io.silencelen.andvari.server
 
+import java.time.Instant
+
 /**
- * The janitor (spec 03 §11.1, §15.8, §16.2, §18; spec 02 §7): daily at 04:30 and once after boot.
+ * The janitor (spec 03 §11.1, §15.8, §16.2, §18; spec 02 §7): the whole sweep ([sweep]) about once a day, and a
+ * few minutes after boot only the marking steps ([bootSweep]); [JanitorSchedule] decides when.
  *
  * - vaults past their grace are purged, keeping the tombstone and the log for a year; a year after the
  *   purge the log rows go (the vault row stays, so a vault id is never recycled);
@@ -18,6 +21,15 @@ package io.silencelen.andvari.server
  * its row for the devices list.
  *
  * Under `ANDVARI_JANITOR_DRYRUN` nothing is destroyed; each step says what it would do.
+ *
+ * Every step that deletes runs on a paced clock: the sweep's purge time is the host's time, but at most
+ * [PACE_MS] past the purge time of the sweep before, which is kept in `meta` under [PURGE_CLOCK_KEY]. A host
+ * clock that jumps forward (a dead clock battery, a guest restored with a wrong date, a bad time server) can
+ * then purge no more than two days' worth per sweep, where it would otherwise purge every vault in its grace and
+ * empty the trash at once, for good. A real outage of N days is caught up over about N daily sweeps (a late
+ * purge loses nothing, and `andvari.vaults.purge.overdue` watches it). The first sweep a database ever runs,
+ * and a sweep whose clock went back, take the host's time. Expiries that only mark state or end a short-lived
+ * code (offers, open links, sign-up codes and tickets, mailbox values) keep the host's time.
  */
 class Janitor(private val s: Services) {
     companion object {
@@ -27,53 +39,124 @@ class Janitor(private val s: Services) {
         const val SESSION_RETENTION_MS = 90 * Clock.DAY_MS
         const val MUTATION_RETENTION_MS = 180 * Clock.DAY_MS
         const val AUDIT_RETENTION_MS = 365 * Clock.DAY_MS
+
+        /** How far the purge time may move past the last sweep's in one sweep. */
+        const val PACE_MS = 2 * Clock.DAY_MS
+
+        /** The `meta` row that holds the last sweep's purge time, in ms since the epoch. */
+        const val PURGE_CLOCK_KEY = "janitorPurgeNow"
+
+        /** The `meta` row that holds the host's time of the last whole sweep, in ms since the epoch ([JanitorSchedule]). */
+        const val LAST_WHOLE_KEY = "janitorLastWholeAt"
     }
 
     private val dry get() = s.config.janitorDryRun
 
+    /** How far the host's time ran ahead of the purge time at the last sweep, in ms (0 when it did not). */
+    @Volatile var clockAheadMs: Long = 0L
+        private set
+
+    /** The purge time of a sweep at [nowMs]: `min(now, last + PACE_MS)`; `now` when no sweep ran before. */
+    fun purgeNow(nowMs: Long): Long {
+        val last = s.db.read { c -> c.queryOne("SELECT value FROM meta WHERE key=?", PURGE_CLOCK_KEY) { it.getString(1).toLongOrNull() } }
+        return if (last == null) nowMs else minOf(nowMs, last + PACE_MS)
+    }
+
+    /**
+     * The whole sweep: the marking steps on the host's time, then every deleting step on the paced clock, which
+     * it then stores with the host's time of this sweep. The server runs it only when [JanitorSchedule] says so,
+     * after waits measured in real time, so restarts cannot move the paced clock faster than about one step per
+     * real day.
+     */
     fun sweep(nowMs: Long = s.clock.now()) {
-        step("vault purge") { purgeDueVaults(nowMs) }
-        step("tombstone logs") { prune("vault_log", "vaultId IN (SELECT vaultId FROM vaults WHERE purgedAt IS NOT NULL AND purgedAt<?)", nowMs - TOMBSTONE_LOG_RETENTION_MS) }
+        val purgeMs = watchClock(nowMs)
+        marks(nowMs)
+        deletions(purgeMs)
+        if (!dry) step("purge clock") {
+            s.db.tx { c ->
+                val upsert = "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+                c.exec(upsert, PURGE_CLOCK_KEY, purgeMs.toString())
+                c.exec(upsert, LAST_WHOLE_KEY, nowMs.toString())
+            }
+            0L
+        }
+    }
+
+    /**
+     * The sweep a few minutes after each start: only the steps that mark state or end a short-lived code, on the
+     * host's time. It deletes nothing on the paced clock and leaves the stored purge time as it is; it does update
+     * [clockAheadMs] (and warns), so a clock that jumped shows even on a server that never lives to its daily sweep.
+     */
+    fun bootSweep(nowMs: Long = s.clock.now()) {
+        watchClock(nowMs)
+        marks(nowMs)
+    }
+
+    /**
+     * The purge time at [nowMs]; sets [clockAheadMs] and warns, naming both times, when the clock is more than
+     * [PACE_MS] ahead of that purge time (more than four days past the last sweep's purge time, since one sweep may
+     * move it two days).
+     */
+    private fun watchClock(nowMs: Long): Long {
+        val purgeMs = purgeNow(nowMs)
+        clockAheadMs = nowMs - purgeMs
+        if (clockAheadMs > PACE_MS) {
+            System.err.println(
+                "[andvari] janitor: the clock reads ${Instant.ofEpochMilli(nowMs)}, more than two days ahead of the purge time; " +
+                    "deletions run as of ${Instant.ofEpochMilli(purgeMs)} and move at most two days per sweep",
+            )
+        }
+        return purgeMs
+    }
+
+    /** Expiries that only mark state or end a short-lived code: offers, open links, sign-up codes and tickets, mailbox values. */
+    private fun marks(nowMs: Long) {
         step("offers") {
             if (dry) 0 else s.db.tx { c -> c.exec("UPDATE vaults SET pendingOfferId=NULL, pendingOwnerId=NULL, pendingOfferExpiresAt=NULL WHERE pendingOfferExpiresAt<?", nowMs).toLong() }
         }
         step("links expire") {
             if (dry) 0 else s.db.tx { c -> c.exec("UPDATE links SET state='expired', stateChangedAt=? WHERE state='open' AND expiresAt<=?", nowMs, nowMs).toLong() }
         }
-        step("links") { prune("links", "state<>'open' AND stateChangedAt<?", nowMs - LINK_RETENTION_MS) }
+        step("signup codes") { prune("signup_codes", "expiresAt<=?", nowMs) }
+        step("signup tickets") { prune("signup_tickets", "expiresAt<=?", nowMs) }
+        step("recovery mailbox values") { prune("recovery_mailbox_values", "expiresAt<=?", nowMs) }
+    }
+
+    /** Every deleting step, on the paced purge time. */
+    private fun deletions(purgeMs: Long) {
+        step("vault purge") { purgeDueVaults(purgeMs) }
+        step("tombstone logs") { prune("vault_log", "vaultId IN (SELECT vaultId FROM vaults WHERE purgedAt IS NOT NULL AND purgedAt<?)", purgeMs - TOMBSTONE_LOG_RETENTION_MS) }
+        step("links") { prune("links", "state<>'open' AND stateChangedAt<?", purgeMs - LINK_RETENTION_MS) }
         step("device links") {
             prune(
                 "device_links",
                 """(state='open' AND expiresAt<=?1) OR (state='claimed' AND claimedAt<=?2) OR (state='revealed' AND revealedAt<=?2) OR (state='approved' AND approvedAt<=?2)""",
-                nowMs, nowMs - DeviceLinks.STATE_TTL_MS,
+                purgeMs, purgeMs - DeviceLinks.STATE_TTL_MS,
             )
         }
-        step("signup codes") { prune("signup_codes", "expiresAt<=?", nowMs) }
-        step("signup tickets") { prune("signup_tickets", "expiresAt<=?", nowMs) }
         step("recovery requests") {
             prune(
                 "recovery_requests",
                 """(state='unverified' AND createdAt<=?1) OR (state IN ('verified','fulfilled') AND holdEndsAt<=?2) OR (state='vetoed' AND createdAt<=?3)""",
-                nowMs - Assisted.UNVERIFIED_TTL_MS, nowMs - Assisted.AFTER_HOLD_TTL_MS, nowMs - Assisted.AFTER_HOLD_TTL_MS,
+                purgeMs - Assisted.UNVERIFIED_TTL_MS, purgeMs - Assisted.AFTER_HOLD_TTL_MS, purgeMs - Assisted.AFTER_HOLD_TTL_MS,
             )
         }
-        step("recovery mailbox values") { prune("recovery_mailbox_values", "expiresAt<=?", nowMs) }
         step("item tombstones") {
             if (dry) 0 else s.db.tx { c ->
-                val cutoff = nowMs - ITEM_TOMBSTONE_RETENTION_MS
+                val cutoff = purgeMs - ITEM_TOMBSTONE_RETENTION_MS
                 c.exec("DELETE FROM item_versions WHERE itemId IN (SELECT itemId FROM items WHERE deleted=1 AND updatedAt<?)", cutoff)
                 c.exec("DELETE FROM items WHERE deleted=1 AND updatedAt<?", cutoff).toLong()
             }
         }
-        step("changes fence") { pruneChanges(nowMs) }
-        step("sessions") { prune("sessions", "(revokedAt IS NOT NULL AND revokedAt<?1) OR refreshExpiresAt<?1", nowMs - SESSION_RETENTION_MS) }
+        step("changes fence") { pruneChanges(purgeMs) }
+        step("sessions") { prune("sessions", "(revokedAt IS NOT NULL AND revokedAt<?1) OR refreshExpiresAt<?1", purgeMs - SESSION_RETENTION_MS) }
         // A chain row whose session is gone: pruned above, or deleted by a server of the version before, which does not
         // know the table (spec 02 §5 `session_chains`).
         step("session chains") { prune("session_chains", "sessionId NOT IN (SELECT sessionId FROM sessions)") }
-        step("mutations") { prune("mutations", "createdAt<?", nowMs - MUTATION_RETENTION_MS) }
-        step("audit") { prune("audit", "at<?", nowMs - AUDIT_RETENTION_MS) }
+        step("mutations") { prune("mutations", "createdAt<?", purgeMs - MUTATION_RETENTION_MS) }
+        step("audit") { prune("audit", "at<?", purgeMs - AUDIT_RETENTION_MS) }
         step("deleted-account audit") {
-            prune("audit", "userId IN (SELECT userId FROM audit WHERE type='account_delete' AND at<?)", nowMs - AccountDeletion.AUDIT_RETENTION_MS)
+            prune("audit", "userId IN (SELECT userId FROM audit WHERE type='account_delete' AND at<?)", purgeMs - AccountDeletion.AUDIT_RETENTION_MS)
         }
     }
 

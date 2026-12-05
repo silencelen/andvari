@@ -670,13 +670,13 @@ enum class CopyKey(
     RECOVERY_REQUESTS_SOME_UNREADABLE("The server sent {0} more requests for this account that this device can't show, so this list may not be complete. Tell the operator."),
 
     /** [AppSnapshot.containedFaultLine]. */
-    CONTAINED_FAULT("Something went wrong in the background, and andvari stopped it. Nothing was lost. If it keeps happening, restart andvari."),
+    CONTAINED_FAULT("Something went wrong in the background, but andvari stopped it and nothing was lost. If it keeps happening, restart andvari."),
 
     /**
      * The `KEYS_NOT_KNOWN_HERE` value of every result of an action that proves the master password: the server refused
      * the proof while this session knows that the account's keys on the server are not the ones this device knows.
      */
-    KEYS_NOT_KNOWN_HERE("The server's keys for this account aren't the ones this device knows, so nothing was changed. That isn't a wrong password. Sign in again on this device."),
+    KEYS_NOT_KNOWN_HERE("andvari couldn't confirm your account's security details with this server, so nothing was changed. That isn't a wrong password: ask the server's admin what changed."),
 
     /** [OperatorConsole.outgoingKeyLine]: {0} the outgoing recovery key's fingerprint, {1} the current one's. */
     OPERATOR_COPY_ON_OUTGOING_KEY("The server says this account's recovery copy was made for the outgoing recovery key {0}, before the key changed to {1}. You need both recovery sheets: the current one signs the answer, and the outgoing one opens the copy."),
@@ -773,6 +773,13 @@ enum class CopyKey(
      * the server's counter.
      */
     RESTORED_KEEP_SAVES_FORGET("This device may hold saves the server no longer has. To keep them, make a backup file before you forget this server; it holds your items and the files you added here, but not files it would have to fetch from the server. Then sign in again to see what the server holds."),
+
+    /**
+     * [ForgetServerCheck.restoredLine] over a copy that is not stopped at a jump of the server's counter, where the forgetting
+     * would delete changes not sent (or cannot tell) and the kept account's vault is open there, so a backup file can be
+     * made first with the button drawn under it.
+     */
+    FORGET_UNSENT_KEEP_BACKUP("To keep most of your changes that haven't synced, export a backup file first with the button below. It holds your items as this device has them, with the files you added here, but not changes to sharing, moves that didn't finish, edits to a vault you can no longer open, or files andvari can't fetch from the server now. Forgetting this server then deletes what this device keeps for it."),
 
     /**
      * [ForgetUnknownDeletion.restoredLine]: what to do before an account is forgotten on this device after a deletion whose
@@ -1378,10 +1385,10 @@ enum class CopyKey(
     KIT_NOT_HERE_WHY_OPERATOR_HELD("This device holds its server's operator account, so it can't open this one until that account is removed from this device. Signing it out isn't enough."),
 
     /** As [KIT_NOT_HERE_WHY_ANOTHER_KEPT]: the identity fault. */
-    KIT_NOT_HERE_WHY_IDENTITY_FAULT("This device knows this address as another account, or with other keys, so it keeps nothing of this account. Sign in to it on another device."),
+    KIT_NOT_HERE_WHY_IDENTITY_FAULT("This device knows this address as another account, or with different security details, so it keeps nothing of this account. Sign in to it on another device."),
 
     /** As [KIT_NOT_HERE_WHY_ANOTHER_KEPT]: the server's keys are not the ones this device knows; the way out is the copy's removal. */
-    KIT_NOT_HERE_WHY_SERVER_KEYS("The keys the server gave aren't the ones this device knows for this account: either the server is serving other keys, or this device's copy is damaged. To go on here, remove this device's copy (removing it says first how many changes made here weren't sent), then sign in again."),
+    KIT_NOT_HERE_WHY_SERVER_KEYS("This account's security details from the server don't match this device's copy: either the server is giving different ones, or this copy is damaged. To go on here, remove this device's copy (it says first how many changes made here weren't sent), then sign in again."),
 
     /** As [KIT_NOT_HERE_WHY_ANOTHER_KEPT]: this device's copy of the account is damaged; the way out is the copy's removal. */
     KIT_NOT_HERE_WHY_COPY_DAMAGED("This device's copy of the account is damaged, so andvari didn't open it. Remove this device's copy (it says first how many changes weren't sent, or that it can't tell), then sign in again."),
@@ -1415,10 +1422,10 @@ enum class CopyKey(
     KIT_NOT_KEPT_HERE("This is now this account's only recovery kit: any earlier kit no longer works. Save it now."),
 
     /** After a recovery's commit the server took, refused here as the identity fault ([ReplacePasswordResult.IDENTITY_FAULT_COMMITTED]); also the kit screen's line. */
-    RECOVERY_COMMITTED_IDENTITY_FAULT("Your new master password is set, and your old recovery kit no longer works: save this kit now. This device knows this address as another account, or with other keys, so it didn't open the account and keeps nothing of it."),
+    RECOVERY_COMMITTED_IDENTITY_FAULT("Your new master password is set, and your old recovery kit no longer works: save this kit now. This device knows this address as another account, or with different security details, so it didn't open the account and keeps nothing of it."),
 
     /** After a recovery's commit the server took, refused here because the session's key does not open this device's copy ([ReplacePasswordResult.SERVER_KEYS_NOT_KNOWN_HERE_COMMITTED]); also the kit screen's line. */
-    RECOVERY_COMMITTED_SERVER_KEYS_NOT_KNOWN_HERE("Your new master password is set, and your old recovery kit no longer works: save this kit now. The keys the server gave aren't the ones this device knows for this account: either the server is serving other keys, or this device's copy is damaged. So andvari didn't open the account here. To go on, sign out of this device's copy (Sign out first says how many changes made here weren't sent), then sign in with the new password."),
+    RECOVERY_COMMITTED_SERVER_KEYS_NOT_KNOWN_HERE("Your new master password is set, and your old recovery kit no longer works: save this kit now. This account's security details from the server don't match this device's copy, so andvari didn't open the account here: either the server is giving different ones, or this copy is damaged. Remove this device's copy (it says first how many changes made here weren't sent), then sign in with the new password."),
 
     /** After a recovery's commit the server took, refused here for another reason of the keeper's ([ReplacePasswordResult.COMMITTED_NOT_KEPT]); also the kit screen's line. */
     RECOVERY_COMMITTED_NOT_KEPT("Your new master password is set, and your old recovery kit no longer works: save this kit now. This device didn't open the account: sign in with the new password."),

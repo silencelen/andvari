@@ -827,7 +827,10 @@ class IphoneSettingsServerTest {
         c.crashes.none()
     }
 
-    /** Attack: a change waiting on a healthy copy forgotten with no question, or its count line missing. */
+    /**
+     * Attack: a change waiting on a healthy copy forgotten with no question, or its count line missing. The vault is open in
+     * Settings, so the line over the backup file and its press come first.
+     */
     @Test
     fun aChangeWaitingInSettingsIsAskedAboutWithItsCount() {
         val b = SettingsServerBed()
@@ -842,11 +845,18 @@ class IphoneSettingsServerTest {
         assertFalse(check.restoredStop, "the bed: not stopped")
         assertEquals(1, check.unsentChanges, "one change waiting")
         val count = assertNotNull(check.countLine, "the count line")
+        assertTrue(check.backupOffered, "the vault is open: the backup file is offered")
+        val first = assertNotNull(check.restoredLine, "the line over the backup file")
+        assertEquals("FORGET_UNSENT_KEEP_BACKUP", first.key.name)
         assertEquals(
-            listOf(SettingsServerBed.Q_TITLE, SettingsServerBed.Q_NAME, SettingsServerBed.Q_ORIGIN, SettingsServerBed.Q_LINE + 1, SettingsServerBed.YES, SettingsServerBed.CANCEL),
+            listOf(
+                SettingsServerBed.Q_TITLE, SettingsServerBed.Q_NAME, SettingsServerBed.Q_ORIGIN, SettingsServerBed.Q_LINE + 1,
+                SettingsServerBed.Q_BACKUP, SettingsServerBed.Q_LINE + 2, SettingsServerBed.YES, SettingsServerBed.CANCEL,
+            ),
             b.forgetIds(), "the question's rows",
         )
-        assertEquals(IphoneText.of(count).shown(), b.line(SettingsServerBed.Q_LINE + 1).text.shown(), "the count line drawn")
+        assertEquals(IphoneText.of(first).shown(), b.line(SettingsServerBed.Q_LINE + 1).text.shown(), "its line drawn first")
+        assertEquals(IphoneText.of(count).shown(), b.line(SettingsServerBed.Q_LINE + 2).text.shown(), "the count line drawn")
         b.t += SettingsServerBed.HOLD
         val yes = b.row<IphoneRow.Press>(SettingsServerBed.YES)
         yes.tap.press(emptyMap())

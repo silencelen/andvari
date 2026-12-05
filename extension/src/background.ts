@@ -1541,6 +1541,8 @@ async function chooseServer(msg: Extract<Req, { type: "chooseServer" }>): Promis
   if (existing === null) return { ok: false, code: "storage" };
   if (existing.kind === "damaged") return { ok: false, code: "pin_damaged" };
   if (existing.kind === "pin" && existing.stored.fork) return { ok: false, code: "fork" };
+  // A look changes nothing: a pinned server, or the baked root's first pin, switches at once; any other shows the gate.
+  if (msg.look === true) return { ok: true, atOnce: existing.kind === "pin" || root.root === "baked" };
   if (existing.kind === "pin") {
     const served = await servedAgainstPin(origin, existing.stored);
     if (!served.ok) return refusedServe(served);

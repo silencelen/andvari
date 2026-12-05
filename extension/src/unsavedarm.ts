@@ -30,10 +30,21 @@ export function capturesLostLine(count: number): string | null {
   return count === 1 ? T.CAPTURES_LOST_ONE : fillApproved(T.CAPTURES_LOST_MANY, String(count));
 }
 
+/**
+ * The second step of an ask that deletes (the popup's Forget, the options page's server switch) is taken only from a
+ * press (or, where no press came with the click, a click) this long after the ask stood on the screen: a double click,
+ * two clicks in one turn or a held key never pass both steps before the ask could be read, and a click from assistive
+ * technology, which comes with no press, still can.
+ */
+export const FORGET_SECOND_STEP_AFTER_MS = 1000;
+
 /** "Cannot tell", for [unsavedArmStep]: the worker did not answer the count. Arms like a count, never like none. */
 export const COUNT_UNKNOWN = -1;
 
-/** The line at the first click of "Forget this server" for [count] captures ([COUNT_UNKNOWN]: cannot tell); null for none. */
+/**
+ * The line at the first click of "Forget this server", or of a server switch that locks an open vault, for [count]
+ * captures ([COUNT_UNKNOWN]: cannot tell); null for none.
+ */
 export function forgetUnsavedLine(count: number): string | null {
   if (count === COUNT_UNKNOWN) return T.FORGET_UNSAVED_UNKNOWN;
   if (count <= 0) return null;

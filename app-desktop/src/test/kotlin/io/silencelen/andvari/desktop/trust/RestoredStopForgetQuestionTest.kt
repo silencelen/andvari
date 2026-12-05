@@ -181,18 +181,23 @@ class RestoredStopForgetQuestionTest {
     }
 
     @Test
-    fun theTwinNotStoppedAsksOnlyForTheCountAndItsConfirmationForgets() {
+    fun theTwinNotStoppedOffersTheBackupUnderItsOwnLineAndItsConfirmationForgets() {
         val a = unlocked()
         a.savedOffline("Bank")
         val check = a.checked()
         assertTrue(check.needsConfirmation, "a change waits")
-        assertNull(check.restoredLine)
-        assertFalse(check.backupOffered)
-        assertEquals(listOf<Any>(CopyKey.RESTORED_UNSENT_ONE), partsOf(check, contentOpen = true))
+        assertFalse(check.restoredStop)
+        assertEquals("FORGET_UNSENT_KEEP_BACKUP", check.restoredLine?.key?.name)
+        assertTrue(check.backupOffered, "open: the way to the backup file")
+        fun names(contentOpen: Boolean) = partsOf(check, contentOpen).map { if (it is CopyKey) it.name else it }
+        assertEquals(listOf<Any>("FORGET_UNSENT_KEEP_BACKUP", ForgetPart.Backup, "RESTORED_UNSENT_ONE"), names(contentOpen = true))
+        assertEquals(listOf<Any>("RESTORED_UNSENT_ONE"), names(contentOpen = false), "its line goes only with the way to the file")
         val lines = a.question()
-        assertFalse(shownAs(CopyKey.RESTORED_KEEP_SAVES_FORGET) in lines)
-        assertFalse(backupLabel in lines)
-        assertEquals(listOf(UiText.of(assertNotNull(check.countLine)).shown()), a.drawnOfTheCheck())
+        assertFalse(shownAs(CopyKey.RESTORED_KEEP_SAVES_FORGET) in lines, "not the stopped copy's line")
+        assertEquals(
+            listOf(UiText.of(assertNotNull(check.restoredLine)).shown(), backupLabel, UiText.of(assertNotNull(check.countLine)).shown()),
+            a.drawnOfTheCheck(),
+        )
         var answered: PlainResult? = null
         a.m.forgetServerConfirmed(check) { answered = it }
         a.m.onSnapshot(a.api.snapshot)

@@ -46,14 +46,14 @@ import kotlinx.coroutines.delay
 
 /**
  * What a quick unlock on the lock screen says (author note 1): CANCELLED nothing; USE_PASSWORD points at the password
- * field; TURNED_OFF says it is off now; SERVER_BLOCKED and IDENTITY_FAULT say what the password unlock says for them.
+ * field; TURNED_OFF says it is off now; SERVER_BLOCKED says what the password unlock says for it; IDENTITY_FAULT says
+ * its own line, which also says quick unlock was turned off.
  */
 internal fun quickUnlockWords(r: QuickUnlockResult, retryAfterSeconds: Int): UiText? = when (r) {
     QuickUnlockResult.DONE, QuickUnlockResult.CANCELLED -> null
     QuickUnlockResult.USE_PASSWORD -> UiText.ph(Placeholder.QUICK_UNLOCK_USE_PASSWORD)
     QuickUnlockResult.TURNED_OFF -> UiText.ph(Placeholder.QUICK_UNLOCK_TURNED_OFF)
     QuickUnlockResult.SERVER_BLOCKED -> UiText.forResult(VaultUnlockResult.SERVER_BLOCKED, retryAfterSeconds)
-    QuickUnlockResult.IDENTITY_FAULT -> UiText.forResult(VaultUnlockResult.IDENTITY_FAULT, retryAfterSeconds)
     else -> UiText.forResult(r, retryAfterSeconds)
 }
 

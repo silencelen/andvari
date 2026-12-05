@@ -309,17 +309,19 @@ export const CAPTURES_LOST_ONE = "1 login or card this browser captured on a pag
 /** Approved wording: as above, more than one. {0} the count. */
 export const CAPTURES_LOST_MANY = "{0} logins or cards this browser captured on pages weren't saved to your vault before andvari locked or was signed out, so they were deleted.";
 /** Approved wording: at the first click of "Forget this server" on the options page, when one capture was not saved. */
-export const FORGET_UNSAVED_ONE = "1 login or card this browser captured on a page hasn't been saved to your vault yet. Forgetting this server deletes it.";
+export const FORGET_UNSAVED_ONE = "1 login or card captured on a page hasn't been saved to your vault yet. If you continue, it's lost.";
 /** Approved wording: as above, more than one. {0} the count. */
-export const FORGET_UNSAVED_MANY = "{0} logins or cards this browser captured on pages haven't been saved to your vault yet. Forgetting this server deletes them.";
+export const FORGET_UNSAVED_MANY = "{0} logins or cards captured on pages haven't been saved to your vault yet. If you continue, they're lost.";
 /** Approved wording: as above, when andvari could not tell (the worker did not answer the count). Never said as none. */
-export const FORGET_UNSAVED_UNKNOWN = "andvari can't tell whether logins or cards this browser captured on pages are still waiting to be saved. Forgetting this server deletes any that are.";
+export const FORGET_UNSAVED_UNKNOWN = "andvari can't tell whether logins or cards captured on pages are still waiting to be saved. If you continue, any that are waiting are lost.";
 /** Approved wording: the "Forget this server" button after its first click, over captures or when andvari cannot tell. */
-export const FORGET_CONFIRM = "Forget and lose them";
+export const FORGET_CONFIRM = "Forget anyway";
+/** Approved wording: the options page's button that switches the server (Continue, or the Trust Gate's Connect) after its first click, over captures or when andvari cannot tell; the lines are FORGET_UNSAVED_*. */
+export const SWITCH_CONFIRM = "Switch anyway";
 /** Approved wording: the popup's "Forget this server" was chosen again too soon after its first click (two clicks in one
  *  turn, a double click, a held key), so it was not taken; shown above the line the first click said, which stays. Must
  *  say: read the line below first, then choose the button again to forget this server. */
-export const FORGET_SERVER_READ_FIRST = "Read the line below first, then choose Forget and lose them.";
+export const FORGET_SERVER_READ_FIRST = "Read the line below first, then choose Forget anyway.";
 /** Approved wording: under those lines while the vault is open and its session live: how to save them first. */
 export const UNSAVED_SAVE_FIRST = "To keep them, choose Save on the page where each one was captured.";
 /** Approved wording (the released extension's own words): the lock button (popup.html carries the same word until the page's words are filled at load). */

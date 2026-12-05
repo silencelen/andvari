@@ -37,6 +37,7 @@ private class HeldRecorder(val inner: FaultyEngine) : AppApi by inner {
     val plainOther = ArrayList<InstanceCardState.Moved>()
     val confirmedOther = ArrayList<ForgetServerCheck>()
     val moves = ArrayList<InstanceCardState.Moved>()
+    val finishes = ArrayList<io.silencelen.andvari.core.app.UnfinishedMove>()
     var check: ForgetServerCheck? = HeldBed.confirming()
     var over: AppSnapshot? = null
     var contentBusy = false
@@ -88,6 +89,11 @@ private class HeldRecorder(val inner: FaultyEngine) : AppApi by inner {
         override suspend fun followMove(card: InstanceCardState.Moved): MoveResult {
             moves += card
             return inner.instance.followMove(card)
+        }
+
+        override suspend fun finishMove(move: io.silencelen.andvari.core.app.UnfinishedMove): MoveResult {
+            finishes += move
+            return inner.instance.finishMove(move)
         }
     }
 

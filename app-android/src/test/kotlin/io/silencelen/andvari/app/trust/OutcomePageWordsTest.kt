@@ -44,7 +44,6 @@ class OutcomePageWordsTest {
         "CreateAccountResult.ANOTHER_ACCOUNT_KEPT",
         "LinkPasswordResult.ANOTHER_ACCOUNT_KEPT",
         "KitRecoverResult.ANOTHER_ACCOUNT_KEPT",
-        "MoveResult.NOT_FINISHED",
     )
 
     @Test

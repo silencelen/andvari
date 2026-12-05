@@ -31,6 +31,7 @@ import kotlin.test.assertTrue
  */
 private class PressRecorder(val fake: FakeAppApi) : AppApi by fake {
     val moves = ArrayList<InstanceCardState.Moved>()
+    val finishes = ArrayList<io.silencelen.andvari.core.app.UnfinishedMove>()
     val accepted = ArrayList<InstanceCardState.KindChanged>()
     val notNow = ArrayList<InstanceCardState.KindChanged>()
     val shown = MutableStateFlow(fake.snapshot)
@@ -42,6 +43,11 @@ private class PressRecorder(val fake: FakeAppApi) : AppApi by fake {
         override suspend fun followMove(card: InstanceCardState.Moved): MoveResult {
             moves += card
             return fake.instance.followMove(card)
+        }
+
+        override suspend fun finishMove(move: io.silencelen.andvari.core.app.UnfinishedMove): MoveResult {
+            finishes += move
+            return fake.instance.finishMove(move)
         }
 
         override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult {

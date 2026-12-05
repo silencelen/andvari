@@ -55,7 +55,10 @@ internal object IphoneServerRows {
      * this device already pins, in place of the follow, the card's line, its title and body with the new address,
      * "Forget the server at the new address" and "Forget this server". The follow and the gate's presses act only while
      * [instance]'s card is [read], the card the newest list read showed. The screen of a changed server and the page of
-     * a link opened while signed in draw this same card, each under its own ids.
+     * a link opened while signed in draw this same card, each under its own ids. While a followed move of [instance] has
+     * not finished ([InstanceSnapshot.unfinishedMove]), its line in the error look with the old and the new address and
+     * its main press that tries again ([IphoneActions.finishMove]), enabled only while [s] is not busy, stand in place of the
+     * card.
      */
     internal fun cardRows(
         prefix: String,
@@ -67,6 +70,15 @@ internal object IphoneServerRows {
     ): List<IphoneRow> {
         val enabled = !s.busy
         val rows = ArrayList<IphoneRow>()
+        // A followed move whose data has not reached the new address stands in place of the card, which reads "not
+        // verified" meanwhile.
+        instance.unfinishedMove?.let { move ->
+            rows += IphoneRow.Line("$prefix.move.line", IphoneText.ph(IphonePlaceholder.MOVE_UNFINISHED, move.fromOrigin, instance.label.origin), IphoneLineLook.ERROR)
+            rows += form.press("$prefix.move.finish", IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
+                actions.finishMove(move) { run.done() }
+            }
+            return rows
+        }
         val lineId = "$prefix.card.line"
         when (val card = instance.card) {
             is InstanceCardState.Withheld -> rows += line(lineId, IphoneText.of(card.line))

@@ -491,10 +491,14 @@ internal sealed interface ForgetPart {
     data object Backup : ForgetPart
 }
 
-/** What the question draws of the shared code's check: its line, the way to the backup while the vault is open, then what goes with the copy. */
+/**
+ * What the question draws of the shared code's check: its line, the way to the backup while the vault is open, then what
+ * goes with the copy. Over a copy that is not stopped, the line points at the way to the backup, so it is drawn only with it.
+ */
 internal fun forgetParts(check: io.silencelen.andvari.core.app.ForgetServerCheck, contentOpen: Boolean): List<ForgetPart> = buildList {
-    check.restoredLine?.let { add(ForgetPart.Said(it)) }
-    if (check.backupOffered && contentOpen) add(ForgetPart.Backup)
+    val backup = check.backupOffered && contentOpen
+    check.restoredLine?.takeIf { check.restoredStop || backup }?.let { add(ForgetPart.Said(it)) }
+    if (backup) add(ForgetPart.Backup)
     check.countLine?.let { add(ForgetPart.Said(it)) }
 
 }

@@ -77,6 +77,12 @@ internal object IphoneVaultRows {
 
     /** The press that follows a move on the card of a moved server, its id this one, a dot and the move's mark ([moveMark]). */
     const val CARD_FOLLOW = "vault.card.follow"
+
+    /** The line of a followed move whose data on this device has not reached the new address yet, in place of the card. */
+    const val CARD_MOVE_LINE = "vault.card.move.line"
+
+    /** The press under [CARD_MOVE_LINE] that tries the move again ([IphoneActions.finishMove]). */
+    const val CARD_MOVE_FINISH = "vault.card.move.finish"
     const val STOPPED = "vault.stopped"
     const val RESTORED = "vault.restored"
     const val LINK_NOT_USED = "vault.linkNotUsed"
@@ -1759,7 +1765,10 @@ internal object IphoneVaultRows {
      * list is read again. Where [presses] is [CardPresses.OFF] (a page on which the person types an item's fields) every
      * press stands drawn off and no question of the card is drawn open, so that nothing typed there can be lost by a press
      * of the card; where it is [CardPresses.SETTINGS] the card leaves "Forget this server" of a move to Settings' server
-     * section, which draws that press itself, so that one question and one yes stand on the page.
+     * section, which draws that press itself, so that one question and one yes stand on the page. While a followed move
+     * of [instance] has not finished ([InstanceSnapshot.unfinishedMove]), its line in the error look with the old and
+     * the new address and its main press that tries again ([IphoneActions.finishMove]) stand in place of the card, the
+     * press enabled where the follow's would be.
      */
     private fun cardRows(
         form: IphoneForm,
@@ -1776,6 +1785,16 @@ internal object IphoneVaultRows {
         val round = model.putOffRound(s)
         val off = presses == CardPresses.OFF
         val rows = ArrayList<IphoneRow>()
+        // A followed move whose data has not reached the new address stands in place of the card, which reads "not
+        // verified" meanwhile; its press is off where the follow's would be.
+        instance.unfinishedMove?.let { move ->
+            rows += IphoneRow.Line(CARD_MOVE_LINE, IphoneText.ph(IphonePlaceholder.MOVE_UNFINISHED, move.fromOrigin, origin), IphoneLineLook.ERROR)
+            val enabled = !off && !s.busy && handed?.busy != true
+            rows += form.press(CARD_MOVE_FINISH, IphoneSentences.placeholder(IphonePlaceholder.TRY_AGAIN), null, IphonePressStyle.MAIN, enabled, s.busy, emptyList()) { _, run ->
+                actions.finishMove(move) { run.done() }
+            }
+            return rows
+        }
         when (card) {
             is InstanceCardState.Withheld -> rows += cardLine(IphoneText.of(card.line))
             is InstanceCardState.NotVerified -> rows += cardLine(IphoneText.Plain(IphoneApproved.CARD_NOT_VERIFIED))

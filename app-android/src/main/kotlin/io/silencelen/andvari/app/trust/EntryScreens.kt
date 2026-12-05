@@ -432,6 +432,8 @@ internal fun ServerChangedScreen(model: TrustModel, s: AppSnapshot, screen: Entr
 /** What a server's card asks for, wherever an instance is on show (§4.4, §12.3). */
 @Composable
 internal fun InstanceCard(model: TrustModel, s: AppSnapshot, instance: io.silencelen.andvari.core.app.InstanceSnapshot) {
+    // Checked before the card, which reads "not verified" while a followed move is unfinished.
+    instance.unfinishedMove?.let { return UnfinishedMoveCard(model, s, instance, it) }
     when (val card = instance.card) {
         is InstanceCardState.Ok -> {}
         is InstanceCardState.Stopped -> {
@@ -454,7 +456,7 @@ internal fun InstanceCard(model: TrustModel, s: AppSnapshot, instance: io.silenc
                 // the backup screen is not drawn: it makes a file of the copy open here, not of a copy held there.
                 val asking = remember(card) { mutableStateOf(false) }
                 val check = if (asking.value) model.forgetAtNewAddressAsk(card) else null
-                val lines = forgetCheckLines(check).first
+                val lines = forgetCheckLines(check, contentOpen = false).first
                 AskFirst(s, UiText.ph(Placeholder.FORGET_OTHER_SERVER), UiText.Plain(card.toOrigin), quiet = false,
                     state = asking,
                     extra = { lines.forEach { Say(UiText.of(it), color = MaterialTheme.colorScheme.error) } },
@@ -469,6 +471,23 @@ internal fun InstanceCard(model: TrustModel, s: AppSnapshot, instance: io.silenc
         is InstanceCardState.KindChanged -> KindChangeGate(model, s, card)
         is InstanceCardState.UpdateAndvari -> Say(card.sentence)
     }
+}
+
+/** The line of a followed move whose data has not reached the new address: the old address, then the new one. */
+internal fun unfinishedMoveLine(instance: io.silencelen.andvari.core.app.InstanceSnapshot, move: io.silencelen.andvari.core.app.UnfinishedMove): UiText =
+    UiText.ph(Placeholder.MOVE_UNFINISHED, move.fromOrigin, instance.label.origin)
+
+/**
+ * A followed move whose data on this phone has not reached the new address yet: nothing is sent there and no vault
+ * opens until it is finished (an unlock is refused meanwhile). The ways on are "Try again"
+ * ([io.silencelen.andvari.core.app.InstanceApi.finishMove]) and "Forget this server". Its line names the address the
+ * server moved from and the one it moved to.
+ */
+@Composable
+internal fun UnfinishedMoveCard(model: TrustModel, s: AppSnapshot, instance: io.silencelen.andvari.core.app.InstanceSnapshot, move: io.silencelen.andvari.core.app.UnfinishedMove) {
+    Say(unfinishedMoveLine(instance, move), color = MaterialTheme.colorScheme.error)
+    Main(UiText.ph(Placeholder.TRY_AGAIN), enabled = !s.busy, busy = s.busy) { model.run({ this.instance.finishMove(move) }) }
+    ForgetServerButton(model, s, instance)
 }
 
 /**
@@ -509,8 +528,8 @@ internal fun ForgetServerButton(model: TrustModel, s: AppSnapshot, instance: io.
     val state = remember { mutableStateOf(false) }
     // The check is read while the question is up, and again whenever what is on show changes.
     val check = if (state.value) model.api.instance.forgetServerCheck(instance)?.takeIf { it.needsConfirmation } else null
-    val (lines, offersBackup) = forgetCheckLines(check)
     val content by model.content.collectAsState()
+    val (lines, offersBackup) = forgetCheckLines(check, content != null)
     val backup = content?.let { rememberTransferActions(it) }
     AskFirst(s, UiText.of(CopyKey.FORGET_THIS_SERVER), UiText.Plain(instance.label.name.ifEmpty { instance.label.origin } + "\n" + instance.label.origin), quiet,
         state = state,
@@ -532,11 +551,18 @@ internal fun ForgetServerButton(model: TrustModel, s: AppSnapshot, instance: io.
  * What the question of "Forget this server" says under the server's name, as the shared code hands it and in this order:
  * the question about a backup file over a copy stopped at a jump of the server's counter, then the changes that never
  * reached the server and go with the copy (their count, or that it cannot be told, as over a locked copy); and whether
- * the way to the backup screen stands between them. Nothing where the shared code needs no confirmation.
+ * the way to the backup screen stands between them, which needs the vault's content open ([contentOpen]). Over a copy that
+ * is not stopped, the first line points at that way, so it is drawn only with it. Nothing where the shared code needs no
+ * confirmation.
  */
-internal fun forgetCheckLines(check: io.silencelen.andvari.core.app.ForgetServerCheck?): Pair<List<io.silencelen.andvari.core.app.CopyLine>, Boolean> {
+internal fun forgetCheckLines(
+    check: io.silencelen.andvari.core.app.ForgetServerCheck?,
+    contentOpen: Boolean = true,
+): Pair<List<io.silencelen.andvari.core.app.CopyLine>, Boolean> {
     if (check == null || !check.needsConfirmation) return emptyList<io.silencelen.andvari.core.app.CopyLine>() to false
-    return listOfNotNull(check.restoredLine, check.countLine) to check.backupOffered
+    val backup = check.backupOffered && contentOpen
+    val first = check.restoredLine?.takeIf { check.restoredStop || backup }
+    return listOfNotNull(first, check.countLine) to backup
 }
 
 /**

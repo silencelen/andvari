@@ -21,7 +21,7 @@ import { CARD_RECORD_DAMAGED_TITLE, cardRecordDamagedCopy, chooseServerCopy, cho
 import { PUBLIC_INSTANCE } from "./publicinstance";
 import * as T from "./copy";
 import { fillApproved } from "./errors";
-import { COUNT_UNKNOWN, forgetUnsavedLine, unsavedArmStep } from "./unsavedarm";
+import { COUNT_UNKNOWN, FORGET_SECOND_STEP_AFTER_MS, forgetUnsavedLine, unsavedArmStep } from "./unsavedarm";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const e = document.getElementById(id);
@@ -136,12 +136,81 @@ function hideGate(): void {
 /** Whether the broad (autofill) grant landed at the last Continue — reported after Connect. */
 let autofillGranted = false;
 
+// Design §4.4, as "Forget this server": a switch to another server locks an open vault under the old one, and the lock
+// drops the logins and cards this browser captured on pages and has not saved. So the click that would switch (Continue
+// at a server already trusted, Connect at a new server's check) says how many first, or that andvari cannot tell, and
+// the second click switches. A locked vault or the same address loses nothing and asks nothing.
+const continueText = continueBtn.textContent;
+const connectText = gateConnect.textContent;
+// The second click is taken only from a press begun FORGET_SECOND_STEP_AFTER_MS after the ask stood, as the popup's
+// Forget takes its second step, and a held key's repeat is never a press: two Enters close together, a held key or a
+// double click never pass both clicks before the line could be read. A run of Continue (or Enter) or Connect under way
+// makes any other do nothing until it ends, so a second one never reads the ask the first is still drawing.
+let switchArmed: { origin: string; at: "continue" | "connect"; count: number; armedAt: number } | null = null;
+let switchRunning = false;
+/** When the press behind a click began: its time, `repeat` for a held key's repeat. */
+type PressBegan = number | "repeat";
+const pressBegan = new Map<HTMLButtonElement, PressBegan>();
+function trackPress(b: HTMLButtonElement): void {
+  b.addEventListener("pointerdown", () => void pressBegan.set(b, performance.now()));
+  b.addEventListener("keydown", (e: KeyboardEvent) => void pressBegan.set(b, e.repeat ? "repeat" : performance.now()));
+}
+/** The press behind this click of [b] (each click takes it); a click that came with no press began now. */
+function takePress(b: HTMLButtonElement): PressBegan {
+  const began = pressBegan.get(b) ?? performance.now();
+  pressBegan.delete(b);
+  return began;
+}
+function disarmSwitch(): void {
+  switchArmed = null;
+  continueBtn.textContent = continueText;
+  gateConnect.textContent = connectText;
+}
+
+/** The captures a switch to [origin] would drop ([COUNT_UNKNOWN]: cannot tell); null when it drops none. */
+async function switchStake(origin: string): Promise<number | null> {
+  const info = await serverInfoNow();
+  if (info !== null && info.url === origin) return null; // the same server: nothing switches
+  try {
+    const s = await send({ type: "status" });
+    if (s === undefined || s === null) return COUNT_UNKNOWN;
+    if (!s.unlocked) return null; // no open vault: the switch locks nothing
+    return typeof s.unsavedCaptures === "number" ? s.unsavedCaptures : COUNT_UNKNOWN;
+  } catch {
+    return COUNT_UNKNOWN;
+  }
+}
+
+/**
+ * One click that would switch to [origin] at [at], from a press that [began] then: true when it switches now, false when
+ * it asked (the line, then [btn]) or the ask still stands.
+ */
+async function switchGoes(origin: string, at: "continue" | "connect", btn: HTMLButtonElement, began: PressBegan): Promise<boolean> {
+  const stood = switchArmed !== null && switchArmed.origin === origin && switchArmed.at === at ? switchArmed : null;
+  if (stood !== null && (began === "repeat" || began < stood.armedAt + FORGET_SECOND_STEP_AFTER_MS)) {
+    // Too soon after the ask stood, or a held key: not taken, and the ask stays as it was drawn.
+    btn.textContent = T.SWITCH_CONFIRM;
+    setMsg(serverMsg, "info", forgetUnsavedLine(stood.count) ?? "");
+    return false;
+  }
+  const now = await switchStake(origin);
+  const armed = stood?.count ?? null;
+  disarmSwitch();
+  // Counted again at every click, as Forget does: a count that grew since the line was said asks again with it.
+  if (now === null || unsavedArmStep(armed, now, false).act) return true;
+  switchArmed = { origin, at, count: now, armedAt: performance.now() };
+  btn.textContent = T.SWITCH_CONFIRM;
+  setMsg(serverMsg, "info", forgetUnsavedLine(now) ?? "");
+  return false;
+}
+
 /**
  * Continue → validate the address against the §2.2 grammar, request the host grants (the gesture: requestServerGrants
  * is the FIRST async call, so permissions.request still sees it), then ask the worker to fetch and verify the server's
  * identity card (design 2026-11-15 §4.4) and render the Trust Gate with its card line. Nothing is kept until Connect.
  */
-async function openGate(): Promise<void> {
+async function openGate(began: PressBegan): Promise<void> {
+  if (switchRunning) return;
   clearMsg(serverMsg);
   const canonical = canonicalizeServerUrl(input.value);
   if (canonical === null) {
@@ -149,6 +218,7 @@ async function openGate(): Promise<void> {
     setMsg(serverMsg, "err", ORIGIN_REFUSED);
     return;
   }
+  switchRunning = true;
   continueBtn.disabled = true;
   try {
     const decision = await requestServerGrants(originMatchPattern(canonical));
@@ -158,6 +228,16 @@ async function openGate(): Promise<void> {
       return;
     }
     autofillGranted = decision.autofill;
+    // The ask comes after the grant request, which stays the first thing this click waits for (the gesture).
+    let look: Res<"chooseServer"> | undefined;
+    try {
+      look = await send({ type: "chooseServer", choice: "own", origin: canonical, look: true });
+    } catch {
+      look = undefined;
+    }
+    // A look refused or not answered cannot say the switch waits for a check, so it is asked about as one that goes at once.
+    const atOnce = look?.ok !== true || look.atOnce === true;
+    if (atOnce && !(await switchGoes(canonical, "continue", continueBtn, began))) return;
     const r = await send({ type: "chooseServer", choice: "own", origin: canonical });
     if (!r?.ok) {
       hideGate();
@@ -174,6 +254,7 @@ async function openGate(): Promise<void> {
       setMsg(serverMsg, "ok", fillApproved(T.CONNECTED_TO, r.url ?? canonical));
       return;
     }
+    disarmSwitch(); // a check drawn anew is asked about anew
     pendingCanonical = r.gate.origin;
     pendingHash = r.gate.hash;
     const view = trustGateView(r.gate.origin, r.gate);
@@ -194,18 +275,22 @@ async function openGate(): Promise<void> {
     hideGate();
     setMsg(serverMsg, "err", chooseServerCopy(undefined));
   } finally {
+    switchRunning = false;
     continueBtn.disabled = false;
     void renderAutofillStatus();
   }
 }
 
 /** Connect → keep the card the gate showed (the worker pins it and switches). */
-async function connect(): Promise<void> {
+async function connect(began: PressBegan): Promise<void> {
+  if (switchRunning) return;
   const canonical = pendingCanonical;
   const hash = pendingHash;
   if (canonical === null || hash === null) return;
+  switchRunning = true;
   gateConnect.disabled = true;
   try {
+    if (!(await switchGoes(canonical, "connect", gateConnect, began))) return;
     const r = await send({ type: "confirmServer", origin: canonical, hash });
     if (!r?.ok) {
       setMsg(serverMsg, "err", chooseServerCopy(r?.code));
@@ -224,6 +309,7 @@ async function connect(): Promise<void> {
   } catch {
     setMsg(serverMsg, "err", chooseServerCopy(undefined));
   } finally {
+    switchRunning = false;
     gateConnect.disabled = false;
   }
 }
@@ -275,7 +361,8 @@ themeChoices.addEventListener("click", (e) => {
   renderTheme(pref);
 });
 
-continueBtn.addEventListener("click", () => void openGate());
+trackPress(continueBtn);
+continueBtn.addEventListener("click", () => void openGate(takePress(continueBtn)));
 // §12.3 "Forget this server": the way out of a fork or a damaged record. Design §4.4: it deletes
 // the logins and cards this browser captured on pages and has not saved, so with any waiting, or when the worker does not
 // answer the count, the first click says how many (or that andvari cannot tell) and the second forgets.
@@ -322,14 +409,21 @@ serverForget.addEventListener("blur", () => {
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
-    void openGate();
+    // The key's own press: a held key's repeat never confirms an ask.
+    void openGate(e.repeat ? "repeat" : performance.now());
   }
 });
 gateCancel.addEventListener("click", () => {
   hideGate();
+  disarmSwitch();
   clearMsg(serverMsg);
 });
-gateConnect.addEventListener("click", () => void connect());
+// Another address is another switch: an ask shown for the one before does not stand for it.
+input.addEventListener("input", () => {
+  if (switchArmed !== null) disarmSwitch();
+});
+trackPress(gateConnect);
+gateConnect.addEventListener("click", () => void connect(takePress(gateConnect)));
 purgeBtn.addEventListener("click", () => void purge());
 // Re-arm guard: any other interaction cancels a half-armed purge confirm.
 purgeBtn.addEventListener("blur", () => {

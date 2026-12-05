@@ -127,7 +127,7 @@ abstract class RestoredStopEndsContract {
     /**
      * A change saved while the server did not answer waits in a copy that is not stopped, the vault open: the forgetting
      * would delete it, so the check asks and counts it as the sign-out counts it, and the forgetting asked for at once
-     * deletes nothing. No backup file is asked about: the copy is not stopped.
+     * deletes nothing. The vault is open, so the backup file is offered first under its own line, not the stopped copy's.
      */
     @Test fun forgetThisServerOverACopyNotStoppedWithAChangeWaitingAsksAndCountsIt() = runBlocking<Unit> {
         val b = stoppedOpen(jump = false, waiting = true)
@@ -139,8 +139,8 @@ abstract class RestoredStopEndsContract {
         assertEquals(1, check.unsentChanges, "and counted")
         assertEquals(assertNotNull(b.app.signOutCheck()).unsentChanges, check.unsentChanges, "as the sign-out counts it")
         assertEquals(CopyKey.RESTORED_UNSENT_ONE, check.countLine?.key)
-        assertNull(check.restoredLine, "no question about a backup file")
-        assertFalse(check.backupOffered)
+        assertEquals("FORGET_UNSENT_KEEP_BACKUP", check.restoredLine?.key?.name, "the line over the way to the backup file")
+        assertTrue(check.backupOffered, "open: the way to the backup file")
         assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, b.app.instance.forgetServer(assertNotNull(b.app.snapshot.instance)), "not forgotten at once")
         assertEquals(AppPhase.UNLOCKED, b.app.snapshot.phase, "nothing ended")
         assertEquals(ids, assertNotNull(b.app.content).state.items.map { it.itemId }, "the item saved is still there")
@@ -335,7 +335,10 @@ abstract class RestoredStopEndsContract {
         assertEquals(AppPhase.LOCKED, b.app.snapshot.phase, "nothing is forgotten")
     }
 
-    /** A copy not stopped, open, beside another account's copy: asked, the count cannot be told, and no backup file. */
+    /**
+     * A copy not stopped, open, beside another account's copy: asked, the count cannot be told, and since the forgetting
+     * may delete changes not sent, the backup file of the open vault is offered first under its own line.
+     */
     @Test fun anOpenCopyNotStoppedBesideAnotherAccountsCopySaysTheCountCannotBeTold() = runBlocking<Unit> {
         val b = stoppedOpen(jump = false)
         b.anotherAccountsCopyHere()
@@ -343,9 +346,9 @@ abstract class RestoredStopEndsContract {
         assertFalse(check.restoredStop)
         assertTrue(check.needsConfirmation)
         assertNull(check.unsentChanges)
-        assertNull(check.restoredLine)
+        assertEquals("FORGET_UNSENT_KEEP_BACKUP", check.restoredLine?.key?.name)
         assertEquals(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN, check.countLine?.key)
-        assertFalse(check.backupOffered)
+        assertTrue(check.backupOffered)
     }
 
     /**

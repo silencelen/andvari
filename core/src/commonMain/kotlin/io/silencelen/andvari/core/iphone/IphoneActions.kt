@@ -30,6 +30,7 @@ import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.LockedScreen
 import io.silencelen.andvari.core.app.MemberRow
 import io.silencelen.andvari.core.app.MoveResult
+import io.silencelen.andvari.core.app.UnfinishedMove
 import io.silencelen.andvari.core.app.NewAccountInput
 import io.silencelen.andvari.core.app.OpenedInvite
 import io.silencelen.andvari.core.app.PasswordChangeResult
@@ -175,6 +176,13 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      */
     fun followMove(card: InstanceCardState.Moved, answer: (MoveResult?) -> Unit) =
         answerOnce(answer) { after -> model.run({ instance.followMove(card) }, after) }
+
+    /**
+     * The press that tries again on a followed move whose data on this device has not reached the new address yet, the move on show
+     * ([io.silencelen.andvari.core.app.InstanceApi.finishMove]): the data moves to the new address once more.
+     */
+    fun finishMove(move: UnfinishedMove, answer: (MoveResult?) -> Unit) =
+        answerOnce(answer) { after -> model.run({ instance.finishMove(move) }, after) }
 
     /**
      * Confirm the Trust Gate of the change of kind [card] asks about, the card on show

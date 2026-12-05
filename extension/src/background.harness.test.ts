@@ -739,3 +739,21 @@ test("a sign-out in this build still ends the session at its own server with its
   assert.equal(ends[0]!.origin, server.origin);
   assert.equal(ends[0]!.headers.authorization, `Bearer at-${acct.userId}`);
 });
+
+// ---- the options page asks before a switch that locks an open vault ----
+
+test("a look at a server says whether choosing it switches at once, and changes nothing", async () => {
+  const { world, server, w } = await signedInWorld();
+  const A = server.origin;
+  const B = "https://other.smith.example";
+  world.serve(B, new Chain({ origin: B }));
+  const look = await w.popup({ type: "chooseServer", choice: "own", origin: B, look: true });
+  assert.deepEqual(look, { ok: true, atOnce: false }, "a server not yet trusted shows its check first");
+  assert.equal((await w.popup({ type: "serverInfo" })).url, A, "the server is unchanged");
+  assert.equal((await w.popup({ type: "status" })).unlocked, true, "the vault stays open");
+  assert.deepEqual(world.dialed(B), [], "nothing was fetched from it");
+  await connect(w, B);
+  const back = await w.popup({ type: "chooseServer", choice: "own", origin: A, look: true });
+  assert.deepEqual(back, { ok: true, atOnce: true }, "a trusted server switches at once");
+  assert.equal((await w.popup({ type: "serverInfo" })).url, B, "the look switched nothing");
+});

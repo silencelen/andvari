@@ -55,10 +55,13 @@ export function textOf(e: Record<string, unknown>): string {
   return [own, ...kids.map(textOf)].filter(Boolean).join(" ");
 }
 
-/** Loads the desktop popup into a fresh page whose worker answers with [answer]. The page's clock is [clock].now. */
-export async function drawPopup(answer: Answer) {
+/**
+ * Loads the desktop popup (or another page of the extension, [entry]) into a fresh page whose worker answers with
+ * [answer]. The page's clock is [clock].now.
+ */
+export async function drawPopup(answer: Answer, entry = "../popup.ts") {
   const out = await esbuild.build({
-    entryPoints: [new URL("../popup.ts", import.meta.url).pathname],
+    entryPoints: [new URL(entry, import.meta.url).pathname],
     bundle: true,
     format: "iife",
     target: "es2022",

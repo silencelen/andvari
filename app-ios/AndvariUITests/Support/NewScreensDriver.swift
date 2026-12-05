@@ -178,10 +178,27 @@ extension UITestCase {
     /// hittable is enough. Where two drags in a row leave a hittable element where it was, no drag can move it, and it
     /// counts as reached. With no keyboard up the drags too start in the strip of padding at the list's leading edge, and
     /// down the middle of the window only where no part of a list can be measured.
+    ///
+    /// Where [tries] is given, that many drags at most. Where it is not, twelve, and past them the drags go on while
+    /// each one still brings the element nearer the part that shows, forty at most: a long page needs more of them.
     @discardableResult
-    func reachNewRow(_ element: XCUIElement, tries: Int = 12, unbuiltAbove: Bool = false) -> Bool {
+    func reachNewRow(_ element: XCUIElement, tries: Int? = nil, unbuiltAbove: Bool = false) -> Bool {
         let height = app.windows.firstMatch.frame.height
         let at = { (x: CGFloat, y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        // How far the middle of [framed] lies outside [part]: nothing where it lies inside.
+        let distance = { (framed: CGRect, part: CGRect) -> CGFloat in
+            if framed.midY < part.minY { return part.minY - framed.midY }
+            if framed.midY > part.maxY { return framed.midY - part.maxY }
+            return 0
+        }
+        // Whether a drag brought the element nearer [part]: built by it, or its middle a point or more nearer.
+        let nearer = { (before: CGRect?, after: CGRect?, part: CGRect) -> Bool in
+            guard let after else { return false }
+            guard let before else { return true }
+            return distance(after, part) < distance(before, part) - 1
+        }
+        let limit = tries ?? 40
+        var broughtNearer = true
         let tapReaches = { (part: CGRect?) -> Bool in
             guard self.safelyHittable(element) else { return false }
             guard let part else { return true }
@@ -193,10 +210,12 @@ extension UITestCase {
         var still = 0
         var stillWithoutKeys = 0
         var keysPutAway = false
-        for _ in 0..<tries {
+        for index in 0..<limit {
             let keys = keyboardTop()
             let shown = shownPartOfScrollView(holding: element, above: keys ?? height)
             if tapReaches(shown) { return true }
+            // Past the twelfth drag of a call that set no number, only while the last drag brought it nearer.
+            if tries == nil && index >= 12 && !broughtNearer { break }
             let frame = element.exists ? (try? element.snapshot())?.frame : nil
             if keys != nil {
                 stillWithoutKeys = 0
@@ -221,6 +240,7 @@ extension UITestCase {
                 let moved = after.map { "\($0.midY)" } ?? "not built"
                 print("reachNewRow: midY after: \(moved)")
                 if reached { return true }
+                broughtNearer = nearer(frame, after, part)
                 if let frame, let after, abs(after.midY - frame.midY) < 1 {
                     still += 1
                     if still >= 2 {
@@ -238,6 +258,8 @@ extension UITestCase {
                         let gone = waitUntil(5) { !self.app.keyboards.firstMatch.exists }
                         print("reachNewRow: keyboard put away by a drag from (\(strip), \(near)) down to (\(strip), \(down)) in the keys; gone: \(gone)")
                         if !gone { break }
+                        // With the keys away the drags start anew, so the next one is given its chance.
+                        broughtNearer = true
                     }
                 } else {
                     still = 0
@@ -276,6 +298,8 @@ extension UITestCase {
             let moved = after.map { "\($0.midY)" } ?? "not built"
             print("reachNewRow: midY after: \(moved)")
             if reached { return true }
+            // Where no part can be measured, the window's height stands in for it.
+            broughtNearer = nearer(frame, after, shown ?? CGRect(x: 0, y: 0, width: 1, height: height))
             if let frame, let after, abs(after.midY - frame.midY) < 1 {
                 stillWithoutKeys += 1
                 // No drag moves it: one that can be tapped at all is as near as it can be brought.
@@ -1203,10 +1227,43 @@ extension UITestCase {
     }
 
     /// On the vault list: its search field brought where it can be tapped, emptied, and [name] typed into it.
+    ///
+    /// Right after an editor closes, the list can still be moving, and a field reached at one look can be under the bar
+    /// over the list's top at the next. So the field is waited for until it stands still, on two looks in a row at the
+    /// same place, inside the part of its list that shows (where no such part can be measured, hittable is enough), and
+    /// is reached once more where it does not come there in a few seconds.
     func searchNewVault(for name: String, file: StaticString = #filePath, line: UInt = #line) {
         let field = newVaultSearchField
         require(field, "the vault list's search field", file: file, line: line)
         reachNewRow(field)
+        let height = app.windows.firstMatch.frame.height
+        var seen: CGRect?
+        var part: CGRect?
+        let stands = { () -> Bool in
+            guard field.exists, let frame = (try? field.snapshot())?.frame else {
+                seen = nil
+                return false
+            }
+            let before = seen
+            seen = frame
+            part = self.shownPartOfScrollView(holding: field, above: self.keyboardTop() ?? height)
+            guard self.safelyHittable(field) else { return false }
+            // The measure reachNewRow takes: the frame inside the part that shows, with a point of slack on each side.
+            if let part, !(frame.minY >= part.minY - 1 && frame.maxY <= part.maxY + 1) { return false }
+            guard let before else { return false }
+            return abs(before.minY - frame.minY) < 1 && abs(before.maxY - frame.maxY) < 1
+        }
+        var standing = waitUntil(4, stands)
+        if !standing {
+            reachNewRow(field)
+            seen = nil
+            standing = waitUntil(4, stands)
+        }
+        if !standing {
+            let framed = seen.map { String(describing: $0) } ?? "none read"
+            let parted = part.map { String(describing: $0) } ?? "none measured"
+            print("searchNewVault: the vault list's search field did not stand still inside the part of its list that shows; its frame: \(framed); the part that shows: \(parted); typing is tried as it stands")
+        }
         clearField(field)
         enter(name, into: field, what: "the vault list's search field", file: file, line: line)
     }
@@ -1862,9 +1919,10 @@ extension UITestCase {
 
     /// On the open two-step card while the setup of the key [key] is under way: the code an authenticator app makes from
     /// that key at this time typed into the code field, the Verify press, and the press that turns two-step sign-in off
-    /// then shown, as it is while two-step sign-in is on. A code in the last seconds of its 30 may expire on the way, so
-    /// the next one is waited for. The press is pressed only after the typing, as it is drawn off while the field is
-    /// empty. False after a failure.
+    /// then shown, as it is while two-step sign-in is on. The press and the field are brought where they can be tapped
+    /// first, and the code is made only then, so the time they take is not taken from the code's 30 seconds. A code in
+    /// the last seconds of its 30 may expire on the way, so the next one is waited for. The press is pressed only after
+    /// the typing, as it is drawn off while the field is empty. False after a failure.
     func confirmNewTwoStep(key: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
         let field = newTwoStepVerifyField
         let press = newTwoStepVerify
@@ -1873,13 +1931,16 @@ extension UITestCase {
             XCTFail("the two-step card's code field and Verify press did not both stand within 30 s; \(newFeatureOnShow(field))", file: file, line: line)
             return false
         }
+        if !reachNewRow(press) {
+            print("feature: the two-step card's Verify press could not be brought where it can be tapped before the code was made")
+        }
+        if !reachNewRow(field) {
+            print("feature: the two-step card's code field could not be brought where it can be tapped; typing is tried as it stands")
+        }
         if Authenticator.secondsLeft < 6 { Thread.sleep(forTimeInterval: Double(Authenticator.secondsLeft + 1)) }
         guard let code = Authenticator.code(base32: key) else {
             XCTFail("no code can be made from the setup's key \(key); \(newFeatureOnShow(newTwoStepKey))", file: file, line: line)
             return false
-        }
-        if !reachNewRow(field) {
-            print("feature: the two-step card's code field could not be brought where it can be tapped; typing is tried as it stands")
         }
         clearField(field)
         enter(code, into: field, what: "the two-step card's code field", file: file, line: line)

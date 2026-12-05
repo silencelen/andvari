@@ -24,6 +24,7 @@ import {
   FORGET_ARMED_LABEL,
   FORGET_DELETES_COPY,
   FORGET_KEEP,
+  FORGET_FORK_EXPORT_FIRST,
   FORGET_KEEPS_COPIES,
   FORGET_STOPPED_ARMED_LABEL,
   FORGET_STOPPED_EXPORT_FIRST,
@@ -657,10 +658,21 @@ describe("forgetServerAsk", () => {
     expect(await forgetServerAsk(UID, async () => 2, { stopped, where: "export" })).toEqual({ text: `${FORGET_STOPPED_EXPORT_FIRST} ${fill(UNSENT_LOST_MANY, "2")}`, unsent: 2, stopped: true });
     expect(await forgetServerAsk(UID, async () => null, { stopped, where: "no_backup" })).toEqual({ text: `${FORGET_STOPPED_NO_BACKUP} ${UNSENT_UNKNOWN}`, unsent: null, stopped: true });
   });
-  it("a copy that is not stopped asks only for changes not sent, as before; a stop that can't be read is not said", async () => {
+  it("a copy that is not stopped asks only for changes not sent; a stop that can't be read is not said", async () => {
     expect(await forgetServerAsk(UID, async () => 0, { stopped: async () => false, where: "no_backup" })).toBeNull();
     expect(await forgetServerAsk(UID, async () => 0, { stopped: async () => { throw new Error("idb"); }, where: "export" })).toBeNull();
-    expect(await forgetServerAsk(UID, async () => 1, { stopped: async () => false, where: "export" })).toEqual({ text: UNSENT_LOST_ONE, unsent: 1 });
+    expect(await forgetServerAsk(UID, async () => 1, { stopped: async () => false, where: "no_backup" })).toEqual({ text: UNSENT_LOST_ONE, unsent: 1 });
     expect(await forgetServerAsk(null, async () => 3, { stopped, where: "export" })).toBeNull();
+  });
+  it("on the fork card, with changes not sent or a count it can't tell, it offers the backup file first, then the count", async () => {
+    expect(FORGET_FORK_EXPORT_FIRST).toBeTruthy();
+    const notStopped = async () => false;
+    expect(await forgetServerAsk(UID, async () => 2, { stopped: notStopped, where: "export" })).toEqual({ text: `${FORGET_FORK_EXPORT_FIRST} ${fill(UNSENT_LOST_MANY, "2")}`, unsent: 2 });
+    expect(await forgetServerAsk(UID, async () => 1, { stopped: notStopped, where: "export" })).toEqual({ text: `${FORGET_FORK_EXPORT_FIRST} ${UNSENT_LOST_ONE}`, unsent: 1 });
+    expect(await forgetServerAsk(UID, async () => null, { stopped: notStopped, where: "export" })).toEqual({ text: `${FORGET_FORK_EXPORT_FIRST} ${UNSENT_UNKNOWN}`, unsent: null });
+    // Nothing waits: nothing is asked and nothing offered, as before.
+    expect(await forgetServerAsk(UID, async () => 0, { stopped: notStopped, where: "export" })).toBeNull();
+    // A stopped copy keeps its own line.
+    expect(await forgetServerAsk(UID, async () => 2, { stopped, where: "export" })).toEqual({ text: `${FORGET_STOPPED_EXPORT_FIRST} ${fill(UNSENT_LOST_MANY, "2")}`, unsent: 2, stopped: true });
   });
 });

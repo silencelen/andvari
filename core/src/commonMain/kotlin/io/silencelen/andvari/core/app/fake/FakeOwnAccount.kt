@@ -199,7 +199,8 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
      * (null while locked), whether its copy is stopped or not, and carries a stop at a jump of the server's counter; it
      * asks where a copy is stopped or something would go or cannot be counted, and otherwise asks nothing. Where another
      * account's records are kept at that server ([io.silencelen.andvari.core.app.fake.FakeScript.anotherAccountKnownAtServer]),
-     * its copy among them cannot be counted, so the count cannot be told.
+     * its copy among them cannot be counted, so the count cannot be told. While the kept account's vault there is open, the
+     * check offers the backup file wherever something would go or cannot be counted, stopped or not.
      */
     override fun forgetServerCheck(instance: InstanceSnapshot): io.silencelen.andvari.core.app.ForgetServerCheck? {
         if (onShow().none { it === instance }) return null
@@ -209,9 +210,12 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
         val count = if (!here) 0 else if (app.script.anotherAccountKnownAtServer) null else app.unsentHere()
         val open = stopped && app.phase == AppPhase.UNLOCKED
         val onlyLock = stopped && app.phase != AppPhase.UNLOCKED && !app.script.anotherAccountKnownAtServer
+        val keptOpen = here && app.phase == AppPhase.UNLOCKED
         val s = forgetShown
-        if (s != null && s.origin == origin && s.restoredStop == stopped && s.unsentChanges == count && s.open == open && s.onlyLockHidesCount == onlyLock) return s
-        return io.silencelen.andvari.core.app.ForgetServerCheck(origin, stopped, count, open, onlyLock).also { forgetShown = it }
+        if (s != null && s.origin == origin && s.restoredStop == stopped && s.unsentChanges == count && s.open == open &&
+            s.onlyLockHidesCount == onlyLock && s.keptOpen == keptOpen
+        ) return s
+        return io.silencelen.andvari.core.app.ForgetServerCheck(origin, stopped, count, open, onlyLock, keptOpen).also { forgetShown = it }
     }
 
     /** As the engine: only the check on show, for a server on show, lets a stopped copy there go. */

@@ -9,7 +9,7 @@ final class N8MembersAndEditorTests: UITestCase {
     /// the press that opens the account's contacts. Another account may already be a contact of this one (a class that
     /// runs before this one has a second account share a vault with it), so the test counts: in a vault whose only
     /// member is this account the contacts offer every contact once, as many as the page of the account's people,
-    /// opened from the page of shared vaults, lists.
+    /// opened from the page of shared vaults, lists. Once the vault is made, no keyboard stays up over the page.
     func test01_ANewSharedVaultListsItsMakerAndOffersTheAccountsPeople() {
         let stamp = newRunStamp()
         let vault = "Members Vault " + stamp
@@ -22,6 +22,11 @@ final class N8MembersAndEditorTests: UITestCase {
         step("shared-vault-created") {
             openNewSharing()
             createNewSharedVault(named: vault)
+            // A done create empties the name field, and the keyboard it raised goes away by itself.
+            let keyboard = app.keyboards.firstMatch
+            let gone = waitUntil(5) { !keyboard.exists }
+            let top = keyboardTop().map { "\($0)" } ?? "not measured"
+            XCTAssertTrue(gone, "a keyboard still stood 5 s after the new shared vault \(vault) was made, its top at \(top); \(newFeatureOnShow())")
         }
         step("members-open") {
             guard let root = openNewMembersPage(ofVaultNamed: vault) else { return }

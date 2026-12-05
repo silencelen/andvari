@@ -27,6 +27,7 @@ import kotlin.test.assertTrue
  */
 private class MoveRecorder(val inner: FaultyEngine) : AppApi by inner {
     val asked = ArrayList<InstanceCardState.Moved>()
+    val finishes = ArrayList<io.silencelen.andvari.core.app.UnfinishedMove>()
     var answer: MoveResult? = null
     val accepted = ArrayList<InstanceCardState.KindChanged>()
     val notNow = ArrayList<InstanceCardState.KindChanged>()
@@ -37,6 +38,11 @@ private class MoveRecorder(val inner: FaultyEngine) : AppApi by inner {
         override suspend fun followMove(card: InstanceCardState.Moved): MoveResult {
             asked += card
             return answer ?: inner.instance.followMove(card)
+        }
+
+        override suspend fun finishMove(move: io.silencelen.andvari.core.app.UnfinishedMove): MoveResult {
+            finishes += move
+            return inner.instance.finishMove(move)
         }
 
         override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult {
@@ -355,7 +361,7 @@ class IphoneServerChangedRowsTest {
         OpenGate(assertNotNull(b.pressOf(ServerChangedBed.NOT_NOW, l), "the not-now"), assertNotNull(b.pressOf(ServerChangedBed.ACCEPT, l), "the accept"))
 
     private fun nothingAsked(b: ServerChangedBed, what: String) =
-        assertTrue(b.api.accepted.isEmpty() && b.api.notNow.isEmpty() && b.api.asked.isEmpty() && b.faulty.asked.isEmpty(), "$what: nothing asked: ${b.faulty.asked}")
+        assertTrue(b.api.accepted.isEmpty() && b.api.notNow.isEmpty() && b.api.asked.isEmpty() && b.api.finishes.isEmpty() && b.faulty.asked.isEmpty(),"$what: nothing asked: ${b.faulty.asked}")
 
     /**
      * Attack: a body row of the gate missing, out of order or showing other than the Trust Gate screen shows for that

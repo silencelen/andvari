@@ -57,7 +57,10 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
         // The title names the account, the server and its address; they are not named a second time under it.
         PasswordStepTitle(lockTitle(locked), locked.prompt.instance)
         val instance = s.instance
-        when (instance?.card) {
+        val unfinished = instance?.unfinishedMove
+        // An unfinished move keeps the vault shut (the unlock is refused): its ways on come first.
+        if (instance != null && unfinished != null) UnfinishedMoveCard(model, s, instance, unfinished)
+        else when (instance?.card) {
             is InstanceCardState.Stopped -> Say(CopyKey.CARD_FORK, color = MaterialTheme.colorScheme.error)
             is InstanceCardState.Damaged -> {
                 CardRecordDamaged(instance.label.origin)

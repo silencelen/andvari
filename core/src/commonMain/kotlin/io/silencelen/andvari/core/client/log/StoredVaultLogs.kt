@@ -423,7 +423,8 @@ class StoredVaultLogs(
     /** The open places of [vaultId] ([Sent]); a record that cannot be read makes the vault unreadable ([readable]). */
     private fun loadSent(vaultId: String): List<Sent> = state.get(k(vaultId, SENT_PART))?.let { decodeSent(it) ?: error("unreadable sent places") } ?: emptyList()
 
-    private fun saveSent(vaultId: String, list: List<Sent>) {
+    /** The record and the account's list of vaults with open places, in one step under [writeLock] (as [savePending]). */
+    private fun saveSent(vaultId: String, list: List<Sent>) = synchronized(writeLock) {
         putRecord(k(vaultId, SENT_PART), if (list.isEmpty()) null else WireJson.json.encodeToString(ListSerializer(Sent.serializer()), list))
         val ids = sentIds().toMutableSet()
         if (list.isEmpty()) ids -= vaultId else ids += vaultId
@@ -441,11 +442,14 @@ class StoredVaultLogs(
     private fun keepPlace(p: Pending) {
         val seq = entryOf(p.frame)?.seq ?: return
         val hash = frameHash(p.frame)
-        val list = loadSent(p.vaultId).toMutableList()
-        val i = list.indexOfFirst { it.hash == hash }
-        val s = Sent(hash, seq, p.namedSeq, p.namedHash, p.ackSeq, p.ackHash)
-        if (i < 0) list += s else list[i] = list[i].merged(s.namedSeq, s.namedHash, s.ackSeq, s.ackHash)
-        saveSent(p.vaultId, list)
+        // Read, changed and saved in one step: a release of another place at the same moment is not undone.
+        synchronized(writeLock) {
+            val list = loadSent(p.vaultId).toMutableList()
+            val i = list.indexOfFirst { it.hash == hash }
+            val s = Sent(hash, seq, p.namedSeq, p.namedHash, p.ackSeq, p.ackHash)
+            if (i < 0) list += s else list[i] = list[i].merged(s.namedSeq, s.namedHash, s.ackSeq, s.ackHash)
+            saveSent(p.vaultId, list)
+        }
     }
 
     /** [p] let go of: its place kept open where a request of it may have left this device ([Pending.neverLeft]). */
@@ -463,9 +467,11 @@ class StoredVaultLogs(
 
     /** A head an answer named for an entry already let go of: kept with its open place. */
     private fun noteSent(vaultId: String, hash: String, named: Long?, namedH: String?, ack: Long?, ackH: String?) {
-        val list = loadSent(vaultId)
-        if (list.none { it.hash == hash }) return
-        saveSent(vaultId, list.map { if (it.hash == hash) it.merged(named, namedH, ack, ackH) else it })
+        synchronized(writeLock) {
+            val list = loadSent(vaultId)
+            if (list.none { it.hash == hash }) return
+            saveSent(vaultId, list.map { if (it.hash == hash) it.merged(named, namedH, ack, ackH) else it })
+        }
     }
 
     /**
@@ -481,17 +487,20 @@ class StoredVaultLogs(
      * after the read began. A `200` that the log contradicts freezes the vault, and the place stays.
      */
     private fun releaseSent(vaultId: String, hashes: Map<Long, String>, readStart: Long) {
-        val list = loadSent(vaultId)
-        if (list.isEmpty()) return
-        val known = hashes.values.toHashSet()
-        val keep = list.filter { e ->
-            val contradicted = contradiction(e.seq, e.hash, e.ackSeq, e.ackHash, hashes)
-            if (contradicted != null) freeze(vaultId, contradicted, e.hash)
-            val quiet = (requestsOut[e.hash] ?: 0) == 0 && (endedAt[e.hash] ?: -1L) < readStart
-            val settled = e.hash in known || hashes[e.seq] != null || (quiet && e.ackSeq == null && readReachesNamed(e.namedSeq, e.namedHash, hashes))
-            contradicted != null || !settled
+        // One step under [writeLock]: a place kept by another thread meanwhile is never written away by this release.
+        synchronized(writeLock) {
+            val list = loadSent(vaultId)
+            if (list.isEmpty()) return
+            val known = hashes.values.toHashSet()
+            val keep = list.filter { e ->
+                val contradicted = contradiction(e.seq, e.hash, e.ackSeq, e.ackHash, hashes)
+                if (contradicted != null) freeze(vaultId, contradicted, e.hash)
+                val quiet = (requestsOut[e.hash] ?: 0) == 0 && (endedAt[e.hash] ?: -1L) < readStart
+                val settled = e.hash in known || hashes[e.seq] != null || (quiet && e.ackSeq == null && readReachesNamed(e.namedSeq, e.namedHash, hashes))
+                contradicted != null || !settled
+            }
+            if (keep.size != list.size) saveSent(vaultId, keep)
         }
-        if (keep.size != list.size) saveSent(vaultId, keep)
     }
 
     private fun saveVerified(s: VaultState, hashes: Map<Long, String>) {
@@ -1705,7 +1714,12 @@ class StoredVaultLogs(
         return null
     }
 
-    private fun savePending(p: Pending?, vaultId: String) {
+    /**
+     * The record and the account's list of held changes, in one step under [writeLock]: a save for another vault on
+     * another thread never reads the list between this read and this write, so neither save drops the other's vault from
+     * it. [putRecord] takes the same lock again inside, which it may: the lock is re-entrant, as at [saveRead].
+     */
+    private fun savePending(p: Pending?, vaultId: String) = synchronized(writeLock) {
         putRecord(k(vaultId, "pending"), p?.let { WireJson.json.encodeToString(Pending.serializer(), it) })
         val ids = pendingIds().toMutableSet()
         if (p != null) ids += vaultId else ids -= vaultId
@@ -1901,11 +1915,16 @@ class StoredVaultLogs(
     /** True while [p]'s frame is the one held for its vault. */
     private fun stillHeld(p: Pending): Boolean = pendingRecord(p.vaultId)?.frame == p.frame
 
-    /** Changes the held record only while it is still [p]'s frame (read afresh, so nothing a concurrent post wrote is lost). */
+    /**
+     * Changes the held record only while it is still [p]'s frame (read afresh, so nothing a concurrent post wrote is lost).
+     * The read and the save are one step under [writeLock]: no other write of the record falls between them.
+     */
     private fun keepIfHeld(p: Pending, change: (Pending) -> Pending) {
-        val h = pendingRecord(p.vaultId)?.takeIf { it.frame == p.frame } ?: return
-        val n = change(h)
-        if (n != h) savePending(n, p.vaultId)
+        synchronized(writeLock) {
+            val h = pendingRecord(p.vaultId)?.takeIf { it.frame == p.frame } ?: return
+            val n = change(h)
+            if (n != h) savePending(n, p.vaultId)
+        }
     }
 
     /** [p], stamped with the engine's clock where it is a record from before [Pending.heldAt]: its day counts from now. */
@@ -2100,7 +2119,8 @@ class StoredVaultLogs(
 
     private fun foundIds(): List<String> = state.get(watchIndexKey)?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
 
-    private fun saveFound(vaultId: String, list: List<Found>) {
+    /** The record and the account's list of vaults with findings, in one step under [writeLock] (as [savePending]). */
+    private fun saveFound(vaultId: String, list: List<Found>) = synchronized(writeLock) {
         putRecord(k(vaultId, "found"), if (list.isEmpty()) null else WireJson.json.encodeToString(ListSerializer(Found.serializer()), list))
         val ids = foundIds().toMutableSet()
         if (list.isEmpty()) ids -= vaultId else ids += vaultId
@@ -2118,15 +2138,18 @@ class StoredVaultLogs(
     private fun remember(p: Pending, why: LetGo, told: Boolean) {
         val e = entryOf(p.frame) ?: return
         val hash = frameHash(p.frame)
-        val list = loadWatches(p.vaultId)
-        if (list.any { it.hash == hash }) return
-        list += Watch(hash, e.seq, kindOf(e).name, namesOf(e), e.at, why.name, p.namedSeq, p.namedHash, clock(), told, p.ackSeq, p.ackHash,
-            keyNamed(p.vaultId, e), roleBeforeOf(p.vaultId, e))
-        // Bounded: withdrawals already told "not made" go first, then changes given up (or dropped by a move), then
-        // withdrawals not told yet, each oldest first. The cost: past the bound, the oldest of those is never told if the
-        // server makes it after all.
-        while (list.size > MAX_WATCHES) list.remove(list.minWith(compareBy<Watch>({ evictionRank(it) }, { it.since })))
-        saveWatches(p.vaultId, list)
+        // Read, changed and saved in one step under [writeLock], as every change of the memories: none undoes another.
+        synchronized(writeLock) {
+            val list = loadWatches(p.vaultId)
+            if (list.any { it.hash == hash }) return
+            list += Watch(hash, e.seq, kindOf(e).name, namesOf(e), e.at, why.name, p.namedSeq, p.namedHash, clock(), told, p.ackSeq, p.ackHash,
+                keyNamed(p.vaultId, e), roleBeforeOf(p.vaultId, e))
+            // Bounded: withdrawals already told "not made" go first, then changes given up (or dropped by a move), then
+            // withdrawals not told yet, each oldest first. The cost: past the bound, the oldest of those is never told if the
+            // server makes it after all.
+            while (list.size > MAX_WATCHES) list.remove(list.minWith(compareBy<Watch>({ evictionRank(it) }, { it.since })))
+            saveWatches(p.vaultId, list)
+        }
     }
 
     private fun evictionRank(w: Watch): Int = when {
@@ -2139,14 +2162,17 @@ class StoredVaultLogs(
                            letGo: LetGo? = null, final: Boolean = false, absentAtRead: Boolean = false, code: String? = null,
                            memberKey: String? = null, roleBefore: String? = null) {
         val id = findingId(what, vaultId, hash)
-        val list = loadFound(vaultId)
-        if (list.any { it.id == id }) return
-        // The server's code is its own text: kept at rest only as a code this client knows, else as "other".
-        val kept = code?.let { if (it in KNOWN_REFUSALS) it else OTHER_REFUSAL }
-        list += Found(id, kind, names, what.name, letGo?.name, final, absentAtRead, kept, signedAt, clock(), memberKey, roleBefore)
-        // Bounded, oldest first; a change found made (after all, or a deletion that waited) goes only when nothing else is left.
-        while (list.size > MAX_FINDINGS) list.remove(list.minWith(compareBy<Found>({ it.what == FoundKind.MADE_AFTER_ALL.name || it.what == FoundKind.MADE.name }, { it.at })))
-        saveFound(vaultId, list)
+        // Read, changed and saved in one step under [writeLock], as every change of the findings: none undoes another.
+        synchronized(writeLock) {
+            val list = loadFound(vaultId)
+            if (list.any { it.id == id }) return
+            // The server's code is its own text: kept at rest only as a code this client knows, else as "other".
+            val kept = code?.let { if (it in KNOWN_REFUSALS) it else OTHER_REFUSAL }
+            list += Found(id, kind, names, what.name, letGo?.name, final, absentAtRead, kept, signedAt, clock(), memberKey, roleBefore)
+            // Bounded, oldest first; a change found made (after all, or a deletion that waited) goes only when nothing else is left.
+            while (list.size > MAX_FINDINGS) list.remove(list.minWith(compareBy<Found>({ it.what == FoundKind.MADE_AFTER_ALL.name || it.what == FoundKind.MADE.name }, { it.at })))
+            saveFound(vaultId, list)
+        }
     }
 
     private fun addFinding(p: Pending, what: FoundKind, letGo: LetGo? = null, final: Boolean = false, absentAtRead: Boolean = false, code: String? = null) {
@@ -2177,7 +2203,7 @@ class StoredVaultLogs(
     }
 
     /** The server's answer and its log cannot both be true: the vault is frozen as for any fork (sticky). */
-    private fun freeze(vaultId: String, at: Long, hash: String) {
+    private fun freeze(vaultId: String, at: Long, hash: String) = synchronized(writeLock) {
         setFlag(vaultId, "frozen:$at")
         // The freeze rule says nothing of the change: a "its place was taken" kept for it is taken back.
         val list = loadFound(vaultId)
@@ -2188,20 +2214,24 @@ class StoredVaultLogs(
 
     /** A `200` that arrived for [hash] after it was let go of: its head goes into the memory. */
     private fun noteAck(vaultId: String, hash: String, seq: Long, headHash: String) {
-        val list = loadWatches(vaultId)
-        if (list.none { it.hash == hash }) return
-        saveWatches(vaultId, list.map { if (it.hash == hash && (it.ackSeq == null || it.ackSeq < seq)) it.copy(ackSeq = seq, ackHash = headHash) else it })
+        synchronized(writeLock) {
+            val list = loadWatches(vaultId)
+            if (list.none { it.hash == hash }) return
+            saveWatches(vaultId, list.map { if (it.hash == hash && (it.ackSeq == null || it.ackSeq < seq)) it.copy(ackSeq = seq, ackHash = headHash) else it })
+        }
     }
 
     /** A head a `409` named for [hash] after it was let go of: it goes into the memory, as into its open place ([noteSent]). */
     private fun noteNamed(vaultId: String, hash: String, seq: Long, headHash: String) {
-        val list = loadWatches(vaultId)
-        if (list.none { it.hash == hash }) return
-        saveWatches(vaultId, list.map { if (it.hash == hash && (it.namedSeq == null || it.namedSeq < seq)) it.copy(namedSeq = seq, namedHash = headHash) else it })
+        synchronized(writeLock) {
+            val list = loadWatches(vaultId)
+            if (list.none { it.hash == hash }) return
+            saveWatches(vaultId, list.map { if (it.hash == hash && (it.namedSeq == null || it.namedSeq < seq)) it.copy(namedSeq = seq, namedHash = headHash) else it })
+        }
     }
 
     /** The memory of [hash] ends with nothing said (the vault was frozen over it). */
-    private fun forgetWatch(vaultId: String, hash: String) {
+    private fun forgetWatch(vaultId: String, hash: String) = synchronized(writeLock) {
         val list = loadWatches(vaultId)
         if (list.any { it.hash == hash }) saveWatches(vaultId, list.filter { it.hash != hash })
     }
@@ -2213,7 +2243,11 @@ class StoredVaultLogs(
      * "not made" as the log shows it, once, and stays remembered, unless an answer named a head this read does not reach
      * or a request of that very frame is out from this engine now (its answer may still store it).
      */
-    private fun checkWatches(vaultId: String, hashes: Map<Long, String>, readStart: Long) {
+    private fun checkWatches(vaultId: String, hashes: Map<Long, String>, readStart: Long) =
+        synchronized(writeLock) { checkWatchesLocked(vaultId, hashes, readStart) }
+
+    /** [checkWatches], under [writeLock]: the memories read here are saved before any other change of them. */
+    private fun checkWatchesLocked(vaultId: String, hashes: Map<Long, String>, readStart: Long) {
         val list = try { loadWatches(vaultId) } catch (e: Exception) { if (e is KeysGoneException) throw e; return }
         if (list.isEmpty()) return
         val known = hashes.values.toHashSet()
@@ -2298,8 +2332,10 @@ class StoredVaultLogs(
     private fun takeBackMadePastFork(vaultId: String, at: Long) {
         val lost = loadHashes(vaultId).filterKeys { it >= at }.values
         val ids = lost.flatMap { listOf(findingId(FoundKind.MADE, vaultId, it), findingId(FoundKind.MADE_AFTER_ALL, vaultId, it)) }.toHashSet()
-        val list = loadFound(vaultId)
-        if (list.removeAll { it.id in ids }) saveFound(vaultId, list)
+        synchronized(writeLock) {
+            val list = loadFound(vaultId)
+            if (list.removeAll { it.id in ids }) saveFound(vaultId, list)
+        }
     }
 
     /** By vault: the hash of the held frame a read dropped because the vault froze over it ([checkHeld]). */
@@ -2317,8 +2353,10 @@ class StoredVaultLogs(
 
     override fun findingShown(id: String) {
         for (vaultId in foundIds()) {
-            val list = loadFound(vaultId)
-            if (list.removeAll { it.id == id }) saveFound(vaultId, list)
+            synchronized(writeLock) {
+                val list = loadFound(vaultId)
+                if (list.removeAll { it.id == id }) saveFound(vaultId, list)
+            }
         }
     }
 

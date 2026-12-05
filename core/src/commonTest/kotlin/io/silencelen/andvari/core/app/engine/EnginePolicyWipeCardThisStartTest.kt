@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.app.engine
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.VaultUnlockResult
+import io.silencelen.andvari.core.app.content.ContentCopy
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.Env
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.STRONG
 import io.silencelen.andvari.core.app.engine.RestoredStopRig.account
@@ -31,7 +32,9 @@ import kotlin.test.assertTrue
  * - a pin that turns damaged or moving during the try holds it, as a fork does;
  * - a forbidding rule kept from before this start, whose try meets a card that could not be read while no card has
  *   verified in this start, holds the try until a card verifies;
- * - a device with no answer from the server, and a server whose card verified in this start, act as before.
+ * - a device with no answer from the server acts as before;
+ * - a server whose card verified in this start counts and removes only on its card verified again right before the
+ *   count: where that read does not verify, the try is held until a card verifies.
  *
  * The bed: a copy at rest with "Bank" synced and "Shop" waiting.
  */
@@ -210,12 +213,11 @@ class EnginePolicyWipeCardThisStartTest {
     }
 
     /**
-     * A server whose card verified in this start: the card read in front of the push then gets no answer. The one try
-     * is made, its push never leaves, and the copy goes with Shop counted as not sent.
+     * A server whose card verified in this start; the rules forbid the copy, and from the run's own read of them on its
+     * card route gives no answer, so the card read in front of the push gets none and the push never leaves.
      */
-    @Test fun aServerProvenInThisStartGetsItsOneTryAndTheTrueCount() = runBlocking<Unit> {
+    private suspend fun provenThenCardNotRead(): Env {
         val e = shopWaiting()
-        val name = e.cacheName()
         val (o, _) = e.account()
         e.server.down = false
         e.server.offlineCache = false
@@ -228,12 +230,69 @@ class EnginePolicyWipeCardThisStartTest {
         e.server.seen.clear()
         assertNotNull(e.app.policies.fetch(e.app.clientFor(o), e.instance.now), "the rules were read with the card verified")
         e.app.policyWipe.running?.join()
+        assertTrue(e.app.trust.cardVerifiedThisStart(o), "a card verified in this start")
+        return e
+    }
+
+    /** Held, as [assertHeld] says, and the person is told so by the lines a removal draws: the vault is closed for writing. */
+    private suspend fun Env.assertHeldAndSaid(name: String, what: String) {
+        assertHeld(name, what)
+        assertTrue(assertNotNull(app.vault, "the vault stays open to read: $what").wipeOwed, "closed for writing: $what")
+        val c = assertNotNull(app.content, what)
+        assertEquals(ContentCopy.REMOVING_LINE, c.state.removingLine, "the line that the copy is being removed: $what")
+        assertEquals(ActionResult.Failed(ContentCopy.COPY_BEING_REMOVED), c.saveLogin(null, login("Late"), null), "a change is refused: $what")
+    }
+
+    /**
+     * A server whose card verified in this start; its card route then gives no answer, in front of the push and right
+     * before the count: nothing is counted or removed, the vault stays closed for writing, and the removal stays owed.
+     * Once its card verifies again, the one try is made: Shop is sent, the copy goes, and the count is true.
+     */
+    @Test fun aServerProvenInThisStartGetsItsOneTryAndTheTrueCount() = runBlocking<Unit> {
+        val e = provenThenCardNotRead()
+        val name = e.cacheName()
+        val (o, _) = e.account()
         val what = e.describe("proven, then the card not read")
         assertFalse(e.app.trust.checkedHere(o), "the card was not read in front of the push: $what")
         assertTrue(WireRoute.PUSH !in e.server.seen, "the push never left: $what")
-        assertTrue(name in e.files.deleted, "the copy is removed after its one try: $what")
-        val notice = assertNotNull(e.app.snapshot.policyWipe, what)
-        assertEquals(1, notice.notSent, what)
-        assertEquals(0, notice.unsure, what)
+        e.assertHeldAndSaid(name, what)
+
+        e.server.override.remove(WireRoute.INSTANCE)
+        e.server.seen.clear()
+        e.app.instancePart.refresh()
+        e.app.policyWipe.running?.join()
+        val after = e.describe("the card verifies again")
+        assertTrue(e.app.trust.checkedHere(o), "the card verifies: $after")
+        assertEquals(2, e.server.items.size, "Shop reached the server: $after")
+        assertTrue(name in e.files.deleted, "the copy is removed after its one try: $after")
+        val notice = assertNotNull(e.app.snapshot.policyWipe, after)
+        assertEquals(0, notice.notSent, after)
+        assertEquals(0, notice.unsure, after)
+    }
+
+    /**
+     * The same server, whose card never verifies again: however far the clock moves and however often the rules are read
+     * and the run is started, nothing is counted or removed and the vault stays closed for writing.
+     */
+    @Test fun aServerProvenInThisStartWhoseCardNeverVerifiesAgainKeepsTheCopy() = runBlocking<Unit> {
+        val e = provenThenCardNotRead()
+        val name = e.cacheName()
+        val (o, _) = e.account()
+        val first = e.describe("proven, then the card not read")
+        assertTrue(WireRoute.INSTANCE in e.server.seen, "the card was asked for: $first")
+        e.assertHeldAndSaid(name, first)
+        for (step in 1..3) {
+            e.instance.now += 400L * 24 * 60 * 60 * 1000
+            e.server.seen.clear()
+            e.app.instancePart.refresh()
+            e.app.policies.fetch(e.app.clientFor(o), e.instance.now)
+            e.app.policyWipe.startIfOwed()
+            e.app.policyWipe.running?.join()
+            val what = e.describe("${step * 400} days on")
+            assertFalse(e.app.trust.checkedHere(o), "the card does not verify: $what")
+            assertTrue(e.server.seen.count { it == WireRoute.INSTANCE } < 10, "no loop of card reads: $what")
+            assertTrue(WireRoute.PUSH !in e.server.seen, "nothing was sent: $what")
+            e.assertHeld(name, what)
+        }
     }
 }

@@ -384,8 +384,10 @@ export type Req =
   /** Popup + options (design 2026-11-15 §12.2): choose the server. `public` pins the baked public instance (no
    *  gate) and switches to it; `own` fetches and verifies the typed origin's chain and answers the Trust Gate's card
    *  line — nothing is kept until `confirmServer`. A server that already has a pin is refreshed against it, never
-   *  re-pinned (§4.4). Extension pages only. */
-  | { type: "chooseServer"; choice: "public" | "own"; origin?: string }
+   *  re-pinned (§4.4). Extension pages only. [look]: only say whether choosing it would switch at once (`atOnce`: a
+   *  server this browser trusts, or the baked public instance) or show the Trust Gate first; nothing is fetched, kept
+   *  or switched. The options page asks before a switch that would lock an open vault over unsaved captures. */
+  | { type: "chooseServer"; choice: "public" | "own"; origin?: string; look?: boolean }
   /** Popup + options: the Trust Gate's Connect for the card `chooseServer` showed (named by its hash). */
   | { type: "confirmServer"; origin: string; hash: string }
   /** Popup + options: "Forget this server" (§12.3) — the way out of a fork or a damaged pin: removes the current
@@ -708,6 +710,8 @@ export type Res<T extends Req["type"]> = T extends "status"
         code?: ChooseServerCode;
         gate?: TrustGateCardWire;
         url?: string;
+        /** With `look` only: choosing this server would switch to it at once, with no Trust Gate. */
+        atOnce?: boolean;
         /** With `origin_mismatch` only: the origin the worker dialed, and the one the newest card of the chain it
          *  verified names. */
         mismatch?: { dialed: string; named: string };

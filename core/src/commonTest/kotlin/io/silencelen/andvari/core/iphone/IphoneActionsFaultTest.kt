@@ -205,6 +205,7 @@ internal class FaultyEngine(val fake: FakeAppApi) : AppApi by fake {
 
     override val instance: InstanceApi = object : InstanceApi by fake.instance {
         override suspend fun followMove(card: InstanceCardState.Moved): MoveResult = member("followMove") { fake.instance.followMove(card) }
+        override suspend fun finishMove(move: io.silencelen.andvari.core.app.UnfinishedMove): MoveResult = member("finishMove") { fake.instance.finishMove(move) }
         override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult = member("acceptKindChange") { fake.instance.acceptKindChange(card) }
         override fun kindChangeNotNow(card: InstanceCardState.KindChanged) = member("kindChangeNotNow") { fake.instance.kindChangeNotNow(card) }
         override suspend fun forgetServer(instance: InstanceSnapshot): PlainResult = member("forgetServer") { fake.instance.forgetServer(instance) }
@@ -535,6 +536,15 @@ private val moveUnfinished: (FaultBed) -> Unit = { b ->
     fake.publish()
     b.seen()
     assertEquals(1, b.api.snapshot.account?.unfinishedMoves?.size, "the bed: one unfinished move")
+}
+
+/** A server's move followed whose data did not reach the new address: the screen of the changed server holds it. */
+private val followedNotFinished: (FaultBed) -> Unit = { b ->
+    b.api.fake.script.namespaceMoveFails = true
+    val card = assertIs<InstanceCardState.Moved>(b.entry<EntryScreen.ServerChanged>().instance.card, "the bed: a moved card")
+    b.actions.followMove(card) {}
+    b.seen()
+    assertNotNull(b.entry<EntryScreen.ServerChanged>().instance.unfinishedMove, "the bed: a move not finished")
 }
 
 /** The number of the unfinished move that stands now, read while the snapshot can be read. */
@@ -1193,6 +1203,9 @@ internal val faultRows: List<FaultRow> = listOf(
     },
     asking("actions.followMove", FakeScene.SERVER_CHANGED) { b ->
         val card = assertIs<InstanceCardState.Moved>(b.entry<EntryScreen.ServerChanged>().instance.card); { cb -> b.actions.followMove(card) { cb(it) } }
+    },
+    asking("actions.finishMove", FakeScene.SERVER_CHANGED, followedNotFinished) { b ->
+        val move = assertNotNull(b.entry<EntryScreen.ServerChanged>().instance.unfinishedMove, "the bed: a move not finished"); { cb -> b.actions.finishMove(move) { cb(it) } }
     },
     move("actions.askToForgetServer", FakeScene.SERVER_STOPPED) { b ->
         val instance = b.entry<EntryScreen.ServerChanged>().instance; { b.actions.askToForgetServer(instance) }

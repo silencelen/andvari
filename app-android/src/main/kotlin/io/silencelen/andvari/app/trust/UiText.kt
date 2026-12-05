@@ -102,6 +102,8 @@ sealed class UiText {
             // An accept saved whose vault waits for its read: no trouble and nothing to try again.
             if (result == VaultActionResult.ACCEPT_WAITS) return Ph(Placeholder.INCOMING_ACCEPT_WAITS, emptyList())
             if (result == io.silencelen.andvari.core.app.ComparisonResult.NOT_SAVED) return Plain(Approved.COMPARE_MATCHED_NOT_SAVED)
+            // A move whose data has still not reached its new address: its own line, never the stand-in.
+            if (result == io.silencelen.andvari.core.app.MoveResult.NOT_FINISHED) return Ph(Placeholder.MOVE_NOT_FINISHED_AGAIN, emptyList())
             result.trouble?.let { return OutcomeWords.trouble(it, retryAfterSeconds) }
             return OutcomeWords.refusal(result) ?: Ph(Placeholder.REFUSAL, emptyList())
         }
@@ -340,6 +342,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
     OPERATOR_KEY("operator key", words = "Admin key"),
     FOLLOW_MOVE("follow the move", words = "Use the new address"),
+    MOVE_UNFINISHED("the server moved, and this phone's copy has not reached its new address yet; nothing opens until it has (from, to)", words = "{0} moved to {1}, but the data on this device hasn't moved with it yet. Your vault won't open here until it has."),
+    MOVE_NOT_FINISHED_AGAIN("after Try again under a move not finished: this phone's data still has not reached the new address; nothing changed, and the vault stays shut until it has", words = "andvari tried again, but the data on this device still hasn't moved to the new address. Try again later."),
     FORGET_OTHER_SERVER("forget the server at the new address", words = "Forget the server at the new address"),
     NOT_NOW("not now", words = "Not now"),
     ADDRESS_MISMATCH_INVITE("the link cannot be used: ask the person who sent it for a new one", words = "You can't use this invite. Ask the person who sent it for a new one."),
@@ -352,7 +356,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     LINK_DEVICE_WAITING("waiting for your other device", words = "Waiting for your other device…"),
     KIT_TEXT_FIELD("recovery kit text", words = "Your kit's text"),
     KIT_GROUPS_FIELD("the eleven groups of your kit", words = "The 11 groups on your kit"),
-    RECOVERY_IDLE_DROPPED("the recovery was left unattended and was dropped", words = "This recovery was left unfinished for too long, so andvari dropped it. Nothing was changed. Start again."),
+    RECOVERY_IDLE_DROPPED("the recovery was left unattended and was dropped", words = "This recovery was left unfinished for too long, so andvari dropped it and nothing was changed. Start again."),
 
     // ---- the kit ----
     KIT_MAKING("making your recovery kit", words = "Making your recovery kit…"),
@@ -401,7 +405,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     FILL_TOUCH_OBSCURED("another app is drawing over this window, so the tap was ignored: close it, then tap again", words = "Another app is showing something over andvari, so andvari ignored that tap. Close that app, then tap again."),
     SAVE_QUEUED("kept for andvari: open andvari to see it saved or to check it", words = "Kept for andvari. Open andvari to check it and save it."),
     SAVE_QUEUED_COPY_STOPPED("kept for andvari on a stopped copy: saved only after signing out and in again", words = "Kept on this phone for now. andvari saves it after you sign out and sign in again."),
-    SIGN_OUT_CAUGHT_LOGINS_KEPT("sign-out question over a stopped copy: caught logins stay here, are not in the backup file", words = "Logins andvari caught on this phone aren't in the backup file. They stay here and are saved after you sign in again."),
+    SIGN_OUT_CAUGHT_LOGINS_KEPT("sign-out question over a stopped copy: caught logins stay here, are not in the backup file", words = "Logins from autofill on this phone aren't in the backup file. Signing out keeps them here, and andvari can save them after you sign in again."),
     SAVE_NOT_SIGNED_IN("not saved: no account is signed in here", words = "Not saved: no account is signed in to andvari on this device."),
     SAVE_NOT_NOW("not saved: the server signed this device out, or is stopped here", words = "Not saved: the server signed this device out, or andvari has stopped using it here."),
     SAVE_REFUSED("not saved", words = "Not saved."),
@@ -569,7 +573,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     SHARING("sharing: shared vaults, people, links", words = "Sharing"),
     SERVER_SECTION("server", words = "Server"),
     PROMPTS("waiting for your answer", words = "Waiting for your answer"),
-    UPDATE_REQUIRED("update required: this build is too old for this server; update andvari. Until then this device's copy is read-only: you can read and fill from it, but not change it", words = "This server needs a newer version of andvari. Update andvari to keep using it. Until then, what's on this device stays readable: you can read it and fill from it, but not change it."),
+    UPDATE_REQUIRED("update required: this build is too old for this server; update andvari. Until then this device's copy is read-only: you can read and fill from it, but not change it", words = "This server needs a newer version of andvari, so update andvari to keep using it. Until then, you can read and fill from what's on this device, but not change it."),
     OPEN_SITE_REFUSED("not opened: the address carries a user name or password before the host, which can hide where it really goes", words = "andvari didn't open this address. It has a user name or password in front of the site's name, which can hide where it really goes."),
     TRY_AGAIN("try again", words = "Try again"),
 
@@ -643,7 +647,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     DEVICE_LINK_APPROVED("approved, waiting for the new device's password", words = "Approved. Now enter your master password on {0}."),
     VAULT_YOU("you", words = "You"),
     VAULT_OWNER("owner", words = "Owner: {0}"),
-    VAULT_LOG_STATE("history state without wording", words = "andvari hasn't checked this vault's history yet, so it can't show who is in it."),
+    VAULT_LOG_STATE("history state without wording", words = "andvari hasn't checked this vault yet, so it can't show who is in it."),
     VAULT_REMOVED_BY_OWNER("the owner removed you from this vault", words = "The owner removed you from this vault."),
     VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),
     VAULT_DELETED_IN_GRACE("deleted; can be restored until", words = "Deleted. It can be restored until {0}."),
@@ -744,11 +748,11 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     DELETION_EMAIL_MISMATCH("that is not this account's email address; nothing was deleted", words = "That isn't this account's email address. Nothing was deleted."),
     DELETION_WRONG_PASSWORD("the master password is wrong; nothing was deleted", words = "That master password isn't right. Nothing was deleted."),
     DELETION_CODE_NEEDED("this account has two-step sign-in: type the current code; nothing was deleted", words = "This account uses two-step sign-in. Enter the code from your authenticator app: nothing was deleted yet."),
-    DELETION_WRONG_CODE("the two-step code is wrong or was used already; nothing was deleted", words = "That code isn't right, or it was already used. Wait for the next one and try again. Nothing was deleted."),
+    DELETION_WRONG_CODE("the two-step code is wrong or was used already; nothing was deleted", words = "That code isn't right, or it was already used, so nothing was deleted. Wait for the next one and try again."),
     DELETION_BLOCKED("something now stands in the way (listed above); nothing was deleted", words = "Something now stands in the way, listed above. Nothing was deleted."),
     DELETION_STILL_CHANGING("your shared vaults kept changing while andvari tried; nothing was deleted; try again", words = "Your shared vaults kept changing, so nothing was deleted. Try again."),
-    DELETION_CHANGED_ELSEWHERE("the master password was changed on another device meanwhile; nothing was deleted", words = "Your master password was changed on another device meanwhile. Nothing was deleted. Sign in again with the new one."),
-    DELETION_CANNOT_TELL("andvari can't tell yet whether your account was deleted; this phone keeps its copy; sign in again to find out", words = "The server signed this device out while your account was being deleted, so andvari can't tell whether it was deleted. The copy on this device is kept. Sign in again to find out: if your account still exists, you can."),
+    DELETION_CHANGED_ELSEWHERE("the master password was changed on another device meanwhile; nothing was deleted", words = "Your master password was changed on another device meanwhile, so nothing was deleted. Sign in again with the new one."),
+    DELETION_CANNOT_TELL("andvari can't tell yet whether your account was deleted; this phone keeps its copy; sign in again to find out", words = "The server signed this device out while your account was being deleted, so andvari can't tell whether it was deleted, and the copy on this device is kept. Sign in again to find out: if your account still exists, you can."),
     LOCK_DELETION_OUTCOME_UNKNOWN("we cannot tell yet whether your account was deleted", words = "andvari asked the server to delete your account and got no answer, so it can't tell yet whether your account was deleted."),
     KIT_COVERED("the kit was hidden when andvari went to the background", words = "andvari hid your kit while it was in the background. Choose Show the kit again to see it."),
     SAVED_SIGN_IN_UNREADABLE("this device's saved sign-in can't be read right now; it is kept, and andvari reads it again at its next start (signing in again replaces it)", words = "andvari couldn't read the sign-in saved on this device. Sign in again to use your account here."),
@@ -771,9 +775,9 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
 
     // ---- changing the master password ----
     PASSWORD_CHANGE_WRONG("the current master password is wrong; nothing changed", words = "That master password isn't right. Nothing was changed."),
-    PASSWORD_CHANGE_WEAK("the new master password is too weak; nothing was sent", words = "The new master password is too weak. Choose a longer one. Nothing was sent."),
-    PASSWORD_CHANGE_CHANGED_ELSEWHERE("the master password was changed on another device or by a recovery meanwhile; nothing changed here", words = "Your master password was changed on another device, or by a recovery, while you were changing it here. Nothing was changed here. Sign in again with the new one."),
-    PASSWORD_CHANGE_NO_ANSWER("the server did not answer; try again", words = "The server didn't answer, so andvari can't tell whether your master password changed. Next time you sign in, try the new one. If it doesn't work, the old one still does."),
+    PASSWORD_CHANGE_WEAK("the new master password is too weak; nothing was sent", words = "The new master password is too weak, and nothing was sent. Choose a longer one."),
+    PASSWORD_CHANGE_CHANGED_ELSEWHERE("the master password was changed on another device or by a recovery meanwhile; nothing changed here", words = "Your master password was changed on another device, or by a recovery, while you were changing it here, so nothing was changed here. Sign in again with the new one."),
+    PASSWORD_CHANGE_NO_ANSWER("the server did not answer; try again", words = "The server didn't answer, so andvari can't tell whether your master password changed. Next time you sign in, try the new one: if it doesn't work, the old one still does."),
     PASSWORD_CHANGED("master password changed; your other devices were signed out", words = "Your master password is changed. Your other devices were signed out. They need the new master password to sign in again."),
     PASSWORD_CHANGED_NO_KIT("no new recovery kit: the one you have stays valid, and so does any operator recovery", words = "Your recovery kit, and admin recovery if you use it, still work. You don't need a new kit."),
     PASSWORD_CHANGED_THIS_PHONE("this phone opens with the new master password from now on; the old one no longer opens it", words = "andvari on this device opens with the new master password from now on. The old one no longer opens it."),
@@ -813,7 +817,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     // ---- no internal name on a screen: each outcome its own placeholder ----
     /** The kind of an outcome's own placeholder; the gloss shown is the outcome's ([OutcomeWords]). */
     OUTCOME("outcome without approved words"),
-    TROUBLE_STALE("this screen was out of date, so nothing was done: look again and retry", words = "This screen was out of date, so nothing was done. Look again, then try again."),
+    TROUBLE_STALE("this screen was out of date, so nothing was done: look again and retry", words = "That screen changed before andvari could act on it, so nothing was done. Try again."),
     TROUBLE_UNREACHABLE("the server did not answer: check the connection and try again", words = "The server didn't answer. Check your connection and try again."),
     TROUBLE_RATE_LIMITED("the server asks you to wait before trying again (seconds)", words = "The server asks you to wait {0} seconds before trying again."),
     // A wait the server named, as a length of time inside a sentence of the shared code's ([OutcomeWords.waitLength]).

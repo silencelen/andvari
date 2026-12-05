@@ -82,6 +82,8 @@ object HostCli {
                     val eq = a.indexOf('=')
                     when {
                         eq > 0 -> flags[a.substring(2, eq)] = a.substring(eq + 1)
+                        // A key or a secret is random text, which may itself begin with two dashes: it is the value whatever it begins with.
+                        a.substring(2) in VALUE_WHATEVER_IT_BEGINS_WITH && i + 1 < argv.size -> { flags[a.substring(2)] = argv[i + 1]; i++ }
                         i + 1 < argv.size && !argv[i + 1].startsWith("--") && a.substring(2) !in SWITCHES -> { flags[a.substring(2)] = argv[i + 1]; i++ }
                         else -> switches += a.substring(2)
                     }
@@ -126,6 +128,9 @@ object HostCli {
 
     /** The two mail secrets, which may also come from a file (`--<flag>-file <path>`, first line). */
     private val MAIL_SECRETS = setOf("graph-client-secret", "smtp-pass")
+
+    /** The flags whose value is a key or a secret, taken as the next argument even when it begins with `--`. */
+    private val VALUE_WHATEVER_IT_BEGINS_WITH = MAIL_SECRETS + "recovery-pubkey"
 
     val SETUP_HELP = """
         |usage: andvari setup --origin https://your.domain [options]
@@ -249,6 +254,7 @@ object HostCli {
         if (!test) lines["ANDVARI_STRICT_ENV"] = "1"
         // Step 4 (design §9.5): operator recovery only on a private instance with mail; under variant R
         // never with --kind public. The key itself comes from `recovery-cli keygen` run offline.
+        if ("recovery-pubkey" in a.switches) throw Refused("--recovery-pubkey must be a 32-byte key in base64url")
         a.opt("recovery-pubkey")?.let { pub ->
             if (kind == InstanceKind.PUBLIC) throw Refused("a public instance has no operator recovery")
             val key = runCatching { Bytes.fromB64(pub) }.getOrNull()?.takeIf { it.size == 32 } ?: throw Refused("--recovery-pubkey must be a 32-byte key in base64url")

@@ -208,6 +208,24 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         kotlinx.atomicfu.locks.synchronized(marksLock) { waitingForCard += origin }
     }
 
+    /** Runs at a held try just before its rules wait for the card ([runOver]); tests land a verify there with it. */
+    internal var beforeWaiting: (suspend (origin: String) -> Unit)? = null
+
+    /** An origin whose card verified while its held run went to wait: taken up when that run ends ([startIfOwed]). */
+    @kotlin.concurrent.Volatile
+    private var retakeFor: String? = null
+
+    /**
+     * [origin]'s card read again now, within one request's limit: true only when it verifies against a pin in force. Every
+     * read that does not verify makes the next verify a new one, so what waits for the card is told of it ([cardVerified]).
+     * Used right before a count ([runOver]) and by the completion of a counted copy ([countedRead]).
+     */
+    private suspend fun cardVerifiesNow(origin: String): Boolean {
+        if (pinOutOfForce(origin)) return false
+        withTimeoutOrNull(requestMs) { app.trust.refresh(origin) } ?: return false
+        return !pinOutOfForce(origin) && app.trust.checkedHere(origin)
+    }
+
     /**
      * True when [origin]'s pin is not in force now (a fork recorded, a damaged pin, a move not finished): its card does
      * not verify, as with a withheld one, so a removal's try that meets it waits for the card ([runOver]) instead of
@@ -226,6 +244,8 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         if (!waited) return
         app.scope.launch {
             app.policies.fetch(app.clientFor(origin), app.engine.clock())
+            // A copy counted earlier whose removal waited for the card: the read of the rules that completes it, now.
+            if (marks.marks().any { it.origin == origin && it.count != null }) atStart()
             app.publish()
         }
     }
@@ -257,6 +277,10 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         // A run that returned because another opening took the account hands the removal to that opening once it has
         // ended. Only a new opening is handed anything, so a run that ends owing for any other reason starts none.
         job.invokeOnCompletion {
+            retakeFor?.let { o ->
+                retakeFor = null
+                cardVerified(o)
+            }
             if (!handOver) return@invokeOnCompletion
             handOver = false
             val from = handOverFrom
@@ -419,7 +443,7 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         // The card does not verify at this moment: its pin not in force (forked, damaged, a move not finished), or a card
         // served that does not verify read since it last verified (the card check's own record and the engine's reads; no
         // request is made here), even when a later read got no answer. A card that was only unreadable in this run, after
-        // one verified in it, is not this: an offline device counts as before.
+        // one verified in it, is not this; the count is then held by the card's read right before it, as below.
         fun cardNotVerifiedNow(): Boolean = pinOutOfForce(origin) || app.keeper.cardHeldNow(origin)
         // An answer that met a card that does not verify at the try: held back by the card check; refused because the pin
         // left force (the check's own fork refusal, or a fork, damage or move found meanwhile); or a try that ended with no
@@ -583,6 +607,14 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
             if (out != null) read.content?.let { c -> withTimeoutOrNull(requestMs) { c.settled() } }
         }
         currentCoroutineContext().ensureActive()
+        // A count rests on the server's card verified right before it, read once more now (one request per run that
+        // would count; none where the try is already held): an answerer that was not the pinned server cannot count or
+        // remove on the word of a card that verified earlier in this start. Read before the lift below, so that a lift
+        // recorded meanwhile is still seen.
+        val cardReadNow = heldForCard || cardVerifiesNow(origin)
+        // Whether the card stood verified just after a read that did not verify: a verify after it is a new one.
+        val checkedAfterRead = !cardReadNow && app.trust.checkedHere(origin)
+        currentCoroutineContext().ensureActive()
         // The policy was lifted while the attempt ran (a later read allows the copy): nothing is wiped or said on the
         // strength of the old policy; the copy is used again.
         if (app.policies.get(origin)?.offlineCacheAllowed == true) {
@@ -603,10 +635,21 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         // here: a card route the server answered with a refusal, a try that made no request carrying a credential, a
         // session its server ended. Nothing yet proves that the rules came from the pinned server, so nothing is counted
         // or removed on its word. A device with no answer at all never comes here (the run's own read of the rules got
-        // none); a server whose card verified in this start gets its one try and the true count.
-        if (!heldForCard && !app.trust.cardVerifiedThisStart(origin)) heldForCard = true
+        // none); a server whose card verified in this start gets its one try and the true count, on its card read again
+        // right before the count.
+        val noCardThisStart = !heldForCard && !app.trust.cardVerifiedThisStart(origin)
+        if (noCardThisStart) heldForCard = true
+        // And so does a try whose card, read right before the count, did not verify: no answer, a card that does not
+        // verify, or a pin no longer in force. The copy stays, closed for writing, until a card verifies, however long.
+        val cardNotReadNow = !heldForCard && !cardReadNow
+        if (cardNotReadNow) heldForCard = true
         if (heldForCard) {
+            beforeWaiting?.invoke(origin)
             waitForCard(origin)
+            // A card that verified on another thread after the check above and before the wait found nothing waiting
+            // ([cardVerified]) and is not told again: taken up once this run has ended ([startIfOwed]).
+            if (noCardThisStart && app.trust.cardVerifiedThisStart(origin)) retakeFor = origin
+            if (cardNotReadNow && !checkedAfterRead && !pinOutOfForce(origin) && app.trust.checkedHere(origin)) retakeFor = origin
             app.publish()
             return
         }
@@ -758,6 +801,11 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
             withTimeoutOrNull(requestMs) { app.policies.fetch(app.clientFor(origin), app.engine.clock()) }?.let { origin to it }
         }
         if (answers.isEmpty()) return
+        // A rule that still forbids the copy completes its removal only on a card of that server verified in this start:
+        // where none has, the card is read now (one request, outside the lock); no answer or no verify leaves the mark.
+        for ((origin, fresh) in answers) {
+            if (!fresh.offlineCacheAllowed && !app.trust.cardVerifiedThisStart(origin)) cardVerifiesNow(origin)
+        }
         lock.hold { decideCounted(answers) }
         app.publish()
     }
@@ -772,7 +820,9 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
                     else -> when (jumpFirst(m.origin, m.userId, fresh.lastJumpRev)) {
                         JumpFirst.STOPPED -> forget(m.origin, m.userId)
                         JumpFirst.CANNOT_TELL -> {}
-                        JumpFirst.NOT_ABOVE -> wipeCounted(m)
+                        // An answer alone, with no card verified in this start, may pre-empt a lift the server made
+                        // since the count: the mark stays, and the card's verify reads the rules again ([cardVerified]).
+                        JumpFirst.NOT_ABOVE -> if (app.trust.cardVerifiedThisStart(origin)) wipeCounted(m) else waitForCard(origin)
                     }
                 }
             }

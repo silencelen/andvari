@@ -217,6 +217,20 @@ class RestoredStopForgetServerTest {
     }
 
     @Test
+    fun aCopyThatIsNotStoppedWithAChangeWaitingOffersTheBackupUnderItsOwnLineOnlyWithTheWayToIt() {
+        val (api, _) = unlocked()
+        api.offlineSave("Shop")
+        val check = api.check()
+        assertFalse(check.restoredStop)
+        assertTrue(check.needsConfirmation)
+        assertEquals(listOf("FORGET_UNSENT_KEEP_BACKUP", "RESTORED_UNSENT_ONE"), keys(check).map { it.name }, "its line first, the count last")
+        assertTrue(forgetCheckLines(check).second, "the backup is offered under the first line")
+        val shut = forgetCheckLines(check, contentOpen = false)
+        assertEquals(listOf("RESTORED_UNSENT_ONE"), shut.first.map { it.key.name }, "no line over a way that is not drawn")
+        assertFalse(shut.second)
+    }
+
+    @Test
     fun aForgettingTheQuestionTakesBackSaysNothingAndShowsTheQuestionAgain() {
         val (api, m) = unlocked()
         api.stops(m)
@@ -260,7 +274,7 @@ class RestoredStopForgetServerTest {
     @Test
     fun theButtonDrawsTheLinesFromTheCheckItReadsAndConfirmsThatCheck() {
         val button = src("EntryScreens.kt").substringAfter("internal fun ForgetServerButton(").substringBefore("\n}\n")
-        assertTrue("forgetCheckLines(check)" in button && "model.api.instance.forgetServerCheck(instance)" in button)
+        assertTrue("forgetCheckLines(check, " in button && "model.api.instance.forgetServerCheck(instance)" in button)
         assertTrue("lines.forEachIndexed" in button && "ExportKind.BACKUP" in button)
         assertTrue("model.forgetServerRoad(instance, check)" in button)
         assertNull(Regex("""personEnds\(\)""").find(button), "the end is marked in the road, not before the question is answered")

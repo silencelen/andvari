@@ -125,7 +125,6 @@ internal object OutcomeWords {
         SignInAnswer.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first",
         LinkPasswordResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first",
         KitRecoverResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first; nothing was changed",
-        MoveResult.NOT_FINISHED to "the move stands, but this device's data could not be moved yet: try again",
 
         // ---- the operator's panel (the desktop app and the command-line tool; never a phone screen) ----
         OperatorResult.WRONG_PASSWORD to "the master password is wrong",

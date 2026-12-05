@@ -304,6 +304,13 @@ export const FORGET_KEEP = "Keep this server";
  */
 export const FORGET_STOPPED_EXPORT_FIRST = "This browser's copy may hold saves the server no longer has. To keep them, make a backup file before you forget this server: open the copy in this browser with the button above, then export it. The file holds your items, but not their attached files. Forgetting this server then removes the copy from this browser. Nothing is sent to the server.";
 /**
+ * The first click of "Forget this server" on the fork card, where this browser keeps a session whose copy is NOT
+ * stopped after a jump of the server's counter, and changes made here were not sent (or this browser can't tell). The
+ * copy can be opened here read-only with the button above it. Followed by the count line. A stopped copy keeps
+ * {@link FORGET_STOPPED_EXPORT_FIRST}.
+ */
+export const FORGET_FORK_EXPORT_FIRST = "To keep your items as this browser has them, with most of the changes that haven't synced, open the copy with the button above and export a backup file before you forget this server. The file doesn't hold their attached files or edits to a vault you were removed from. Forgetting then removes the copy from this browser, and nothing is sent to the server.";
+/**
  * Approved wording: the first click of "Forget this server" under a damaged record of the server, or a
  * kept session with no record of it, where this browser keeps a session whose copy stopped after a jump of the server's
  * counter. No copy can be opened there. Must say: this browser's copy may hold saves the server no longer has; it can't

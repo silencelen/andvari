@@ -53,12 +53,19 @@ private class ChangedApi(val fake: FakeAppApi) : AppApi by fake {
     /** Called as the engine answers a forgetting, before the answer is handed back. */
     var onForget: () -> Unit = {}
 
-    fun asked(): Int = followed.size + accepted.size + notNow.size + forgot.size + forgotOther.size
+    val finished = ArrayList<io.silencelen.andvari.core.app.UnfinishedMove>()
+
+    fun asked(): Int = followed.size + accepted.size + notNow.size + forgot.size + forgotOther.size + finished.size
 
     override val instance: InstanceApi = object : InstanceApi by fake.instance {
         override suspend fun followMove(card: InstanceCardState.Moved): MoveResult {
             followed += card
             return if (replaced) MoveResult.DONE else fake.instance.followMove(card)
+        }
+
+        override suspend fun finishMove(move: io.silencelen.andvari.core.app.UnfinishedMove): MoveResult {
+            finished += move
+            return fake.instance.finishMove(move)
         }
 
         override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult {

@@ -270,13 +270,12 @@ fun Application.andvariModule(s: Services) {
         }
     }
 
-    // The janitor (spec 03 §11.1): once a few minutes after boot, then daily at 04:30 local time.
+    // The janitor (spec 03 §11.1): the boot sweep a few minutes after start, then the whole sweep at 04:30 local time
+    // or, on a server never up then, after an hour of real uptime once the last whole sweep is 20 hours old. All
+    // waits are real time in this process ([JanitorSchedule]), so restarts under a clock that jumped cannot move the
+    // paced purge time faster than about once a day.
     if (s.backgroundWorkers) launch(Dispatchers.IO) {
-        delay(300.seconds)
-        while (true) {
-            runCatching { s.janitor.sweep() }.onFailure { environment.log.warn("janitor sweep failed", it) }
-            delay(msUntilNextDaily(4, 30))
-        }
+        JanitorSchedule(s.clock, s.db, s.janitor, warn = { m, e -> environment.log.warn(m, e) }).run()
     }
 
     // Metrics the operator's alerts key on (spec 03 §8, §11.1, §14.5).
@@ -285,6 +284,8 @@ fun Application.andvariModule(s: Services) {
     s.metrics.gauge("andvari.vaults.purge.overdue", s) { sv ->
         sv.db.read { c -> c.count("SELECT COUNT(*) FROM vaults WHERE deletedAt IS NOT NULL AND purgedAt IS NULL AND purgeAt<?", sv.clock.now() - 2 * Clock.DAY_MS).toDouble() }
     }
+    // The opposite fault: the host's clock ran ahead of the janitor's paced purge time at its last sweep.
+    s.metrics.gauge("andvari.janitor.clock.ahead.seconds", s) { sv -> sv.janitor.clockAheadMs / 1000.0 }
 
     // Attachment orphan GC (spec 02 §6): hourly.
     if (s.backgroundWorkers) launch(Dispatchers.IO) {
@@ -451,8 +452,7 @@ private class BodilessHead(private val original: OutgoingContent) : OutgoingCont
 }
 
 /** Milliseconds until the next local HH:MM. */
-internal fun msUntilNextDaily(hour: Int, minute: Int, nowMs: Long = System.currentTimeMillis()): Long {
-    val zone = java.time.ZoneId.systemDefault()
+internal fun msUntilNextDaily(hour: Int, minute: Int, nowMs: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long {
     val nowZ = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
     var next = nowZ.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
     if (!next.isAfter(nowZ)) next = next.plusDays(1)

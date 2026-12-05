@@ -48,6 +48,11 @@ private class EveryPageRecorder(val fake: FakeAppApi) : AppApi by fake {
             return fake.instance.followMove(card)
         }
 
+        override suspend fun finishMove(move: io.silencelen.andvari.core.app.UnfinishedMove): MoveResult {
+            others += move
+            return fake.instance.finishMove(move)
+        }
+
         override suspend fun acceptKindChange(card: InstanceCardState.KindChanged): PlainResult {
             accepted += card
             return fake.instance.acceptKindChange(card)

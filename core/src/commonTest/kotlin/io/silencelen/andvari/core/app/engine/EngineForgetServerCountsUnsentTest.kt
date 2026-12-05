@@ -90,7 +90,8 @@ class EngineForgetServerCountsUnsentTest {
         assertNull(check.unsentChanges, "unknown, never none")
         assertTrue(check.needsConfirmation)
         assertNotNull(check.countLine)
-        assertFalse(check.backupOffered)
+        // The kept account's vault is open, so its own changes can be kept in a backup file first.
+        assertTrue(check.backupOffered)
         assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, e.app.instance.forgetServer(instance))
         assertFalse(name2 in e.files.deleted, "the other account's copy stays")
         assertFalse(e.cacheName() in e.files.deleted, "and the kept account's own")
@@ -168,15 +169,18 @@ class EngineForgetServerCountsUnsentTest {
         assertEquals(CopyKey.FORGET_SERVER_UNSENT_UNKNOWN, open.countLine?.key)
     }
 
-    /** A healthy copy with one change waiting: the number and its line are what they were. */
+    /**
+     * A healthy copy with one change waiting, open: the number and its line are what they were, and the backup file is
+     * offered first under its own line, since the forgetting deletes that change.
+     */
     @Test fun aHealthyCopyWithOneChangeWaitingGivesTheNumberAndItsLine() = runBlocking<Unit> {
         val e = oneWaiting()
         val check = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
         assertFalse(check.restoredStop)
         assertEquals(1, check.unsentChanges)
         assertEquals(CopyKey.RESTORED_UNSENT_ONE, check.countLine?.key)
-        assertNull(check.restoredLine)
-        assertFalse(check.backupOffered)
+        assertEquals("FORGET_UNSENT_KEEP_BACKUP", check.restoredLine?.key?.name)
+        assertTrue(check.backupOffered)
     }
 
     /** A stopped copy with two changes waiting, open: the number, its line with the number, and the backup file. */

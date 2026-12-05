@@ -282,6 +282,8 @@ class ForgetServerCheck internal constructor(
      * vault is not open, and no other copy is held or stopped there, so unlocking tells the count.
      */
     internal val onlyLockHidesCount: Boolean = false,
+    /** The kept account's vault at that server is open here, stopped or not, so a backup file can be made now. */
+    internal val keptOpen: Boolean = false,
 ) {
     /**
      * The forgetting needs the person's confirmation of this check: a copy there is stopped, or changes not sent would go
@@ -289,11 +291,23 @@ class ForgetServerCheck internal constructor(
      */
     val needsConfirmation: Boolean get() = restoredStop || unsentChanges != 0
 
-    /** Where [restoredStop], first: [CopyKey.RESTORED_KEEP_SAVES_FORGET], the question about a backup file; null otherwise. */
-    val restoredLine: CopyLine? get() = if (restoredStop) CopyLine.of(CopyKey.RESTORED_KEEP_SAVES_FORGET) else null
+    /**
+     * First, the question about a backup file: where [restoredStop], [CopyKey.RESTORED_KEEP_SAVES_FORGET]; otherwise, where
+     * [backupOffered], [CopyKey.FORGET_UNSENT_KEEP_BACKUP]; null otherwise.
+     */
+    val restoredLine: CopyLine?
+        get() = when {
+            restoredStop -> CopyLine.of(CopyKey.RESTORED_KEEP_SAVES_FORGET)
+            backupOffered -> CopyLine.of(CopyKey.FORGET_UNSENT_KEEP_BACKUP)
+            else -> null
+        }
 
-    /** Where [restoredStop] and the vault is open: "Export an encrypted backup" is offered under [restoredLine]. */
-    val backupOffered: Boolean get() = restoredStop && open
+    /**
+     * "Export an encrypted backup" is offered under [restoredLine]: where [restoredStop], while the stopped vault is open;
+     * otherwise where the forgetting would delete changes not sent (or cannot tell) and the kept account's vault is open
+     * there, a copy stopped for good by a change of the server's identity among them. A choice before the yes, never a bar.
+     */
+    val backupOffered: Boolean get() = if (restoredStop) open else keptOpen && unsentChanges != 0
 
     /**
      * Last: what goes with the copies. A count, stopped or not, as the sign-out's check of a stopped copy says it

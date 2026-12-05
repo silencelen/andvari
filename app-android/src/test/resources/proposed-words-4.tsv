@@ -3,7 +3,7 @@ OPERATOR_ACCOUNT_REFUSED	This is the server's admin account. It can only be used
 ITEM_COPY_USERNAME	Copy username
 AUTOFILL_TRUSTED_BROWSER	{0}: trusted to fill in on this device
 AUTOFILL_REMEMBERED_APP	{0}: fills its own logins without asking
-VAULT_LOG_STATE	andvari hasn't checked this vault's history yet, so it can't show who is in it.
+VAULT_LOG_STATE	andvari hasn't checked this vault yet, so it can't show who is in it.
 LINK_MINUTES	{0} minutes
 UNLOCK_NOT_FINISHED	The unlock didn't finish, so nothing was opened. Unlock again.
 STORAGE_BYTES	Space: {0} of {1}

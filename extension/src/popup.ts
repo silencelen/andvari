@@ -13,7 +13,7 @@ import { bioUnlockErrorCopy, CARD_COPY_FAILED, CARD_DUPLICATE_FIELDS, cardFillOf
 import * as T from "./copy";
 import { fillApproved } from "./errors";
 import { ACCOUNT_REMEMBERED, FORGET_EARLIER_CONFIRM, FORGET_EARLIER_CONFIRM_BUTTON, FORGET_EARLIER_DONE, FORGET_EARLIER_FAILED, FORGET_EARLIER_NOT_OFFERED, FORGET_EARLIER_OFFER, FORGET_EARLIER_OPEN, FORGET_EARLIER_READ_FIRST } from "./errors";
-import { capturesLostLine, COUNT_UNKNOWN, forgetUnsavedLine, unsavedArmStep, unsavedCapturesLine } from "./unsavedarm";
+import { capturesLostLine, COUNT_UNKNOWN, FORGET_SECOND_STEP_AFTER_MS, forgetUnsavedLine, unsavedArmStep, unsavedCapturesLine } from "./unsavedarm";
 import { wrongVaultLine } from "./itemhome";
 import { clearLiveMsg, messageBlocks, renderBlocks, setLiveMsg, setLiveMsgBlocks } from "./livemsg";
 import { send, type CardItem, type MatchItem, type Req, type Res, type ServerBlockWire, type UnlockNotice } from "./messages";
@@ -1623,12 +1623,7 @@ function showSignInNotice(notice: UnlockNotice | undefined): void {
 
 /* ---- "Forget the earlier account on this device": at the refusal, two steps ---- */
 
-/**
- * The second step is taken only from a press (or, where no press came with the click, a click) this long after the
- * confirmation stood on the screen: a double click, two clicks in one turn or a held key never pass both steps before the
- * confirmation could be read, and a click from assistive technology, which comes with no press, still can.
- */
-const FORGET_SECOND_STEP_AFTER_MS = 1000;
+// The second step is taken only from a press begun FORGET_SECOND_STEP_AFTER_MS (unsavedarm.ts) after the confirmation stood.
 /** The worker is pinged this often while the confirmation stands, so the offer, kept in its memory, is not lost while the
  *  person reads (an idle worker is stopped after about thirty seconds); the ping is the passive `status`. */
 const FORGET_KEEPALIVE_MS = 15_000;

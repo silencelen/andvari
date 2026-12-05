@@ -151,8 +151,11 @@ class OperatorTest {
         }
         // The owner still fetches the tombstone log, marked purged.
         assertTrue(c.call(HttpMethod.Get, "/api/v1/vaults/$vaultId/log", token = Regex("\"accessToken\":\"([^\"]+)\"").find(c.call(HttpMethod.Post, "/api/v1/auth/login", a.loginBody(deviceId = a.deviceId)).bodyAsText())!!.groupValues[1]).bodyAsText().contains("\"purged\""))
-        clock.advance(366 * Clock.DAY_MS)
-        s.janitor.sweep()
+        // A year passes with the janitor's daily sweeps (a single jump of the clock is paced, see JanitorPacedClockTest).
+        repeat(366) {
+            clock.advance(Clock.DAY_MS)
+            s.janitor.sweep()
+        }
         s.db.read { db ->
             assertEquals(0L, db.count("SELECT COUNT(*) FROM vault_log WHERE vaultId=?", vaultId))
             assertEquals(1L, db.count("SELECT COUNT(*) FROM vaults WHERE vaultId=?", vaultId))
