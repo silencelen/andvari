@@ -57,6 +57,9 @@ enum class IphoneInputKind(internal val secret: Boolean) {
 
     /** A secret that is shown as typed: no correction, no suggestions, not learned. */
     NO_LEARN(true),
+
+    /** What is typed to find something: the default keyboard, no autofill hint, no correction, no capitals. */
+    SEARCH(false),
 }
 
 /**
@@ -67,6 +70,14 @@ enum class IphoneInputKind(internal val secret: Boolean) {
  * [fileMark]: goes up each time a run of a press hands its form a file to save (0 while none ever did); when it changes,
  * Swift calls [takeFile] once and offers the file it gets to be saved. Every list read after the file began to wait
  * carries the same number, and any of them may take it.
+ *
+ * [pageMark] tells which page the list draws, for where Swift shows a page from its top: it differs between any two
+ * pages a person would call different (the vault's list, its Settings, an item's page, an editor, the Trash, the
+ * sharing pages, the first screens, each screen before sign-in), also where two of them share one [screenKey], and it is
+ * the same for every drawing of one page: while a person types, while the clock ticks, when a notice or a question comes
+ * or goes, when a card of the page opens or closes, when the list is searched or filtered, when an item is added or
+ * removed. It is made of the screen key and, where a page names itself in its build ([IphoneForm.page]), that fixed
+ * name; it carries nothing of a person's data, so the pages of two items share one mark.
  */
 class IphoneRowList internal constructor(
     val screenKey: String,
@@ -75,6 +86,7 @@ class IphoneRowList internal constructor(
     val backRefused: Boolean,
     val keepAwake: Boolean,
     val fileMark: Int,
+    val pageMark: String,
     private val take: () -> IphoneFile?,
 ) {
     /**

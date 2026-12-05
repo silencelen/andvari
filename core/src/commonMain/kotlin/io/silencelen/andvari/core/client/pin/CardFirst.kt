@@ -77,8 +77,10 @@ class CardFirst(private val lendRead: Boolean = false, private val trust: () -> 
             synchronized(refusedLock) { refused[origin] = verdict }
             // A fork stops the origin. Anything else is answered as no answer, nothing of it having left: the copy stays
             // usable, a change waits on the device as it does offline, and the next request checks again (§4.6 step 2).
+            // Marked held for the card, unlike a card that could not be fetched (above): a caller that would count the
+            // request as never sent (a removal's one try) waits for the card instead.
             if (status is CardStatus.Fork) WireResult.Refused(0, WireError(ORIGIN_STOPPED, "the server's identity card does not verify ($verdict): nothing is sent"))
-            else WireResult.NoAnswer(NoAnswerKind.TRANSPORT, neverLeft = true)
+            else WireResult.NoAnswer(NoAnswerKind.TRANSPORT, neverLeft = true, heldForCard = true)
         }
     }
 

@@ -115,6 +115,8 @@ jobs:
         run: |
           set -euo pipefail
           APP="$RUNNER_TEMP/app.xcarchive/Products/Applications/Andvari.app"
+          # The app reads the public instance's spec from its bundle's root (app-ios/scripts/prepare.sh copies it there).
+          cmp -s spec/public-instance.json "$APP/public-instance.json" || { echo "the app's public-instance.json is missing or differs from spec/public-instance.json"; exit 1; }
           # Safari needs the extension's files at the bundle root; a build that nests them still signs and uploads.
           for f in manifest.json background.js content.js popup.html popup.js kdf-worker.js icons/icon128.png; do
             test -f "$APP/PlugIns/AndvariSafari.appex/$f" || { echo "missing from Safari appex root: $f"; exit 1; }

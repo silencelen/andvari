@@ -5,9 +5,9 @@ package io.silencelen.andvari.app.trust
  * flagged. The walks' assertions are of what the screen must say; this only lets a reader follow them step by step.
  */
 internal object WalkPrint {
-    private val bare = setOf(Placeholder.TROUBLE, Placeholder.REFUSAL)
+    private val bare = setOf(Placeholder.REFUSAL)
 
-    /** A line the phone draws with no words for its result: the trouble or the refusal without wording. */
+    /** A line the phone draws with no words for its result: the refusal without wording. */
     fun isBare(t: UiText?): Boolean = (t as? UiText.Ph)?.placeholder in bare
 
     fun draws(step: String, lines: List<UiText?>) {

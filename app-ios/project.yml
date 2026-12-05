@@ -38,6 +38,8 @@ targets:
     platform: iOS
     sources:
       # The two entitlements files are only named by CODE_SIGN_ENTITLEMENTS below: never a resource of the app.
+      # The folder also holds the public instance's spec, copied in by scripts/prepare.sh: the app reads it from the
+      # root of its bundle, where Xcode puts a plain file of this folder.
       - path: Andvari
         excludes: ["Andvari.entitlements", "Andvari-Debug.entitlements"]
     dependencies:

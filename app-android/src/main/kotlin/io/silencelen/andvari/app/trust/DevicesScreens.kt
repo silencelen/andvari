@@ -255,7 +255,14 @@ internal fun DeviceLinkHostView(model: TrustModel, s: AppSnapshot, account: Acco
         is DeviceLinkHost.Approvable -> {
             var password by remember(host) { mutableStateOf("") }
             DisposableEffect(host) { onDispose { password = "" } }
-            Say(UiText.ph(Placeholder.DEVICE_LINK_APPROVE, host.deviceName, host.platform.wireName))
+            // The line names the fingerprint-or-face press only where that press is drawn below.
+            Say(
+                UiText.ph(
+                    if (host.biometricsOffered) Placeholder.DEVICE_LINK_APPROVE_OR_BIOMETRIC else Placeholder.DEVICE_LINK_APPROVE,
+                    host.deviceName,
+                    host.platform.wireName,
+                ),
+            )
             // §4.4: a screen that asks for the master password names the account and the instance.
             MasterPasswordField(s, password) { password = it }
             SaidIn(model, s, DEVICE_LINK_SECTION)

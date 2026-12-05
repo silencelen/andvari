@@ -143,8 +143,21 @@ sealed class WireResult<out T> {
         var neverLeft: Boolean = false
             private set
 
+        /**
+         * True only when the request was held back on this device by the check of the server's identity card
+         * ([io.silencelen.andvari.core.client.pin.CardFirst]): a card was served and did not verify against the pin, so
+         * nothing that carries a credential may go yet. The network answered; the request waits for the card, not for a
+         * connection. Always with [neverLeft]. Not part of equality.
+         */
+        var heldForCard: Boolean = false
+            private set
+
         internal constructor(kind: NoAnswerKind, neverLeft: Boolean) : this(kind) {
             this.neverLeft = neverLeft
+        }
+
+        internal constructor(kind: NoAnswerKind, neverLeft: Boolean, heldForCard: Boolean) : this(kind, neverLeft || heldForCard) {
+            this.heldForCard = heldForCard
         }
     }
 }

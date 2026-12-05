@@ -59,7 +59,7 @@ class J7RotationDuringRequestTest {
             val ah = s.device("alice laptop")
             val reg = Steps.registerThrough(ah, s.origin, Steps.enrolLink(s), "alice@example.org", trustGate = true)
             val settings = ah.recoverySettings(ah.session(s.origin)!!)
-            assertIs<Reauthed.Done<*>>(settings.setPosture(RecoveryChoiceKind.OPERATOR, settings.operatorOffer()!!, true, Steps.PASSWORD.toCharArray()))
+            assertIs<Reauthed.Done<*>>(settings.setPosture(RecoveryChoiceKind.OPERATOR, settings.journeyOfferOnceItComes(), true, Steps.PASSWORD.toCharArray()))
 
             // Alice's request is open (verified, holding) on a new device.
             val d = s.device("alice new phone")

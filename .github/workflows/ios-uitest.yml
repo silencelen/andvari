@@ -67,6 +67,7 @@ jobs:
           path: |
             core/build/bin/iosSimulatorArm64/releaseFramework
             app-ios/AndvariSafari/web
+            app-ios/Andvari/public-instance.json
             server/build/libs/andvari-server.jar
             tools/uitest-seed/build/libs/andvari-uitest-seed.jar
             tools/andvari-cli/build/install/andvari-cli/bin
@@ -107,6 +108,7 @@ jobs:
           path: |
             core/build/bin/iosSimulatorArm64/releaseFramework
             app-ios/AndvariSafari/web
+            app-ios/Andvari/public-instance.json
             server/build/libs/andvari-server.jar
             tools/uitest-seed/build/libs/andvari-uitest-seed.jar
             tools/andvari-cli/build/install/andvari-cli/bin

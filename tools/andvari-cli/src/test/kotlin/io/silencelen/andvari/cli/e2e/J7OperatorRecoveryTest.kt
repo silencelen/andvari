@@ -18,7 +18,6 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -44,7 +43,7 @@ class J7OperatorRecoveryTest {
 
             // Operator recovery turned on from Settings.
             val settings = ah.recoverySettings(ah.session(s.origin)!!)
-            val offer = assertNotNull(settings.operatorOffer(), "a private card with a recovery key offers operator recovery")
+            val offer = settings.journeyOfferOnceItComes()
             val on = settings.setPosture(RecoveryChoiceKind.OPERATOR, offer, understood = true, password = Steps.PASSWORD.toCharArray())
             assertEquals("operator", assertIs<Reauthed.Done<*>>(on, "operator recovery on: $on").value.let { (it as io.silencelen.andvari.core.client.state.RecoveryRecord).posture })
 

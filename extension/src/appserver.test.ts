@@ -2,8 +2,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { APP_SERVER_REQUEST, appServerToAdopt, appServerToForget, askAppServer, askAppServerDetailed, nativeSender, parseAppServerReply } from "./appserver.ts";
+import * as appserver from "./appserver.ts";
 
 const HOME = "https://home.example";
+
+test("every native-message call names the iPhone app's id, and that id is spec/public-instance.json's ios.bundleId", () => {
+  const spec = JSON.parse(readFileSync(new URL("../../spec/public-instance.json", import.meta.url), "utf8")) as { ios: { bundleId: string } };
+  assert.equal((appserver as { IOS_APP_BUNDLE_ID?: unknown }).IOS_APP_BUNDLE_ID, spec.ios.bundleId);
+  let calls = 0;
+  for (const file of ["./background.ts", "./popup.ts"]) {
+    const text = readFileSync(new URL(file, import.meta.url), "utf8");
+    const found = [...text.matchAll(/nativeSender\([^)]*\)/g)].map((m) => m[0]);
+    assert.ok(found.length > 0, `${file} has no native-message call`);
+    for (const call of found) assert.match(call, /, IOS_APP_BUNDLE_ID\)$/, `${file}: ${call}`);
+    calls += found.length;
+  }
+  assert.equal(calls, 5);
+});
 
 test("the handler's reply: an origin, an explicit null, or nothing usable", () => {
   assert.deepEqual(parseAppServerReply({ ok: true, type: "appServer", url: HOME }), { kind: "set", url: HOME });

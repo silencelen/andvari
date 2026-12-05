@@ -55,7 +55,7 @@ class AccountJourneyTest {
         val code = assertIs<EntryScreen.SignUpCode>(api.snapshot.entry, "sign-up result: ${m.said.value?.result}")
         m.run({ entry.verifySignUpCode(code, "000000") })
         assertEquals(CodeResult.WRONG_CODE, m.saidOn(api.snapshot)?.result)
-        assertTrue(assertNotNull(m.saidOn(api.snapshot)).text.isPlaceholder)
+        assertEquals(OutcomePageWords.words[CodeResult.WRONG_CODE], assertNotNull(m.saidOn(api.snapshot)).text.shown())
         m.run({ entry.verifySignUpCode(code, api.script.emailCode) })
         val form = assertIs<EntryScreen.CreateAccount>(api.snapshot.entry)
         assertEquals("new@example.com", form.fixedEmail)
@@ -149,7 +149,7 @@ class AccountJourneyTest {
         assertEquals("Master password for ${FakeScenes.EMAIL} on ${label.name} (${label.origin})", signInTitle(screen, FakeScenes.EMAIL).shown())
         m.run({ entry.submitSignIn(screen, FakeScenes.EMAIL, FakeScenes.PASSWORD) })
         assertTrue(api.snapshot.phase == AppPhase.UNLOCKED || api.snapshot.entry is EntryScreen.Kit, "signed in: ${m.said.value?.result}")
-        assertTrue(UiText.forResult(SignInAnswer.OPERATOR_NEEDS_COMPUTER, 0)!!.isPlaceholder, "GAP: the operator refusal has no sentence yet")
+        assertEquals(OutcomePageWords.words[SignInAnswer.OPERATOR_NEEDS_COMPUTER], UiText.forResult(SignInAnswer.OPERATOR_NEEDS_COMPUTER, 0)!!.shown(), "the operator refusal says the table's words")
     }
 
     @Test

@@ -12,6 +12,13 @@ import { canonicalizeServerUrl } from "./serverurl.ts";
  * LEAF module: no chrome import, so `node --test` loads it directly. The worker passes the native-message call in.
  */
 
+/**
+ * The iPhone app's bundle id, the application every native-message call names. It is `ios.bundleId` of
+ * `spec/public-instance.json` (appserver.test.ts pins it there). Safari routes a native message to the containing app's
+ * extension handler whatever this says.
+ */
+export const IOS_APP_BUNDLE_ID = "com.andvaripass.app";
+
 /** The one native message the extension sends. */
 export const APP_SERVER_REQUEST = { type: "appServer" } as const;
 

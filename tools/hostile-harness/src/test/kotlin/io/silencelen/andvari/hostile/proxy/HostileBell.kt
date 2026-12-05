@@ -242,6 +242,7 @@ class HostileBell : AutoCloseable {
         return HttpClient(Java) {
             install(HttpTimeout) { requestTimeoutMillis = 60_000; connectTimeoutMillis = 10_000 }
             expectSuccess = false
+            install(io.silencelen.andvari.cli.e2e.FailedSends.plugin)
             install(createClientPlugin("bell-redirect") {
                 onRequest { req, _ ->
                     val port = req.url.port.takeIf { it != 0 } ?: req.url.protocol.defaultPort

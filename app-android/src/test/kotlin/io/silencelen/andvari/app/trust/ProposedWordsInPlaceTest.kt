@@ -98,6 +98,51 @@ class ProposedWordsInPlaceTest {
         assertEquals(tooWeak.replace("{0}", "fair"), UiText.ph(Placeholder.valueOf("STRENGTH_TOO_WEAK"), "fair").shown())
     }
 
+    /** The third set: the filling messages and the line above the approval of a new device. */
+    private val third: List<Pair<String, String>> =
+        File("src/test/resources/proposed-words-5.tsv").readText(Charsets.UTF_8).split('\n').filter { it.isNotEmpty() }.map {
+            val tab = it.indexOf('\t')
+            it.substring(0, tab) to it.substring(tab + 1)
+        }
+
+    @Test
+    fun everyLineOfTheThirdSetCarriesTheProposedWordsByteForByte() {
+        assertEquals(9, third.size, "one fixture row per line put in")
+        for ((name, words) in third) {
+            val p = assertNotNull(entry(name), name)
+            assertTrue(words.toByteArray(Charsets.UTF_8).contentEquals(p.words?.toByteArray(Charsets.UTF_8)), name)
+            assertFalse(UiText.ph(p, "Pixel", "android").isPlaceholder, name)
+        }
+    }
+
+    @Test
+    fun theApprovalNamesTheDeviceAndThePressesOnShow() {
+        val withPassword = assertNotNull(entry("DEVICE_LINK_APPROVE")?.words)
+        val withFace = assertNotNull(entry("DEVICE_LINK_APPROVE_OR_BIOMETRIC")?.words)
+        for (p in listOf("DEVICE_LINK_APPROVE", "DEVICE_LINK_APPROVE_OR_BIOMETRIC")) {
+            val shown = UiText.ph(Placeholder.valueOf(p), "Pixel", "android").shown()
+            assertTrue("Pixel (android)" in shown && '{' !in shown, shown)
+        }
+        assertTrue(withFace != withPassword)
+        val screen = File("src/main/kotlin/io/silencelen/andvari/app/trust/DevicesScreens.kt").readText()
+        assertTrue(
+            Regex("""if \(host\.biometricsOffered\) Placeholder\.DEVICE_LINK_APPROVE_OR_BIOMETRIC else Placeholder\.DEVICE_LINK_APPROVE,""")
+                .containsMatchIn(screen),
+            "the line with the fingerprint-or-face press stands where that press is drawn",
+        )
+    }
+
+    @Test
+    fun linesThePageSaysShouldNotExistAreGone() {
+        for (name in listOf(
+            "RESERVED_COPY", "TROUBLE", "PUNYCODE_CAUTION", "HTTP_CAUTION", "RECOVERY_CHOICE_SELECTED",
+            "TAKEOVER_BODY_SHOWN", "ACCOUNT_ID", "PASSWORD_CHANGED_QUICK_UNLOCK",
+        )) assertNull(entry(name), name)
+        val settings = File("src/main/kotlin/io/silencelen/andvari/app/trust/SettingsScreens.kt").readText()
+        val changed = settings.substringAfter("fun passwordChangedLines(").substringBefore("\n)\n")
+        assertTrue("quickUnlockStateLine(account.quickUnlock)" in changed, "quick unlock's own state line still says it")
+    }
+
     @Test
     fun thePreparingLineGetsTheBarePercentSoThePercentSignIsSaidOnce() {
         val words = rows.single { it.first == "PROVING_WORK" }.second

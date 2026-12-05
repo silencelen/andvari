@@ -40,6 +40,8 @@ internal object IphoneKitRows {
     /** The kit made with the vault open, under [key]. */
     fun vault(form: IphoneForm, model: IphoneTrustModel, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow> = { it }): IphoneRowList =
         form.list(key, false, false, false) {
+            // The key is the vault list's: the page names itself.
+            form.page("kit")
             val s = now()
             frame(rows(form, model, VAULT, s, s.account?.kit?.takeIf { s.phase == AppPhase.UNLOCKED }, actions))
         }

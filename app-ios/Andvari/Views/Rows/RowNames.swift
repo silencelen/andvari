@@ -58,6 +58,8 @@ enum RowNames {
     static var kindNewPassword: IphoneInputKind { IphoneInputKind.theNewPassword }
     /// Kotlin's `NO_LEARN`; other likely spelling: `.no_learn`.
     static var kindNoLearn: IphoneInputKind { IphoneInputKind.noLearn }
+    /// Kotlin's `SEARCH`: what is typed to find something.
+    static var kindSearch: IphoneInputKind { IphoneInputKind.search }
 
     /// The kinds whose text is a secret: it is never echoed to the shared code, whatever a row says.
     static func isSecret(_ kind: IphoneInputKind) -> Bool {

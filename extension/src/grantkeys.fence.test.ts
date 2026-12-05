@@ -11,7 +11,14 @@ test("Q8 fence: background.ts never opens a grant seal", () => {
   const bg = read("./background.ts");
   assert.ok(!/\bopenSharedGrant\s*\(/.test(bg), "background.ts must not call openSharedGrant");
   assert.ok(!/\bsealOpen\s*\(/.test(bg), "background.ts must not call sealOpen");
-  assert.ok(/adoptVaultKeys\(\{ grants, uvk: s\.uvk \?\? null/.test(bg), "the key map is built by the UVK-wraps-only leaf");
+  assert.ok(/const settleSharedKeys = sharedKeySettler<Session>\(\{/.test(bg), "the keys are settled by the settle leaf");
+  const from = bg.indexOf("const settleSharedKeys = sharedKeySettler<Session>({");
+  const span = bg.slice(from, bg.indexOf("\n});", from));
+  assert.ok(span.includes("judgements: heldJudgements"), "the settle's whole span is read");
+  assert.ok(!/\badopt\s*:/.test(span), "background.ts passes no adopt of its own: the settle keeps the UVK-wraps-only leaf");
+  const settle = read("./sharedsettle.ts");
+  assert.ok(!/\bopenSharedGrant\s*\(|\bsealOpen\s*\(/.test(settle));
+  assert.ok(/const adopt = deps\.adopt \?\? adoptVaultKeys;/.test(settle) && /uvk: s\.uvk \?\? null/.test(settle), "the key map is built by the UVK-wraps-only leaf");
 });
 
 test("Q8 fence: the leaf opens UVK wraps only, and no new dependency", () => {

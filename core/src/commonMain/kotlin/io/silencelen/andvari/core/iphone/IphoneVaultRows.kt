@@ -306,6 +306,7 @@ internal object IphoneVaultRows {
         // The import the content holds open stands first, in place of every other page of the open vault.
         val csvImport = content?.state?.csvImport
         if (content != null && csvImport != null) {
+            form.page("import")
             rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneImportRows.rows(form, content.state, csvImport, actions)
@@ -315,6 +316,7 @@ internal object IphoneVaultRows {
         // The export the content holds open stands next, in place of every other page of the open vault.
         val exporting = content?.state?.exporting
         if (content != null && exporting != null) {
+            form.page("export")
             rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneExportRows.rows(form, exporting, model.exportOpeningNow(), model.exportFileMaking, model.exportFileRuns, actions)
@@ -324,6 +326,8 @@ internal object IphoneVaultRows {
         if (content != null && onShow != null) {
             // An item's page with its editor open: the person types the item's fields there.
             val editing = actions.itemOnShow?.takeIf { it.itemId == onShow.itemId }?.editor != null
+            // One mark for the page of every item, and one for every item's editor: no item's id is in a mark.
+            form.page(if (editing) "item.editor" else "item")
             rows += top(if (editing) CardPresses.OFF else CardPresses.ON)
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneItemRows.rows(form, content, onShow, s.busy, actions)
@@ -333,6 +337,7 @@ internal object IphoneVaultRows {
         // A new item's editor of this opening stands in place of the search, the items and the Add.
         val adding = model.addingOnShow()
         if (content != null && adding != null) {
+            form.page("item.new")
             rows += top(CardPresses.OFF)
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneItemNewRows.rows(form, content, adding, s.busy, actions)
@@ -342,6 +347,7 @@ internal object IphoneVaultRows {
         // The Trash the content holds open stands in place of the search, the items and the Add.
         val trash = content?.state?.trash
         if (content != null && trash != null) {
+            form.page("trash")
             rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += trashRows(form, model, content.state, trash, s, actions)
@@ -352,6 +358,7 @@ internal object IphoneVaultRows {
         // content holds its health view.
         val health = content?.state?.health
         if (content != null && health != null && model.healthOnShow()) {
+            form.page("health")
             rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneHealthRows.rows(form, content.state, health, s, actions)
@@ -360,6 +367,7 @@ internal object IphoneVaultRows {
         // The Settings page of this content stands in place of the search, the items and the Add.
         val account = s.account
         if (content != null && account != null && model.settingsOnShow()) {
+            form.page("settings")
             rows += top(CardPresses.SETTINGS)
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += settingsRows(form, model, account, s, content.state, model.backupSaid, actions)
@@ -367,6 +375,7 @@ internal object IphoneVaultRows {
         }
         // The import's first page of this content stands in place of the search, the items and the Add.
         if (content != null && model.importSourceOnShow()) {
+            form.page("import.source")
             rows += top()
             rows += openVaultLines(form, model, s, content.state, actions)
             rows += IphoneImportRows.sourceRows(form, model.importHelpOpen, model.importSourceSaid, s.busy, actions)
@@ -375,6 +384,7 @@ internal object IphoneVaultRows {
         }
         // The Sharing page of this content stands in place of the search, the items and the Add, drawn from this snapshot.
         if (content != null && account != null && model.sharingOnShow()) {
+            form.page("sharing")
             rows += top()
             // As Android's Sharing screen: a read-only vault is said in its own block on this page, not above it.
             rows += openVaultLines(form, model, s, content.state, actions, readOnlyAbove = false)
@@ -382,6 +392,7 @@ internal object IphoneVaultRows {
             rows += lockPress(form, s, actions)
             return rows
         }
+        form.page("list")
         // The field is what the query is: a list built after the form was dropped (an account's screen came and went)
         // shows an empty field, and the engine's query follows it.
         search(form, model)
@@ -392,7 +403,7 @@ internal object IphoneVaultRows {
         rows += above(form, model, s, actions, CardPresses.ON, state, read)
         rows += openVaultLines(form, model, s, state, actions)
         if (state != null) rows += stateLines(form, model, state, rows.any { it.id == STOPPED }, s, actions)
-        rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.PLAIN, false, false, false, true, null)
+        rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.SEARCH, false, false, false, true, null)
         if (state != null) rows += controlRows(form, model, s, actions)
         if (state != null) rows += vaultRows(form, model, state, vault, s, actions)
         if (state != null && canAdd(state)) rows += addRows(form, model, s, actions)

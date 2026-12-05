@@ -599,11 +599,13 @@ extension UITestCase {
         return row.frame.minY > site.frame.maxY && row.frame.maxY < all.frame.minY
     }
 
-    /// The box of the popup row that carries [name]: the smallest element around it that spans most of the popup.
+    /// The box of the popup row that carries [name]: the smallest element around it that spans nearly the whole
+    /// popup. The bar keeps out the name's own line inside the row, which begins to the right of the row's glyph
+    /// and is about four fifths of the popup wide; the row itself is wider than nine tenths.
     func popupRowBox(_ name: String) -> XCUIElement? {
         let width = popupWebView.frame.width
         let around = safari.webViews.descendants(matching: .other).containing(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
-        return around.filter { $0.frame.width >= width * 0.6 }.min { $0.frame.height < $1.frame.height }
+        return around.filter { $0.frame.width >= width * 0.85 }.min { $0.frame.height < $1.frame.height }
     }
 
     /// The popup page's own root: the largest element in it that carries the extension's name.

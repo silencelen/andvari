@@ -46,6 +46,11 @@ export interface SharedKeyInput {
   /** Each shared vault's held standing after the wake (vaultloghold.ts heldLogJudgement). */
   readonly logs: ReadonlyMap<string, HeldJudgement>;
   readonly held: ReadonlyMap<string, HeldKey>;
+  /**
+   * Whether a vault's first key still waits for a complete read of its log begun after the accept was seen
+   * (acceptwait.ts `AcceptWaits.waits`, the web's `acceptWaits`); asked only for a wrap whose vault holds no key.
+   */
+  readonly waits?: (vaultId: string, state: VaultState) => boolean;
 }
 
 export interface SharedKeys {
@@ -96,6 +101,12 @@ export function adoptVaultKeys(i: SharedKeyInput): SharedKeys {
     if (!g.wrappedVk || i.uvk === null || i.accepted === null || state === null) {
       // A grant only is never opened here (§12.2 rules 1 and 8); a vault not yet verified waits for its log.
       if (g.wrappedVk || g.signedGrant) out.waiting.add(vaultId);
+      continue;
+    }
+    // A first key waits, as on the web, until a read of the log begun after the accept was seen has completed: a state
+    // verified before it, or a read since then that was refused or could not be fetched, opens nothing.
+    if (i.waits?.(vaultId, state) === true) {
+      out.waiting.add(vaultId);
       continue;
     }
     const c = checkWrap(i.userId, i.uvk, state, j!.hashes, g.wrappedVk, record, i.accepted[vaultId] ?? null, log);

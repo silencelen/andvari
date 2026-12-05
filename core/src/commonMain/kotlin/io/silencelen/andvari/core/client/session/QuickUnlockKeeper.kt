@@ -204,10 +204,36 @@ class KeptPolicies(private val state: DeviceState) {
 
     fun forget(origin: String) = state.set(KEY_PREFIX + origin, null)
 
-    /** Read [client]'s origin's policy and keep it; null when no policy came back (nothing kept changes then). */
+    /**
+     * Whether [origin]'s identity card verified in this run, checked now (a read with no credential) when it was not
+     * yet; null (the default): no card is checked here. The rules' read carries no credential, so it is answered while
+     * the card does not verify.
+     */
+    var cardVerified: (suspend (origin: String) -> Boolean)? = null
+
+    /** Told of a rule against copies that [fetch] did not keep because [cardVerified] said no: it is read again once the card verifies. */
+    var onPutOff: ((origin: String) -> Unit)? = null
+
+    /**
+     * Read [client]'s origin's policy and keep it; null when no policy came back (nothing kept changes then).
+     *
+     * A policy that would newly forbid the copy (the one kept allows it, or none is kept) is kept only where the
+     * server's card verifies in this run: a server whose card does not verify cannot have a copy removed on its word.
+     * Such a policy is not kept at all, so nothing kept changes ([onPutOff]); a later read once the card verifies keeps
+     * whatever the server says then, and one that allows the copy is simply kept.
+     */
     suspend fun fetch(client: WireClient, nowMs: Long): KeptPolicy? =
         when (val r = client.call(WireRoute.CLIENT_POLICY, decode = { WireJson.json.decodeFromString(ClientPolicy.serializer(), it) })) {
-            is WireResult.Ok -> record(client.origin, r.value, nowMs)
+            is WireResult.Ok -> {
+                val origin = client.origin
+                val newlyForbids = !r.value.offlineCacheAllowed && get(origin)?.offlineCacheAllowed != false
+                if (newlyForbids && cardVerified?.invoke(origin) == false) {
+                    onPutOff?.invoke(origin)
+                    null
+                } else {
+                    record(origin, r.value, nowMs)
+                }
+            }
             else -> null
         }
 

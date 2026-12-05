@@ -58,6 +58,7 @@ export function createWebContext(client: ApiClient, origin: string, storage: Key
   // Design §4.4, no credential before the card verifies: the transport's check in front of a request that carries one.
   client.cardFirst = {
     needed: () => pins.state(origin).kind === "pinned" && !pins.checkedHere(origin),
+    held: () => pinStopsTraffic(pins.state(origin)) !== null || (pins.state(origin).kind === "pinned" && !pins.checkedHere(origin)),
     check: async (signal) => {
       const status = await pins.refresh(origin, signal);
       if (pins.checkedHere(origin)) return { kind: "verified" };

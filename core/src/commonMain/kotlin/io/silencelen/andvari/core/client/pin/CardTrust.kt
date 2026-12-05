@@ -762,7 +762,25 @@ class CardTrust(
 
     override fun checkedHere(origin: String): Boolean = synchronized(checkedLock) { origin in checked }
 
-    private fun checkedNow(origin: String, yes: Boolean) = synchronized(checkedLock) { if (yes) checked += origin else checked -= origin }
+    /** The origins whose card was served and did not verify, with no read verifying it since ([cardServedUnverified]); under [checkedLock]. */
+    private val servedUnverified = HashSet<String>()
+
+    override fun cardServedUnverified(origin: String): Boolean = synchronized(checkedLock) { origin in servedUnverified }
+
+    private fun checkedNow(origin: String, yes: Boolean) {
+        val nowVerified = synchronized(checkedLock) {
+            if (yes) servedUnverified.remove(origin)
+            if (yes) checked.add(origin) else checked.remove(origin).let { false }
+        }
+        if (nowVerified) onVerified?.invoke(origin)
+    }
+
+    /**
+     * Told when [origin]'s card verifies in this trust after it had not (the first verify of a run, or one after a read
+     * that did not verify), on the thread that read it and outside every lock of this trust. What waited for the card
+     * (a rule against copies read while it did not verify) is taken up from here, never on a timer.
+     */
+    var onVerified: ((origin: String) -> Unit)? = null
 
     /** Per origin: the server's refusal of the last read of its card chain ([cardReadRefused]). */
     private val readRefused = HashMap<String, WireResult.Refused>()
@@ -1187,16 +1205,21 @@ class CardTrust(
             }
         }
         val chain = ((f as? Fetch.Cards)?.check as? ChainCheck.Ok)?.cards
-        synchronized(checkedLock) {
-            if (status is CardStatus.Ok && chain != null) lastOk[origin] = Judged(status, chain.mapTo(HashSet()) { it.operator })
-            else lastOk.remove(origin)
-        }
-        if (status is CardStatus.Fork && !store.markForked(pin)) return null
-        checkedNow(origin, when (status) {
+        val verified = when (status) {
             is CardStatus.Ok, is CardStatus.Moved, is CardStatus.KindChanged -> true
             is CardStatus.Withheld -> status.servedSeq != null
             else -> false
-        })
+        }
+        synchronized(checkedLock) {
+            if (status is CardStatus.Ok && chain != null) lastOk[origin] = Judged(status, chain.mapTo(HashSet()) { it.operator })
+            else lastOk.remove(origin)
+            // A card served that does not verify is told apart from one that could not be read at all (no network). Once
+            // served and not verified, only a read that verifies lifts it: a later read with no answer leaves it as it
+            // was, so a server cannot withhold its card and then cut the network to have a held removal counted.
+            if (verified) servedUnverified.remove(origin) else if (status != CardStatus.Unreachable) servedUnverified.add(origin)
+        }
+        if (status is CardStatus.Fork && !store.markForked(pin)) return null
+        checkedNow(origin, verified)
         return pin to status
     }
 

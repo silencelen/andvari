@@ -107,12 +107,24 @@ export class TrafficStoppedError extends ApiError {
 }
 
 /**
+ * A {@link TrafficStoppedError} raised by the stop of a copy ([ApiClient.stoppedCopyGate]), not by the traffic gate: the
+ * copy's own stop after a jump of the server's counter. Told apart by its type, so a caller that must treat the copy's
+ * stop otherwise than a refusal of the origin's traffic (a forked pin, a card that does not verify) never reads a reason.
+ */
+export class StoppedCopyRefusalError extends TrafficStoppedError {}
+
+/**
  * Design §4.4: what the transport asks before a request that carries a credential to a pinned origin
  * ({@link ApiClient.cardFirst}). The app wires it to the pin store of the origin it dials (ui/opensession.ts).
  */
 export interface CardFirst {
   /** True while the origin is pinned and its card chain has not verified against the pin since this page loaded. */
   needed(): boolean;
+  /**
+   * True while the origin's card does not verify at this moment: it has not verified since this page loaded (withheld),
+   * or its pin is forked or damaged. Read by a caller after a request failed, whatever the failure's shape.
+   */
+  held(): boolean;
   /** Reads the card chain (a request with no credential, sent with [signal]) and judges it against the pin. */
   check(signal: AbortSignal | undefined): Promise<CardFirstAnswer>;
 }
@@ -284,7 +296,7 @@ const EVENT_SOCKET: SentRoute = { route: "GET /events", behind: null };
 /** Throws {@link TrafficStoppedError} where [client]'s stop of a copy refuses [sent]; [wasSent] as at every place that raises it. */
 function refuseOverStoppedCopy(client: ApiClient, sent: SentRoute, wasSent: boolean): void {
   const why = client.stoppedCopyGate?.(sent) ?? null;
-  if (why !== null) throw new TrafficStoppedError(why, wasSent);
+  if (why !== null) throw new StoppedCopyRefusalError(why, wasSent);
 }
 
 /** A served answer as the v2 routes read it (api/wireclient.ts): the status and the body text, unparsed. */
@@ -775,6 +787,8 @@ export class ApiClient {
     const sent = inFront !== undefined && CARD_READ_OVER_STOPPED_COPY && sentRouteOf(url, init.method).route === CARD_READ_ROUTE ? inFront : sentRouteOf(url, init.method, behind);
     refuseOverStoppedCopy(this, sent, false);
     await this.cardBeforeCredential(url, init, sent);
+    // Past the card's check: handed on from here (a gate's refusal below says itself that nothing left).
+    if (init.signal instanceof AbortSignal && !init.signal.aborted) this.handed.add(init.signal);
     const credentialed = carriesCredential(url, init);
     this.assertTrafficAllowed(credentialed, false);
     const resp = await fetch(url, { ...init, redirect: "manual" });
@@ -813,8 +827,20 @@ export class ApiClient {
     this.assertTrafficAllowed(true, false); // a fork: the gate's own stop
     const cause = answer.kind === "not_verified" ? answer.cause : undefined;
     // A stop the card's read met on its way (a held screen, the stop of a copy) is said as that stop: nothing of this request left.
+    if (cause instanceof StoppedCopyRefusalError) throw new StoppedCopyRefusalError(cause.reason, false);
     if (cause instanceof TrafficStoppedError) throw new TrafficStoppedError(cause.reason, false);
     throw new CardNotVerifiedError(answer.kind === "not_verified" ? answer.verdict : "not_verified", cause);
+  }
+
+  /** The signals of the requests this client handed to the network ({@link handedOn}). */
+  private readonly handed = new WeakSet<AbortSignal>();
+
+  /**
+   * Whether a request sent with [signal] was handed to the network. False while it still waits in front of that: for
+   * the card's check before a credential, or for any gate. A request never handed on left nothing of itself.
+   */
+  handedOn(signal: AbortSignal): boolean {
+    return this.handed.has(signal);
   }
 
   /** A same-origin static file (the downloads manifest), through the same gate as every API call. */

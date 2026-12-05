@@ -93,7 +93,11 @@ internal object IphoneLinksRows {
     }
 
     fun page(form: IphoneForm, model: IphoneTrustModel, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow>): IphoneRowList =
-        form.list(key, false, false, false) { frame(rows(form, model, now(), actions)) }
+        form.list(key, false, false, false) {
+            // The key is the vault list's: the page names itself.
+            form.page("links")
+            frame(rows(form, model, now(), actions))
+        }
 
     /** The time left as Android writes it on a link: whole minutes, a colon, two digits of seconds, rounded up. */
     internal fun minutesSeconds(ms: Long): String {

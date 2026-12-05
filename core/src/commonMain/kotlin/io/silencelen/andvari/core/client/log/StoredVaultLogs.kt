@@ -518,9 +518,21 @@ class StoredVaultLogs(
         }
         val stored = loadState(s.vaultId)
         if (stored != null && stored.head.seq > s.head.seq) return@synchronized false
-        saveVerified(s, hashes)
+        // A hash stored for a position this read does not hold (a read that began from fewer) is kept: with one genesis,
+        // the two maps agree wherever both hold one (checked above), so what is saved only grows.
+        val kept = if (stored != null && stored.genesisHash == s.genesisHash) held.filterKeys { it !in hashes } else emptyMap()
+        saveVerified(s, if (kept.isEmpty()) hashes else hashes + kept)
         true
     }
+
+    /**
+     * The verified state of [vaultId] and its hashes (null when the stored hashes cannot be read), read together under
+     * [writeLock], so that a save of both by another read ([saveVerified]) is never seen half done: a state from after it
+     * with hashes from before it would make this read save those older hashes over the newer ones. The lock is not held
+     * past this look.
+     */
+    private fun lookAt(vaultId: String): Pair<VaultState?, MutableMap<Long, String>?> =
+        synchronized(writeLock) { loadState(vaultId) to loadHashesOrNull(vaultId) }
 
     /** Status flags: "", "failed:<verdict>", "frozen:<seq>", "withheld:<seq>", "purged:<at>". Frozen is sticky. */
     private fun flag(vaultId: String): String = state.get(k(vaultId, "flag")) ?: ""
@@ -556,7 +568,9 @@ class StoredVaultLogs(
         // log (a hint chased, a post drained, a screen's own look) is not a sync round.
         // With the sync answer's counter, a round in which it stands where this device last saw it reads nothing (spec 03 §4).
         if (!force) accountStale = stateMayHaveMoved()
-        var s = loadState(vaultId)
+        // The verified state and its hashes as one look ([lookAt]): another read saving the two meanwhile is seen whole or not at all.
+        val look = lookAt(vaultId)
+        var s = look.first
         val checkpoint = bundleCheckpoint(vaultId)
         // A checkpoint above the verified head is a lower bound the served log must still reach: no shortcut then.
         val belowCheckpoint = s != null && checkpoint != null && checkpoint.seq > s.head.seq
@@ -577,7 +591,7 @@ class StoredVaultLogs(
             resolveHint(vaultId)
             return status(vaultId)
         }
-        val hashes = loadHashes(vaultId)
+        val hashes = look.second ?: error("unreadable hashes")
         val record = account.local().vaults[vaultId]
         val known = HashMap(hashes)
         if (record != null && s != null && record.genesisHash != s.genesisHash) { setFlag(vaultId, "frozen:0"); return status(vaultId) }

@@ -68,7 +68,7 @@ class DeviceApprovalAnswersTest {
         // The password field is on the approval whatever the check answered: the password approves.
         val view = File("src/main/kotlin/io/silencelen/andvari/app/trust/DevicesScreens.kt").readText()
             .substringAfter("is DeviceLinkHost.Approvable ->").substringBefore("is DeviceLinkHost.Approved ->")
-        assertTrue(view.indexOf("MasterPasswordField(s, password)") in 0 until view.indexOf("if (host.biometricsOffered)"), "the field is drawn before, and apart from, the check's button")
+        assertTrue(view.indexOf("MasterPasswordField(s, password)") in 0 until view.indexOf("if (host.biometricsOffered) {"), "the field is drawn before, and apart from, the check's button")
         m.withPassword(still, FakeScenes.PASSWORD)
         assertIs<DeviceLinkHost.Approved>(host(api))
     }

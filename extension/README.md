@@ -242,7 +242,7 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
   until the broad grant, the dynamic registration is effective nowhere (the vault origins are
   excluded anyway).
 - **Firefox (`manifest.firefox.json`):** MV3 host permissions are **optional-by-default**, and
-  `optional_host_permissions` isn't supported at our `strict_min_version` (121), so ALL patterns —
+  `optional_host_permissions` isn't supported at our `strict_min_version` (126), so ALL patterns —
   including the default origin — sit in `host_permissions` as user-grantable toggles. First run
   may hold NO grant at all: the popup detects this (`data-missing-host-grant` hook) and the wave-3
   options page routes the grant.

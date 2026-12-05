@@ -148,9 +148,25 @@ export function App() {
   /** The landing of the `storage` listener for the shared session gone in another tab, set by that listener's effect. */
   const endedInAnotherTabRef = useRef<() => void>(() => {});
 
+  /** The wait of a forbidding rule for the server's card: the unsubscribe of its one listener, while one is set. */
+  const cardWaitRef = useRef<(() => void) | null>(null);
+
   const loadPolicy = useCallback(async () => {
     try {
       const ctx = ctxRef.current!;
+      // A rule that forbids the copy, read while this page load has not verified the server's card (the rule's read
+      // carries no credential, so it goes around the card's check), waits for the card. Once the card verifies here (the
+      // read beside this one, a sign-in's, a sync's), the rule is read again, once, and acts then: never put off for
+      // good, and never run again by a timer.
+      const waitForCard = () => {
+        if (cardWaitRef.current !== null) return;
+        cardWaitRef.current = ctx.pins.onVerified((origin) => {
+          if (origin !== ctx.origin) return;
+          cardWaitRef.current?.();
+          cardWaitRef.current = null;
+          void loadPolicy();
+        });
+      };
       const p = await ctx.wire.clientPolicy();
       setPolicy(p);
       // Design §4.4: every policy probe refreshes the pinned card chain too (the pin store reports a newly verified
@@ -169,6 +185,12 @@ export function App() {
       // account only), and how many could not be sent is said once afterwards, here at the top of whatever is on screen.
       if (p && typeof p === "object") {
         const allowed = p.offlineCacheAllowed !== false;
+        // Not verified here: the rule neither wipes nor pins the forbidding bit an offline start honours (a bit pinned
+        // earlier, while the card verified, stays as it is). Asked in the same step as the read above.
+        if (!allowed && !ctx.pins.checkedHere(ctx.origin)) {
+          waitForCard();
+          return;
+        }
         // The copy of the account this tab has open, else the session this browser keeps: never another tab's account,
         // whose own tab (or next start) sends what waits in its copy with its own session.
         const p0 = phaseRef.current;
@@ -188,6 +210,12 @@ export function App() {
         void applyOrgOfflineCachePolicy(allowed, uid, sent, {}, jump).then(async (kept) => {
           // Said only now that the copy is gone; kept here too where storage refused to keep it.
           if (kept !== null) setPolicyWipe(takePolicyWipeNotice() ?? kept);
+          // The card stopped verifying since the read (the one try was held back for it): the wipe waits for the card,
+          // and so do the wipes held from earlier runs.
+          if (!allowed && !ctx.pins.checkedHere(ctx.origin)) {
+            waitForCard();
+            return;
+          }
           // A wipe this policy asked for earlier that could not be made is tried again (nothing is sent again), only
           // after this read found the policy still forbidding the copy; a read that allows it ended those wipes above.
           if (!allowed) {

@@ -856,6 +856,24 @@ class SessionKeeper(
     private val cardFirst = io.silencelen.andvari.core.client.pin.CardFirst { trust }
 
     /**
+     * True when a request that carries a credential may go to [origin] now, as [cardFirst] judges it (checking the card
+     * first when it was not verified in this run): an origin with no pin in force says true here.
+     */
+    internal suspend fun cardVerifiedNow(origin: String): Boolean = cardFirst.check(origin) == null
+
+    /**
+     * True when [origin]'s card does not verify now: it has not verified since [cardFirst]'s last check of it, or the
+     * engine's own reads of it, found a card served that does not verify (withheld, a fork, a verifier's refusal) and
+     * none has verified it since (a later read with no answer does not lift that), as opposed to a card that could only
+     * not be read at all. Read from that record, with no request of its own. A request
+     * answered 401 whose one refresh that check held back ends with the 401, though the 401 took nothing: its caller may
+     * ask here to tell that try apart from one the server refused, and a try that ended with no answer while the card
+     * stopped verifying apart from one the network lost.
+     */
+    internal fun cardHeldNow(origin: String): Boolean =
+        !trust.checkedHere(origin) && (cardFirst.refusal(origin) != null || trust.cardServedUnverified(origin))
+
+    /**
      * Whether the copy of the account the kept session holds at [origin] is stopped at a jump of the server's change
      * counter, as the app says ([io.silencelen.andvari.core.app.engine.EngineAppApi.copyStopOf]): true, false, or null where
      * the stop cannot be read. Null where no app asks (nothing is held).

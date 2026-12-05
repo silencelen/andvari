@@ -1732,6 +1732,11 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // records on a worker thread: the marks are written there at once, under their own lock, so a process that ends
         // after the record keeps them; only the start of the run hops to the app's main thread.
         policies.onRecorded = { origin, kept, couldHoldCopy -> policyWipe.recorded(origin, kept, couldHoldCopy) }
+        // A rule against copies is acted on only where the server's card verifies in this run; one read while it does not
+        // is read again once it does (EnginePolicyWipe.cardVerified).
+        policies.cardVerified = { keeper.cardVerifiedNow(it) }
+        policies.onPutOff = { policyWipe.waitForCard(it) }
+        trust.onVerified = { policyWipe.cardVerified(it) }
         commitWatch = CommitWatch(keeper)
         kitRecovery = io.silencelen.andvari.core.client.recovery.WireKitRecovery(
             { clientFor(it) }, DelegatingTrust { trust }, knownDevices, commitWatch, crypto, engine.platform.wireName, engine.deviceName,
@@ -4154,6 +4159,7 @@ internal class DelegatingTrust(private val get: () -> io.silencelen.andvari.core
     override fun pinFor(origin: String) = get().pinFor(origin)
     override fun checkedHere(origin: String) = get().checkedHere(origin)
     override fun cardReadRefused(origin: String) = get().cardReadRefused(origin)
+    override fun cardServedUnverified(origin: String) = get().cardServedUnverified(origin)
     override fun lendToNextRead(origin: String, status: CardStatus) = get().lendToNextRead(origin, status)
     override fun pins() = get().pins()
     override fun gatePins() = get().gatePins()

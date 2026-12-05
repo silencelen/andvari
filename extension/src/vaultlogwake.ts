@@ -66,6 +66,8 @@ export interface SharedLogWake {
   readonly stillOpen: () => boolean;
   /** One GET of the vault's log route after the cursor, answering the parsed body (through the card-first road). */
   readonly fetchPage: (vaultId: string, after: number | null) => Promise<unknown>;
+  /** Told when each vault's read begins and whether it completed (acceptwait.ts `AcceptWaits`): a verified standing. */
+  readonly reads?: { begin(): number; completed(vaultId: string, begun: number): void };
 }
 
 /** Thrown into a read whose session closed: no page is asked after it. */
@@ -118,7 +120,11 @@ export async function refreshSharedLogs(w: SharedLogWake): Promise<ReadonlyMap<s
       return w.fetchPage(vaultId, after);
     };
     try {
-      out.set(vaultId, await refreshHeldLog(w.area, { originKey: w.originKey, userId: w.userId, vaultId }, w.records[vaultId] ?? null, fetchPage, LOG_WAKE_MAX_PAGES));
+      // Stamped before anything is fetched: only a read begun after an accept was seen ends that accept's wait.
+      const begun = w.reads?.begin() ?? 0;
+      const standing = await refreshHeldLog(w.area, { originKey: w.originKey, userId: w.userId, vaultId }, w.records[vaultId] ?? null, fetchPage, LOG_WAKE_MAX_PAGES);
+      out.set(vaultId, standing);
+      if (standing.kind === "verified") w.reads?.completed(vaultId, begun);
     } catch {
       // An id out of form, or a fault of the judge: that vault stays as held, and the next goes on.
     }

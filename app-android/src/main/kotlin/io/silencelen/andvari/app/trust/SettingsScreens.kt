@@ -277,7 +277,7 @@ internal fun passwordChangedLines(account: AccountSnapshot): List<UiText> = list
     UiText.ph(Placeholder.PASSWORD_CHANGED),
     UiText.ph(Placeholder.PASSWORD_CHANGED_THIS_PHONE),
     UiText.ph(Placeholder.PASSWORD_CHANGED_NO_KIT),
-    UiText.ph(Placeholder.PASSWORD_CHANGED_QUICK_UNLOCK),
+    // Quick unlock's own state line says it in a full sentence, with no lead-in.
     quickUnlockStateLine(account.quickUnlock),
 )
 

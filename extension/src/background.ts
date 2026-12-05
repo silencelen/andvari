@@ -86,6 +86,8 @@ import { canonicalizeServerUrl, NO_SERVER_ORIGIN, nsKey, originKeyFor, originMat
 import { idbKv, openBoundedIdb, trustedStore, type KvArea } from "./trustedkv";
 import { type HeldJudgement, heldLogJudgement, vaultLogRecordsOf } from "./vaultloghold";
 import { oneRunAtATime, vaultLogTurnName } from "./vaultlogwake";
+import { AcceptWaits } from "./acceptwait";
+import { sharedKeySettler } from "./sharedsettle";
 import { plainSessionArea, SEAL_DB_NAME, SessionSeal } from "./sessionseal";
 import { autofillExcludeMatches, dialRefusal, loadServerState, type ServerBlock } from "./serverstate";
 import { offerDownloadUrl, readUpdateOffer } from "./updateoffer";
@@ -95,7 +97,7 @@ import { conflictCopyId, conflictCopyName } from "./conflictcopy";
 import { FLUSH_DEBOUNCE_MS, TEARDOWN_FLUSH_TIMEOUT_MS, mergeUsage, parseUsage, planFlush, recordUse, serializeUsage, type ServerLedger, type UsageMap } from "./usage";
 import { applyServerSwitch, isTrustRecord, moveNamespaceRecords, purgeOriginRecords, purgeServerDataFor } from "./serverswitch";
 import { BUILD_TARGET, selfUpdateChannelAllowed } from "./buildtarget";
-import { appServerToAdopt, appServerToForget, askAppServerDetailed, nativeSender, parseAppServerReply, type AppServerAnswer } from "./appserver";
+import { appServerToAdopt, appServerToForget, askAppServerDetailed, IOS_APP_BUNDLE_ID, nativeSender, parseAppServerReply, type AppServerAnswer } from "./appserver";
 import { queueSaveToApp, savesThroughApp } from "./appsave";
 import { AppVault, vaultFromApp, type AppVaultCardFields, type CardFieldName } from "./appvault";
 
@@ -1986,9 +1988,6 @@ async function rememberDevice(dev: { rec: DeviceRecord; key: string | null }, de
 
 // ---- Safari: the andvari app's server (appserver.ts) ----
 
-/** The app's bundle id. Safari routes a native message to the containing app's extension handler whatever this says. */
-const SAFARI_NATIVE_APP = "com.silencelen.andvari";
-
 let appServerInFlight: Promise<Res<"appServer">> | null = null;
 /** Safari: whether this iOS offers to save passwords to andvari itself (26.2 and later; the handler says). While it
  *  does, this extension captures nothing and shows no save prompt. Null until the handler has answered once. */
@@ -2074,7 +2073,7 @@ function syncAppServer(): Promise<Res<"appServer">> {
       await Promise.race([ownSessionRetired, delay(APP_SERVER_START_WAIT_MS)]);
       appServerDiag.native = "asking";
       const askedAt = Date.now();
-      const asked = await askAppServerDetailed(nativeSender(globalThis as Parameters<typeof nativeSender>[0], SAFARI_NATIVE_APP));
+      const asked = await askAppServerDetailed(nativeSender(globalThis as Parameters<typeof nativeSender>[0], IOS_APP_BUNDLE_ID));
       appServerDiag.native = asked.call;
       if (asked.call === "resolved") systemSavesPasswords = asked.nativeSave;
       appServerDiag.nativeError = asked.error;
@@ -2372,14 +2371,19 @@ function ensureLoaded(): Promise<void> {
     const snapHomes = snap && !session ? (snap.homes ? new Map(Object.entries(snap.homes)) : await loadHomes(snap.userId)) : null;
     // Design §3.6: each shared key the snapshot carries is judged on the standing held now before it is used.
     const snapKeys = snap && !session && snapHomes ? await snapshotKeysJudged(snap) : null;
-    if (gen !== hydrateGen) return; // a lock or a browser-start report ran meanwhile: install nothing read before it
+    if (gen !== hydrateGen) {
+      wipeJudged(snapKeys); // a lock or a browser-start report ran meanwhile: install nothing read before it
+      return;
+    }
     // Design §4.4: under a fork what this browser holds stays readable, so the session is restored (it dials nothing:
     // the block refuses every request). Under any other block — a damaged pin above all, where nothing it holds can be
     // checked against anything, or a pin that could not be read — no session is restored.
     const readable = dialBlock === null || dialBlock.kind === "fork";
     // §12.2 rule 7: a session of the account the pin names as operator is never restored (the refresh that stored such
     // a pin signed it out; a worker that stopped half-way through that sign-out restores nothing either).
-    if (snap && !session && snapHomes && snapKeys && readable && !cardNamesOperator(snap.userId)) {
+    const restoring = !!(snap && !session && snapHomes && snapKeys && readable && !cardNamesOperator(snap.userId));
+    if (!restoring) wipeJudged(snapKeys);
+    if (snap && !session && snapHomes && snapKeys && restoring) {
       tokenOwner++; // the restored session's pair now owns the api (endAbandonedSignIn)
       api.setTokens(snap.access || null, snap.refresh);
       pairUser.set(api, snap.userId);
@@ -2421,6 +2425,8 @@ function ensureLoaded(): Promise<void> {
       // build could carry a server value the ceilings would have refused.
       autoLockSeconds = clampAutoLockSeconds(snap.autoLockSeconds, DEFAULT_AUTOLOCK_SECONDS);
       clipboardClearSeconds = clampClipboardClearSeconds(snap.clipboardClearSeconds, DEFAULT_CLIPBOARD_CLEAR_SECONDS);
+      // A key the standing no longer gives was wiped above: the snapshot is written again at once without it.
+      if (snapKeys.dropped) void persistSession();
     }
     const t = tabsRead;
     if (t) {
@@ -2625,6 +2631,8 @@ async function doLock(reason: "idle" | "manual" | "signout" = "manual", seen?: {
   // "no try left" keeps it; the quick unlock then ends as that end does (finishRedeem). A sign-out keeps nothing.
   const unansweredAtLock = session !== null && reason !== "signout" ? api.unansweredRefreshToken() : null;
   if (unansweredAtLock !== null && session !== null) keptUnconfirmed = { email: session.email, refreshToken: unansweredAtLock };
+  // The shared vaults' keys are wiped with the session (they only open items; the personal key may still be sealing).
+  if (session !== null) for (const [id, vk] of session.vaultKeys) if (id !== session.personalVaultId) vk.fill(0);
   session = null; // in-memory vault material — INCLUDING the memory-only uvk (breaker B1) — is dropped
   stashOwed = null; // the arm below rewrites (or the wipe removes) any stash an unlock could not clear
   timerRefused.autolock = timerRefused.resync = false; // the next session's alarms are asked for afresh
@@ -2873,6 +2881,10 @@ function browserSessionReported(): void {
   redeemGen++;
   events?.close();
   events = null;
+  // Every key buffer the session drops is wiped, the personal key with the shared ones: no road reads one after this
+  // step (a usage round derives its own key before its first wait, a save seals before it sends and checks the session
+  // after, a pull or a settle that resumes finds the session gone). A load in flight wipes its own (wipeJudged).
+  wipeJudged(session);
   session = null;
   api.setTokens(null, null);
   dropEnrollSecretCache();
@@ -3083,6 +3095,7 @@ async function resync(): Promise<void> {
     if (stillGranted) {
       for (const vaultId of [...session.vaultKeys.keys()]) {
         if (vaultId !== session.personalVaultId && !stillGranted.has(vaultId)) {
+          session.vaultKeys.get(vaultId)?.fill(0); // the bytes go with the key
           session.vaultKeys.delete(vaultId);
           dropped = true;
         }
@@ -3132,9 +3145,8 @@ const sharedLogRun = oneRunAtATime();
  * `send`, which sends it after the server's card verified in this worker life (cardBeforeCredential). A memory that
  * cannot be read or is damaged asks nothing. The standing is held only; nothing here decides with it. Never throws.
  */
-async function refreshSharedVaultLogs(): Promise<void> {
-  const s = session;
-  if (s === null || dialBlock || s.serverEnded) return;
+async function refreshSharedVaultLogs(s: Session | null = session): Promise<void> {
+  if (s === null || s !== session || dialBlock || s.serverEnded) return;
   const memKey = nsk(`accountStateMemory:${s.userId}`);
   let memory: StateMemory | null;
   try {
@@ -3155,7 +3167,19 @@ async function refreshSharedVaultLogs(): Promise<void> {
     records: memory.vaults,
     stillOpen: open,
     fetchPage: (vaultId, after) => client.logPageBody(vaultId, after),
+    reads: acceptWaitsOf(s),
   }).catch(() => {});
+}
+
+/** Each session's ledger of accepts seen and log reads completed (acceptwait.ts), in memory only. */
+const acceptLedgers = new WeakMap<Session, AcceptWaits>();
+function acceptWaitsOf(s: Session): AcceptWaits {
+  let a = acceptLedgers.get(s);
+  if (a === undefined) {
+    a = new AcceptWaits();
+    acceptLedgers.set(s, a);
+  }
+  return a;
 }
 
 /**
@@ -3196,65 +3220,79 @@ async function heldJudgements(userId: string, ids: readonly string[]): Promise<{
  *   forgotten with its role, its read-only mark and its items (the web's `keyWorks`, account.ts:861-865);
  * - a wrap not held opens only with this session's UVK and the account state's answers read at its unlock, and only
  *   by the adoption check on the held verified state; a new key brings its vault's items in with a pull;
- * - the role and the read-only mark come from the verified state, never from the served grant row.
+ * - the role and the read-only mark come from the verified state, never from the served grant row;
+ * - a first key waits for a complete read of its log begun after the accept was seen (acceptwait.ts, the web's
+ *   `acceptWaits`): the sights are noted before the wake's read begins, so that read counts when it completes;
+ * - one settle at a time (sharedsettle.ts): a settle asked while another runs starts when it has ended, and judges on
+ *   the standings and the keys it left.
  */
-async function settleSharedKeys(asker: Session, grants: SyncResponse["grants"]): Promise<void> {
-  await refreshSharedVaultLogs();
-  const s = session;
-  if (s === null || s !== asker) return;
-  const held = new Map<string, HeldKey>();
-  for (const [id, vk] of s.vaultKeys) if (id !== s.personalVaultId) held.set(id, { vk, addSeq: s.keyAdds?.get(id) ?? Number.NaN });
-  const ids = [...new Set([...grants.map((g) => g.vaultId), ...held.keys()])].filter((id) => id !== s.personalVaultId);
-  if (ids.length === 0) return;
-  const judged = await heldJudgements(s.userId, ids);
-  if (session !== s) return;
-  const got = adoptVaultKeys({ grants, uvk: s.uvk ?? null, userId: s.userId, personalVaultId: s.personalVaultId, records: judged?.records ?? {}, accepted: s.accepted ?? null, logs: judged?.logs ?? new Map(), held });
-  let added = false;
-  for (const id of got.dropped) {
-    s.vaultKeys.get(id)?.fill(0);
-    s.vaultKeys.delete(id);
-    s.vaultRoles.delete(id);
-  }
-  for (const [id, vk] of got.vaultKeys) {
-    if (!s.vaultKeys.has(id)) added = true;
-    s.vaultKeys.set(id, vk);
-    s.vaultRoles.set(id, got.vaultRoles.get(id)!);
-  }
-  s.keyAdds = got.keyAdds;
-  s.vaultReadOnly = got.readOnly;
-  if (got.dropped.size > 0) s.items = itemsUnderHeldKeys(s.items, s.vaultKeys);
-  s.waitingGrants = waitingGrantCount(grants, new Set(s.vaultKeys.keys()), s.personalVaultId);
-  void persistSession();
-  if (added) void resync();
-}
+const settleSharedKeys = sharedKeySettler<Session>({
+  current: () => session,
+  refresh: async (s) => {
+    const ledger = acceptWaitsOf(s);
+    for (const [vaultId, acc] of Object.entries(s.accepted ?? {})) ledger.sight(vaultId, acc);
+    await refreshSharedVaultLogs(s);
+  },
+  judgements: heldJudgements,
+  waits: (s) => {
+    const ledger = acceptWaitsOf(s);
+    return (vaultId, state) => ledger.waits(vaultId, state, s.userId, s.accepted?.[vaultId] ?? null);
+  },
+  settled: (s, grants, r) => {
+    if (r.dropped) s.items = itemsUnderHeldKeys(s.items, s.vaultKeys);
+    s.waitingGrants = waitingGrantCount(grants, new Set(s.vaultKeys.keys()), s.personalVaultId);
+    void persistSession();
+    if (r.added) void resync();
+  },
+});
 
 /**
  * A worker restart (design §3.6): the session snapshot's shared-vault keys are judged again on the standing held now,
  * before any is used, so a snapshot cannot carry a key past a standing that refuses it. A key without the `add` it was
  * adopted under (a snapshot of an older build) is not restored. The personal vault's key is kept as it was.
  */
-async function snapshotKeysJudged(snap: SessionSnapshot): Promise<{ vaultKeys: Map<string, Uint8Array>; vaultRoles: Map<string, string>; keyAdds: Map<string, number>; readOnly: Map<string, RecordStanding> }> {
+async function snapshotKeysJudged(snap: SessionSnapshot): Promise<{ vaultKeys: Map<string, Uint8Array>; vaultRoles: Map<string, string>; keyAdds: Map<string, number>; readOnly: Map<string, RecordStanding>; dropped: boolean }> {
   const roles = new Map(Object.entries(snap.vaultRoles ?? {}));
   const vaultKeys = new Map<string, Uint8Array>();
   const vaultRoles = new Map<string, string>();
   const held = new Map<string, HeldKey>();
-  for (const [id, b] of Object.entries(snap.vaultKeys)) {
-    const vk = fromB64(b);
-    if (id === snap.personalVaultId) {
+  // Every buffer decoded here, so that a throw before the answer wipes them all (finally): no caller holds one yet.
+  const decoded = new Map<string, Uint8Array>();
+  let judgedOut = false;
+  try {
+    for (const [id, b] of Object.entries(snap.vaultKeys)) {
+      const vk = fromB64(b);
+      decoded.set(id, vk);
+      if (id === snap.personalVaultId) {
+        vaultKeys.set(id, vk);
+        const role = roles.get(id);
+        if (role !== undefined) vaultRoles.set(id, role);
+      } else held.set(id, { vk, addSeq: typeof snap.keyAdds?.[id] === "number" ? snap.keyAdds[id]! : Number.NaN });
+    }
+    if (held.size === 0) {
+      judgedOut = true;
+      return { vaultKeys, vaultRoles, keyAdds: new Map(), readOnly: new Map(), dropped: false };
+    }
+    const judged = await heldJudgements(snap.userId, [...held.keys()]);
+    const got = adoptVaultKeys({ grants: [], uvk: null, userId: snap.userId, personalVaultId: snap.personalVaultId, records: judged?.records ?? {}, accepted: null, logs: judged?.logs ?? new Map(), held });
+    for (const id of got.dropped) held.get(id)?.vk.fill(0);
+    for (const [id, vk] of got.vaultKeys) {
       vaultKeys.set(id, vk);
-      const role = roles.get(id);
-      if (role !== undefined) vaultRoles.set(id, role);
-    } else held.set(id, { vk, addSeq: typeof snap.keyAdds?.[id] === "number" ? snap.keyAdds[id]! : Number.NaN });
+      vaultRoles.set(id, got.vaultRoles.get(id)!);
+    }
+    judgedOut = true;
+    return { vaultKeys, vaultRoles, keyAdds: got.keyAdds, readOnly: got.readOnly, dropped: got.dropped.size > 0 };
+  } finally {
+    if (!judgedOut) wipeJudged({ vaultKeys: decoded });
   }
-  if (held.size === 0) return { vaultKeys, vaultRoles, keyAdds: new Map(), readOnly: new Map() };
-  const judged = await heldJudgements(snap.userId, [...held.keys()]);
-  const got = adoptVaultKeys({ grants: [], uvk: null, userId: snap.userId, personalVaultId: snap.personalVaultId, records: judged?.records ?? {}, accepted: null, logs: judged?.logs ?? new Map(), held });
-  for (const id of got.dropped) held.get(id)?.vk.fill(0);
-  for (const [id, vk] of got.vaultKeys) {
-    vaultKeys.set(id, vk);
-    vaultRoles.set(id, got.vaultRoles.get(id)!);
-  }
-  return { vaultKeys, vaultRoles, keyAdds: got.keyAdds, readOnly: got.readOnly };
+}
+
+/** Every key buffer of [k] is wiped: a restore's that installs nothing it judged, a session's that a browser-start
+ *  report drops (browserSessionReported), or an unlock's that is stopped after its keys were built (hydrateSession, finishRedeem).
+ *  Also every key map that a throw drops before it is installed: the unlock's (buildUnlockKeys, hydrateSession,
+ *  finishRedeem) and the restore's decoded buffers (snapshotKeysJudged). */
+function wipeJudged(k: { vaultKeys: Map<string, Uint8Array> } | null): void {
+  if (k !== null) for (const vk of k.vaultKeys.values()) vk.fill(0);
 }
 
 // ---- live change-push (dirty-bell WebSocket — design 2026-07-13-ext-live-sync.md) ----
@@ -4054,11 +4092,19 @@ async function buildUnlockKeys(
     vaultKeys.set(personalVaultId, personalVk);
     vaultRoles.set(personalVaultId, "owner");
   }
-  // The shared vaults' keys come after the wake's log read (settleSharedKeys), judged with these records' answers.
-  const records = await readAccountStateRecords(uvk, userId);
-  const waiting = waitingGrantCount(grants, new Set(vaultKeys.keys()), personalVaultId);
-  if (waiting > 0) console.info(`andvari: ${waiting} shared vault(s) wait for their log to be verified here`);
-  return { vaultKeys, vaultRoles, personalVaultId: personalVk === null ? "" : personalVaultId, waiting, accepted: records?.accepted ?? null };
+  // A throw from here on drops the map before any caller holds it: its key is wiped on the way out.
+  let built = false;
+  try {
+    // The shared vaults' keys come after the wake's log read (settleSharedKeys), judged with these records' answers.
+    const records = await readAccountStateRecords(uvk, userId);
+    const waiting = waitingGrantCount(grants, new Set(vaultKeys.keys()), personalVaultId);
+    if (waiting > 0) console.info(`andvari: ${waiting} shared vault(s) wait for their log to be verified here`);
+    const keys = { vaultKeys, vaultRoles, personalVaultId: personalVk === null ? "" : personalVaultId, waiting, accepted: records?.accepted ?? null };
+    built = true;
+    return keys;
+  } finally {
+    if (!built) wipeJudged({ vaultKeys });
+  }
 }
 
 /**
@@ -4362,31 +4408,39 @@ async function hydrateSession(
     }
     // §12.2: the genesis verified, the personal wrap, the account state, the shared-vault wraps (buildUnlockKeys).
     const { vaultKeys, vaultRoles, personalVaultId, waiting, accepted } = await buildUnlockKeys(s.accountKeys, uvk, seed, s.userId, sync.grants);
-    const homed = await homeAndDecrypt(sync, vaultKeys, s.userId, personalVaultId);
-    if (gen !== redeemGen || session) {
-      await endAbandonedSignIn(from, minted, s.userId, mine, true); // a switch/lock landed meanwhile — install nothing (the sync-time rule above)
-      return { ok: false, code: "aborted" };
+    // Until the install below, only this unlock holds the keys: a throw on the way wipes them (finally).
+    let keysInstalled = false;
+    try {
+      const homed = await homeAndDecrypt(sync, vaultKeys, s.userId, personalVaultId);
+      if (gen !== redeemGen || session) {
+        wipeJudged({ vaultKeys }); // the keys built above are never installed: their bytes go now
+        await endAbandonedSignIn(from, minted, s.userId, mine, true); // a switch/lock landed meanwhile — install nothing (the sync-time rule above)
+        return { ok: false, code: "aborted" };
+      }
+      // uvk RETAINED in memory (breaker B1) so enroll can wrap it; provenance PASSWORD + a fresh
+      // lastFullUnlockAt stamp — the only place that mints `now` (breaker A4).
+      session = {
+        userId: s.userId,
+        email,
+        items: itemsUnderHeldKeys(homed.items, vaultKeys),
+        vaultKeys,
+        vaultRoles,
+        accepted,
+        personalVaultId,
+        uvk,
+        waitingGrants: waiting,
+        homes: homed.homes,
+        homesKnown: homed.known,
+        wrongVault: homed.wrongVault,
+        vaultMeta: vaultMetaOf(sync.vaults),
+        provenance: "PASSWORD",
+        lastFullUnlockAt: Date.now(),
+        lockAt: Date.now() + lockWindowMs(), // the deadline starts at the install; armAutoLock below moves it
+      };
+      keysInstalled = true;
+    } finally {
+      if (!keysInstalled) wipeJudged({ vaultKeys });
     }
-    // uvk RETAINED in memory (breaker B1) so enroll can wrap it; provenance PASSWORD + a fresh
-    // lastFullUnlockAt stamp — the only place that mints `now` (breaker A4).
-    session = {
-      userId: s.userId,
-      email,
-      items: itemsUnderHeldKeys(homed.items, vaultKeys),
-      vaultKeys,
-      vaultRoles,
-      accepted,
-      personalVaultId,
-      uvk,
-      waitingGrants: waiting,
-      homes: homed.homes,
-      homesKnown: homed.known,
-      wrongVault: homed.wrongVault,
-      vaultMeta: vaultMetaOf(sync.vaults),
-      provenance: "PASSWORD",
-      lastFullUnlockAt: Date.now(),
-      lockAt: Date.now() + lockWindowMs(), // the deadline starts at the install; armAutoLock below moves it
-    };
     clearPendingTotp(); // a live session exists — the challenge (if any) is spent
 
     // From here every write follows a wait (the policy fetch, the record, the snapshot), and a lock, a
@@ -4836,27 +4890,39 @@ async function finishRedeem(begin: BeginRedeemOk, gen: number): Promise<RedeemDa
           if (gen !== redeemGen) return { ok: false, code: "aborted" };
           // §12.2: the same reduced rule as the full unlock — the genesis verified at every unlock (buildUnlockKeys).
           const { vaultKeys, vaultRoles, personalVaultId, waiting, accepted } = await buildUnlockKeys(keys, begin.uvk, seed, begin.userId, sync.grants);
-          const homed = await homeAndDecrypt(sync, vaultKeys, begin.userId, personalVaultId);
-          if (gen !== redeemGen) return { ok: false, code: "aborted" };
-          // Provenance QUICK + the COPIED stamp (breaker A4).
-          session = {
-            userId: begin.userId,
-            email: begin.email,
-            items: itemsUnderHeldKeys(homed.items, vaultKeys),
-            vaultKeys,
-            vaultRoles,
-            accepted,
-            personalVaultId,
-            uvk: begin.uvk, // UVK retained in memory (breaker B1) so a re-enroll from this QUICK session works
-            waitingGrants: waiting,
-            homes: homed.homes,
-            homesKnown: homed.known,
-            wrongVault: homed.wrongVault,
-            vaultMeta: vaultMetaOf(sync.vaults),
-            provenance: "QUICK",
-            lastFullUnlockAt: begin.blob.lastFullUnlockAt,
-            lockAt: Date.now() + lockWindowMs(), // the deadline starts at the install; armAutoLock moves it
-          };
+          // Until the install below, only this redeem holds the keys: a throw on the way wipes them (finally).
+          let keysInstalled = false;
+          try {
+            const homed = await homeAndDecrypt(sync, vaultKeys, begin.userId, personalVaultId);
+            // A live session is never replaced, as on the password road and at this redeem's own start: its keys may
+            // still be held by its pull, seal or settle. The redeem stops and wipes only the keys it built itself.
+            if (gen !== redeemGen || session) {
+              wipeJudged({ vaultKeys }); // the keys built above are never installed: their bytes go now
+              return { ok: false, code: "aborted" };
+            }
+            // Provenance QUICK + the COPIED stamp (breaker A4).
+            session = {
+              userId: begin.userId,
+              email: begin.email,
+              items: itemsUnderHeldKeys(homed.items, vaultKeys),
+              vaultKeys,
+              vaultRoles,
+              accepted,
+              personalVaultId,
+              uvk: begin.uvk, // UVK retained in memory (breaker B1) so a re-enroll from this QUICK session works
+              waitingGrants: waiting,
+              homes: homed.homes,
+              homesKnown: homed.known,
+              wrongVault: homed.wrongVault,
+              vaultMeta: vaultMetaOf(sync.vaults),
+              provenance: "QUICK",
+              lastFullUnlockAt: begin.blob.lastFullUnlockAt,
+              lockAt: Date.now() + lockWindowMs(), // the deadline starts at the install; armAutoLock moves it
+            };
+            keysInstalled = true;
+          } finally {
+            if (!keysInstalled) wipeJudged({ vaultKeys });
+          }
           if (redeemClient === dialer) redeemClient = null; // a session exists now → persistTokens routes to the full snapshot again
           // From here only LOCAL storage awaits remain (no doLock is UI-reachable during a redeem — the popup
           // shows the locked PIN screen, whose Lock/Sign-out buttons are unlocked-only; the gen checks above
@@ -5444,7 +5510,7 @@ function reveal(msg: Extract<Req, { type: "reveal" }>, sender: chrome.runtime.Me
 
 /** The Safari build's vault; null in every other build, where the worker has its own session. */
 const APP_VAULT: AppVault | null = vaultFromApp(BUILD_TARGET)
-  ? new AppVault(nativeSender(globalThis as Parameters<typeof nativeSender>[0], SAFARI_NATIVE_APP) as unknown as ConstructorParameters<typeof AppVault>[0])
+  ? new AppVault(nativeSender(globalThis as Parameters<typeof nativeSender>[0], IOS_APP_BUNDLE_ID) as unknown as ConstructorParameters<typeof AppVault>[0])
   : null;
 
 /** A message of the own-session lanes, answered as the sender gate answers a stranger: that lane does not exist here. */
@@ -6618,7 +6684,7 @@ async function capturedCredential(
 
 /** Safari: hand the tab's pending capture to the andvari app. The pending is dropped only once the app's queue took it. */
 async function saveThroughApp(tabId: number, st: TabState, pending: NonNullable<TabState["pending"]>): Promise<Res<"resolvePendingSave">> {
-  const send = nativeSender(globalThis as Parameters<typeof nativeSender>[0], SAFARI_NATIVE_APP) as unknown as Parameters<typeof queueSaveToApp>[0];
+  const send = nativeSender(globalThis as Parameters<typeof nativeSender>[0], IOS_APP_BUNDLE_ID) as unknown as Parameters<typeof queueSaveToApp>[0];
   // Every attempt is an entry under a new id (queueSaveToApp mints it), and the handler never replaces an entry: a
   // later capture never overwrites one the person was already told is on its way. A retry after a lost answer may
   // queue this login twice; the app keeps the newest capture of a login and drops the older.

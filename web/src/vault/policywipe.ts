@@ -1,4 +1,12 @@
-import { ApiError, TrafficStoppedError } from "../api/client";
+import {
+  ApiError,
+  CardNotVerifiedError,
+  RefreshUnansweredError,
+  SessionEndedElsewhereError,
+  SessionNotConfirmedError,
+  StoppedCopyRefusalError,
+  TrafficStoppedError,
+} from "../api/client";
 import type { Mutation, PushResponse } from "../api/types";
 import { decodeName } from "../crypto/trust/grammar";
 import { deleteCopy, markCopyStopped, readWaiting, type WaitingRead } from "./idbcache";
@@ -19,6 +27,13 @@ import { counterJumped, markRestoreStop, restoreStopped } from "./restorestop";
  * a change counts as sent only when the server's own answer says it took it; one whose request went out without an
  * answer in time may or may not have arrived, and is said as that. The notice is kept apart from the copy (the server's
  * name and the numbers, nothing of the content) and said once, and only when the copy is really gone.
+ *
+ * One exception to "whatever the attempt brought": a push the transport held back in front of the network for the
+ * server's card (the card did not verify in this page load, or its read had not settled by the attempt's limit), or
+ * that its traffic gate refused before it left (the pin forked at the moment of the try), left nothing, so the copy is
+ * not wiped then: it stays closed for new changes, and the wipe waits until the card verifies. The same holds for a try
+ * that ends unanswered while the card does not verify, whatever ended it. The copy's own stop after a jump of the
+ * server's counter is not such a refusal.
  */
 
 /** The server's batch limit for `POST /sync/push` (spec 03 §5), as the store's own drain sends. */
@@ -30,8 +45,16 @@ export const POLICY_WIPE_ATTEMPT_LIMIT_MS = 60_000;
 /** How long the wipe itself is waited for before it is said as not made yet (a connection that does not close). */
 export const POLICY_WIPE_DELETE_WAIT_MS = 10_000;
 
-/** One push of the attempt, with the limit's signal. */
-export type SendOnce = (mutations: Mutation[], signal: AbortSignal) => Promise<PushResponse>;
+/**
+ * One push of the attempt, with the limit's signal. [left], where the sender can tell it, says whether the push sent with
+ * that signal was handed to the network (the transport's own record); without it a push is taken as handed on.
+ * Its `cardHeld`, where the sender can tell it, says whether the server's card does not verify at this moment (withheld in
+ * this page load, or its pin forked or damaged); without it the card is taken as verified.
+ */
+export type SendOnce = ((mutations: Mutation[], signal: AbortSignal) => Promise<PushResponse>) & {
+  readonly left?: (signal: AbortSignal) => boolean;
+  readonly cardHeld?: () => boolean;
+};
 
 /** A sender's refusal: this tab no longer holds the copy's account's session, so nothing more is sent. */
 export class NotThisAccountError extends Error {
@@ -85,8 +108,13 @@ export interface PolicyWipeLimits {
  */
 export const POLICY_HELD_READ_MS = 2_000;
 
-/** How the run of sends ended. */
-export type AttemptEnd = "done" | "no_session" | "not_this_account" | "copy_stopped" | "failed" | "limit";
+/**
+ * How the run of sends ended. `never_left`: a push was held back in front of the network, by the card's check before a
+ * credential (the server's card did not verify in this page load, or its read had not settled by the attempt's limit),
+ * or by the traffic gate's refusal before it left ({@link heldByGate}): nothing of it left, so nothing of it may have arrived, and the wipe waits for the card ({@link runOnceMarked}).
+ * Also a try that ended unanswered while the card did not verify ({@link SendOnce.cardHeld}): nothing of it is counted.
+ */
+export type AttemptEnd = "done" | "no_session" | "not_this_account" | "copy_stopped" | "failed" | "limit" | "never_left";
 
 export interface SentOnce {
   /** The changes the server's own answer says it took (applied, or a duplicate of one it had). */
@@ -117,13 +145,40 @@ function tookChange(m: Mutation, status: string): boolean {
  * Whether a request that failed with [e] may have reached the server and been taken. Nothing went out for a sender's
  * own refusal or the gate's refusal before sending; the server answered and took nothing for its own refusal (a 4xx,
  * or a 500 of the one transaction). Anything else (no answer, an answer past the limit, cut off, unreadable, not the
- * server's own, a front's 502 or 504) leaves it unknown.
+ * server's own, a front's 502 or 504) leaves it unknown. A renewal of the session that failed is raised only after the
+ * server answered the request itself with its 401, which took nothing ({@link afterRefusedSession}): that request did
+ * not arrive, whatever became of the renewal.
  */
 function mayHaveArrived(e: unknown): boolean {
-  if (e instanceof NotThisAccountError) return false;
+  if (e instanceof NotThisAccountError || e instanceof CardNotVerifiedError) return false;
+  if (afterRefusedSession(e)) return false;
   if (e instanceof TrafficStoppedError) return e.sent;
   if (e instanceof ApiError && e.status >= 400) return e.status === 502 || e.status === 504;
   return true;
+}
+
+/**
+ * Whether [e] is a refusal of the origin's traffic before the request left: the card's check held it back (the card did
+ * not verify at the moment of the try) or the traffic gate stopped it (a forked or damaged pin, no pin in force). Told by
+ * the error's type and its `sent`; the copy's own stop ({@link StoppedCopyRefusalError}, {@link CopyStoppedError}) is not one.
+ * The same holds for a request answered 401 whose renewal of the session the card's check held back: the transport says
+ * that renewal as one that got no answer ({@link RefreshUnansweredError}) with the card's refusal as its `cause`, and the
+ * 401 took nothing, so the try counts as held back too. (A stop of the gate met by the renewal reaches here unwrapped:
+ * that try is told by the card's state when it ended, {@link SendOnce.cardHeld}.)
+ */
+function heldByGate(e: unknown): boolean {
+  if (e instanceof CardNotVerifiedError) return true;
+  if (e instanceof RefreshUnansweredError && e.cause instanceof CardNotVerifiedError) return true;
+  return e instanceof TrafficStoppedError && !e.sent && !(e instanceof StoppedCopyRefusalError);
+}
+
+/**
+ * Whether [e] is a renewal of the session that failed after the server answered the request with its 401: no answer to
+ * the renewal, the session not confirmed, or ended in another tab. The transport raises these only there, never for a
+ * request that has not been answered 401, so the request itself took nothing.
+ */
+function afterRefusedSession(e: unknown): boolean {
+  return e instanceof RefreshUnansweredError || e instanceof SessionNotConfirmedError || e instanceof SessionEndedElsewhereError;
 }
 
 /**
@@ -199,13 +254,22 @@ export async function sendWaitingOnce(
         stopAttempt();
       });
     });
+    // A push the transport never handed to the network (it still waited for the card's check when the limit came, or the
+    // check held it back) left nothing: it is not one that may have arrived.
+    const neverLeft = send.left?.(limit.signal) === false;
+    // A try that ends, unanswered, while the server's card does not verify (withheld, or its pin forked or damaged) is
+    // held by the card whatever ended it: a push answered 401 whose renewal's answer the gate then dropped at a fork
+    // took nothing, and nothing else of such a try is counted either. The wipe waits for the card.
+    const cardHeld = send.cardHeld?.() === true;
     if (outcome.kind === "limit") {
+      if (neverLeft || cardHeld) return { taken, unsure, requests: requests - 1, end: "never_left" };
       for (const m of batch) unsure.add(m.mutationId);
       return { taken, unsure, requests, end: "limit" };
     }
     if (outcome.kind === "error") {
       if (outcome.e instanceof NotThisAccountError) return { taken, unsure, requests: requests - 1, end: "not_this_account" };
       if (outcome.e instanceof CopyStoppedError) return { taken, unsure, requests: requests - 1, end: "copy_stopped" };
+      if (cardHeld || heldByGate(outcome.e) || (neverLeft && !(outcome.e instanceof TrafficStoppedError))) return { taken, unsure, requests: requests - 1, end: "never_left" };
       if (mayHaveArrived(outcome.e)) for (const m of batch) unsure.add(m.mutationId);
       return { taken, unsure, requests, end: "failed" }; // the first request that fails ends the run: no second try
     }
@@ -236,7 +300,7 @@ export async function sendWaitingOnce(
  * hands the batch to the transport.
  */
 export function senderForCopy(
-  client: { getTokens(): unknown; boundUserId: string | null },
+  client: { getTokens(): unknown; boundUserId: string | null; handedOn?(signal: AbortSignal): boolean; cardFirst?: { held(): boolean } },
   wire: { pushMutations(mutations: Mutation[], opts: { signal?: AbortSignal }): Promise<PushResponse> },
   userId: string,
   mayWrite: MayWrite,
@@ -244,13 +308,21 @@ export function senderForCopy(
   const holds = (): boolean => client.getTokens() !== null && client.boundUserId === userId;
   if (!holds()) return null;
   const may = allowedBy(mayWrite);
-  return async (mutations, signal) => {
+  const send = async (mutations: Mutation[], signal: AbortSignal): Promise<PushResponse> => {
     const copy = await readWaiting(userId);
     if (copy.kind === "read" && copy.stopped) throw new CopyStoppedError();
     if (!holds()) throw new NotThisAccountError();
     const allowed = mutations.filter(may);
     return allowed.length === 0 ? { rev: 0, results: [] } : wire.pushMutations(allowed, { signal });
   };
+  // The transport says whether the push was handed to the network (a client that cannot tell: taken as handed on).
+  const handedOn = client.handedOn;
+  const told: { left?: (signal: AbortSignal) => boolean; cardHeld: () => boolean } = {
+    // The card's state as the transport's card check reads it, asked when a try has ended (no card check: verified).
+    cardHeld: () => client.cardFirst?.held() === true,
+  };
+  if (handedOn !== undefined) told.left = (signal: AbortSignal) => handedOn.call(client, signal);
+  return Object.assign(send, told);
 }
 
 /** The server's name as the person knows it here: the pinned card's name, or its address when the card names none. */
@@ -578,7 +650,9 @@ export function removeCopyForPolicy(userId: string, server: string, send: SendOn
 async function runOnce(userId: string, server: string, send: SendOnce | null, mayWrite: MayWrite, limits: PolicyWipeLimits, jump: number | null): Promise<PolicyWipeRun> {
   if (policyForbidsCopy()) markCopyBeingRemoved(userId);
   const r = await runOnceMarked(userId, server, send, mayWrite, limits, jump);
-  if (r.gone || (heldNotice(userId) === null && !deleting.has(userId))) clearCopyBeingRemoved(userId);
+  // A wipe that waits for the server's card keeps the copy closed (a rule that allows the copy opens it again).
+  const waitsForCard = r.sent?.end === "never_left";
+  if (r.gone || (heldNotice(userId) === null && !deleting.has(userId) && !waitsForCard)) clearCopyBeingRemoved(userId);
   return r;
 }
 
@@ -657,6 +731,11 @@ async function runOnceMarked(userId: string, server: string, send: SendOnce | nu
   if (met === "stopped") return leaveStoppedCopy(userId);
   if (met === "cannot_tell") return LEFT_AS_IT_IS;
   const sent = first.kind === "read" ? await sendWaitingOnce(first.pending, send, mayWrite, { requestMs: limits.requestMs, deadline, clock }) : null;
+  // The try was held back in front of the network for the server's card, or refused there by the traffic gate (a fork
+  // at the moment of the try): nothing of it left, and nothing is wiped. The
+  // copy stays closed for new changes; the rule's next run (the card's verify reads the rule again, as does the next
+  // start or unlock) sends again and then wipes. No timer runs it again.
+  if (sent?.end === "never_left") return { notice: null, gone: false, sent };
   const atWipe = first.kind === "read" ? await readWaiting(userId) : first;
   // The copy took its stop while the attempt ran (a sync of another tab met the jump): it is not deleted all the same.
   if (atWipe.kind === "read" && atWipe.stopped) return { ...leaveStoppedCopy(userId), sent };

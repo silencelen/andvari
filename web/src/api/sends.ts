@@ -126,6 +126,7 @@ export const API_CLIENT_ROWS: RowsOf<ApiClient> = {
   stoppedCopyGate: not(TRANSPORT, REFUSED),
   assertTrafficAllowed: not(TRANSPORT, REFUSED),
   cutLiveTraffic: not(TRANSPORT, REFUSED),
+  handedOn: not(TRANSPORT, REFUSED),
   fetchStatic: not(TRANSPORT, REFUSED),
   setTokens: not(TRANSPORT, REFUSED),
   useSessionTokens: not(TRANSPORT, REFUSED),

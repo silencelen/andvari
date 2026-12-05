@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.client.VaultCache
 import io.silencelen.andvari.core.client.items.CopyDeletion
 import io.silencelen.andvari.core.client.items.WireItemTransport
 import io.silencelen.andvari.core.client.net.WireResult
+import io.silencelen.andvari.core.client.pin.OriginAccess
 import io.silencelen.andvari.core.client.session.KeptPolicy
 import io.silencelen.andvari.core.client.session.PolicyWipeMarks
 import io.silencelen.andvari.core.model.wire.ItemUpload
@@ -195,6 +196,39 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         }
     }
 
+    /**
+     * The origins whose rules wait for their card to verify: a rule against copies read while it did not
+     * ([io.silencelen.andvari.core.client.session.KeptPolicies.fetch] kept nothing), or a run whose one try the card held
+     * back ([runOver]). Held under [marksLock], in memory only: a new start reads the rules and the card anew.
+     */
+    private val waitingForCard = HashSet<String>()
+
+    /** The rules of [origin] wait for its card: they are read again once it verifies ([cardVerified]). */
+    fun waitForCard(origin: String) {
+        kotlinx.atomicfu.locks.synchronized(marksLock) { waitingForCard += origin }
+    }
+
+    /**
+     * True when a fork of [origin]'s card is recorded now: its card does not verify, as with a withheld one, so a removal's
+     * try that meets it waits for the card ([runOver]) instead of counting what it could not send.
+     */
+    private fun cardForked(origin: String): Boolean = app.trust.access(origin) == OriginAccess.FORKED
+
+    /**
+     * [origin]'s card verified after it had not, on the thread that read it. Where its rules waited for the card they are
+     * read again now, once: that read keeps what the server says ([recorded]), so a rule that still forbids the copy owes
+     * its removal and starts the run, and one that allows it ends what was owed. Only the card's verify takes this up,
+     * never a timer, so a card that keeps failing makes no loop; a read with no answer leaves it to the next opening.
+     */
+    fun cardVerified(origin: String) {
+        val waited = kotlinx.atomicfu.locks.synchronized(marksLock) { waitingForCard.remove(origin) }
+        if (!waited) return
+        app.scope.launch {
+            app.policies.fetch(app.clientFor(origin), app.engine.clock())
+            app.publish()
+        }
+    }
+
     /** True while the run's own read of the rules is out ([run]): the record it makes starts no run ([recorded]). */
     @kotlin.concurrent.Volatile
     private var ownRead = false
@@ -377,6 +411,34 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         val kept = read.kept
         var keptReached = 0
         var keptInFlight = false
+        // A request the check of the server's card held back on this device (a card served that does not verify), or one
+        // that met a fork of the card: not a change lost but a try not made. The run then ends with nothing counted or
+        // removed, and waits for the card.
+        var heldForCard = false
+        // The card does not verify at this moment: its pin forked or damaged, or a card served that does not verify read
+        // since it last verified (the card check's own record and the engine's reads; no request is made here), even when
+        // a later read got no answer. A card that was only ever unreadable in this run is not this: an offline device
+        // counts as before.
+        fun cardNotVerifiedNow(): Boolean = app.trust.access(origin).let { it == OriginAccess.FORKED || it == OriginAccess.BLOCKED } ||
+            app.keeper.cardHeldNow(origin)
+        // An answer that met a card that does not verify at the try: held back by the card check; refused because a fork
+        // of the card was found (the check's own refusal, or a fork found by another read meanwhile); or a try that ended
+        // with no answer for its changes (none, the request's limit, or a 401 whose one refresh did not get the session
+        // renewed) while the card no longer verifies. Either way the try is not counted, and it waits for the card as one
+        // held back does; the server takes a change once, so the try made again later sends nothing twice.
+        fun cardHeld(answer: WireResult<*>?): Boolean = when {
+            answer is WireResult.NoAnswer && answer.heldForCard -> true
+            answer is WireResult.Refused -> cardForked(origin) || (answer.status == 401 && cardNotVerifiedNow())
+            answer == null || answer is WireResult.NoAnswer -> cardNotVerifiedNow()
+            else -> false
+        }
+        // Nothing more may go: the session ended, or the server is stopped here. A fork of the card found meanwhile holds
+        // the try back instead of ending it.
+        fun cannotGoOn(): Boolean {
+            if (app.sessionOf(origin, userId) && !app.serverStoppedFor(origin)) return false
+            if (cardForked(origin)) heldForCard = true
+            return true
+        }
         val transport = WireItemTransport(app.clientFor(origin), null)
         withTimeoutOrNull(wholeMs) {
             if (outOpen) {
@@ -385,6 +447,11 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
                 currentCoroutineContext().ensureActive()
                 outOpen = false
                 when {
+                    // Refused at a fork of the card: its rows were not sent, and the try waits for the card.
+                    answer is WireResult.Refused && cardHeld(answer) -> {
+                        heldForCard = true
+                        stopped = true
+                    }
                     // It never left: its rows are this run's own, in order.
                     answer is WireResult.NoAnswer && answer.neverLeft -> rows = read.pending
                     // Out, and no answer in time (or it ended without one): its rows get this run's one try, in order.
@@ -405,7 +472,7 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
             while (!stopped && reached < rows.size) {
                 // Each request with the kept session of this copy's own account, checked now: an ended one sends nothing
                 // more. So is whether the server is stopped here (a fork another call found meanwhile stops the pass).
-                if (!app.sessionOf(origin, userId) || app.serverStoppedFor(origin)) {
+                if (cannotGoOn()) {
                     stopped = true
                     break
                 }
@@ -417,6 +484,11 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
                 currentCoroutineContext().ensureActive()
                 inFlight = 0
                 reached += chunk.size
+                if (cardHeld(answer)) {
+                    heldForCard = true
+                    stopped = true
+                    break
+                }
                 if (answer is WireResult.NoAnswer && answer.neverLeft) {
                     // The request never left this device (no connection was made): not sent, and the pass ends.
                     notTaken(chunk)
@@ -447,7 +519,7 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
             // Then each kept save, as one more change of the same pass: its files first, then its item. One that cannot
             // be sent as it was made is not sent; a refusal of it as sent goes on to the next; anything else ends the pass.
             while (!stopped && keptReached < kept.size) {
-                if (!app.sessionOf(origin, userId) || app.serverStoppedFor(origin)) break
+                if (cannotGoOn()) break
                 val k = kept[keptReached]
                 val put = k.put
                 if (put == null) {
@@ -457,13 +529,18 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
                 }
                 var filesUp = true
                 for ((fileId, body) in k.files) {
-                    if (!app.sessionOf(origin, userId) || app.serverStoppedFor(origin)) {
+                    if (cannotGoOn()) {
                         stopped = true
                         break
                     }
                     val up = withTimeoutOrNull(requestMs) { transport.uploadAttachment(fileId, k.itemId, k.vaultId, body) }
                     currentCoroutineContext().ensureActive()
                     if (up is WireResult.Ok || (up is WireResult.Refused && up.code == WireErrors.ATTACHMENT_ID_TAKEN)) continue
+                    if (cardHeld(up)) {
+                        heldForCard = true
+                        stopped = true
+                        break
+                    }
                     filesUp = false
                     // A file the server refused as sent: this save is not sent, and the pass goes on. No answer to a file,
                     // or any other refusal: the item was not sent, and the pass ends there.
@@ -482,6 +559,10 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
                 keptInFlight = false
                 keptReached++
                 when {
+                    cardHeld(answer) -> {
+                        heldForCard = true
+                        stopped = true
+                    }
                     answer is WireResult.NoAnswer && answer.neverLeft -> {
                         notSent++
                         stopped = true
@@ -512,6 +593,15 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
                 if (v != null && app.phase == AppPhase.UNLOCKED) app.reopenAfterWipe()
                 app.publish()
             }
+            return
+        }
+        // The card, withheld or forked, held the one try back: nothing is counted and nothing removed; the removal stays
+        // owed, the open vault stays closed for writing, and the try is made again once the card verifies ([cardVerified])
+        // or at the next opening. So does a try the whole limit ended with a request out while the card no longer verifies.
+        if (!heldForCard && (outOpen || inFlight > 0 || keptInFlight) && cardNotVerifiedNow()) heldForCard = true
+        if (heldForCard) {
+            waitForCard(origin)
+            app.publish()
             return
         }
         // The whole limit struck with a request out: that request's changes may or may not have arrived.

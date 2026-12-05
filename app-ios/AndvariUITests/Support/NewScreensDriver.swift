@@ -171,17 +171,36 @@ extension UITestCase {
     /// the field and moves no list. Where two such drags in a row leave the element where it was, the keyboard is put
     /// away once, by a drag from that strip down into the keys, and the drags go on at the heights used with no keyboard,
     /// still in that strip. Each drag in the strip prints a line that starts with reachNewRow: to the test log.
+    ///
+    /// The element is reached only where a finger can tap it: hittable, and with its frame inside the part of its scroll
+    /// view that shows. A press under a bar drawn over the list's top reads as hittable, yet a tap there goes to the bar.
+    /// An element taller than that part is reached where its middle lies inside it; where no such part can be measured,
+    /// hittable is enough. Where two drags in a row leave a hittable element where it was, no drag can move it, and it
+    /// counts as reached. With no keyboard up the drags too start in the strip of padding at the list's leading edge, and
+    /// down the middle of the window only where no part of a list can be measured.
     @discardableResult
     func reachNewRow(_ element: XCUIElement, tries: Int = 12, unbuiltAbove: Bool = false) -> Bool {
         let height = app.windows.firstMatch.frame.height
         let at = { (x: CGFloat, y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        let tapReaches = { (part: CGRect?) -> Bool in
+            guard self.safelyHittable(element) else { return false }
+            guard let part else { return true }
+            guard let frame = (try? element.snapshot())?.frame else { return false }
+            if frame.height >= part.height { return frame.midY > part.minY && frame.midY < part.maxY }
+            // A point of slack on each side for the rounding of frames.
+            return frame.minY >= part.minY - 1 && frame.maxY <= part.maxY + 1
+        }
         var still = 0
+        var stillWithoutKeys = 0
         var keysPutAway = false
         for _ in 0..<tries {
-            if safelyHittable(element) { return true }
+            let keys = keyboardTop()
+            let shown = shownPartOfScrollView(holding: element, above: keys ?? height)
+            if tapReaches(shown) { return true }
             let frame = element.exists ? (try? element.snapshot())?.frame : nil
-            if let keys = keyboardTop() {
-                guard let part = shownPartOfScrollView(holding: element, above: keys) else { break }
+            if keys != nil {
+                stillWithoutKeys = 0
+                guard let part = shown else { break }
                 let above = frame.map { $0.midY < part.minY + part.height * 0.25 } ?? unbuiltAbove
                 // The app's frame is what its normalized offsets measure; the part's points are turned into them.
                 guard let whole = (try? app.snapshot())?.frame, whole.width >= 1, whole.height >= 1 else { break }
@@ -197,7 +216,7 @@ extension UITestCase {
                 let before = frame.map { "\($0.midY)" } ?? "not built"
                 print("reachNewRow: drag from (\(strip), \(from)) to (\(strip), \(to)); midY before: \(before)")
                 point(from).press(forDuration: 0.1, thenDragTo: point(to), withVelocity: .slow, thenHoldForDuration: 0.2)
-                let reached = waitUntil(2, { self.safelyHittable(element) })
+                let reached = waitUntil(2, { tapReaches(part) })
                 let after = element.exists ? (try? element.snapshot())?.frame : nil
                 let moved = after.map { "\($0.midY)" } ?? "not built"
                 print("reachNewRow: midY after: \(moved)")
@@ -205,6 +224,8 @@ extension UITestCase {
                 if let frame, let after, abs(after.midY - frame.midY) < 1 {
                     still += 1
                     if still >= 2 {
+                        // No drag moves it: one that can be tapped at all is as near as it can be brought.
+                        if safelyHittable(element) { return true }
                         if keysPutAway { break }
                         keysPutAway = true
                         still = 0
@@ -224,36 +245,46 @@ extension UITestCase {
                 continue
             }
             still = 0
-            let above = frame.map { $0.midY < height * 0.2 } ?? unbuiltAbove
-            if keysPutAway {
-                // Once the keyboard was put away in this call, these drags too run in the strip of padding at the
-                // list's leading edge, between the same heights as below.
-                guard let part = shownPartOfScrollView(holding: element, above: height) else { break }
-                guard let whole = (try? app.snapshot())?.frame, whole.width >= 1, whole.height >= 1 else { break }
-                let strip = part.minX + 8
-                let dx = (strip - whole.minX) / whole.width
-                let start: CGFloat = above ? 0.45 : 0.7
-                let end: CGFloat = above ? 0.75 : 0.4
+            // Down also where the element reaches above the part that shows, as under a bar drawn over the list's top.
+            let above = frame.map { framed in
+                framed.midY < height * 0.2 || shown.map { framed.minY < $0.minY && framed.height < $0.height } ?? false
+            } ?? unbuiltAbove
+            // The strip of padding at the list's leading edge, between the heights used with no keyboard; once the
+            // keyboard was put away in this call, a list that cannot be measured ends the drags.
+            var whole = (try? app.snapshot())?.frame
+            if let measured = whole, measured.width < 1 || measured.height < 1 { whole = nil }
+            var dx: CGFloat = 0.5
+            if let part = shown, let whole {
+                dx = (part.minX + 8 - whole.minX) / whole.width
+            } else if keysPutAway {
+                break
+            }
+            let start: CGFloat = above ? 0.45 : 0.7
+            let end: CGFloat = above ? 0.75 : 0.4
+            let before = frame.map { "\($0.midY)" } ?? "not built"
+            if let whole {
+                let strip = whole.minX + whole.width * dx
                 let from = whole.minY + whole.height * start
                 let to = whole.minY + whole.height * end
-                let before = frame.map { "\($0.midY)" } ?? "not built"
                 print("reachNewRow: drag from (\(strip), \(from)) to (\(strip), \(to)); midY before: \(before)")
-                at(dx, start).press(forDuration: 0.1, thenDragTo: at(dx, end), withVelocity: .slow, thenHoldForDuration: 0.2)
-                let reached = waitUntil(2, { self.safelyHittable(element) })
-                let after = element.exists ? (try? element.snapshot())?.frame : nil
-                let moved = after.map { "\($0.midY)" } ?? "not built"
-                print("reachNewRow: midY after: \(moved)")
-                if reached { return true }
-                continue
-            }
-            if above {
-                at(0.5, 0.45).press(forDuration: 0.1, thenDragTo: at(0.5, 0.75), withVelocity: .slow, thenHoldForDuration: 0.2)
             } else {
-                at(0.5, 0.7).press(forDuration: 0.1, thenDragTo: at(0.5, 0.4), withVelocity: .slow, thenHoldForDuration: 0.2)
+                print("reachNewRow: drag down the middle of the window from \(start) to \(end) of its height; midY before: \(before)")
             }
-            if waitUntil(2, { self.safelyHittable(element) }) { return true }
+            at(dx, start).press(forDuration: 0.1, thenDragTo: at(dx, end), withVelocity: .slow, thenHoldForDuration: 0.2)
+            let reached = waitUntil(2, { tapReaches(shown) })
+            let after = element.exists ? (try? element.snapshot())?.frame : nil
+            let moved = after.map { "\($0.midY)" } ?? "not built"
+            print("reachNewRow: midY after: \(moved)")
+            if reached { return true }
+            if let frame, let after, abs(after.midY - frame.midY) < 1 {
+                stillWithoutKeys += 1
+                // No drag moves it: one that can be tapped at all is as near as it can be brought.
+                if stillWithoutKeys >= 2 && safelyHittable(element) { return true }
+            } else {
+                stillWithoutKeys = 0
+            }
         }
-        return safelyHittable(element)
+        return tapReaches(shownPartOfScrollView(holding: element, above: keyboardTop() ?? height))
     }
 
     /// The top of the keyboard on show, with the bar of suggestions over its keys, or nil where no keyboard is up.
@@ -307,7 +338,14 @@ extension UITestCase {
         require(press, what, file: file, line: line)
         if !reachNewRow(press) {
             dumpTree(app, as: "unreachable-" + String(what.map { $0.isLetter || $0.isNumber ? $0 : "-" }))
-            XCTFail("\(what) could not be brought where it can be tapped; on show: \(newScreenOnShow())", file: file, line: line)
+            // Where it stood against where a tap can reach, as (x, y, width, height) in the window's points.
+            let frame = press.exists ? (try? press.snapshot())?.frame : nil
+            let window = (try? app.windows.firstMatch.snapshot())?.frame
+            let part = shownPartOfScrollView(holding: press, above: keyboardTop() ?? window?.height ?? 0)
+            let framed = frame.map { String(describing: $0) } ?? "none read"
+            let parted = part.map { String(describing: $0) } ?? "none measured"
+            let windowed = window.map { String(describing: $0) } ?? "none read"
+            XCTFail("\(what) could not be brought where it can be tapped; its frame: \(framed); the part of its list that shows: \(parted); the window: \(windowed); on show: \(newScreenOnShow())", file: file, line: line)
             return
         }
         if !waitUntil(20, { press.exists && press.isEnabled }) {
@@ -1067,7 +1105,58 @@ extension UITestCase {
         for (what, row) in lines where row.exists {
             parts.append(what + " reads: " + row.label)
         }
+        parts.append(contentsOf: newVaultListStateOnShow())
         return parts.joined(separator: "; ")
+    }
+
+    /// Where the vault list stands, what tells an entry it does not list apart: what its search field holds, whether its
+    /// line of no match stands, the first entries it lists with their heights, whether a keyboard is up over them, and
+    /// its press of the vault it lists. Each look waits a moment of its own, reads only snapshots, and fails nothing;
+    /// where the search field does not stand, the list is not on show and nothing more is looked at.
+    func newVaultListStateOnShow() -> [String] {
+        let moment: TimeInterval = 0.2
+        let field = newVaultSearchField
+        guard waitUntil(moment, { field.exists }) else { return [] }
+        var parts: [String] = []
+        let search = try? field.snapshot()
+        if let typed = search?.value as? String, typed != search?.placeholderValue {
+            parts.append("the vault list's search field holds [" + typed + "]")
+        } else {
+            parts.append("the vault list's search field holds no text that could be read")
+        }
+        let empty = newVaultEmptyLine
+        if waitUntil(moment, { empty.exists }), let line = try? empty.snapshot() {
+            parts.append("the vault list's line of no match stands and reads: " + line.label)
+        } else {
+            parts.append("the vault list's line of no match does not stand")
+        }
+        let entries = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "vault.items."))
+        var ids: [String] = []
+        var listed: [String] = []
+        if waitUntil(moment, { entries.firstMatch.exists }) {
+            // An entry's id can stand on more than one element of its row: each id is told once.
+            for index in 0..<min(entries.count, 32) {
+                if listed.count >= 8 { break }
+                guard let row = try? entries.element(boundBy: index).snapshot(), !ids.contains(row.identifier) else { continue }
+                ids.append(row.identifier)
+                listed.append("[" + row.label + "] at midY \(row.frame.midY)")
+            }
+        }
+        parts.append(listed.isEmpty ? "the vault list shows no entry" : "the first entries the vault list shows: " + listed.joined(separator: ", "))
+        let keys = app.keyboards.firstMatch
+        if waitUntil(moment, { keys.exists }) {
+            let top = keyboardTop().map { "\($0)" } ?? "not measured"
+            parts.append("a keyboard is up, its top at y \(top)")
+        } else {
+            parts.append("no keyboard is up")
+        }
+        let press = newListVaultPress
+        if waitUntil(moment, { press.exists }), let vault = try? press.snapshot() {
+            parts.append("the vault list's press of the vault it lists reads: " + vault.label)
+        } else {
+            parts.append("the vault list draws no press of the vault it lists")
+        }
+        return parts
     }
 
     /// From the open vault list: a new login named [name] with the username [user] and the password [password], typed
@@ -1458,8 +1547,6 @@ extension UITestCase {
         if newSettingsTitle.exists { parts.append("Settings stands") }
         if newItemMoveBack.exists { parts.append("an item's choices of another vault stand") }
         if newListVaultCancel.exists { parts.append("the vault list's choices of a vault stand") }
-        let press = newListVaultPress
-        if press.exists { parts.append("the vault list's press of the vault it lists reads: " + press.label) }
         let lines: [(String, XCUIElement)] = [
             ("the answer said at the move or copy", newItemMoveSaid),
             ("the answer said at the two-step card", newTwoStepSaid),
@@ -1660,7 +1747,23 @@ extension UITestCase {
         if !expectNewVaultListFor("the Settings press", file: file, line: line) { return }
         if !expectNewFeatureRow(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line) { return }
         pressNew(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line)
-        expectNewFeatureRow(newSettingsTitle, "the title of Settings", file: file, line: line)
+        let title = newSettingsTitle
+        if waitUntil(30, { title.exists }) { return }
+        dumpTree(app, as: "missing-the-title-of-Settings")
+        let shown = newFeatureOnShow(title)
+        // Whether the press was alive: what it reads as enabled, and whether one more press opens Settings. The case
+        // fails either way, as the first press did not open it.
+        let press = newVaultSettingsPress
+        var enabled = "unread, as the press is not there"
+        if press.exists, let state = try? press.snapshot() {
+            enabled = state.isEnabled ? "yes" : "no"
+        }
+        var second = "not tried, as the press could not be brought where it can be tapped"
+        if reachNewRow(press) {
+            tapWhereItIs(press, in: app)
+            second = waitUntil(5, { title.exists }) ? "yes" : "no"
+        }
+        XCTFail("the title of Settings did not stand within 30 s; the Settings press reads enabled: \(enabled); a second press opened Settings: \(second); \(shown)", file: file, line: line)
     }
 
     /// From Settings: its way back, and the vault list.

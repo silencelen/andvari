@@ -40,25 +40,20 @@ sealed class UiText {
     val isPlaceholder: Boolean get() = this is Ph && (ownGloss != null || placeholder.words == null)
 
     companion object {
-        /**
-         * A key's sentence, from the shared code: the design's or the approved words. A key still reserved there (an empty sentence) is a placeholder.
-         */
+        /** A key's sentence, from the shared code: the design's or the approved words. */
         fun of(key: CopyKey): UiText = when {
-            key.reserved -> Ph(Placeholder.RESERVED_COPY, listOf(key.name))
             // A key whose wording is still to come: its english is a gloss, shown as a placeholder.
             key.awaitingOwner -> Ph(Placeholder.AWAITING_OWNER, listOf(unbracket(key.english)))
             else -> Plain(key.english)
         }
 
         fun of(line: CopyLine): UiText = when {
-            line.key.reserved -> Ph(Placeholder.RESERVED_COPY, listOf(line.key.name) + line.values)
             line.key.awaitingOwner -> Ph(Placeholder.AWAITING_OWNER, listOf(unbracket(line.english)))
             else -> Plain(line.english)
         }
 
         /** A key's sentence with [values] in place of `{0}`, `{1}`, … (the way core fills a [CopyLine]). */
         fun of(key: CopyKey, vararg values: String): UiText = when {
-            key.reserved -> Ph(Placeholder.RESERVED_COPY, listOf(key.name) + values)
             key.awaitingOwner -> Ph(Placeholder.AWAITING_OWNER, listOf(unbracket(fillTemplate(key.english, values.toList()))))
             else -> Plain(fillTemplate(key.english, values.toList()))
         }
@@ -85,7 +80,7 @@ sealed class UiText {
 
         /** A key's sentence as [of] with values, with [approvedNamed]'s rule for its name slots. */
         internal fun ofNamed(key: CopyKey, vararg slots: NameSlot): UiText =
-            if (key.reserved || key.awaitingOwner) of(key, *slots.map { it.text }.toTypedArray())
+            if (key.awaitingOwner) of(key, *slots.map { it.text }.toTypedArray())
             else Plain(fillNames(key.english, slots.map { it.text }, unnamedOf(slots)))
 
         /** A placeholder as [ph], with [approvedNamed]'s rule for its name slots once it has words. */
@@ -100,6 +95,8 @@ sealed class UiText {
          */
         fun forResult(result: IntentResult, retryAfterSeconds: Int): UiText? {
             if (result.done) return null
+            // The screen it moves to, or the words beside it, say it already ([OutcomeWords.saysNothing]).
+            if (result in OutcomeWords.saysNothing) return null
             result.sentence?.let { return of(it) }
             if (result == VaultActionResult.SENT_PENDING) return Plain(Approved.VAULT_CHANGE_WAITING)
             // An accept saved whose vault waits for its read: no trouble and nothing to try again.
@@ -295,10 +292,8 @@ internal fun counted(n: Long, many: Placeholder, one: Placeholder, vararg slots:
  */
 enum class Placeholder(val gloss: String, val words: String? = null) {
     // ---- generic ----
-    RESERVED_COPY("reserved copy key"),
     AWAITING_OWNER("awaiting the owner's words"),
     REFUSAL("result without wording", words = "andvari couldn't do that."),
-    TROUBLE("trouble without wording"),
     BACK("back", words = "Back"),
     START_OVER("start over", words = "Start over"),
     CONTINUE("continue", words = "Continue"),
@@ -344,8 +339,6 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     PUBLIC_INSTANCE_CHOICE("the public instance", words = "andvari"),
     TRUST_GATE_CONNECT("connect (Trust Gate confirm)", words = "Connect"),
     OPERATOR_KEY("operator key", words = "Operator key"),
-    PUNYCODE_CAUTION("punycode caution"),
-    HTTP_CAUTION("plain-http caution"),
     FOLLOW_MOVE("follow the move", words = "Use the new address"),
     FORGET_OTHER_SERVER("forget the server at the new address", words = "Forget the server at the new address"),
     NOT_NOW("not now", words = "Not now"),
@@ -353,8 +346,6 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     ADDRESS_MISMATCH_DEVICE_LINK("start again from your other device", words = "Nothing was linked. Start again on your other device."),
     RECOVER_THERE("recover at the address the card names", words = "Recover at the address on its identity card"),
     MAY_EXIST_SIGN_IN("the account may exist: sign in", words = "Sign in"),
-    RECOVERY_CHOICE_SELECTED("selected"),
-    TAKEOVER_BODY_SHOWN("unsigned recovery-key change"),
     OPERATOR_ACCOUNT_REFUSED("the operator account signs in only on a computer", words = "This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),
 
     // ---- linking this device, recovery ----
@@ -399,14 +390,14 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     FILL_CHOOSER_LOGINS("which login goes into this app", words = "Which login goes into this app?"),
     FILL_CHOOSER_CARDS("which card goes into this app", words = "Which card goes into this app?"),
     FILL_CHOOSER_NOTHING("nothing to fill here now: tap the field again", words = "andvari has nothing to fill here right now. Tap the field again."),
-    FILL_CHOOSER_APP_CHANGED_BEFORE("the app changed since you tapped the field: tap it again"),
-    FILL_CHOOSER_APP_CHANGED("the app changed while andvari's list was open: nothing was filled"),
-    FILL_CHOOSER_NOT_FILLED("that could not be filled: open andvari and try again"),
+    FILL_CHOOSER_APP_CHANGED_BEFORE("the app changed since you tapped the field: tap it again", words = "That app changed after you tapped. Tap the field again."),
+    FILL_CHOOSER_APP_CHANGED("the app changed while andvari's list was open: nothing was filled", words = "That app changed while this was open. Nothing was filled."),
+    FILL_CHOOSER_NOT_FILLED("that could not be filled: open andvari and try again", words = "andvari couldn't fill that. Open andvari and try again."),
     // The toasts of andvari's two fill confirms (an app's login, a card), marked as placeholders.
-    FILL_CONFIRM_APP_CHANGED_BEFORE("the app changed since you tapped the field: tap it again"),
-    FILL_CONFIRM_APP_CHANGED("the app changed while andvari's confirm was open: nothing was filled"),
-    FILL_CONFIRM_LOGIN_NOT_FILLED("that login could not be filled: open andvari and try again"),
-    FILL_CONFIRM_CARD_NOT_FILLED("that card could not be filled: open andvari and try again"),
+    FILL_CONFIRM_APP_CHANGED_BEFORE("the app changed since you tapped the field: tap it again", words = "That app changed after you tapped. Tap the field again."),
+    FILL_CONFIRM_APP_CHANGED("the app changed while andvari's confirm was open: nothing was filled", words = "That app changed while this was open. Nothing was filled."),
+    FILL_CONFIRM_LOGIN_NOT_FILLED("that login could not be filled: open andvari and try again", words = "andvari couldn't fill that login. Open andvari and try again."),
+    FILL_CONFIRM_CARD_NOT_FILLED("that card could not be filled: open andvari and try again", words = "andvari couldn't fill that card. Open andvari and try again."),
     FILL_TOUCH_OBSCURED("another app is drawing over this window, so the tap was ignored: close it, then tap again", words = "Another app is showing something over andvari, so andvari ignored that tap. Close that app, then tap again."),
     SAVE_QUEUED("kept for andvari: open andvari to see it saved or to check it", words = "Kept for andvari. Open andvari to check it and save it."),
     SAVE_QUEUED_COPY_STOPPED("kept for andvari on a stopped copy: saved only after signing out and in again", words = "Kept on this phone for now. andvari saves it after you sign out and sign in again."),
@@ -576,7 +567,6 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     DEVICES("your devices", words = "Your devices"),
     SETTINGS("settings", words = "Settings"),
     SHARING("sharing: shared vaults, people, links", words = "Sharing"),
-    ACCOUNT_ID("your account ID"),
     SERVER_SECTION("server", words = "Server"),
     PROMPTS("waiting for your answer", words = "Waiting for your answer"),
     UPDATE_REQUIRED("update required: this build is too old for this server; update andvari. Until then this device's copy is read-only: you can read and fill from it, but not change it", words = "This server needs a newer version of andvari. Update andvari to keep using it. Until then, what's on this device stays readable: you can read it and fill from it, but not change it."),
@@ -646,7 +636,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     DEVICE_LINK_DID_NOT_CHECK_OUT("the new device's answers did not check out, so the link was stopped; nothing was linked", words = "The new device's answer didn't pass andvari's checks, so andvari stopped the link. Nothing was linked."),
     DONE("done", words = "Done"),
     DEVICE_LINK_CLAIMED("a new device picked up the link (name, platform)", words = "A new device opened the link: {0} ({1})."),
-    DEVICE_LINK_APPROVE("approve adding (name, platform)"),
+    DEVICE_LINK_APPROVE("approve adding (name, platform)", words = "The digits matched. Add {0} ({1}) to your account? Enter your master password and press Add this device, or press Cancel and it isn't added."),
+    DEVICE_LINK_APPROVE_OR_BIOMETRIC("approve adding (name, platform), fingerprint or face offered too", words = "The digits matched. Add {0} ({1}) to your account? Enter your master password and press Add this device, or press Approve with fingerprint or face. Press Cancel and it isn't added."),
     DEVICE_LINK_APPROVE_BUTTON("approve", words = "Add this device"),
     DEVICE_LINK_APPROVE_BIOMETRIC("approve with fingerprint or face", words = "Approve with fingerprint or face"),
     DEVICE_LINK_APPROVED("approved, waiting for the new device's password", words = "Approved. Now enter your master password on {0}."),
@@ -786,7 +777,6 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     PASSWORD_CHANGED("master password changed; your other devices were signed out", words = "Your master password is changed. Your other devices were signed out. They need the new master password to sign in again."),
     PASSWORD_CHANGED_NO_KIT("no new recovery kit: the one you have stays valid, and so does any operator recovery", words = "Your recovery kit, and operator recovery if you use it, still work. You don't need a new kit."),
     PASSWORD_CHANGED_THIS_PHONE("this phone opens with the new master password from now on; the old one no longer opens it", words = "andvari on this device opens with the new master password from now on. The old one no longer opens it."),
-    PASSWORD_CHANGED_QUICK_UNLOCK("quick unlock after the change:"),
 
     // ---- a new master password's strength, while it is typed ----
     STRENGTH_TOO_WEAK("too weak for a master password (the strength's word)", words = "Too weak for a master password ({0}) — mix length with upper/lower case, digits, or symbols."),

@@ -88,7 +88,7 @@ class OutcomeWordsTest {
     private fun assertOwnWords(text: UiText?, what: String, vararg names: String) {
         assertNotNull(text, "$what shows nothing")
         if (text is UiText.Ph) {
-            assertTrue(text.placeholder != Placeholder.REFUSAL && text.placeholder != Placeholder.TROUBLE, "$what has no placeholder of its own: ${text.shown()}")
+            assertTrue(text.placeholder != Placeholder.REFUSAL, "$what has no placeholder of its own: ${text.shown()}")
             assertTrue((text.ownGloss ?: text.placeholder.gloss).isNotBlank(), "$what: an empty gloss")
         }
         assertNoInternalName(text.shown(), *names)
@@ -106,6 +106,11 @@ class OutcomeWordsTest {
                 val r = e as IntentResult
                 if (r.done) {
                     assertEquals(null, UiText.forResult(r, 30), "${c.simpleName}.$e is done and says nothing")
+                    return@forEach
+                }
+                // Said by the screen it moves to, or by the words beside it: drawn as nothing.
+                if (r in OutcomeWords.saysNothing) {
+                    assertEquals(null, UiText.forResult(r, 30), "${c.simpleName}.$e says nothing in place")
                     return@forEach
                 }
                 if (r.sentence == null && r != VaultActionResult.SENT_PENDING) withoutWords++

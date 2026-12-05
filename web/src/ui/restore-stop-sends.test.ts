@@ -360,6 +360,7 @@ const NOT_CALLED = new Set([
   "getTokens",
   "assertTrafficAllowed",
   "cutLiveTraffic",
+  "handedOn",
   "holdsSessionOf",
 ]);
 

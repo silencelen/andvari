@@ -85,8 +85,10 @@ test("H70 — resync refreshes vaultRoles after its pull, from the verified stat
   const rs = spanOf(bg, "async function resync(): Promise<void> {", "// ---- live change-push");
   assert.ok(!rs.includes("session.vaultRoles.set(g.vaultId, g.role)"), "never the served row's role");
   assert.ok(rs.includes("await settleSharedKeys(asker, sync.grants);"), "every pull is followed by the keys and roles of the verified states");
-  const settle = spanOf(bg, "async function settleSharedKeys(", "\n}\n");
-  assert.ok(settle.includes("s.vaultRoles.set(id, got.vaultRoles.get(id)!);"), "the role beside each key taken or kept");
+  const settle = spanOf(bg, "const settleSharedKeys = sharedKeySettler<Session>({", "\n});\n");
+  assert.ok(settle.includes("judgements: heldJudgements,"), "the keys are judged on the held standings");
+  const install = readFileSync(new URL("./sharedsettle.ts", import.meta.url), "utf-8");
+  assert.ok(install.includes("s.vaultRoles.set(id, got.vaultRoles.get(id)!);"), "the role beside each key taken or kept");
   assert.ok(
     rs.includes("if (!granted.has(vaultId)) session.vaultRoles.delete(vaultId);"),
     "a vanished grant must not leave a stale role behind",
@@ -276,6 +278,22 @@ test("§12.2 rules 1–2 — both session builds verify the genesis and take the
   assert.equal((bg.match(/type === "personal"/g) ?? []).length, 0, "no SW decision reads the server's personal label");
   assert.equal((bg.match(/await buildUnlockKeys\(s\.accountKeys, uvk, seed, s\.userId, sync\.grants\)/g) ?? []).length, 1, "the password unlock");
   assert.equal((bg.match(/await buildUnlockKeys\(keys, begin\.uvk, seed, begin\.userId, sync\.grants\)/g) ?? []).length, 1, "the quick redeem");
+});
+
+test("an unlock never installs over a live session: both roads refuse at their last check before the install", () => {
+  // A live session's keys may still be held by its own pull, seal or settle; an unlock that found one installed is
+  // stopped ("aborted") and wipes only the keys it built itself, as the quick unlock's entry already refuses one.
+  for (const [name, fn] of [
+    ["the password unlock", spanOf(bg, "async function hydrateSession(", "\n}\n")],
+    ["the quick redeem", spanOf(bg, "async function finishRedeem(", "\n}\n")],
+  ] as const) {
+    const install = fn.indexOf("session = {");
+    assert.ok(install > 0, name);
+    const before = fn.slice(0, install);
+    const last = before.lastIndexOf("if (gen !== redeemGen");
+    assert.ok(last > 0 && before.slice(last).startsWith("if (gen !== redeemGen || session) {"), `${name}: the last check before the install refuses a live session`);
+    assert.ok(!fn.includes("wipeJudged(session)"), `${name}: a live session's keys are never wiped by an unlock`);
+  }
 });
 
 test("§4.4 — the card chain is checked before anything password-derived leaves, at sign-in and at a quick redeem", () => {
@@ -529,7 +547,7 @@ test("A16 review R4: a load that a lock (or a browser-start report) overtook ins
   const load = spanOf(bg, "function ensureLoaded(): Promise<void> {", "\nfunction ");
   const gen = load.indexOf("const gen = hydrateGen;");
   assert.ok(gen > -1 && gen < load.indexOf("await serverReady;"), "captured before the first await");
-  const check = load.indexOf("if (gen !== hydrateGen) return;");
+  const check = load.indexOf("if (gen !== hydrateGen) {");
   assert.ok(check > load.indexOf('await sessionSeal.get("tabs", currentOriginKey)'), "after the reads");
   assert.ok(check > load.indexOf("await loadHomes(snap.userId)"), "after the last await");
   assert.ok(check < load.indexOf("api.setTokens(snap.access || null, snap.refresh);") && check < load.indexOf("tabs = new Map("), "before anything is installed");

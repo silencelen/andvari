@@ -215,8 +215,24 @@ export class PinStore {
 
   private checkedNow(origin: string, yes: boolean): void {
     const pin = yes ? this.pinFor(origin) : null;
+    const before = this.checked.get(origin);
     if (pin !== null) this.checked.set(origin, pin.hash);
     else this.checked.delete(origin);
+    if (pin !== null && before !== pin.hash) for (const fn of [...this.verified]) fn(origin);
+  }
+
+  private readonly verified = new Set<(origin: string) => void>();
+
+  /**
+   * Called each time [origin]'s card comes to verify in this page load where it had not (a first pin, or a read of the
+   * chain after none, or after one that did not verify): {@link checkedHere} turns true. A read that re-confirms a card
+   * already verified calls nothing. Returns the unsubscribe.
+   */
+  onVerified(fn: (origin: string) => void): () => void {
+    this.verified.add(fn);
+    return () => {
+      this.verified.delete(fn);
+    };
   }
 
   /**

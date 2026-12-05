@@ -26,7 +26,7 @@ import { BROAD_ORIGIN_PATTERN, shouldRouteToOptions } from "./grantflow";
 import { BUILD_TARGET } from "./buildtarget";
 import { CARD_FILL } from "./cardfillflag";
 import { fillDestination } from "./cardrelease";
-import { askAppServerDetailed, nativeSender } from "./appserver";
+import { askAppServerDetailed, IOS_APP_BUNDLE_ID, nativeSender } from "./appserver";
 import { displaySite, safeSiteUrl } from "./siteurl";
 import { tabPageOf } from "./senderorigin";
 import { reuseWarning } from "./reusealert";
@@ -117,7 +117,7 @@ function bioLabel(): string {
  *  reveals and hides the enroll/unlock buttons. Two things it said nothing about, each of which
  *  makes the ceremony impossible rather than merely likely to fail — and both of which surfaced as
  *  "Setup was cancelled — try again when you're ready.", forever, on every retry:
- *   - extension-page WebAuthn support (Firefox needs 150+, while manifest.firefox.json admits 121);
+ *   - extension-page WebAuthn support (Firefox needs 150+, while manifest.firefox.json admits 126);
  *   - the RP host permission, which can be runtime-withheld (Chrome "site access: on click",
  *     Firefox optional-by-default) and which the SW's ceremony broker now probes for the same
  *     reason. A capability that cannot work must not be offered. */
@@ -2196,7 +2196,7 @@ async function fillServerDetails(body: HTMLElement, serverInfoSilent: boolean): 
     );
   }
   show();
-  const own = await askAppServerDetailed(nativeSender(globalThis as Parameters<typeof nativeSender>[0], "com.silencelen.andvari"));
+  const own = await askAppServerDetailed(nativeSender(globalThis as Parameters<typeof nativeSender>[0], IOS_APP_BUNDLE_ID));
   const said = own.answer.kind === "set" ? own.answer.url : own.answer.kind;
   lines.push(`App ask (popup): ${own.call}${own.error ? ` — ${own.error}` : ""}; answer: ${said}`);
   show();
@@ -2430,7 +2430,7 @@ async function adoptAppServer(): Promise<boolean> {
   appAnswered = r?.app ?? "unavailable";
   if (appAnswered === "unavailable") {
     const askedAt = Date.now();
-    const own = await askAppServerDetailed(nativeSender(globalThis as Parameters<typeof nativeSender>[0], "com.silencelen.andvari"));
+    const own = await askAppServerDetailed(nativeSender(globalThis as Parameters<typeof nativeSender>[0], IOS_APP_BUNDLE_ID));
     if (own.answer.kind === "set") {
       const relayed = await ask({ type: "appServerAnswer", url: own.answer.url, nativeSave: own.nativeSave, askedAt });
       appAnswered = relayed?.app ?? "unavailable";

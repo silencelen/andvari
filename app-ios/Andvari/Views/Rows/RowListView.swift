@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// row shows, its words, whether a press is enabled. This view keeps only what a person types, the focus, and a file
 /// waiting to be saved, and obeys the list's own properties: centred rows on a first screen, a refused way back, and a
 /// screen that does not dim. A new screen key forgets every typed text and tells a screen reader that the screen
-/// changed.
+/// changed. A new page mark shows the new page from its top.
 struct RowListView: View {
     let list: IphoneRowList
     let screens: IphoneScreens
@@ -15,39 +15,52 @@ struct RowListView: View {
     @FocusState private var focused: String?
     @Environment(\.openURL) private var openURL
 
+    /// The identity of the scroll view's whole content, the same at every drawing: the place a new page is shown from.
+    private enum Anchor: Hashable {
+        case top
+    }
+
     var body: some View {
         let shape = RowShape(list)
         let ctx = RowContext(shape: shape, screens: screens, focus: $focused)
         NavigationStack {
             GeometryReader { geometry in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(RowItem.of(list.rows)) { item in
-                            RowView(row: item.row, ctx: ctx, desk: desk)
+                ScrollViewReader { scroller in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(RowItem.of(list.rows)) { item in
+                                RowView(row: item.row, ctx: ctx, desk: desk)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                        .frame(
+                            maxWidth: .infinity,
+                            minHeight: list.centred ? geometry.size.height : 0,
+                            alignment: list.centred ? .center : .top
+                        )
+                        .id(Anchor.top)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    // On the scroll view, not on the view that carries the sheet for saving a file: two system file sheets on
+                    // one view can keep each other from showing.
+                    .fileImporter(
+                        isPresented: Binding(get: { desk.fileAsker != nil }, set: { shown in
+                            if !shown {
+                                desk.closeAsker()
+                            }
+                        }),
+                        allowedContentTypes: [.item]
+                    ) { result in
+                        // The tap is taken from the desk, so the answer reaches it whether the chooser's closing or its answer comes first.
+                        if let asker = desk.takeAsker() {
+                            RowListView.answer(asker, result)
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-                    .frame(
-                        maxWidth: .infinity,
-                        minHeight: list.centred ? geometry.size.height : 0,
-                        alignment: list.centred ? .center : .top
-                    )
-                }
-                .scrollDismissesKeyboard(.interactively)
-                // On the scroll view, not on the view that carries the sheet for saving a file: two system file sheets on
-                // one view can keep each other from showing.
-                .fileImporter(
-                    isPresented: Binding(get: { desk.fileAsker != nil }, set: { shown in
-                        if !shown {
-                            desk.closeAsker()
-                        }
-                    }),
-                    allowedContentTypes: [.item]
-                ) { result in
-                    // The tap is taken from the desk, so the answer reaches it whether the chooser's closing or its answer comes first.
-                    if let asker = desk.takeAsker() {
-                        RowListView.answer(asker, result)
+                    // Another page: shown from its top, at once, never left at the offset of the page before. The mark
+                    // stays the same while one page is typed into or drawn again, so this runs once per new page.
+                    .onChange(of: list.pageMark) { _, _ in
+                        scroller.scrollTo(Anchor.top, anchor: .top)
                     }
                 }
             }

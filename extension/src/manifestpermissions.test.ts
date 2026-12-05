@@ -52,6 +52,13 @@ test("each manifest asks for no permission beyond the ones listed here", () => {
   }
 });
 
+// Firefox before 126 reports no origin for a message from a frame, so card fill there fills no card into a payment
+// frame. The add-on installs on no Firefox older than that.
+test("the Firefox add-on installs only on Firefox 126 or later, where every frame reports its origin", () => {
+  const gecko = (manifest("manifest.firefox.json").browser_specific_settings as { gecko: Record<string, unknown> }).gecko;
+  assert.equal(gecko.strict_min_version, "126.0");
+});
+
 test("the frame tree is not asked for: card fill reads each frame's ancestor origins instead", () => {
   for (const file of Object.keys(ALLOWED)) {
     const m = manifest(file);

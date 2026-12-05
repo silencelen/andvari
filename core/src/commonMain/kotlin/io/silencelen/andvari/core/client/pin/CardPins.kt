@@ -327,6 +327,14 @@ interface InstanceTrust {
     fun cardReadRefused(origin: String): io.silencelen.andvari.core.client.net.WireResult.Refused? = null
 
     /**
+     * True when a read of [origin]'s card chain was served (a chain, or an empty one) and did not verify against the pin
+     * (withheld, a fork, a chain the verifier refuses), and no read since has verified it: a later read that got no
+     * answer at all leaves it true. False once a read verifies, or when no read was served unverified (a card that only
+     * could not be read). A trust that keeps no such record answers true, the side that holds what waits for the card.
+     */
+    fun cardServedUnverified(origin: String): Boolean = true
+
+    /**
      * [status], the verdict of a read of [origin]'s card made in front of a credential ([CardFirst]), stands for the
      * next [refresh] of [origin] while the pin it verified is still the one in force and no other read came between:
      * that refresh then reads nothing. A trust that keeps no such record reads again.

@@ -46,7 +46,11 @@ internal object IphonePeopleRows {
     }
 
     fun page(form: IphoneForm, key: String, now: () -> AppSnapshot, actions: IphoneActions, frame: (List<IphoneRow>) -> List<IphoneRow>): IphoneRowList =
-        form.list(key, false, false, false) { frame(rows(form, now(), actions)) }
+        form.list(key, false, false, false) {
+            // The key is the vault list's: the page names itself.
+            form.page("people")
+            frame(rows(form, now(), actions))
+        }
 
     private fun rows(form: IphoneForm, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
         val account = s.account ?: return emptyList()

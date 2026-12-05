@@ -22,7 +22,7 @@ class PublicInstanceSpecTest {
             "name": "andvari"
           },
           "joinBase": "$joinBase",
-          "ios": { "bundleId": "com.silencelen.andvari" }
+          "ios": { "bundleId": "com.andvaripass.app" }
         }
     """.trimIndent()
 

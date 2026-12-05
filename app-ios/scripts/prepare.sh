@@ -24,3 +24,8 @@ mkdir -p "$WEB"
 cp -R extension/dist/. "$WEB/"
 # Desktop install notes and Chrome's offscreen clipboard document are not part of the Safari build.
 rm -f "$WEB/INSTALL.txt" "$WEB/offscreen.html" "$WEB/offscreen.js"
+# The app reads the public instance's spec from the root of its bundle when it starts (IosAppSeam.bundledSpec): its
+# join base, the address the app's invite links are known by, comes from there. The Andvari target takes every file of
+# app-ios/Andvari, and Xcode copies a plain file of it to the bundle's root. The copy is ignored by git, so
+# spec/public-instance.json stays the one source; ios-unsigned.yml checks the built app carries it unchanged.
+cp spec/public-instance.json app-ios/Andvari/public-instance.json

@@ -307,9 +307,10 @@ class TestServer(
                     install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = 60_000 }
                     expectSuccess = false
                     install(trailPlugin)
+                    install(FailedSends.plugin)
                 }
             } else {
-                Redirect.client(origin, dial) { install(trailPlugin) }
+                Redirect.client(origin, dial) { install(trailPlugin); install(FailedSends.plugin) }
             }
         }
     }
@@ -334,6 +335,7 @@ class TestServer(
             install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = 60_000 }
             expectSuccess = false
             install(trailPlugin)
+            install(FailedSends.plugin)
             install(io.ktor.client.plugins.api.createClientPlugin("cut") { onRequest { _, _ -> if (name in cut) throw java.io.IOException("offline") } })
         }
         synchronized(clients) { clients["switched:$name"] = http }

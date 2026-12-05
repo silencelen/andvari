@@ -74,9 +74,10 @@ class PasswordChangeTest {
         assertNull(account.kit, "no new kit follows a password change")
         val lines = passwordChangedLines(account)
         assertEquals(
-            listOf(Placeholder.PASSWORD_CHANGED, Placeholder.PASSWORD_CHANGED_THIS_PHONE, Placeholder.PASSWORD_CHANGED_NO_KIT, Placeholder.PASSWORD_CHANGED_QUICK_UNLOCK),
-            lines.take(4).map { (it as UiText.Ph).placeholder },
+            listOf(Placeholder.PASSWORD_CHANGED, Placeholder.PASSWORD_CHANGED_THIS_PHONE, Placeholder.PASSWORD_CHANGED_NO_KIT),
+            lines.take(3).map { (it as UiText.Ph).placeholder },
         )
+        assertEquals(4, lines.size, "quick unlock's state line follows with no lead-in")
         assertEquals(quickUnlockStateLine(account.quickUnlock).shown(), lines.last().shown(), "quick unlock as the app interface reports it")
 
         m.act { lock() }

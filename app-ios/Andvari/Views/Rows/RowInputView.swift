@@ -52,6 +52,10 @@ struct RowKeys {
             keyboard = .asciiCapable
             capitals = .never
             noCorrection = true
+        } else if kind == RowNames.kindSearch {
+            // A name to find is kept as typed: site and product names are often not in the dictionary.
+            capitals = .never
+            noCorrection = true
         }
     }
 

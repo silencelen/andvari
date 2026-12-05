@@ -75,6 +75,18 @@ internal class IphoneForm(
      */
     private var building = 0
 
+    /** The name the running build gave its page ([page]); null while it gave none. */
+    private var pageNamed: String? = null
+
+    /**
+     * Names the page the running build draws, for [IphoneRowList.pageMark]: a fixed word for a page that shares its screen
+     * key with another page, never a person's data. Only a build of a list read ([list]) counts, and the last name given
+     * in it wins; outside a build it does nothing.
+     */
+    fun page(name: String) {
+        if (building > 0) pageNamed = name
+    }
+
     private val ticks = HashMap<String, Boolean>()
     private val picks = HashMap<String, String>()
     private val flags = HashSet<String>()
@@ -213,12 +225,15 @@ internal class IphoneForm(
         listed(this)
         this.build = build
         startsMade = HashMap()
+        pageNamed = null
         building++
         val rows = try {
             build()
         } finally {
             building--
         }
+        val page = pageNamed?.let { screenKey + PAGE_MARK + it } ?: screenKey
+        pageNamed = null
         val made = startsMade
         startsMade = HashMap()
         val walked = walked(rows)
@@ -232,7 +247,7 @@ internal class IphoneForm(
         echoes.keys.retainAll(walked.echo)
         val of = generation
         val mark = fileMark
-        return IphoneRowList(screenKey, rows, centred, backRefused, keepAwake, mark) { takeFile(of, screenKey, mark) }
+        return IphoneRowList(screenKey, rows, centred, backRefused, keepAwake, mark, page) { takeFile(of, screenKey, mark) }
     }
 
     /**
@@ -966,6 +981,9 @@ internal class IphoneForm(
     companion object {
         /** The place of a row drawn straight in the list. */
         private val TOP = listOf("top")
+
+        /** What a page mark carries between the screen key and the name its build gave the page ([page]). */
+        private const val PAGE_MARK = "/page:"
 
         /** The time after which a copy must be gone, clamped into one second to the clipboard's ceiling. */
         internal fun clipTime(ms: Long): Long = ms.coerceIn(1_000L, ClientPolicyClamps.CLIPBOARD_CLEAR_MAX_SECONDS * 1_000L)

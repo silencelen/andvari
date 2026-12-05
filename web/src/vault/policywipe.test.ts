@@ -182,16 +182,17 @@ describe("one attempt to send what waits", () => {
   });
 
   it("a request with no answer may or may not have arrived; a refusal of the whole batch, or one stopped before it left, did not; either ends the run", async () => {
-    const cases: [unknown, boolean][] = [
-      [new TypeError("Failed to fetch"), true],
-      [Object.assign(new Error("aborted"), { name: "AbortError" }), true],
-      [new ApiError(504, "gateway_timeout", "the front lost the answer"), true],
-      [new TrafficStoppedError("forked", true), true],
-      [new ApiError(409, "conflict", "refused"), false],
-      [new ApiError(401, "unauthorized", "ended"), false],
-      [new TrafficStoppedError("forked", false), false],
+    // A refusal by the traffic gate before the request left (a forked pin) never left: the wipe waits for it.
+    const cases: [unknown, boolean, string][] = [
+      [new TypeError("Failed to fetch"), true, "failed"],
+      [Object.assign(new Error("aborted"), { name: "AbortError" }), true, "failed"],
+      [new ApiError(504, "gateway_timeout", "the front lost the answer"), true, "failed"],
+      [new TrafficStoppedError("forked", true), true, "failed"],
+      [new ApiError(409, "conflict", "refused"), false, "failed"],
+      [new ApiError(401, "unauthorized", "ended"), false, "failed"],
+      [new TrafficStoppedError("forked", false), false, "never_left"],
     ];
-    for (const [e, maybe] of cases) {
+    for (const [e, maybe, end] of cases) {
       let calls = 0;
       const r = await sendWaitingOnce(rows(450), async (b) => {
         calls++;
@@ -199,7 +200,7 @@ describe("one attempt to send what waits", () => {
         return all(b);
       }, anyVault);
       expect(calls, String(e)).toBe(2);
-      expect([r.taken.size, r.unsure.size, r.end], String(e)).toEqual([200, maybe ? 200 : 0, "failed"]);
+      expect([r.taken.size, r.unsure.size, r.end], String(e)).toEqual([200, maybe ? 200 : 0, end]);
     }
   });
 
