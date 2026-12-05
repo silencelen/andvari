@@ -39,14 +39,31 @@ class ConsoleTruthTest {
         assertEquals(Placeholder.OP_CARD_REFUSED_EITHER, ph(operatorWords(OperatorResult.CARD_REFUSED, 0)))
         assertEquals(Placeholder.OP_ROTATION_CARD_NOT_CURRENT, ph(operatorWords(OperatorResult.CARD_MOVED_ON, 0, OperatorModel.Action.RECOVERY_SET)))
         assertEquals(Placeholder.OP_ROTATION_CARD_REFUSED, ph(operatorWords(OperatorResult.CARD_REFUSED, 0, OperatorModel.Action.RECOVERY_SET)))
-        assertEquals(Placeholder.OP_MOVE_CARD_STORED, ph(operatorWords(OperatorResult.CARD_STORED_NOT_SHOWN, 0, OperatorModel.Action.MOVE)))
+        assertEquals(Placeholder.OP_MOVE_CARD_STORED, ph(operatorWords(OperatorResult.CARD_STORED_NOT_SHOWN, 0, OperatorModel.Action.MOVE, movedTo = "https://vault.newplace.example")))
         // Any other card change stored and not shown keeps the shared code's sentence.
         assertEquals(UiText.forResult(OperatorResult.CARD_STORED_NOT_SHOWN, 0)?.shown(), operatorWords(OperatorResult.CARD_STORED_NOT_SHOWN, 0, OperatorModel.Action.RENAME)?.shown())
         assertEquals(Placeholder.OP_SETUP_CARD_NOT_TAKEN, ph(setupWords(OperatorResult.CARD_REFUSED, 0)))
         assertEquals(ph(operatorWords(OperatorResult.WRONG_PASSWORD, 0)), ph(setupWords(OperatorResult.WRONG_PASSWORD, 0)))
         // The console's act passes its action (and whether a stored card held the number before), and the set-up its own words.
-        assertTrue(body("OperatorModel.kt", "    internal fun act(").contains("operatorWords(r, api.retryAfterSeconds(), action, cardHeldBefore)"))
+        assertTrue(body("OperatorModel.kt", "    internal fun act(").contains("operatorWords(r, api.retryAfterSeconds(), action, cardHeldBefore, movedTo)"))
         assertTrue(body("OperatorModel.kt", "    fun finishServerSetup(").contains("setupWords(it, api.retryAfterSeconds())"))
+    }
+
+    /**
+     * A move's card stored and never current here is said in its words with the address that card names: the one the
+     * move checked and signed, handed from the move to the console's act and from there into the line.
+     */
+    @Test
+    fun aMovesStoredCardIsSaidWithTheNewAddressItNames() {
+        val words = File("src/test/resources/proposed-words-desktop.tsv").readText(Charsets.UTF_8).split('\n')
+            .single { it.startsWith("OP_MOVE_CARD_STORED\t") }.substringAfter('\t')
+        val line = UiText.ph(Placeholder.OP_MOVE_CARD_STORED, "https://vault.newplace.example")
+        assertEquals(words.replace("{0}", "https://vault.newplace.example"), line.shown())
+        val move = body("OperatorModel.kt", "    fun move(").substringBefore("\n    }\n")
+        assertTrue(move.contains("UiText.ph(Placeholder.OP_DONE_MOVED, to), action = Action.MOVE, movedTo = to"), "the move hands on its address")
+        val act = body("OperatorModel.kt", "    internal fun act(").substringBefore("\n    }\n")
+        assertTrue(act.contains("operatorWords(r, api.retryAfterSeconds(), action, cardHeldBefore, movedTo)"), "the act hands it to the line")
+        assertTrue(body("OperatorModel.kt", "internal fun operatorWords(").contains("UiText.ph(Placeholder.OP_MOVE_CARD_STORED, movedTo)"), "the line draws it")
     }
 
     /** The recovery copy is handed over once: a save that failed says that a new download is the way, never "another place". */

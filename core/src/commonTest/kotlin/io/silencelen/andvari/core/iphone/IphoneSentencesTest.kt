@@ -117,7 +117,7 @@ class IphoneSentencesTest {
 
     @Test
     fun thisCodeCantBeUsedAnyMore() {
-        assertEquals("This code can't be used any more. Start the sign-in again with your master password.", assertNotNull(IphoneSentences.signInCodeSpent(true)).shown())
+        assertEquals("That two-step code didn't work, and this step of the sign-in has ended. Start the sign-in again with your master password.", assertNotNull(IphoneSentences.signInCodeSpent(true)).shown())
         assertNull(IphoneSentences.signInCodeSpent(false))
     }
 
@@ -223,14 +223,14 @@ class IphoneSentencesTest {
     @Test
     fun signOutAndLoseUnsentChangesAndSwitchAndLoseUnsentChanges() {
         val check = SignOutCheck(3, true, "https://home.example", "u1")
-        assertEquals("Sign out and lose unsent changes", assertNotNull(IphoneSentences.signOutAsk(SignOutAskState(SignOutStep.SECOND, check, null, false, false))?.confirm).shown())
-        assertEquals("Switch and lose unsent changes", assertNotNull(IphoneSentences.signOutAsk(SignOutAskState(SignOutStep.SECOND, check, null, false, true))?.confirm).shown())
+        assertEquals("Sign out anyway", assertNotNull(IphoneSentences.signOutAsk(SignOutAskState(SignOutStep.SECOND, check, null, false, false))?.confirm).shown())
+        assertEquals("Switch anyway", assertNotNull(IphoneSentences.signOutAsk(SignOutAskState(SignOutStep.SECOND, check, null, false, true))?.confirm).shown())
     }
 
     @Test
     fun signingOutDeletesThisPhonesCopyOfTheKeptAccount() {
         assertEquals(
-            "Signing out deletes this phone's copy of bo@example.org on Home (https://home.example), with any changes not sent yet. This can't be undone.",
+            "Signing out removes bo@example.org on Home (https://home.example) from this device. Changes that haven't synced yet are lost for good. Your account on the server isn't affected.",
             IphoneSentences.keptSignOutWarning(kept()).shown(),
         )
     }

@@ -1,5 +1,5 @@
 MAY_EXIST_SIGN_IN	Sign in
-OPERATOR_ACCOUNT_REFUSED	This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone.
+OPERATOR_ACCOUNT_REFUSED	This is the server's admin account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone.
 ITEM_COPY_USERNAME	Copy username
 AUTOFILL_TRUSTED_BROWSER	{0}: trusted to fill in on this device
 AUTOFILL_REMEMBERED_APP	{0}: fills its own logins without asking
@@ -15,7 +15,7 @@ HEALTH_VERDICT_OK	Signed in fine
 HEALTH_VERDICT_BAD	Password didn't work
 HEALTH_VERDICT_GONE	Account is gone
 HEALTH_VERDICT_BLOCKED	Site blocked me
-STRENGTH_TOO_WEAK	Too weak for a master password ({0}) — mix length with upper/lower case, digits, or symbols.
+STRENGTH_TOO_WEAK	Too weak for a master password ({0}). Make it longer, or mix upper- and lower-case letters, digits and symbols.
 STRENGTH_WEAKER_THAN_IT_LOOKS	strength: {0} — weaker than it looks
 STRENGTH_LABEL	strength: {0}
-STRENGTH_NON_ASCII	contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it
+STRENGTH_NON_ASCII	This password has characters that can be hard to type on some devices. andvari accepts them, but make sure you can type it everywhere you'll need it.

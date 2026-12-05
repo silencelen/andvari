@@ -4160,6 +4160,7 @@ internal class DelegatingTrust(private val get: () -> io.silencelen.andvari.core
     override fun checkedHere(origin: String) = get().checkedHere(origin)
     override fun cardReadRefused(origin: String) = get().cardReadRefused(origin)
     override fun cardServedUnverified(origin: String) = get().cardServedUnverified(origin)
+    override fun cardVerifiedThisStart(origin: String) = get().cardVerifiedThisStart(origin)
     override fun lendToNextRead(origin: String, status: CardStatus) = get().lendToNextRead(origin, status)
     override fun pins() = get().pins()
     override fun gatePins() = get().gatePins()

@@ -209,10 +209,11 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
     }
 
     /**
-     * True when a fork of [origin]'s card is recorded now: its card does not verify, as with a withheld one, so a removal's
-     * try that meets it waits for the card ([runOver]) instead of counting what it could not send.
+     * True when [origin]'s pin is not in force now (a fork recorded, a damaged pin, a move not finished): its card does
+     * not verify, as with a withheld one, so a removal's try that meets it waits for the card ([runOver]) instead of
+     * counting what it could not send.
      */
-    private fun cardForked(origin: String): Boolean = app.trust.access(origin) == OriginAccess.FORKED
+    private fun pinOutOfForce(origin: String): Boolean = app.trust.access(origin) != OriginAccess.OPEN
 
     /**
      * [origin]'s card verified after it had not, on the thread that read it. Where its rules waited for the card they are
@@ -411,32 +412,31 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         val kept = read.kept
         var keptReached = 0
         var keptInFlight = false
-        // A request the check of the server's card held back on this device (a card served that does not verify), or one
-        // that met a fork of the card: not a change lost but a try not made. The run then ends with nothing counted or
-        // removed, and waits for the card.
+        // A request the check of the server's card held back on this device (a card served that does not verify, or no
+        // card read while none has verified since this start), or one that met a pin no longer in force: not a change lost
+        // but a try not made. The run then ends with nothing counted or removed, and waits for the card.
         var heldForCard = false
-        // The card does not verify at this moment: its pin forked or damaged, or a card served that does not verify read
-        // since it last verified (the card check's own record and the engine's reads; no request is made here), even when
-        // a later read got no answer. A card that was only ever unreadable in this run is not this: an offline device
-        // counts as before.
-        fun cardNotVerifiedNow(): Boolean = app.trust.access(origin).let { it == OriginAccess.FORKED || it == OriginAccess.BLOCKED } ||
-            app.keeper.cardHeldNow(origin)
-        // An answer that met a card that does not verify at the try: held back by the card check; refused because a fork
-        // of the card was found (the check's own refusal, or a fork found by another read meanwhile); or a try that ended
-        // with no answer for its changes (none, the request's limit, or a 401 whose one refresh did not get the session
-        // renewed) while the card no longer verifies. Either way the try is not counted, and it waits for the card as one
-        // held back does; the server takes a change once, so the try made again later sends nothing twice.
+        // The card does not verify at this moment: its pin not in force (forked, damaged, a move not finished), or a card
+        // served that does not verify read since it last verified (the card check's own record and the engine's reads; no
+        // request is made here), even when a later read got no answer. A card that was only unreadable in this run, after
+        // one verified in it, is not this: an offline device counts as before.
+        fun cardNotVerifiedNow(): Boolean = pinOutOfForce(origin) || app.keeper.cardHeldNow(origin)
+        // An answer that met a card that does not verify at the try: held back by the card check; refused because the pin
+        // left force (the check's own fork refusal, or a fork, damage or move found meanwhile); or a try that ended with no
+        // answer for its changes (none, the request's limit, or a 401 whose one refresh did not get the session renewed)
+        // while the card no longer verifies. Either way the try is not counted, and it waits for the card as one held back
+        // does; the server takes a change once, so the try made again later sends nothing twice.
         fun cardHeld(answer: WireResult<*>?): Boolean = when {
             answer is WireResult.NoAnswer && answer.heldForCard -> true
-            answer is WireResult.Refused -> cardForked(origin) || (answer.status == 401 && cardNotVerifiedNow())
+            answer is WireResult.Refused -> pinOutOfForce(origin) || (answer.status == 401 && cardNotVerifiedNow())
             answer == null || answer is WireResult.NoAnswer -> cardNotVerifiedNow()
             else -> false
         }
-        // Nothing more may go: the session ended, or the server is stopped here. A fork of the card found meanwhile holds
-        // the try back instead of ending it.
+        // Nothing more may go: the session ended, or the server is stopped here. A pin that left force meanwhile (a fork,
+        // a damaged pin, a move not finished) holds the try back instead of ending it.
         fun cannotGoOn(): Boolean {
             if (app.sessionOf(origin, userId) && !app.serverStoppedFor(origin)) return false
-            if (cardForked(origin)) heldForCard = true
+            if (pinOutOfForce(origin)) heldForCard = true
             return true
         }
         val transport = WireItemTransport(app.clientFor(origin), null)
@@ -599,6 +599,12 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         // owed, the open vault stays closed for writing, and the try is made again once the card verifies ([cardVerified])
         // or at the next opening. So does a try the whole limit ended with a request out while the card no longer verifies.
         if (!heldForCard && (outOpen || inFlight > 0 || keptInFlight) && cardNotVerifiedNow()) heldForCard = true
+        // And so does every try while no card of this server has verified since this start, whatever road brought it
+        // here: a card route the server answered with a refusal, a try that made no request carrying a credential, a
+        // session its server ended. Nothing yet proves that the rules came from the pinned server, so nothing is counted
+        // or removed on its word. A device with no answer at all never comes here (the run's own read of the rules got
+        // none); a server whose card verified in this start gets its one try and the true count.
+        if (!heldForCard && !app.trust.cardVerifiedThisStart(origin)) heldForCard = true
         if (heldForCard) {
             waitForCard(origin)
             app.publish()

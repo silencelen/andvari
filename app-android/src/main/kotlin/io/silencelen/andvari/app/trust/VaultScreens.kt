@@ -51,14 +51,19 @@ internal fun personLine(p: PersonName): UiText = when (p) {
     is PersonName.You -> UiText.ph(Placeholder.VAULT_YOU)
 }
 
+/** Whether the server named nobody as the one who wants to share the vault of [row]. */
+private fun senderUnnamed(row: SharedVaultRow): Boolean = row.sharedBy?.serverName.isNullOrBlank()
+
 /**
  * Each log state's line: the design's sentence where it gives one, the approved words where the design gave
  * none (a fork, a key that could not be opened, a sender to confirm here), otherwise a placeholder naming the state.
+ * Where the server names no sender, the lines that would name them say "someone" instead ([OutcomeWords.vaultLogState]).
  */
 internal fun logStateLine(row: SharedVaultRow): UiText? = when (row.log) {
     VaultLogState.VERIFIED -> null
-    VaultLogState.CONNECT_FIRST -> row.connectFirstLine?.let { UiText.of(it) }
-    VaultLogState.CONFIRM_FIRST -> UiText.approved(Approved.INCOMING_CONFIRM_FIRST, row.sharedBy?.serverName.orEmpty())
+    VaultLogState.CONNECT_FIRST -> if (senderUnnamed(row)) OutcomeWords.vaultLogState(row.log) else row.connectFirstLine?.let { UiText.of(it) }
+    VaultLogState.CONFIRM_FIRST ->
+        if (senderUnnamed(row)) OutcomeWords.vaultLogState(row.log) else UiText.approved(Approved.INCOMING_CONFIRM_FIRST, row.sharedBy?.serverName.orEmpty())
     VaultLogState.FROZEN -> UiText.Plain(Approved.VAULT_HISTORY_FORKED)
     VaultLogState.KEY_MISSING -> UiText.Plain(Approved.VAULT_KEY_MISSING)
     VaultLogState.REMOVED -> UiText.ph(if (row.removedByOwner) Placeholder.VAULT_REMOVED_BY_OWNER else Placeholder.VAULT_REMOVED_UNVERIFIED)

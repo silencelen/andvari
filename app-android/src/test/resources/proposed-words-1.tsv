@@ -1,12 +1,12 @@
-SESSION_ENDED_OVERTOOK	This wasn't done: your server ended this phone's session before it finished. It can't be done again in this session. The screen shows what you can do now.
+SESSION_ENDED_OVERTOOK	This wasn't done: your server signed this phone out before it finished, so it can't be done again until you sign in. The screen shows what you can do now.
 PERSON_ENDED_OVERTOOK	This wasn't done: you signed out, deleted the account, forgot the server or switched servers before it finished.
-KEPT_ACCOUNT_SIGN_OUT_FIRST	This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of that account first, then try again.
-KEPT_ACCOUNT_PASSWORD_IN_FORCE	Your new master password is set. This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of that account, then sign in with your new master password.
-KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED	This device still keeps {0} on {1} ({2}), whose session andvari couldn't confirm with its server in time. Sign out of that account first, then try again.
-KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED	Your new master password is set. This device still keeps {0} on {1} ({2}), whose session andvari couldn't confirm with its server in time. Sign out of that account, then sign in with your new master password.
+KEPT_ACCOUNT_SIGN_OUT_FIRST	This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of it first.
+KEPT_ACCOUNT_PASSWORD_IN_FORCE	Your new master password is set. This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of it first, then sign in with your new master password.
+KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED	This device still keeps {0} on {1} ({2}), and andvari couldn't reach its server in time to confirm that account's sign-in. Sign out of it first, then try again.
+KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED	Your new master password is set. This device still keeps {0} on {1} ({2}), and andvari couldn't reach its server in time to confirm that account's sign-in. Sign out of it first, then sign in with your new master password.
 COPY_REMOVE	Remove this device's copy
-COPY_REMOVE_WARNING	This deletes this device's copy of {0} on {1} ({2}), with any changes made here that weren't sent. It can't be undone. Afterwards, sign in or recover the account again.
-SIGN_IN_KEYS_WAY_OUT	Ask the person who runs this server what changed. If you're sure the server is right, sign out of this phone's copy, then sign in again: Sign out first says how many changes made here weren't sent, and those are lost with the copy.
+COPY_REMOVE_WARNING	This deletes this device's copy of {0} on {1} ({2}). Changes on this device that haven't synced yet are lost, and that can't be undone. Afterwards, sign in or recover the account again.
+SIGN_IN_KEYS_WAY_OUT	Ask the server's admin what changed. If you're sure the server is right, sign out and sign in again: signing out first says how many changes haven't synced, and they're lost.
 WAITING_UNDO_VAULT_GONE	This vault isn't on this device now. Nothing was changed.
 WAITING_UNDO_MEMBER_NOT_LISTED	They aren't a member of this vault now. Nothing was changed.
 WAITING_UNDO_CONTACT_NOT_HERE	They aren't one of your contacts on this device now. Nothing was changed.
@@ -17,8 +17,8 @@ WAITING_KIND_ROLE_TO	This change makes {0} a {1}.
 WAITING_KIND_OFFER	This change asks {0} to take over this vault.
 MOVE_FROZEN_CLOSE_BUTTON	Close this move
 MOVE_FINISHED_INTO_ONE	Done. 1 item is in “{0}” now.
-HELD_REMOVE_CONFIRM_WAITING_ONE	Remove this vault's copy from this device? 1 change you made in it hasn't reached the server, and it's lost with the copy. Nothing is sent to the server.
-HELD_REMOVE_CONFIRM_WAITING	Remove this vault's copy from this device? {0} changes you made in it haven't reached the server, and they're lost with the copy. Nothing is sent to the server.
+HELD_REMOVE_CONFIRM_WAITING_ONE	Remove this vault's copy from this device? 1 change you made in it hasn't synced yet. If you continue, it's lost with the copy. Nothing is sent to the server.
+HELD_REMOVE_CONFIRM_WAITING	Remove this vault's copy from this device? {0} changes you made in it haven't synced yet. If you continue, they're lost with the copy. Nothing is sent to the server.
 COPYING	Copying {0} of {1}…
 HELD_ITEM_COUNT	Items: {0}
 LINK_NAME_FIELD	Your name
@@ -26,7 +26,7 @@ LINK_KIND_CONNECT	Connect link, sharing {0} vaults
 LINK_KIND_INVITATION	Invitation, sharing {0} vaults
 LINK_TIME_LEFT	Time left: {0}
 LINK_ANSWERED	{0} answered this link.
-LINK_ANSWERED_KEY_CHANGED	{0} answered this link, and their key is different from before.
+LINK_ANSWERED_KEY_CHANGED	{0} answered this link, but their security details are different from before.
 IMPORT_COUNT	Items to import: {0}
 IMPORT_PROGRESS	Importing {0} of {1}…
 DELETION_BLOCKER_SHARED_UNREADABLE_ONE	You own a shared vault whose name can't be read on this device, and 1 other person also has it.

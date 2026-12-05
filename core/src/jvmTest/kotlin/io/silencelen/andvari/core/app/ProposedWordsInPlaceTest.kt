@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.app.content.SpaceFor
 import io.silencelen.andvari.core.client.items.QuotaRoom
 import io.silencelen.andvari.core.client.items.Shortfall
 import io.silencelen.andvari.core.client.items.Written
+import io.silencelen.andvari.core.ios.IosExtensionWords
 import io.silencelen.andvari.core.model.wire.QuotaName
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,7 +62,7 @@ class ProposedWordsInPlaceTest {
 
     @Test
     fun countLinesTheirOneFormsAndTheKeysLineCarryTheWordsByteForByte() {
-        assertEquals(28, counted.size, "one fixture row per line")
+        assertEquals(32, counted.size, "one fixture row per line")
         assertEquals(counted.size, counted.map { it.first }.toSet().size, "each key once")
         for ((name, words) in counted) {
             val key = key(name)
@@ -144,6 +145,20 @@ class ProposedWordsInPlaceTest {
         assertTrue(words("CARD_NOT_SERVED_ENTRY").toByteArray(Charsets.UTF_8).contentEquals(key.english.toByteArray(Charsets.UTF_8)))
         assertFalse(key.awaitingOwner)
         assertTrue(CopyKey.CARD_NOT_SERVED != key, "the signed-in line keeps its own key")
+    }
+
+    @Test
+    fun eachReasonASafariSaveWasNotKeptSaysThePageWordsByteForByte() {
+        val reasons = SaveNotQueued.entries
+        assertEquals(4, reasons.size, "one line for each reason")
+        assertEquals(reasons.size, reasons.map { IosExtensionWords.key(it) }.toSet().size, "each reason its own line")
+        for (reason in reasons) {
+            val key = IosExtensionWords.key(reason)
+            val page = words(key.name)
+            assertTrue(page.toByteArray(Charsets.UTF_8).contentEquals(key.english.toByteArray(Charsets.UTF_8)), key.name)
+            assertFalse(key.awaitingOwner, key.name)
+            assertTrue(page.toByteArray(Charsets.UTF_8).contentEquals(IosExtensionWords.of(reason).toByteArray(Charsets.UTF_8)), reason.name)
+        }
     }
 
     @Test

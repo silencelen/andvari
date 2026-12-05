@@ -255,14 +255,16 @@ export class AndvariApi {
    * [cardFirst] and goes only on its true; the bearer is attached after that wait ([bearer]), from the pair held then.
    * Throws `confirm_server` (nothing left the browser) under a block or a card that did not verify.
    */
-  private async send(method: string, path: string, headers: Record<string, string>, body: string | undefined, bearer: boolean): Promise<Response> {
+  private async send(method: string, path: string, headers: Record<string, string>, body: string | undefined, bearer: boolean, signal?: AbortSignal): Promise<Response> {
     if (!this.dialAllowed()) throw this.refuseDial();
     const credentialed = (bearer && this.accessToken !== null) || path !== "/api/v1/client-policy";
     if (credentialed && !(await this.cardVerified())) throw this.refuseDial();
     if (!this.dialAllowed()) throw this.refuseDial();
     const h: Record<string, string> = { ...headers, "X-Andvari-Client": this.clientHeader };
     if (bearer && this.accessToken) h["authorization"] = `Bearer ${this.accessToken}`;
-    return fetch(this.baseUrl + path, { method, headers: h, body, redirect: "manual" });
+    const init: RequestInit = { method, headers: h, body, redirect: "manual" };
+    if (signal !== undefined) init.signal = signal;
+    return fetch(this.baseUrl + path, init);
   }
 
   private refuseDial(): ApiError {
@@ -299,8 +301,10 @@ export class AndvariApi {
     return this.refreshMark !== null ? this.refreshToken : null;
   }
 
-  private async json<T>(method: string, path: string, body?: unknown, retrying = false): Promise<T> {
-    const resp = await this.send(method, path, { "content-type": "application/json" }, body === undefined ? undefined : JSON.stringify(body), true);
+  private async json<T>(method: string, path: string, body?: unknown, retrying = false, watch?: AnswerWatch): Promise<T> {
+    if (watch !== undefined) watch.headCame = false;
+    const resp = await this.send(method, path, { "content-type": "application/json" }, body === undefined ? undefined : JSON.stringify(body), true, watch?.signal);
+    if (watch !== undefined) watch.headCame = true;
     // No redirect is followed on the server's routes: the server never answers with one, so it is an answer that is not
     // the server's (a proxy, a captive portal), and what the server did cannot be told from it.
     if (isRedirect(resp)) throw new ApiError(0, "redirect_refused", `the answer was a redirect (HTTP ${resp.status}), not the server's own`);
@@ -309,7 +313,7 @@ export class AndvariApi {
     // its callers read as the session's end): a renewal with no answer of the server's fails as a request with no answer.
     if (resp.status === 401 && !retrying) {
       const outcome = await this.tryRefresh();
-      if (outcome === "renewed") return this.json<T>(method, path, body, true);
+      if (outcome === "renewed") return this.json<T>(method, path, body, true, watch);
       if (outcome === "unanswered" || outcome === "unavailable") throw new RefreshUnansweredError(outcome);
       if (outcome === "not_confirmed") throw new SessionNotConfirmedError();
     }
@@ -622,10 +626,36 @@ export class AndvariApi {
     return decodeLogPage(await this.json<unknown>("GET", path), vaultId, after);
   }
 
+  /** The whole-answer limit of one log page, head and body ({@link LOG_PAGE_TIMEOUT_MS}); a test may shorten it. */
+  logPageTimeoutMs: number = LOG_PAGE_TIMEOUT_MS;
+
   /** One page of a shared vault's log after [after] (null: from the genesis), as the parsed body, for the holder's own
-   *  strict read (vaultloghold.ts refreshHeldLog). Sent like every credentialed call, card first. */
-  logPageBody(vaultId: string, after: number | null): Promise<unknown> {
-    return this.json<unknown>("GET", logPagePath(vaultId, after));
+   *  strict read (vaultloghold.ts refreshHeldLog). Sent like every credentialed call, card first. The whole answer, head
+   *  and body, is bounded by [logPageTimeoutMs], as the web bounds this small answer (web client.ts ANSWER_TIMEOUT_MS):
+   *  a trip before the head throws {@link NoAnswerInTimeError}, a trip while the body comes `ApiError(0, "bad_response")`,
+   *  and the fetch is aborted. The holder reads either throw as unreachable, and nothing of that read is held. */
+  async logPageBody(vaultId: string, after: number | null): Promise<unknown> {
+    const path = logPagePath(vaultId, after);
+    const ms = this.logPageTimeoutMs;
+    const deadline = answerDeadline(ms);
+    const watch: AnswerWatch = { signal: deadline.signal, headCame: false };
+    const limitError = (): Error =>
+      watch.headCame ? new ApiError(0, "bad_response", `the answer could not be read to its end: no whole answer within ${ms} ms`) : new NoAnswerInTimeError(ms);
+    let onAbort = (): void => {};
+    // Ends the call at the deadline even where a fetch or a body read does not heed the signal.
+    const tripped = new Promise<never>((_, reject) => {
+      onAbort = () => reject(limitError());
+      deadline.signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([this.json<unknown>("GET", path, undefined, false, watch), tripped]);
+    } catch (e) {
+      if (deadline.signal.aborted) throw limitError();
+      throw e;
+    } finally {
+      deadline.signal.removeEventListener("abort", onAbort);
+      deadline.done();
+    }
   }
 
   /** Every page of a shared vault's log after [after] up to the served head, within the page cap (vaultlogread.ts
@@ -755,6 +785,33 @@ export class RefreshUnansweredError extends TypeError {
     this.kind = kind;
     this.name = "RefreshUnansweredError";
   }
+}
+
+/** The whole-answer limit of one log page, head and body: the web's limit for a small answer (web client.ts
+ *  ANSWER_TIMEOUT_MS), and the log page is one. */
+export const LOG_PAGE_TIMEOUT_MS = 60_000;
+
+/**
+ * A request this client's whole-answer limit ended before its head came. A TypeError, the way a fetch that got no answer
+ * fails, so every caller that reads "no answer" reads it so (the web's NoAnswerInTimeError, same words).
+ */
+export class NoAnswerInTimeError extends TypeError {
+  constructor(ms: number) {
+    super(`no answer within ${ms} ms`);
+    this.name = "NoAnswerInTimeError";
+  }
+}
+
+/** A request's whole-answer limit as json and send see it: the signal that ends its fetch, and whether its head came. */
+type AnswerWatch = { readonly signal: AbortSignal; headCame: boolean };
+
+/** A signal that aborts after [ms]: `AbortSignal.timeout`, or an AbortController and a timer where it is missing (web
+ *  client.ts deadlineSignal), so the limit never degrades to an unbounded wait. [done] stops the fallback's timer. */
+function answerDeadline(ms: number): { signal: AbortSignal; done: () => void } {
+  if (typeof AbortSignal.timeout === "function") return { signal: AbortSignal.timeout(ms), done: () => {} };
+  const c = new AbortController();
+  const timer = setTimeout(() => c.abort(), ms);
+  return { signal: c.signal, done: () => clearTimeout(timer) };
 }
 
 /** A refresh whose answer never came had no try left: nothing was sent and the session ended here; its one end was raised

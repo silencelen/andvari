@@ -26,3 +26,7 @@ KIT_IDLE_WARNING_SHORT_ONE	If nobody touches this screen for 1 second, andvari l
 SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE	This didn't start: it would go 1 item over your account's limit of 1 item on this server. Delete items you no longer need, or ask the operator to raise the limit.
 SPACE_SHORT_ITEMS_LIMIT_ONE	This didn't start: it would go {1} items over your account's limit of 1 item on this server. Delete items you no longer need, or ask the operator to raise the limit.
 CARD_NOT_SERVED_ENTRY	This server isn't showing any identity card, so andvari sends it nothing that signs you in: only its card is read. You can't go on with this server until its card checks out.
+SAVE_NOT_KEPT_NO_ACCOUNT	This login wasn't saved. Open andvari, sign in or unlock if it asks, and add the login there.
+SAVE_NOT_KEPT_NOT_TAKEN	This login wasn't saved: it's missing a password or a site, or it's too long. You can try adding it in andvari.
+SAVE_NOT_KEPT_QUEUE_FULL	This login wasn't saved: too many logins from autofill are already waiting. Open andvari, check the waiting logins, and add this one there.
+SAVE_NOT_KEPT_FAULT	This login wasn't saved, because something went wrong on this phone. Open andvari and add it there.

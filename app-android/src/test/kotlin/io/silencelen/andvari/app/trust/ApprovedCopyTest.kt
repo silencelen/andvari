@@ -53,7 +53,7 @@ class ApprovedCopyTest {
             "andvari couldn't remove data that an earlier version left on this device. This version never opens it. andvari will try again each time it starts.",
             Approved.OLD_DATA_NOT_REMOVED_BODY,
         )
-        assertEquals("This address doesn't match the server's identity card", Approved.CARD_OTHER_ADDRESS_TITLE)
+        assertEquals("This address doesn't match what the server showed", Approved.CARD_OTHER_ADDRESS_TITLE)
         assertEquals("This server says it changed", Approved.GATE_TITLE_KIND_CHANGE)
         assertEquals(
             "This server showed an update to its identity card that andvari can't verify. andvari ignored it and kept the card it had already checked. If this message stays, ask the operator what happened.",
@@ -148,8 +148,7 @@ class ApprovedCopyTest {
         val line = addressMismatchLine(screen)
         assertFalse(line.isPlaceholder)
         assertEquals(
-            "The server at ${screen.dialed} showed an identity card made for a different address, ${screen.cardNames}. andvari didn't connect, and nothing of yours " +
-                "was sent. The address may be wrong, the server may have moved, or someone may be imitating it. Check the address with the person who runs the server.",
+            "The server at ${screen.dialed} showed what checks out as the identity of a server at a different address, ${screen.cardNames}. andvari didn't connect, and nothing of yours was sent. The address may be wrong, the server may have moved, or someone may be imitating it. Check the address with the server's admin.",
             line.shown(),
         )
     }

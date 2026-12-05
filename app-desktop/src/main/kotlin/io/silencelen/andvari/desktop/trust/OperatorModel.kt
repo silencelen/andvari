@@ -329,7 +329,7 @@ class OperatorModel internal constructor(private val model: TrustModel) {
             return null
         }
         // DONE never comes for a move (its card is never current at the old address); the words stay for the day it can.
-        return act(Area.CARD, CARD_MOVE, { operatorApi.moveInstance(to, password) }, UiText.ph(Placeholder.OP_DONE_MOVED, to), action = Action.MOVE, after = after)
+        return act(Area.CARD, CARD_MOVE, { operatorApi.moveInstance(to, password) }, UiText.ph(Placeholder.OP_DONE_MOVED, to), action = Action.MOVE, movedTo = to, after = after)
     }
 
     /**
@@ -697,6 +697,7 @@ class OperatorModel internal constructor(private val model: TrustModel) {
      * Run one operator intent through the model's one launcher ([TrustModel.runSaying]), which says a lock that
      * overtook it as the lock. Its own answer is said here, in place, only while the console is still this account's
      * (a lock closed it otherwise, and the lock screen says what happened). [done] is what a DONE says, if anything.
+     * [movedTo]: for a move, the new address its card names, said in the answer that the card is stored.
      */
     internal fun act(
         area: Area,
@@ -706,6 +707,7 @@ class OperatorModel internal constructor(private val model: TrustModel) {
         previousKept: Boolean = false,
         action: Action? = null,
         about: String? = null,
+        movedTo: String? = null,
         after: (OperatorResult) -> Unit = {},
     ): Job? {
         if (!available()) return null
@@ -717,7 +719,7 @@ class OperatorModel internal constructor(private val model: TrustModel) {
         // the step it came from closes, since nothing more can be done there.
         return model.runSaying(intent, { null }, failed = { stepFlow.value = null; chosenFlow.value = null }) { r ->
             if (!available()) return@runSaying
-            val words = if (r.done) done else operatorWords(r, api.retryAfterSeconds(), action, cardHeldBefore)
+            val words = if (r.done) done else operatorWords(r, api.retryAfterSeconds(), action, cardHeldBefore, movedTo)
             answerFlow.value = words?.let { Answer(area, key, r, it, previousKept && !r.done && api.operatorApi.console != null, action, about) }
             after(r)
         }
@@ -948,8 +950,9 @@ internal fun setupWords(r: OperatorResult, retryAfterSeconds: Int): UiText? = wh
  * [cardHeldBefore]: a card the server stored and does not show yet held the number when the intent was asked, so a card
  * change answered [OperatorResult.CARD_STORED_NOT_SHOWN] for that earlier card and signed nothing now: the shared code's
  * own sentence, never the move's "signed and stored".
+ * [movedTo]: the new address a move's card names; the move's own line is said only with it, so it never shows an empty slot.
  */
-internal fun operatorWords(r: OperatorResult, retryAfterSeconds: Int, action: OperatorModel.Action? = null, cardHeldBefore: Boolean = false): UiText? {
+internal fun operatorWords(r: OperatorResult, retryAfterSeconds: Int, action: OperatorModel.Action? = null, cardHeldBefore: Boolean = false, movedTo: String? = null): UiText? {
     val rotation = action == OperatorModel.Action.RECOVERY_SET
     val words: UiText = when (r) {
         OperatorResult.DONE -> return null
@@ -967,7 +970,7 @@ internal fun operatorWords(r: OperatorResult, retryAfterSeconds: Int, action: Op
         OperatorResult.CARD_MOVED_ON -> UiText.ph(if (rotation) Placeholder.OP_ROTATION_CARD_NOT_CURRENT else Placeholder.OP_CARD_NOT_CURRENT)
         OperatorResult.CARD_REFUSED -> UiText.ph(if (rotation) Placeholder.OP_ROTATION_CARD_REFUSED else Placeholder.OP_CARD_REFUSED_EITHER)
         // A move's card is never current at the old address (a card that moves the server never is), so a move answers this.
-        OperatorResult.CARD_STORED_NOT_SHOWN -> if (action == OperatorModel.Action.MOVE && !cardHeldBefore) UiText.ph(Placeholder.OP_MOVE_CARD_STORED) else UiText.forResult(r, retryAfterSeconds) ?: return null
+        OperatorResult.CARD_STORED_NOT_SHOWN -> if (action == OperatorModel.Action.MOVE && !cardHeldBefore && movedTo != null) UiText.ph(Placeholder.OP_MOVE_CARD_STORED, movedTo) else UiText.forResult(r, retryAfterSeconds) ?: return null
         // The shared code gives one result for a statement that does not check out and for one that leads to another key
         // than the fingerprint typed: one line that is true of both.
         OperatorResult.ROTATION_REFUSED -> UiText.ph(Placeholder.OP_ROTATION_REFUSED_EITHER)

@@ -1,0 +1,41 @@
+NOTICE_SIGNED_OUT_BY_SERVER	The server signed this device out. That happens when this device is removed from your account, when your master password is changed or reset on another device, or when the server's admin turns your account off. To use your account here, sign in again.
+NOTICE_OPERATOR_NEEDS_COMPUTER	This is the server's admin account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone.
+OPERATOR_ACCOUNT_REFUSED	This is the server's admin account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone.
+RECOVER_THERE	Recover at the address that checked out
+OPERATOR_KEY	Admin key
+SIGN_IN_KEYS_WAY_OUT	Ask the server's admin what changed. If you're sure the server is right, sign out and sign in again: signing out first says how many changes haven't synced, and they're lost.
+OPERATOR_HELP_CODE_NEEDED	If your account uses admin recovery, an email with a 6-digit code is on its way. Enter it here.
+OPERATOR_HELP_AWAITING_OPERATOR	The wait is over. The server's admin will contact you. Read them the code above.
+OPERATOR_HELP_DID_NOT_CHECK_OUT	The server's admin's answer didn't pass andvari's checks, so nothing was changed. Ask the server's admin what happened.
+SIGN_OUT_ALL_THE_SAME	Sign out anyway
+SWITCH_ALL_THE_SAME	Switch anyway
+ACCOUNT_ID_LINE	The same ID is on your recovery kit and in andvari's emails about this account, except the emails about a request for the admin's help.
+SIGN_OUT_BODY	Signing out removes your vault from this device, including changes that haven't synced. Your account on the server isn't affected.
+HELD_REMOVE_CONFIRM_WAITING_ONE	Remove this vault's copy from this device? 1 change you made in it hasn't synced yet. If you continue, it's lost with the copy. Nothing is sent to the server.
+HELD_REMOVE_CONFIRM_WAITING	Remove this vault's copy from this device? {0} changes you made in it haven't synced yet. If you continue, they're lost with the copy. Nothing is sent to the server.
+CHANGE_PASSWORD_EFFECT	This signs you out on your other devices. Your recovery kit, and admin recovery if you use it, keep working.
+LINK_ANSWERED_KEY_CHANGED	{0} answered this link, but their security details are different from before.
+RECOVERY_ME_OR_OPERATOR	You or the server's admin can recover this account.
+DELETION_WHAT_GOES	Deleting your account removes it from the server for good, with your personal vault and every vault nobody else is in. Every device is signed out, your recovery kit and any admin recovery stop working, and links you made that nobody used stop working too. The copy on this device is removed.
+DELETION_BLOCKER_OPERATOR	This is the admin account. Hand the server over to another account first.
+DELETION_BLOCKER_OPERATOR_DO	In the andvari desktop app or andvari-cli, make another account the server's admin.
+DELETION_BLOCKER_UNKNOWN_DO	Update andvari, or ask the server's admin.
+DELETION_CODE_NEEDED	This account uses two-step sign-in. Enter the code from your authenticator app: nothing was deleted yet.
+KEPT_ACCOUNT_SIGN_OUT_FIRST	This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of it first.
+KEPT_ACCOUNT_PASSWORD_IN_FORCE	Your new master password is set. This device still keeps {0} on {1} ({2}), which its server signed out. Sign out of it first, then sign in with your new master password.
+KEPT_ACCOUNT_SIGN_OUT_FIRST_NOT_CONFIRMED	This device still keeps {0} on {1} ({2}), and andvari couldn't reach its server in time to confirm that account's sign-in. Sign out of it first, then try again.
+KEPT_ACCOUNT_PASSWORD_IN_FORCE_NOT_CONFIRMED	Your new master password is set. This device still keeps {0} on {1} ({2}), and andvari couldn't reach its server in time to confirm that account's sign-in. Sign out of it first, then sign in with your new master password.
+KEPT_ACCOUNT_SIGN_OUT_WARNING	Signing out removes {0} on {1} ({2}) from this device. Changes that haven't synced yet are lost for good. Your account on the server isn't affected.
+COPY_REMOVE_WARNING	This deletes this device's copy of {0} on {1} ({2}). Changes on this device that haven't synced yet are lost, and that can't be undone. Afterwards, sign in or recover the account again.
+SIGN_IN_CODE_STEP_SPENT	That two-step code didn't work, and this step of the sign-in has ended. Start the sign-in again with your master password.
+PASSWORD_CHANGED_NO_KIT	Your recovery kit, and admin recovery if you use it, still work. You don't need a new kit.
+STRENGTH_TOO_WEAK	Too weak for a master password ({0}). Make it longer, or mix upper- and lower-case letters, digits and symbols.
+STRENGTH_NON_ASCII	This password has characters that can be hard to type on some devices. andvari accepts them, but make sure you can type it everywhere you'll need it.
+SESSION_ENDED_OVERTOOK	This wasn't done: your server signed this phone out before it finished, so it can't be done again until you sign in. The screen shows what you can do now.
+RECOVERY_ROW_STAGE_AWAITING_OPERATOR	Waiting for the server's admin
+INCOMING_ACCEPT_WAITS	You accepted. The vault opens here once it has synced. You don't need to do anything.
+KIND_CHANGE_PUT_OFF	andvari asks about this change to the server again next time you unlock. Until then, andvari treats the server as the kind it was.
+ADDRESS_CARD_NAMES	The address this server showed, checked as genuine
+CARD_SEQ	Version {0} of this server's details
+Approved.CARD_OTHER_ADDRESS_TITLE	This address doesn't match what the server showed
+Approved.CARD_OTHER_ADDRESS_BODY	The server at {0} showed what checks out as the identity of a server at a different address, {1}. andvari didn't connect, and nothing of yours was sent. The address may be wrong, the server may have moved, or someone may be imitating it. Check the address with the server's admin.

@@ -7,6 +7,7 @@ import io.silencelen.andvari.core.app.ExtensionUnlock
 import io.silencelen.andvari.core.app.FillCard
 import io.silencelen.andvari.core.app.FillCredential
 import io.silencelen.andvari.core.app.FillLogin
+import io.silencelen.andvari.core.app.SaveNotQueued
 import io.silencelen.andvari.core.app.SaveQueued
 import io.silencelen.andvari.core.client.session.IosClocks
 import io.silencelen.andvari.core.crypto.createCryptoProvider
@@ -72,6 +73,12 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
      * for the app to show and import at its next unlock ([ExtensionFill.queueSave]). Needs no unlock and sends nothing.
      */
     fun queueSave(site: String, username: String, password: String): SaveQueued = fill.queueSave(site, username, password, SOURCE)
+
+    /**
+     * As [queueSave], answering why nothing was queued ([ExtensionFill.queueSaveOrWhy]): null once queued, else the
+     * reason, whose sentence is [IosExtensionWords.of].
+     */
+    fun queueSaveOrWhy(site: String, username: String, password: String): SaveNotQueued? = fill.queueSaveOrWhy(site, username, password, SOURCE)
 
     /**
      * Queue a use of [itemId], filled now, for the app to record at its next read of the queues ([ExtensionFill.queueUse]):

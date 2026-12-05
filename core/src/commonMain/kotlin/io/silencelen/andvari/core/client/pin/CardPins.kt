@@ -335,6 +335,13 @@ interface InstanceTrust {
     fun cardServedUnverified(origin: String): Boolean = true
 
     /**
+     * True when a read of [origin]'s card chain verified against its pin in this trust since it was made (a start of the
+     * engine, a run of the tool), whatever came after; in memory only. A trust that keeps no such record answers false,
+     * the side that holds what waits for the card ([CardFirst]).
+     */
+    fun cardVerifiedThisStart(origin: String): Boolean = false
+
+    /**
      * [status], the verdict of a read of [origin]'s card made in front of a credential ([CardFirst]), stands for the
      * next [refresh] of [origin] while the pin it verified is still the one in force and no other read came between:
      * that refresh then reads nothing. A trust that keeps no such record reads again.

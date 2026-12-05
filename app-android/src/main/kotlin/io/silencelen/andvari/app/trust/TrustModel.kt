@@ -533,10 +533,14 @@ class TrustModel(
 
     /**
      * What [r] says when the screen gives no words of its own: a kept-account refusal names the account this phone
-     * keeps ([AppSnapshot.keptSignedOut]); everything else as [UiText.forResult].
+     * keeps ([AppSnapshot.keptSignedOut]); the already-signed-in refusal says nothing where the account screen says
+     * it in its own words ([io.silencelen.andvari.core.app.AccountSnapshot.inviteNotUsed]), so that it is not said
+     * twice (a link opened on the links screen); everything else as [UiText.forResult].
      */
-    internal fun wordsFor(r: IntentResult): UiText? =
-        api.snapshot.let { s -> keptAccountWords(r, s.keptSignedOut, s.keptSignedOutNotConfirmed) } ?: UiText.forResult(r, api.retryAfterSeconds())
+    internal fun wordsFor(r: IntentResult): UiText? = api.snapshot.let { s ->
+        if (r == InviteResult.NOT_USABLE_SIGNED_IN && s.account?.inviteNotUsed != null) null
+        else keptAccountWords(r, s.keptSignedOut, s.keptSignedOutNotConfirmed) ?: UiText.forResult(r, api.retryAfterSeconds())
+    }
 
     /**
      * The confirmation of "Sign out" ([SignOutAsk]): in Settings, on the lock screen, and for the account this phone

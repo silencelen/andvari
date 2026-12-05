@@ -86,6 +86,11 @@ class IphoneSentencesEveryValueTest {
                     return@forEach
                 }
                 notDone++
+                // The page already says it: no line of its own ([IphoneOutcomeWords.saysNothing]).
+                if (r in IphoneOutcomeWords.saysNothing) {
+                    assertNull(shown, "${c.simpleName}.$e is said by the page and draws nothing")
+                    return@forEach
+                }
                 assertOwnWords(shown, "${c.simpleName}.$e", c.simpleName, (e as Enum<*>).name)
             }
         }

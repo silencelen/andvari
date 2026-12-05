@@ -1220,4 +1220,70 @@ set `ANDVARI_DOWNLOADS_DIR` to a folder of files you put there, for example
   the identity members' devices trust (the server's signed identity card names it), and a
   new `ANDVARI_ENUM_SECRET` changes every address hash the database keeps. Giving the server a
   new address is a step of its own, which the operator account signs in its desktop app;
-  devices then follow after a one-tap prompt. This guide does not describe that step yet.
+  devices then follow after a one-tap prompt.
+- **Giving the server a new address:** the address is part of the server's signed identity
+  card, and devices trust the card, not DNS. A new address is therefore a new card, which
+  only the operator account can sign, and each device follows it after its person agrees.
+  Plan it first: a signed move is not taken back, it is only followed by another move.
+  1. **Make both addresses reach the server.** Point DNS for the new name at your front
+     and let the front send the old and the new name to the same server. Change nothing in
+     `andvari.env` yet. The caddy overlay answers for one name only (`ANDVARI_DOMAIN`), so
+     for the time of the move you need a front of your own (option 2 under **What you
+     need**) that answers for both. Nothing in andvari tests the new address for you: open
+     it in a browser first. Until the move is signed, the web app there says that the
+     address doesn't match the server's identity card; at this point that is right, and it
+     shows that the new name reaches the server.
+  2. **Sign the move.** In the desktop app that holds the operator account, open the
+     **Operator panel**, choose **Change the name, the address or the recovery key**, and
+     take the step for a new address. Type the address as `https://` and a domain name in
+     lower case, with no path, and with a port only if it is not 443. Read it twice, then
+     confirm with the operator account's master password. The app signs a card that names
+     the new address, and the server stores it. The same app then shows the move as every
+     other device does: follow it there too (step 4).
+  3. **Change the setting.** Set `ANDVARI_CANONICAL_ORIGIN` in `andvari.env` to the new
+     address and apply it as **Changing `andvari.env` later** says. The server does not
+     change this setting by itself, and it writes it into every setup and enrolment link
+     it makes and into its mail. Do this right after step 2 and make no setup or enrolment
+     link in between: until the setting names the new address, every link the server makes
+     names the old one, which a new device refuses once the move is signed.
+  4. **Let the devices follow.** A device learns of the move the next time it reaches the
+     server at the old address. The desktop, Android and iPhone apps then say that the
+     server moved, signed by its operator, and offer **Use the new address**; the browser
+     extension offers to move to the new address; the command-line tool follows with `card
+     follow --yes`. In the three apps and the tool, following keeps the person signed in.
+     The apps also carry the changes the device had not sent yet, drop the device's quick
+     unlock, so the next unlock asks for the master password, and ask the person to make a
+     new recovery kit, because a kit names the address; the tool holds no unsent changes
+     and only says to make a new kit. In the browser extension the person signs in again
+     at the new address after following; the extension in Safari cannot follow. In the
+     three apps, a device that already holds something for the new address is not offered
+     the move: it says that andvari didn't follow it, and offers to forget a server
+     instead. The extension and the tool refuse such a move when the person follows it,
+     and say that nothing changed. The web app cannot follow: at the old address it says
+     that the server moved, and people open the new address in their browser and sign in
+     there. What a browser kept at the old address stays there.
+  5. **Send new links.** A setup or enrolment link made before the move names the old
+     address, and so does an invitation, or a link for adding a device, that a member made
+     before their device followed. Once the move is signed, a device that never used the
+     server refuses such a link. Make new ones after step 3.
+  6. **Keep the old address.** Keep it answering, and reaching this server, until every
+     device has followed: a device has no other way to learn of the move. One that comes
+     back after the old address went silent sees only a server that does not answer; its
+     person then signs in at the new address as at a new server. That is not following the
+     move: what the device had not sent to the old address may not reach the new one. The
+     person can forget the old server afterwards, which the app asks before doing. And
+     keep the old name yours for good, even when it no longer serves anything: the card's
+     chain is public, so whoever controls an address the chain ever named can serve the
+     real chain cut off before the move, and a device that never saw the move would trust
+     them.
+  7. **Back up after the move.** A backup made before the move holds the old card only.
+     After a restore of such a backup, devices that followed say that the server is
+     showing an older version of its identity card. Do not sign the move again on the
+     restored server: the new card would differ from the one those devices hold, they
+     would stop with a warning that the server's identity changed, and the only way on
+     would be to forget the server on each of them. Make a backup after step 3, and from
+     then on restore only that one or a newer one. The same holds after every later change
+     of the card (a new name, a recovery key, another move): restore only a backup made
+     after it.
+  If you go back to the caddy overlay afterwards, set `ANDVARI_DOMAIN` in `.env` to the
+  new name first.

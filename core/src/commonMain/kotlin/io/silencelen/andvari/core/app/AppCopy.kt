@@ -426,6 +426,32 @@ enum class CopyKey(
     KIT_RECOVER_SETS_PASSWORD("⟦Recovery: this sets a new master password for the existing account {0}⟧", awaitingOwner = true),
 
     /**
+     * The iPhone's AutoFill part, for a login it was asked to save and did not keep because no account key is published
+     * here ([SaveNotQueued.NO_PUBLISHED_KEY]). It must stay true for each cause: nobody signed in, andvari not unlocked
+     * on this phone since sign-in, or the server's rule keeps no copy on devices.
+     */
+    SAVE_NOT_KEPT_NO_ACCOUNT("This login wasn't saved. Open andvari, sign in or unlock if it asks, and add the login there."),
+
+    /**
+     * The iPhone's AutoFill part, for a login it was asked to save and did not keep because the save queue does not take
+     * it ([SaveNotQueued.NOT_TAKEN]): no password, a blank site, a field or the site too long, or the sealed login over
+     * the size bound.
+     */
+    SAVE_NOT_KEPT_NOT_TAKEN("This login wasn't saved: it's missing a password or a site, or it's too long. You can try adding it in andvari."),
+
+    /**
+     * The iPhone's AutoFill part, for a login it was asked to save and did not keep because the account already has as
+     * many saves waiting as the queue holds ([SaveNotQueued.QUEUE_FULL]).
+     */
+    SAVE_NOT_KEPT_QUEUE_FULL("This login wasn't saved: too many logins from autofill are already waiting. Open andvari, check the waiting logins, and add this one there."),
+
+    /**
+     * The iPhone's AutoFill part, for a login it was asked to save and did not keep because sealing or writing it failed
+     * on this phone ([SaveNotQueued.FAULT]); also where the AutoFill part could not start at all.
+     */
+    SAVE_NOT_KEPT_FAULT("This login wasn't saved, because something went wrong on this phone. Open andvari and add it there."),
+
+    /**
      * [RecoveryScreen.kitVoidsOldLine], beside "Make a new recovery kit" in Settings, before the person starts:
      * the kit they hold stops working the moment the new one is made, and until the new one is
      * confirmed every unlock asks for a kit again.

@@ -13,6 +13,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         case oneTimeCodeList
         case single(recordIdentifier: String, oneTimeCode: Bool)
         case configuration
+        /// A login the system asked to save was not queued: the page says why and offers only Cancel. It carries the
+        /// reason and nothing of the login.
+        case notKept(SaveNotQueued)
     }
 
     private static let log = Logger(subsystem: "io.silencelen.andvari.autofill", category: "save")
@@ -82,21 +85,46 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     ///
     /// Each request is an entry of its own: the core mints its id. The request's `sessionID` starts again at "1" in
     /// every extension process, so it names nothing and is only logged, for diagnosis.
+    ///
+    /// A login that was not queued is not dropped without a word: the request asks for interaction, so the system can
+    /// call `prepareInterface(for:)` with the save request, where the queue is tried once more and the page says why
+    /// it was not kept. A refusal writes nothing, so the second try cannot queue the login twice.
     @available(iOS 26.2, *)
     override func performWithoutUserInteractionIfPossible(savePasswordRequest: ASSavePasswordRequest) {
-        let credential = savePasswordRequest.credential
-        // With no fill entry nothing is queued, and the request is refused as any save that was not queued.
-        let queued = vault?.queueSave(
-            site: savePasswordRequest.serviceIdentifier.identifier,
+        guard let reason = Self.queueOrWhy(savePasswordRequest, into: vault) else {
+            Self.log.debug("save request \(savePasswordRequest.sessionID, privacy: .public): queued")
+            extensionContext.completeSavePasswordRequest(completionHandler: nil)
+            return
+        }
+        // Only the reason's name is logged: nothing of the login.
+        Self.log.error("save request \(savePasswordRequest.sessionID, privacy: .public): not queued, \(reason.name, privacy: .public)")
+        extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: ASExtensionError.userInteractionRequired.rawValue))
+    }
+
+    /// iOS 26.2: the save asked for interaction, and the system is about to present this view. Nothing is carried over
+    /// from the call without interaction, which may have been made on another instance: the queue is tried once here.
+    /// Queued now, the request is completed and no page is needed; otherwise the page shows the reason's sentence.
+    @available(iOS 26.2, *)
+    override func prepareInterface(for savePasswordRequest: ASSavePasswordRequest) {
+        guard let reason = Self.queueOrWhy(savePasswordRequest, into: vault) else {
+            finished = true
+            extensionContext.completeSavePasswordRequest(completionHandler: nil)
+            return
+        }
+        mode = .notKept(reason)
+    }
+
+    /// One try at queueing the login of a save request: nil once queued, else why not. With no fill entry nothing can
+    /// be queued, which is the fault reason. The login is read from the request and kept nowhere.
+    @available(iOS 26.2, *)
+    private static func queueOrWhy(_ request: ASSavePasswordRequest, into vault: IosExtensionFill?) -> SaveNotQueued? {
+        guard let vault else { return SaveNotQueued.fault }
+        let credential = request.credential
+        return vault.queueSaveOrWhy(
+            site: request.serviceIdentifier.identifier,
             username: credential.user,
             password: credential.password
-        ) == SaveQueued.queued
-        Self.log.debug("save request \(savePasswordRequest.sessionID, privacy: .public): \(queued ? "queued" : "not queued", privacy: .public)")
-        if queued {
-            extensionContext.completeSavePasswordRequest(completionHandler: nil)
-        } else {
-            extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: ASExtensionError.failed.rawValue))
-        }
+        )
     }
 
     // MARK: - View
@@ -172,8 +200,15 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private static var absentLine: String { IosExtensionWords.shared.of(gate: ExtensionGate.nothingToFill) }
 
     private func start() {
+        // A request already answered (a save queued as the view was prepared) starts nothing.
+        guard !finished else { return }
         if case .configuration = mode {
             show("andvari is ready to fill passwords. Turn on Face ID in andvari's Settings, and unlock the app once after signing in.")
+            return
+        }
+        // A save that was not kept: its sentence and the bar's Cancel only. No availability read, no unlock, no list.
+        if case let .notKept(reason) = mode {
+            show(IosExtensionWords.shared.of(reason: reason))
             return
         }
         guard let vault else {
@@ -242,6 +277,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         case .list, .configuration:
             logins = vault.logins(hosts: hosts)
             showList()
+        case .notKept:
+            // The page of a save that was not kept never unlocks, so it never comes here.
+            break
         }
     }
 

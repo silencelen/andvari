@@ -243,6 +243,13 @@ class ExtensionFill(
         runCatching { SaveQueue.enqueue(saves, crypto, site, username, password, clocks.wallMs(), source) }.getOrDefault(SaveQueued.REFUSED)
 
     /**
+     * As [queueSave], answering why nothing was queued ([SaveQueue.enqueueOrWhy]): null once queued, else the reason; a
+     * throw is [SaveNotQueued.FAULT].
+     */
+    fun queueSaveOrWhy(site: String, username: String, password: String, source: String): SaveNotQueued? =
+        runCatching { SaveQueue.enqueueOrWhy(saves, crypto, site, username, password, clocks.wallMs(), source) }.getOrDefault(SaveNotQueued.FAULT)
+
+    /**
      * Queue a use of [itemId], filled now, for the app to record ([UseQueue.enqueue]): sealed to the account's published
      * key, an entry of its own. Only while the fill is open, only for an item the open copy holds, and only when the
      * published key is the open copy's account at its origin. True once written; false, with nothing written, otherwise,

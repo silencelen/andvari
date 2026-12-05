@@ -27,7 +27,7 @@ class ProposedWordsDesktopTest {
 
     @Test
     fun everyLineCarriesTheProposedWordsByteForByte() {
-        assertEquals(78, rows.size, "one fixture row per line put in")
+        assertEquals(79, rows.size, "one fixture row per line put in")
         assertEquals(rows.size, rows.map { it.first }.toSet().size, "each line once")
         for ((name, words) in rows) {
             val p = assertNotNull(Placeholder.entries.singleOrNull { it.name == name }, "$name is an entry")

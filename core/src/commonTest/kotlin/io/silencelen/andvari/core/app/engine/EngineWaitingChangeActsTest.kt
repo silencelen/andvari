@@ -186,8 +186,21 @@ class EngineWaitingChangeActsTest {
         val posted = ArrayList<Pair<LogEntry?, String>>()
         val crypto = createCryptoProvider()
 
+        /** While set, every read of a vault's log gets no answer. */
+        var failFetch = false
+
+        /** Run once (then cleared) at the next read of a vault's log, before that read is answered. */
+        var beforeFetch: (suspend () -> Unit)? = null
+
         fun wrap(inner: WireClient): WireClient = object : WireClient by inner {
             override suspend fun <T> call(route: WireRoute, pathParams: Map<String, String>, query: String?, bodyJson: String?, authenticated: Boolean, decode: (String) -> T): WireResult<T> {
+                if (route == WireRoute.LOG_FETCH) {
+                    if (failFetch) return WireResult.NoAnswer(NoAnswerKind.TRANSPORT)
+                    beforeFetch?.let { hook ->
+                        beforeFetch = null
+                        hook()
+                    }
+                }
                 if (route == WireRoute.LOG_APPEND) {
                     val req = WireJson.json.decodeFromString(LogAppendRequest.serializer(), bodyJson!!)
                     val bytes = Bytes.fromB64(req.entry)
@@ -554,6 +567,60 @@ class EngineWaitingChangeActsTest {
         assertEquals(key, add.memberKey)
         assertTrue(server.grants.containsKey(vaultId to erin))
         assertTrue(a.notices().none { it.line.key == CopyKey.WAITING_FOUND_CONTACT_CHANGED })
+    }
+
+    /**
+     * An addition that first waits on a read of the vault (a withdrawn role change left its place open), while the contact
+     * stops counting as compared during that read: the log refuses the addition, nothing is sent, and the uncompared
+     * warning for exactly this share is on show, so the press is answered. Before, it was refused with no warning and the
+     * press seemed to do nothing until it was pressed again.
+     */
+    @Test fun anAdditionRefusedAsUncomparedAfterTheReadItWaitedOnShowsTheWarning() = runBlocking<Unit> {
+        val front = Front()
+        val (server, a) = app(front)
+        open(a)
+        assertEquals(VaultActionResult.DONE, a.vaults.createVault("Family"))
+        val c = contact(a, server, carol, "Carol")
+        assertEquals(VaultActionResult.DONE, a.vaults.openMembers(a.row()))
+        assertEquals(VaultActionResult.DONE, a.vaults.addMember(a.snapshot.account!!.members!!, c, MemberRole.WRITER))
+        a.vaults.closeMembers()
+        val vaultId = server.logs.keys.single()
+        val e = contact(a, server, erin, "Erin")
+
+        // A role change that leaves and gets no answer, then is withdrawn while the read after it gets no answer either.
+        front.answer = { if (it is LogEntry.Role) Ans.LOST else Ans.PASS }
+        assertEquals(VaultActionResult.DONE, a.vaults.openMembers(a.row()))
+        assertEquals(VaultActionResult.SENT_PENDING, a.vaults.changeRole(a.snapshot.account!!.members!!.members.single { it.userId == carol }, MemberRole.READER))
+        a.vaults.closeMembers()
+        val w = assertNotNull(a.row().waiting)
+        front.failFetch = true
+        assertEquals(WaitingResult.WITHDRAWN_MAY_BE_MADE, a.waits().withdrawWaiting(w))
+        front.answer = { Ans.PASS }
+        a.vaults.openMembers(a.row())
+        val screen = assertNotNull(a.snapshot.account!!.members)
+        front.failFetch = false
+
+        // Erin stops counting as compared (same key) while the addition's read waits.
+        var turned = false
+        front.beforeFetch = {
+            a.vault!!.store.update { doc -> doc.copy(contacts = doc.contacts + (erin to doc.contacts.getValue(erin).copy(compared = false))) }
+            turned = true
+        }
+        val adds = addsOf(front, erin)
+        assertEquals(VaultActionResult.NEEDS_UNCOMPARED_WARNING, a.vaults.addMember(screen, e, MemberRole.WRITER))
+        assertTrue(turned, "the contact turned during the addition's read")
+        assertEquals(adds, addsOf(front, erin), "nothing was sent")
+        assertFalse(server.grants.containsKey(vaultId to erin))
+
+        val warning = assertNotNull(a.snapshot.account!!.shareWarning, "the refused addition shows the warning")
+        assertEquals(vaultId, warning.vaultId)
+        assertEquals(erin, warning.userId)
+        assertEquals("Erin", warning.label)
+        assertEquals(MemberRole.WRITER, warning.role)
+
+        // Confirmed, the warning makes exactly this share.
+        assertEquals(VaultActionResult.DONE, a.vaults.confirmUncomparedShare(warning))
+        assertEquals(MemberRole.WRITER.literal, server.grants.getValue(vaultId to erin).role)
     }
 
     // ---- each line says what this device knows ----

@@ -355,10 +355,10 @@ class KitNoticeAndCornersTest {
         val held = assertNotNull(operatorWords(OperatorResult.CARD_STORED_NOT_SHOWN, 0, OperatorModel.Action.MOVE, cardHeldBefore = true))
         assertNotEquals(Placeholder.OP_MOVE_CARD_STORED, (held as? UiText.Ph)?.placeholder)
         assertEquals(assertNotNull(UiText.forResult(OperatorResult.CARD_STORED_NOT_SHOWN, 0)).shown(), held.shown(), "the shared code's own sentence")
-        assertEquals(Placeholder.OP_MOVE_CARD_STORED, assertIs<UiText.Ph>(operatorWords(OperatorResult.CARD_STORED_NOT_SHOWN, 0, OperatorModel.Action.MOVE)).placeholder)
+        assertEquals(Placeholder.OP_MOVE_CARD_STORED, assertIs<UiText.Ph>(operatorWords(OperatorResult.CARD_STORED_NOT_SHOWN, 0, OperatorModel.Action.MOVE, movedTo = "https://vault.newplace.example")).placeholder)
         val act = body("OperatorModel.kt", "    internal fun act(").substringBefore("\n    }\n")
         assertTrue(act.indexOf("val cardHeldBefore = api.operatorApi.console?.cardStoredNotShown == true") in 0 until act.indexOf("model.runSaying("), "read before the intent runs")
-        assertTrue(act.contains("operatorWords(r, api.retryAfterSeconds(), action, cardHeldBefore)"))
+        assertTrue(act.contains("operatorWords(r, api.retryAfterSeconds(), action, cardHeldBefore, movedTo)"))
     }
 
     /** The file the "left beside it as" line names is still there after the app ends, whichever name it kept. */

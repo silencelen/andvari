@@ -767,9 +767,15 @@ class CardTrust(
 
     override fun cardServedUnverified(origin: String): Boolean = synchronized(checkedLock) { origin in servedUnverified }
 
+    /** The origins whose card verified at least once since this trust was made ([cardVerifiedThisStart]); under [checkedLock]. */
+    private val verifiedOnce = HashSet<String>()
+
+    override fun cardVerifiedThisStart(origin: String): Boolean = synchronized(checkedLock) { origin in verifiedOnce }
+
     private fun checkedNow(origin: String, yes: Boolean) {
         val nowVerified = synchronized(checkedLock) {
             if (yes) servedUnverified.remove(origin)
+            if (yes) verifiedOnce.add(origin)
             if (yes) checked.add(origin) else checked.remove(origin).let { false }
         }
         if (nowVerified) onVerified?.invoke(origin)

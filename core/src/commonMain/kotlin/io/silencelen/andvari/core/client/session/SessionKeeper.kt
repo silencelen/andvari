@@ -856,10 +856,10 @@ class SessionKeeper(
     private val cardFirst = io.silencelen.andvari.core.client.pin.CardFirst { trust }
 
     /**
-     * True when a request that carries a credential may go to [origin] now, as [cardFirst] judges it (checking the card
-     * first when it was not verified in this run): an origin with no pin in force says true here.
+     * True when [origin]'s pin is in force and its card verifies in this run, as [cardFirst] judges it (checking the card
+     * first when it was not verified yet): a forked, damaged or absent pin, or a move not finished, says false here.
      */
-    internal suspend fun cardVerifiedNow(origin: String): Boolean = cardFirst.check(origin) == null
+    internal suspend fun cardVerifiedNow(origin: String): Boolean = cardFirst.verifiedNow(origin)
 
     /**
      * True when [origin]'s card does not verify now: it has not verified since [cardFirst]'s last check of it, or the

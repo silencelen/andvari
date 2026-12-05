@@ -53,6 +53,17 @@ class CardFirst(private val lendRead: Boolean = false, private val trust: () -> 
     /** [client] behind this check. */
     fun guard(client: WireClient): WireClient = client as? Checked ?: Checked(client, this)
 
+    /**
+     * True when [origin]'s pin is in force (pinned, its access open) and its card verifies in this run, checked now (a
+     * read with no credential) when it was not yet. A forked, damaged or absent pin, or a move not finished, is never
+     * verified: [check] leaves those to the origin guard, so it is not asked alone.
+     */
+    suspend fun verifiedNow(origin: String): Boolean {
+        val t = trust()
+        fun inForce() = t.pinState(origin) is PinState.Pinned && t.access(origin) == OriginAccess.OPEN
+        return inForce() && check(origin) == null && inForce() && t.checkedHere(origin)
+    }
+
     /** Null when a request that carries a credential may go to [origin] now; else the answer it gets, nothing sent. */
     suspend fun check(origin: String): WireResult<Nothing>? {
         val t = trust()
@@ -67,8 +78,11 @@ class CardFirst(private val lendRead: Boolean = false, private val trust: () -> 
                 return@withLock null
             }
             val verdict = when (status) {
+                // No card could be read. Where none has verified since this trust was made, nothing yet proves that this is
+                // the pinned server answering: marked held for the card too, so a removal's one try waits for a card
+                // that verifies. Where one has, this is an offline device as any other.
                 CardStatus.Unreachable -> return@withLock t.cardReadRefused(origin)?.takeIf { it.status >= 500 || it.status == 429 }
-                    ?: WireResult.NoAnswer(NoAnswerKind.TRANSPORT, neverLeft = true)
+                    ?: WireResult.NoAnswer(NoAnswerKind.TRANSPORT, neverLeft = true, heldForCard = !t.cardVerifiedThisStart(origin))
                 is CardStatus.Fork -> "fork"
                 is CardStatus.Withheld -> "withheld"
                 is CardStatus.Refused -> status.verdict

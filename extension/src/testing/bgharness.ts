@@ -574,7 +574,25 @@ export class World {
       world.log.push({ origin: url.origin, method: init.method ?? "GET", path: url.pathname, body, headers });
       const s = world.servers.get(url.origin);
       if (!s) throw new TypeError("fetch failed");
-      return s.handle(init.method ?? "GET", url.pathname + url.search, body, headers);
+      const answer = s.handle(init.method ?? "GET", url.pathname + url.search, body, headers);
+      // A request's signal ends it as a browser's fetch does: an answer that has not come rejects with the signal's reason.
+      const signal = init.signal;
+      if (!signal) return answer;
+      if (signal.aborted) throw signal.reason;
+      return new Promise((resolve, reject) => {
+        const onAbort = () => reject(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: true });
+        Promise.resolve(answer).then(
+          (r) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(r);
+          },
+          (e) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(e);
+          },
+        );
+      });
     };
   }
   /** A new worker life: a fresh evaluation of background.ts against this world's storage. */

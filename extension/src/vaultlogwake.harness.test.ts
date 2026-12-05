@@ -40,6 +40,27 @@ test("an unlock asks each shared vault's log, one vault at a time, and never the
   assert.ok(!logAsks(world).includes(acct.personalVaultId), "never the personal vault");
 });
 
+test("a log page that never answers is ended by its limit: the other vault's log is asked, and the next resync asks both again", async () => {
+  const nativeTimeout = AbortSignal.timeout;
+  // The page's limit, shortened for the test: the worker's 60 s pass in 300 ms.
+  AbortSignal.timeout = (_ms: number) => nativeTimeout.call(AbortSignal, 300);
+  try {
+    let asks = 0;
+    const { world, w, shared } = await sharedWorld(() => (++asks === 1 ? new Promise<Response>(() => {}) : json(404, { error: "not_found", message: "not_found" })));
+    await settle();
+    assert.equal(logAsks(world).length, 1, "the first vault's page is out");
+    await new Promise((r) => setTimeout(r, 600));
+    await settle();
+    assert.deepEqual([...logAsks(world)].sort(), [...shared].sort(), "after the limit the other vault's log is asked");
+    const before = world.dialed().length;
+    await w.alarm("resync");
+    await settle();
+    assert.deepEqual([...logAsks(world, before)].sort(), [...shared].sort(), "a resync's settle runs after the trip, and asks both again");
+  } finally {
+    AbortSignal.timeout = nativeTimeout;
+  }
+});
+
 test("each resync asks the shared vaults' logs again; a locked session asks none", async () => {
   const { world, w, shared } = await sharedWorld();
   await settle();
@@ -74,6 +95,13 @@ for (const [what, instance] of [
     await w2.alarm("resync");
     await settle();
     assert.deepEqual(logAsks(world, before), [], "the card did not verify: no log request");
+    // Both lives are left open on a card that did not verify, so each retries the live socket's ticket on a backoff
+    // timer. A retry that fires in a later case reads the card against that case's world (its fetch, its trusted store)
+    // and, finding another chain, records a fork there: a store transaction of it open across that case's seeding or
+    // purge writes its copy back. Locked, a life retries nothing; the settle lets a retry already under way end here.
+    await w.popup({ type: "lock" });
+    await w2.popup({ type: "lock" });
+    await settle(80);
   });
 }
 
@@ -103,6 +131,9 @@ test("forgetting the earlier account removes its held logs at this server; anoth
 
 test("\"Forget this server\" removes every held log of that server and keeps another server's", async () => {
   const { world, w, server, acct } = await signedInWorld();
+  // signedInWorld lets the unlock's background work land only when the account has grants; this one has none. A store
+  // transaction of that work still open when the held logs are seeded completes after the purge and writes them back.
+  await settle(80);
   const here = originKeyFor(server.origin);
   const VAULT_A = "a0a0a0a0-0000-4000-8000-00000000000a";
   const ours = [vaultLogRecordName(here, acct.userId, VAULT_A), vaultLogRecordName(here, "c0c0c0c0-0000-4000-8000-00000000000c", VAULT_A)];

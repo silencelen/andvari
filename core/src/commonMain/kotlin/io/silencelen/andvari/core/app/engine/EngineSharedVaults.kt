@@ -1456,7 +1456,17 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             return VaultActionResult.NEEDS_UNCOMPARED_WARNING
         }
         if (v.closed) return VaultActionResult.STALE
-        return act(row.vaultId, LogAction.Add(now.userId, role.literal)).first
+        val result = act(row.vaultId, LogAction.Add(now.userId, role.literal)).first
+        if (result == VaultActionResult.NEEDS_UNCOMPARED_WARNING) {
+            // The contact stopped counting as compared while the add waited (a read of the vault before the append), and
+            // the log refused it: the same warning as above, so the press is answered rather than doing nothing.
+            app.contactsFlow.rowFor(now.userId)?.takeIf { it.currentHere }?.let {
+                warning = UncomparedShareWarning(row.vaultId, row.name.orEmpty(), it.userId, it.label, role)
+                warningForLink = null
+                app.publish()
+            }
+        }
+        return result
     }
 
     override suspend fun confirmUncomparedShare(warning: UncomparedShareWarning): VaultActionResult {

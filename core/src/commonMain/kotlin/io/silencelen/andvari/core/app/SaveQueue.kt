@@ -125,6 +125,24 @@ enum class SaveQueued {
 }
 
 /**
+ * Why a captured login was not queued ([SaveQueue.enqueueOrWhy]). A value only: it carries nothing of the login.
+ * [NO_PUBLISHED_KEY] is [SaveQueued.NO_ACCOUNT]; every other value is [SaveQueued.REFUSED].
+ */
+enum class SaveNotQueued {
+    /** The app has published no key: nobody is signed in, the app was not unlocked here since sign-in, or the server's policy forbids keeping data here. */
+    NO_PUBLISHED_KEY,
+
+    /** A login the queue does not take: no password, a field or the site too long, or its sealed entry over the size bound. */
+    NOT_TAKEN,
+
+    /** The published account already has [SaveQueue.MAX_ENTRIES] entries waiting. */
+    QUEUE_FULL,
+
+    /** The seal or its encoding failed, no write succeeded, a minted id was not valid, or something threw. */
+    FAULT,
+}
+
+/**
  * The saves an extension captured for the app to import (design 2026-11-09, "Saving"). The extensions never contact
  * the server and hold no vault key, so a new login is sealed (libsodium sealed box) to the account's public key and
  * queued; only the unlocked app can open it, and it writes nothing until the person confirms each one. Anything that
@@ -181,26 +199,45 @@ object SaveQueue {
         nowMs: Long,
         source: String,
         mintId: () -> String = { newId(crypto) },
-    ): SaveQueued {
-        val key = decodePublication(store.publication()) ?: return SaveQueued.NO_ACCOUNT
+    ): SaveQueued = when (enqueueOrWhy(store, crypto, site, username, password, nowMs, source, mintId)) {
+        null -> SaveQueued.QUEUED
+        SaveNotQueued.NO_PUBLISHED_KEY -> SaveQueued.NO_ACCOUNT
+        SaveNotQueued.NOT_TAKEN, SaveNotQueued.QUEUE_FULL, SaveNotQueued.FAULT -> SaveQueued.REFUSED
+    }
+
+    /**
+     * As [enqueue], the same work on every road, answering why nothing was queued: null once the login is queued, else
+     * the reason ([SaveNotQueued]). Nothing is written on a refusal. Throws where [enqueue] throws (a store that throws).
+     */
+    fun enqueueOrWhy(
+        store: SaveQueueStore,
+        crypto: CryptoProvider,
+        site: String,
+        username: String,
+        password: String,
+        nowMs: Long,
+        source: String,
+        mintId: () -> String = { newId(crypto) },
+    ): SaveNotQueued? {
+        val key = decodePublication(store.publication()) ?: return SaveNotQueued.NO_PUBLISHED_KEY
         if (password.isEmpty() || password.length > MAX_FIELD_CHARS || username.length > MAX_FIELD_CHARS || site.isBlank() || site.length > MAX_SITE_CHARS) {
-            return SaveQueued.REFUSED
+            return SaveNotQueued.NOT_TAKEN
         }
         // The limit counts the published account's own entries: another account's never refuse a login caught for it.
         val own = store.entries().values.count { b -> QueueEntries.decode(b)?.let { it.userId == key.userId && it.origin == key.origin } == true }
-        if (own >= MAX_ENTRIES) return SaveQueued.REFUSED
+        if (own >= MAX_ENTRIES) return SaveNotQueued.QUEUE_FULL
         val bytes = runCatching {
             val plain = json.encodeToString(CapturedLogin.serializer(), CapturedLogin(origin = key.origin, userId = key.userId, site = site, username = username, password = password, capturedAtMs = nowMs, source = source))
             val sealed = crypto.sealTo(Bytes.fromB64(key.identityPub), plain.encodeToByteArray())
             json.encodeToString(QueuedSave.serializer(), QueuedSave(origin = key.origin, userId = key.userId, sealed = Bytes.toB64(sealed), caughtAtMs = nowMs)).encodeToByteArray()
-        }.getOrNull() ?: return SaveQueued.REFUSED
-        if (bytes.size > MAX_ENTRY_BYTES) return SaveQueued.REFUSED
+        }.getOrNull() ?: return SaveNotQueued.FAULT
+        if (bytes.size > MAX_ENTRY_BYTES) return SaveNotQueued.NOT_TAKEN
         repeat(ID_ATTEMPTS) {
             val id = mintId()
-            if (!validId(id)) return SaveQueued.REFUSED
-            if (store.add(id, bytes)) return SaveQueued.QUEUED
+            if (!validId(id)) return SaveNotQueued.FAULT
+            if (store.add(id, bytes)) return null
         }
-        return SaveQueued.REFUSED
+        return SaveNotQueued.FAULT
     }
 
     /**

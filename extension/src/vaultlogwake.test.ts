@@ -10,7 +10,8 @@ import nacl from "tweetnacl";
 import type { VaultRecord } from "./accountstate.ts";
 import { b64Encode, b64Strict, frameHash, MAGIC, signedMessage } from "./statement.ts";
 import { type KvArea, TrustedStoreUnavailable } from "./trustedkv.ts";
-import { decodeHeldLog, vaultLogRecordName, vaultLogRecordsOf } from "./vaultloghold.ts";
+import { AndvariApi } from "./api.ts";
+import { decodeHeldLog, decodeUnverifiedMark, refreshHeldLog, vaultLogRecordName, vaultLogRecordsOf } from "./vaultloghold.ts";
 import { LOG_PAGE_MAX_ENTRIES } from "./vaultlogread.ts";
 import { LOG_WAKE_MAX_ENTRIES, LOG_WAKE_MAX_PAGES, oneRunAtATime, refreshSharedLogs, type SharedLogWake } from "./vaultlogwake.ts";
 import * as wakeModule from "./vaultlogwake.ts";
@@ -279,4 +280,91 @@ test("the records of one account at one server, by name: another account's and a
     `ns.${ORIGIN}.accountStateMemory:${ME}`,
   ];
   assert.deepEqual(vaultLogRecordsOf(names, ORIGIN, ME), names.slice(0, 2));
+});
+
+// ---- A page that never comes, through the extension's own road (AndvariApi.logPageBody), is ended by its limit ----
+
+/** [p], or a failure once [ms] pass without it settling: the test's own bound (its timer also keeps the run alive). */
+async function within<T>(ms: number, p: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Runs [f] with [srv] served over fetch to a client whose log page limit is [ms]; [f] gets the client's page road. */
+async function throughApi<T>(srv: ReturnType<typeof server>, ms: number, f: (fetchPage: SharedLogWake["fetchPage"]) => Promise<T>): Promise<T> {
+  const api = new AndvariApi("https://s.test", "1.2.3");
+  api.setTokens("a1", "r1");
+  api.logPageTimeoutMs = ms;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    const m = /\/api\/v1\/vaults\/([0-9a-f-]{36})\/log(?:\?after=(\d+))?$/.exec(url)!;
+    const body = await srv.fetchPage(m[1]!, m[2] === undefined ? null : Number(m[2]));
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+  try {
+    return await f((vaultId, after) => api.logPageBody(vaultId, after));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+test("a page that never comes ends its run: that vault is unreachable and stays waiting, the next vault is read, and the next run is fresh", async () => {
+  const frames = longLog(10);
+  const st = memArea();
+  const srv = server({ [V]: frames, [OTHER_V]: frames });
+  const records = { [V]: recordOf(frames), [OTHER_V]: recordOf(frames) };
+  const [first, second] = [V, OTHER_V].sort() as [string, string];
+  const run = oneRunAtATime();
+  const completed: string[] = [];
+  let stamps = 0;
+  const reads = { begin: () => ++stamps, completed: (vaultId: string) => void completed.push(vaultId) };
+  await throughApi(srv, 50, async (fetchPage) => {
+    const w: SharedLogWake = { ...wake(st.area, fetchPage, records), reads };
+    await within(2000, run(w));
+    const before = structuredClone(st.backing.get(vaultLogRecordName(ORIGIN, ME, first)));
+    // The first vault's next page never comes.
+    srv.stall.at = srv.asked.length + 1;
+    const out = await within(2000, run(w));
+    assert.equal(out.get(first)!.kind, "unreachable");
+    assert.deepEqual(st.backing.get(vaultLogRecordName(ORIGIN, ME, first)), before, "its record as it was");
+    assert.ok(out.has(second) && srv.asked.at(-1)!.vaultId === second, "the next vault was read");
+    assert.ok(!completed.includes(first), "a read cut off by the limit never ends a wait");
+    srv.stall.at = null;
+    const from = srv.asked.length;
+    await within(2000, run(w));
+    assert.equal(srv.asked.length - from, 2, "a later run runs again, not the stalled one");
+    assert.equal(srv.asked.find((a, i) => i >= from && a.vaultId === first)!.after, 3, "it goes on from the held head");
+  });
+});
+
+test("a trip after good pages of one read drops the whole read: unreachable, none of its pages held or counted", async () => {
+  const frames = longLog(10); // 14 entries, 4 to a page: four pages
+  const st = memArea();
+  const srv = server({ [V]: frames });
+  const ids = { originKey: ORIGIN, userId: ME, vaultId: V };
+  await throughApi(srv, 50, async (fetchPage) => {
+    srv.stall.at = 3; // two good pages, then one that never comes
+    const standing = await within(2000, refreshHeldLog(st.area, ids, recordOf(frames), (after) => fetchPage(V, after), 10));
+    assert.equal(standing.kind, "unreachable");
+    assert.equal(srv.asked.length, 3);
+    // Only the place the account's record gave is held, as for any read that could not be fetched: nothing it served.
+    const raw = st.backing.get(vaultLogRecordName(ORIGIN, ME, V));
+    assert.equal(held(st.backing), null, "nothing of the read is held as verified");
+    const kept = decodeUnverifiedMark(raw, ids)!;
+    assert.deepEqual(kept.hashes, []);
+    assert.deepEqual(kept.places, [{ seq: 0, hash: recordOf(frames).hash }], "no head the read was served is held");
+    srv.stall.at = null;
+    const again = await within(2000, refreshHeldLog(st.area, ids, recordOf(frames), (after) => fetchPage(V, after), 10));
+    assert.equal(again.kind, "verified", "a whole later read verifies from the genesis on its own");
+    assert.equal(srv.asked[3]!.after, null);
+  });
 });

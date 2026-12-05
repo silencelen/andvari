@@ -76,3 +76,4 @@ STRENGTH_LABEL	strength: {0}
 STRENGTH_NON_ASCII	contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it
 QUIT_WAITING_ONE	Quit andvari? 1 change made on this computer is waiting to be sent, and andvari keeps it only while it runs: if you quit now, it's lost. Unlock andvari and stay online to send it.
 WAIT_ONE_SECOND	1 second
+OP_MOVE_CARD_STORED	The new identity card is stored, with the address {0}. Finish the move with the steps in the server's documentation.

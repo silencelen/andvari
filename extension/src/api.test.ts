@@ -529,3 +529,73 @@ test("no redirect is followed on the server's routes: every request asks for red
     for (const init of inits) assert.equal(init.redirect, "manual");
   }
 });
+
+// ---- A log page's whole answer, head and body, is bounded as on the web (the web's ANSWER_TIMEOUT_MS) ----
+const LOG_VAULT = "0b0b0b0b-0000-4000-8000-000000000002";
+
+/** [p], or a failure once [ms] pass without it settling: the test's own bound (its timer also keeps the run alive). */
+async function within<T>(ms: number, p: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const noAnswerIn = (ms: number) => (e: unknown) => e instanceof TypeError && e.message === `no answer within ${ms} ms`;
+
+test("a log page that never answers is ended by its whole-answer limit: no answer (a TypeError), and its fetch is aborted", async () => {
+  let signal: AbortSignal | null | undefined;
+  globalThis.fetch = ((_url: string, init: RequestInit) => {
+    signal = init.signal;
+    return new Promise<Response>(() => {});
+  }) as unknown as typeof fetch;
+  const api = new AndvariApi("https://x", "1.2.3");
+  api.setTokens("a1", "r1");
+  api.logPageTimeoutMs = 50;
+  await assert.rejects(within(2000, api.logPageBody(LOG_VAULT, null)), noAnswerIn(50));
+  assert.equal(signal?.aborted, true, "the fetch was handed the limit's signal, and it fired");
+});
+
+test("a log page whose head came and whose body stalls is ended by the same limit, as an answer cut off", async () => {
+  globalThis.fetch = (async () =>
+    ({ ok: true, status: 200, statusText: "HTTP 200", json: () => new Promise<never>(() => {}) }) as unknown as Response) as unknown as typeof fetch;
+  const api = new AndvariApi("https://x", "1.2.3");
+  api.setTokens("a1", "r1");
+  api.logPageTimeoutMs = 50;
+  await assert.rejects(within(2000, api.logPageBody(LOG_VAULT, 3)), (e: unknown) => e instanceof ApiError && e.status === 0 && e.code === "bad_response");
+});
+
+test("where AbortSignal.timeout is missing a timer bounds the page; a page in time is its body; no other call is bounded", async () => {
+  const page = { entries: [], head: { seq: 0, hash: "h", at: 1 } };
+  const inits: RequestInit[] = [];
+  let stall = true;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    inits.push(init);
+    if (stall) return new Promise<Response>(() => {});
+    return jsonResp(200, page);
+  }) as unknown as typeof fetch;
+  const api = new AndvariApi("https://x", "1.2.3");
+  api.setTokens("a1", "r1");
+  api.logPageTimeoutMs = 50;
+  const withTimeout = AbortSignal as unknown as { timeout: unknown };
+  const nativeTimeout = withTimeout.timeout;
+  withTimeout.timeout = undefined;
+  try {
+    await assert.rejects(within(2000, api.logPageBody(LOG_VAULT, null)), noAnswerIn(50));
+  } finally {
+    withTimeout.timeout = nativeTimeout;
+  }
+  assert.equal(inits[0]!.signal?.aborted, true, "the fallback's signal fired");
+  stall = false;
+  assert.deepEqual(await within(2000, api.logPageBody(LOG_VAULT, 0)), page);
+  await api.getAccountKeys().catch(() => undefined);
+  assert.equal(inits.length, 3);
+  assert.equal(inits[2]!.signal, undefined, "a call that is not a log page carries no limit of this kind");
+});
