@@ -13,10 +13,11 @@ under Settings > Devices:
 Sideloading from disk, below, is for development or for when you cannot use
 either of those. It does not auto-update.
 
-Before you start: the extension comes preconfigured for the server at
-andvari.monahanhosting.com and reaches it from any network. If you run your
-own andvari server, point the extension at it in the extension's Options
-page after installing.
+Before you start: the extension does not pick a server by itself. The first
+time you open it, it asks you to choose your server: "andvari" is the public
+andvari server at vault.andvaripass.com, and "Your own server" opens the
+extension's Options page, where you type the address of the andvari server
+you run or use.
 
 Keep the unzipped folder somewhere permanent (e.g. Documents\andvari-extension).
 The browser loads the extension FROM that folder — if you delete or move it,

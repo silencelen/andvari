@@ -175,7 +175,7 @@ class RecoveryAlertAndMoveTest {
         assertEquals(VaultActionResult.SENT_PENDING, stop.result)
         val lines = moveStopLines(waiting).map { it.shown() }
         assertEquals(UiText.of(CopyKey.MOVE_DELETE_UNCONFIRMED, "Family 2", "Family", stop.copied.toString(), stop.total.toString()).shown(), lines[1])
-        assertTrue(lines[1].contains("signed and waiting") && !lines[1].contains("{"), lines[1])
+        assertTrue(lines[1].contains("Family 2") && !lines[1].contains("{"), lines[1])
     }
 
     @Test

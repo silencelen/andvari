@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TEST_SERVER_ORIGIN } from "./src/publicinstance.testserver.ts";
+import { chromeStoreManifest } from "./src/storeversion.ts";
 
 // The release build is the default: minified, no sourcemaps, and no payment provider's test host
 // (cardproviders.ts). DEBUG=1 → the readable dev build for load-unpacked iteration, which lists the providers' test hosts;
@@ -70,6 +71,20 @@ if (testBuild) {
   // A tree with changes is not the commit: the version says so.
   if (git("status", "--porcelain", "--", ".") !== "") testCommit += " with changes";
 }
+// CHROMESTORE=<n>: the Chrome Web Store build (package.mjs builds it as its own package, with n from its
+// CHROME_STORE_PACKAGE). It updates through the store, so it has no self-update channel (buildtarget.ts
+// selfUpdateChannelAllowed: no poll of /downloads, no banner, no download link) and carries no INSTALL.txt, whose steps
+// unpack a zip by hand. Its manifest's version is `<release>.<n>`, with the release's three parts as its version_name
+// (src/storeversion.ts). A release build of the Chrome target only; every other build defines the flag false.
+const chromeStoreSetting = process.env.CHROMESTORE;
+const chromeStore = chromeStoreSetting !== undefined && chromeStoreSetting !== "";
+let chromeStorePart = null;
+if (chromeStore) {
+  if (target !== "chrome") throw new Error("CHROMESTORE is for the Chrome build only");
+  if (testBuild || debug || uitest) throw new Error("CHROMESTORE takes no TESTBUILD, DEBUG or UITEST: the store build is a release build");
+  if (!/^[1-9][0-9]{0,4}$/.test(chromeStoreSetting)) throw new Error(`CHROMESTORE is the store's fourth version part, a whole number from 1, not ${JSON.stringify(chromeStoreSetting)}`);
+  chromeStorePart = Number(chromeStoreSetting);
+}
 /** Every file of dist/ but the icons. */
 const distFiles = () => {
   const walk = (dir) => readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? walk(join(dir, name)) : [join(dir, name)]));
@@ -119,11 +134,13 @@ await esbuild.build({
     __ANDVARI_PROVIDER_TEST_HOSTS__: JSON.stringify(debug || uitest),
     __ANDVARI_CARDFILL__: JSON.stringify(cardFill),
     __ANDVARI_TEST_SERVER__: testBuild ? JSON.stringify(TEST_SERVER_ORIGIN) : "null",
+    __ANDVARI_CHROME_STORE__: JSON.stringify(chromeStore),
   },
 });
 
 const manifestFile = { firefox: "manifest.firefox.json", safari: "manifest.safari.json", chrome: "manifest.json" }[target];
 if (testBuild) writeFileSync("dist/manifest.json", `${JSON.stringify(testManifest(JSON.parse(readFileSync(manifestFile, "utf8"))), null, 2)}\n`);
+else if (chromeStore) writeFileSync("dist/manifest.json", `${JSON.stringify(chromeStoreManifest(JSON.parse(readFileSync(manifestFile, "utf8")), chromeStorePart), null, 2)}\n`);
 else cpSync(manifestFile, "dist/manifest.json");
 if (target === "safari") {
   // iOS presents the popup as a sheet as wide as the screen: the Safari build's popup gets a viewport and a stylesheet
@@ -158,7 +175,7 @@ if (target === "safari") {
 }
 cpSync("icons", "dist/icons", { recursive: true }); // both manifests reference icons/icon{16,32,48,128}.png
 // Tester-facing load-unpacked steps travel inside the desktop zips; the Safari build is installed with the app.
-if (target !== "safari") cpSync("INSTALL.txt", "dist/INSTALL.txt");
+if (target !== "safari" && !chromeStore) cpSync("INSTALL.txt", "dist/INSTALL.txt");
 if (testBuild) rmSync("dist/INSTALL.txt");
 if (target === "safari") {
   const host = new URL(REFERENCE_ORIGIN).host;
@@ -211,7 +228,7 @@ if (!debug && !uitest) {
 console.log(
   testBuild
     ? `built → dist/ (${target}, test build "andvari dev" of ${testCommit}, test server ${TEST_SERVER_ORIGIN}; Load unpacked: extension/dist)`
-    : `built → dist/ (${target}${release ? ", release" : ""}${uitest ? ", UI-test provider" : ""}${cardFill ? "" : ", no card fill"}; Load unpacked: extension/dist)`,
+    : `built → dist/ (${target}${chromeStore ? ", Chrome Web Store" : ""}${release ? ", release" : ""}${uitest ? ", UI-test provider" : ""}${cardFill ? "" : ", no card fill"}; Load unpacked: extension/dist)`,
 );
 
 /** The test build's manifest, from the target's own: its name, the commit, the test server in place of the live one,

@@ -351,6 +351,17 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
 .personal-change button[hidden], .personal-change-coholders[hidden] { display: none; } /* A6: "Use new" stays hidden until co-holders load */
 .personal-change-coholders { display: block; margin-top: 6px; font-weight: 400; }
 .grants-waiting { cursor: default; font-weight: 500; } /* A6 (§1.7): informational, not a link */
+/* Where a new login is saved: the popup's switch and the options page's default list the same rows (vaultrows.ts). */
+.save-vault[hidden], .vault-rows:empty { display: none; }
+.vault-rows { display: flex; flex-direction: column; gap: 2px; margin: 4px 16px 6px; }
+.vault-row {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: start;
+  padding: 6px 8px; border-radius: var(--radius); border: 1px solid transparent;
+  background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer;
+}
+.vault-row[aria-checked="true"] { border-color: var(--edge-strong); }
+.vault-row.greyed { cursor: default; }
+.vault-row-line { font-size: 12px; }
 
 /* ---- "Unsealing…" — honest KDF progress (the ~6 s Argon2id), indeterminate gold sweep ---- */
 .kdf { margin-top: 12px; }

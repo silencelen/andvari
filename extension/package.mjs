@@ -1,6 +1,7 @@
 // Release packaging: build both browser targets (minified, no sourcemaps) and zip each
 // → artifacts/andvari-extension-{chrome,firefox}-<version>.zip, ready for the server's
-// /downloads dir (the web Devices hub links them via manifest.json `browserExtension`).
+// /downloads dir (the web Devices hub links them via manifest.json `browserExtension`), and the
+// Chrome Web Store's own package, artifacts/andvari-extension-chrome-store-<version>.<n>.zip.
 // The zip roots the files directly (manifest.json at top level) — unzip → Load unpacked.
 //
 // `node package.mjs --check` (scripts/verify.sh and CI): every target built as it ships, Safari's too, with the
@@ -11,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { sep } from "node:path";
 import { packagedFiles, publicInstanceReleaseProblem, releaseWordingProblem } from "./src/releasegate.ts";
+import { chromeStoreVersion, chromeStoreVersionProblem } from "./src/storeversion.ts";
 
 const check = process.argv.includes("--check");
 
@@ -68,12 +70,27 @@ const CONTENT_JS_CAP = 96 * 1024; // today ~73 KiB (Chrome and Firefox release b
 // too (packaged with the app, not here): its content.js is injected into every page just the same. It builds each
 // target as it ships by default, whatever CARDFILL the environment holds, so no build is checked without the card code
 // it carries; the packaging itself passes CARDFILL through (a CARDFILL=0 release of the desktop builds).
+// The Chrome Web Store build's fourth version part, set here and nowhere else. The store refuses an upload whose
+// version is not higher than the last one it took, while the extension's version is the release's three parts; so
+// the store package is `<release>.<this>` (src/storeversion.ts), showing the release as its version_name. Raise it by
+// one for each further upload of the same release (1 for the first package, 2 for the next); a new release may start
+// at 1 again. Only the store package carries it.
+const CHROME_STORE_PACKAGE = 1;
+
+// The Chrome Web Store package ("chrome-store", build.mjs CHROMESTORE) is the Chrome build without the self-update
+// channel: the store updates it. The plain Chrome zip stays the sideload package for the server's /downloads.
 const { CARDFILL: _cardFill, ...defaultEnv } = process.env;
-for (const target of check ? ["firefox", "safari", "chrome"] : ["firefox", "chrome"]) {
+for (const target of check ? ["firefox", "safari", "chrome-store", "chrome"] : ["firefox", "chrome-store", "chrome"]) {
+  const { CHROMESTORE: _store, ...base } = check ? defaultEnv : process.env;
   execFileSync(process.execPath, ["build.mjs"], {
     stdio: "inherit",
-    env: { ...(check ? defaultEnv : process.env), RELEASE: "1", TARGET: target === "chrome" ? "" : target },
+    env: { ...base, RELEASE: "1", TARGET: target.startsWith("chrome") ? "" : target, ...(target === "chrome-store" ? { CHROMESTORE: String(CHROME_STORE_PACKAGE) } : {}) },
   });
+  if (target === "chrome-store") {
+    // The store package is this release's, whatever the build wrote: its first three parts are the extension's version.
+    const storeProblem = chromeStoreVersionProblem(JSON.parse(readFileSync("dist/manifest.json", "utf8")), version, CHROME_STORE_PACKAGE);
+    if (storeProblem !== null) throw new Error(storeProblem);
+  }
   const contentSize = statSync("dist/content.js").size;
   if (contentSize > CONTENT_JS_CAP) {
     throw new Error(
@@ -84,13 +101,13 @@ for (const target of check ? ["firefox", "safari", "chrome"] : ["firefox", "chro
     console.log(`checked the ${target} release build (content.js ${(contentSize / 1024).toFixed(1)} KiB, cap ${CONTENT_JS_CAP / 1024} KiB)`);
     continue;
   }
-  const zip = `artifacts/andvari-extension-${target}-${version}.zip`;
+  const zip = `artifacts/andvari-extension-${target}-${target === "chrome-store" ? chromeStoreVersion(version, CHROME_STORE_PACKAGE) : version}.zip`;
   rmSync(zip, { force: true });
   // -X: no extended attrs; cwd=dist so manifest.json sits at the zip root.
   execFileSync("zip", ["-rX", `../${zip}`, "."], { cwd: "dist", stdio: "inherit" });
   console.log(`packaged ${zip} (${(statSync(zip).size / 1024).toFixed(0)} KiB, content.js ${(contentSize / 1024).toFixed(1)} KiB)`);
 }
 if (check) process.exit(0);
-console.log(`\nextension ${version} packaged. Publish both zips to the server's downloads directory`);
+console.log(`\nextension ${version} packaged. The chrome-store zip goes to the Chrome Web Store only. Publish the other two zips to the server's downloads directory`);
 console.log("(ANDVARI_DOWNLOADS_DIR) and merge a browserExtension entry into its manifest.json —");
 console.log("keep the existing linux/windows entries and bump only browserExtension.version + the urls.");

@@ -1,0 +1,57 @@
+package io.silencelen.andvari.core.iphone
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * The iPhone's release wording check on lines planted for it: a stand-in planted among drawn lines is named, and lines
+ * with words name nothing. The check's own list for the real code is the release task's output, never this test's.
+ */
+class IphoneReleaseWordingTest {
+
+    private val withWords = listOf(
+        "Plain" to IphoneText.Plain("Words a person reads."),
+        "Approved" to IphoneText.approved("Moved {0}.", "3"),
+        "Nothing" to null,
+    )
+
+    @Test
+    fun linesWithWordsNameNothing() {
+        assertEquals(emptyList(), IphoneReleaseWording.offenders(withWords))
+    }
+
+    @Test
+    fun aPlantedKeyAwaitingWordsIsNamed() {
+        val planted = "CopyKey.PLANTED" to IphoneText.ph(IphonePlaceholder.AWAITING_OWNER, "a gloss")
+        assertEquals(listOf("CopyKey.PLANTED: AWAITING_OWNER"), IphoneReleaseWording.offenders(withWords + planted))
+    }
+
+    @Test
+    fun aPlantedOutcomeWithoutWordsIsNamedOnce() {
+        val planted = "PlantedResult.REFUSED" to IphoneText.outcome("a gloss")
+        assertEquals(listOf("PlantedResult.REFUSED: OUTCOME"), IphoneReleaseWording.offenders(listOf(planted) + withWords + planted))
+    }
+
+    /** The result types the walk leaves out are named by no iPhone source but the outcome tables of IphoneSentences.kt. */
+    @Test
+    fun noIphoneScreenAsksAResultTheWalkLeavesOut() {
+        val folders = listOf("src/commonMain/kotlin/io/silencelen/andvari/core/iphone", "src/iosMain/kotlin")
+        val files = folders.map { File(it) }.filter { it.isDirectory }.flatMap { d -> d.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.toList() }
+        assertTrue(files.any { it.name == "IphoneTrustModel.kt" }, "the walk reached the iPhone's sources: ${files.size}")
+        for (c in IphoneReleaseWording.NOT_ASKED_ON_THE_IPHONE) {
+            val name = Regex("""\b${c.simpleName}\b""")
+            val naming = files.filter { it.name != "IphoneSentences.kt" && name.containsMatchIn(it.readText()) }.map { it.name }
+            assertEquals(emptyList(), naming, "${c.simpleName} is asked on the iPhone: walk it")
+        }
+    }
+
+    @Test
+    fun thePlantedLineIsFoundAmongEveryLineTheIphoneDraws() {
+        val lines = IphoneReleaseWording.everyLine()
+        assertTrue(lines.size > 500, "the walk reached the keys and the results: ${lines.size}")
+        val planted = "PlantedResult.REFUSED" to IphoneText.outcome("a gloss")
+        assertTrue("PlantedResult.REFUSED: OUTCOME" in IphoneReleaseWording.offenders(lines + planted))
+    }
+}

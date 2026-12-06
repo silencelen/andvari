@@ -3503,7 +3503,8 @@ class EngineSharedVaultsTest {
         assertEquals(1, notice.changed)
         assertTrue(notice.canCopy)
         assertEquals(io.silencelen.andvari.core.app.CopyKey.MOVE_STORED_OUTSIDE, notice.line.key)
-        assertEquals(listOf("Family", "Family 2", "1", "1"), notice.line.values)
+        val one = io.silencelen.andvari.core.app.CopyKey.COUNT_ITEMS_ONE.english
+        assertEquals(listOf("Family", "Family 2", one, one), notice.line.values, "each count of one carries its noun in its one-form")
         assertTrue(a.content!!.state.held.any { it.vaultId == oldId }, "the copy is kept in the holding area")
         assertNull(a.oldRow(oldId).unfinishedMove, "the move is no longer offered as unfinished")
         assertEquals(emptyList(), a.snapshot.account!!.unfinishedMoves)

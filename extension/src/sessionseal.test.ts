@@ -125,10 +125,11 @@ test("every secret-bearing kind is written sealed — {v:1, iv, ct} — and noth
   assert.notEqual(SEAL_DB_NAME, "andvari-qu");
 });
 
-test("the storage.session inventory: four sealed kinds, five plain ones, anything else is not this build's", () => {
+test("the storage.session inventory: four sealed kinds, six plain ones, anything else is not this build's", () => {
   assert.deepEqual([...SEALED_KINDS].sort(), ["knownLogins", "quickUnlock", "session", "tabs"]);
-  assert.deepEqual([...PLAIN_KINDS].sort(), ["capturesLost", "forkSeen", "lockNotice", "updateChannelQuiet", "updateCheckedAt"]);
+  assert.deepEqual([...PLAIN_KINDS].sort(), ["capturesLost", "forkSeen", "lockNotice", "saveVault", "updateChannelQuiet", "updateCheckedAt"]);
   assert.deepEqual(classifySessionKey("capturesLost"), { cls: "plain", kind: "capturesLost" });
+  assert.deepEqual(classifySessionKey("saveVault"), { cls: "plain", kind: "saveVault" });
   assert.deepEqual(classifySessionKey(nsKey(OK_A, "forkSeen")), { cls: "plain", kind: "forkSeen" });
   assert.deepEqual(classifySessionKey("session"), { cls: "sealed", kind: "session" });
   assert.deepEqual(classifySessionKey("tabs"), { cls: "sealed", kind: "tabs" });

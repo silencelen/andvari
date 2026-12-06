@@ -66,7 +66,7 @@ object ContentCopy {
     const val TRASH_UNREADABLE = "No readable version of this item is left, so it can only be deleted for good."
 
     /** NEW: the server's deleted-items list did not come to an end ([io.silencelen.andvari.core.client.items.ItemTransport.TRASH_INCOMPLETE]). */
-    const val TRASH_LIST_INCOMPLETE = "The server's list of deleted items couldn't be read to the end, so it isn't shown. Try again later, and tell your admin if it keeps happening."
+    const val TRASH_LIST_INCOMPLETE = "andvari couldn't load the whole trash from the server, so it isn't shown. Try again later, and tell the server's admin if it keeps happening."
     const val TRASH_EXPLANATION = "Deleted items are kept for 30 days, then removed automatically. " +
         "Restoring brings the item back, but not its attachments — those were permanently removed when the item was deleted." +
         " \"Delete forever\" removes one now."

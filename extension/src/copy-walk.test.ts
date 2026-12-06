@@ -24,7 +24,7 @@ const REPORT_FUNCTIONS = new Set(["fillServerDetails", "backgroundBootLines"]);
 const DATA_FIELDS = new Set(["error", "detail", "reason", "provider", "source", "readError", "message", "justification", "pageOrigin"]);
 /** Modules whose strings are reasons a check returns to its caller, a build gate's message, or configuration: never
  *  rendered (a surface shows its own line for each code). */
-const INTERNAL_FILES = new Set(["api.ts", "crypto.ts", "itemdocshape.ts", "servedblob.ts", "trustedkv.ts", "releasegate.ts", "publicinstance.ts", "publicinstance.testserver.ts"]);
+const INTERNAL_FILES = new Set(["api.ts", "crypto.ts", "itemdocshape.ts", "servedblob.ts", "trustedkv.ts", "releasegate.ts", "storeversion.ts", "publicinstance.ts", "publicinstance.testserver.ts"]);
 /** DOM properties and attributes whose strings are not read as words. */
 const NOT_WORDS_TARGETS = new Set(["className", "rel", "cssText"]);
 

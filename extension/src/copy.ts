@@ -481,24 +481,89 @@ export const UPDATE = "Update";
 export const SAVE = "Save";
 /** Approved wording: the shared-login notice's one button. */
 export const OK = "OK";
-/** Approved wording: the login banner for a login in a shared vault; {0} the vault's name, or "a shared vault". */
-export const SHARED_LOGIN_NOTICE = "This login is in {0}. Update it in the andvari app.";
-/** Approved wording: the login banner's name for a shared vault with no name known. */
+/** Approved wording: the login banner for a login in a shared vault the write gate refuses, whose name reads; {0} the vault's name. */
+export const SHARED_LOGIN_NOTICE = "This login is in the shared vault “{0}”, and andvari can't change it from this browser.";
+/** Approved wording: as SHARED_LOGIN_NOTICE, where the vault's name cannot be read here. */
+export const SHARED_LOGIN_NOTICE_UNNAMED = "This login is in a shared vault, and andvari can't change it from this browser.";
+/** Approved wording: the login banner's name for a shared vault with no name known. No banner fills a slot with it now
+ *  (the notice has its own unnamed line); kept for the wording page. */
 export const A_SHARED_VAULT = "a shared vault";
-/** Approved wording: the login banner, an update; {0} the login's name. */
+/** Approved wording: the login banner, an update; {0} the login's name. No update reaches it now: every update's
+ *  banner names its vault by kind (saveoffer.ts); kept for the wording page. */
 export const UPDATE_PASSWORD_OFFER = "Update the password for {0}?";
-/** Approved wording: the login banner, an update; {0} the login's name, {1} its username. */
+/** Approved wording: the login banner, an update; {0} the login's name, {1} its username. No update reaches it now, as
+ *  UPDATE_PASSWORD_OFFER. */
 export const UPDATE_PASSWORD_OFFER_USER = "Update the password for {0} ({1})?";
-/** Approved wording: the login banner, an update; {0} the login's name, {1} the vault's name. */
+/** Approved wording: the login banner, an update of a login in the personal vault; {0} the login's name, {1} always VAULT_ROW_PERSONAL. */
 export const UPDATE_PASSWORD_OFFER_IN = "Update the password for {0} in “{1}”?";
-/** Approved wording: the login banner, an update; {0} the login's name, {1} its username, {2} the vault's name. */
+/** Approved wording: the login banner, an update of a login in the personal vault; {0} the login's name, {1} its username, {2} always VAULT_ROW_PERSONAL. */
 export const UPDATE_PASSWORD_OFFER_USER_IN = "Update the password for {0} ({1}) in “{2}”?";
+/** Approved wording: the login banner, an update of a login in a shared vault whose name reads; {0} the login's name, {1} the vault's name. */
+export const UPDATE_PASSWORD_OFFER_IN_SHARED = "Update the password for {0} in the shared vault “{1}”?";
+/** Approved wording: the login banner, an update of a login in a shared vault whose name reads; {0} the login's name, {1} its username, {2} the vault's name. */
+export const UPDATE_PASSWORD_OFFER_USER_IN_SHARED = "Update the password for {0} ({1}) in the shared vault “{2}”?";
+/** Approved wording: the login banner, an update of a login in a shared vault whose name cannot be read here; {0} the login's name. */
+export const UPDATE_PASSWORD_OFFER_IN_SHARED_UNNAMED = "Update the password for {0} in a shared vault?";
+/** Approved wording: the login banner, an update of a login in a shared vault whose name cannot be read here; {0} the login's name, {1} its username. */
+export const UPDATE_PASSWORD_OFFER_USER_IN_SHARED_UNNAMED = "Update the password for {0} ({1}) in a shared vault?";
 /** Approved wording (the released extension's own words): the login banner's name for a login with none. */
 export const THIS_LOGIN = "this login";
 /** Approved wording: the login banner, a new login; {0} the site's host. */
 export const SAVE_LOGIN_OFFER = "Save this login for {0} to andvari?";
-/** Approved wording: the login banner, a new login; {0} the site's host, {1} the vault's name. */
+/** Approved wording: the login banner, a new login for the personal vault; {0} the site's host, {1} always VAULT_ROW_PERSONAL. */
 export const SAVE_LOGIN_OFFER_IN = "Save this login for {0} in “{1}”?";
+/** Approved wording: the login banner, a new login for a shared vault whose name reads; {0} the site's host, {1} the vault's name. */
+export const SAVE_LOGIN_OFFER_IN_SHARED = "Save this login for {0} in the shared vault “{1}”?";
+/** Approved wording: the login banner, a new login for a shared vault whose name cannot be read here; {0} the site's host. */
+export const SAVE_LOGIN_OFFER_IN_SHARED_UNNAMED = "Save this login for {0} in the shared vault you chose?";
+/** Approved wording: the toolbar popup's switch of the vault a new login is saved in. */
+export const SAVE_IN = "Save in";
+/** Approved wording: the options page's heading of the default vault for new logins. */
+export const DEFAULT_VAULT_LABEL = "Save new logins in";
+/** Approved wording: the one line under the options page's default vault heading. */
+export const DEFAULT_VAULT_HELP = "New logins you save in this browser go to this vault. A vault you choose in the toolbar popup is used instead until andvari locks or the browser closes, then it's this one again.";
+/** Approved wording: the toast after a new login was saved in the personal vault; {0} always VAULT_ROW_PERSONAL. */
+export const SAVED_IN = "Saved in “{0}”.";
+/** Approved wording: the toast after a new login was saved in a shared vault whose name reads; {0} the vault's name. */
+export const SAVED_IN_SHARED = "Saved in the shared vault “{0}”.";
+/** Approved wording: the toast after a new login was saved in a shared vault whose name cannot be read here. */
+export const SAVED_IN_SHARED_UNNAMED = "Saved in the shared vault you chose.";
+/** Approved wording: added to the toast where an earlier try whose answer was lost went to another, shared vault; {0} its name. */
+export const SAVED_ALSO_MAYBE_IN_SHARED = "An earlier try may also have saved it in the shared vault “{0}”. Everyone who has that vault can see it there.";
+/** Approved wording: as SAVED_ALSO_MAYBE_IN_SHARED, where that vault's name cannot be read here. */
+export const SAVED_ALSO_MAYBE_IN_SHARED_UNNAMED = "An earlier try may also have saved it in a shared vault. Everyone who has that vault can see it there.";
+/** Approved wording: added to the toast where an earlier try whose answer was lost went to the personal vault. */
+export const SAVED_ALSO_MAYBE_IN_PERSONAL = "An earlier try may also have saved it in your personal vault.";
+/** Approved wording: the toolbar popup, the default or the switch names a vault the write gate refuses; {0} its name. */
+export const DEFAULT_VAULT_NOT_WRITABLE = "andvari can't save new logins in the shared vault “{0}” from this browser right now. Choose another vault before you save.";
+/** Approved wording: the save banner's press that saves this one login in the personal vault. */
+export const SAVE_IN_PERSONAL = "Save in your personal vault instead";
+/** Approved wording: as DEFAULT_VAULT_NOT_WRITABLE, where the vault's name cannot be read here. */
+export const DEFAULT_VAULT_NOT_WRITABLE_UNNAMED = "andvari can't save new logins in the shared vault you chose from this browser right now. Choose another vault before you save.";
+/** Approved wording: the save banner, a new login whose vault the write gate refuses; {0} the site's host, {1} the vault's name. */
+export const SAVE_LOGIN_VAULT_NOT_WRITABLE = "andvari can't save this login for {0} in the shared vault “{1}” from this browser right now. Choose another vault in the toolbar popup, or save it in your personal vault.";
+/** Approved wording: as SAVE_LOGIN_VAULT_NOT_WRITABLE, where the vault's name cannot be read here; {0} the site's host. */
+export const SAVE_LOGIN_VAULT_NOT_WRITABLE_UNNAMED = "andvari can't save this login for {0} in the shared vault you chose from this browser right now. Choose another vault in the toolbar popup, or save it in your personal vault.";
+/** Approved wording: the personal vault's row in the vault lists, written by andvari, never read from the vault. */
+export const VAULT_ROW_PERSONAL = "Personal";
+/** Approved wording: a shared vault's row name where its name cannot be read here. */
+export const VAULT_ROW_NAME_UNKNOWN = "A shared vault";
+/** Approved wording: a shared row's second line, role owner. */
+export const VAULT_ROW_OWNER = "Shared vault · you own it";
+/** Approved wording: a shared row's second line, role writer. */
+export const VAULT_ROW_WRITER = "Shared vault · you can change its items";
+/** Approved wording: a greyed shared row's second line, role reader. */
+export const VAULT_ROW_READER = "Shared vault · you can only view its items";
+/** Approved wording: a greyed shared row's second line, the vault not checked yet. */
+export const VAULT_ROW_CHECKING = "Shared vault · andvari is still checking it";
+/** Approved wording: a greyed shared row's second line, the vault's history withheld. */
+export const VAULT_ROW_WITHHELD = "Shared vault · read-only right now: the server is showing an older version of it";
+/** Approved wording: a greyed shared row's second line, the vault's history not checked in this browser. */
+export const VAULT_ROW_FAILED = "Shared vault · read-only right now: andvari can't check it in this browser";
+/** Approved wording: a greyed shared row's second line, the vault frozen for good. */
+export const VAULT_ROW_FROZEN = "Shared vault · read-only for good: andvari found a problem with it";
+/** Approved wording: a greyed shared row's second line, the vault's delete waiting. */
+export const VAULT_ROW_DELETED = "Shared vault · deleted: its owner can restore it for a while";
 /** Approved wording (the released extension's own words): a typed password used for one other login. */
 export const REUSED_ONE = "The password you just typed on this page is already used for another login — a unique one is safer.";
 /** Approved wording (the released extension's own words): a typed password used for {0} other logins. */

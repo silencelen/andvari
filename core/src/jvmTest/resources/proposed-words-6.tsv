@@ -1,0 +1,206 @@
+OPERATOR_HELD_REMOVE_LOSES	This deletes this phone's copy of {0}. {1} changes on this phone haven't synced yet. If you continue, they're lost. The account itself and everything already on the server stay.
+MOVE_STOPPED	The move didn't finish: {2} of {3} items are copied into “{0}”, and everything is still in “{1}”. Move everything again to carry on.
+MOVE_UNFINISHED	The move out of “{0}” into “{1}” didn't finish, and everything is still in “{0}”. Move everything again to carry on.
+MOVE_DISCARD_UNCONFIRMED	The move didn't finish: the new vault an earlier try made holds only copies and the server hasn't confirmed its deletion, but everything is still in “{1}”. Move everything again to carry on.
+MOVE_KEPT_SOURCE_STAYS	andvari can't confirm what's in the old vault is genuine, so it stays as it is. Remove it from this device when you're done.
+MOVE_KEPT_NOT_ADDED	Some people can't be added to the new vault from this device, so the old vault is kept, and they can still open it. Connect with them here first.
+LOCK_CUT_COPY	andvari locked while copying the items of “{0}” into “{1}”. At least {2} of {3} were copied, and maybe a few more. Copy them again for the rest: andvari copies only what isn't there yet. An item that changed after it was copied may end up twice, the newer version beside the older.
+LOCK_CUT_MOVE	andvari locked while “{0}” was being moved into “{1}”, so the move may not have finished. Check both vaults, and move it again if it's still where it was.
+LOCK_CUT_COPY_ITEM	andvari locked while “{0}” was being copied into “{1}”, so it may not have been copied. Check “{1}”, and copy it again if it isn't there.
+LOCK_CUT_DELETE	andvari locked while “{0}” was being deleted, so it may still be there. Check, and delete it again if it is.
+LOCK_CUT_FILE	The file “{0}” wasn't added: andvari locked while it was being added. Add it again.
+LOCK_CUT_RESTORE	andvari locked while “{0}” was being restored from the trash, so it may not have been. Check the vault and the trash, and restore it again if it's still in the trash.
+LOCK_CUT_VERSION	The earlier version of “{0}” wasn't put back: andvari locked first. Put it back again from the item's history.
+SIGN_OUT_UNSENT_LOST	{0} changes on this device haven't synced yet. If you continue, they're lost.
+SIGN_OUT_UNSENT_UNKNOWN	andvari can't tell while it's locked whether changes on this device haven't synced yet. Unlock first to see. If you continue, any that haven't are lost.
+SIGN_OUT_SEND_FIRST	Sync first
+MOVE_WAITING_REFUSED	This vault's deletion is waiting for the server, so it can't be changed until its move is finished. Finish the move first.
+VAULT_CLOSED_DELETION_WAITING	This vault's deletion is waiting for the server, so nothing can be added or changed in it here until its move is finished. You can still copy items out.
+ESCROW_WRONG_FORM	This server no longer takes the recovery copy this version of andvari makes, so nothing was stored or changed. Update andvari and try again, and if it happens again, tell the server's admin.
+INSTANCE_CARD0_PINNED	The fingerprint this server was set up with, as this device first saw it. Compare it with the one the server's admin gives you.
+OPERATOR_SERVER_SENT_BAD_ROWS	The server sent rows this computer won't show, because something in them isn't what it should be, so a list may be missing entries or show a name left blank. Nothing was done with them.
+OPERATOR_CARD_STORED_NOT_SHOWN	The server says it stored the new identity card but doesn't show it yet, and no other card change can be signed until it does. Look again later.
+NOTICE_WITHHELD	The server stopped showing you “{0}”, and the vault gives no reason, so andvari keeps this device's copy, read-only. If nobody you share it with did this, the server may be misbehaving: ask the server's admin.
+UNSAVED_AT_LOCK_ONE	Your change to “{0}” wasn't saved: andvari locked first. Make it again.
+UNSAVED_AT_LOCK_TWO	Your changes to “{0}” and “{1}” weren't saved: andvari locked first. Make them again.
+UNSAVED_AT_LOCK_THREE	Your changes to “{0}”, “{1}” and “{2}” weren't saved: andvari locked first. Make them again.
+UNSAVED_AT_LOCK_MORE	Your changes to “{0}”, “{1}”, “{2}” and {3} more weren't saved: andvari locked first. Make them again.
+LOCK_CUT_IMPORT_KEPT_ONE_LOST_ONE	The import stopped when andvari locked: 1 item was saved and 1 wasn't. Import the file again for the rest.
+LOCK_CUT_IMPORT_KEPT_ONE_LOST_MANY	The import stopped when andvari locked: 1 item was saved and {0} weren't. Import the file again for the rest.
+LOCK_CUT_IMPORT_KEPT_MANY_LOST_ONE	The import stopped when andvari locked: {0} items were saved and 1 wasn't. Import the file again for the rest.
+LOCK_CUT_IMPORT_KEPT_MANY_LOST_MANY	The import stopped when andvari locked: {0} items were saved and {1} weren't. Import the file again for the rest.
+REMADE_ACCOUNT_REMEMBERED	Done. This device now remembers your new account under {0}.
+KIT_WIPED_AFTER_REGISTRATION_NOT_HERE	Your account was made, but your recovery kit was hidden to keep it safe. The next time you sign in to your account, andvari will offer you a new kit. This device can't sign in to it now: the line below says why.
+KIT_IDLE_WARNING_SHORT	If nobody touches this screen for {0} seconds, andvari locks and hides this kit to keep it safe. Tap, click or press a key to keep it on screen.
+RECOVERY_ANOTHER_ACCOUNT_KEPT	Nothing was changed, because this device already keeps another account. Sign out of it first (it says how many changes haven't synced, and they're lost), then start the recovery again.
+DEVICE_LINK_ANOTHER_SESSION_KEPT	Nothing was linked, because this device already keeps another account. Sign out of it first (it says how many changes haven't synced, and they're lost), then start a new link from your other device.
+SPACE_SHORT_ITEMS_ONE_OVER	This didn't start: it would go 1 item over your account's limit of {0} items on this server. Delete items you no longer need, or ask the server's admin to raise the limit.
+SPACE_SHORT_VAULTS_ONE	This didn't start: your account already owns 1 shared vault, the most this server allows, so a new one can't be made. Delete it if you no longer need it, or ask the server's admin to raise the limit.
+OPERATOR_ACCOUNT_HELD_HERE	This device holds the server's admin account, so nothing was changed. Remove it from this device first (signing out isn't enough), then try again.
+KEPT_COPY_DAMAGED	This device's copy of the account is damaged, so nothing was changed. Remove it from this device (removing it says first how many changes made here weren't sent, or that it can't tell), then sign in or recover the account.
+DEVICE_LINK_REFUSED_AFTER_CODE	That two-step code didn't work, so nothing was linked. Start again with a new link from your other device.
+ASSIST_NOT_THE_KEPT_ACCOUNT	The admin's answer names a different account from the one this device keeps for this address, so nothing was changed and the request stays as it is. Tell the server's admin.
+ASSIST_NOT_A_MAILBOX_VALUE	That isn't a code from that email. It's 16 letters and digits, in four groups of four. Check it, or empty the field to ask without it.
+SIGNED_IN_COPY_FOLLOWS_SERVER	This device's copy was locked with a different master password. It now uses your current one, the one you just typed.
+KIT_NOT_HERE_WHY_ANOTHER_KEPT	This device still keeps another account. Sign out of it first: signing out says how many of its changes haven't synced.
+KIT_NOT_HERE_WHY_OPERATOR_HELD	This device holds the server's admin account, so it can't open this one until you remove that account from this device (signing out isn't enough).
+RECOVERY_COMMITTED_ANOTHER_ACCOUNT_KEPT	Your new master password is set, and your old recovery kit no longer works. This device still keeps another account, so it didn't open this one. Sign out of it first (signing out says how many of its changes haven't synced), then sign in with the new password.
+DEVICE_LINK_CODE_REFUSED_LINK_STAYS	That two-step code didn't work, and the link is still open. Enter your master password and the current code again.
+LINK_PROOF_REFUSED_TYPE_CURRENT	The server didn't take this master password, although it opens this device's copy: the password may have been changed on another device since this device last opened the account. The link is still open, so enter the account's current master password, and if it hasn't been changed, tell the server's admin.
+KIT_REGISTERED_OPERATOR_ACCOUNT_HELD	Your account was made: save this recovery kit now. This device holds its server's admin account, so the new account opens here only once that account is removed from this device. Signing it out isn't enough.
+IMPORT_DONE_LISTED_LATER	Added {0} items to “{1}”. Don't import the file again before they show after the next sync, or they're added twice. Then delete the CSV file: it holds your passwords in plain text.
+IMPORT_DONE_LISTED_LATER_ONE	Added 1 item to “{0}”. Don't import the file again before it shows after the next sync, or it's added twice. Then delete the CSV file: it holds your passwords in plain text.
+RECOVERY_COMMITTED_NOT_OPENED	Your new master password is set, and your old recovery kit no longer works. The server's answer didn't open the account on this device, so this device keeps nothing of it and no new kit could be shown: sign in with the new master password, and andvari then shows you a new kit to save.
+KIT_IDLE_WARNING	In 30 seconds andvari locks and hides this kit. Tap, click or press a key to keep it here.
+KEPT_SAVE_LATER_SIGN_IN	“{0}” hasn't been saved with its files yet. andvari will try again after you sign in.
+KEPT_SAVE_GIVEN_UP_NEW	The new item “{0}” and the {2} added to it couldn't be saved. {1} Add them again if you still need them.
+NOTICE_REPLAY_DENIED_BACK_ONE	The server didn't accept your edit to “{0}”, which waited on this device while the vault wasn't open to you. Your access may have changed.
+NOTICE_REPLAY_DENIED_BACK_MANY	The server didn't accept {0} edits to “{1}”, which waited on this device while the vault wasn't open to you. Your access may have changed.
+MOVE_STORED_DELETIONS_KEPT	{0} items you had deleted in the old vault are still in “{1}”, because andvari couldn't be sure nobody changed them after the move. Delete them in “{1}” yourself if you still want them gone.
+LOCK_CUT_COPY_TO_PERSONAL	andvari locked while copying the items of “{0}” into “{1}”. At least {2} of {3} were copied, and maybe a few more. Check “{1}” before you copy again: copying again copies every item, the ones already copied too.
+LOCK_CUT_COPY_TO_PERSONAL_ONE	andvari locked while copying the items of “{0}” into “{1}”. At least 1 of {2} was copied, and maybe a few more. Check “{1}” before you copy again: copying again copies every item, the ones already copied too.
+SPACE_SHORT_BYTES	This didn't start: it needs {1} more space than your account has on this server, whose limit is {0}. Remove what you no longer need, or ask the server's admin to raise the limit.
+SPACE_SHORT_ITEMS	This didn't start: it would go {1} items over your account's limit of {0} items on this server. Delete items you no longer need, or ask the server's admin to raise the limit.
+SPACE_SHORT_VAULTS	This didn't start: your account already owns {0} shared vaults, the most this server allows, so a new one can't be made. Delete one you no longer need, or ask the server's admin to raise the limit.
+SPACE_SHORT_DECLARED	This may not all fit: by the sizes its files state, it needs {1} more than your account has left of its {0}. Those sizes may be wrong, so andvari goes on and tells you about anything the server refuses.
+SESSION_NOT_CONFIRMED	andvari couldn't confirm with your server in time that you're signed in. It didn't try again, so none of your other devices were signed out. Sign in again.
+KIT_WIPED_UNSEEN_AFTER_REGISTRATION	Your account was made, but its recovery kit was hidden before you saw it. Sign in and andvari shows you a new kit.
+UNLOCK_KEYS_AT_SERVER	Your server doesn't allow a saved copy of your vault on devices, so andvari needs your server to unlock. While it can't be reached, andvari can't unlock. Nothing on this device is removed.
+POLICY_CAPTURES_KEPT_SEALED	Your server doesn't allow a copy of your vault on devices, but logins from autofill stay locked on this phone until you save or discard them. Opening them needs your server.
+POLICY_COPY_REMOVED_AT_LEAST_LOST	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. At least {0} changes that hadn't synced were lost, and andvari couldn't read everything, so more may be.
+KIT_EARLIER_NOT_CONFIRMED_VOID	An earlier recovery kit on this device was never confirmed and no longer works. Destroy any copy of it you wrote down, printed or saved, and save this one.
+REMADE_ACCOUNT_REFUSAL	This device remembers a different account for {0} on {1}, so andvari stopped and nothing was changed.
+REMADE_ACCOUNT_HOW_TO_TELL	Choose Forget the earlier account on this device only if you, or the server's admin with your knowledge, deleted the account and made it again.
+REMADE_ACCOUNT_CONFIRM	This device forgets the earlier account under {0}. Nothing changes on the server, and andvari still checks the server as before.
+REMADE_ACCOUNT_FORGOTTEN	Done. This device forgot the old account under {0}. Nothing was sent to the server, and andvari still checks it as before. Try again to go on.
+REMADE_ACCOUNT_FORGET_UNDER_WAY	Nothing was forgotten: andvari is still doing something on this device that needs the earlier account. Try again in a moment.
+REMADE_ACCOUNT_FORGET_REQUEST_KEPT	Nothing was forgotten: this device keeps a request for the admin's help for this address. Leave that request first (Start again on its screen), then try again.
+POLICY_COPY_REMOVED_LOST	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. {0} changes that hadn't synced were lost.
+POLICY_COPY_REMOVED_ONE_LOST	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. 1 change that hadn't synced was lost.
+POLICY_COPY_REMOVED_NOTHING_LOST	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. Nothing was lost: every change had synced.
+POLICY_COPY_REMOVED_NONE_KNOWN_LOST	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. No change that hadn't synced is known to be lost.
+VAULT_CLOSED_DELETION_MAY_BE_WAITING	A change to this vault is waiting for the server, and andvari can't tell whether it's the vault's deletion. Until its move is finished, nothing can be added or changed in it here. You can still copy items out.
+TRASH_LIST_INCOMPLETE	andvari couldn't load the whole trash from the server, so it isn't shown. Try again later, and tell the server's admin if it keeps happening.
+PEOPLE_BODY_OPERATOR_UNKNOWN	You signed in without linking from another device, so andvari can't yet tell whether this list is current. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Anyone who can act as your account could: a page from a dishonest server while you used andvari on the web, or the server's admin, if you chose admin recovery. Untick anyone you don't recognise.
+DELETION_UNKNOWN_FORGET_UNSENT	{0} changes on this device haven't synced yet. If you continue, they're lost.
+DELETION_UNKNOWN_FORGET_ONE_UNSENT	1 change on this device hasn't synced yet. If you continue, it's lost.
+DELETION_UNKNOWN_FORGET_UNSENT_CANNOT_TELL	andvari can't tell whether changes on this device have synced. If you continue, any that haven't are lost.
+DELETION_UNKNOWN_FORGET_ALL_SENT	Every change on this device has synced.
+DELETION_UNKNOWN_FORGET_CONFIRM	Forget {0} on {1} ({2}) on this device? This device's copy of the account is deleted, and changes on this device that haven't synced yet are lost. This device still knows {1}. If the account wasn't deleted, it is still on the server, and you can sign in to it again. andvari asks the server to sign this device out there.
+KIT_WIPED_UNSEEN_AFTER_RECOVERY_NOT_HERE	Your recovery went through while andvari was in the background, and its new recovery kit was taken away before you saw it. Your new master password is set, and your old kit no longer works. This device can't sign in to the account yet: the line below says why. Once it can, signing in shows you a new kit.
+KIT_WIPED_UNSEEN_AFTER_REGISTRATION_NOT_HERE	Your account was made while andvari was in the background, and its recovery kit was taken away before you saw it. This device can't sign in to it yet: the line below says why. Once it can, signing in shows you a new kit.
+POLICY_COPY_REMOVED_KEPT_UNREAD	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. andvari couldn't read the saves it kept to finish later, so it can't tell whether any were lost.
+CAPTURES_UNREADABLE_REMOVED_ONE	1 login from autofill couldn't be read, so andvari removed it. Save it again if you need it.
+CAPTURES_UNREADABLE_REMOVED_MANY	{0} logins from autofill couldn't be read, so andvari removed them. Save them again if you need them.
+CAPTURES_UNREADABLE_REMOVED	Some logins from autofill couldn't be read, so andvari removed them. Save them again if you need them.
+MOVE_DISCARD_UNREAD	The move didn't finish: andvari couldn't read the new vault an earlier try made, so it didn't delete it and can't say what's in it. Everything is still in “{1}”. Move everything again to carry on.
+MOVE_HALF_MADE_KEPT	andvari kept “{0}”, the new vault an earlier try of this move made, because it holds {1} items the move didn't make. It stays a vault of its own, with everyone who has it. Check it, and delete it if you don't need it.
+MOVE_HALF_MADE_KEPT_CANNOT_TELL	andvari kept “{0}”, the new vault an earlier try of this move made, because it can't tell whether it holds only the move's copies. It stays a vault of its own, with everyone who has it. Check it, and delete it if you don't need it.
+MOVE_HALF_MADE_KEPT_MEMBER_HOLDS	The person this move removes can still open “{0}” and everything in it, copies of the old vault's items included. Delete “{0}” or remove them from it.
+SESSION_NOT_CONFIRMED_COPY_OPEN	andvari didn't hear back from your server in time to confirm you're signed in. Sign in again. This is the copy kept on this device, read-only.
+POLICY_COPY_REMOVED_MOVE_UNFINISHED_ONE	1 move to a new vault, started on this device, wasn't finished, and this device can't finish it now. Check both vaults, and move what's left by hand.
+POLICY_COPY_REMOVED_MOVES_UNFINISHED	{3} moves to a new vault, started on this device, weren't finished, and this device can't finish them now. Check those vaults, and move what's left by hand.
+SIGNED_OUT_KEYS_AT_SERVER	The server signed this device out. Your server doesn't allow a saved copy of your vault on devices, so nothing on this device can open your vault until you sign in again. Nothing on this device was removed, and logins andvari saved from other apps stay sealed until then.
+REMADE_ACCOUNT_CONFIRM_COPY_UNSENT	This device's copy of the old account is deleted, and its {1} changes that never synced are lost.
+REMADE_ACCOUNT_CONFIRM_COPY_ONE_UNSENT	This device's copy of the old account is deleted, and its 1 change that never synced is lost.
+REMADE_ACCOUNT_CONFIRM_COPY_CANNOT_TELL	This device's copy of the old account is deleted. andvari can't tell whether changes made under it have synced. Any that haven't are lost.
+REMADE_ACCOUNT_CONFIRM_COPY_ALL_SENT	This device's copy of the old account is deleted. Every change made under it was synced, so nothing is lost.
+REMADE_ACCOUNT_CONFIRM_SHARED_UNSENT	{1} changes to shared vaults made on this device under the old account never synced. Forgetting deletes them, and they're lost.
+REMADE_ACCOUNT_CONFIRM_SHARED_ONE_UNSENT	1 change to a shared vault made on this device under the old account never synced. Forgetting deletes it, and it's lost.
+REMADE_ACCOUNT_CONFIRM_SHARED_CANNOT_TELL	Forgetting deletes the changes to shared vaults made on this device under the old account. andvari can't tell whether they synced: any that didn't are lost.
+MOVE_HALF_MADE_FROZEN	andvari found a problem with “{0}”, the new vault an earlier try of this move made, so it's read-only on this device. andvari didn't delete it and sends nothing of it from here. It stays a vault of its own, with everyone who has it, and this move made a new one.
+VAULT_DELETED_NO_DAY	Deleted. Its owner can restore it for a while: their list of deleted vaults shows until when.
+MOVE_OLD_VAULT_FROZEN	The move didn't finish: andvari found a problem with “{1}”, so it's read-only on this device and andvari won't delete it. The {2} items copied into “{0}” stay there.
+MOVE_OTHER_CHANGE_WAITING	The move didn't finish: a change you made on this device to “{1}” or to the new vault an earlier try made is waiting to be sent (if it's your deletion of that vault, it waits for your answer). Everything is still in “{1}”. Once that's settled, move everything again to carry on.
+REMADE_ACCOUNT_FORGET_ADDRESS_NOW_SERVED	Nothing was forgotten. There's no old account to forget. Try again to go on.
+RECOVERY_REQUEST_DETAILS	Asked on {0}, from a device the server says is {1}. The wait ends on {2}. After that, your admin will be asked to help whoever made this request set a new master password for this account. If it wasn't you, cancel it now.
+RECOVERY_REQUEST_ANSWERED	The server's admin has already answered this request, so whoever made it can set a new master password now. If it wasn't you, cancel it now.
+RECOVERY_REQUEST_HOLD_CUT_SHORT	The server says this request's wait ends sooner than the 7 days every request must wait. If it wasn't you, cancel it and tell your admin.
+RECOVERY_REQUEST_UNREADABLE	The server says someone asked its admin to reset this account, but this device couldn't read the request. Open Settings → Recovery to see it and cancel it, and tell the server's admin.
+RECOVERY_REQUESTS_NOT_READ	This device couldn't read the requests asking the server's admin to reset this account, so an empty list here doesn't mean nobody asked. Try again.
+RECOVERY_REQUEST_CANCEL_NOT_TAKEN	The server said this request was cancelled, but it still lists it. Try again, and tell the server's admin.
+ASSIST_ANSWER_REPLACED	The answer on the server isn't the one this device opened. The server's admin needs to upload it again. This request is kept, so you don't need to start again.
+WAITING_DELETE_ASK	Delete {0} now, or keep it? Deleting it removes the vault for everyone in it, with anything saved in it since. Keeping it withdraws the deletion.
+WAITING_KEPT_NOT_DELETED	You kept the vault. The deletion is withdrawn, and it won't be made.
+WAITING_KEPT_MAY_BE_DELETED	Withdrawn. andvari won't send the deletion again, but the server may already have it: andvari checks the vault and tells you.
+WAITING_DELETE_DID_NOT_HAPPEN	Your deletion of this vault couldn't be saved: another change came first. Delete it again if you still want to.
+WAITING_DELETE_REFUSED	The server didn't accept the deletion, so the vault wasn't deleted.
+WAITING_DELETE_GIVEN_UP	Your deletion couldn't be sent: a day went by since you deleted the vault. If you still want it deleted, delete it again.
+WAITING_FOUND_DELETED	Your earlier deletion of {0} went through after all: the vault is deleted. Its owner can restore it for a while.
+WAITING_FOUND_DELETED_AFTER_ALL	Your earlier deletion of {0} went through after all: the vault is deleted. Its owner can restore it for a while.
+WAITING_FOUND_GIVEN_UP_DELETED_AFTER_ALL	Your earlier deletion of {0} went through after all: the vault is deleted. Its owner can restore it for a while.
+WAITING_FOUND_HALF_MADE_DELETED	{0}, the new vault from a move that stopped, was deleted after all. Its owner can restore it for a while.
+FORGET_SERVER_UNSENT_UNKNOWN	andvari can't tell whether changes on this device haven't synced yet. If you continue, any that haven't are lost when you forget this server.
+UNSAVED_AT_REST_ONE	A change you made on this device before andvari was last closed wasn't saved: andvari locked first, and this device no longer knows which item it was. Make it again.
+UNSAVED_AT_REST	{0} changes you made on this device before andvari was last closed weren't saved: andvari locked first, and this device no longer knows which items they were. Make them again.
+LOCK_CUT_MOVE_AT_REST	Before andvari was last closed, it locked while an item was being moved into another vault, so the move may not have finished. Check your vaults: this device no longer knows which item it was.
+LOCK_CUT_COPY_ITEM_AT_REST	Before andvari was last closed, it locked while an item was being copied into another vault, so it may not have been copied. Check your vaults: this device no longer knows which item it was.
+LOCK_CUT_DELETE_AT_REST	Before andvari was last closed, it locked while an item was being deleted, so it may still be there. Check your vaults: this device no longer knows which item it was.
+LOCK_CUT_FILE_AT_REST	Before andvari was last closed, a file wasn't added to an item: andvari locked while it was being added, and this device no longer knows which file it was. Add it again.
+LOCK_CUT_RESTORE_AT_REST	Before andvari was last closed, it locked while an item was being restored from the trash, so it may not have been. Check the vault and the trash: this device no longer knows which item it was.
+LOCK_CUT_VERSION_AT_REST	Before andvari was last closed, an earlier version of an item wasn't put back: andvari locked first, and this device no longer knows which item it was. Put it back again from the item's history.
+PATTERN_WARNING	This repeats a short pattern, so it's weaker than its length suggests. A few unrelated words are stronger than one block repeated.
+ASSIST_ANSWERED_REQUEST_ENDED	This request can no longer be finished, so nothing was changed. Start again with a new request.
+NOTICE_WRITE_DENIED_ONE	The server didn't accept your change to “{0}” in “{1}”, so it isn't sent. This device shows what the server has, and what you wrote is kept on this device, out of sight. Your access to that vault may have changed.
+NOTICE_WRITE_DENIED_MANY	The server didn't accept your changes to {0} items in “{1}”, so they aren't sent. This device shows what the server has, and what you wrote is kept on this device, out of sight. Your access to that vault may have changed.
+WAITING_NOT_MADE_YET	Waiting to sync. This change hasn't reached the server yet.
+WAITING_MAY_BE_MADE	Waiting to sync. The server hasn't confirmed this change yet, so it may already be made. andvari will keep trying.
+WAITING_WITHDRAWN_NOT_MADE	Withdrawn. It won't be sent.
+WAITING_WITHDRAWN_MAY_BE_MADE	Withdrawn. andvari won't send it again, but it may already have reached the server: andvari checks the vault and tells you.
+WAITING_RECORD_UNREADABLE	andvari can't read what this device kept about the change right now. Nothing was done.
+WAITING_VAULT_FROZEN	andvari found a problem with this vault, so it has stopped changing it on this device for good and sends nothing more for it.
+WAITING_FOUND_MADE_AFTER_ALL	Your earlier change to {0}, which andvari stopped sending, went through after all. Undo it if you don't want it.
+WAITING_FOUND_NOT_MADE	Withdrawn. The change to {0} wasn't made, and it won't be.
+WAITING_FOUND_NOT_MADE_YET	Withdrawn. The change to {0} wasn't in the vault when andvari last read it. If it shows up later, andvari tells you.
+WAITING_GIVEN_UP_NOT_MADE	Your change to {0} couldn't be saved: it waited more than a day, so andvari gave up. Make it again if you still need it.
+WAITING_GIVEN_UP_ABSENT	Your change to {0} couldn't be confirmed after more than a day, so andvari gave up. It wasn't in the vault when andvari last read it. If it shows up later, andvari tells you.
+WAITING_GIVEN_UP_CANNOT_TELL	Your change to {0} couldn't be confirmed after more than a day, so andvari gave up. andvari can't tell whether it was made. If it shows up later, andvari tells you.
+WAITING_FOUND_PLACE_TAKEN	Your change to {0} couldn't be saved: another change came first. Make it again if you still need it.
+WAITING_FOUND_REFUSED	The server didn't accept your change to {0}, so it wasn't made.
+WAITING_FOUND_REFUSED_CANNOT_TELL	The server didn't accept your change to {0} when andvari sent it again, but an earlier try got no answer, so andvari can't tell whether it was made. andvari stopped trying. If it shows up later, andvari tells you.
+WAITING_FOUND_CONTACT_CHANGED	Your addition to {0} couldn't be sent: the contact it names has changed or is gone from this device. An earlier try may have reached the server, so they may still be added. If they are, andvari tells you, and you can remove them.
+WAITING_FOUND_CONTACT_CHANGED_NOT_MADE	Your addition to {0} couldn't be sent: the contact it names has changed or is gone from this device. It wasn't made.
+OPERATOR_HELD_ON_PHONE	{0} is now the admin account of {1} ({2}), and the admin account can't be used on a phone. This phone stopped using it and sends nothing with it. Its copy stays here, locked, until you remove it. Use the account in the andvari desktop app.
+OPERATOR_HELD_REMOVE_UNKNOWN	This deletes this phone's copy of {0}. This phone can't tell whether changes on it haven't synced yet. If you continue, any that haven't are lost. The account itself and everything already on the server stay.
+MOVE_DELETE_WAITING	The move out of “{0}” into “{1}” didn't finish. “{0}” can't be changed until it does, and its deletion, which is waiting for the server, can't be taken back. Choose Finish the move to carry on.
+MOVE_DELETE_UNCONFIRMED	The move didn't finish: {2} items are in “{0}” and its members are added, but the server hasn't confirmed the deletion of “{1}”, which can't be changed now or taken back. Choose Finish the move to carry on.
+MOVE_STORED_OUTSIDE_NOTHING_LATE	The move into “{1}” didn't finish because the server deleted “{0}” first. Everything this device had of “{0}” is already in “{1}”, but anything another member added that this device never received can't be saved here.
+ASSIST_REQUEST_CANCELLED	This request was cancelled because your master password or recovery setting changed, the account was recovered, or the server's admin ended it. If you still need help, ask again.
+KIT_WIPED_AFTER_RECOVERY	Your recovery kit was hidden to keep it safe, and your old kit no longer works. Sign in with your new master password and andvari will make you a new one.
+KIT_WIPED_AFTER_REGISTRATION	Your account was made, but your recovery kit was hidden to keep it safe. Sign in and andvari will offer you a new one.
+KIT_WIPED_AFTER_RECOVERY_NOT_HERE	Your recovery kit was hidden to keep it safe, and your old kit no longer works. The next time you sign in with your new master password, andvari will make you a new one. This device can't sign in to it now: the line below says why.
+ASSIST_ANOTHER_ACCOUNT_KEPT	andvari can't use the admin's answer while this device keeps another account. Nothing was changed, and your request is kept. Sign out of it first (it says how many changes haven't synced, and they're lost), then look again.
+RECOVERY_COMMITTED_OPERATOR_ACCOUNT_HELD	Your new master password is set, and your old recovery kit no longer works: save this kit now. This device holds the server's admin account, so it didn't open this account. Remove the admin account from this device first, then sign in with the new password.
+SIGN_IN_REFUSED_AFTER_CODE	The server didn't take the two-step code: most likely it was wrong or already used, though the server answers a wrong master password the same way. Try again with a new code.
+IDENTITY_FAULT_ADDRESS_KNOWN	andvari couldn't confirm your account's security details with this server, so nothing was changed on this device. Ask the server's admin what changed.
+SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE	andvari couldn't confirm your account's security details with this server, so nothing on this device was changed. Ask the server's admin what changed. If you're sure the server is right, remove this device's copy: removing it says first how many changes haven't synced, and they're lost.
+KEPT_SAVE_GIVEN_UP_EDIT	Your changes to “{0}” and the {2} added with them couldn't be saved. {1} Make them again if you still need them.
+KIT_WIPED_UNSEEN_AFTER_RECOVERY	Your new master password is set, and your old recovery kit no longer works, but the new kit was hidden before you saw it. Sign in with your new master password and andvari shows you a new kit.
+REMADE_ACCOUNT_FORGET_ACCOUNT_OPEN	Nothing was forgotten: this device still keeps the old account, or holds it as its server's admin account. Sign out of it first, or remove it from this device if it's the admin account, then try again.
+POLICY_COPY_REMOVED_CANNOT_TELL	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. andvari couldn't open the copy to send what hadn't synced, so it can't tell whether anything was lost.
+WAITING_SERVER_SAYS_STORED	The server says it has this change, but it doesn't show here yet. andvari will keep trying, and makes no other change to this vault from this device until it does.
+DEVICE_LINK_IDENTITY_CANNOT_TELL	andvari stopped this link, so nothing was linked. It couldn't confirm your account's security details with this server. Sign in on this device with your email and master password instead.
+MOVE_DISCARD_FROZEN	The move didn't finish: andvari found a problem with the new vault an earlier try made, so it's read-only on this device and andvari didn't delete it. Everything is still in “{1}”.
+UNLOCK_KEYS_AT_SERVER_UNREACHABLE	andvari couldn't reach your server, and under your server's rules only the server can check your master password. Nothing was opened, and nothing on this device was removed. Try again once the server can be reached.
+RECOVERY_REQUESTS_SOME_UNREADABLE	This list may be incomplete: {0} more requests can't be shown here. Tell your admin.
+RECOVERY_CHECK_ACCOUNT_KIT	Check that this account ID matches the one on your recovery kit, or in an andvari email older than this request. If it doesn't, stop. If you have neither, ask your admin.
+ASSIST_RECOVERY_KEY_CHANGED_BODY	Your server's recovery key changed in a way andvari can't verify, so andvari has stopped this request and opens nothing the server sends for it. Unless your admin told you why, cancel it.
+SIGNED_OUT_KEYS_AT_SERVER_SIGN_OUT_FIRST	Your server doesn't allow a saved copy of your vault on devices, so nothing on this device can open that account until you sign in again. Nothing on this device was removed, and logins andvari saved from other apps stay sealed until then.
+UNLOCK_KEYS_AT_SERVER_REFUSED	andvari couldn't confirm your account's security details with this server, so it didn't open your vault, and your master password wasn't checked. Nothing on this device was removed. Ask the server's admin what changed.
+WAITING_DELETE	andvari couldn't confirm that this vault was deleted.
+WAITING_DELETE_SERVER_SAYS_STORED	The server says it has your deletion of this vault, but it doesn't show here yet. andvari makes no other change to this vault's members, owner or deletion until it does.
+WAITING_DELETE_REFUSED_CANNOT_TELL	The server didn't accept the deletion this time, but an earlier try got no answer, so andvari can't tell whether the vault was deleted. andvari won't send it again, and will tell you if the deletion turns up.
+MOVE_FROZEN_CLOSE	The move didn't finish: “{1}” can't be changed on this device. Closing it leaves both vaults as they are: the {2} items copied are in “{0}”, “{1}” keeps what it held, and nothing more is moved or deleted.
+RESTORED_EXPORT_NOTE	andvari stopped using this server on this device, so this export is this device's copy as it is now, with changes the server may no longer have. Attached files it would have to fetch from the server aren't included.
+WAITING_SENT_PLACE_READ_FIRST	Your change to this vault couldn't be saved yet: an earlier change may already have gone through, and andvari has to check first. Make this one again later.
+ASSIST_REQUEST_ENDED	This request was ended: one of the account's signed-in devices cancelled it, its master password or recovery setting changed, or the server's admin ended it. If that wasn't you, tell the server's admin. You can ask again.
+WAITING_SENDING	Syncing…
+WAITING_OTHER_CHANGE_FIRST	Your change to this vault couldn't be saved: an earlier change you made on this device is still waiting to sync. Make it again once that has synced or been withdrawn.
+SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE	This didn't start: it would go 1 item over your account's limit of 1 item on this server. Delete items you no longer need, or ask the server's admin to raise the limit.
+SPACE_SHORT_ITEMS_LIMIT_ONE	This didn't start: it would go {1} items over your account's limit of 1 item on this server. Delete items you no longer need, or ask the server's admin to raise the limit.
+CARD_NOT_SERVED	andvari can't confirm this server is genuine right now, so it isn't sending it anything. Your copy on this device still opens: you can read it and back it up, and changes you make here wait on this device until andvari can confirm the server. andvari will try again by itself. If you won't use this server again, Forget this server is in Settings, under Server: it tells you first about changes that haven't synced.
+MOVE_STORED_OUTSIDE	The server deleted “{0}” before its move into “{1}” was finished. This device still has its copy, with changes that aren't in “{1}” yet: {2} added and {3} changed after the copy. Copy them now. Anything another member added that this device never received can't be saved here.
+DEVICES_REVOKE_DOES_NOT_WIPE	Signing out a device stops it syncing but doesn't wipe it. Once it's online again, it asks for your master password to open what's on it. Changes it hasn't sent stay there and go out only if it signs in again; a device that doesn't keep a copy between uses can lose them.
+SIGN_UP_CODE_LINE	If {0} can be used for a new account, a 6-digit code is on its way there. If you already have an account with it, you'll get an email that says so instead, at most one a day.
+KIT_RECOVER_SETS_PASSWORD	This sets a new master password for that account, signs it out on its other devices and turns off two-step sign-in. You'll save a new recovery kit afterwards.
+RESTORED_NOT_ASKED	andvari stopped using this server on this device before this was finished. After you sign out and sign in again, check whether it was done, and do it again if it wasn't.

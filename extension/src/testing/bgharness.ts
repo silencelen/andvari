@@ -476,7 +476,12 @@ export class Server {
       return json(200, { sealedState: s, seq: 1 });
     }
     if (method === "GET" && path.startsWith("/api/v1/sync")) {
-      return json(200, { rev: a.rev, vaults: [...a.vaultKeys.keys()].map((vaultId) => ({ vaultId, type: "x" })), grants: [{ vaultId: a.personalVaultId, userId: a.userId, role: "owner", wrappedVk: "" }, ...a.grants], items: a.items });
+      // A vault given a name (`a.vaultNames`) carries it as its meta blob, sealed under the vault's key (spec 02 §4).
+      const metaOf = (vaultId) => {
+        const name = a.vaultNames?.get(vaultId);
+        return name === undefined ? {} : { metaBlob: toB64(seal(a.vaultKeys.get(vaultId), new TextEncoder().encode(JSON.stringify({ name })), new TextEncoder().encode(`andvari/v1|vaultmeta|${vaultId}`))) };
+      };
+      return json(200, { rev: a.rev, vaults: [...a.vaultKeys.keys()].map((vaultId) => ({ vaultId, type: "x", ...metaOf(vaultId) })), grants: [{ vaultId: a.personalVaultId, userId: a.userId, role: "owner", wrappedVk: "" }, ...a.grants], items: a.items });
     }
     const logRoute = /^\/api\/v1\/vaults\/([0-9a-f-]{36})\/log(?:\?after=(\d+))?$/.exec(path);
     if (method === "GET" && logRoute && a.logs.has(logRoute[1])) {

@@ -1,13 +1,13 @@
-SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE	The server's keys for this account aren't the ones this device knows: either the server is serving other keys, or this device's copy of the account is damaged. So andvari stopped, and nothing on this device was changed. Ask the person who runs this server what changed. If you're sure the server is right, remove this device's copy, then try again: removing it says first how many changes made here weren't sent, and those are lost with the copy.
-SIGN_OUT_UNSENT_LOST	{0} changes made on this device haven't been sent yet. Signing out deletes this device's copy, and they are lost. You can try sending them first.
+SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE	andvari couldn't confirm your account's security details with this server, so nothing on this device was changed. Ask the server's admin what changed. If you're sure the server is right, remove this device's copy: removing it says first how many changes haven't synced, and they're lost.
+SIGN_OUT_UNSENT_LOST	{0} changes on this device haven't synced yet. If you continue, they're lost.
 SIGN_OUT_UNSENT_LOST_ONE	1 change made on this device hasn't been sent yet. Signing out deletes this device's copy, and it is lost. You can try sending it first.
-POLICY_COPY_REMOVED_AT_LEAST_LOST	{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. At least {0} changes made here couldn't be sent first, and they are lost. andvari couldn't read everything that waited, so more may be lost.
+POLICY_COPY_REMOVED_AT_LEAST_LOST	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. At least {0} changes that hadn't synced were lost, and andvari couldn't read everything, so more may be.
 POLICY_COPY_REMOVED_LOST_AT_LEAST_ONE	{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. At least 1 change made here couldn't be sent first, and it is lost. andvari couldn't read everything that waited, so more may be lost.
-MOVE_OLD_VAULT_FROZEN	The move stopped: “{1}” has a history with two versions that can't both be true, so it's read-only on this device, and andvari won't send its deletion. The {2} items copied into “{0}” stay there.
+MOVE_OLD_VAULT_FROZEN	The move didn't finish: andvari found a problem with “{1}”, so it's read-only on this device and andvari won't delete it. The {2} items copied into “{0}” stay there.
 MOVE_OLD_VAULT_FROZEN_ONE	The move stopped: “{1}” has a history with two versions that can't both be true, so it's read-only on this device, and andvari won't send its deletion. The item copied into “{0}” stays there.
-MOVE_FROZEN_CLOSE	Closing this move leaves both vaults as they are: the {2} items copied are in “{0}”, and “{1}” stays at its server with what it held, read-only on this device. This move sends, moves and deletes nothing more.
+MOVE_FROZEN_CLOSE	The move didn't finish: “{1}” can't be changed on this device. Closing it leaves both vaults as they are: the {2} items copied are in “{0}”, “{1}” keeps what it held, and nothing more is moved or deleted.
 MOVE_FROZEN_CLOSE_ONE	Closing this move leaves both vaults as they are: the item copied is in “{0}”, and “{1}” stays at its server with what it held, read-only on this device. This move sends, moves and deletes nothing more.
-MOVE_HALF_MADE_KEPT	“{0}”, the new vault an earlier try of this move made, holds {1} items the move didn't make, so andvari didn't delete it. It stays a vault of its own, with everyone who has it.
+MOVE_HALF_MADE_KEPT	andvari kept “{0}”, the new vault an earlier try of this move made, because it holds {1} items the move didn't make. It stays a vault of its own, with everyone who has it. Check it, and delete it if you don't need it.
 MOVE_HALF_MADE_KEPT_ONE	“{0}”, the new vault an earlier try of this move made, holds 1 item the move didn't make, so andvari didn't delete it. It stays a vault of its own, with everyone who has it.
 MOVE_KEPT_BESIDE_CHANGED	{0} earlier copies the move made in “{1}” were changed there since, so andvari didn't delete them. Each stands beside its newer copy.
 MOVE_KEPT_BESIDE_CHANGED_ONE	1 earlier copy the move made in “{1}” was changed there since, so andvari didn't delete it. It stands beside its newer copy.
@@ -19,12 +19,12 @@ MOVE_STORED_DELETED_THERE	{0} items were deleted in “{1}” after their copy w
 MOVE_STORED_DELETED_THERE_ONE	1 item was deleted in “{1}” after its copy was made, so it wasn't copied again.
 MOVE_STORED_DELETIONS_CARRIED	{0} items you had deleted in the old vault were deleted in “{1}” too. Each is in “{1}”'s trash for 30 days, where you can restore it.
 MOVE_STORED_DELETIONS_CARRIED_ONE	1 item you had deleted in the old vault was deleted in “{1}” too. It is in “{1}”'s trash for 30 days, where you can restore it.
-MOVE_STORED_DELETIONS_KEPT	{0} items you had deleted in the old vault are still in “{1}”: andvari deletes a copy there only when it can be sure nobody changed it after the move, and it couldn't be sure of these. Delete them in “{1}” yourself if you still want them gone.
+MOVE_STORED_DELETIONS_KEPT	{0} items you had deleted in the old vault are still in “{1}”, because andvari couldn't be sure nobody changed them after the move. Delete them in “{1}” yourself if you still want them gone.
 MOVE_STORED_DELETIONS_KEPT_ONE	1 item you had deleted in the old vault is still in “{1}”: andvari deletes a copy there only when it can be sure nobody changed it after the move, and it couldn't be sure of this one. Delete it in “{1}” yourself if you still want it gone.
-KIT_IDLE_WARNING_SHORT	If nobody touches this screen for {0} seconds, andvari locks and takes this kit off the screen. Tap, click or press a key to keep it here.
+KIT_IDLE_WARNING_SHORT	If nobody touches this screen for {0} seconds, andvari locks and hides this kit to keep it safe. Tap, click or press a key to keep it on screen.
 KIT_IDLE_WARNING_SHORT_ONE	If nobody touches this screen for 1 second, andvari locks and takes this kit off the screen. Tap, click or press a key to keep it here.
-SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE	This didn't start: it would go 1 item over your account's limit of 1 item on this server. Delete items you no longer need, or ask the operator to raise the limit.
-SPACE_SHORT_ITEMS_LIMIT_ONE	This didn't start: it would go {1} items over your account's limit of 1 item on this server. Delete items you no longer need, or ask the operator to raise the limit.
+SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE	This didn't start: it would go 1 item over your account's limit of 1 item on this server. Delete items you no longer need, or ask the server's admin to raise the limit.
+SPACE_SHORT_ITEMS_LIMIT_ONE	This didn't start: it would go {1} items over your account's limit of 1 item on this server. Delete items you no longer need, or ask the server's admin to raise the limit.
 CARD_NOT_SERVED_ENTRY	This server isn't showing any identity card, so andvari sends it nothing that signs you in: only its card is read. You can't go on with this server until its card checks out.
 SAVE_NOT_KEPT_NO_ACCOUNT	This login wasn't saved. Open andvari, sign in or unlock if it asks, and add the login there.
 SAVE_NOT_KEPT_NOT_TAKEN	This login wasn't saved: it's missing a password or a site, or it's too long. You can try adding it in andvari.

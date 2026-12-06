@@ -16,7 +16,7 @@ const named = (world: W, tail: string) => [...world.trusted().keys()].filter((k)
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** U signed in (records written, a PIN set up), signed out; the account deleted and made again (V) under the address. */
-async function remadeWorld() {
+async function remadeWorld(opts: { withDefault?: boolean } = {}) {
   const t = await signedInWorld({
     setup: ({ server }) => {
       server.override = (method: string, path: string, body: { refreshToken?: string } | undefined) =>
@@ -24,6 +24,8 @@ async function remadeWorld() {
     },
   });
   const u = t.acct;
+  // The options page's default vault for new logins, set for U: kept in the trusted store by account id.
+  if (opts.withDefault === true) assert.equal((await t.w.popup({ type: "setSaveVault", vaultId: u.personalVaultId, asDefault: true })).ok, true);
   assert.equal((await t.w.popup({ type: "enrollQuickUnlock", pin: PIN })).ok, true);
   await t.w.popup({ type: "lock" });
   t.server.accounts.length = 0;
@@ -63,6 +65,21 @@ test("the forgetting removes the address's record and the earlier account's own 
   const again = await w.popup({ type: "unlock", email: v.email, password: v.password });
   assert.deepEqual({ ok: again.ok, notice: again.notice }, { ok: true, notice: undefined }, "only once");
 });
+
+for (const other of [false, true]) {
+  test(`the forgetting drops the earlier account's default vault for new logins${other ? ", and keeps another account's" : ""}`, async () => {
+    const { world, w, u } = await remadeWorld({ withDefault: true });
+    const [rec] = named(world, "saveVaultDefault");
+    assert.ok(rec !== undefined, "the default is kept in the trusted store");
+    assert.deepEqual(world.trusted().get(rec), { [u.userId]: u.personalVaultId });
+    if (other) world.trusted().set(rec, { ...(world.trusted().get(rec) as object), "user-other": "vault-other" });
+    assert.equal((await w.popup({ type: "unlock", email: u.email, password: u.password })).code, "remade_account");
+    assert.deepEqual(await w.popup({ type: "forgetEarlierAccount", email: u.email }), { ok: true });
+    const left = world.trusted().get(rec) as Record<string, string> | undefined;
+    assert.equal(left?.[u.userId], undefined, "no entry of the forgotten account");
+    if (other) assert.deepEqual(left, { "user-other": "vault-other" });
+  });
+}
 
 test("the mark that the extension now remembers the new account is kept at rest: a worker stopped before the sign-in still says it, once", async () => {
   const { world, w, u, v } = await remadeWorld();
@@ -270,7 +287,8 @@ test("it is not \"Forget this server\": no purge of the server's records, and th
   assert.ok(fn.length > 0);
   assert.doesNotMatch(fn, /purgeOriginNamespace|forgetServer\(|removeByPrefix|keyRecordName/);
   assert.doesNotMatch(fn, /setWhereAbsent/);
-  assert.equal(fn.match(/trusted\.set\(/g)?.length, 1, "the forgetting writes nothing but the mark that the next sign-in says it");
+  assert.equal(fn.match(/trusted\.set\(/g)?.length, 2, "the forgetting writes nothing but the other accounts' defaults and the mark that the next sign-in says it");
   assert.ok(fn.includes("await trusted.set({ [rememberNoticeName(n)]: true });"));
+  assert.ok(fn.includes("await trusted.set({ [nsk(SAVE_DEFAULT_KEY)]: keptDefaults });"));
   assert.match(bg, /await trusted\.setWhereAbsent\(Object\.fromEntries\(Object\.entries\(records\)/);
 });

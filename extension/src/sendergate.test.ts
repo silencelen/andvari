@@ -69,6 +69,9 @@ const EXPECTED_REFUSAL: Record<string, unknown> = {
   allItems: { locked: true, items: [] },
   reuseNotice: null,
   cardItems: { locked: true, items: [] },
+  // A page never lists the vaults a login can be saved in, nor moves the switch.
+  saveVaults: { locked: true, offered: false, rows: [], chosen: null, defaultId: null, refused: null },
+  setSaveVault: { ok: false },
   fillFromPopup: { ok: false, code: "not_allowed", error: "not allowed from a page" },
   revealCardField: { ok: false, error: "not allowed from a page" },
   linkUri: { ok: false, error: "not allowed from a page" },

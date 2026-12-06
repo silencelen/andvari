@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.app.content
 
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.AttachmentRules
 import io.silencelen.andvari.core.app.BlobStore
 import io.silencelen.andvari.core.app.FillSnapshotStore
@@ -189,7 +190,8 @@ class UnsavedAtLockTest {
 
         val c2 = content(p, r.restarted(), unlock(r))
         assertEquals(ContentCopy.unsavedAtLock(emptyList(), 200, 51), c2.state.notice)
-        assertTrue(c2.state.notice!!.contains("200 items were saved and 51 were not"), c2.state.notice)
+        val counts = CopyLine.of(CopyKey.LOCK_CUT_IMPORT_KEPT_MANY_LOST_MANY, "200", "51").english
+        assertTrue(c2.state.notice!!.contains(counts), c2.state.notice)
     }
 
     private companion object {

@@ -19,7 +19,12 @@ class SharedCodeGainsTest {
 
     @Test
     fun theKeysAwaitingTheOwnersWordsShowAsPlaceholdersWhereTheyAreNamed() {
+        // A key still awaiting its words shows as a placeholder; once it has them, it shows them plain.
         for (key in listOf(CopyKey.DEVICES_REVOKE_DOES_NOT_WIPE, CopyKey.SIGN_UP_CODE_LINE, CopyKey.KIT_RECOVER_SETS_PASSWORD)) {
+            if (!key.awaitingOwner) {
+                assertEquals(key.english, assertIs<UiText.Plain>(UiText.of(key), key.name).shown())
+                continue
+            }
             val shown = assertIs<UiText.Ph>(UiText.of(key), key.name)
             assertEquals(Placeholder.AWAITING_OWNER, shown.placeholder)
             assertFalse(shown.shown().contains("⟦⟦"), "one pair of marks")

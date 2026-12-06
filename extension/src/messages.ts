@@ -44,6 +44,18 @@
 import type { CardFieldKind } from "./detect";
 import type { OtherSiteQuestion } from "./othersite";
 
+/** What a vault row of the save switch says (savevault.ts): a role the write gate lets write, or why it is greyed. */
+export type RowReason = "owner" | "writer" | "deleted" | "frozen" | "failed" | "checking" | "withheld" | "reader";
+
+/** One row of the vault lists (savevault.ts), as the worker hands it to the popup and the options page. */
+export interface SaveVaultRow {
+  readonly vaultId: string;
+  readonly personal: boolean;
+  /** The name shown (savevault.ts shownVaultName); null where it cannot be read here. */
+  readonly name: string | null;
+  readonly reason: RowReason;
+}
+
 /** A listable login — safe subset, never the password. */
 export interface MatchItem {
   itemId: string;
@@ -208,6 +220,14 @@ export interface PendingSave {
    *  by an older worker lacks them (the banner then names no vault and treats an update as shared). */
   vaultName?: string | null;
   vaultShared?: boolean;
+  /** A NEW login whose vault (the popup's switch) the write gate refuses now: the banner says so and offers only the
+   *  personal vault, for this one login (savevault.ts). */
+  vaultRefused?: boolean;
+  /** An update only: true where the login lives in the in-force personal vault, by its vault id, never its name. Absent
+   *  or false, the banner speaks of a shared vault (an older worker's pending carries none). */
+  updatesPersonal?: boolean;
+  /** A number that changes at each offer of this login: a press sends back the one its banner was drawn with. */
+  offerSeq?: number;
 }
 
 /** Unlock outcome code — set by background.ts's unlock mapper, rendered as canonical copy by the
@@ -479,6 +499,10 @@ export type Req =
   | { type: "reuseNotice" }
   /** Popup: all cards for the copy-only Cards group (query filters name/subtitle). */
   | { type: "cardItems"; query?: string }
+  /** Popup/options: the vaults a new login can be saved in (savevault.ts), the switch's vault and the default. */
+  | { type: "saveVaults" }
+  /** Popup: move the switch to [vaultId]; options (`asDefault`): make it the default, which also moves the switch. */
+  | { type: "setSaveVault"; vaultId: string; asDefault?: boolean }
   /** Secret for a fill. The SW hands out the secret only when (a) the caller's host matches the
    *  item's uris, (b) a one-shot popup grant covers it, or (c) the POPUP sets `explicit` — its own
    *  reveal/copy buttons, extension-owned UI with no tab. The matched host is the browser-set
@@ -532,7 +556,7 @@ export type Req =
   | { type: "pendingSave" }
   /** Content/popup: resolve the tab's pending save. Resolvable ONLY by the frame that captured
    *  it (or the popup) — the card entry's frame rule, mirrored. */
-  | { type: "resolvePendingSave"; action: "save" | "dismiss" }
+  | { type: "resolvePendingSave"; action: "save" | "savePersonal" | "dismiss"; offerSeq?: number }
   /** Content (unlock-prompt, design 2026-08-12): the banner's Save click answered `locked`, so
    *  the banner asks the SW to SUMMON the unlock screen via `chrome.action.openPopup()` instead
    *  of only naming it. EXACTLY this literal — no members ([A2]-adjacent: the SW reads only
@@ -791,6 +815,15 @@ export type Res<T extends Req["type"]> = T extends "status"
                           viaApp?: boolean;
                           /** Saved, in the account open when Save was chosen; another account is open now. */
                           otherAccount?: true;
+                          /** A new login saved: the shown name of the vault it landed in (savevault.ts), where it reads. */
+                          savedIn?: string;
+                          /** A new login saved: whether the vault it landed in is a shared one, from its id, never its name. */
+                          savedShared?: boolean;
+                          /** A new login saved where an earlier try whose answer was lost went to another vault: that vault's
+                           *  kind and, for a shared one, its shown name where it reads. */
+                          alsoMaybeIn?: { shared: boolean; name?: string };
+                          /** Not saved: the login's vault is refused by the write gate now; the banner it becomes. */
+                          pending?: PendingSave;
                         }
                       : T extends "linkUri"
                         ? { ok: boolean; error?: string }
@@ -804,6 +837,20 @@ export type Res<T extends Req["type"]> = T extends "status"
                               ? { matchCount: number; locked: boolean }
                               : T extends "cardItems"
                                 ? { locked: boolean; items: CardItem[] }
+                                : T extends "saveVaults"
+                                  ? {
+                                      locked: boolean;
+                                      /** False where this build saves through the andvari app (Safari): no switch, no default. */
+                                      offered: boolean;
+                                      rows: SaveVaultRow[];
+                                      /** The vault a new login is saved in now (the switch), and the default. */
+                                      chosen: string | null;
+                                      defaultId: string | null;
+                                      /** The switch's vault, else the default, where the write gate refuses it, by its shown name. */
+                                      refused: { vaultId: string; name: string | null } | null;
+                                    }
+                                  : T extends "setSaveVault"
+                                    ? { ok: boolean }
                                 : T extends "revealCardField"
                                   ? { ok: boolean; value?: string; error?: string }
                                   : T extends "updateStatus"
@@ -896,9 +943,9 @@ export type TabMsg =
   /** SW → content frame 0 (unlock-prompt, 2026-08-12): the approved pending save the user
    *  clicked Save on while locked just LANDED on unlock — show the confirmation toast. Sent
    *  ONLY when a write actually happened (a 2a-suppress commits silently: toasting "saved"
-   *  over nothing-written would be a lie). Carries nothing — the sentence lives content-side
-   *  (errors-canon rule: the SW never ships user-facing text). */
-  | { type: "pendingSaveCommitted"; /** It landed in the account open at the unlock; another is open now. */ otherAccount?: true }
+   *  over nothing-written would be a lie). Carries where it landed, as the banner's answer does (saveoffer.ts
+   *  SavedWhere): the sentence lives content-side (errors-canon rule: the SW never ships user-facing text). */
+  | { type: "pendingSaveCommitted"; /** It landed in the account open at the unlock; another is open now. */ otherAccount?: true; savedIn?: string; savedShared?: boolean; alsoMaybeIn?: { shared: boolean; name?: string } }
   /** SW → content (S3): fill this card into the granted frame's card form. Sent to ONE frameId
    *  only; the frame redeems via `revealCardForFill` (the value round-trip), never receiving the
    *  card values on this message. Tier 2 [U12]: `sig` is the grant's kind-signature

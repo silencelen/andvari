@@ -40,23 +40,24 @@ test("resolve: a username match the banner never named, in a non-personal vault,
 test("the banner names the destination vault; a login in a shared vault is the notice, never an Update (§12.2 rule 4)", () => {
   const upd = saveOfferCopy({ host: "example.com", username: "me", updatesItemId: "x", updatesItemName: "Example", updatesItemUsername: "me", vaultName: "Family", vaultShared: true });
   const text = upd.parts.map((p) => p.text).join("");
-  assert.equal(text, "This login is in Family. Update it in the andvari app.");
+  assert.equal(text, "This login is in the shared vault “Family”, and andvari can't change it from this browser.");
   assert.equal(upd.primary, "OK");
-  const own = saveOfferCopy({ host: "example.com", username: "me", updatesItemId: "x", updatesItemName: "Example", updatesItemUsername: "me", vaultName: "Personal", vaultShared: false });
+  const own = saveOfferCopy({ host: "example.com", username: "me", updatesItemId: "x", updatesItemName: "Example", updatesItemUsername: "me", vaultName: "Personal", vaultShared: false, updatesPersonal: true });
   const ownText = own.parts.map((p) => p.text).join("");
   assert.ok(ownText.includes("Personal") && !/shared vault/i.test(ownText), ownText);
   const save = saveOfferCopy({ host: "example.com", username: "me", updatesItemId: null, updatesItemName: null, updatesItemUsername: null, vaultName: "Personal", vaultShared: false });
   assert.ok(save.parts.map((p) => p.text).join("").includes("Personal"), "a new login names its destination too");
   // No name decrypted: neutral words, never an empty or server label.
   const anon = saveOfferCopy({ host: "example.com", username: "me", updatesItemId: "x", updatesItemName: "E", updatesItemUsername: null, vaultName: null, vaultShared: true });
-  assert.equal(anon.parts.map((p) => p.text).join(""), "This login is in a shared vault. Update it in the andvari app.");
+  assert.equal(anon.parts.map((p) => p.text).join(""), "This login is in a shared vault, and andvari can't change it from this browser.");
 });
 
 test("the worker carries the destination vault, re-checks it at resolve, and the banner renders the shared copy", () => {
   const pub = bg.slice(bg.indexOf("function publicPending("), bg.indexOf("\n}\n", bg.indexOf("function publicPending(")));
-  assert.match(pub, /vaultName: p\.vaultName/);
+  assert.match(pub, /vaultName: upd !== null \? upd\.vaultName : \(p\.vaultName \?\? null\)/, "an update's name as its kind allows");
+  assert.match(pub, /updatesPersonal: upd\.updatesPersonal/, "an update's kind rides the answer");
   assert.match(pub, /vaultShared: p\.vaultShared/);
-  assert.doesNotMatch(pub, /updatesVaultId/, "the vault id stays SW-side");
+  assert.doesNotMatch(pub, /updatesVaultId:/, "the vault id stays SW-side (only its kind rides the answer)");
   const cap = bg.slice(bg.indexOf("async function capturedCredential("), bg.indexOf("\nasync function ", bg.indexOf("async function capturedCredential(") + 10));
   // F4: matched as the page it was captured on, scheme included (bound.uri), never by its bare host.
   assert.match(cap, /saveTargetFor\(matchesFor\(bound\.uri\), username, msg\.password, session\?\.personalVaultId\)/);

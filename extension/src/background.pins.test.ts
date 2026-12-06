@@ -235,11 +235,12 @@ test("H20 — all FOUR put paths treat a landed conflict as ok:true and material
   ];
   for (const [name, from, to] of paths) {
     const span = spanOf(bg, from, to);
-    // An update names its item's vault too, so that a write the gate refused for a shared vault is said as that vault's.
-    assert.ok(/if \(!putLanded\(r\)\) return saveFailure\(r\?\.status, r\?\.reason(, target\.vaultId)?\);/.test(span), `${name}: the landed test must be putLanded (applied OR conflict)`);
+    // An update names its item's vault too, so that a write the gate refused for a shared vault is said as that vault's;
+    // a new login names the vault it was sent to.
+    assert.ok(/if \(!putLanded\(r\)\) return saveFailure\(r\?\.status, r\?\.reason(, (target\.)?vaultId)?\);/.test(span), `${name}: the landed test must be putLanded (applied OR conflict)`);
     assert.ok(!span.includes('status !== "applied"'), `${name}: a bare applied-only test reports a landed conflict as a failure`);
     // With the session the write was made under, so a copy never lands in a session that replaced it.
-    assert.ok(/await materializeConflictCopy\(r, (target\.vaultId|owner\.personalVaultId), owner\);/.test(span), `${name}: must materialize the displaced version after persistSession()`);
+    assert.ok(/await materializeConflictCopy\(r, (target\.vaultId|owner\.personalVaultId|vaultId), owner\);/.test(span), `${name}: must materialize the displaced version after persistSession()`);
     assert.ok(span.indexOf("persistSession();") < span.indexOf("await materializeConflictCopy("), `${name}: the landed write persists BEFORE the best-effort copy`);
   }
   // putLanded keeps both landed statuses; saveFailure keeps conflict's slot in the union (the
@@ -259,7 +260,7 @@ test("H03 — saveFailure maps the server's `rejected` verdict to its own rung, 
   assert.match(api, /status: "applied" \| "conflict" \| "duplicate" \| "denied" \| "rejected";/, "api.ts MutationResult must carry the rejected status the server answers");
   assert.ok(api.includes("reason?: string;"), "and the refusal reason beside it");
   // BZ: the reason is kept up to the sentence, and the Safari app's own refusal is never the server's `rejected`.
-  assert.equal((bg.match(/saveFailure\(r\?\.status, r\?\.reason(, target\.vaultId)?\)/g) ?? []).length, 4, "every put path hands the server's reason on");
+  assert.equal((bg.match(/saveFailure\(r\?\.status, r\?\.reason(, (target\.)?vaultId)?\)/g) ?? []).length, 4, "every put path hands the server's reason on");
   const app = spanOf(bg, "async function saveThroughApp(", "async function resolvePendingSave(");
   assert.ok(app.includes('r === "refused" ? "app_refused"'), "the app's refusal has a code of its own");
   assert.ok(!app.includes('"rejected"'), "never the server's code");
@@ -798,7 +799,7 @@ test("every place that sets the session's list of opened items keeps only items 
 
 test("the check above finds a new place that sets the list without the function", () => {
   const install = "session.items = itemsUnderHeldKeys(homed.items, session.vaultKeys);";
-  const added = "owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId: owner.personalVaultId, rev, formatVersion: LOGIN_FORMAT_VERSION, doc }], owner.vaultKeys);";
+  const added = "owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId, rev, formatVersion: LOGIN_FORMAT_VERSION, doc }], owner.vaultKeys);";
   const unlocked = "items: itemsUnderHeldKeys(homed.items, vaultKeys),";
   for (const anchor of [install, added, unlocked]) assert.ok(bg.includes(anchor), `anchor present: ${anchor}`);
   const variants: [string, string][] = [

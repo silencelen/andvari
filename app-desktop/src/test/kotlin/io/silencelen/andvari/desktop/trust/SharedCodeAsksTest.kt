@@ -187,7 +187,7 @@ class SharedCodeAsksTest {
         assertEquals(CopyKey.MOVE_DELETE_UNCONFIRMED, stop.line)
         val lines = moveStopLines(screen, 0).map { it.shown() }
         assertEquals(UiText.ph(Placeholder.MOVE_STOPPED_DELETING).shown(), lines[0])
-        assertTrue(lines[1].contains("signed and waiting") && lines[1].contains("Family 2"), lines[1])
+        assertTrue(lines[1].contains("Family 2") && !lines[1].contains("{"), lines[1])
         assertFalse(lines.any { it.contains("deleted") && !it.contains("deletion") }, "never said as deleted: $lines")
     }
 

@@ -1,5 +1,6 @@
 import * as T from "./copy.ts";
 import type { PendingSave } from "./messages";
+import { shownVaultName } from "./vaultname.ts";
 
 /**
  * The save/update banner's words (security review 2026-10, branch A11, q14). Pure and DOM-free so it is node-testable;
@@ -40,23 +41,87 @@ export function slotParts(template: string, ...values: string[]): OfferPart[] {
   return parts;
 }
 
-export function saveOfferCopy(p: PendingSave): { parts: OfferPart[]; primary: string } {
+/** What the banner's primary press asks the worker: save where the banner names, or save this one login in the
+ *  personal vault (a new login whose vault the write gate refuses has no press that saves there). */
+export type OfferAction = "save" | "savePersonal";
+
+export function saveOfferCopy(p: PendingSave): { parts: OfferPart[]; primary: string; action: OfferAction } {
   const named = p.vaultName ?? null;
-  if (sharedLoginNotice(p)) return { parts: slotParts(T.SHARED_LOGIN_NOTICE, named ?? T.A_SHARED_VAULT), primary: T.OK };
+  // A banner's sentence comes from its vault's kind (the worker tells it from the vault id against the personal
+  // vault's), never from the name: a shared vault is always called a shared vault, whatever it is named, and the
+  // personal vault is always named by the name andvari writes. A shared name that reads as the personal row's, or as
+  // nothing, is not shown (vaultname.ts shownVaultName): a second line, after the kind.
+  const sharedName = named === null ? null : shownVaultName(named, false);
+  if (sharedLoginNotice(p)) {
+    const parts = sharedName !== null ? slotParts(T.SHARED_LOGIN_NOTICE, sharedName) : slotParts(T.SHARED_LOGIN_NOTICE_UNNAMED);
+    return { parts, primary: T.OK, action: "save" };
+  }
+  // A new login whose vault the write gate refuses (only a shared vault ever is): the banner says so, and its one press
+  // saves this login in the personal vault; a change of the popup's switch offers the banner again.
+  if (!p.updatesItemId && p.vaultRefused === true) {
+    const parts = sharedName !== null ? slotParts(T.SAVE_LOGIN_VAULT_NOT_WRITABLE, p.host, sharedName) : slotParts(T.SAVE_LOGIN_VAULT_NOT_WRITABLE_UNNAMED, p.host);
+    return { parts, primary: T.SAVE_IN_PERSONAL, action: "savePersonal" };
+  }
   if (p.updatesItemId) {
     // The existing item's username too: auto-saved items are named after the host, so the name alone can't
     // distinguish a password change from a wrong-account merge (2b guard).
     const item = p.updatesItemName ?? T.THIS_LOGIN;
     const user = p.updatesItemUsername || null;
+    // The login's vault by kind: the personal vault only where the worker says so from the vault id (an update with no
+    // kind, such as one an older worker kept, is a shared vault); never the stored name of either.
     const parts =
-      user !== null && named
-        ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_IN, item, user, named)
-        : user !== null
-          ? slotParts(T.UPDATE_PASSWORD_OFFER_USER, item, user)
-          : named
-            ? slotParts(T.UPDATE_PASSWORD_OFFER_IN, item, named)
-            : slotParts(T.UPDATE_PASSWORD_OFFER, item);
-    return { parts, primary: T.UPDATE };
+      p.updatesPersonal === true
+        ? user !== null
+          ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_IN, item, user, T.VAULT_ROW_PERSONAL)
+          : slotParts(T.UPDATE_PASSWORD_OFFER_IN, item, T.VAULT_ROW_PERSONAL)
+        : sharedName !== null
+          ? user !== null
+            ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED, item, user, sharedName)
+            : slotParts(T.UPDATE_PASSWORD_OFFER_IN_SHARED, item, sharedName)
+          : user !== null
+            ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED_UNNAMED, item, user)
+            : slotParts(T.UPDATE_PASSWORD_OFFER_IN_SHARED_UNNAMED, item);
+    return { parts, primary: T.UPDATE, action: "save" };
   }
-  return { parts: named ? slotParts(T.SAVE_LOGIN_OFFER_IN, p.host, named) : slotParts(T.SAVE_LOGIN_OFFER, p.host), primary: T.SAVE };
+  // A new login: the shared vault by kind; the personal vault where one is named (a login caught while locked names no
+  // vault yet, and says only "to andvari").
+  const parts =
+    p.vaultShared === true
+      ? sharedName !== null
+        ? slotParts(T.SAVE_LOGIN_OFFER_IN_SHARED, p.host, sharedName)
+        : slotParts(T.SAVE_LOGIN_OFFER_IN_SHARED_UNNAMED, p.host)
+      : named !== null && named !== ""
+        ? slotParts(T.SAVE_LOGIN_OFFER_IN, p.host, T.VAULT_ROW_PERSONAL)
+        : slotParts(T.SAVE_LOGIN_OFFER, p.host);
+  return { parts, primary: T.SAVE, action: "save" };
+}
+
+/** Where a new login was saved, as the save's answer carries it: the kind of the vault it landed in (`savedShared`, from
+ *  the vault id, never the name), the shared vault's shown name where it reads, and the vault an earlier try whose answer
+ *  was lost may also have saved it in. Updates and cards carry no kind. */
+export interface SavedWhere {
+  savedIn?: string;
+  savedShared?: boolean;
+  alsoMaybeIn?: { shared: boolean; name?: string };
+}
+
+const filled = (template: string, ...values: string[]): string => slotParts(template, ...values).map((x) => x.text).join("");
+
+/** The toast after a save: the line for the vault the login landed in, by its kind, and after it the line for another
+ *  vault an earlier try may also have saved it in. */
+export function savedToast(r: SavedWhere): string {
+  let line: string;
+  if (r.savedShared === true) {
+    const name = typeof r.savedIn === "string" ? shownVaultName(r.savedIn, false) : null;
+    line = name !== null ? filled(T.SAVED_IN_SHARED, name) : T.SAVED_IN_SHARED_UNNAMED;
+  } else if (r.savedShared === false) {
+    line = filled(T.SAVED_IN, T.VAULT_ROW_PERSONAL);
+  } else {
+    line = T.SAVED_TO_HOARD;
+  }
+  const also = r.alsoMaybeIn;
+  if (also === undefined || r.savedShared === undefined) return line;
+  if (!also.shared) return `${line} ${T.SAVED_ALSO_MAYBE_IN_PERSONAL}`;
+  const earlier = typeof also.name === "string" ? shownVaultName(also.name, false) : null;
+  return `${line} ${earlier !== null ? filled(T.SAVED_ALSO_MAYBE_IN_SHARED, earlier) : T.SAVED_ALSO_MAYBE_IN_SHARED_UNNAMED}`;
 }

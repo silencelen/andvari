@@ -25,7 +25,7 @@ import { digitsOnly, luhnValid, padMonth, yearTo4 } from "./card";
 import { bumpLabelGeneration, chooseEnteredCapture, demoteCsc, fieldWrapperOf, findCardForms, findLoginForms, isSubmitLike, labelSourcesOf, MIN_OPACITY, probeVisibility, proxiedAtFill, visibilityOf, type CardFieldKind, type CardForm, type CardFormFieldRef, type FillableControl, type LoginForm } from "./detect";
 import { isCardEntryDocument, isCardProviderOrigin, providerAccountOf } from "./cardproviders";
 import { frameCounts } from "./cardrelease";
-import { sharedLoginNotice } from "./saveoffer";
+import { savedToast, saveOfferCopy, sharedLoginNotice } from "./saveoffer";
 import * as T from "./copy";
 /**
  * In-page card fill is in this build (cardfillflag.ts), read straight from build.mjs's define as the worker reads it: every
@@ -1446,11 +1446,20 @@ function offerBanner(pending: PendingSave): void {
     );
     return;
   }
+  // A new login whose vault the write gate refuses: the one press saves it in the personal vault (saveoffer.ts).
+  const action = saveOfferCopy(pending).action;
   showSaveBanner(
     pending,
     async () => {
-      const r = await safeSend({ type: "resolvePendingSave", action: "save" });
-      if (r?.ok) return { ok: true, text: r.viaApp === true ? SAVE_SENT_TO_APP : r.otherAccount === true ? SAVED_IN_OTHER_ACCOUNT : T.SAVED_TO_HOARD };
+      const r = await safeSend({ type: "resolvePendingSave", action, offerSeq: pending.offerSeq });
+      // Where it landed, by the vault's kind (saveoffer.ts savedToast); an update or a card says "Saved to the hoard."
+      if (r?.ok) return { ok: true, text: r.viaApp === true ? SAVE_SENT_TO_APP : r.otherAccount === true ? SAVED_IN_OTHER_ACCOUNT : savedToast(r) };
+      // The vault turned refused while the banner was open, or the press was not on the banner that named the shared
+      // vault: the banner becomes the one the worker offers again, never a quiet fall-back; its words are what is spoken.
+      if (r?.pending !== undefined && (r.pending.vaultRefused === true || r.code === "shared_vault")) {
+        offerBanner(r.pending);
+        return { ok: false, text: saveOfferCopy(r.pending).parts.map((p) => p.text).join("") };
+      }
       if (r?.code === "locked") {
         // Unlock-prompt (2026-08-12): don't just NAME the unlock — summon it. The SW kept this
         // Save click as approval (pending.approved), so unlocking lands the save with no second
@@ -1850,7 +1859,7 @@ function init(): void {
       // Unlock-prompt (2026-08-12): the approved save the user clicked while locked just landed
       // on unlock — confirm it. Sent to frame 0 only, and ONLY on a real write (a 2a suppress
       // stays silent SW-side). Same sentence as the banner's own success line.
-      if (msg.type === "pendingSaveCommitted" && isTop) showToast(msg.otherAccount === true ? SAVED_IN_OTHER_ACCOUNT : T.SAVED_TO_HOARD);
+      if (msg.type === "pendingSaveCommitted" && isTop) showToast(msg.otherAccount === true ? SAVED_IN_OTHER_ACCOUNT : savedToast(msg));
       return undefined;
     },
   );

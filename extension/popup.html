@@ -240,6 +240,15 @@
       <!-- ONE scroll region for the whole vault (This site / All logins / Cards) so it reads as a
            single continuous list, not three nested scroll boxes with broken joins between them. The
            dynamic Cards label+list (popup.ts renderCards) inserts after #all-list, i.e. inside here. -->
+      <!-- Where a new login is saved (decided on 4 December 2026): the switch starts at the options page's default and
+           holds until a lock or the browser closes. Its note says when the write gate refuses the switch's vault or the
+           default; greyed rows say why. Texts are set by popup.ts (renderSaveVault); hidden where saves go through the
+           andvari app. -->
+      <div id="save-vault" class="save-vault" hidden>
+        <div id="save-vault-note" class="must-change-strip grants-waiting" role="status" hidden></div>
+        <div id="save-vault-label" class="section-label"></div>
+        <div id="save-vault-rows" class="vault-rows" role="radiogroup" aria-labelledby="save-vault-label"></div>
+      </div>
       <div id="vault-scroll" class="vault-scroll">
         <div id="site-label" class="section-label">This site</div>
         <div id="site-list" class="list"></div>

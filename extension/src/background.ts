@@ -86,6 +86,8 @@ import { canonicalizeServerUrl, NO_SERVER_ORIGIN, nsKey, originKeyFor, originMat
 import { idbKv, openBoundedIdb, trustedStore, type KvArea } from "./trustedkv";
 import { type HeldJudgement, heldLogJudgement, type LogStanding, vaultLogRecordsOf } from "./vaultloghold";
 import { sharedWriteHead, stampLogHead, type GateStanding, type ItemLogHead } from "./writegate";
+import { CHECK_SETTLES, choosable, type RowReason, type SaveVaultRow, shownVaultName, vaultRowReason } from "./savevault";
+import { updateOfferVault } from "./vaultname";
 import { oneRunAtATime, vaultLogTurnName } from "./vaultlogwake";
 import { AcceptWaits } from "./acceptwait";
 import { sharedKeySettler } from "./sharedsettle";
@@ -405,6 +407,8 @@ interface Session {
    *  only: what the write gate (writegate.ts) answers from before a write is offered. putItem reads it again, from the
    *  trusted store, before it seals. */
   logStandings?: Map<string, LogStanding>;
+  /** How many settles in a row left each shared vault "still checking" (savevault.ts CHECK_SETTLES), in memory only. */
+  checkSettles?: Map<string, number>;
   /** The account state's `accepted` records read at this session's unlock, MEMORY-ONLY like the UVK: a new shared key
    *  is judged with them at a later wake. Absent on a snapshot-restored session (nothing new opens then). */
   accepted?: Readonly<Record<string, AcceptedRecord>> | null;
@@ -515,8 +519,10 @@ interface TabState {
    *  reofferPendingSaves drops it (unchanged) or offers Update (changed). `offeredAt` throttles
    *  locked re-offers to one per REOFFER_MIN_GAP_MS (knownlogins.ts reofferDecision owns the
    *  ordering). All three are cleared when the unlock re-offer hands the pending to a live
-   *  session, and none ride publicPending. */
-  pending?: (PendingSave & { password: string; frameId: number; uri?: string; updatesVaultId?: string | null; approvedAt?: number; lockedAt?: number; quiet?: boolean; offeredAt?: number; lost?: LostPut }) | undefined;
+   *  session, and none ride publicPending. `newVaultId`: the vault a NEW login's banner names (the popup's switch,
+   *  aimed again at each change of it); `inPersonal`: the person chose "Save in your personal vault instead" for this
+   *  one login. */
+  pending?: (PendingSave & { password: string; frameId: number; uri?: string; updatesVaultId?: string | null; approvedAt?: number; lockedAt?: number; quiet?: boolean; offeredAt?: number; lost?: LostPut; newVaultId?: string; inPersonal?: boolean }) | undefined;
   /** S3 per-frame card-form registry: frameId → { the origin the browser reports for the frame (cardrelease.ts
    *  frameOriginOf), ALL its card forms' kinds in document order (Tier 2 §2), the form holding the field the person
    *  chose there and when }. METADATA ONLY (never card values). Only a frame whose origin is a payment provider's
@@ -2267,7 +2273,7 @@ atLoad("tabs.onUpdated", () => chrome.tabs.onUpdated.addListener((tabId, changeI
     // second amplifier of the locked over-prompting (the digest suppression being the first).
     const pending = gateReoffer(tabId, st);
     if (!pending) return;
-    const msg: TabMsg = { type: "offerPendingSave", pending: publicPending(pending) };
+    const msg = offerOf(pending);
     try {
       // Frame 0 only — the render is isTop-gated content-side anyway, so the wide broadcast only
       // ever delivered the pending metadata into every cross-origin frame's content script.
@@ -2642,6 +2648,7 @@ async function doLock(reason: "idle" | "manual" | "signout" = "manual", seen?: {
   // The shared vaults' keys are wiped with the session (they only open items; the personal key may still be sealing).
   if (session !== null) for (const [id, vk] of session.vaultKeys) if (id !== session.personalVaultId) vk.fill(0);
   session = null; // in-memory vault material — INCLUDING the memory-only uvk (breaker B1) — is dropped
+  dropSaveSwitch(); // the popup's switch holds until a lock: the next unlock starts at the default
   stashOwed = null; // the arm below rewrites (or the wipe removes) any stash an unlock could not clear
   timerRefused.autolock = timerRefused.resync = false; // the next session's alarms are asked for afresh
   clearPendingUsage(); // behavioral records must not outlive the session that produced them
@@ -3253,6 +3260,8 @@ const settleSharedKeys = sharedKeySettler<Session>({
   },
   settled: (s, grants, r, logs) => {
     s.logStandings = standingsOf(logs);
+    s.checkSettles = checkCountsAfter(s, logs);
+    void reaimPendings(s);
     if (r.dropped) s.items = itemsUnderHeldKeys(s.items, s.vaultKeys);
     s.waitingGrants = waitingGrantCount(grants, new Set(s.vaultKeys.keys()), s.personalVaultId);
     void persistSession();
@@ -3397,8 +3406,9 @@ async function checkForUpdate(force = false): Promise<void> {
     }
     // §M-D3: a build pinning only the placeholder sentinel has NO update path — do not even fetch.
     if (!updatesEnabled()) return;
-    // The Safari build updates through the App Store: no poll, no banner, no download links. Nor does a person's test
-    // build poll: it is replaced by hand with the next test build, never by a release.
+    // The Safari build updates through the App Store and the Chrome Web Store build through that store: no poll, no
+    // banner, no download links. Nor does a person's test build poll: it is replaced by hand with the next test build,
+    // never by a release.
     if (typeof __ANDVARI_TEST_SERVER__ === "string" || !selfUpdateChannelAllowed()) return;
     // Reference-instance scope (2026-07-18 arming; multi-tenant §9): the pinned key signs OUR
     // `/downloads` only, so the channel runs solely against the shipped default origin. A
@@ -3499,6 +3509,8 @@ async function checkForUpdate(force = false): Promise<void> {
  *  (mutually exclusive, mirroring the desktop's `updateAvailable` vs `updateChannelNotice`). */
 async function updateStatus(): Promise<Res<"updateStatus">> {
   const current = chrome.runtime.getManifest().version;
+  // A build updated by its store (Safari, the Chrome Web Store build) offers no download, whatever is stored.
+  if (!selfUpdateChannelAllowed()) return { current, latest: null, chromeUrl: null, firefoxUrl: null, quietReason: null };
   const kInfo = nsk(UKEY);
   const kQuiet = nsk(UQUIET);
   // A15 step 0: the stored offer is re-checked on EVERY read, not only when it was fetched — the current server is
@@ -3719,7 +3731,11 @@ async function dispatch(msg: Req, sender: chrome.runtime.MessageSender): Promise
       return { pending: p ? publicPending(p) : null } satisfies Res<"pendingSave">;
     }
     case "resolvePendingSave":
-      return resolvePendingSave(msg.action, sender);
+      return resolvePendingSave(msg.action, sender, typeof msg.offerSeq === "number" ? msg.offerSeq : undefined);
+    case "saveVaults":
+      return saveVaultsAnswer();
+    case "setSaveVault":
+      return setSaveVault(msg.vaultId, msg.asDefault === true);
     case "openPopupForSave":
       return openPopupForSave(sender); // unlock-prompt 2026-08-12 — rides the banner's isTrusted Save click, deliberately NOT passive
     case "linkUri":
@@ -3960,9 +3976,11 @@ const rememberSaid = new Set<string>();
  * address is), the earlier account's own records (item homes, personal wrap, account-state memory, held shared-vault logs), the device record
  * kept under the address, the quick-unlock record and the biometric reuse record where they are that account's, and a
  * token kept for that address's next sign-in. KEEPS the record of the earlier account's identity key, the server's pin
- * and every other account's records: it is not "Forget this server" and does not purge the server's namespace. Writes
- * nothing; the next sign-in writes the new account's records only where none is kept. Every read comes first: a read
- * that fails forgets nothing, and a removal that fails is never answered "forgotten".
+ * and every other account's records: it is not "Forget this server" and does not purge the server's namespace. Its entry
+ * in the default vault for new logins goes too: the record goes where it was the only entry, else it is written again
+ * with every other account's entry, before the removal. Writes nothing else; the next sign-in writes the new account's
+ * records only where none is kept. Every read comes first: a read that fails forgets nothing, and a removal that fails is
+ * never answered "forgotten".
  */
 async function forgetEarlierAccount(email: unknown): Promise<Res<"forgetEarlierAccount">> {
   await ensureLoaded();
@@ -3983,10 +4001,12 @@ async function forgetEarlierAccount(email: unknown): Promise<Res<"forgetEarlierA
   let bio: unknown;
   let bound: string | null;
   let heldLogs: string[];
+  let defaults: unknown;
   try {
-    const got = await trusted.get([addressName, nsk(BKEY)]);
+    const got = await trusted.get([addressName, nsk(BKEY), nsk(SAVE_DEFAULT_KEY)]);
     bound = readRecord(got[addressName]);
     bio = got[nsk(BKEY)];
+    defaults = got[nsk(SAVE_DEFAULT_KEY)];
     // The earlier account's held shared-vault logs at this server, whatever the vault (vaultloghold.ts).
     heldLogs = vaultLogRecordsOf(Object.keys(await trusted.get(null)), currentOriginKey, u);
     qu = await quStore.read();
@@ -3999,13 +4019,25 @@ async function forgetEarlierAccount(email: unknown): Promise<Res<"forgetEarlierA
   if (session !== null && session.userId === u) return { ok: false, code: "open" }; // opened while the reads were out
   const names = [addressName, nsk(`itemHomes:${u}`), nsk(`personalWrap:${u}`), nsk(`accountStateMemory:${u}`), ...heldLogs, vaultLogTurnName(currentOriginKey, u), ...(device === null ? [] : [nsk(deviceKey(device))])];
   if ((bio as { userId?: unknown } | undefined)?.userId === u) names.push(nsk(BKEY));
+  // The earlier account's default vault for new logins (keyed by its id): the record goes with the removal where it is
+  // the only entry; otherwise every other account's entry is written back without it.
+  const stored = defaults !== null && typeof defaults === "object" ? (defaults as Record<string, unknown>) : null;
+  const keptDefaults = stored !== null && Object.prototype.hasOwnProperty.call(stored, u) ? Object.fromEntries(Object.entries(stored).filter(([id]) => id !== u)) : null;
+  if (keptDefaults !== null && Object.keys(keptDefaults).length === 0) names.push(nsk(SAVE_DEFAULT_KEY));
   try {
     // The quick unlock goes first: a failure after it leaves every protective record as it was (the line for a failure
-    // says that the quick unlock may already be gone); then the one removal in the trusted store, all of it or none.
+    // says that the quick unlock may already be gone); then the other accounts' defaults, then the one removal in the
+    // trusted store, all of it or none.
     if (qu !== null && qu.userId === u) await quickUnlock.wipe();
+    if (keptDefaults !== null && Object.keys(keptDefaults).length > 0) await trusted.set({ [nsk(SAVE_DEFAULT_KEY)]: keptDefaults });
     await trusted.remove(names);
   } catch {
     return { ok: false, code: "failed" };
+  }
+  if (keptDefaults !== null) {
+    await saveChoiceLoaded();
+    const { [u]: _gone, ...rest } = saveDefaults;
+    saveDefaults = rest;
   }
   if (keptUnconfirmed !== null && emailNorm(keptUnconfirmed.email) === device) keptUnconfirmed = null;
   earlierOffer = null;
@@ -4205,7 +4237,8 @@ const APPROVED_SAVE_TTL_MS = 10 * 60_000;
  *  invisible until a navigation. Same uninjected-tab try/catch as the tabs.onUpdated listener.
  *  Unlock-prompt (2026-08-12): a pending the user ALREADY clicked Save on while locked
  *  (`approvedAt`, fresh within APPROVED_SAVE_TTL_MS) skips the re-ask and commits now — the second
- *  Save click was pure friction. A stale approval is dropped and falls through to the banner. */
+ *  Save click was pure friction. A stale approval is dropped and falls through to the banner. Only a save into the
+ *  personal vault lands so: one whose vault is a shared one is offered again by name (commitPendingSave). */
 function reofferPendingSaves(): void {
   for (const [tabId, st] of tabs) {
     if (!st.pending) continue;
@@ -4240,13 +4273,13 @@ function reofferPendingSaves(): void {
     st.pending.lockedAt = undefined;
     st.pending.quiet = undefined;
     st.pending.offeredAt = undefined;
-    // A11 (q14): a locked capture named no vault; the offer it becomes names the personal vault it would land in.
-    if (!st.pending.updatesItemId) {
-      st.pending.vaultName = destinationOf(session?.personalVaultId ?? "").vaultName;
-      st.pending.vaultShared = false;
+    // A11 (q14): a locked capture named no vault; the offer it becomes names the vault it would land in now (the popup's
+    // switch, savevault.ts), or says the write gate refuses it.
+    if (!st.pending.updatesItemId && session !== null) {
+      void aimAndOffer(tabId, st, st.pending, session);
+      continue;
     }
-    persistTabs();
-    const m: TabMsg = { type: "offerPendingSave", pending: publicPending(st.pending) };
+    const m = offerOf(st.pending);
     // Frame 0 only — same rule as the onUpdated re-offer: the metadata never rides into sub-frames.
     chrome.tabs.sendMessage(tabId, m, { frameId: 0 }).catch(() => {
       /* content not injected in that tab — its own pendingSave poll covers it */
@@ -4259,6 +4292,22 @@ function reofferPendingSaves(): void {
  *  resolvePendingSave checks it too: a banner Save click landing while the auto-commit's put is
  *  in flight must not start a second put for the same credential. */
 const approvedCommitsInFlight = new Set<number>();
+
+/** The unlock re-offer of a NEW login captured while locked: aimed at the switch's vault, then offered on frame 0. */
+async function aimAndOffer(tabId: number, st: TabState, p: NonNullable<TabState["pending"]>, s: Session): Promise<void> {
+  const aim = await aimNewLogin(s);
+  if (session !== s || st.pending !== p) return;
+  // No aim: the personal vault, by the name andvari writes, never its stored one.
+  p.vaultName = aim?.name ?? shownVaultName(null, true);
+  p.vaultShared = aim !== null && !aim.personal;
+  if (aim !== null) {
+    p.newVaultId = aim.vaultId;
+    p.vaultRefused = aim.refused;
+  }
+  // The new number is taken in the same step as the aim: a press on the banner drawn before it is not this offer's.
+  const m = offerOf(p);
+  chrome.tabs.sendMessage(tabId, m, { frameId: 0 }).catch(() => {});
+}
 
 /** Land ONE approved pending save post-unlock and tell frame 0 honestly what happened:
  *  a real write → the "pendingSaveCommitted" toast; a 2a suppress → silence (nothing was written,
@@ -4274,17 +4323,22 @@ async function commitApprovedSave(
   if (approvedCommitsInFlight.has(tabId)) return;
   approvedCommitsInFlight.add(tabId);
   try {
-    const { res, wrote } = await commitPendingSave(tabId, st, pending);
+    const { res, wrote } = await commitPendingSave(tabId, st, pending, true);
     if (res.ok) {
       if (!wrote) return; // 2a suppress — pending cleared, nothing to toast
-      const m: TabMsg = res.otherAccount === true ? { type: "pendingSaveCommitted", otherAccount: true } : { type: "pendingSaveCommitted" };
+      // Where it landed, as the banner's answer says it (the kind, the shown name, an earlier vault): the toast's words.
+      const where = {
+        ...(res.savedIn !== undefined ? { savedIn: res.savedIn } : {}),
+        ...(res.savedShared !== undefined ? { savedShared: res.savedShared } : {}),
+        ...(res.alsoMaybeIn !== undefined ? { alsoMaybeIn: res.alsoMaybeIn } : {}),
+      };
+      const m: TabMsg = res.otherAccount === true ? { type: "pendingSaveCommitted", otherAccount: true } : { type: "pendingSaveCommitted", ...where };
       chrome.tabs.sendMessage(tabId, m, { frameId: 0 }).catch(() => {});
       return;
     }
     if (res.code === "locked") return; // re-locked under the await — the approval survives for the next unlock
     pending.approvedAt = undefined; // one shot: a conflict/failed commit goes back to the ask-first banner
-    persistTabs();
-    const m: TabMsg = { type: "offerPendingSave", pending: publicPending(pending) };
+    const m = offerOf(pending);
     chrome.tabs.sendMessage(tabId, m, { frameId: 0 }).catch(() => {});
   } finally {
     approvedCommitsInFlight.delete(tabId);
@@ -6530,11 +6584,32 @@ function hostOfUrl(url: string): string | null {
 }
 
 /** The password (and the owning frameId) NEVER ride a pending-save answer — metadata only. */
-function publicPending(p: PendingSave & { password: string }): PendingSave {
+function publicPending(p: PendingSave & { password: string; updatesVaultId?: string | null }): PendingSave {
+  // An update's banner says the kind of vault its login lives in, from the vault's id (vaultname.ts updateOfferVault);
+  // the id itself stays here.
+  const upd = p.updatesItemId !== null ? updateOfferVault(p.updatesVaultId, p.updatesPersonal, session?.personalVaultId, p.vaultName ?? null) : null;
   return {
     host: p.host, username: p.username, updatesItemId: p.updatesItemId, updatesItemName: p.updatesItemName, updatesItemUsername: p.updatesItemUsername,
-    vaultName: p.vaultName ?? null, vaultShared: p.vaultShared ?? (p.updatesItemId !== null),
+    vaultName: upd !== null ? upd.vaultName : (p.vaultName ?? null), vaultShared: p.vaultShared ?? (p.updatesItemId !== null),
+    ...(upd !== null ? { updatesPersonal: upd.updatesPersonal } : {}),
+    ...(p.vaultRefused !== undefined ? { vaultRefused: p.vaultRefused } : {}),
+    ...(p.offerSeq !== undefined ? { offerSeq: p.offerSeq } : {}),
   };
+}
+
+let lastOfferSeq = 0;
+/** The number of a new offer of a pending save: one no earlier offer carried (rising with the clock, so a new worker
+ *  life does not repeat one). Kept on the pending, it tells a press made on an older banner apart (commitPendingSave). */
+function nextOfferSeq(): number {
+  lastOfferSeq = Math.max(lastOfferSeq + 1, Date.now());
+  return lastOfferSeq;
+}
+
+/** A new offer of [p] to its tab, under a new number. */
+function offerOf(p: PendingSave & { password: string }): TabMsg {
+  p.offerSeq = nextOfferSeq();
+  persistTabs();
+  return { type: "offerPendingSave", pending: publicPending(p) };
 }
 
 /** A11 (q14): vaultId → meta ciphertext from a full sync's vault rows (only string blobs kept). */
@@ -6548,8 +6623,10 @@ function vaultMetaOf(vaults: readonly { vaultId: string; metaBlob?: string }[] |
  *  otherwise; never a server label), and whether it is anything but the in-force personal vault. */
 function destinationOf(vaultId: string): { vaultName: string | null; vaultShared: boolean } {
   if (!session || !vaultId) return { vaultName: null, vaultShared: true };
+  const name = vaultNameFromMeta(session.vaultKeys.get(vaultId), vaultId, session.vaultMeta?.get(vaultId));
   return {
-    vaultName: vaultNameFromMeta(session.vaultKeys.get(vaultId), vaultId, session.vaultMeta?.get(vaultId)),
+    // A shared vault whose name reads as the personal row's is named as none (savevault.ts shownVaultName).
+    vaultName: vaultId === session.personalVaultId ? name : shownVaultName(name, false),
     vaultShared: vaultId !== session.personalVaultId,
   };
 }
@@ -6641,23 +6718,33 @@ async function capturedCredential(
   // so the banner offers Save-new (a fresh personal item) instead of a doomed Update.
   // A changed password for a matching login that lives in a shared vault the write gate lets this extension write
   // (writableItem) is an Update where the login lives, and its offer names that vault. One in a shared vault it may not
-  // write is not updated here: the banner becomes the notice "This login is in *vault*. Update it in the andvari app."
+  // write is not updated here: the banner becomes the notice that andvari can't change it from this browser
   // (saveoffer.ts), and the resolve step refuses the write (commitPendingSave).
   const shared = existing !== undefined && !writableItem(existing) && session !== null && existing.vaultId !== session.personalVaultId ? existing : undefined;
   const updatable = existing !== undefined && writableItem(existing) ? existing : shared;
   // A11 (q14): the banner names the DESTINATION vault (the update target's, else the personal vault; locked = none
   // known yet), and the vault the user saw named is kept SW-side so the resolve step can hold it to that.
   const dest = destinationOf(updatable?.vaultId ?? session?.personalVaultId ?? "");
-  const pending: PendingSave & { password: string; frameId: number; uri: string; updatesVaultId?: string | null; lockedAt?: number; quiet?: boolean; offeredAt?: number } = {
+  // A NEW login goes to the vault the popup's switch names (savevault.ts), and the banner names it, or says the write
+  // gate refuses it now; an update goes where the login lives.
+  const aim = updatable === undefined && session !== null ? await aimNewLogin(session) : null;
+  const pending: PendingSave & { password: string; frameId: number; uri: string; updatesVaultId?: string | null; lockedAt?: number; quiet?: boolean; offeredAt?: number; newVaultId?: string } = {
     host,
     username,
     updatesItemId: updatable?.itemId ?? null,
     updatesItemName: updatable?.doc.name ?? null,
     updatesItemUsername: updatable?.doc.login?.username ?? null,
     updatesVaultId: updatable?.vaultId ?? null,
-    vaultName: dest.vaultName,
+    // An update's kind, kept from the vault id now, so that a later offer of it tells the personal vault apart even
+    // with no session to compare with; never from the vault's name.
+    ...(updatable !== undefined ? { updatesPersonal: session !== null && session.personalVaultId !== "" && updatable.vaultId === session.personalVaultId } : {}),
+    // A new login with no aim (Safari, which saves through the app) goes to the personal vault: named by the name andvari
+    // writes, never its stored one; locked, no vault is named yet.
+    vaultName: aim !== null ? aim.name : updatable === undefined && session?.personalVaultId ? shownVaultName(null, true) : dest.vaultName,
     // The notice only for a shared vault the gate refuses; a writable one is an Update offer that names it.
-    vaultShared: shared !== undefined,
+    vaultShared: shared !== undefined || (aim !== null && !aim.personal),
+    ...(aim !== null ? { newVaultId: aim.vaultId, vaultRefused: aim.refused } : {}),
+    offerSeq: nextOfferSeq(),
     password: msg.password,
     frameId,
     // H124: the uri a NEW item will store — `http://…` when the origin is plain http (loopback /
@@ -6717,8 +6804,9 @@ async function saveThroughApp(tabId: number, st: TabState, pending: NonNullable<
 }
 
 async function resolvePendingSave(
-  action: "save" | "dismiss",
+  action: "save" | "savePersonal" | "dismiss",
   sender: chrome.runtime.MessageSender,
+  pressSeq?: number,
 ): Promise<Res<"resolvePendingSave">> {
   const tabId = await contextTabId(sender);
   const st = tabId === undefined ? undefined : tabs.get(tabId);
@@ -6745,6 +6833,8 @@ async function resolvePendingSave(
     persistTabs();
     return { ok: true };
   }
+  // "Save in your personal vault instead": this one login goes to the personal vault; the switch and the default stay.
+  if (action === "savePersonal") pending.inPersonal = true;
 
   // Safari on iOS: this extension has no session to save with. The capture is sealed to the app's account and queued
   // for the app, which saves it at its next unlock under its own rules (a new login, or a newer password for the
@@ -6771,7 +6861,7 @@ async function resolvePendingSave(
   // toast (or its banner re-offer on failure) tells the user what actually happened.
   if (approvedCommitsInFlight.has(tabId)) return { ok: false, code: "failed", error: "auto-commit in flight" };
 
-  return (await commitPendingSave(tabId, st, pending)).res;
+  return (await commitPendingSave(tabId, st, pending, false, pressSeq)).res;
 }
 
 /** The unlocked commit half of resolvePendingSave, shared verbatim with the approved-save
@@ -6783,7 +6873,9 @@ async function resolvePendingSave(
 async function commitPendingSave(
   tabId: number,
   st: TabState,
-  pending: PendingSave & { password: string; frameId: number; uri?: string; updatesVaultId?: string | null; approvedAt?: number; lost?: LostPut },
+  pending: PendingSave & { password: string; frameId: number; uri?: string; updatesVaultId?: string | null; approvedAt?: number; lost?: LostPut; newVaultId?: string; inPersonal?: boolean },
+  atUnlock = false,
+  pressSeq?: number,
 ): Promise<{ res: Res<"resolvePendingSave">; wrote: boolean }> {
   if (!session) return { res: { ok: false, code: "locked", error: "locked" }, wrote: false };
   if (!session.personalVaultId) return { res: { ok: false, code: "no_personal_vault", error: "no personal vault" }, wrote: false }; // A9 review MEDIUM-1
@@ -6808,7 +6900,7 @@ async function commitPendingSave(
     session.personalVaultId,
   );
   // The write gate, asked again at the press: a frozen target in a shared vault it refuses now (the banner was the
-  // "Update it in the andvari app" notice, or the vault's standing changed since the offer) is never written; a
+  // notice that andvari can't change it from this browser, or the vault's standing changed since the offer) is never written; a
   // host∧username match outside the personal vault that the banner never named lands as a NEW personal item
   // (resolveSaveAction). The suppress rule is untouched.
   if (decision.kind === "update" && !writableItem(decision.target)) {
@@ -6832,8 +6924,65 @@ async function commitPendingSave(
   } else {
     // New login — the frozen/username target vanished, or a locked-2b / 2c ambiguity (recoverable New).
     // H124: a pending persisted by a pre-H124 SW has no `uri` — fall back to the old spelling.
-    // A first try whose answer was lost: the same item, under the same ids (BZ).
-    const made = await putNewLogin(pending.host, pending.username, pending.password, pending.uri ?? `https://${pending.host}`, pending.lost);
+    // A first try whose answer was lost: the same item, under the same ids (BZ), while it goes to the same vault.
+    // The switch and the default are read back first: a save approved while locked may run in a new worker life.
+    await saveChoiceLoaded();
+    if (session !== owner) return { res: { ok: false, code: "locked", error: "locked" }, wrote: false };
+    // Offered as a new login, it goes to the vault its banner named (the popup's switch; one captured while locked named
+    // none, so the switch's vault now), unless the person chose the personal vault for it. An offer that was an update
+    // and finds no target lands in the personal vault, as before. A vault the write gate refuses now is never swapped
+    // for another: nothing is sent, and the banner becomes the one that says so.
+    const vaultId = pending.inPersonal === true || pending.updatesItemId !== null ? owner.personalVaultId : (pending.newVaultId ?? newLoginVault(owner));
+    const refusedNow = async (): Promise<{ res: Res<"resolvePendingSave">; wrote: boolean }> => {
+      const aim = await aimVault(owner, vaultId);
+      pending.newVaultId = vaultId;
+      pending.vaultName = aim?.name ?? null;
+      pending.vaultShared = true;
+      pending.vaultRefused = true;
+      pending.offerSeq = nextOfferSeq();
+      if (session === owner) {
+        tabs.set(tabId, st);
+        persistTabs();
+      }
+      return { res: { ok: false, code: "shared_vault", error: "the vault the banner names may not be written now", pending: publicPending(pending) }, wrote: false };
+    };
+    if (vaultId !== owner.personalVaultId) {
+      const aim = await aimVault(owner, vaultId);
+      if (aim === null || aim.refused) return await refusedNow();
+      // Only a press on the banner of the offer that named this vault as shared sends into it (its number came back with
+      // the press; none counts as another banner's): a banner that named no vault, or was drawn before the aim, sends
+      // nothing, and the banner that names the shared vault is offered again under a new number.
+      const ownPress = pressSeq !== undefined && pressSeq === pending.offerSeq && pending.newVaultId === vaultId && pending.vaultShared === true && pending.vaultRefused !== true;
+      if (atUnlock || !ownPress) {
+        pending.offerSeq = nextOfferSeq();
+        pending.newVaultId = vaultId;
+        pending.vaultName = aim.name;
+        pending.vaultShared = true;
+        pending.vaultRefused = false;
+        if (session === owner) {
+          tabs.set(tabId, st);
+          persistTabs();
+        }
+        return { res: { ok: false, code: "shared_vault", error: "a shared vault needs its own press", pending: publicPending(pending) }, wrote: false };
+      }
+    }
+    const made = await putNewLogin(pending.host, pending.username, pending.password, pending.uri ?? `https://${pending.host}`, pending.lost, vaultId);
+    if (made.code === "shared_vault" && vaultId !== owner.personalVaultId) return await refusedNow();
+    if (made.ok && session === owner) {
+      // The toast's sentence follows the kind of the vault it landed in (its id against the personal vault's), never the
+      // name; the name is only filled in.
+      const shared = vaultId !== owner.personalVaultId;
+      made.savedShared = shared;
+      const landed = shared ? ((await aimVault(owner, vaultId))?.name ?? null) : shownVaultName(null, true);
+      if (landed !== null) made.savedIn = landed;
+      // An earlier try whose answer was lost went to another vault (it took fresh ids here, putNewLogin): it may hold
+      // the login too, and the toast says so.
+      const earlier = pending.lost?.vaultId;
+      if (earlier !== undefined && earlier !== vaultId && session === owner) {
+        const name = earlier === owner.personalVaultId ? null : sharedVaultName(owner, earlier);
+        made.alsoMaybeIn = earlier === owner.personalVaultId ? { shared: false } : name !== null ? { shared: true, name } : { shared: true };
+      }
+    }
     if (made.lost !== undefined && session === owner) {
       pending.lost = made.lost;
       tabs.set(tabId, st);
@@ -7009,6 +7158,181 @@ async function sharedWriteHeadNow(s: Session, vaultId: string): Promise<ItemLogH
   return sharedWriteHead(writeGateFacts(s, vaultId, judged?.logs.get(vaultId)?.standing));
 }
 
+// ---- where a new login is saved (savevault.ts; decided on 4 December 2026) ----
+// The default lives in the trusted store (per server, per account) and starts at the personal vault. The popup's switch
+// is a plain record of storage.session, so it ends with the browser; a lock drops it too. Both are only vault ids; what each vault's row
+// says is read again from the held logs every time it is asked.
+
+const SAVE_SWITCH_KEY = "saveVault"; // sessionseal.ts PLAIN_KINDS: a plain record of storage.session's inventory
+const SAVE_DEFAULT_KEY = "saveVaultDefault";
+let saveSwitch: { userId: string; vaultId: string } | null = null;
+let saveDefaults: Record<string, string> = {};
+let switchGen = 0;
+let defaultGen = 0;
+let saveChoiceLoad: Promise<void> | null = null;
+
+async function loadSaveChoice(): Promise<void> {
+  const sg = switchGen;
+  const dg = defaultGen;
+  let sw: unknown;
+  let def: unknown;
+  try {
+    sw = (await plainSession.get(SAVE_SWITCH_KEY))[SAVE_SWITCH_KEY];
+  } catch {
+    sw = undefined;
+  }
+  try {
+    def = (await trusted.get(nsk(SAVE_DEFAULT_KEY)))[nsk(SAVE_DEFAULT_KEY)];
+  } catch {
+    def = undefined;
+  }
+  const rec = sw as { userId?: unknown; vaultId?: unknown } | undefined;
+  if (sg === switchGen && typeof rec?.userId === "string" && typeof rec.vaultId === "string") saveSwitch = { userId: rec.userId, vaultId: rec.vaultId };
+  if (dg === defaultGen && def !== null && typeof def === "object") {
+    saveDefaults = Object.fromEntries(Object.entries(def as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
+  }
+}
+
+/** The stored switch and default, read once per worker life. */
+function saveChoiceLoaded(): Promise<void> {
+  saveChoiceLoad ??= loadSaveChoice();
+  return saveChoiceLoad;
+}
+
+/** At a lock: the switch goes back to the default for the next unlock. */
+function dropSaveSwitch(): void {
+  saveSwitch = null;
+  switchGen++;
+  void Promise.resolve()
+    .then(() => plainSession.remove(SAVE_SWITCH_KEY))
+    .catch(() => {});
+}
+
+/** The vault a new login of [s] is saved in now: the switch, else the default, else the personal vault. */
+function newLoginVault(s: Session): string {
+  const sw = saveSwitch !== null && saveSwitch.userId === s.userId ? saveSwitch.vaultId : undefined;
+  return sw ?? saveDefaults[s.userId] ?? s.personalVaultId;
+}
+
+/** Every shared vault [s] knows of, by key, grant row or held log. */
+function sharedVaultIds(s: Session, more: Iterable<string> = []): string[] {
+  const ids = new Set<string>([...s.vaultKeys.keys(), ...s.vaultRoles.keys(), ...(s.logStandings?.keys() ?? []), ...more]);
+  ids.delete(s.personalVaultId);
+  ids.delete("");
+  return [...ids];
+}
+
+/** A shared vault's name as andvari shows it (savevault.ts shownVaultName), read under a key this session holds. */
+function sharedVaultName(s: Session, vaultId: string): string | null {
+  return shownVaultName(vaultNameFromMeta(s.vaultKeys.get(vaultId), vaultId, s.vaultMeta?.get(vaultId)), false);
+}
+
+/** Each of [ids]' rows, from the gate's facts on the logs held NOW (savevault.ts vaultRowReason); null when [s] ended. */
+async function rowReasonsNow(s: Session, ids: readonly string[]): Promise<Map<string, RowReason | null> | null> {
+  const want = ids.filter((id) => id !== "" && id !== s.personalVaultId);
+  const judged = want.length === 0 ? null : await heldJudgements(s.userId, want);
+  if (session !== s) return null;
+  const out = new Map<string, RowReason | null>();
+  for (const id of want) {
+    const j = judged?.logs.get(id);
+    // No held log could be read at all: the extension's own "unavailable", never "still checking".
+    const standing: GateStanding | undefined = judged === null ? { kind: "unavailable" } : j?.standing;
+    out.set(id, vaultRowReason({ ...writeGateFacts(s, id, standing), partRead: j?.partRead ?? false, checkOpen: (s.checkSettles?.get(id) ?? 0) < CHECK_SETTLES }));
+  }
+  return out;
+}
+
+/** The settles in a row each shared vault stayed "still checking", after a settle that judged [logs]. */
+function checkCountsAfter(s: Session, logs: ReadonlyMap<string, HeldJudgement> | undefined): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const id of sharedVaultIds(s, logs?.keys() ?? [])) {
+    const j = logs?.get(id);
+    if (vaultRowReason({ ...writeGateFacts(s, id, j?.standing), partRead: j?.partRead ?? false, checkOpen: true }) === "checking") counts.set(id, (s.checkSettles?.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+interface SaveAim {
+  readonly vaultId: string;
+  readonly personal: boolean;
+  readonly name: string | null;
+  /** The write gate refuses a new login there now. */
+  readonly refused: boolean;
+}
+
+/** [vaultId] as a save's banner names it; null when [s] ended meanwhile. */
+async function aimVault(s: Session, vaultId: string): Promise<SaveAim | null> {
+  if (vaultId === s.personalVaultId) return { vaultId, personal: true, name: shownVaultName(null, true), refused: false };
+  const rows = await rowReasonsNow(s, [vaultId]);
+  if (rows === null) return null;
+  return { vaultId, personal: false, name: sharedVaultName(s, vaultId), refused: !choosable(rows.get(vaultId) ?? null) };
+}
+
+/** Where a new login of [s] goes now (the switch's vault), as its banner names it. */
+async function aimNewLogin(s: Session): Promise<SaveAim | null> {
+  if (!s.personalVaultId || savesThroughApp(BUILD_TARGET)) return null;
+  await saveChoiceLoaded();
+  if (session !== s) return null;
+  return aimVault(s, newLoginVault(s));
+}
+
+async function saveVaultsAnswer(): Promise<Res<"saveVaults">> {
+  const offered = !savesThroughApp(BUILD_TARGET);
+  const none: Res<"saveVaults"> = { locked: true, offered, rows: [], chosen: null, defaultId: null, refused: null };
+  await saveChoiceLoaded();
+  const s = session;
+  if (!s || !s.personalVaultId) return none;
+  const chosen = newLoginVault(s);
+  const defaultId = saveDefaults[s.userId] ?? s.personalVaultId;
+  const reasons = await rowReasonsNow(s, sharedVaultIds(s, [chosen, defaultId]));
+  if (reasons === null) return none;
+  const rows: SaveVaultRow[] = [{ vaultId: s.personalVaultId, personal: true, name: shownVaultName(null, true), reason: "owner" }];
+  for (const [vaultId, reason] of reasons) if (reason !== null) rows.push({ vaultId, personal: false, name: sharedVaultName(s, vaultId), reason });
+  // The default is never swapped for another without a word: the vault the gate refuses is named, by its own name.
+  const refusedOf = (id: string) => (id !== s.personalVaultId && !choosable(reasons.get(id) ?? null) ? { vaultId: id, name: sharedVaultName(s, id) } : null);
+  return { locked: false, offered, rows, chosen, defaultId, refused: refusedOf(chosen) ?? refusedOf(defaultId) };
+}
+
+/** The popup's switch to [vaultId]; with [asDefault] (the options page) the default too, which also sets the switch.
+ *  Only the personal vault or a vault the write gate lets a new login into can be chosen. */
+async function setSaveVault(vaultId: string, asDefault: boolean): Promise<Res<"setSaveVault">> {
+  await saveChoiceLoaded();
+  const s = session;
+  if (!s || !s.personalVaultId || savesThroughApp(BUILD_TARGET) || typeof vaultId !== "string" || vaultId === "") return { ok: false };
+  const aim = await aimVault(s, vaultId);
+  if (aim === null || aim.refused || session !== s) return { ok: false };
+  if (asDefault) {
+    defaultGen++;
+    saveDefaults = { ...saveDefaults, [s.userId]: vaultId };
+    await trusted.set({ [nsk(SAVE_DEFAULT_KEY)]: saveDefaults }).catch(() => {});
+  }
+  switchGen++;
+  saveSwitch = { userId: s.userId, vaultId };
+  await plainSession.set({ [SAVE_SWITCH_KEY]: saveSwitch }).catch(() => {});
+  if (session !== s) return { ok: false };
+  await reaimPendings(s);
+  return { ok: true };
+}
+
+/** A new login's banner still open in a tab follows the switch: where its vault (or what the gate says of it) changed,
+ *  the banner is offered again, naming the vault the save now goes to, or saying the gate refuses it. */
+async function reaimPendings(s: Session): Promise<void> {
+  for (const [tabId, st] of [...tabs]) {
+    const p = st.pending;
+    if (p === undefined || p.updatesItemId || p.newVaultId === undefined || p.inPersonal === true || p.lost !== undefined) continue;
+    const aim = await aimNewLogin(s);
+    if (aim === null || session !== s) return;
+    if (st.pending !== p) continue;
+    if (aim.vaultId === p.newVaultId && aim.refused === (p.vaultRefused === true) && aim.name === (p.vaultName ?? null)) continue;
+    p.newVaultId = aim.vaultId;
+    p.vaultName = aim.name;
+    p.vaultShared = !aim.personal;
+    p.vaultRefused = aim.refused;
+    const m = offerOf(p);
+    chrome.tabs.sendMessage(tabId, m, { frameId: 0 }).catch(() => {});
+  }
+}
+
 /** Seal + push one put over the existing envelope path; answers the per-mutation result.
  *  `formatVersion` is computed ONCE by the caller and used for BOTH the AD binding and the
  *  wire field (web ItemUpload pattern) — restating it anywhere would let the two diverge
@@ -7037,6 +7361,10 @@ async function putItem(
     const head = await sharedWriteHeadNow(s, vaultId);
     if (head === null || session !== s) return undefined;
     doc = stampLogHead(doc, head);
+  } else {
+    // The personal vault keeps no log: a head an item carried (from a shared vault it was moved or copied from) is
+    // never sealed into it, as the web strips it (web itemhead.ts `stampLogHead` with no head).
+    doc = stampLogHead(doc, null);
   }
   const vk = session.vaultKeys.get(vaultId);
   // A1b: INV-WRITE-KEY (only a key this session holds, i.e. one that opened under the UVK — never a grant seal) and the
@@ -7101,10 +7429,12 @@ function answerMayBeLost(e: unknown): boolean {
 interface LostPut {
   readonly itemId: string;
   readonly mutationId: string;
+  /** The vault the first try was sent to: a login's ids are sent again only into that vault. */
+  readonly vaultId?: string;
 }
 
 /** What a new item's put answers: [lost] is set where its answer was lost (code `cannot_tell`). */
-type NewPutResult = { ok: boolean; code?: SaveErrorCode; error?: string; reason?: string; lost?: LostPut };
+type NewPutResult = { ok: boolean; code?: SaveErrorCode; error?: string; reason?: string; lost?: LostPut; savedIn?: string; savedShared?: boolean; alsoMaybeIn?: { shared: boolean; name?: string } };
 
 /** {@link putItem} of a NEW item under [ids]: its answer, or, where the answer was lost, the `cannot_tell` result. */
 async function putNewItem(ids: LostPut, vaultId: string, doc: ItemDoc, fv: number): Promise<{ readonly landed: MutationResult | undefined } | { readonly lostAnswer: NewPutResult }> {
@@ -7212,28 +7542,34 @@ async function putExisting(target: DecryptedItem, doc: ItemDoc): Promise<{ ok: b
 }
 
 /** `uri` is the stored site uri (H124: `capturedSiteUri` — http stays http); `host` names the item. */
-async function putNewLogin(host: string, username: string, password: string, uri: string, lost?: LostPut): Promise<NewPutResult> {
+async function putNewLogin(host: string, username: string, password: string, uri: string, lost?: LostPut, into?: string): Promise<NewPutResult> {
   if (!session) return { ok: false, code: "locked", error: "locked" };
   if (!session.personalVaultId) return { ok: false, code: "no_personal_vault", error: "no personal vault" }; // A9 review MEDIUM-1
-  // A second try after a lost answer sends the same item (BZ): the first try's item id and mutation id.
-  const ids: LostPut = lost ?? { itemId: crypto.randomUUID(), mutationId: crypto.randomUUID() };
+  // [into]: the vault the banner named (a shared one goes through putItem's write gate); else the personal vault.
+  const vaultId = into ?? session.personalVaultId;
+  // A second try after a lost answer sends the same item (BZ): the first try's item id and mutation id, but only into
+  // the vault the first try was sent to. The server answers a replayed mutation id from its journal without looking at
+  // the vault, so those ids sent into another vault would be answered "applied" while the login sits in the first one:
+  // a send into another vault takes fresh ids and makes a new item there (the first try, if it was taken, stays in its
+  // own vault and shows there at the next sync).
+  const ids: LostPut = lost !== undefined && lost.vaultId === vaultId ? lost : { itemId: crypto.randomUUID(), mutationId: crypto.randomUUID(), vaultId };
   const itemId = ids.itemId;
   const doc: ItemDoc = { type: "login", name: host, login: { username, password, uris: [uri] } };
   // NEW logins seal at the login doc floor (format.ts). G2 added card creation via a SEPARATE
   // card-aware seal (CARD_FORMAT_VERSION); this path is logins-only.
   const owner = session;
-  const p = await putNewItem(ids, owner.personalVaultId, doc, LOGIN_FORMAT_VERSION);
+  const p = await putNewItem(ids, vaultId, doc, LOGIN_FORMAT_VERSION);
   if ("lostAnswer" in p) return p.lostAnswer;
   const r = p.landed;
-  if (!putLanded(r)) return saveFailure(r?.status, r?.reason); // H20: a conflict on a fresh id still LANDED
+  if (!putLanded(r)) return saveFailure(r?.status, r?.reason, vaultId); // H20: a conflict on a fresh id still LANDED
   // Work that outlives a lock: a lock, a sign-out or another account's sign-in while this write was on the
   // wire ended [owner]. The write landed under its account (the next unlock there pulls it); the new login is never
   // added to the session that holds the worker now, which may be another account's.
   if (session !== owner) return { ok: true };
   const rev = r.newItemRev ?? 1; // matchable immediately:
-  owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId: owner.personalVaultId, rev, formatVersion: LOGIN_FORMAT_VERSION, doc }], owner.vaultKeys);
+  owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId, rev, formatVersion: LOGIN_FORMAT_VERSION, doc }], owner.vaultKeys);
   persistSession();
-  await materializeConflictCopy(r, owner.personalVaultId, owner);
+  await materializeConflictCopy(r, vaultId, owner);
   return { ok: true };
 }
 

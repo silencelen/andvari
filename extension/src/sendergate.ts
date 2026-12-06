@@ -77,6 +77,9 @@ export const SENDER_CLASS = {
   allItems: "extension",
   reuseNotice: "extension",
   cardItems: "extension",
+  // Where a new login is saved: listed and chosen from our own pages only; a page never moves the switch.
+  saveVaults: "extension",
+  setSaveVault: "extension",
   fillFromPopup: "extension",
   revealCardField: "extension",
   // A page-side caller could once link only its own host; content.ts no longer sends this at all.
@@ -144,6 +147,8 @@ const REFUSALS: { [K in ExtensionOnly]: Res<K> } = {
   allItems: { locked: true, items: [] },
   reuseNotice: null,
   cardItems: { locked: true, items: [] },
+  saveVaults: { locked: true, offered: false, rows: [], chosen: null, defaultId: null, refused: null },
+  setSaveVault: { ok: false },
   fillFromPopup: { ok: false, code: "not_allowed", error: "not allowed from a page" },
   revealCardField: { ok: false, error: "not allowed from a page" },
   linkUri: { ok: false, error: "not allowed from a page" },

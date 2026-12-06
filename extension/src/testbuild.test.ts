@@ -4,6 +4,7 @@
 // Each build here runs build.mjs itself, in a copy of the extension in a temporary directory (the copy's own dist/).
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,7 +54,7 @@ function writeIgnore(root: string): void {
 /** Runs build.mjs in [dir] with only the given build settings. */
 function build(dir: string, settings: Record<string, string>) {
   const env = { ...process.env };
-  for (const k of ["TESTBUILD", "TARGET", "DEBUG", "UITEST", "CARDFILL", "RELEASE"]) delete env[k];
+  for (const k of ["TESTBUILD", "TARGET", "DEBUG", "UITEST", "CARDFILL", "RELEASE", "CHROMESTORE"]) delete env[k];
   return spawnSync(process.execPath, ["build.mjs"], { cwd: dir, env: { ...env, ...settings }, encoding: "utf8" });
 }
 
@@ -108,7 +109,17 @@ test("TESTBUILD=1 for Firefox: its own add-on id, no update address, the test se
   assert.equal(m.version, plain.version);
   assert.equal(m.version_name, undefined, "Firefox knows no version_name: the description says the commit");
   assert.ok(String(m.description).includes(commit!));
-  assert.deepEqual(m.browser_specific_settings, { gecko: { id: "andvari-dev@andvaripass.com", strict_min_version: plain.browser_specific_settings.gecko.strict_min_version } });
+  // The test build's own add-on id, held by its SHA-256 so no line repeats it; every other key exactly.
+  assert.deepEqual(Object.keys(m.browser_specific_settings), ["gecko"]);
+  const { id: devId, ...devGecko } = m.browser_specific_settings.gecko as Record<string, unknown>;
+  assert.equal(createHash("sha256").update(String(devId)).digest("hex"), "a527f23c4b15fe6cc325060f296471bdec39c30324cd81b67f214efe4abd637c");
+  assert.deepEqual({ gecko: devGecko }, {
+    gecko: {
+      strict_min_version: plain.browser_specific_settings.gecko.strict_min_version,
+      data_collection_permissions: plain.browser_specific_settings.gecko.data_collection_permissions,
+    },
+  });
+  assert.ok(plain.browser_specific_settings.gecko.data_collection_permissions, "the test build declares what the released one does");
   assert.notEqual(m.browser_specific_settings.gecko.id, plain.browser_specific_settings.gecko.id, "never stands in for the released add-on");
   assert.deepEqual(m.host_permissions, (plain.host_permissions as string[]).map((h) => (h === `${LIVE_ORIGIN}/*` ? `${TEST_ORIGIN}/*` : h)));
   assert.ok(!JSON.stringify(m).includes(LIVE_HOST));
@@ -201,4 +212,56 @@ test("the worker of a test build: andvari is refused, the test server typed goes
   const b = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
   assert.match(b, /__ANDVARI_TEST_SERVER__: testBuild \? JSON\.stringify\(TEST_SERVER_ORIGIN\) : "null",/, "every other build folds it away");
   assert.match(b, /plugins: testBuild\s*\?/, "only the test build bundles publicinstance.testserver.ts");
+});
+
+// The Chrome Web Store build (CHROMESTORE): built here the same way, in a copy of the extension.
+test("CHROMESTORE builds the Chrome store build: the store flag on, and no sideload steps in its files", () => {
+  const { dir } = copyOfExtension(false);
+  const r = build(dir, { CHROMESTORE: "1" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!existsSync(join(dir, "dist", "INSTALL.txt")), "the store installs it: no steps to unpack a zip");
+  assert.ok(existsSync(join(dir, "dist", "options.html")) && existsSync(join(dir, "dist", "background.js")));
+  const b = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
+  assert.match(b, /__ANDVARI_CHROME_STORE__: JSON\.stringify\(chromeStore\),/, "the store flag reaches the bundle");
+  // The plain Chrome build keeps its sideload steps.
+  const plain = copyOfExtension(false);
+  assert.equal(build(plain.dir, {}).status, 0);
+  assert.ok(existsSync(join(plain.dir, "dist", "INSTALL.txt")));
+});
+
+test("CHROMESTORE=<n> gives the store build the version <release>.<n>, showing the release's three parts", () => {
+  const plain = plainManifest("manifest.json") as Record<string, any>;
+  const { dir } = copyOfExtension(false);
+  for (const n of ["1", "2"]) {
+    const r = build(dir, { CHROMESTORE: n });
+    assert.equal(r.status, 0, r.stderr);
+    const m = JSON.parse(readFileSync(join(dir, "dist", "manifest.json"), "utf8")) as Record<string, any>;
+    assert.equal(m.version, `${plain.version}.${n}`);
+    assert.equal(m.version_name, plain.version, "Chrome and the store show the release");
+    assert.deepEqual({ ...m, version: plain.version, version_name: undefined }, { ...plain, version_name: undefined }, "nothing else changes");
+  }
+  for (const bad of ["0", "x", "1.1", "65536", "01"]) {
+    const r = build(dir, { CHROMESTORE: bad });
+    assert.notEqual(r.status, 0, bad);
+    assert.match(r.stderr, /CHROMESTORE|fourth version part/, bad);
+  }
+  // The plain Chrome and Firefox builds keep the release's three parts and name no version_name.
+  for (const [settings, file] of [[{}, "manifest.json"], [{ TARGET: "firefox" }, "manifest.firefox.json"]] as const) {
+    assert.equal(build(dir, settings).status, 0);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "dist", "manifest.json"), "utf8")), plainManifest(file));
+  }
+});
+
+test("CHROMESTORE is for the Chrome release build only", () => {
+  const { dir } = copyOfExtension(true);
+  for (const [settings, why] of [
+    [{ CHROMESTORE: "1", TARGET: "firefox" }, "Firefox"],
+    [{ CHROMESTORE: "1", TARGET: "safari" }, "Safari"],
+    [{ CHROMESTORE: "1", TESTBUILD: "1" }, "a test build"],
+    [{ CHROMESTORE: "1", DEBUG: "1" }, "a debug build"],
+  ] as const) {
+    const r = build(dir, settings);
+    assert.notEqual(r.status, 0, why);
+    assert.match(r.stderr, /CHROMESTORE/, why);
+  }
 });

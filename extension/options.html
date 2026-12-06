@@ -298,6 +298,16 @@
            localStorage, so the promise stopped at the tab edge and a forced-Light user still got a
            dark popup beside it. Same mechanism (theme.ts / theme-boot.js stamp <html data-theme>),
            its own store, so the two surfaces agree by choice rather than by accident. -->
+      <!-- Where a new login is saved (decided on 4 December 2026): the default the toolbar popup's switch starts at, kept
+           until changed; setting it also sets the switch. Texts and rows are set by options.ts (renderSaveVault); shown
+           only while andvari is unlocked, and never where saves go through the andvari app. -->
+      <section id="save-vault-section" class="section" aria-labelledby="save-vault-h" hidden>
+        <h2 id="save-vault-h"></h2>
+        <p id="save-vault-help" class="lede"></p>
+        <div id="save-vault-note" class="msg err" role="status" hidden></div>
+        <div id="save-vault-rows" class="vault-rows" role="radiogroup" aria-labelledby="save-vault-h"></div>
+      </section>
+
       <section class="section" aria-labelledby="appearance-h">
         <h2 id="appearance-h">Appearance</h2>
         <p class="lede">

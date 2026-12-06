@@ -20,7 +20,7 @@ test("no build has a default server, and the Safari build fails if the old refer
   assert.ok(read("./serverurl.ts").includes('export const NO_SERVER_ORIGIN = "https://no-server.invalid";'), "a name that can never resolve (RFC 6761)");
   assert.ok(!read("./serverurl.ts").includes("DEFAULT_SERVER_URL"));
   assert.match(build, /if \(left\.length > 0\) throw new Error/);
-  assert.match(build, /if \(target !== "safari"\) cpSync\("INSTALL\.txt"/, "the desktop install notes stay out");
+  assert.match(build, /if \(target !== "safari" && !chromeStore\) cpSync\("INSTALL\.txt"/, "the desktop install notes stay out");
 });
 
 test("in the Safari build, no server chosen means nothing is dialed and no autofill is registered", () => {

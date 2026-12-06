@@ -70,7 +70,8 @@ test("§12.2 rule 4 — a changed password for a shared-vault match is the notic
   assert.ok(cap.includes("const updatable = existing !== undefined && writableItem(existing) ? existing : shared;"));
   assert.ok(cap.includes("updatesItemId: updatable?.itemId ?? null,"));
   const offer = readFileSync(new URL("./saveoffer.ts", import.meta.url), "utf-8");
-  assert.ok(offer.includes("if (sharedLoginNotice(p)) return { parts: slotParts(T.SHARED_LOGIN_NOTICE, named ?? T.A_SHARED_VAULT), primary: T.OK };"), "the shared-login notice, by its line");
+  assert.ok(offer.includes("if (sharedLoginNotice(p)) {"), "the shared-login notice, by its line");
+  assert.ok(offer.includes('return { parts, primary: T.OK, action: "save" };'), "the notice's one button only closes it");
 });
 
 test("§12.2 rule 4 — commitPendingSave refuses a shared-vault update and lands an unnamed match as a NEW personal item", () => {

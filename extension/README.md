@@ -72,7 +72,11 @@ engines' suites; that is the gate for every ship.
 `npm run package` produces both zips, then `scripts/publish-extension.sh` uploads them:
 
 - **Chrome Web Store**, *unlisted* — installable by link, absent from search/browse. Updates
-  auto-install like any store extension.
+  auto-install like any store extension. The store gets its own package,
+  `andvari-extension-chrome-store-<version>.<n>.zip` (`CHROMESTORE` in `build.mjs`): the Chrome
+  build without the self-update banner and its download link, and without `INSTALL.txt`. Its
+  manifest's `version` is `<version>.<n>` and its `version_name` the release's `<version>`; `n`
+  is `CHROME_STORE_PACKAGE` in `package.mjs`, raised by one for each further upload of a release.
 - **Firefox AMO self-distribution** — `web-ext sign` returns a Mozilla-signed `.xpi`. The Firefox
   manifest bakes `browser_specific_settings.gecko.update_url` → the reference instance's
   `/downloads/firefox-updates.json`, which the publish script emits alongside the signed `.xpi`,
@@ -241,9 +245,10 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
   Install shows only the reference-instance warning; autofill *injects* only on granted origins —
   until the broad grant, the dynamic registration is effective nowhere (the vault origins are
   excluded anyway).
-- **Firefox (`manifest.firefox.json`):** MV3 host permissions are **optional-by-default**, and
-  `optional_host_permissions` isn't supported at our `strict_min_version` (126), so ALL patterns —
-  including the default origin — sit in `host_permissions` as user-grantable toggles. First run
+- **Firefox (`manifest.firefox.json`):** MV3 host permissions are **optional-by-default**, so ALL
+  patterns — including the default origin — sit in `host_permissions` as user-grantable toggles
+  (laid out when the floor, 126, had no `optional_host_permissions`; kept as they are at our
+  `strict_min_version`, 140, which Firefox needs to read `data_collection_permissions`). First run
   may hold NO grant at all: the popup detects this (`data-missing-host-grant` hook) and the wave-3
   options page routes the grant.
 - **Why this is release-gated:** the 0.15.0→0.16.0 update *removes* the static all-URLs content

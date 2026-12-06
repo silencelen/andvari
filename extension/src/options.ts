@@ -22,6 +22,7 @@ import { PUBLIC_INSTANCE } from "./publicinstance";
 import * as T from "./copy";
 import { fillApproved } from "./errors";
 import { COUNT_UNKNOWN, FORGET_SECOND_STEP_AFTER_MS, forgetUnsavedLine, unsavedArmStep } from "./unsavedarm";
+import { renderVaultRows } from "./vaultrows";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const e = document.getElementById(id);
@@ -433,7 +434,42 @@ purgeBtn.addEventListener("blur", () => {
   }
 });
 
+/** The default vault for new logins (savevault.ts): listed while andvari is unlocked, never where saves go through the
+ *  andvari app. A default the write gate refuses now is named by its own name, never replaced. */
+async function renderSaveVault(): Promise<void> {
+  const section = el("save-vault-section");
+  let r: Res<"saveVaults"> | undefined;
+  try {
+    r = await send({ type: "saveVaults" });
+  } catch {
+    r = undefined;
+  }
+  if (!r || r.locked || !r.offered) {
+    section.hidden = true;
+    el("save-vault-rows").replaceChildren();
+    return;
+  }
+  el("save-vault-h").textContent = T.DEFAULT_VAULT_LABEL;
+  el("save-vault-help").textContent = T.DEFAULT_VAULT_HELP;
+  const refused = r.refused !== null && r.refused.vaultId === r.defaultId ? r.refused : null;
+  const note = el("save-vault-note");
+  note.hidden = refused === null;
+  note.textContent = refused === null ? "" : refused.name !== null ? fillApproved(T.DEFAULT_VAULT_NOT_WRITABLE, refused.name) : T.DEFAULT_VAULT_NOT_WRITABLE_UNNAMED;
+  renderVaultRows(el("save-vault-rows"), r.rows, r.defaultId, (vaultId) => {
+    void (async () => {
+      try {
+        await send({ type: "setSaveVault", vaultId, asDefault: true });
+      } catch {
+        /* the rows are drawn again from what the worker holds */
+      }
+      await renderSaveVault();
+    })();
+  });
+  section.hidden = false;
+}
+
 renderTheme(readThemePref());
 drawWordmarks(document); // the drawn name in the header (brand.ts)
 void renderCurrent();
 void renderAutofillStatus();
+void renderSaveVault();

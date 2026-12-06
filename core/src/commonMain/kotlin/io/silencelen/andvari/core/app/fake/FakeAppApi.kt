@@ -1752,7 +1752,8 @@ open class FakeAppApi(
                 keep("stored:${v.vaultId}", "${v.name}|$into|${v.lateAdded}|${v.lateChanged}|${v.lateCopied}|${v.deletionsKept}") {
                     io.silencelen.andvari.core.app.MoveStoredNotice(
                         v.vaultId, v.name, s.account.vaults.firstOrNull { it.name == into }?.vaultId, into, v.lateAdded, v.lateChanged, late > 0,
-                        if (late > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_OUTSIDE, v.name, into, v.lateAdded.toString(), v.lateChanged.toString())
+                        if (late > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_OUTSIDE, v.name, into,
+                            io.silencelen.andvari.core.app.countedItems(v.lateAdded), io.silencelen.andvari.core.app.countedItems(v.lateChanged))
                         else io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_OUTSIDE_NOTHING_LATE, v.name, into),
                         v.lateCopied?.let { io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_COPIED, it.toString(), into) },
                         // As the engine: no deletion is carried for now; each one waiting is kept, counted and said.

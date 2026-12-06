@@ -57,9 +57,10 @@ export function textOf(e: Record<string, unknown>): string {
 
 /**
  * Loads the desktop popup (or another page of the extension, [entry]) into a fresh page whose worker answers with
- * [answer]. The page's clock is [clock].now.
+ * [answer]. The page's clock is [clock].now. [build] adds build defines (as build.mjs sets them) and gives the manifest
+ * the page reads; [manifestReads] counts its reads.
  */
-export async function drawPopup(answer: Answer, entry = "../popup.ts") {
+export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { define?: Record<string, string>; manifest?: Record<string, unknown> } = {}) {
   const out = await esbuild.build({
     entryPoints: [new URL(entry, import.meta.url).pathname],
     bundle: true,
@@ -67,8 +68,9 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts") {
     target: "es2022",
     write: false,
     logLevel: "silent",
-    define: { __ANDVARI_TARGET__: JSON.stringify("chrome") },
+    define: { __ANDVARI_TARGET__: JSON.stringify("chrome"), ...build.define },
   });
+  let manifestReads = 0;
   const page = { active: null as unknown };
   const clock = { now: 1_000 };
   const elements = new Map<string, Record<string, unknown>>();
@@ -126,7 +128,10 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts") {
         return answer(msg);
       },
       getURL: (p: string) => `chrome-extension://x/${p}`,
-      getManifest: () => ({ version: "0.0.0" }),
+      getManifest: () => {
+        manifestReads++;
+        return build.manifest ?? { version: "0.0.0" };
+      },
       onMessage: { addListener: () => undefined },
       openOptionsPage: () => undefined,
       connect: () => ({ onMessage: { addListener: () => undefined }, onDisconnect: { addListener: () => undefined }, postMessage: () => undefined, disconnect: () => undefined }),
@@ -168,6 +173,10 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts") {
     settle,
     clock,
     page,
+    /** How many times the page read its manifest. */
+    manifestReads: () => manifestReads,
+    /** Every element the page reached by its id, by id. */
+    reached: () => [...elements.keys()],
     /** The page's intervals still running. */
     liveIntervals: () => intervals.filter((i) => !i.cleared),
     dispose: () => {

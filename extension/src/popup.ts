@@ -12,6 +12,7 @@ import { CARD_MOVE_NOT_FOLLOWED_TITLE, CARD_RECORD_DAMAGED_TITLE, CARD_REFUSED_K
 import { bioUnlockErrorCopy, CARD_COPY_FAILED, CARD_DUPLICATE_FIELDS, cardFillOffLine, CARD_MIXED_FORMS, CARD_NO_FRAME_ORIGIN, CARD_PAGE_FORM, cardFillErrorCopy, cardProviderNotAllowedCopy, CLIPBOARD_FAILED, CONFIRM_SERVER_FIRST, enrollBioErrorCopy, enrollErrorCopy, fillErrorCopy, lockNoticeCopy, pinUnlockErrorCopy, QUICK_UNLOCK_NOT_CONFIRMED, QUICK_UNLOCK_NOT_UPDATED, revealErrorCopy, SESSION_NOT_SAVED, timerNoticeLine, TOTP_ADDED, totpAddErrorCopy, UNREACHABLE, unlockErrorCopy, waitingGrantsLine } from "./errors";
 import * as T from "./copy";
 import { fillApproved } from "./errors";
+import { renderVaultRows } from "./vaultrows";
 import { ACCOUNT_REMEMBERED, FORGET_EARLIER_CONFIRM, FORGET_EARLIER_CONFIRM_BUTTON, FORGET_EARLIER_DONE, FORGET_EARLIER_FAILED, FORGET_EARLIER_NOT_OFFERED, FORGET_EARLIER_OFFER, FORGET_EARLIER_OPEN, FORGET_EARLIER_READ_FIRST } from "./errors";
 import { capturesLostLine, COUNT_UNKNOWN, FORGET_SECOND_STEP_AFTER_MS, forgetUnsavedLine, unsavedArmStep, unsavedCapturesLine } from "./unsavedarm";
 import { wrongVaultLine } from "./itemhome";
@@ -23,7 +24,7 @@ import { PUBLIC_INSTANCE } from "./publicinstance";
 import { masterPasswordLabel } from "./trustgate";
 import { offerDownloadUrl } from "./updateoffer";
 import { BROAD_ORIGIN_PATTERN, shouldRouteToOptions } from "./grantflow";
-import { BUILD_TARGET } from "./buildtarget";
+import { BUILD_TARGET, selfUpdateChannelAllowed } from "./buildtarget";
 import { CARD_FILL } from "./cardfillflag";
 import { fillDestination } from "./cardrelease";
 import { askAppServerDetailed, IOS_APP_BUNDLE_ID, nativeSender } from "./appserver";
@@ -117,7 +118,7 @@ function bioLabel(): string {
  *  reveals and hides the enroll/unlock buttons. Two things it said nothing about, each of which
  *  makes the ceremony impossible rather than merely likely to fail — and both of which surfaced as
  *  "Setup was cancelled — try again when you're ready.", forever, on every retry:
- *   - extension-page WebAuthn support (Firefox needs 150+, while manifest.firefox.json admits 126);
+ *   - extension-page WebAuthn support (Firefox needs 150+, while manifest.firefox.json admits 140);
  *   - the RP host permission, which can be runtime-withheld (Chrome "site access: on click",
  *     Firefox optional-by-default) and which the SW's ceremony broker now probes for the same
  *     reason. A capability that cannot work must not be offered. */
@@ -190,6 +191,8 @@ function showView(unlocked: boolean): void {
     stopTotp();
     el("grants-waiting").hidden = true; // unlocked-session chrome — refresh() re-derives it
     el("wrong-vault").hidden = true; // A1b: likewise
+    el("save-vault").hidden = true; // the switch is unlocked-only; its rows go with the lock
+    el("save-vault-rows").replaceChildren();
     el("qu-offer").hidden = true; // quick-unlock offer/enroll are unlocked-only chrome (spec 01 §8.4)
     el("qu-enroll").hidden = true;
     el("qu-settings").hidden = true;
@@ -320,6 +323,13 @@ async function renderUpdate(): Promise<void> {
   const banner = el("update");
   const quiet = el("update-quiet");
   const link = el<HTMLAnchorElement>("update-link");
+  // A build updated by its store (Safari, the Chrome Web Store build) shows no banner and no download link.
+  if (!selfUpdateChannelAllowed()) {
+    banner.hidden = true;
+    quiet.hidden = true;
+    link.hidden = true;
+    return;
+  }
   const r = await ask({ type: "updateStatus" });
   if (!r || !r.latest) {
     banner.hidden = true;
@@ -654,6 +664,7 @@ async function loadUnlocked(): Promise<void> {
     siteLabel.hidden = true;
     siteList.hidden = true;
   }
+  void renderSaveVault();
   const all = await ask({ type: "allItems" });
   if (!all || all.locked) return relocked();
   const n = all.items.length;
@@ -692,6 +703,29 @@ async function loadUnlocked(): Promise<void> {
   startTotp();
   // Safari on iOS: no focus on the search field. It would raise the keyboard over the list the moment it appears.
   if (BUILD_TARGET !== "safari") el<HTMLInputElement>("search").focus();
+}
+
+/** The switch of the vault a new login is saved in (savevault.ts): the rows, the chosen one, and the note when the write
+ *  gate refuses the switch's vault or the default, by that vault's own name. Hidden where saves go through the app. */
+async function renderSaveVault(): Promise<void> {
+  const box = el("save-vault");
+  const r = await ask({ type: "saveVaults" });
+  if (!r || r.locked || !r.offered) {
+    box.hidden = true;
+    el("save-vault-rows").replaceChildren();
+    return;
+  }
+  el("save-vault-label").textContent = T.SAVE_IN;
+  const note = el("save-vault-note");
+  note.hidden = r.refused === null;
+  note.textContent = r.refused === null ? "" : r.refused.name !== null ? fillApproved(T.DEFAULT_VAULT_NOT_WRITABLE, r.refused.name) : T.DEFAULT_VAULT_NOT_WRITABLE_UNNAMED;
+  renderVaultRows(el("save-vault-rows"), r.rows, r.chosen, (vaultId) => {
+    void (async () => {
+      await ask({ type: "setSaveVault", vaultId });
+      await renderSaveVault();
+    })();
+  });
+  box.hidden = false;
 }
 
 /** The worker's card offer for the active tab, as the popup keeps it (nothing fillable when it did not answer). */

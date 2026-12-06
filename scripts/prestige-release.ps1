@@ -77,7 +77,7 @@ param(
     [string]$Commit,
 
     # Public download origin. Same value the clients pin as the default origin.
-    [string]$BaseUrl = 'https://andvari.monahanhosting.com',
+    [string]$BaseUrl = 'https://vault.andvaripass.com',
 
     # signtool.exe is frequently NOT on PATH (it lives in the Windows SDK bin dir). Preflight
     # requires it on PATH per the ceremony, but accepts an explicit path instead.

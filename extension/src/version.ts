@@ -1,7 +1,8 @@
 /**
  * Semver-ish comparison for the extension's self-update check. Versions are the three-part
  * strings the ×3 drift-guard (package.mjs) keeps in lockstep across manifest.json /
- * manifest.firefox.json / package.json, e.g. "0.8.0".
+ * manifest.firefox.json / package.json, e.g. "0.8.0"; the Chrome Web Store build alone is four parts,
+ * "<release>.<n>" (storeversion.ts), and compares past the release's three the same way.
  *
  * Deliberately conservative: ANY malformed input returns false, so a garbled, truncated, or
  * hostile /downloads/manifest.json can never nag the user to "update" to nonsense. Missing

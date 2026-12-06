@@ -453,7 +453,8 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
             val (added, changed) = lateOf(v, id, run)
             val target = run.newVaultId
             val canCopy = added + changed > 0 && target != null && v.content.vaultsForNewItems().any { it.vaultId == target }
-            val line = if (added + changed > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_OUTSIDE, oldName, newName, added.toString(), changed.toString())
+            val line = if (added + changed > 0) io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_OUTSIDE, oldName, newName,
+                io.silencelen.andvari.core.app.countedItems(added), io.silencelen.andvari.core.app.countedItems(changed))
                 else io.silencelen.andvari.core.app.CopyLine.of(CopyKey.MOVE_STORED_OUTSIDE_NOTHING_LATE, oldName, newName)
             val copiedLine = lateCopied[id]
             val carried = run.deletionsCarried

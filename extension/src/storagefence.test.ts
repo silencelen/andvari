@@ -133,8 +133,9 @@ test("A16: every storage.session write in the worker goes through the seal or th
     const keys = [...arg.matchAll(/\[\s*([A-Za-z_]+)\s*\]\s*:/g)].map((k) => k[1]!);
     assert.ok(keys.length > 0, l.trim());
     // kFork: the per-origin `forkSeen` marker. LOST_KEY: `capturesLost`, the number of
-    // captures a lock nobody was asked about deleted (design §4.4).
-    for (const k of keys) assert.ok(["NKEY", "kQuiet", "kLast", "kFork", "LOST_KEY"].includes(k), `plainSession.set writes ${k}, which is not in the plain inventory`);
+    // captures a lock nobody was asked about deleted (design §4.4). SAVE_SWITCH_KEY: `saveVault`, the toolbar popup's
+    // switch of the vault a new login is saved in.
+    for (const k of keys) assert.ok(["NKEY", "kQuiet", "kLast", "kFork", "LOST_KEY", "SAVE_SWITCH_KEY"].includes(k), `plainSession.set writes ${k}, which is not in the plain inventory`);
   }
   assert.equal((bg.match(/plainSession\s*\.\s*set\(/g) ?? []).length, plainSets.length, "one plain write per line");
   // Every write through the seal names a sealed kind, as a literal.

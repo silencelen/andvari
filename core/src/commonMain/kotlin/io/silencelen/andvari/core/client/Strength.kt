@@ -36,7 +36,7 @@ object Strength {
     /** F31 advisory (never blocks): shown when [estimateStrength] falls below the raw
      *  length × class proxy, i.e. the password is mostly a repeated block or a run. */
     const val PATTERN_WARNING =
-        "This repeats a short pattern, so it is weaker than its length suggests — a few unrelated words are stronger than one block twice."
+        "This repeats a short pattern, so it's weaker than its length suggests. A few unrelated words are stronger than one block repeated."
 
     /** F31: the master-password gate is the PRE-pattern proxy on purpose (class KDoc). */
     fun meetsMasterPasswordFloor(pw: String): Boolean = entropyProxyScore(pw) >= MASTER_PW_MIN_SCORE

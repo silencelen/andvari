@@ -182,3 +182,15 @@ tasks.withType<Test>().configureEach {
         .withPropertyName("andvariTestVectors")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
+
+// checkIphoneReleaseWording: the iPhone's release refuses while a line it can draw still waits for its approved words
+// (a key of the shared code that awaits them, or an outcome with no words), and lists each one. It walks the shared
+// code's compiled lines (IphoneReleaseWording in jvmTest). A release check only: neither `check` nor a test task
+// depends on it; the iPhone's store build runs it.
+tasks.register<JavaExec>("checkIphoneReleaseWording") {
+    group = "verification"
+    description = "Refuses while the iPhone can draw a line that waits for its approved words, and lists each one."
+    val test = kotlin.jvm().compilations.getByName("test")
+    classpath = files(test.output.allOutputs, test.runtimeDependencyFiles ?: files())
+    mainClass.set("io.silencelen.andvari.core.iphone.IphoneReleaseWordingKt")
+}

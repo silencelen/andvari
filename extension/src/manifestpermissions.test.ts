@@ -4,6 +4,7 @@
 // manifest.firefox.json) and what the Safari build already needed before its card-fill rework (manifest.safari.json:
 // nativeMessaging, for the andvari app's handler). Adding one means adding it here, in the same change.
 import { strict as assert } from "node:assert";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
@@ -53,10 +54,29 @@ test("each manifest asks for no permission beyond the ones listed here", () => {
 });
 
 // Firefox before 126 reports no origin for a message from a frame, so card fill there fills no card into a payment
-// frame. The add-on installs on no Firefox older than that.
-test("the Firefox add-on installs only on Firefox 126 or later, where every frame reports its origin", () => {
+// frame; Firefox reads the add-on's data collection declaration from 140 on (Firefox for Android from 142). The add-on
+// installs on no Firefox older than 140, where every frame reports its origin and the browser shows what it collects.
+test("the Firefox add-on installs only on Firefox 140 or later, where every frame reports its origin", () => {
   const gecko = (manifest("manifest.firefox.json").browser_specific_settings as { gecko: Record<string, unknown> }).gecko;
-  assert.equal(gecko.strict_min_version, "126.0");
+  assert.equal(gecko.strict_min_version, "140.0");
+});
+
+// Mozilla signs a new add-on only with a data collection declaration, and every later version keeps it. The extension
+// sends the server what signs a person in, and their email address.
+test("the Firefox add-on declares the data it sends: what signs a person in, and what names them", () => {
+  const gecko = (manifest("manifest.firefox.json").browser_specific_settings as { gecko: Record<string, unknown> }).gecko;
+  // The add-on's id never changes (a changed id is a new add-on: every install would stop updating). It is pinned by its
+  // SHA-256, so the test holds it without repeating it; every other key is pinned as it is.
+  const { id, ...rest } = gecko;
+  assert.equal(createHash("sha256").update(String(id)).digest("hex"), "51ec53fecef6afdbc359301e6c0e77960cd109e1e69dce3bc09b13b1aba2f3fb");
+  assert.deepEqual(rest, {
+    strict_min_version: "140.0",
+    update_url: "https://vault.andvaripass.com/downloads/firefox-updates.json",
+    data_collection_permissions: { required: ["authenticationInfo", "personallyIdentifyingInfo"] },
+  });
+  for (const file of ["manifest.json", "manifest.safari.json"]) {
+    assert.ok(!JSON.stringify(manifest(file)).includes("data_collection_permissions"), `${file}: a Firefox key only`);
+  }
 });
 
 test("the frame tree is not asked for: card fill reads each frame's ancestor origins instead", () => {

@@ -15,10 +15,25 @@ test("verify.sh and CI run the packaging's checks", () => {
 test("the check builds every target as it ships and applies the cap, without the release gate or a zip", () => {
   const pkg = read("../package.mjs");
   assert.match(pkg, /const check = process\.argv\.includes\("--check"\);/);
-  assert.match(pkg, /for \(const target of check \? \["firefox", "safari", "chrome"\] : \["firefox", "chrome"\]\) \{/);
-  // As each target ships: the environment's CARDFILL is not passed to a checked build.
+  assert.match(pkg, /for \(const target of check \? \["firefox", "safari", "chrome-store", "chrome"\] : \["firefox", "chrome-store", "chrome"\]\) \{/);
+  // As each target ships: the environment's CARDFILL is not passed to a checked build, and only the Chrome store
+  // build is built with CHROMESTORE, whatever the environment holds.
   assert.match(pkg, /const \{ CARDFILL: _cardFill, \.\.\.defaultEnv \} = process\.env;/);
-  assert.match(pkg, /env: \{ \.\.\.\(check \? defaultEnv : process\.env\), RELEASE: "1", TARGET: target === "chrome" \? "" : target \},/);
+  assert.match(pkg, /const \{ CHROMESTORE: _store, \.\.\.base \} = check \? defaultEnv : process\.env;/);
+  assert.match(pkg, /env: \{ \.\.\.base, RELEASE: "1", TARGET: target\.startsWith\("chrome"\) \? "" : target, \.\.\.\(target === "chrome-store" \? \{ CHROMESTORE: String\(CHROME_STORE_PACKAGE\) \} : \{\}\) \},/);
+});
+
+test("the store package's fourth version part is set in one place, and the package must be that release's", () => {
+  const pkg = read("../package.mjs");
+  assert.equal(pkg.match(/CHROME_STORE_PACKAGE = /g)?.length, 1, "one place");
+  assert.match(pkg, /^const CHROME_STORE_PACKAGE = [1-9]\d*;$/m);
+  assert.equal(pkg.match(/CHROMESTORE: String\(/g)?.length, 1, "passed to the store build only");
+  // Checked on the built manifest, before the check moves on and before anything is zipped.
+  const refuse = pkg.indexOf("const storeProblem = chromeStoreVersionProblem(JSON.parse(readFileSync(\"dist/manifest.json\", \"utf8\")), version, CHROME_STORE_PACKAGE);");
+  assert.ok(refuse > -1);
+  assert.ok(pkg.indexOf("if (storeProblem !== null) throw new Error(storeProblem);") > refuse);
+  assert.ok(refuse < pkg.indexOf("if (check) {") && refuse < pkg.indexOf('execFileSync("zip"'));
+  assert.match(pkg, /const zip = `artifacts\/andvari-extension-\$\{target\}-\$\{target === "chrome-store" \? chromeStoreVersion\(version, CHROME_STORE_PACKAGE\) : version\}\.zip`;/);
   const cap = pkg.indexOf("if (contentSize > CONTENT_JS_CAP) {");
   const skip = pkg.indexOf("if (check) {");
   assert.ok(cap > -1 && skip > cap, "the cap is applied to every checked build before it moves on");

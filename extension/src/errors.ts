@@ -553,8 +553,9 @@ export const SAVE_SENT_TO_APP = "Sent to andvari. Open the app to finish saving.
  *  The in-page toast after the save, in place of "Saved to the hoard." It names no account (the page reads the toast). */
 export const SAVED_IN_OTHER_ACCOUNT = "Saved, in the andvari account that was open when you chose Save. The account open now doesn't have it.";
 
-/** Approved wording: a save refused, `shared_vault` (§12.2 rule 4: the extension writes only to the personal vault). */
-export const SAVE_SHARED_VAULT = "This login is in a shared vault. Update it in the andvari app.";
+/** Approved wording: a save refused, `shared_vault`: a shared vault the write gate refuses at the press (an update of a
+ *  login there, a new login aimed there, or a card). */
+export const SAVE_SHARED_VAULT = "A shared vault won't take this change from this browser.";
 /** Approved wording (the released extension's own words): Safari on iOS, a save refused because the andvari app has no account signed in. */
 export const SAVE_APP_NO_ACCOUNT = "Could not save — open the andvari app and sign in first.";
 /** Approved wording (the released extension's own words): Safari on iOS, a save refused because the andvari app did not answer. */
@@ -568,9 +569,10 @@ export const SAVE_CONFLICT_KEPT_BOTH = "Saved — this login also changed elsewh
 export const SAVE_REJECTED_ATTACHMENT = "The server refused this save — an attachment it references is no longer there. Remove that attachment, then save again.";
 /**
  * PLACEHOLDER: a save of a new login or card whose answer from the server was lost: it may be saved. Must say: andvari
- * can't tell whether it was saved; saving again sends the same item, so it is never saved twice. Never "could not save".
+ * can't tell whether it was saved; saving again into the same vault sends the same item, so it is never saved twice there.
+ * Never "could not save".
  */
-export const SAVE_CANNOT_TELL = "andvari can't tell whether this was saved: the server's answer didn't arrive. Save again: andvari sends the same item, so it is never saved twice.";
+export const SAVE_CANNOT_TELL = "andvari can't tell whether this was saved: the server's answer didn't arrive. Save again: if it goes to the same vault, andvari sends the same item, so it is never saved twice there.";
 /**
  * PLACEHOLDER: a save the server refused as `rejected` because the account is full (`quota_exceeded`). Must say: the
  * server refused it because the account has no room left; saving again won't help until space is freed (or the
@@ -604,7 +606,7 @@ export const SAVE_FAILED = "Could not save — try again.";
 export function saveErrorCopy(code: SaveErrorCode | undefined, reason?: string): string {
   switch (code) {
     case "shared_vault":
-      // §12.2 rule 4: the extension writes only to the personal vault.
+      // A shared vault the write gate refuses now: nothing was written there.
       return SAVE_SHARED_VAULT;
     case "server_fork":
       // §4.4 "A fork stops traffic, not reading": nothing is written while the server's identity is in doubt.
