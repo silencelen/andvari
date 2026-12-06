@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.ExtensionAvailability
 import io.silencelen.andvari.core.app.ExtensionGate
 import io.silencelen.andvari.core.app.ExtensionUnlock
+import io.silencelen.andvari.core.app.PasskeyAnswer
 import io.silencelen.andvari.core.app.SaveNotQueued
 import io.silencelen.andvari.core.iphone.IphoneSentences
 
@@ -74,5 +75,21 @@ object IosExtensionWords {
         SaveNotQueued.NOT_TAKEN -> CopyKey.SAVE_NOT_KEPT_NOT_TAKEN
         SaveNotQueued.QUEUE_FULL -> CopyKey.SAVE_NOT_KEPT_QUEUE_FULL
         SaveNotQueued.FAULT -> CopyKey.SAVE_NOT_KEPT_FAULT
+    }
+
+    /**
+     * The sentence for how making a passkey ended, by its [answer]: an excluded, an unsupported and a not kept passkey
+     * each have one (not kept says the same whatever kept it from being kept); a made passkey needs none, and a malformed
+     * request is cancelled with none.
+     */
+    fun of(answer: PasskeyAnswer): String? = key(answer)?.let { IphoneSentences.key(it).shown() }
+
+    /** The key of the shared copy whose sentence [of] says for [answer]; null where it says none. */
+    fun key(answer: PasskeyAnswer): CopyKey? = when (answer) {
+        PasskeyAnswer.MADE -> null
+        PasskeyAnswer.EXCLUDED -> CopyKey.PASSKEY_NOT_MADE_EXCLUDED
+        PasskeyAnswer.NOT_SUPPORTED -> CopyKey.PASSKEY_NOT_MADE_NOT_SUPPORTED
+        PasskeyAnswer.NOT_KEPT -> CopyKey.PASSKEY_NOT_MADE_NOT_KEPT
+        PasskeyAnswer.INVALID -> null
     }
 }

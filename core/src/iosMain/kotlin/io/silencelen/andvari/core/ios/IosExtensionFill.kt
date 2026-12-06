@@ -7,6 +7,8 @@ import io.silencelen.andvari.core.app.ExtensionUnlock
 import io.silencelen.andvari.core.app.FillCard
 import io.silencelen.andvari.core.app.FillCredential
 import io.silencelen.andvari.core.app.FillLogin
+import io.silencelen.andvari.core.app.PasskeyAnswer
+import io.silencelen.andvari.core.app.PasskeyMade
 import io.silencelen.andvari.core.app.SaveNotQueued
 import io.silencelen.andvari.core.app.SaveQueued
 import io.silencelen.andvari.core.client.passkey.PasskeyGetOutcome
@@ -27,12 +29,19 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 class IosPasskeyAssertion internal constructor(val credentialId: String, val authenticatorData: String, val signature: String, val userHandle: String)
 
 /**
+ * How making a passkey ended, for the system ([IosExtensionFill.makePasskey]): [answer] says which; for [PasskeyAnswer.MADE]
+ * the credential id and the attestation object are set, each as STANDARD base64 with padding; for
+ * [PasskeyAnswer.NOT_KEPT] [reason] is set. Never the private key.
+ */
+class IosPasskeyMade internal constructor(val answer: PasskeyAnswer, val reason: SaveNotQueued?, val credentialId: String?, val attestationObject: String?)
+
+/**
  * The fill of the iPhone's AutoFill extension and the Safari extension's native handler, by the new path's rules: the
  * shared [ExtensionFill] over the record the app hands its extensions, the fill snapshot and the save queue in the App
  * Group, and the Face ID key wrap. It holds no token, takes no transport and sends nothing; it never writes the record,
  * never writes or deletes the fill snapshot, and never destroys a platform key (all of that is [ExtensionFill]'s). What it
- * writes to the App Group is new entries of the save queue and of the queue of uses, each sealed to the account's
- * published key.
+ * writes to the App Group is new entries of the save queue, of the queue of uses and of the waiting passkeys, each sealed
+ * to the account's published key.
  *
  * COMPILED, NEVER RUN: everything here compiles for both iPhone targets on Linux against Apple's interfaces; nothing of
  * it has been linked or run.
@@ -53,11 +62,24 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
     @Throws(CancellationException::class)
     suspend fun unlockNaming(name: String): ExtensionUnlock = fill.unlockNaming(name)
 
+    /**
+     * As [unlock], before a passkey is made for the site id [rpId]: the Face ID prompt names the site, cut to one short
+     * line, and a site id with nothing left to show is refused before any prompt ([ExtensionFill.unlockToMakePasskey]).
+     */
+    @Throws(CancellationException::class)
+    suspend fun unlockToMakePasskey(rpId: String): ExtensionUnlock = fill.unlockToMakePasskey(rpId)
+
     /** The sentence to say for a refused [gate] ([IosExtensionWords]). */
     fun wordsForGate(gate: ExtensionGate): String = IosExtensionWords.of(gate)
 
     /** The sentence to say for an unlock's answer; null where it needs none ([IosExtensionWords]). */
     fun wordsForUnlock(unlock: ExtensionUnlock): String? = IosExtensionWords.of(unlock)
+
+    /**
+     * The sentence to say for how making a passkey ended ([IosExtensionWords]): one for an excluded, an unsupported and a
+     * not kept answer (the same whatever kept it from being kept); null for a made passkey and for a malformed request.
+     */
+    fun wordsForPasskey(made: IosPasskeyMade): String? = IosExtensionWords.of(made.answer)
 
     /** The sentence to say for an availability; null while a fill may start ([IosExtensionWords]). */
     fun wordsForAvailability(availability: ExtensionAvailability): String? = IosExtensionWords.of(availability)
@@ -110,6 +132,58 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
     }
 
     /**
+     * Make a passkey for the site [rpId] and keep it, sealed, for the app ([ExtensionFill.makePasskey]); answer the site
+     * only with a [PasskeyAnswer.MADE] answer, which comes once the passkey is written. Every byte value, in and out, is
+     * STANDARD base64 with padding: the [userHandle], the [excluded] credential ids and the [clientDataHash]; a value that
+     * does not decode is [PasskeyAnswer.INVALID]. [acceptsEs256] is whether the site offers ES256 (COSE -7), the one
+     * algorithm this client makes: the list handed on is -7 alone when it does and empty when it does not, so the caller
+     * builds no list of numbers. [userVerified] is whether this extension's own prompt verified the person for this
+     * request; [site] is the page's address when the system gives one. Null while not open. Anything thrown is
+     * [PasskeyAnswer.NOT_KEPT] with [SaveNotQueued.FAULT]: a Kotlin exception that reaches Swift ends the extension's
+     * process.
+     */
+    fun makePasskey(
+        rpId: String,
+        rpName: String?,
+        userHandle: String,
+        userName: String,
+        userDisplayName: String?,
+        acceptsEs256: Boolean,
+        excluded: List<String>,
+        clientDataHash: String,
+        userVerified: Boolean,
+        site: String?,
+    ): IosPasskeyMade? = try {
+        made(rpId, rpName, userHandle, userName, userDisplayName, if (acceptsEs256) listOf(ES256) else emptyList(), excluded, clientDataHash, userVerified, site)
+    } catch (t: Throwable) {
+        IosPasskeyMade(PasskeyAnswer.NOT_KEPT, SaveNotQueued.FAULT, null, null)
+    }
+
+    private fun made(
+        rpId: String,
+        rpName: String?,
+        userHandle: String,
+        userName: String,
+        userDisplayName: String?,
+        algorithms: List<Long>,
+        excluded: List<String>,
+        clientDataHash: String,
+        userVerified: Boolean,
+        site: String?,
+    ): IosPasskeyMade? {
+        val invalid = IosPasskeyMade(PasskeyAnswer.INVALID, null, null, null)
+        val handle = standardBytes(userHandle) ?: return invalid
+        val hash = standardBytes(clientDataHash) ?: return invalid
+        val exclude = excluded.map { standardBytes(it) ?: return invalid }
+        val out = fill.makePasskey(rpId, rpName, handle, userName, userDisplayName, algorithms, exclude, hash, userVerified, site) ?: return null
+        return when (out) {
+            is PasskeyMade.Made -> IosPasskeyMade(PasskeyAnswer.MADE, null, standard(out.credentialId), standard(out.attestationObject))
+            is PasskeyMade.NotKept -> IosPasskeyMade(PasskeyAnswer.NOT_KEPT, out.reason, null, null)
+            else -> IosPasskeyMade(out.answer, null, null, null)
+        }
+    }
+
+    /**
      * Queue a login the system asked this extension to save: sealed to the account's published key, an entry of its own,
      * for the app to show and import at its next unlock ([ExtensionFill.queueSave]). Needs no unlock and sends nothing.
      */
@@ -134,6 +208,9 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
     companion object {
         /** What a queued save names as where it was caught, as the extensions have always named it. */
         private const val SOURCE = "autofill"
+
+        /** The COSE id of ES256, the one passkey algorithm this client makes. */
+        private const val ES256 = -7L
 
         @OptIn(ExperimentalEncodingApi::class)
         private fun standard(bytes: ByteArray): String = Base64.Default.encode(bytes)
@@ -200,10 +277,11 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
             val snapshot = layout.fillSnapshotPath ?: return null
             val saves = layout.saveQueueDir ?: return null
             val uses = layout.useQueueDir ?: return null
-            return runCatching { built(layout, record, snapshot, saves, uses) }.getOrNull()
+            val passkeys = layout.passkeyQueueDir ?: return null
+            return runCatching { built(layout, record, snapshot, saves, uses, passkeys) }.getOrNull()
         }
 
-        private fun built(layout: IosAppLayout, record: String, snapshot: String, saves: String, uses: String): IosExtensionFill {
+        private fun built(layout: IosAppLayout, record: String, snapshot: String, saves: String, uses: String, passkeys: String): IosExtensionFill {
             val crypto = createCryptoProvider()
             return IosExtensionFill(
                 ExtensionFill(
@@ -214,6 +292,7 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
                     wrap = IosAppSeam.extensionFaceIdKeyWrap(layout, crypto, IosHostChoices::faceIdWords),
                     clocks = IosClocks,
                     uses = FileSaveQueue(uses),
+                    passkeys = FileSaveQueue(passkeys),
                 ),
             )
         }

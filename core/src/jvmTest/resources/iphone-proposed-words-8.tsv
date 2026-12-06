@@ -1,0 +1,5 @@
+PASSKEY_MAKE_UNLOCK	Unlock andvari to create a passkey for “{0}”
+ios.NSFaceIDUsageDescription	andvari uses Face ID to unlock your vault before it fills a password, signs you in with a passkey or creates a passkey.
+PASSKEY_NOT_MADE_EXCLUDED	andvari already has a passkey for your account on this site, so no new one was created.
+PASSKEY_NOT_MADE_NOT_SUPPORTED	andvari can't create the kind of passkey this site asks for, so none was created.
+PASSKEY_NOT_MADE_NOT_KEPT	No passkey was created, and the site wasn't given one: andvari can't keep a new passkey on this phone right now. Open andvari, sign in or unlock if it asks, then try again.

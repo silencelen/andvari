@@ -20,6 +20,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         /// and a credential id the system named the passkey; without them the list is shown, its passkeys first, and
         /// `allowed` holds the credential ids the site accepts (empty: any).
         case passkey(itemId: String?, credentialId: Data?, rpId: String, clientDataHash: Data, allowed: [Data])
+        /// A site asks for a new passkey for the site id `rpId` and the account `userName` with the handle `userHandle`,
+        /// answered with the request's own `clientDataHash`. `acceptsEs256` says whether the site offers ES256, and
+        /// `excluded` holds the credential ids the site names as already its own (empty when it names none).
+        case passkeyRegistration(rpId: String, userName: String, userHandle: Data, clientDataHash: Data, acceptsEs256: Bool, excluded: [Data])
     }
 
     private static let log = Logger(subsystem: "io.silencelen.andvari.autofill", category: "save")
@@ -109,6 +113,29 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             oneTimeCode = credentialRequest.type == .oneTimeCode
         }
         mode = .single(recordIdentifier: record, oneTimeCode: oneTimeCode)
+    }
+
+    /// The person picked andvari to create a passkey for a site. The request's values are kept for after the unlock, the
+    /// way a passkey sign-in keeps its own; the passkey is made only once this view's own unlock has opened the fill.
+    /// A request that is not a passkey request is refused before any prompt.
+    override func prepareInterface(forPasskeyRegistration registrationRequest: any ASCredentialRequest) {
+        guard let request = registrationRequest as? ASPasskeyCredentialRequest,
+              let identity = request.credentialIdentity as? ASPasskeyCredentialIdentity else {
+            fail(.failed)
+            return
+        }
+        var excluded: [Data] = []
+        if #available(iOS 18.0, *) {
+            excluded = request.excludedCredentials?.map(\.credentialID) ?? []
+        }
+        mode = .passkeyRegistration(
+            rpId: identity.relyingPartyIdentifier,
+            userName: identity.userName,
+            userHandle: identity.userHandle,
+            clientDataHash: request.clientDataHash,
+            acceptsEs256: request.supportedAlgorithms.contains { $0.rawValue == -7 },
+            excluded: excluded
+        )
     }
 
     override func prepareInterfaceForExtensionConfiguration() {
@@ -261,11 +288,22 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             show(Self.absentLine)
             return
         }
+        // Making a passkey asks with a prompt that names the site id; every other request asks the plain unlock.
+        let makeFor: String?
+        if case let .passkeyRegistration(rpId, _, _, _, _, _) = mode {
+            makeFor = rpId
+        } else {
+            makeFor = nil
+        }
         unlocking = Task { @MainActor [weak self] in
             guard let self else { return }
             let result: ExtensionUnlock
             do {
-                result = try await vault.unlock()
+                if let makeFor {
+                    result = try await vault.unlockToMakePasskey(rpId: makeFor)
+                } else {
+                    result = try await vault.unlock()
+                }
             } catch {
                 // A cancellation from the core ends the request as the person's cancel, never as a fill.
                 fail(.userCanceled)
@@ -325,6 +363,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 logins = vault.logins(hosts: hosts)
                 showList(anyLogin: !logins.isEmpty)
             }
+        case .passkeyRegistration:
+            completeRegistration()
         case .notKept:
             // The page of a save that was not kept never unlocks, so it never comes here.
             break
@@ -425,6 +465,56 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             authenticatorData: authenticatorData,
             credentialID: credentialID
         ))
+    }
+
+    /// Make the passkey the registration request asks for and answer the site with it. The core answers with a
+    /// credential only once the new passkey is kept, sealed, for the app; it sets the user-verified flag from `open`,
+    /// which only this view's own unlock sets. Every byte value crosses as standard base64. A passkey that was not made
+    /// says why on the page with Cancel only; a malformed request, or an answer that does not decode, is cancelled.
+    private func completeRegistration() {
+        guard !finished else { return }
+        guard open, let vault, case let .passkeyRegistration(rpId, userName, userHandle, clientDataHash, acceptsEs256, excluded) = mode else {
+            fail(.failed)
+            return
+        }
+        // The system hands no site name, no display name and no page address for a registration.
+        guard let made = vault.makePasskey(
+            rpId: rpId,
+            rpName: nil,
+            userHandle: userHandle.base64EncodedString(),
+            userName: userName,
+            userDisplayName: nil,
+            acceptsEs256: acceptsEs256,
+            excluded: excluded.map { $0.base64EncodedString() },
+            clientDataHash: clientDataHash.base64EncodedString(),
+            userVerified: open,
+            site: nil
+        ) else {
+            fail(.failed)
+            return
+        }
+        if let credentialId = made.credentialId,
+           let attestationObject = made.attestationObject,
+           let credentialID = Data(base64Encoded: credentialId),
+           let attestation = Data(base64Encoded: attestationObject) {
+            finished = true
+            extensionContext.completeRegistrationRequest(using: ASPasskeyRegistrationCredential(
+                relyingParty: rpId,
+                clientDataHash: clientDataHash,
+                credentialID: credentialID,
+                attestationObject: attestation
+            ))
+            end()
+            return
+        }
+        if let line = vault.wordsForPasskey(made: made) {
+            // The keys go now; the page stays with its line and Cancel, as for a save that was not kept.
+            open = false
+            vault.close()
+            show(line)
+            return
+        }
+        fail(.failed)
     }
 
     private func fail(_ code: ASExtensionError.Code) {

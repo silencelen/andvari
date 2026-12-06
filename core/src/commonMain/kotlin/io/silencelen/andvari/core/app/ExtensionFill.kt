@@ -2,10 +2,16 @@ package io.silencelen.andvari.core.app
 
 import io.silencelen.andvari.core.app.content.FillSnapshotRead
 import io.silencelen.andvari.core.app.content.FillSnapshotVault
+import io.silencelen.andvari.core.client.PasskeyRecord
 import io.silencelen.andvari.core.client.onboard.VaultKeyReader
 import io.silencelen.andvari.core.client.passkey.PasskeyAuthenticator
+import io.silencelen.andvari.core.client.passkey.PasskeyCreateOutcome
+import io.silencelen.andvari.core.client.passkey.PasskeyCreateRequest
 import io.silencelen.andvari.core.client.passkey.PasskeyGetOutcome
 import io.silencelen.andvari.core.client.passkey.PasskeyGetRequest
+import io.silencelen.andvari.core.client.passkey.PasskeyKeyRecord
+import io.silencelen.andvari.core.client.passkey.PasskeyRequestFault
+import io.silencelen.andvari.core.client.passkey.PublicKeyCredentialParam
 import io.silencelen.andvari.core.client.session.Clocks
 import io.silencelen.andvari.core.client.session.KeyWrapOpen
 import io.silencelen.andvari.core.client.session.PlatformKeyWrap
@@ -75,6 +81,42 @@ sealed class ExtensionUnlock {
     data object Closed : ExtensionUnlock()
 }
 
+/** The kind of a [PasskeyMade], one value each, for a caller that switches on a value rather than a type. */
+enum class PasskeyAnswer { MADE, EXCLUDED, NOT_SUPPORTED, NOT_KEPT, INVALID }
+
+/**
+ * How making a passkey in an extension ended ([ExtensionFill.makePasskey]). No answer carries the private key or any
+ * words: a caller says each in its own wording.
+ */
+sealed class PasskeyMade(val answer: PasskeyAnswer) {
+    /** Made and kept for the app: the new credential's id and the attestation object to answer the site with. */
+    class Made internal constructor(credentialId: ByteArray, attestationObject: ByteArray) : PasskeyMade(PasskeyAnswer.MADE) {
+        private val id = credentialId.copyOf()
+        private val attestation = attestationObject.copyOf()
+
+        val credentialId: ByteArray get() = id.copyOf()
+        val attestationObject: ByteArray get() = attestation.copyOf()
+    }
+
+    /** The site named a passkey the open copy already holds for it: nothing was made. */
+    data object Excluded : PasskeyMade(PasskeyAnswer.EXCLUDED)
+
+    /** The site offers no algorithm this client makes (ES256): nothing was made. */
+    data object NotSupported : PasskeyMade(PasskeyAnswer.NOT_SUPPORTED)
+
+    /** A key was made but could not be kept for [reason]; it is gone, and the site gets no answer from it. */
+    class NotKept internal constructor(val reason: SaveNotQueued) : PasskeyMade(PasskeyAnswer.NOT_KEPT)
+
+    /** The request is malformed ([fault]): nothing was made. */
+    class Invalid internal constructor(val fault: PasskeyRequestFault) : PasskeyMade(PasskeyAnswer.INVALID)
+}
+
+/** The credential type of every algorithm a site offers for a passkey. */
+private const val PUBLIC_KEY = "public-key"
+
+/** The longest credential id in bytes; a longer id can match no request. */
+private const val LONGEST_CREDENTIAL_ID = 1023
+
 /**
  * The fill of a process that is not the app: the iPhone's AutoFill extension, and the Safari extension's native handler.
  * It reads the record the app hands it ([FillUnlockRecord]), applies quick unlock's gates to it on its own clocks,
@@ -83,8 +125,9 @@ sealed class ExtensionUnlock {
  *
  * It never writes the record, never writes or deletes the fill snapshot, and never destroys a platform key: anything in
  * the shared storage can plant a record, and a planted one must not be able to end the person's quick unlock. What it
- * writes to the shared storage is new entries of two queues for the app, each sealed to the account's published key: a
- * login the system asked it to save ([queueSave]) and a use of an item it filled ([queueUse]).
+ * writes to the shared storage is new entries of three queues for the app, each sealed to the account's published key: a
+ * login the system asked it to save ([queueSave]), a use of an item it filled ([queueUse]) and a passkey it made
+ * ([makePasskey]).
  */
 class ExtensionFill(
     private val crypto: CryptoProvider,
@@ -94,6 +137,8 @@ class ExtensionFill(
     private val wrap: PlatformKeyWrap,
     private val clocks: Clocks,
     private val uses: SaveQueueStore = SaveQueueStore.None,
+    /** The passkeys this extension made, waiting for the app ([PasskeyQueue]): a store of their own, never [saves]. */
+    private val passkeys: SaveQueueStore = SaveQueueStore.None,
 ) {
     private val lock = SynchronizedObject()
 
@@ -170,6 +215,17 @@ class ExtensionFill(
     @Throws(CancellationException::class)
     suspend fun unlockNaming(name: String): ExtensionUnlock {
         val reason = IosHostChoices.namedUnlockReason(name) ?: return ExtensionUnlock.Refused(ExtensionGate.NOTHING_TO_FILL)
+        return unlocked(reason)
+    }
+
+    /**
+     * As [unlockNaming], for the unlock before a passkey is made for the site id [rpId]: the prompt asks the person to
+     * confirm making a passkey for that site ([IosHostChoices.makePasskeyReason]), the site id cut as a name is. A site
+     * id with nothing left to show is refused before any prompt, as nothing to fill ([ExtensionGate.NOTHING_TO_FILL]).
+     */
+    @Throws(CancellationException::class)
+    suspend fun unlockToMakePasskey(rpId: String): ExtensionUnlock {
+        val reason = IosHostChoices.makePasskeyReason(rpId) ?: return ExtensionUnlock.Refused(ExtensionGate.NOTHING_TO_FILL)
         return unlocked(reason)
     }
 
@@ -266,6 +322,86 @@ class ExtensionFill(
             return PasskeyAuthenticator.get(PasskeyGetRequest(rpId, allowed, clientDataHash, userVerified), chosen)
         } finally {
             chosen.wipe()
+        }
+    }
+
+    /**
+     * Make a passkey for the site [rpId] and keep it for the app, before the site is answered. Null while not open (as
+     * [signPasskey]). The request is built from the parameters alone: the site's own name [rpName], [userHandle],
+     * [userName], [userDisplayName], the COSE [algorithms] the site offers, its [excluded] credential ids, the 32-byte
+     * [clientDataHash], and [userVerified], whether the caller's own prompt verified the person for this request. The
+     * open copy's passkeys for exactly [rpId] are what the exclusion is checked against.
+     *
+     * On a new key, in this order: the key becomes the vault's record ([PasskeyRecord], with the request's names and this
+     * process's wall time), the record must read back as itself in the vault's format, it is sealed to the published key
+     * of the open copy's own account, and it is added to the waiting passkeys ([PasskeyQueue.enqueueOrWhy], which never
+     * replaces); only once that add said yes is the attestation handed out ([PasskeyMade.Made]). Any step before that
+     * failing answers [PasskeyMade.NotKept] with its reason, and nothing is left behind; a throw is
+     * [SaveNotQueued.FAULT]. Every copy of the private key held here is zeroed on every way out, the open copy's key
+     * records included. [site] is the page's address when the caller has one. Sends nothing.
+     */
+    fun makePasskey(
+        rpId: String,
+        rpName: String?,
+        userHandle: ByteArray,
+        userName: String,
+        userDisplayName: String?,
+        algorithms: List<Long>,
+        excluded: List<ByteArray>,
+        clientDataHash: ByteArray,
+        userVerified: Boolean,
+        site: String?,
+    ): PasskeyMade? {
+        val (v, account) = synchronized(lock) { open to openFor }
+        if (v == null || account == null) return null
+        var existing: List<PasskeyKeyRecord> = emptyList()
+        var created: PasskeyCreateOutcome? = null
+        try {
+            existing = v.passkeys(rpId).mapNotNull { o ->
+                Bytes.fromB64Canonical(o.credentialId)?.takeIf { it.size in 1..LONGEST_CREDENTIAL_ID }?.let { PasskeyKeyRecord(it, o.rpId, ByteArray(0), ByteArray(0), PasskeyAuthenticator.ALG_ES256) }
+            }
+            val request = PasskeyCreateRequest(
+                rpId, rpName, userHandle, userName, userDisplayName,
+                algorithms.map { PublicKeyCredentialParam(PUBLIC_KEY, it) }, excluded, clientDataHash, userVerified,
+            )
+            val outcome = PasskeyAuthenticator.create(crypto, request, existing).also { created = it }
+            return when (outcome) {
+                is PasskeyCreateOutcome.Created -> kept(outcome, request, account, site)
+                PasskeyCreateOutcome.Excluded -> PasskeyMade.Excluded
+                PasskeyCreateOutcome.NotSupported -> PasskeyMade.NotSupported
+                is PasskeyCreateOutcome.Invalid -> PasskeyMade.Invalid(outcome.fault)
+            }
+        } catch (e: Exception) {
+            return PasskeyMade.NotKept(SaveNotQueued.FAULT)
+        } finally {
+            existing.forEach { it.wipe() }
+            (created as? PasskeyCreateOutcome.Created)?.record?.wipe()
+        }
+    }
+
+    /** [makePasskey]'s steps for a new key: the record, its read-back, the seal and the add, then the answer. */
+    private fun kept(created: PasskeyCreateOutcome.Created, request: PasskeyCreateRequest, account: Pair<String, String>, site: String?): PasskeyMade {
+        val made = created.record
+        val id = made.credentialId
+        val handle = made.userHandle
+        val pkcs8 = made.privateKeyPkcs8()
+        try {
+            val record = PasskeyRecord(
+                credentialId = Bytes.toB64(id), rpId = made.rpId, rpName = request.rpName, userHandle = Bytes.toB64(handle),
+                userName = request.userName, userDisplayName = request.userDisplayName, alg = made.alg, privateKey = Bytes.toB64(pkcs8),
+                createdAt = clocks.wallMs(),
+            )
+            if (!PasskeyQueue.readsBack(record, id, handle, pkcs8)) return PasskeyMade.NotKept(SaveNotQueued.FAULT)
+            // Sealed only to the open copy's own account at its origin: the exclusion was checked against that copy.
+            val published = saves.publication()
+            val key = SaveQueue.decodePublication(published) ?: return PasskeyMade.NotKept(SaveNotQueued.NO_PUBLISHED_KEY)
+            val here = UseQueue.canonical(account.first) ?: return PasskeyMade.NotKept(SaveNotQueued.NO_PUBLISHED_KEY)
+            if (key.userId != account.second || UseQueue.canonical(key.origin) != here) return PasskeyMade.NotKept(SaveNotQueued.NO_PUBLISHED_KEY)
+            PasskeyQueue.enqueueOrWhy(passkeys, published, crypto, record, site, record.createdAt)?.let { return PasskeyMade.NotKept(it) }
+            return PasskeyMade.Made(id, created.attestationObject)
+        } finally {
+            pkcs8.fill(0)
+            handle.fill(0)
         }
     }
 

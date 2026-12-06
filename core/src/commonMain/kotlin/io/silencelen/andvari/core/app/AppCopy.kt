@@ -453,6 +453,30 @@ enum class CopyKey(
     SAVE_NOT_KEPT_FAULT("This login wasn't saved, because something went wrong on this phone. Open andvari and add it there."),
 
     /**
+     * The iPhone's AutoFill part, the Face ID reason shown before it makes a passkey for a site: {0} is the site id, cut
+     * to one short line as a prompt cuts a name ([io.silencelen.andvari.core.ios.IosHostChoices.makePasskeyReason]).
+     */
+    PASSKEY_MAKE_UNLOCK("Unlock andvari to create a passkey for “{0}”"),
+
+    /**
+     * The iPhone's AutoFill part, for a site that asked for a new passkey while the open copy already holds one the site
+     * named as its own ([PasskeyMade.Excluded]): nothing was made.
+     */
+    PASSKEY_NOT_MADE_EXCLUDED("andvari already has a passkey for your account on this site, so no new one was created."),
+
+    /**
+     * The iPhone's AutoFill part, for a site that asked for a new passkey of no kind this client makes
+     * ([PasskeyMade.NotSupported]): nothing was made.
+     */
+    PASSKEY_NOT_MADE_NOT_SUPPORTED("andvari can't create the kind of passkey this site asks for, so none was created."),
+
+    /**
+     * The iPhone's AutoFill part, for a new passkey that could not be kept for the app ([PasskeyMade.NotKept]), whatever
+     * the reason: the site was given nothing.
+     */
+    PASSKEY_NOT_MADE_NOT_KEPT("No passkey was created, and the site wasn't given one: andvari can't keep a new passkey on this phone right now. Open andvari, sign in or unlock if it asks, then try again."),
+
+    /**
      * [RecoveryScreen.kitVoidsOldLine], beside "Make a new recovery kit" in Settings, before the person starts:
      * the kit they hold stops working the moment the new one is made, and until the new one is
      * confirmed every unlock asks for a kit again.

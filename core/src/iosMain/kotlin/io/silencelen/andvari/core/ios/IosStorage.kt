@@ -81,8 +81,14 @@ import platform.Security.kSecMatchLimit
 import platform.Security.kSecMatchLimitOne
 import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
+import platform.posix.F_FULLFSYNC
+import platform.posix.O_RDONLY
 import platform.posix.RENAME_EXCL
+import platform.posix.close
+import platform.posix.fcntl
+import platform.posix.fsync
 import platform.posix.memcpy
+import platform.posix.open
 import platform.posix.rename
 import platform.posix.renamex_np
 
@@ -417,10 +423,30 @@ internal class FileSaveQueue(private val dir: String) : SaveQueueStore, StrictSa
         NSURL.fileURLWithPath(dir).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
         val tmp = "$path.${NSUUID().UUIDString}.tmp"
         if (!fm.createFileAtPath(tmp, contents = bytes.toNSData(), attributes = attributes)) return@runCatching false
+        if (exclusive) {
+            // The bytes reach the disk before the name does: an entry the caller is told was kept outlives a forced restart.
+            val fd = open(tmp, O_RDONLY)
+            val synced = fd >= 0 && (fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0)
+            if (fd >= 0) close(fd)
+            if (!synced) {
+                fm.removeItemAtPath(tmp, error = null)
+                return@runCatching false
+            }
+        }
         val moved = if (exclusive) renamex_np(tmp, path, RENAME_EXCL.convert()) else rename(tmp, path)
         if (moved != 0) {
             fm.removeItemAtPath(tmp, error = null)
             return@runCatching false
+        }
+        if (exclusive) {
+            // The folder too, so the new name is on disk; an entry whose name may not be is taken back.
+            val folder = open(dir, O_RDONLY)
+            val named = folder >= 0 && (fcntl(folder, F_FULLFSYNC) == 0 || fsync(folder) == 0)
+            if (folder >= 0) close(folder)
+            if (!named) {
+                fm.removeItemAtPath(path, error = null)
+                return@runCatching false
+            }
         }
         true
     }.getOrDefault(false)

@@ -58,7 +58,8 @@ import platform.UIKit.UIDevice
  * - [root]: `Application Support/andvari-ovh` in the app's own container (Android: `no_backup/ovh`), excluded from
  *   backup. The device state, the install marker, the vault cache, the kept records and `ns/`.
  * - [groupDir]: `<App Group container>/ovh`, or null where the group is not provisioned (then nothing is shared): the
- *   extensions' fill snapshot, save queue, queue of uses and the record they unlock with for filling, and nothing else.
+ *   extensions' fill snapshot, save queue, queue of uses, waiting passkeys and the record they unlock with for filling,
+ *   and nothing else.
  * - [keychainService]: the session-grade store's Keychain service ([IosHostChoices.KEYCHAIN_SERVICE]); the old app's
  *   are `io.silencelen.andvari` (and `.quickunlock`), matched exactly by the Keychain, so no delete here reaches them.
  * - [groupSuite]: the App Group's own defaults suite ([IosHostChoices.APP_GROUP]), or null with no group folder: the
@@ -90,6 +91,13 @@ class IosAppLayout internal constructor(
 
     /** Beside [saveQueueDir]: the uses the AutoFill extension queued for the app to record, entries `q-<id>.json` and no key. */
     internal val useQueueDir: String? get() = groupDir?.let { "$it/uses" }
+
+    /**
+     * Beside [saveQueueDir], never inside it (its reader removes what it cannot read): the passkeys the AutoFill extension
+     * made, waiting for the app to add them to a vault ([io.silencelen.andvari.core.app.PasskeyQueue]), entries `q-<id>.json`
+     * and no key.
+     */
+    internal val passkeyQueueDir: String? get() = groupDir?.let { "$it/passkeys" }
 
     /** The record the extensions unlock with for filling ([FileFillUnlock]): a file of its own, never the fill snapshot's. */
     internal val fillUnlockPath: String? get() = groupDir?.let { "$it/fill-unlock-record.json" }

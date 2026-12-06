@@ -1,8 +1,10 @@
 package io.silencelen.andvari.core.ios
 
+import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.PreCutoverStore
 import io.silencelen.andvari.core.app.PreCutoverStores
 import io.silencelen.andvari.core.client.items.AfterRestore
+import io.silencelen.andvari.core.iphone.IphoneText
 
 /**
  * The choices the iPhone's host makes for the engine, in one place. The iPhone app of 1.0.0 installs as a new app with
@@ -61,6 +63,13 @@ internal object IosHostChoices {
 
     /** [NAMED_UNLOCK_REASON] for [name] as [promptName] cuts it; null when nothing of the name is left to show. */
     fun namedUnlockReason(name: String): String? = promptName(name)?.let { NAMED_UNLOCK_REASON.replace(NAME_SLOT, it) }
+
+    /**
+     * The prompt of the unlock before a passkey is made for the site id [rpId]: [CopyKey.PASSKEY_MAKE_UNLOCK] with the
+     * site id, cut by [promptName] as a login's name is, in its one slot (filled once, so a site id that reads as a slot
+     * is shown as it is); null when nothing of the site id is left to show.
+     */
+    fun makePasskeyReason(rpId: String): String? = promptName(rpId)?.let { IphoneText.of(CopyKey.PASSKEY_MAKE_UNLOCK, it).shown() }
 
     /**
      * [name] cut to one short line a prompt can show: control characters, line and paragraph separators, format

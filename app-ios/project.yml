@@ -159,7 +159,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
-        NSFaceIDUsageDescription: andvari uses Face ID to unlock your vault before it fills a password.
+        NSFaceIDUsageDescription: andvari uses Face ID to unlock your vault before it fills a password, signs you in with a passkey or creates a passkey.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
