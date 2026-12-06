@@ -106,6 +106,7 @@ class IphoneSettingsStorageTest {
             "vault.settings.devices.open",
             "vault.settings.passChange.open",
             "vault.settings.recovery.open",
+            IphoneVaultRows.SETTINGS_PRIVACY,
             "vault.settings.deletion.open",
             "vault.settings.lock",
             "vault.settings.signOut",

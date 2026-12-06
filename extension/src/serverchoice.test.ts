@@ -13,6 +13,7 @@ import { decodeDeviceRecord, deviceObject, emailNorm, newDeviceRecord } from "./
 import { displayX25519Image, fetchInstanceChain, INSTANCE_BODY_MAX_BYTES, operatorShortFp, parseInstanceBody } from "./cardfetch.ts";
 import { FORMAT_KEY, STORE_FORMAT, wipeOldFormatOnce } from "./formatwipe.ts";
 import { bakedRoot, isBakedInstance, PUBLIC_INSTANCE } from "./publicinstance.ts";
+import * as testServerInstance from "./publicinstance.testserver.ts";
 import { publicInstanceReleaseProblem } from "./releasegate.ts";
 import { comparePinned, MAX_FIRST_PIN_CARDS, pinRecordOf, verifyChain, verifyForward } from "./instancecard.ts";
 import { b64Encode, b64Strict, isDnsHost } from "./statement.ts";
@@ -410,4 +411,16 @@ test("§0.3: the baked public instance is spec/public-instance.json's, and a pla
   assert.equal(publicInstanceReleaseProblem() !== null, placeholder);
   const pkg = readFileSync(new URL("../package.mjs", import.meta.url), "utf-8");
   assert.match(pkg, /if \(!check\) \{\s*const baked = publicInstanceReleaseProblem\(\);\s*if \(baked !== null\) throw new Error\(baked\);/);
+});
+
+test("Cutover: the baked root is the spec's public instance, the release gate passes it, and a test build is still refused", () => {
+  assert.deepEqual(bakedRoot(), { root: "baked", instanceId: publicJson.PUBLIC_INSTANCE.instanceId, card0Hash: publicJson.PUBLIC_INSTANCE.card0Hash });
+  assert.equal(PUBLIC_INSTANCE.origin, publicJson.PUBLIC_INSTANCE.origin);
+  assert.equal(PUBLIC_INSTANCE.kind, publicJson.PUBLIC_INSTANCE.kind);
+  assert.equal(publicInstanceReleaseProblem(), null, "the real module lists no placeholder");
+  const testPlaceholders = Object.entries(testServerInstance.PUBLIC_INSTANCE).filter(([, v]) => v.startsWith("PLACEHOLDER:")).map(([k]) => k);
+  assert.deepEqual(testPlaceholders, ["instanceId", "card0Hash"], "the test-server module still has no root");
+  assert.equal(testServerInstance.bakedRoot(), null);
+  const pkg = readFileSync(new URL("../package.mjs", import.meta.url), "utf-8");
+  assert.match(pkg, /if \(process\.env\.TESTBUILD !== undefined\) \{\s*throw new Error\(/, "package.mjs refuses a test build");
 });

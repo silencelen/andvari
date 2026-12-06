@@ -413,10 +413,10 @@ export class Account {
     this.state = s;
     return vaultId;
   }
-  /** A further entry of [vaultId]'s log, signed by its owner: `role` of this account, or its `remove`. */
+  /** A further entry of [vaultId]'s log, signed by its owner: `role` of this account, its `remove`, or the vault's `delete`. */
   addLogEntry(vaultId, kind, role = "reader") {
     const frames = this.logs.get(vaultId);
-    const extra = kind === "role" ? `"member":"${this.userId}","role":"${role}"` : `"member":"${this.userId}"`;
+    const extra = kind === "role" ? `"member":"${this.userId}","role":"${role}"` : kind === "delete" ? `"deleteId":"${b64Encode(rand(16))}"` : `"member":"${this.userId}"`;
     frames.push(vaultLogFrame({ vaultId, seq: frames.length, prev: frameHash(frames[frames.length - 1]), kind, at: 1763164860000 + frames.length * 60000, extra }));
   }
   /** The account state document at in-blob `seq`, with the shared vault's decision as given (a copy). */

@@ -215,10 +215,13 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         if (last != null) {
             val s = last.check
             if (last.copies == stop.copies && s.origin == origin && s.restoredStop == stop.stopped && s.unsentChanges == stop.count &&
-                s.open == stop.open && s.onlyLockHidesCount == stop.onlyLockHidesCount && s.keptOpen == stop.keptOpen
+                s.open == stop.open && s.onlyLockHidesCount == stop.onlyLockHidesCount && s.keptOpen == stop.keptOpen &&
+                s.onlyOthersStopped == stop.onlyOthersStopped
             ) return s
         }
-        val check = io.silencelen.andvari.core.app.ForgetServerCheck(origin, stop.stopped, stop.count, stop.open, stop.onlyLockHidesCount, stop.keptOpen)
+        val check = io.silencelen.andvari.core.app.ForgetServerCheck(
+            origin, stop.stopped, stop.count, stop.open, stop.onlyLockHidesCount, stop.keptOpen, stop.onlyOthersStopped,
+        )
         keep(ShownForget(check, stop.copies))
         return check
     }

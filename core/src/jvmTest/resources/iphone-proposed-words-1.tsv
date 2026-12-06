@@ -49,7 +49,7 @@ CONNECTION_NOT_MADE	Your answer to {0}'s link didn't reach them. Only a new link
 CONNECTION_NOT_MADE_RETRY	Your account was made, but the connection with {0} wasn't, because the server didn't answer.
 PROVING_WORK	Getting ready to send your code… {0}%
 INVITED_BY	Invited by {0} (as they call themselves)
-APP_NOT_STARTED	andvari couldn't start. Close it and open it again.
+APP_NOT_STARTED	andvari couldn't start. It tries again by itself when you unlock your iPhone or come back to andvari.
 HTTP_OTHER_DEVICE_CAUTION	The iPhone will refuse this connection: it doesn't allow unencrypted http:// to other devices. Put the server behind https (a reverse proxy, or Tailscale Serve) first; connecting will fail until you do.
 TROUBLE_RATE_LIMITED_NO_WAIT	The server asks you to wait {0} before trying again.
 SCREEN_DRAW_FAILED	andvari couldn't show this screen.

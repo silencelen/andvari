@@ -51,6 +51,9 @@ object LinkUrl {
     /** The join base baked into store builds (§0.3). */
     const val JOIN_BASE = "https://andvaripass.com"
 
+    /** The privacy policy's page of the product's website, opened from each app's Settings. */
+    const val PRIVACY_PAGE = "$JOIN_BASE/privacy/"
+
     /** §6.1: "Total length is at most 512", after ASCII white space is stripped. */
     const val MAX_LENGTH = 512
 

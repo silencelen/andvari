@@ -48,19 +48,19 @@ vault, to recover it for you.
 - **Shared vaults.** The people you've connected with on the same server share logins, notes and
   cards. Changes show up within seconds on the others' open, unlocked devices, and on the rest the
   next time they unlock.
-- **Autofill.** On Android, in your other apps, and in Chrome once you turn on andvari in Chrome's
-  autofill settings. In Chrome, Edge and Firefox, the extension fills logins, fills payment cards in
-  the card fields of supported payment providers such as Stripe, and copies a login's one-time code.
+- **Autofill.** On Android, in your other apps, and in Chrome once you turn on andvari in Android's and
+  Chrome's autofill settings. In Chrome, Edge and Firefox, the extension fills logins, fills payment cards in
+  the card fields of supported payment providers, and copies a login's one-time code.
 - **Password health.** Weak and reused passwords, logins you haven't checked in a while, and, when
   you ask, which are in known breaches.
-- **Yours to take.** Export everything, whenever you like, as a backup file or a spreadsheet.
-- **No ads.** No analytics, tracking or crash-reporting code in the apps.
+- **Yours to take.** Export every item, whenever you like, as a backup file or a spreadsheet.
+- **No ads.** The apps send no analytics, tracking or crash reports.
 
 ## Get it
 
 | Where | How |
 |---|---|
-| Android | Google Play, or the APK from [Releases](https://github.com/silencelen/andvari/releases) |
+| Android | the APK from [Releases](https://github.com/silencelen/andvari/releases); Google Play follows later |
 | Windows | the `.msi` from Releases |
 | Linux | the `.deb` (Debian, Ubuntu) or the Arch package from Releases |
 | Chrome, Edge | the Chrome Web Store |
@@ -83,7 +83,7 @@ invitation. [`docs/self-hosting.md`](docs/self-hosting.md) walks through it.
 
 ## Honest limits
 
-- **Nobody can reset your master password on the public server.** You keep a recovery kit; lose
+- **Nobody can reset your master password for you on the public server.** You keep a recovery kit; lose
   both, and your vault can't be recovered by anyone.
 - **Keep your own exports.** The public server is best effort.
 

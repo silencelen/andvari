@@ -614,6 +614,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     APPEARANCE_AUTO("auto (match this device)", words = "Auto"),
     APPEARANCE_LIGHT("light", words = "Light"),
     APPEARANCE_DARK("dark", words = "Dark"),
+    PRIVACY_POLICY("the privacy policy", words = "Privacy policy"),
     IMPORT_CSV("import a CSV", words = "Import a CSV file"),
     IMPORT_COUNT("items to import", words = "Items to import: {0}"),
     IMPORT_PROGRESS("importing", words = "Importing {0} of {1}…"),
@@ -1021,7 +1022,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
      * The one line of the iPhone app where its screen model could not be built, so that no screen can be drawn. The app
      * reaches it without a model, through [IphoneSentences.placeholder]; the fault's own text is never shown with it.
      */
-    APP_NOT_STARTED("the app could not start its screens", words = "andvari couldn't start. Close it and open it again."),
+    APP_NOT_STARTED("the app could not start its screens", words = "andvari couldn't start. It tries again by itself when you unlock your iPhone or come back to andvari."),
 }
 
 /**

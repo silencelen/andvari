@@ -751,6 +751,7 @@ restore does to the people who use your server:
   different histories and freezes the vault for good: it stays readable there, and nothing
   more can be written to it from that device. Devices that never saw the lost change go on
   normally.
+  A device that signs in to the account for the first time after the restore, a new phone for example, takes the vault's history as the restored server serves it and uses the vault normally, even when another device of the same account has already frozen it: in 1.0.0 one device's freeze isn't passed on to the account's other devices.
 
 **When to restore, and when not.** Restore when the data is gone or damaged: a lost
 disk, a database that fails its integrity check. Do not restore to undo a mistake in one
@@ -864,6 +865,7 @@ then says to run `andvari admin status` once and the command again, which loses 
   vault is left in no other way; a vault that is only read-only also opens for changes
   again by itself if the server later serves the history that device had checked, for
   example after a newer backup is restored.
+  A frozen vault never takes a change again on that device. To go on changing its items there without forgetting the server, the member copies them out with **Copy its items to your personal vault** on an Android phone, a computer or in the browser, and on an Android phone or in the browser the vault's owner can instead use **Move everything to a new vault**, which puts them into a new vault.
 - **If members report an older copy after a restore.** On an Android phone or a computer,
   a device that the restore should have stopped shows the red notice "The server sent an
   older copy of your vault than this device has already seen, so andvari kept what it has.
@@ -914,6 +916,8 @@ saved since then they make a backup file on each device that stopped, then sign 
 sign in again there. The file holds no attached files; only the computer app's **Restore a
 backup** and `andvari-cli restore` put its items back. A stopped device tells its person
 to ask you before they sign out if nobody told them of a restore.
+
+A known limit of 1.0.0: on an Android phone or a computer with **Keep me signed in** on, a rule against offline copies takes the account's keys off the device as soon as the device takes the rule in (while the account is open, at its next lock), and the copy itself goes only later, after one try to send what waits in it. If a restore falls between the two, the copy stops and is kept, but it opens only with your server's help: with no connection it doesn't open at all, and the copy of an account that the restored server doesn't know (one made after the snapshot) can't be opened, so what only it held is lost to its person.
 
 A stopped device sends that server none of its changes and takes none of its items. It
 asks only for what three things need: the alert when somebody asked the operator to reset
@@ -1287,3 +1291,4 @@ set `ANDVARI_DOWNLOADS_DIR` to a folder of files you put there, for example
      after it.
   If you go back to the caddy overlay afterwards, set `ANDVARI_DOMAIN` in `.env` to the
   new name first.
+- **A computer that can't read its own settings.** When the computer app can't read its settings file, it asks whether to keep the sign-in on that computer. If someone signs in before answering, the app removes that account's copy on the computer, with the changes it had not sent yet (a copy andvari stopped using after a restore stays). Answering **Keep it on this computer** first keeps them. This is a known limit of version 1.0.0.

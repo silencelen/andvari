@@ -463,12 +463,14 @@ class IphoneOperatorHelpRowsTest {
         assertEquals(IphoneLineLook.ERROR, b.row<IphoneRow.Line>(OperatorHelpBed.ANSWER_REPLACED, signed).look, "the replaced answer in the error look")
         assertEquals(IphoneText.of(CopyKey.ASSIST_ANSWER_REPLACED).shown(), b.row<IphoneRow.Line>(OperatorHelpBed.ANSWER_REPLACED, signed).text.shown(), "the replaced answer by its key")
         assertEquals(
-            IphoneText.of(CopyKey.ASSIST_RECOVERY_KEY_ROTATED, "2023-11-14").shown(),
+            IphoneText.of(CopyKey.ASSIST_RECOVERY_KEY_ROTATED, daySlot(1_700_000_000_000L)).shown(),
             b.row<IphoneRow.Line>(OperatorHelpBed.KEY_CHANGE, signed).text.shown(),
-            "the signed change by its key, with the day of the signature",
+            "the signed change by its key, with the day of the signature as the phone writes a day",
         )
-        val days = mapOf(0L to "1970-01-01", -1L to "1969-12-31", 951_782_400_000L to "2000-02-29", 1_700_000_000_000L to "2023-11-14", 253_402_300_799_000L to "9999-12-31")
-        for ((ms, day) in days) assertEquals(day, IphoneEntryRows.utcDay(ms), "the day of $ms")
+        val unknown = b.drawn(b.made(keyChange = AssistKeyChange(b.shown().instance, true, 0L)))
+        val unknownShown = b.row<IphoneRow.Line>(OperatorHelpBed.KEY_CHANGE, unknown).text.shown()
+        assertEquals(IphoneText.of(CopyKey.ASSIST_RECOVERY_KEY_ROTATED, daySlot(0L)).shown(), unknownShown, "a change with no known time: the words for a time not known")
+        assertFalse(unknownShown.contains("1970") || unknownShown.contains("1969"), "no day of 1969 or 1970")
         b.crashes.none()
     }
 

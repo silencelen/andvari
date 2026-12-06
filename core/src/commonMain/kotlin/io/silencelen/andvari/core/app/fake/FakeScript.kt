@@ -534,6 +534,12 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
     var anotherAccountKnownAtServer: Boolean = false
 
     /**
+     * Another account's copy held at the session's server is stopped at a jump of the server's counter, as the engine
+     * reads it by its mark: "Forget this server" asks over that stop, and what waits in that copy cannot be counted here.
+     */
+    var anotherAccountStoppedAtServer: Boolean = false
+
+    /**
      * The server serves the day a deleted vault's grace ends (true, as the reference server does). False: a server that
      * serves none; as the engine, a deleted vault's row then carries no day
      * ([io.silencelen.andvari.core.app.SharedVaultRow.purgeAtMs] 0) and says

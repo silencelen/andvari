@@ -194,6 +194,17 @@ class IphoneBundledSpecTest {
     }
 
     @Test
+    fun theCutoverSpecBakesThePublicInstance() {
+        val spec = assertNotNull(PublicInstanceSpec.parse(bundledSpecFile.readText()), "the spec file parses")
+        assertEquals(emptyList(), spec.placeholders, "no value of the spec is a placeholder")
+        val baked = assertNotNull(spec.baked, "the spec bakes the public instance")
+        assertEquals("https://vault.andvaripass.com", baked.origin)
+        assertEquals("public", baked.kind)
+        assertTrue(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").matches(baked.instanceId), "the instance id is a lower-case uuid")
+        assertTrue(Regex("^[0-9a-f]{64}$").matches(baked.card0Hash), "the hash of card 0 is 64 lower-case hex characters")
+    }
+
+    @Test
     fun theBundledSpecsJoinHostIsTheAppsAssociatedDomain() {
         val joinBase = assertNotNull(bundledSpecString(bundledSpecJson, "joinBase"), "the spec has a join base")
         assertTrue(joinBase.startsWith("https://"), "the join base is https")

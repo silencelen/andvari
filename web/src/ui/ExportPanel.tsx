@@ -30,7 +30,7 @@ import {
 } from "../export/plan";
 import type { Account } from "../vault/account";
 import type { VaultStore } from "../vault/store";
-import { BACKUP_NOT_MADE_CHANGED } from "./copy";
+import { BACKUP_NOT_MADE_CHANGED, BACKUP_UNOPENED, BACKUP_UNOPENED_ONE, fill } from "./copy";
 import { Field } from "./Field";
 import { answerLimitText } from "./errors";
 import { fmtDate, humanSize } from "./format";
@@ -169,7 +169,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
   const [err, setErr] = useState("");
   /** The card after a file was written. The files it names are kept with their items, and drawn only while the store's
    *  guarded reader still hands the item out (read at each render): a removal carried out later takes them off. */
-  const [done, setDone] = useState<{ filename: string; overCap: NamedFile[]; fetchFailed: NamedFile[]; fetchLimit: string | null } | null>(null);
+  const [done, setDone] = useState<{ filename: string; overCap: NamedFile[]; fetchFailed: NamedFile[]; fetchLimit: string | null; unopened: number } | null>(null);
   const stillNamed = (files: readonly NamedFile[]): string[] => files.filter((f) => store.get(f.itemId) !== undefined).map((f) => f.name);
   // A lock unmounts this panel: a backup still sealing when it does writes no file.
   const mounted = useRef(true);
@@ -255,6 +255,8 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       let now = handedOutNow();
       let bytes: Uint8Array | null = null;
       let named = { overCap, fetchFailed };
+      // How many items of the chosen vaults the sealed file lists as not opened here: the done screen says so.
+      let unopened = 0;
       for (let seal = 1; bytes === null; seal++) {
         const kept = new Set(now.items.map((it) => it.itemId));
         const keptSections = manifest.map((m, i) => ({ m, s: sections[i]! })).filter((x) => kept.has(x.m.itemId));
@@ -280,6 +282,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
             attachmentFetchFailed: named.fetchFailed.map((f) => f.name),
           },
         };
+        unopened = payload.skipped.undecryptable.length;
 
         // 3. Build (spec 01 §1 production KDF params — the live policy's, window-checked
         //    by backupKdfParams — fresh salt + fileId).
@@ -313,7 +316,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       const filename = exportFilename("backup");
       downloadBlob([bytes as BlobPart], "application/octet-stream", filename);
       writeLastExportAt(account.userId, Date.now());
-      setDone({ filename, overCap: named.overCap, fetchFailed: named.fetchFailed, fetchLimit });
+      setDone({ filename, overCap: named.overCap, fetchFailed: named.fetchFailed, fetchLimit, unopened });
       setPw("");
       setConfirm("");
     } catch {
@@ -346,7 +349,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       // UTF-8, no BOM (spec 07 §1) — encode explicitly rather than trusting Blob string handling.
       downloadBlob([utf8(csv) as BlobPart], "text/csv", filename);
       writeLastExportAt(account.userId, Date.now());
-      setDone({ filename, overCap: [], fetchFailed: [], fetchLimit: null });
+      setDone({ filename, overCap: [], fetchFailed: [], fetchLimit: null, unopened: 0 });
     } catch {
       setErr("Export failed — no file was saved.");
     }
@@ -386,6 +389,11 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
               </>
             )}
           </div>
+          {done.unopened > 0 && (
+            <div className="msg info" style={{ display: "block" }}>
+              {done.unopened === 1 ? BACKUP_UNOPENED_ONE : fill(BACKUP_UNOPENED, String(done.unopened))}
+            </div>
+          )}
           {stillNamed(done.overCap).length > 0 && (
             <div className="msg info" style={{ display: "block" }}>
               Skipped (over the {humanSize(64 * 1024 * 1024)} attachment cap): {stillNamed(done.overCap).join(", ")}.

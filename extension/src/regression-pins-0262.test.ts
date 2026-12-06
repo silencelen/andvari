@@ -59,9 +59,10 @@ test("G21 — adoptVaultKeys records each opened vault's role beside its key, fr
   assert.ok(build.includes("return out;"), "every map leaves the builder together");
 });
 
-test("§12.2 rule 4 — writableItem is the one gate: only the personal vault is writable", () => {
+test("writableItem: the personal vault keeps its road; a shared vault is asked of the one write gate", () => {
   const fn = spanOf(bg, "function writableItem(it: DecryptedItem): boolean {", "\n}");
-  assert.ok(fn.includes('return session.personalVaultId !== "" && it.vaultId === session.personalVaultId;'), "a shared vault is read-only here whatever its role");
+  assert.ok(fn.includes('if (session.personalVaultId !== "" && it.vaultId === session.personalVaultId) return true;'), "the personal vault");
+  assert.ok(fn.includes("return sharedWriteHead(writeGateFacts(session, it.vaultId, session.logStandings?.get(it.vaultId))) !== null;"), "any other vault: the gate");
 });
 
 test("§12.2 rule 4 — a changed password for a shared-vault match is the notice, never a write", () => {

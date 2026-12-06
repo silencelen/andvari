@@ -3522,6 +3522,7 @@ open class SessionController(
         s.done = when (s.kind) {
             ExportKind.CSV -> ExportCopy.csvSaved(fileName, folder, made.logins)
             ExportKind.BACKUP -> ExportCopy.backupSaved(fileName, folder, made.items, made.vaults, made.files) +
+                io.silencelen.andvari.core.app.content.ContentCopy.backupUnopened(made.unopened) +
                 (if (made.skipped.isEmpty()) "" else " " + ExportCopy.filesSkipped(made.skipped))
         }
         session.touch() // an export counts as use, for the idle lock
@@ -3633,7 +3634,7 @@ open class SessionController(
                     throw BackupVerifyException()
                 }
             }
-            return ExportMade(0, items.size, lines.size, manifest.size, plan.overCap + fetchFailed) to file
+            return ExportMade(0, items.size, lines.size, manifest.size, plan.overCap + fetchFailed, undecryptable.size) to file
         } finally {
             fetched.forEach { it.second.fill(0) } // Backup.build zeroes what it consumed; a throw before it leaves stragglers
         }

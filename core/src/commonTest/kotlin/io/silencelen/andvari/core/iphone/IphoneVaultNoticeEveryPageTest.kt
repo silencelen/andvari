@@ -471,7 +471,8 @@ class IphoneVaultNoticeEveryPageTest {
                 "vault.settings.autofill.title", "vault.settings.autofill.line", "vault.settings.quick.title",
                 "vault.settings.quick.line", "vault.settings.quick.turnOff", "vault.settings.twoStep.title",
                 "vault.settings.twoStep.open", "vault.settings.devices.open",
-                "vault.settings.passChange.open", "vault.settings.recovery.open", "vault.settings.deletion.open",
+                "vault.settings.passChange.open", "vault.settings.recovery.open", IphoneVaultRows.SETTINGS_PRIVACY,
+                "vault.settings.deletion.open",
                 "vault.settings.lock", "vault.settings.signOut",
             ),
             "sharing" to listOf(

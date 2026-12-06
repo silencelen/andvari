@@ -1,9 +1,11 @@
 package io.silencelen.andvari.app.trust
 
+import io.silencelen.andvari.core.client.pin.PublicInstanceSpec
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -50,5 +52,16 @@ class DevBuildIdentityTest {
     fun theBuildBakesNoServerWhileTheSpecHasPlaceholders() {
         val spec = File("../spec/public-instance.json").readText()
         if (spec.contains("\"instanceId\": \"PLACEHOLDER:")) assertFalse(BuildConstants.BAKES_PUBLIC_INSTANCE)
+    }
+
+    @Test
+    fun theBuildBakesTheCutoverSpecsServer() {
+        val spec = assertNotNull(PublicInstanceSpec.parse(File("../spec/public-instance.json").readText()), "the spec file parses")
+        val baked = assertNotNull(spec.baked, "the spec bakes the public instance")
+        assertTrue(BuildConstants.BAKES_PUBLIC_INSTANCE, "the build bakes the public instance")
+        assertEquals(baked.origin, BuildConstants.PUBLIC_ORIGIN)
+        assertEquals(baked.instanceId, BuildConstants.PUBLIC_INSTANCE_ID)
+        assertEquals(baked.card0Hash, BuildConstants.PUBLIC_CARD0_HASH)
+        assertEquals(baked.kind, BuildConstants.PUBLIC_KIND)
     }
 }

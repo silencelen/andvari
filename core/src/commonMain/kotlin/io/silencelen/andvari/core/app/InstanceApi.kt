@@ -284,7 +284,15 @@ class ForgetServerCheck internal constructor(
     internal val onlyLockHidesCount: Boolean = false,
     /** The kept account's vault at that server is open here, stopped or not, so a backup file can be made now. */
     internal val keptOpen: Boolean = false,
+    /**
+     * [restoredStop] comes only from another account's copy held there: the kept account's own copy (open, or at rest
+     * beside its vault in memory) is not stopped. That copy cannot be opened here, so no backup file can be made of it.
+     */
+    internal val onlyOthersStopped: Boolean = false,
 ) {
+    /** The kept account's own copy there is the stopped one, so the forgetting is that stop's own end. */
+    private val ownStop: Boolean get() = restoredStop && !onlyOthersStopped
+
     /**
      * The forgetting needs the person's confirmation of this check: a copy there is stopped, or changes not sent would go
      * with the copies, or this device cannot tell whether some would.
@@ -292,22 +300,26 @@ class ForgetServerCheck internal constructor(
     val needsConfirmation: Boolean get() = restoredStop || unsentChanges != 0
 
     /**
-     * First, the question about a backup file: where [restoredStop], [CopyKey.RESTORED_KEEP_SAVES_FORGET]; otherwise, where
-     * [backupOffered], [CopyKey.FORGET_UNSENT_KEEP_BACKUP]; null otherwise.
+     * First, the question about a backup file: where the kept account's own copy is the stopped one,
+     * [CopyKey.RESTORED_KEEP_SAVES_FORGET]; otherwise, where [backupOffered], [CopyKey.FORGET_UNSENT_KEEP_BACKUP] (also
+     * where only another account's copy there is stopped); otherwise, where [restoredStop],
+     * [CopyKey.RESTORED_KEEP_SAVES_FORGET]; null otherwise.
      */
     val restoredLine: CopyLine?
         get() = when {
-            restoredStop -> CopyLine.of(CopyKey.RESTORED_KEEP_SAVES_FORGET)
+            ownStop -> CopyLine.of(CopyKey.RESTORED_KEEP_SAVES_FORGET)
             backupOffered -> CopyLine.of(CopyKey.FORGET_UNSENT_KEEP_BACKUP)
+            restoredStop -> CopyLine.of(CopyKey.RESTORED_KEEP_SAVES_FORGET)
             else -> null
         }
 
     /**
-     * "Export an encrypted backup" is offered under [restoredLine]: where [restoredStop], while the stopped vault is open;
-     * otherwise where the forgetting would delete changes not sent (or cannot tell) and the kept account's vault is open
-     * there, a copy stopped for good by a change of the server's identity among them. A choice before the yes, never a bar.
+     * "Export an encrypted backup" is offered under [restoredLine]: where the kept account's own copy is the stopped one,
+     * while its vault is open; otherwise where the forgetting would delete changes not sent (or cannot tell) and the kept
+     * account's vault is open there, whatever another account's copy there is, a copy stopped for good by a change of the
+     * server's identity among them. Only the kept account's vault goes into the file. A choice before the yes, never a bar.
      */
-    val backupOffered: Boolean get() = if (restoredStop) open else keptOpen && unsentChanges != 0
+    val backupOffered: Boolean get() = if (ownStop) open else keptOpen && unsentChanges != 0
 
     /**
      * Last: what goes with the copies. A count, stopped or not, as the sign-out's check of a stopped copy says it

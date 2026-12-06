@@ -20,13 +20,13 @@ test("harness: a typed address behind the Trust Gate, then a sign-in, opens the 
   assert.ok(world.dialed(server.origin).includes("POST /api/v1/auth/login"));
 });
 
-// ---- the card update wrote into a shared vault (design §12.2 rule 4) ----
+// ---- the card update wrote into a shared vault it may not write ----
 
-test("a captured card that matches a card in a shared vault never writes into that vault", async () => {
+test("a captured card that matches a card in a shared vault the account can only read never writes into that vault", async () => {
   let shared = "";
   const { world, server, acct, w } = await signedInWorld({
     setup: ({ acct }) => {
-      shared = acct.addSharedVault({ decision: "accept" });
+      shared = acct.addSharedVault({ decision: "accept", role: "reader" });
       acct.addItem(shared, { type: "card", name: "Team card", card: { number: PAN, expMonth: "01", expYear: "2030", cardholderName: "ALICE A" } }, 2);
       acct.addItem(shared, { type: "login", name: "shop", login: { username: "alice", password: "old", uris: [SHOP] } });
     },

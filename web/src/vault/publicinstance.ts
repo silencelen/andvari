@@ -2,14 +2,13 @@ import { isHex64, isUuid } from "../crypto/trust/grammar";
 
 /**
  * The public instance's baked constants (design §0.3, §4.4), byte-equal to `spec/public-instance.json`
- * (pinned by publicinstance.test.ts). A value that starts with `PLACEHOLDER:` does not exist yet: until
- * the cut-over records it, there is no baked root, and the public origin is pinned like any other (behind
- * the Trust Gate).
+ * (pinned by pinstore.test.ts). A value that starts with `PLACEHOLDER:` does not exist: while one does,
+ * there is no baked root, and the public origin is pinned like any other (behind the Trust Gate).
  */
 export const PUBLIC_INSTANCE_SOURCE = {
   origin: "https://vault.andvaripass.com",
-  instanceId: "PLACEHOLDER: the uuid andvari setup writes for the public instance, recorded at the cut-over",
-  card0Hash: "PLACEHOLDER: lowercase hex SHA-256 of card 0, taken from the signing device at the cut-over",
+  instanceId: "a5110b95-3bdb-4d81-aea5-91b9a59a1047",
+  card0Hash: "6912638b94e1b26ba04d8568adcf1f41d47ed4daf60fbaf26fc9e4688e1f3e9f",
   kind: "public",
   name: "andvari",
 } as const;

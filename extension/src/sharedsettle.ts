@@ -41,8 +41,9 @@ export interface SettleDeps<S extends SettleSession> {
   adopt?(i: SharedKeyInput): SharedKeys;
   /** Whether a first key of a vault still waits for a read of its own (acceptwait.ts), for [s]. */
   waits?(s: S): ((vaultId: string, state: VaultState) => boolean) | undefined;
-  /** Called after the keys are put into [s]: the items, the waiting count, the snapshot and a pull follow from it. */
-  settled(s: S, grants: readonly GrantRow[], r: { added: boolean; dropped: boolean }): void;
+  /** Called after the keys are put into [s], with the standings they were judged on: the items, the waiting count, the
+   *  write gate's standings, the snapshot and a pull follow from it. */
+  settled(s: S, grants: readonly GrantRow[], r: { added: boolean; dropped: boolean }, logs: ReadonlyMap<string, HeldJudgement>): void;
 }
 
 /** A runner that runs each job after the one before it has ended (whatever its end), in the order they were asked. */
@@ -137,7 +138,7 @@ export function sharedKeySettler<S extends SettleSession>(deps: SettleDeps<S>): 
       held,
       waits: deps.waits?.(s),
     });
-    deps.settled(s, grants, installSettled(s, held, got));
+    deps.settled(s, grants, installSettled(s, held, got), judged?.logs ?? new Map());
   };
   return (asker, grants) => inTurn(() => once(asker, grants));
 }

@@ -13,8 +13,8 @@ import type { PinRecord, Root } from "./instancecard.ts";
  */
 export const PUBLIC_INSTANCE = {
   origin: "https://vault.andvaripass.com",
-  instanceId: "PLACEHOLDER: the uuid andvari setup writes for the public instance, recorded at the cut-over",
-  card0Hash: "PLACEHOLDER: lowercase hex SHA-256 of card 0, taken from the signing device at the cut-over",
+  instanceId: "a5110b95-3bdb-4d81-aea5-91b9a59a1047",
+  card0Hash: "6912638b94e1b26ba04d8568adcf1f41d47ed4daf60fbaf26fc9e4688e1f3e9f",
   kind: "public",
   name: "andvari",
 } as const;

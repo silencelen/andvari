@@ -269,7 +269,7 @@ class AutofillVault(
 
     companion object {
         const val NO_SNAPSHOT = "Open andvari and unlock it once, then try again."
-        const val NOT_ENROLLED = "Turn on Face ID in andvari's Settings to fill passwords from here."
+        const val NOT_ENROLLED = "Turn on Quick unlock in andvari's Settings to fill passwords from here."
         const val EXPIRED = "Open andvari and unlock with your master password, then try again."
         const val POLICY_UNSEEN = "Open andvari so it can reach your server, then try again."
         const val FORBIDDEN = "Your server doesn't allow filling from here. Open andvari to copy the password."

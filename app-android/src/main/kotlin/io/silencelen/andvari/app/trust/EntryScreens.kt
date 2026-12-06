@@ -551,8 +551,8 @@ internal fun ForgetServerButton(model: TrustModel, s: AppSnapshot, instance: io.
  * What the question of "Forget this server" says under the server's name, as the shared code hands it and in this order:
  * the question about a backup file over a copy stopped at a jump of the server's counter, then the changes that never
  * reached the server and go with the copy (their count, or that it cannot be told, as over a locked copy); and whether
- * the way to the backup screen stands between them, which needs the vault's content open ([contentOpen]). Over a copy that
- * is not stopped, the first line points at that way, so it is drawn only with it. Nothing where the shared code needs no
+ * the way to the backup screen stands between them, which needs the vault's content open ([contentOpen]). Where the first
+ * line points at that way (this account's copy is not the stopped one), it is drawn only with it. Nothing where the shared code needs no
  * confirmation.
  */
 internal fun forgetCheckLines(
@@ -561,7 +561,7 @@ internal fun forgetCheckLines(
 ): Pair<List<io.silencelen.andvari.core.app.CopyLine>, Boolean> {
     if (check == null || !check.needsConfirmation) return emptyList<io.silencelen.andvari.core.app.CopyLine>() to false
     val backup = check.backupOffered && contentOpen
-    val first = check.restoredLine?.takeIf { check.restoredStop || backup }
+    val first = check.restoredLine?.takeIf { it.key != io.silencelen.andvari.core.app.CopyKey.FORGET_UNSENT_KEEP_BACKUP || backup }
     return listOfNotNull(first, check.countLine) to backup
 }
 

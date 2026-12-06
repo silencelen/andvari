@@ -1846,6 +1846,15 @@ enum class CopyKey(
     /** As [EXPORT_BACKUP_HOLDS], with {2} the files ([COUNT_FILES_ONE] or many). */
     EXPORT_BACKUP_HOLDS_FILES("{0} from {1}, with {2}."),
 
+    /**
+     * Follows a saved backup's holds line, before the line on files left out: {0} items of the chosen vaults (2 or more)
+     * that this device can't open (a newer item format, a vault whose key doesn't open here), which the file only lists.
+     */
+    EXPORT_BACKUP_UNOPENED("Not in the backup: {0} items that this device can't open."),
+
+    /** [EXPORT_BACKUP_UNOPENED] for exactly 1 item. */
+    EXPORT_BACKUP_UNOPENED_ONE("Not in the backup: 1 item that this device can't open."),
+
     /** One item, in a count. */
     COUNT_ITEMS_ONE("1 item"),
 

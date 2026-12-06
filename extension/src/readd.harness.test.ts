@@ -36,12 +36,12 @@ type W = { popup: (m: unknown) => Promise<any>; page: (m: unknown, tab: number, 
 const login = (name: string) => ({ type: "login", name, login: { username: name, password: `${name}-pw`, uris: [SITE] } });
 const names = async (w: W): Promise<string[]> => ((await w.popup({ type: "allItems" })).items as { name: string }[]).map((i) => i.name).sort();
 
-/** An unlocked session that holds shared vault V's key and shows one item of V beside one personal item. */
-async function sharedWorld() {
+/** An unlocked session that holds shared vault V's key (a writer's, or [role]'s) and shows one item of V beside one personal item. */
+async function sharedWorld(role?: string) {
   let v = "";
   const made = await signedInWorld({
     setup: ({ acct }: { acct: Acct }) => {
-      v = acct.addSharedVault();
+      v = acct.addSharedVault(role === undefined ? undefined : { role });
       acct.addItem(acct.personalVaultId, login("own"));
       acct.addItem(v, login("shared"));
     },
@@ -585,10 +585,10 @@ test("a one-time code whose put the server answers as a conflict has landed: it 
   assert.equal((await w.popup({ type: "setTotp", itemId, totp: "GEZDGNBVGY3TQOJQ" })).code, "exists");
 });
 
-// ---- a shared vault that came back: its items open for a fill, and none is written ----
+// ---- a reader's shared vault that came back: its items open for a fill, and none is written ----
 
-test("a shared vault served again after a removal: its item fills, and a one-time code added to it is refused with nothing sent", async () => {
-  const { server, acct, w, v } = await sharedWorld();
+test("a reader's shared vault served again after a removal: its item fills, and a one-time code added to it is refused with nothing sent", async () => {
+  const { server, acct, w, v } = await sharedWorld("reader");
   const held = withdraw(acct, v);
   await w.alarm("resync");
   acct.grants.push(...held.grants);

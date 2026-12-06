@@ -261,7 +261,7 @@ internal class ContentPorts(
     /**
      * Items in export order (spec 07 §1): vault position, then updatedAt, then itemId. [kept]: for a backup file, the saves
      * this device keeps to finish, each laid over the item of its id (spec 07 §2.4: the items as this device holds them).
-     * [refused]: for a backup file of a stopped copy, the changes the server refused that wait set aside ([refusedForBackup]),
+     * [refused]: for a backup file, the changes the server refused that this device holds ([refusedForBackup]),
      * each laid over the item of its id under the kept saves. Each is the latest change of its item this device holds, so it
      * never covers a later change that waits to be sent ([ContentSource.refusedChanges]).
      */
@@ -278,12 +278,13 @@ internal class ContentPorts(
     }
 
     /**
-     * What a backup file takes of the changes the server refused and this device set aside for a later pull to judge
-     * ([ContentSource.refusedChanges]): over a copy stopped at a jump of the server's change counter, which makes no such
-     * pull, each as the version of the item its change carries, so that what the person made and the server does not have
-     * is in the file the person makes before the copy's end. None over any other copy.
+     * What a backup file takes of the changes the server refused that this device holds, each as the version of the item
+     * its change carries, so that what the person made and the server does not have is in the file: over a copy stopped
+     * at a jump of the server's change counter, which makes no pull, every one set aside ([ContentSource.refusedChanges]);
+     * over any other copy, those refused for good and kept ([ContentSource.keptRefusedChanges]), which no list shows. One
+     * set aside for a later pull to judge waits for that verdict.
      */
-    private fun refusedForBackup(): List<VaultItem> = if (source.restoredStop) source.refusedChanges() else emptyList()
+    private fun refusedForBackup(): List<VaultItem> = if (source.restoredStop) source.refusedChanges() else source.keptRefusedChanges()
 
     /**
      * A file a kept save set aside on this device ([KeptForBackup.file]), decrypted under its own key; null when this device
@@ -420,6 +421,7 @@ internal class ContentPorts(
         s.done = when (s.kind) {
             ExportKind.CSV -> ContentCopy.csvSaved(fileName, folder, made.logins)
             ExportKind.BACKUP -> ContentCopy.backupSaved(fileName, folder, made.items, made.vaults, made.files) +
+                ContentCopy.backupUnopened(made.unopened) +
                 (if (made.skipped.isEmpty()) "" else " " + ExportCopy.filesSkipped(made.skipped))
         }
     }
@@ -437,10 +439,12 @@ internal class ContentPorts(
         // §2.4: the items as this device holds them, the saves it keeps to finish included; their new files are read from
         // this device (§2.5), so a stopped copy, which fetches nothing, still puts them in.
         val kept = keptForBackup()
-        // A stopped copy's refused changes too, each as the version its change carries.
+        // The refused changes this device holds too, each as the version its change carries.
         val items = orderedItems(order, kept, refusedForBackup())
         // §2.4: envelopes with no decrypted twin (a newer formatVersion, a vault not open here) are named, not dropped.
-        val undecryptable = source.envelopes().filter { !it.deleted && it.vaultId in order && source.item(it.itemId) == null }
+        // One whose version is in the file all the same (a change of the person's laid over it) is not left out.
+        val inFile = items.mapTo(HashSet()) { it.itemId }
+        val undecryptable = source.envelopes().filter { !it.deleted && it.vaultId in order && source.item(it.itemId) == null && it.itemId !in inFile }
             .map { BackupSkippedItem(it.itemId, it.vaultId, it.formatVersion) }
         val formatVersions = source.envelopes().associate { it.itemId to it.formatVersion }
         val plan = if (s.includeAttachments) ExportPlanner.planAttachments(items) else AttachmentPlan(emptyList(), 0L, emptyList())
@@ -506,7 +510,7 @@ internal class ContentPorts(
                         throw BackupVerifyException()
                     }
                 }
-                ExportMade(0, items.size, lines.size, manifest.size, plan.overCap + fetchFailed) to file
+                ExportMade(0, items.size, lines.size, manifest.size, plan.overCap + fetchFailed, undecryptable.size) to file
             }
         } finally {
             fetched.forEach { it.second.fill(0) }

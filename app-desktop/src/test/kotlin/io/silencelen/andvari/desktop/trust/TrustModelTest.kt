@@ -11,6 +11,7 @@ import io.silencelen.andvari.core.app.Trouble
 import io.silencelen.andvari.core.app.fake.FakeDesktopAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
+import io.silencelen.andvari.core.client.pin.PublicInstanceSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import java.io.File
@@ -289,9 +290,13 @@ class TrustModelTest {
     }
 
     @Test
-    fun thisBuildBakesNoPublicInstanceWhileTheSpecHoldsPlaceholders() {
-        assertFalse(BuildConstants.BAKES_PUBLIC_INSTANCE, "spec/public-instance.json is still placeholders (update this test at the cut-over)")
-        assertNull(TrustSeam.bakedInstance())
+    fun thisBuildBakesThePublicInstanceOfTheCutoverSpec() {
+        val spec = assertNotNull(PublicInstanceSpec.parse(File("../spec/public-instance.json").readText()), "the spec file parses")
+        val baked = assertNotNull(spec.baked, "the spec bakes the public instance")
+        assertTrue(BuildConstants.BAKES_PUBLIC_INSTANCE, "spec/public-instance.json holds no placeholder")
+        assertEquals(baked, TrustSeam.bakedInstance())
+        assertEquals(baked.instanceId, BuildConstants.PUBLIC_INSTANCE_ID)
+        assertEquals(baked.card0Hash, BuildConstants.PUBLIC_CARD0_HASH)
         assertEquals("https://vault.andvaripass.com", BuildConstants.PUBLIC_ORIGIN)
     }
 

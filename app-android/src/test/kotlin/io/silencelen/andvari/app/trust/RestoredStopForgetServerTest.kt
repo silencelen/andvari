@@ -230,6 +230,33 @@ class RestoredStopForgetServerTest {
         assertFalse(shut.second)
     }
 
+    /**
+     * Another account's copy held at this server is stopped and this phone's account's is not, its vault open with
+     * changes waiting: the line over the backup, offered under it, then that the count cannot be told; with the content
+     * shut the line that points at the backup is not drawn. Locked: the stop's own line and no backup, as before.
+     */
+    @Test
+    fun anotherAccountsStoppedCopyBesideTheOpenVaultOffersTheBackupUnderItsOwnLine() {
+        val (api, m) = unlocked()
+        api.offlineSave("Shop")
+        api.offlineSave("Mail")
+        api.script.anotherAccountStoppedAtServer = true
+        val check = api.check()
+        assertTrue(check.restoredStop, "the other account's copy is stopped")
+        assertNull(check.unsentChanges, "cannot be told")
+        assertEquals(listOf("FORGET_UNSENT_KEEP_BACKUP", "FORGET_SERVER_UNSENT_UNKNOWN"), keys(check).map { it.name }, "its line first, the count last")
+        assertTrue(forgetCheckLines(check).second, "the backup is offered under the first line")
+        val shut = forgetCheckLines(check, contentOpen = false)
+        assertEquals(listOf("FORGET_SERVER_UNSENT_UNKNOWN"), shut.first.map { it.key.name }, "no line over a way that is not drawn")
+        assertFalse(shut.second)
+        api.lock()
+        m.onSnapshot(api.snapshot)
+        assertEquals(AppPhase.LOCKED, api.snapshot.phase)
+        val locked = api.check()
+        assertEquals(listOf(CopyKey.RESTORED_KEEP_SAVES_FORGET, CopyKey.FORGET_SERVER_UNSENT_UNKNOWN), keys(locked))
+        assertFalse(forgetCheckLines(locked).second)
+    }
+
     @Test
     fun aForgettingTheQuestionTakesBackSaysNothingAndShowsTheQuestionAgain() {
         val (api, m) = unlocked()

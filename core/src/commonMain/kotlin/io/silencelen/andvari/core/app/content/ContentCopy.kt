@@ -368,6 +368,13 @@ object ContentCopy {
         return exportSaved(fileName, folder, holds)
     }
 
+    /**
+     * Follows [backupSaved], before the line on files left out: [unopened] items of the chosen vaults that this device
+     * can't open (a newer item format, a vault whose key doesn't open here), which the file only lists. "" for none.
+     */
+    fun backupUnopened(unopened: Int): String =
+        if (unopened <= 0) "" else " " + counted(unopened, CopyKey.EXPORT_BACKUP_UNOPENED_ONE, CopyKey.EXPORT_BACKUP_UNOPENED)
+
     /** "Saved “file” to folder: …", the folder left out where the picker names none. */
     private fun exportSaved(fileName: String, folder: String, holds: String): String {
         val what = Slot(holds, named = false)

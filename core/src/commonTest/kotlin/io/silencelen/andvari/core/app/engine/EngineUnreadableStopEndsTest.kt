@@ -127,7 +127,8 @@ class EngineUnreadableStopEndsTest {
 
     /**
      * Another account's copy at the same server whose mark cannot be read counts as a stop: the check asks, cannot count
-     * and offers no backup file; the first call deletes nothing; the confirmation deletes it, the mark still unreadable.
+     * and offers a backup file of the kept account's open vault only; the first call deletes nothing; the confirmation
+     * deletes it, the mark still unreadable.
      */
     @Test fun forgettingTheServerAsksAboutAnotherAccountsCopyWhoseMarkCannotBeRead() = runBlocking<Unit> {
         val (e, name2) = withAnotherAccountsCopy(marked = true)
@@ -136,7 +137,7 @@ class EngineUnreadableStopEndsTest {
         val fc = assertNotNull(e.app.instance.forgetServerCheck(assertNotNull(e.app.snapshot.instance)))
         assertTrue(fc.restoredStop, "the check counts the unreadable mark as a stop")
         assertNull(fc.unsentChanges, "it cannot count")
-        assertFalse(fc.backupOffered, "no backup file is offered for a copy that is not open")
+        assertTrue(fc.backupOffered, "the kept account's open vault is offered as a backup file; the other copy gets none")
         assertEquals(PlainResult.UNSENT_NOT_CONFIRMED, e.app.instance.forgetServer(assertNotNull(e.app.snapshot.instance)))
         assertFalse(name2 in e.files.deleted, "the other account's copy is not deleted")
         assertNotNull(e.files.caches[name2], "it stays at rest")

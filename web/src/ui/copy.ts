@@ -1692,6 +1692,13 @@ export const ITEM_CLOSED_EDITING_SENT =
  */
 export const BACKUP_NOT_MADE_CHANGED = "What you can read here changed while the backup was being made, so no backup was made and no file was saved.";
 /**
+ * The backup's done screen, after the line on what the file holds: items of the chosen vaults this browser can't open (a
+ * newer item format, a vault whose key doesn't open here), which the file only lists by id. {0} how many (2 or more).
+ */
+export const BACKUP_UNOPENED = "Not in the backup: {0} items that this browser can't open.";
+/** As BACKUP_UNOPENED for exactly 1 item. */
+export const BACKUP_UNOPENED_ONE = "Not in the backup: 1 item that this browser can't open.";
+/**
  * Approved wording: in the editor of a NEW item, under the vault picker, when the vault the person chose for it is no longer
  * offered (they were removed from it, or it became read-only) while the editor was open. Nothing was saved, and nothing
  * is saved elsewhere in its place; Save waits until another vault is chosen. Must say: the vault chosen for this item is

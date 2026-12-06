@@ -1140,29 +1140,13 @@ internal object IphoneEntryRows {
         stage == OperatorHelpStage.VETOED || stage == OperatorHelpStage.EXPIRED || stage == OperatorHelpStage.DID_NOT_CHECK_OUT
 
     /**
-     * The one line of a change of the server's recovery key that the old key signed, with the day of the signature as a
-     * calendar date (year, month, day, counted in UTC: the shared code of the phone reads no clock and no time zone of the
-     * system); null for no change and for one the old key did not sign.
+     * The one line of a change of the server's recovery key that the old key signed, with the day of the signature as the
+     * phone's language writes a day, in the phone's zone ([daySlot]; the words for a time that is not known where the time
+     * is 0 or less); null for no change and for one the old key did not sign.
      */
     internal fun keyChangeLine(change: AssistKeyChange?): IphoneText? {
         val line = change?.line ?: return null
-        return IphoneText.of(line, utcDay(change.rotatedAtMs))
-    }
-
-    /** The calendar day of [ms] since the epoch, in UTC, written year-month-day with zeros in front. */
-    internal fun utcDay(ms: Long): String {
-        val days = ms.floorDiv(86_400_000L)
-        // Days since 1970-01-01 to a civil date, counted in eras of 400 years from 0000-03-01.
-        val z = days + 719_468L
-        val era = z.floorDiv(146_097L)
-        val doe = z - era * 146_097L
-        val yoe = (doe - doe / 1_460L + doe / 36_524L - doe / 146_096L) / 365L
-        val doy = doe - (365L * yoe + yoe / 4L - yoe / 100L)
-        val mp = (5L * doy + 2L) / 153L
-        val day = doy - (153L * mp + 2L) / 5L + 1L
-        val month = if (mp < 10L) mp + 3L else mp - 9L
-        val year = yoe + era * 400L + (if (month <= 2L) 1L else 0L)
-        return year.toString().padStart(4, '0') + "-" + month.toString().padStart(2, '0') + "-" + day.toString().padStart(2, '0')
+        return IphoneText.of(line, daySlot(change.rotatedAtMs))
     }
 
     /**

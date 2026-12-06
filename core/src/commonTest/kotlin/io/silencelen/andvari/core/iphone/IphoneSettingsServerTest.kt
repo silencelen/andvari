@@ -868,6 +868,37 @@ class IphoneSettingsServerTest {
         b.crashes.none()
     }
 
+    /**
+     * Another account's copy held at this server is stopped and this account's is not, its vault open in Settings with
+     * a change waiting: the forgetting deletes that change too, so the line over the backup file, the backup press under
+     * it, the line that the count cannot be told, and the yes.
+     */
+    @Test
+    fun anotherAccountsStoppedCopyInSettingsOffersTheBackupOfTheOpenVault() {
+        val b = SettingsServerBed()
+        b.faulty.fake.offlineSave("waiting")
+        b.faulty.fake.script.anotherAccountStoppedAtServer = true
+        b.seen()
+        b.openSettings()
+        b.open()
+        val check = assertNotNull(b.actions.forgetServerAsked?.check, "a check")
+        assertTrue(check.restoredStop, "the other account's copy is stopped")
+        assertNull(check.unsentChanges, "cannot be told")
+        assertTrue(check.backupOffered, "this account's vault is open: the backup file is offered")
+        val first = assertNotNull(check.restoredLine, "the line over the backup file")
+        assertEquals("FORGET_UNSENT_KEEP_BACKUP", first.key.name)
+        assertEquals("FORGET_SERVER_UNSENT_UNKNOWN", check.countLine?.key?.name)
+        assertEquals(
+            listOf(
+                SettingsServerBed.Q_TITLE, SettingsServerBed.Q_NAME, SettingsServerBed.Q_ORIGIN, SettingsServerBed.Q_LINE + 1,
+                SettingsServerBed.Q_BACKUP, SettingsServerBed.Q_LINE + 2, SettingsServerBed.YES, SettingsServerBed.CANCEL,
+            ),
+            b.forgetIds(), "the question's rows",
+        )
+        assertEquals(IphoneText.of(first).shown(), b.line(SettingsServerBed.Q_LINE + 1).text.shown(), "its line drawn first")
+        b.crashes.none()
+    }
+
     /** Attack: the lock screen's forget under a damaged card acting with no question, or without the line that it cannot count. */
     @Test
     fun theLockScreensForgetAsksWhereItCannotCount() {

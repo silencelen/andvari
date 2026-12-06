@@ -175,4 +175,16 @@ describe("publicinstance", () => {
     const placeholder = Object.values(spec.PUBLIC_INSTANCE).some((v) => typeof v === "string" && v.startsWith("PLACEHOLDER:"));
     expect(bakedInstance() === null).toBe(placeholder);
   });
+
+  it("Cutover: the baked root is the spec's public instance, all four values", () => {
+    const spec = JSON.parse(readFileSync(fileURLToPath(new URL("../../../spec/public-instance.json", import.meta.url)), "utf-8"));
+    const baked = bakedInstance();
+    expect(baked).not.toBeNull();
+    expect(baked).toEqual({
+      origin: spec.PUBLIC_INSTANCE.origin,
+      instanceId: spec.PUBLIC_INSTANCE.instanceId,
+      card0Hash: spec.PUBLIC_INSTANCE.card0Hash,
+      kind: spec.PUBLIC_INSTANCE.kind,
+    });
+  });
 });

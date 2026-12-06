@@ -52,6 +52,9 @@ internal interface ContentSource {
     /** [ItemEngine.refusedChanges]; a source that sets no refused change aside has none. */
     fun refusedChanges(): List<VaultItem> = emptyList()
 
+    /** [ItemEngine.keptRefusedChanges]: of [refusedChanges], those refused for good and kept; none by default. */
+    fun keptRefusedChanges(): List<VaultItem> = emptyList()
+
     /** [ItemEngine.queueRowsOf]; a source with no durable queue rows to tell apart has none. */
     fun queueRowsOf(itemId: String): List<io.silencelen.andvari.core.client.items.QueueRow> = emptyList()
 
@@ -158,6 +161,7 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
     override fun item(itemId: String): VaultItem? = engine.item(itemId)
     override fun pendingSyncItemIds(): Set<String> = engine.pendingSyncItemIds()
     override fun refusedChanges(): List<VaultItem> = engine.refusedChanges()
+    override fun keptRefusedChanges(): List<VaultItem> = engine.keptRefusedChanges()
     override fun queueRowsOf(itemId: String): List<io.silencelen.andvari.core.client.items.QueueRow> = engine.queueRowsOf(itemId)
     override fun takeRefusedForGood(): Map<String, io.silencelen.andvari.core.client.items.ItemFailure> = engine.takeRefusedForGood()
     override var beforeDrain: io.silencelen.andvari.core.client.items.BeforeDrain?

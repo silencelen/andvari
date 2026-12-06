@@ -235,7 +235,8 @@ test("H20 — all FOUR put paths treat a landed conflict as ok:true and material
   ];
   for (const [name, from, to] of paths) {
     const span = spanOf(bg, from, to);
-    assert.ok(span.includes("if (!putLanded(r)) return saveFailure(r?.status, r?.reason);"), `${name}: the landed test must be putLanded (applied OR conflict)`);
+    // An update names its item's vault too, so that a write the gate refused for a shared vault is said as that vault's.
+    assert.ok(/if \(!putLanded\(r\)\) return saveFailure\(r\?\.status, r\?\.reason(, target\.vaultId)?\);/.test(span), `${name}: the landed test must be putLanded (applied OR conflict)`);
     assert.ok(!span.includes('status !== "applied"'), `${name}: a bare applied-only test reports a landed conflict as a failure`);
     // With the session the write was made under, so a copy never lands in a session that replaced it.
     assert.ok(/await materializeConflictCopy\(r, (target\.vaultId|owner\.personalVaultId), owner\);/.test(span), `${name}: must materialize the displaced version after persistSession()`);
@@ -258,7 +259,7 @@ test("H03 — saveFailure maps the server's `rejected` verdict to its own rung, 
   assert.match(api, /status: "applied" \| "conflict" \| "duplicate" \| "denied" \| "rejected";/, "api.ts MutationResult must carry the rejected status the server answers");
   assert.ok(api.includes("reason?: string;"), "and the refusal reason beside it");
   // BZ: the reason is kept up to the sentence, and the Safari app's own refusal is never the server's `rejected`.
-  assert.equal((bg.match(/saveFailure\(r\?\.status, r\?\.reason\)/g) ?? []).length, 4, "every put path hands the server's reason on");
+  assert.equal((bg.match(/saveFailure\(r\?\.status, r\?\.reason(, target\.vaultId)?\)/g) ?? []).length, 4, "every put path hands the server's reason on");
   const app = spanOf(bg, "async function saveThroughApp(", "async function resolvePendingSave(");
   assert.ok(app.includes('r === "refused" ? "app_refused"'), "the app's refusal has a code of its own");
   assert.ok(!app.includes('"rejected"'), "never the server's code");
@@ -683,10 +684,16 @@ test("A16 review R4: nothing dials while a server is pending — the api refuses
   assert.ok(!retire.includes("new AndvariApi(") && !retire.includes(".logout()"));
 });
 
-test("§12.2 rule 4: putItem, the one function that sends an item, refuses any vault but the personal one before it seals", () => {
+test("putItem, the one function that sends an item, asks the write gate for any vault but the personal one before it seals", () => {
   const put = spanOf(bg, "async function putItem(", "\n}\n");
-  const refuse = put.indexOf('if (!session || session.personalVaultId === "" || vaultId !== session.personalVaultId) return undefined;');
-  assert.ok(refuse > -1 && refuse < put.indexOf("seal(vk,") && refuse < put.indexOf("api.push("), "refused before anything is sealed or sent");
+  const held = put.indexOf("const s = session;");
+  const ask = put.indexOf("const head = await sharedWriteHeadNow(s, vaultId);");
+  // The answer counts only for the session it was asked for: one replaced during the question sends nothing.
+  const refuse = put.indexOf("if (head === null || session !== s) return undefined;");
+  const stamp = put.indexOf("doc = stampLogHead(doc, head);");
+  assert.ok(put.indexOf("if (vaultId !== session.personalVaultId) {") > -1 && put.indexOf("if (vaultId !== session.personalVaultId) {") < ask, "every vault but the personal one");
+  assert.ok(held > -1 && held < ask && ask < refuse && refuse < stamp, "asked, refused on a no or another session, the head stamped");
+  assert.ok(stamp < put.indexOf("seal(vk,") && stamp < put.indexOf("api.push("), "before anything is sealed or sent");
   // Every item send goes through putItem: no other push in the worker.
   assert.equal((bg.match(/api\.push\(/g) ?? []).length, 1);
 });

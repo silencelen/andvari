@@ -2750,12 +2750,17 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             val byMark = u != kept?.userId || u == besides
             HeldCopy(u, (byMark && (copyStopRead(origin, u) ?: true)) || (u == kept?.userId && keptStopped), heldMark(origin, u))
         }.toSet()
-        return ForgetStop(keptStopped || othersStopped, count, keptStopped && open != null, onlyLock, copies, open != null)
+        // The stop is another account's only: neither the kept account's copy nor its own copy at rest beside a vault in
+        // memory is stopped. The kept account's open vault then still gets its backup file.
+        val ownAtRestStopped = besides != null && (copyStopRead(origin, besides) ?: true)
+        val onlyOthers = othersStopped && !keptStopped && !ownAtRestStopped
+        return ForgetStop(keptStopped || othersStopped, count, keptStopped && open != null, onlyLock, copies, open != null, onlyOthers)
     }
 
     /**
      * What [stopForForgetting] found at a server, as [io.silencelen.andvari.core.app.ForgetServerCheck] carries it, and
      * [copies]: the copies held there. [keptOpen]: the kept account's vault there is open, stopped or not.
+     * [onlyOthersStopped]: [stopped] comes from another account's copy only.
      */
     internal data class ForgetStop(
         val stopped: Boolean,
@@ -2764,6 +2769,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val onlyLockHidesCount: Boolean,
         val copies: Set<HeldCopy>,
         val keptOpen: Boolean,
+        val onlyOthersStopped: Boolean = false,
     )
 
     /** A copy held at a server: its account's id, whether it is stopped, and the mark it got when it was last noted as held. */

@@ -25,6 +25,7 @@ import io.silencelen.andvari.core.app.content.ItemText
 import io.silencelen.andvari.core.app.content.SpaceVerdict
 import io.silencelen.andvari.core.app.content.StorageMeter
 import io.silencelen.andvari.core.app.content.VaultSyncState
+import io.silencelen.andvari.core.trust.LinkUrl
 
 /**
  * The rows of the open vault ([AppPhase.UNLOCKED], none of the account's own screens open), in the phone's order: what
@@ -178,6 +179,7 @@ internal object IphoneVaultRows {
     const val SETTINGS_STORAGE_ITEMS = "$SETTINGS_STORAGE.items"
     const val SETTINGS_STORAGE_SHARED_VAULTS = "$SETTINGS_STORAGE.sharedVaults"
     const val SETTINGS_STORAGE_LINKS = "$SETTINGS_STORAGE.links"
+    const val SETTINGS_PRIVACY = "vault.settings.privacy"
     const val SETTINGS_OLD_DATA = "vault.settings.oldData"
     const val SETTINGS_OLD_DATA_TRY_AGAIN = "vault.settings.oldData.tryAgain"
     const val SETTINGS_LOCK = "vault.settings.lock"
@@ -716,7 +718,8 @@ internal object IphoneVaultRows {
      * ([policyLines]); the section Vault backup: its title, the answer of its last press [said] where there is one, in the
      * error look, and its two presses, enabled as [backupEnabled] says; the account's space on its server ([storageRows]),
      * only while the content's [state] holds meters the server served; the card AutoFill ([IphoneAutofillRows]); the cards
-     * that follow it; the note that old data is still on this device with its Try again ([oldDataRows]); a Lock as the
+     * that follow it up to the account's recovery; a press that opens the product's privacy page in the system's browser
+     * ([LinkUrl.PRIVACY_PAGE]), always enabled; the account's deletion ([IphoneDeletionRows]); the note that old data is still on this device with its Try again ([oldDataRows]); a Lock as the
      * list's; and the lock screen's sign-out ([IphoneLockRows.signOut]), its press or its question, enabled
      * only while neither the engine nor the content ([state]) is busy.
      */
@@ -752,6 +755,8 @@ internal object IphoneVaultRows {
         if (IphoneDevicesRows.offered(account)) rows += IphoneDevicesRows.rows(form, model, account.devices, s, contentBusy, actions)
         if (model.passwordChangeOffered(account)) rows += IphonePassChangeRows.rows(form, model, s, actions)
         if (IphoneRecoveryRows.offered(account)) rows += IphoneRecoveryRows.rows(form, model, account.recovery, s, contentBusy, actions)
+        // Asks nothing of the engine or the server: drawn in every state of the page, a stopped copy's too.
+        rows += form.addressPress(SETTINGS_PRIVACY, IphoneSentences.placeholder(IphonePlaceholder.PRIVACY_POLICY), null, IphonePressStyle.QUIET, true) { LinkUrl.PRIVACY_PAGE }
         if (IphoneDeletionRows.offered(account)) rows += IphoneDeletionRows.rows(form, model, account.deletion, s, contentBusy, actions)
         rows += oldDataRows(form, s, actions)
         rows += lockPress(form, s, actions, SETTINGS_LOCK)

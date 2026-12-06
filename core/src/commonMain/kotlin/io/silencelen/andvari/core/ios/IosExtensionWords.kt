@@ -15,9 +15,26 @@ import io.silencelen.andvari.core.iphone.IphoneSentences
  * ([SaveNotQueued]) names a key of the shared copy ([CopyKey]) instead, drawn as the iPhone draws a key
  * ([IphoneSentences.key]): a placeholder while the key waits for its words. An answer that needs no sentence (a fill, a
  * cancelled prompt, a closed fill, a fill that may start) answers null. Every `when` is exhaustive with no `else`, so a
- * new gate, answer or reason stops the compile here.
+ * new gate, answer or reason stops the compile here. Two sentences have no answer behind them and stand here: the one
+ * shown when andvari is chosen as the phone's AutoFill provider ([providerChosen]), and the one for a list with nothing
+ * in it ([nothingToList]).
  */
 object IosExtensionWords {
+    private const val PROVIDER_CHOSEN = "To fill passwords with andvari, sign in to andvari on this iPhone, turn on Quick unlock in andvari's Settings, then unlock andvari once."
+    private const val NO_LOGINS = "No logins to fill here yet. Add one in andvari."
+    private const val NO_CODES = "No one-time codes to fill here yet. Add one to a login in andvari."
+
+    /** The sentence shown when andvari has just been chosen as the phone's AutoFill provider. */
+    fun providerChosen(): String = PROVIDER_CHOSEN
+
+    /**
+     * The sentence for a list with nothing to fill. [oneTimeCodes] says the list is for a one-time code, and [anyLogin]
+     * that logins stand for this place before those without a code were left out: only both together say that a code
+     * is what is missing; every other empty list says no login is there.
+     */
+    fun nothingToList(oneTimeCodes: Boolean, anyLogin: Boolean): String =
+        if (oneTimeCodes && anyLogin) NO_CODES else NO_LOGINS
+
     /** The sentence for a gate that refused. */
     fun of(gate: ExtensionGate): String = when (gate) {
         ExtensionGate.NOTHING_TO_FILL -> AutofillVault.NO_SNAPSHOT

@@ -84,7 +84,8 @@ import { buildKnownLoginDigests, knownLoginDigest, LOCKED_PENDING_TTL_MS, reoffe
 import { QuickUnlock, PIN_KDF_MIN_MEM_BYTES, PIN_KDF_MIN_OPS, type BeginRedeemOk, type QuBiometric, type QuCoKey, type QuDeps, type QuRecord, type QuStore } from "./quickunlock";
 import { canonicalizeServerUrl, NO_SERVER_ORIGIN, nsKey, originKeyFor, originMatchPattern, setServerUrl, SERVER_URL_KEY } from "./serverurl";
 import { idbKv, openBoundedIdb, trustedStore, type KvArea } from "./trustedkv";
-import { type HeldJudgement, heldLogJudgement, vaultLogRecordsOf } from "./vaultloghold";
+import { type HeldJudgement, heldLogJudgement, type LogStanding, vaultLogRecordsOf } from "./vaultloghold";
+import { sharedWriteHead, stampLogHead, type GateStanding, type ItemLogHead } from "./writegate";
 import { oneRunAtATime, vaultLogTurnName } from "./vaultlogwake";
 import { AcceptWaits } from "./acceptwait";
 import { sharedKeySettler } from "./sharedsettle";
@@ -400,6 +401,10 @@ interface Session {
   vaultReadOnly?: Map<string, RecordStanding>;
   /** The seq of the `add` each shared vault's key was adopted under (0: the creator), judged again at every wake. */
   keyAdds?: Map<string, number>;
+  /** Each shared vault's held log standing as its key was last judged (at each settle and at a restore), in memory
+   *  only: what the write gate (writegate.ts) answers from before a write is offered. putItem reads it again, from the
+   *  trusted store, before it seals. */
+  logStandings?: Map<string, LogStanding>;
   /** The account state's `accepted` records read at this session's unlock, MEMORY-ONLY like the UVK: a new shared key
    *  is judged with them at a later wake. Absent on a snapshot-restored session (nothing new opens then). */
   accepted?: Readonly<Record<string, AcceptedRecord>> | null;
@@ -2403,6 +2408,7 @@ function ensureLoaded(): Promise<void> {
         vaultRoles: snapKeys.vaultRoles,
         keyAdds: snapKeys.keyAdds,
         vaultReadOnly: snapKeys.readOnly,
+        logStandings: snapKeys.standings,
         waitingGrants: typeof snap.waitingGrants === "number" ? snap.waitingGrants : 0,
         homes: snapHomes,
         homesKnown: snap.homesUnknown !== true,
@@ -3213,6 +3219,11 @@ async function heldJudgements(userId: string, ids: readonly string[]): Promise<{
   return { records, logs };
 }
 
+/** The standing of each vault judged in [logs] (the write gate's memory of them, Session.logStandings). */
+function standingsOf(logs: ReadonlyMap<string, HeldJudgement> | undefined): Map<string, LogStanding> {
+  return new Map([...(logs ?? new Map<string, HeldJudgement>())].map(([id, j]) => [id, j.standing]));
+}
+
 /**
  * The shared vaults' keys after a wake (design §3.6, §12.2 rule 1), at unlock and at each resync after its pull, in the
  * web's order: the card first (the unlock's sign-in, the resync's ensureCardFresh), then the wake's log read
@@ -3240,7 +3251,8 @@ const settleSharedKeys = sharedKeySettler<Session>({
     const ledger = acceptWaitsOf(s);
     return (vaultId, state) => ledger.waits(vaultId, state, s.userId, s.accepted?.[vaultId] ?? null);
   },
-  settled: (s, grants, r) => {
+  settled: (s, grants, r, logs) => {
+    s.logStandings = standingsOf(logs);
     if (r.dropped) s.items = itemsUnderHeldKeys(s.items, s.vaultKeys);
     s.waitingGrants = waitingGrantCount(grants, new Set(s.vaultKeys.keys()), s.personalVaultId);
     void persistSession();
@@ -3253,7 +3265,7 @@ const settleSharedKeys = sharedKeySettler<Session>({
  * before any is used, so a snapshot cannot carry a key past a standing that refuses it. A key without the `add` it was
  * adopted under (a snapshot of an older build) is not restored. The personal vault's key is kept as it was.
  */
-async function snapshotKeysJudged(snap: SessionSnapshot): Promise<{ vaultKeys: Map<string, Uint8Array>; vaultRoles: Map<string, string>; keyAdds: Map<string, number>; readOnly: Map<string, RecordStanding>; dropped: boolean }> {
+async function snapshotKeysJudged(snap: SessionSnapshot): Promise<{ vaultKeys: Map<string, Uint8Array>; vaultRoles: Map<string, string>; keyAdds: Map<string, number>; readOnly: Map<string, RecordStanding>; standings: Map<string, LogStanding>; dropped: boolean }> {
   const roles = new Map(Object.entries(snap.vaultRoles ?? {}));
   const vaultKeys = new Map<string, Uint8Array>();
   const vaultRoles = new Map<string, string>();
@@ -3273,7 +3285,7 @@ async function snapshotKeysJudged(snap: SessionSnapshot): Promise<{ vaultKeys: M
     }
     if (held.size === 0) {
       judgedOut = true;
-      return { vaultKeys, vaultRoles, keyAdds: new Map(), readOnly: new Map(), dropped: false };
+      return { vaultKeys, vaultRoles, keyAdds: new Map(), readOnly: new Map(), standings: new Map(), dropped: false };
     }
     const judged = await heldJudgements(snap.userId, [...held.keys()]);
     const got = adoptVaultKeys({ grants: [], uvk: null, userId: snap.userId, personalVaultId: snap.personalVaultId, records: judged?.records ?? {}, accepted: null, logs: judged?.logs ?? new Map(), held });
@@ -3283,7 +3295,7 @@ async function snapshotKeysJudged(snap: SessionSnapshot): Promise<{ vaultKeys: M
       vaultRoles.set(id, got.vaultRoles.get(id)!);
     }
     judgedOut = true;
-    return { vaultKeys, vaultRoles, keyAdds: got.keyAdds, readOnly: got.readOnly, dropped: got.dropped.size > 0 };
+    return { vaultKeys, vaultRoles, keyAdds: got.keyAdds, readOnly: got.readOnly, standings: standingsOf(judged?.logs), dropped: got.dropped.size > 0 };
   } finally {
     if (!judgedOut) wipeJudged({ vaultKeys: decoded });
   }
@@ -6627,9 +6639,10 @@ async function capturedCredential(
   // G21: a reader-vault match still drives the 2a suppress above (a re-login of a shared login is
   // nothing to save), but it can never be the UPDATE target — the server denies a reader's push —
   // so the banner offers Save-new (a fresh personal item) instead of a doomed Update.
-  // Design 2026-11-15 §12.2 rule 4: the extension writes only to the personal vault (writableItem). A changed password
-  // for a matching login that lives in a shared vault is not updated here: the banner becomes the notice "This login is
-  // in *vault*. Update it in the andvari app." (saveoffer.ts), and the resolve step refuses the write (commitPendingSave).
+  // A changed password for a matching login that lives in a shared vault the write gate lets this extension write
+  // (writableItem) is an Update where the login lives, and its offer names that vault. One in a shared vault it may not
+  // write is not updated here: the banner becomes the notice "This login is in *vault*. Update it in the andvari app."
+  // (saveoffer.ts), and the resolve step refuses the write (commitPendingSave).
   const shared = existing !== undefined && !writableItem(existing) && session !== null && existing.vaultId !== session.personalVaultId ? existing : undefined;
   const updatable = existing !== undefined && writableItem(existing) ? existing : shared;
   // A11 (q14): the banner names the DESTINATION vault (the update target's, else the personal vault; locked = none
@@ -6643,7 +6656,8 @@ async function capturedCredential(
     updatesItemUsername: updatable?.doc.login?.username ?? null,
     updatesVaultId: updatable?.vaultId ?? null,
     vaultName: dest.vaultName,
-    vaultShared: updatable ? dest.vaultShared : false,
+    // The notice only for a shared vault the gate refuses; a writable one is an Update offer that names it.
+    vaultShared: shared !== undefined,
     password: msg.password,
     frameId,
     // H124: the uri a NEW item will store — `http://…` when the origin is plain http (loopback /
@@ -6793,9 +6807,10 @@ async function commitPendingSave(
     pending.password,
     session.personalVaultId,
   );
-  // §12.2 rule 4: the extension writes only to the personal vault. A frozen target in a shared vault (the banner was the
-  // "Update it in the andvari app" notice) is never written; a host∧username match outside the personal vault that
-  // the banner never named lands as a NEW personal item (resolveSaveAction). The suppress rule is untouched.
+  // The write gate, asked again at the press: a frozen target in a shared vault it refuses now (the banner was the
+  // "Update it in the andvari app" notice, or the vault's standing changed since the offer) is never written; a
+  // host∧username match outside the personal vault that the banner never named lands as a NEW personal item
+  // (resolveSaveAction). The suppress rule is untouched.
   if (decision.kind === "update" && !writableItem(decision.target)) {
     if (frozenTarget !== undefined) return { res: { ok: false, code: "shared_vault", error: "the login is in a shared vault" }, wrote: false };
     decision = { kind: "create" };
@@ -6880,8 +6895,9 @@ async function captureCard(
   }
   // Match an existing card by DIGITS equality only (never expiry/name): an UPDATE refreshes
   // expiry/name/postal on the same card ([X2-A5b]); a mismatch (or no match) is a NEW card.
-  // Design §12.2 rule 4: only a card the extension may write (one in the personal vault) is an update target; a card in
-  // a shared vault is no target at all, so a page that knows its number cannot get its fields written into that vault.
+  // Only a card the extension may write (the personal vault, or a shared vault the write gate lets it write) is an
+  // update target; a card in any other shared vault is no target at all, so a page that knows its number cannot get its
+  // fields written into that vault.
   const existing = number !== "" ? session.items.find((i) => i.doc.type === "card" && writableItem(i) && digitsOnly(i.doc.card?.number ?? "") === number) : undefined;
   const rec = {
     host,
@@ -6961,13 +6977,36 @@ async function resolvePendingCardSave(
  *  own grant rows, so a key without one is a key the grant table does not account for (a pre-A11 personal-wrap
  *  install, a pre-G21 snapshot until the next sync refills the roles); it is never an update/TOTP-add target. The one
  *  exception is the IN-FORCE personal vault, which the UVK-authenticated wrap decides on its own (§4.3). */
-/** Design 2026-11-15 §12.2 rule 4: the extension writes only to the personal vault. The write paths (save, update, a
- *  card's update, TOTP add, link a URI) ask here before they offer or attempt a write, so an item in a shared vault is
- *  read-only in this extension whatever its role; putItem, the one function that sends an item, refuses any other vault
- *  by itself, so a path that forgets to ask still cannot write one. */
+/** The write paths (save, update, a card's update, TOTP add, link a URI) ask here before they offer or attempt a write.
+ *  The personal vault keeps its own road. A shared vault is writable only as the web would write it: the one gate
+ *  (writegate.ts `sharedWriteHead`), asked on the standing its key was last judged on. putItem, the one function that
+ *  sends an item, asks the same gate again on the standing held at that moment, so a path that forgets to ask here,
+ *  or a standing that changed since, still cannot write. */
 function writableItem(it: DecryptedItem): boolean {
   if (!session) return false;
-  return session.personalVaultId !== "" && it.vaultId === session.personalVaultId;
+  if (session.personalVaultId !== "" && it.vaultId === session.personalVaultId) return true;
+  return sharedWriteHead(writeGateFacts(session, it.vaultId, session.logStandings?.get(it.vaultId))) !== null;
+}
+
+/** What the write gate asks about [vaultId] for [s], with [standing] its held log standing. */
+function writeGateFacts(s: Session, vaultId: string, standing: GateStanding | undefined) {
+  return {
+    me: s.userId,
+    standing,
+    keyHeld: s.vaultKeys.has(vaultId),
+    keyAdd: s.keyAdds?.get(vaultId),
+    readOnly: s.vaultReadOnly?.get(vaultId),
+    forkBlock: dialBlock !== null,
+    serverEnded: s.serverEnded === true,
+  };
+}
+
+/** The head a write to shared vault [vaultId] carries, asked of the gate on the standing held NOW (read from the
+ *  trusted store, never the one remembered from the last settle); null where the gate refuses. */
+async function sharedWriteHeadNow(s: Session, vaultId: string): Promise<ItemLogHead | null> {
+  const judged = await heldJudgements(s.userId, [vaultId]);
+  if (session !== s) return null;
+  return sharedWriteHead(writeGateFacts(s, vaultId, judged?.logs.get(vaultId)?.standing));
 }
 
 /** Seal + push one put over the existing envelope path; answers the per-mutation result.
@@ -6984,10 +7023,21 @@ async function putItem(
   // from its journal (spec 03 §5), so the item is taken once.
   mutationId: string = crypto.randomUUID(),
 ): Promise<MutationResult | undefined> {
-  // Design §12.2 rule 4, structurally: the one function that sends an item refuses any vault but the personal one.
-  if (!session || session.personalVaultId === "" || vaultId !== session.personalVaultId) return undefined;
+  if (!session || session.personalVaultId === "") return undefined;
   // §4.4: under a block (a fork), or while a session the server ended stands, nothing is written; saveFailure says why.
   if (dialBlock !== null || session.serverEnded) return undefined;
+  // A shared vault, structurally: the one function that sends an item asks the one write gate itself, on the standing
+  // held now, whatever its caller asked before. A write it lets through carries the vault's verified head inside the
+  // seal, under the item's AD, as the web's sealItem stamps it (web account.ts:947-952); the personal vault's write is
+  // sealed as before.
+  if (vaultId !== session.personalVaultId) {
+    // The gate's answer holds only for the session it was asked for: one replaced meanwhile (a sign-out and a new
+    // sign-in, a new unlock) gets nothing sent under that answer.
+    const s = session;
+    const head = await sharedWriteHeadNow(s, vaultId);
+    if (head === null || session !== s) return undefined;
+    doc = stampLogHead(doc, head);
+  }
   const vk = session.vaultKeys.get(vaultId);
   // A1b: INV-WRITE-KEY (only a key this session holds, i.e. one that opened under the UVK — never a grant seal) and the
   // INV-SEAL home cross-check (the item lives in this vault, or is a fresh id that takes it as its home).
@@ -7074,9 +7124,14 @@ async function putNewItem(ids: LostPut, vaultId: string, doc: ItemDoc, fv: numbe
  *  no longer reaches here from the four put paths (putExisting/putNewLogin/putNewCard/putCard) — since H20 a conflict is a LANDED write
  *  (putLanded), materialized, and answered ok:true. The `error` string is debug-only detail the
  *  surface never renders (it maps the CODE to copy). */
-function saveFailure(status: MutationResult["status"] | undefined, reason?: string): { ok: false; code: SaveErrorCode; error: string; reason?: string } {
+function saveFailure(status: MutationResult["status"] | undefined, reason?: string, vaultId?: string): { ok: false; code: SaveErrorCode; error: string; reason?: string } {
   if (dialBlock?.kind === "fork") return { ok: false, code: "server_fork", error: "the server is stopped by a fork; nothing is written" };
   if (session?.serverEnded) return { ok: false, code: "server_ended", error: "the server ended this session; nothing is written" };
+  // Nothing sent for an item of a shared vault: putItem's write gate refused it (writegate.ts), so it is the shared
+  // vault's refusal, as at the offer.
+  if (status === undefined && vaultId !== undefined && session !== null && vaultId !== session.personalVaultId) {
+    return { ok: false, code: "shared_vault", error: "the shared vault may not be written now" };
+  }
   const code: SaveErrorCode = status === "conflict" ? "conflict" : status === "rejected" ? "rejected" : "failed";
   // The server's own reason for a refusal is kept up to the sentence (a full account is said as a full account, not as a
   // missing attachment). Only a wire code's shape is carried; anything else is no reason.
@@ -7147,7 +7202,7 @@ async function putExisting(target: DecryptedItem, doc: ItemDoc): Promise<{ ok: b
   const fv = Math.max(LOGIN_FORMAT_VERSION, target.formatVersion);
   const owner = session; // the session this write is made under (materializeConflictCopy)
   const r = await putItem(target.itemId, target.vaultId, doc, target.rev, fv);
-  if (!putLanded(r)) return saveFailure(r?.status, r?.reason);
+  if (!putLanded(r)) return saveFailure(r?.status, r?.reason, target.vaultId);
   target.doc = doc;
   target.rev = r.newItemRev ?? target.rev + 1;
   target.formatVersion = fv; // what this write actually sealed at (web store.ts parity)
@@ -7235,7 +7290,8 @@ async function writeTotp(target: DecryptedItem, rawTotp: string): Promise<{ ok: 
   const doc: ItemDoc = { ...target.doc, login: { ...target.doc.login, totp } };
   const r = await putExisting(target, doc);
   if (r.ok) return { ok: true };
-  return { ok: false, code: r.code === "conflict" ? "conflict" : "failed", error: r.error };
+  // A shared vault the write gate refused at the press: the TOTP add's own word for a vault it may not write.
+  return { ok: false, code: r.code === "conflict" ? "conflict" : r.code === "shared_vault" ? "read_only" : "failed", error: r.error };
 }
 
 /** Popup paste-add. Popup-only (tab senders refused — a page must never reach a TOTP write).
@@ -7266,7 +7322,7 @@ async function putCard(target: DecryptedItem, doc: ItemDoc): Promise<{ ok: boole
   // H20 (recheck R01): the FOURTH put path — a card UPDATE conflicts exactly like a login update
   // (the server applied our value, the displaced card comes back as serverItem), so it gets the
   // putExisting treatment: a landed conflict is ok:true and the displaced version is materialized.
-  if (!putLanded(r)) return saveFailure(r?.status, r?.reason);
+  if (!putLanded(r)) return saveFailure(r?.status, r?.reason, target.vaultId);
   target.doc = doc;
   target.rev = r.newItemRev ?? target.rev + 1;
   target.formatVersion = fv;

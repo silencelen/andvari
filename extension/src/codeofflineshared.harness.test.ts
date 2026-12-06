@@ -4,7 +4,7 @@
 // - logins listed and filled while the server cannot be reached, and a save that clashes with a change made elsewhere
 //   keeping both versions;
 // - a shared vault deleted and put back under the same id opening to read and fill at the next unlock, and no write of
-//   any kind reaching a shared vault.
+//   any kind reaching a shared vault the account can only read.
 // These state what the extension does today; they change nothing.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
@@ -187,14 +187,14 @@ test("a save that clashes with a change made elsewhere keeps both versions: the 
 
 // ---- a shared vault deleted and put back ----
 
-/** An unlocked session with one personal login and shared vault V (a writer's grant) holding one login; V is deleted
+/** An unlocked session with one personal login and shared vault V (a reader's grant) holding one login; V is deleted
  *  (no grant, no rows, not in the vault list), put back under the same id with its key and rows, and the person locks
  *  and unlocks. */
 async function sharedPutBack() {
   let v = "";
   const made = await signedInWorld({
     setup: ({ acct }: any) => {
-      v = acct.addSharedVault();
+      v = acct.addSharedVault({ role: "reader" });
       acct.addItem(acct.personalVaultId, login("own"));
       acct.addItem(v, login("shared"));
     },
@@ -225,13 +225,13 @@ test("a shared vault deleted and put back under the same id opens at the next un
   const items = await listed(w);
   assert.deepEqual(names(items), ["own", "shared"], "the vault's login is listed again");
   const shared = items.find((i) => i.name === "shared")!;
-  assert.equal(shared.readOnly, true, "read-only, as every shared vault's login is here");
+  assert.equal(shared.readOnly, true, "read-only, as a reader's shared vault's login is here");
   assert.equal(items.find((i) => i.name === "own")!.readOnly, false);
   assert.equal(await shownPassword(w, shared.itemId), "shared-pw", "the popup shows its password");
   assert.equal(await filled(w, "shared"), "shared-pw", "and a page fills it");
 });
 
-test("nothing is written to a shared vault: a changed password saved for its login and a site linked to it send no write to it", async () => {
+test("nothing is written to a reader's shared vault: a changed password saved for its login and a site linked to it send no write to it", async () => {
   const { w, server } = await sharedPutBack();
   const shared = (await listed(w)).find((i) => i.name === "shared")!;
   const before = server.pushes.length;

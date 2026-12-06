@@ -318,7 +318,22 @@ class ItemEngine(
      * or a deletion) or a later refused put is left out, as [items] already shows the later one. A refused deletion
      * changes nothing here, so it leaves out no earlier put.
      */
-    fun refusedChanges(): List<VaultItem> = latestRefusedPuts().mapNotNull { m ->
+    fun refusedChanges(): List<VaultItem> = refusedAsItems(latestRefusedPuts())
+
+    /**
+     * [refusedChanges] less the ones set aside for a later pull's verdict: only the changes the server refused for good
+     * that this device keeps ([keepRefused]), which no pull judges again and [items] does not show. A change the server
+     * took leaves the queue, so only the item's revision tells that a later one went up: a kept refused change counts
+     * only while the item here is still at the revision it was made on, and never covers a later version the server
+     * holds. Sends nothing and changes nothing.
+     */
+    fun keptRefusedChanges(): List<VaultItem> {
+        val kept = store.keptRefused()
+        return refusedAsItems(latestRefusedPuts().filter { it.mutationId in kept && it.baseItemRev >= (store.getItem(it.itemId)?.rev ?: 0L) })
+    }
+
+    /** Each refused put of [rows] as the item its change carries ([refusedChanges]); one this device cannot open is left out. */
+    private fun refusedAsItems(rows: List<Mutation>): List<VaultItem> = rows.mapNotNull { m ->
         val up = m.item
         if (m.op != MutationOp.PUT || up == null || keys.access(m.vaultId) == null) return@mapNotNull null
         runCatching {

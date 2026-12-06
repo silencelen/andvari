@@ -52,8 +52,11 @@ data class ExportVaultView(
 /** The file an export made, in memory, for the folder the person chose. [bytes] are the caller's to zero once written. */
 class ExportFile(val fileName: String, val bytes: ByteArray)
 
-/** What a made file holds, for the line that says it was saved. */
-internal class ExportMade(val logins: Int, val items: Int, val vaults: Int, val files: Int, val skipped: List<String>)
+/**
+ * What a made file holds, for the line that says it was saved. [unopened]: the items of the chosen vaults this device
+ * can't open, which a backup file only lists (its `skipped.undecryptable`).
+ */
+internal class ExportMade(val logins: Int, val items: Int, val vaults: Int, val files: Int, val skipped: List<String>, val unopened: Int = 0)
 
 /** The export screen while it is open. Holds no plaintext: the CSV is made when the folder is chosen. */
 internal class ExportSession(val kind: ExportKind, val lines: List<ExportVault>, val personalId: String) {

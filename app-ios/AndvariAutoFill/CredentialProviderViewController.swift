@@ -203,7 +203,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         // A request already answered (a save queued as the view was prepared) starts nothing.
         guard !finished else { return }
         if case .configuration = mode {
-            show("andvari is ready to fill passwords. Turn on Face ID in andvari's Settings, and unlock the app once after signing in.")
+            show(IosExtensionWords.shared.providerChosen())
             return
         }
         // A save that was not kept: its sentence and the bar's Cancel only. No availability read, no unlock, no list.
@@ -272,21 +272,27 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 unlocked()
             }
         case .oneTimeCodeList:
-            logins = vault.logins(hosts: hosts).filter(\.hasTotp)
-            showList()
+            // The logins for these hosts before those without a code are left out: whether any stood says what an
+            // empty list lacks.
+            let found = vault.logins(hosts: hosts)
+            logins = found.filter(\.hasTotp)
+            showList(anyLogin: !found.isEmpty)
         case .list, .configuration:
             logins = vault.logins(hosts: hosts)
-            showList()
+            showList(anyLogin: !logins.isEmpty)
         case .notKept:
             // The page of a save that was not kept never unlocks, so it never comes here.
             break
         }
     }
 
-    private func showList() {
+    /// The list of `logins`; `anyLogin` says whether the vault held any login for these hosts before a filter.
+    private func showList(anyLogin: Bool) {
         shown = logins
         if logins.isEmpty {
-            show("No logins to fill here yet. Add one in andvari.")
+            var oneTimeCodes = false
+            if case .oneTimeCodeList = mode { oneTimeCodes = true }
+            show(IosExtensionWords.shared.nothingToList(oneTimeCodes: oneTimeCodes, anyLogin: anyLogin))
             return
         }
         message.isHidden = true

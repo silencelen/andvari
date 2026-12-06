@@ -6,6 +6,8 @@ import io.silencelen.andvari.core.app.ExtensionGate
 import io.silencelen.andvari.core.app.ExtensionUnlock
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -64,6 +66,41 @@ class IosExtensionWordsTest {
             walked++
             assertTrue(walked <= 50, "gate walk bound")
             assertEquals(expected(gate), IosExtensionWords.of(ExtensionAvailability.Refused(gate)), "gate $gate")
+        }
+    }
+
+    @Test
+    fun anEmptyListHasOneSentenceSaveForCodesWhereLoginsStand() {
+        val plain = IosExtensionWords.nothingToList(oneTimeCodes = false, anyLogin = false)
+        assertTrue(plain.isNotEmpty())
+        assertEquals(plain, IosExtensionWords.nothingToList(oneTimeCodes = false, anyLogin = true))
+        assertEquals(plain, IosExtensionWords.nothingToList(oneTimeCodes = true, anyLogin = false))
+        val codes = IosExtensionWords.nothingToList(oneTimeCodes = true, anyLogin = true)
+        assertTrue(codes.isNotEmpty())
+        assertNotEquals(plain, codes)
+    }
+
+    @Test
+    fun theChosenProviderSentenceStandsApart() {
+        val chosen = IosExtensionWords.providerChosen()
+        assertTrue(chosen.isNotEmpty())
+        assertNotEquals(IosExtensionWords.nothingToList(oneTimeCodes = false, anyLogin = false), chosen)
+        assertNotEquals(IosExtensionWords.nothingToList(oneTimeCodes = true, anyLogin = true), chosen)
+    }
+
+    @Test
+    fun noNewSentenceIsAGatesSentence() {
+        val news = listOf(
+            IosExtensionWords.providerChosen(),
+            IosExtensionWords.nothingToList(oneTimeCodes = false, anyLogin = false),
+            IosExtensionWords.nothingToList(oneTimeCodes = true, anyLogin = true),
+        )
+        var walked = 0
+        for (gate in ExtensionGate.entries) {
+            walked++
+            assertTrue(walked <= 50, "gate walk bound")
+            val said = IosExtensionWords.of(gate)
+            assertFalse(said in news, "gate $gate")
         }
     }
 }
