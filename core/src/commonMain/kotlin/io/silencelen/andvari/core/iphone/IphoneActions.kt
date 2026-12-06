@@ -1919,6 +1919,23 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
         answerOnce(answer) { after -> model.deleteItemAnswering(itemId, opening, after) }
 
     /**
+     * Remove passkey on the page of the login [itemId]: the question opens in place
+     * ([IphoneTrustModel.askRemovePasskey]), every other question closes, and nothing is removed.
+     */
+    fun askRemovePasskey(itemId: String) = model.askRemovePasskey(itemId)
+
+    /** Keep, the passkey question's no: it closes and the passkey stays ([IphoneTrustModel.keepPasskey]). */
+    fun keepPasskey(itemId: String) = model.keepPasskey(itemId)
+
+    /**
+     * The passkey question's yes, for the login [itemId] of the page built in [opening]
+     * ([IphoneTrustModel.removePasskeyAnswering]): the content removes its passkey only where that login is on show in
+     * that opening, its question stands and no removal runs; null when nothing was asked of the content.
+     */
+    fun removePasskey(itemId: String, opening: Any, answer: (ActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.removePasskeyAnswering(itemId, opening, after) }
+
+    /**
      * The earlier versions of the item [itemId] on the page built in [opening] ([IphoneTrustModel.openItemHistoryAnswering]):
      * the engine reads them only where that item is on show in that opening; null when nothing was asked of the engine.
      */

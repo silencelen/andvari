@@ -1448,7 +1448,7 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
             is Registration.Registered -> {
                 flow.ticket = null
                 inviteUsed(flow)
-                // The name the account goes by in its links' offers and answers (§6.7): the server keeps it, but serves it nowhere.
+                // The name the account goes by in its links' offers and answers (§6.7), kept on this device. The server keeps the name given at sign-up too (users.displayName) and shows it to the admin's account list and a vault's member list, but no sign-in answer carries it back.
                 app.rememberName(origin, r.userId, input.displayName)
                 if (screen.via == RegistrationVia.SETUP_LINK) return setupRegistered(flow, email.trim(), r)
                 val label = app.labelFor(origin) ?: return CreateAccountResult.FAILED

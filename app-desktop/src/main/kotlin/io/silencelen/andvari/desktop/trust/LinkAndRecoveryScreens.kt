@@ -326,10 +326,18 @@ internal fun OperatorHelpScreen(model: TrustModel, s: AppSnapshot, screen: Entry
  * The request's stage line where no stop stands: for a request that is over (the server says `vetoed`, whether a
  * signed-in device of the account refused it, its master password or recovery setting changed, or whoever runs the
  * server ended it), the shared code's [EntryScreen.OperatorHelp.endedLine], which is true of every one of those causes;
- * at every other stage, where the request stands.
+ * at every other stage, that stage's own line.
  */
 internal fun operatorHelpStageLine(screen: EntryScreen.OperatorHelp): UiText =
-    screen.endedLine?.let { UiText.of(it) } ?: UiText.ph(Placeholder.OPERATOR_HELP_STAGE, screen.stage.name)
+    screen.endedLine?.let { UiText.of(it) } ?: when (screen.stage) {
+        io.silencelen.andvari.core.app.OperatorHelpStage.CODE_NEEDED -> UiText.ph(Placeholder.OPERATOR_HELP_CODE_NEEDED)
+        io.silencelen.andvari.core.app.OperatorHelpStage.HOLDING -> UiText.ph(Placeholder.OPERATOR_HELP_HOLDING)
+        io.silencelen.andvari.core.app.OperatorHelpStage.AWAITING_OPERATOR -> UiText.ph(Placeholder.OPERATOR_HELP_AWAITING_OPERATOR)
+        io.silencelen.andvari.core.app.OperatorHelpStage.EXPIRED -> UiText.ph(Placeholder.OPERATOR_HELP_EXPIRED)
+        io.silencelen.andvari.core.app.OperatorHelpStage.DID_NOT_CHECK_OUT -> UiText.ph(Placeholder.OPERATOR_HELP_DID_NOT_CHECK_OUT)
+        // An ended request: the shared code's line for it, the same one its ended line carries.
+        io.silencelen.andvari.core.app.OperatorHelpStage.VETOED -> UiText.of(io.silencelen.andvari.core.app.CopyKey.ASSIST_REQUEST_ENDED)
+    }
 
 /**
  * The stop the request's screen says in place of its stage (each field is the shared code's line for it): the keys the

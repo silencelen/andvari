@@ -202,6 +202,29 @@ val phoneCheckVectors by tasks.registering(Sync::class) {
 tasks.matching { t -> "Debug" in t.name && listOf("Assets", "UnitTest", "Lint").any { it in t.name } && t.name != "phoneCheckVectors" }
     .configureEach { dependsOn(phoneCheckVectors) }
 
+// The passkey provider (Android 14 and later, src/main/.../passkey). While this is false the manifest keeps the service
+// switched off, so the system never lists andvari for passkeys and the app behaves as it did before the service existed.
+// It reaches the manifest as @bool/passkeys_switch, which res/values-v34/passkeys.xml reads; below Android 14
+// res/values/passkeys.xml keeps the service off whatever this says. PasskeyProviderManifestTest pins both.
+val PASSKEYS_ENABLED = false
+
+// For the tests only: the release variant's resource values (defaults and build type together, as the release build
+// would generate them), written to a file by a task that runs no release task, so PasskeyProviderManifestTest can read
+// them without starting the release build or its checks.
+val releaseResValuesForTests = objects.mapProperty(String::class.java, String::class.java)
+val releaseResValuesForTestsFile = layout.buildDirectory.file("test-inputs/releaseResValues.properties")
+val writeReleaseResValuesForTests by tasks.registering {
+    val values = releaseResValuesForTests
+    val out = releaseResValuesForTestsFile
+    inputs.property("values", values)
+    outputs.file(out)
+    doLast {
+        val file = out.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(values.get().toSortedMap().entries.joinToString("") { "${it.key}=${it.value}\n" })
+    }
+}
+
 android {
     namespace = "com.silencelen.andvari"
     // The app TARGETS Android 16 (API 36, below): Google Play takes nothing that targets less, on any track, since
@@ -224,6 +247,8 @@ android {
         versionName = "0.30.0"
         // The visible name (the launcher, the autofill picker). The debug build type below overrides it.
         manifestPlaceholders["appLabel"] = "andvari"
+        // The passkey provider's switch (see PASSKEYS_ENABLED above).
+        resValue("bool", "passkeys_switch", PASSKEYS_ENABLED.toString())
         // lazysodium-android bundles native .so — limit to the phone's ABI.
         ndk { abiFilters += "arm64-v8a" }
         // H94: the instrumented vector run (src/androidTest) needs a runner. Nothing else in the
@@ -320,6 +345,17 @@ android {
                     layout.buildDirectory.file("intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml")
                         .get().asFile.absolutePath,
                 )
+                // PasskeyProviderManifestTest reads the build's own value of the passkey switch.
+                it.dependsOn("generateDebugResValues")
+                it.systemProperty(
+                    "andvari.debugResValues",
+                    layout.buildDirectory.file("generated/res/resValues/debug/values/gradleResValues.xml").get().asFile.absolutePath,
+                )
+                // It reads the RELEASE build's resource values too, so that nothing set for release alone can turn the
+                // provider on. They come from the variant itself (writeReleaseResValuesForTests below), not from a
+                // release task, so no part of the release build runs for a test.
+                it.dependsOn(writeReleaseResValuesForTests)
+                it.systemProperty("andvari.releaseResValues", releaseResValuesForTestsFile.get().asFile.absolutePath)
             }
             // The screen images (Paparazzi, tests only) take minutes and look at nothing by themselves: they run only
             // when asked for with -PandvariScreens, and write their images under build/android-screens.
@@ -348,6 +384,15 @@ android {
             // So the folder is a source of the unit tests only when no screens are being drawn.
             if (!project.hasProperty("andvariScreens")) kotlin.srcDir("src/testStandIns/java")
         }
+    }
+}
+
+// The release variant's resource values, for writeReleaseResValuesForTests (above).
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        releaseResValuesForTests.set(variant.resValues.map { values ->
+            values.entries.associate { (key, value) -> "${key.type}.${key.name}" to value.value }
+        })
     }
 }
 
@@ -384,6 +429,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.autofill)
+    implementation(libs.androidx.credentials)
     // Quick unlock (design 2026-07-10 §2): BiometricPrompt + BiometricManager. Pulls in
     // androidx.fragment transitively, so the unlock/autofill activities host it via FragmentActivity.
     implementation(libs.androidx.biometric)
@@ -426,9 +472,10 @@ dependencies {
     androidTestImplementation(kotlin("test-junit"))
     androidTestImplementation("androidx.test:runner:1.6.2")
     // The androidTest graph is smaller than the app's and would otherwise settle androidx.core a
-    // patch LOWER (1.13.0) than the app resolves (1.13.1) — two versions of the same library
-    // across the two APKs, for no reason anyone chose. Pin it to what the app actually ships.
-    androidTestImplementation("androidx.core:core:1.13.1")
+    // version LOWER (1.13.0) than the app resolves (1.15.0, raised by androidx.credentials) — two
+    // versions of the same library across the two APKs, for no reason anyone chose. Pin it to what
+    // the app actually ships.
+    androidTestImplementation("androidx.core:core:1.15.0")
 }
 
 kotlin {

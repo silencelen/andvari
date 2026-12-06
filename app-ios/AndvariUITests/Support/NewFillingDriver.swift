@@ -66,33 +66,75 @@ extension UITestCase {
         // The quick unlock press is drawn only while the engine offers quick unlock: it is given a few seconds to come.
         let quick = newLockQuick
         if waitUntil(5, { quick.exists }) {
-            // The lock screen may raise the system's prompt by itself, and the press is drawn off while that prompt is
-            // awaited. A press that stays enabled with no prompt up means the screen's own offer was used up: press it.
-            var enabledSince: Date?
-            let opened = matchFaceUntil(25) {
-                if self.currentNewScreen() == .vaultList { return true }
-                if quick.exists && quick.isEnabled && self.faceIDCancel == nil {
-                    if let since = enabledSince, Date().timeIntervalSince(since) > 3 {
-                        enabledSince = nil
-                        self.tapWhereItIs(quick, in: self.app)
-                    } else if enabledSince == nil {
-                        enabledSince = Date()
-                    }
-                } else {
-                    enabledSince = nil
-                }
-                return false
-            }
-            if !opened {
+            if !openNewLockByFace(25, quick: quick) {
                 print("reachNewVaultByAnyWay: no face opened the vault within 25 s; the master password is typed. \(newQuickUnlockOnShow())")
-                dismissBiometricPrompt()
-                typeNewUnlock(file: file, line: line)
+                // A prompt still up is ended first, so nothing is typed under the system's sheet.
+                endNewQuickUnlockPrompt()
+                if currentNewScreen() != .vaultList {
+                    typeNewUnlock(file: file, line: line)
+                }
             }
         } else {
             typeNewUnlock(file: file, line: line)
         }
         expectNewScreen(.vaultList, timeout: 60, file: file, line: line)
         settleOnNewVaultList(file: file, line: line)
+    }
+
+    /// The lock screen opened by face within [timeout] seconds; false where the vault is still locked then. A matching
+    /// face is shown all along. The lock screen may raise the system's prompt by itself, and [quick] is drawn off while
+    /// that prompt is awaited: a press that stays enabled with no prompt up means the screen's own offer was used up, and
+    /// it is pressed, but only while enough of the time is left for the faces that must follow it. The look that decides
+    /// whether the vault is open taps nothing, so no press is made once the time is up. A press that stands enabled again
+    /// after a press, with the vault still locked, leaves one dump of the app, for the line the app drew there.
+    func openNewLockByFace(_ timeout: TimeInterval, quick: XCUIElement) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        var enabledSince: Date?
+        var pressed = false
+        var offSincePress = false
+        var cameBackDumped = false
+        Thread.sleep(forTimeInterval: 1.5)
+        while Date() < deadline {
+            if currentNewScreen() == .vaultList { return true }
+            if quick.exists && quick.isEnabled && faceIDCancel == nil {
+                if offSincePress && !cameBackDumped {
+                    cameBackDumped = true
+                    dumpTree(app, as: "quick-unlock-came-back")
+                }
+                if let since = enabledSince, Date().timeIntervalSince(since) > 3 {
+                    enabledSince = nil
+                    if deadline.timeIntervalSince(Date()) > 6 {
+                        tapWhereItIs(quick, in: app)
+                        pressed = true
+                        offSincePress = false
+                    }
+                } else if enabledSince == nil {
+                    enabledSince = Date()
+                }
+            } else {
+                enabledSince = nil
+                if pressed { offSincePress = true }
+            }
+            answerSystemAlerts()
+            Biometrics.match()
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        return currentNewScreen() == .vaultList
+    }
+
+    /// The lock screen free of a quick unlock: its unlock press stands and no unlock is running (the line drawn while
+    /// one runs is gone).
+    var newLockIsLive: Bool {
+        element("lock.unlock").exists && !element("lock.unlocking").exists
+    }
+
+    /// A quick unlock prompt that is still up after the faces, ended the way refuseFaceID ends one: a face that does
+    /// not match, then the sheet's Cancel, until the lock screen is free of the unlock or the vault is open.
+    func endNewQuickUnlockPrompt() {
+        let ended = refuseFaceID(until: { self.newLockIsLive || self.currentNewScreen() == .vaultList }, timeout: 20)
+        if !ended {
+            print("reachNewVaultByAnyWay: the quick unlock was still running 20 s after its prompt was refused. \(newQuickUnlockOnShow())")
+        }
     }
 
     /// Twin of prepareAppForFilling: Face ID enrolled, the app on the new screens at its open vault, quick unlock on in

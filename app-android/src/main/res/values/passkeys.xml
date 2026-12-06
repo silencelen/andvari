@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The passkey provider's android:enabled. Below Android 14 there are no passkey providers besides Google's, and
+         the service's class cannot load: always off. values-v34 hands the choice to the build's switch. -->
+    <bool name="passkeys_enabled">false</bool>
+</resources>

@@ -24,6 +24,13 @@ enum DemoSwitch {
     static let vaultArgument = "-AndvariDemoVault"
     static let firstRunArgument = "-AndvariDemoFirstRun"
 
+    /// Whether the launch asks for either demo: the root then leaves out its Debug marks (the engine's phase and the
+    /// control that opens the gallery of rows), so the app's pictures show only what a Release build shows.
+    static var isOn: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains(vaultArgument) || arguments.contains(firstRunArgument)
+    }
+
     /// Tell the shared code to build the screen model over the interface the launch asks for, where the bridge hands one.
     @MainActor
     static func apply() {
@@ -49,7 +56,8 @@ enum DemoSwitch {
 /// the model as they come. Whenever the scene is not active, the privacy cover hides everything drawn here, in every
 /// build, so the app switcher never shows the vault. A Debug build also shows the engine's phase and, under the line
 /// for a model that could not be built, why; a symbol control opens the gallery of rows in its place (and a start with
-/// `-AndvariRowGallery` opens on it). A Release build has none of these.
+/// `-AndvariRowGallery` opens on it). Started over a demo, it shows neither the phase nor that control. A Release build
+/// has none of these.
 struct NewRootView: View {
     @StateObject private var model = IphoneModel.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -127,11 +135,13 @@ struct NewRootView: View {
                 .padding()
             } else {
                 #if DEBUG
-                if let phase = model.phaseName {
-                    Text(verbatim: phase)
-                        .font(.footnote.monospaced())
-                        .accessibilityIdentifier("new-root-phase")
-                        .padding(.vertical, 8)
+                if !DemoSwitch.isOn {
+                    if let phase = model.phaseName {
+                        Text(verbatim: phase)
+                            .font(.footnote.monospaced())
+                            .accessibilityIdentifier("new-root-phase")
+                            .padding(.vertical, 8)
+                    }
                 }
                 #endif
                 if let screens = model.rowScreens {
@@ -141,13 +151,15 @@ struct NewRootView: View {
                     Spacer()
                 }
                 #if DEBUG
-                Button {
-                    showingRows = true
-                } label: {
-                    Image(systemName: "rectangle.grid.1x2")
+                if !DemoSwitch.isOn {
+                    Button {
+                        showingRows = true
+                    } label: {
+                        Image(systemName: "rectangle.grid.1x2")
+                    }
+                    .accessibilityIdentifier("new-root-rows-gallery")
+                    .padding(.vertical, 12)
                 }
-                .accessibilityIdentifier("new-root-rows-gallery")
-                .padding(.vertical, 12)
                 #endif
             }
         }

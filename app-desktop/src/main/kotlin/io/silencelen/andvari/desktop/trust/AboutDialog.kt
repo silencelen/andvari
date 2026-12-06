@@ -47,8 +47,12 @@ internal fun desktopPlatform(): String =
 internal fun updateStatusLines(report: UpdateReport?, last: Pair<Long, String>, format: (Long) -> String = ::aboutTime, signedAt: String = ""): List<UiText> = buildList {
     val (lastAt, lastFrom) = last
     // Three things: the source, the date the list itself was signed, and when it was last
-    // checked; a list held back shows an old signed date under a fresh check.
-    if (lastAt > 0) add(UiText.ph(Placeholder.UPDATE_LAST_CHECKED, lastFrom, signedDate(signedAt, format), format(lastAt)))
+    // checked; a list held back shows an old signed date under a fresh check. A list that gives no date has a whole
+    // line of its own, with the same numbered values (no date in the middle one).
+    if (lastAt > 0) {
+        if (signedAt.isBlank()) add(UiText.ph(Placeholder.UPDATE_SIGNED_NOT_GIVEN, lastFrom, "", format(lastAt)))
+        else add(UiText.ph(Placeholder.UPDATE_LAST_CHECKED, lastFrom, signedDate(signedAt, format), format(lastAt)))
+    }
     when (val c = report?.check) {
         UpdateCheck.NotAsked -> add(UiText.ph(Placeholder.UPDATE_NOT_ASKED))
         UpdateCheck.Unreachable -> add(UiText.ph(Placeholder.UPDATE_COULD_NOT_CHECK_SINCE, if (lastAt > 0) format(lastAt) else UiText.ph(Placeholder.UPDATE_NEVER).shown()))
@@ -58,9 +62,8 @@ internal fun updateStatusLines(report: UpdateReport?, last: Pair<Long, String>, 
     }
 }
 
-/** The list's `signedAt` as a date: formatted when it reads as an instant, shown as signed otherwise, a placeholder when absent. */
+/** The list's `signedAt` (never blank here) as a date: formatted when it reads as an instant, shown as signed otherwise. */
 internal fun signedDate(signedAt: String, format: (Long) -> String): String {
-    if (signedAt.isBlank()) return UiText.ph(Placeholder.UPDATE_SIGNED_NOT_GIVEN).shown()
     return runCatching { format(java.time.Instant.parse(signedAt.trim()).toEpochMilli()) }.getOrElse { printableSigned(signedAt) }
 }
 

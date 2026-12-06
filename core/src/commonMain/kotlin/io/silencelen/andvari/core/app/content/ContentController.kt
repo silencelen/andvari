@@ -1748,7 +1748,9 @@ internal class ContentController(
      */
     private fun currentFillSnapshot(): ContentFillSnapshot? {
         if (!host.offlineCacheAllowed()) return null
-        val items = workingSet().mapNotNull(ContentFillSnapshot::fillable)
+        // A login keeps its passkey record only when the content would offer that record (spec 08 §6, §8).
+        val offered = passkeyWinners().values.mapTo(HashSet()) { it.itemId }
+        val items = workingSet().mapNotNull { ContentFillSnapshot.fillable(it, withPasskey = it.itemId in offered) }
         if (items.isEmpty()) return null
         return ContentFillSnapshot(origin = host.origin(), userId = host.userId(), items = items, writtenAtMs = host.wallMs())
     }
@@ -1800,6 +1802,11 @@ internal class ContentController(
             val pk = item.doc.login!!.passkey!!
             PasskeyOffer(item.itemId, pk.credentialId, pk.rpId, pk.userHandle, pk.userName, pk.userDisplayName, pk.createdAt)
         }
+
+    override fun passkeyIdentities(): List<PasskeyOffer> {
+        if (closed || !host.offlineCacheAllowed()) return emptyList()
+        return offerablePasskeys(null)
+    }
 
     override fun passkeyForSigning(itemId: String, credentialId: String): PasskeyRecord? =
         passkeyWinners()[credentialId]?.takeIf { it.itemId == itemId }?.doc?.login?.passkey

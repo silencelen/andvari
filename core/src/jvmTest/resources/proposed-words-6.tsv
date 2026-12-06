@@ -204,3 +204,6 @@ DEVICES_REVOKE_DOES_NOT_WIPE	Signing out a device stops it syncing but doesn't w
 SIGN_UP_CODE_LINE	If {0} can be used for a new account, a 6-digit code is on its way there. If you already have an account with it, you'll get an email that says so instead, at most one a day.
 KIT_RECOVER_SETS_PASSWORD	This sets a new master password for that account, signs it out on its other devices and turns off two-step sign-in. You'll save a new recovery kit afterwards.
 RESTORED_NOT_ASKED	andvari stopped using this server on this device before this was finished. After you sign out and sign in again, check whether it was done, and do it again if it wasn't.
+ContentCopy.PASSKEY_STAYS_MOVE	This login has a passkey, and passkeys stay in your personal vault, so it can't be moved to another vault. Keep it where it is, or add a new login for the same site in the other vault.
+ContentCopy.PASSKEY_STAYS_COPY	This login has a passkey, and passkeys stay in your personal vault, so it can't be copied to another vault. You can add a new login for the same site in the other vault.
+Duplicates.REFUSAL_PASSKEYS	These logins have different passkeys, so they can't be merged without losing one. Keep both, or mark them as not duplicates.

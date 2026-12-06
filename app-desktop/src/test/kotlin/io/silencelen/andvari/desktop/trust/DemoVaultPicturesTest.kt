@@ -144,18 +144,16 @@ class DemoVaultPicturesTest {
     }
 
     /**
-     * The keys a placeholder's text stands for: the desktop's own [Placeholder] whose gloss it shows, a reserved [CopyKey]
-     * whose name it carries, or a [CopyKey] still in draft text whose fixed parts it holds. For the report only.
+     * The keys a placeholder's text stands for: the desktop's own [Placeholder] whose gloss it shows, or a [CopyKey]
+     * still in draft text whose fixed parts it holds. For the report only.
      */
     private fun placeholderKeys(text: String): List<String> {
         if ("⟦" !in text) return emptyList()
         val out = ArrayList<String>()
         for (p in Placeholder.entries) {
-            if (p.words != null || p == Placeholder.RESERVED_COPY) continue
+            if (p.words != null) continue
             if ("⟦${p.gloss}⟧" in text || "⟦${p.gloss}: " in text) out += "Placeholder.${p.name}"
         }
-        val reserved = "⟦${Placeholder.RESERVED_COPY.gloss}: "
-        for (k in CopyKey.entries) if (k.reserved && "$reserved${k.name}" in text) out += "CopyKey.${k.name}"
         val bare = text.replace("⟦", "").replace("⟧", "")
         for (k in CopyKey.entries) {
             if (!k.awaitingOwner) continue

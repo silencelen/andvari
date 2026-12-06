@@ -3,6 +3,9 @@ package io.silencelen.andvari.core.app
 import io.silencelen.andvari.core.app.content.FillSnapshotRead
 import io.silencelen.andvari.core.app.content.FillSnapshotVault
 import io.silencelen.andvari.core.client.onboard.VaultKeyReader
+import io.silencelen.andvari.core.client.passkey.PasskeyAuthenticator
+import io.silencelen.andvari.core.client.passkey.PasskeyGetOutcome
+import io.silencelen.andvari.core.client.passkey.PasskeyGetRequest
 import io.silencelen.andvari.core.client.session.Clocks
 import io.silencelen.andvari.core.client.session.KeyWrapOpen
 import io.silencelen.andvari.core.client.session.PlatformKeyWrap
@@ -234,6 +237,37 @@ class ExtensionFill(
 
     /** The current one-time code of [itemId] on this process's wall clock; null while not open or when it has none. */
     fun oneTimeCode(itemId: String): String? = vault()?.oneTimeCode(itemId, clocks.wallMs())
+
+    /**
+     * The passkeys the open copy offers for exactly the site id [rpId], newest record first, one per credential id; they
+     * name the item, the site, the user name, the credential id and the user handle, never the key. Empty while not open.
+     */
+    fun passkeys(rpId: String): List<PasskeyOffer> = vault()?.passkeys(rpId).orEmpty()
+
+    /**
+     * Sign a passkey sign-in with login [itemId]'s record [credentialId] (as [passkeys] names them), for the request's
+     * site id [rpId], its [clientDataHash] and its allow list [allowed] (empty: any). Null while not open, or for no such
+     * record or one that does not decode; [PasskeyGetOutcome.NotAllowed] when the record's site id is not exactly [rpId];
+     * otherwise [PasskeyAuthenticator.get]'s answer, which refuses a record not in a non-empty allow list. The
+     * user-verified flag is set from [userVerified] alone: the caller passes whether its own prompt verified the person
+     * for this request. The key record made here is wiped before this returns, also when signing throws.
+     */
+    fun signPasskey(
+        itemId: String,
+        credentialId: String,
+        rpId: String,
+        clientDataHash: ByteArray,
+        allowed: List<ByteArray>,
+        userVerified: Boolean,
+    ): PasskeyGetOutcome? {
+        val chosen = vault()?.keyRecord(itemId, credentialId) ?: return null
+        try {
+            if (chosen.rpId != rpId) return PasskeyGetOutcome.NotAllowed
+            return PasskeyAuthenticator.get(PasskeyGetRequest(rpId, allowed, clientDataHash, userVerified), chosen)
+        } finally {
+            chosen.wipe()
+        }
+    }
 
     /**
      * Queue a login to save ([SaveQueue.enqueue]): sealed to the account's published key, an entry of its own, for the

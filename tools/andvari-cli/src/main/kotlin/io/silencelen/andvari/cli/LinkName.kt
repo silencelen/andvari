@@ -16,8 +16,8 @@ object LinkName {
      * Said, with exit 2 and nothing of a link sent, when the name is not known here and there is no terminal to ask at
      * (Draft text; final wording to come.). `{0}` the account's address.
      */
-    const val NEEDED = "This device doesn't know the name {0} goes by in its links: the account was made on another device, and " +
-        "the server doesn't keep that name. Nothing was sent. Give it with --name NAME (this device keeps it for this account); " +
+    const val NEEDED = "This device doesn't know the name {0} goes by in links, so nothing was sent. andvari-cli keeps that name " +
+        "on each device and never reads it from the server. Give it with --name NAME (this device keeps it for this account); " +
         "at a terminal, andvari-cli asks for it."
 
     /** Said, with exit 2 and nothing sent, for a name a link cannot carry (the tool's own sentence). */

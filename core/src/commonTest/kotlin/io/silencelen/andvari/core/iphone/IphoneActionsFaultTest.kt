@@ -573,6 +573,9 @@ private val itemOpen: (FaultBed) -> Unit = { b ->
 /** The delete question open on the page on show, where a page is on show. */
 private val deleteAsked: (FaultBed) -> Unit = { b -> b.m.itemOnShow.value?.let { b.actions.askDeleteItem(it.itemId) } }
 
+/** The passkey question asked on the page on show, where a page is on show (it opens only on a login with a passkey). */
+private val passkeyAsked: (FaultBed) -> Unit = { b -> b.m.itemOnShow.value?.let { b.actions.askRemovePasskey(it.itemId) } }
+
 /** The editor open on the page on show, where a page is on show and no editor stands there. */
 private val editorOpen: (FaultBed) -> Unit = { b -> b.m.itemOnShow.value?.let { if (it.editor == null) b.actions.openItemEditor(it.itemId) } }
 
@@ -993,6 +996,15 @@ internal val faultRows: List<FaultRow> = listOf(
         val id = page?.itemId.orEmpty()
         val opening: Any = page?.opening ?: Any()
         ({ _ -> b.actions.deleteItem(id, opening) {} })
+    },
+    move("actions.askRemovePasskey", FakeScene.VAULTS, itemOpen) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { b.actions.askRemovePasskey(id) } },
+    FaultRow("actions.keepPasskey", FakeScene.VAULTS, setUp = itemOpen, arm = passkeyAsked) { b -> val id = assertNotNull(b.m.itemOnShow.value).itemId; { _ -> b.actions.keepPasskey(id) } },
+    // A call of the content, as a delete is: made all the same where the page went.
+    FaultRow("actions.removePasskey", FakeScene.VAULTS, setUp = itemOpen, arm = passkeyAsked) { b ->
+        val page = b.m.itemOnShow.value
+        val id = page?.itemId.orEmpty()
+        val opening: Any = page?.opening ?: Any()
+        ({ _ -> b.actions.removePasskey(id, opening) {} })
     },
     // Calls of the content, as a delete is: made all the same where the page went.
     FaultRow("actions.openItemHistory", FakeScene.VAULTS, setUp = itemOpen) { b ->

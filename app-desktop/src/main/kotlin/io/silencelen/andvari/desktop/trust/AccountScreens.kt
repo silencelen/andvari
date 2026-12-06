@@ -143,12 +143,13 @@ internal fun SignedOutByServerCard(model: TrustModel, s: AppSnapshot, offerSignO
  * How that end is said: wherever the shared code hands its own line for it ([LockedScreen.endLine],
  * [AccountSnapshot.endLine]: a session this computer could not confirm in time, or the server's end while the account's
  * keys are kept at the server, where no password opens anything here), that line as handed, never "signed out by its
- * server" with a copy that opens; otherwise that. On the lock screen, beside a way out that signs this kept account out
- * ([lockSignOutNamed]), the shared code's line for the same end that does not say "sign in again".
+ * server" with a copy that opens; otherwise that: on the lock screen, that the password still opens the copy here to
+ * read only, and above an open vault, that the copy shown is read-only. On the lock screen, beside a way out that signs
+ * this kept account out ([lockSignOutNamed]), the shared code's line for the same end that does not say "sign in again".
  */
 internal fun serverEndText(s: AppSnapshot): UiText =
     (s.locked?.let { lockEndLine(it, s) } ?: s.account?.endLine)?.let { UiText.of(it) }
-        ?: UiText.ph(Placeholder.SIGNED_OUT_BY_SERVER)
+        ?: UiText.ph(if (s.locked != null) Placeholder.SIGNED_OUT_BY_SERVER else Placeholder.SIGNED_OUT_BY_SERVER_OPEN)
 
 /** The lock screen's line for the session's end: [LockedScreen.endLineBesideSignOut] where [lockSignOutNamed], else [LockedScreen.endLine]. */
 internal fun lockEndLine(locked: LockedScreen, s: AppSnapshot): CopyKey? =

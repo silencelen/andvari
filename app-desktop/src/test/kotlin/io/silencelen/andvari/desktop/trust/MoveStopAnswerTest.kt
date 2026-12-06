@@ -87,12 +87,13 @@ class MoveStopAnswerTest {
     private fun withAnswer(screen: MoveEverythingScreen, result: VaultActionResult): MoveEverythingScreen =
         rebuilt(screen, "stopped" to rebuilt(assertNotNull(screen.stopped), "result" to result))
 
-    /** The trouble's own line on the desktop: the wait, the update, the server's silence, or the general trouble naming the answer. */
+    /** The trouble's own line on the desktop: the wait, the update, a server with no answer, a stale screen, or a failure. */
     private fun troubleLine(trouble: Trouble): Placeholder = when (trouble) {
         Trouble.RATE_LIMITED -> Placeholder.TROUBLE_TOO_MANY
         Trouble.UPDATE_REQUIRED -> Placeholder.UPDATE_REQUIRED
         Trouble.UNREACHABLE -> Placeholder.TROUBLE_UNREACHABLE
-        else -> Placeholder.TROUBLE
+        Trouble.STALE -> Placeholder.TROUBLE_STALE
+        else -> Placeholder.TROUBLE_FAILED
     }
 
     /** Asserts what [lines] (the stop's step, its shared line, then what is drawn under it) draws for [result]. */
@@ -117,7 +118,7 @@ class MoveStopAnswerTest {
                 val own = assertNotNull(ownPlaceholder[result], "$where, ${result.name}: its own placeholder is named here")
                 val shown = assertIs<UiText.Ph>(line, "$where, ${result.name}").placeholder
                 assertEquals(own, shown, "$where, ${result.name}")
-                assertTrue(own != Placeholder.TROUBLE && own != Placeholder.REFUSAL, "$where, ${result.name}: its own placeholder is neither the general trouble nor the general refusal")
+                assertTrue(own !in setOf(Placeholder.TROUBLE_STALE, Placeholder.TROUBLE_FAILED, Placeholder.REFUSAL), "$where, ${result.name}: its own placeholder is neither a general trouble nor the general refusal")
                 assertTrue(!own.words.isNullOrBlank(), "$where, ${result.name}: its own placeholder has words")
             }
             Under.TROUBLE -> {

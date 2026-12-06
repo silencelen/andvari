@@ -340,34 +340,44 @@ class IphoneTrustModel(
         internal val moveSaid: String? = null,
         /** What the page's files hold ([saveItemFileAnswering]): never a byte of a file. A page opened anew holds a new one. */
         internal val files: PageFiles = PageFiles(Any()),
+        /** The question whether to remove the login's passkey stands on the page ([askRemovePasskey]). */
+        internal val passkeyAsked: Boolean = false,
+        /** The removal of the passkey, launched from this page's question, has not answered yet ([removePasskeyAnswering]). */
+        internal val passkeyRemoving: Boolean = false,
+        /** The content's message of a removal of the passkey that was not done, said on the page; null for none. Never a secret. */
+        internal val passkeySaid: String? = null,
     ) {
         /** This page made anew with [shown] and the sign of a copy, its delete, its editor and its earlier versions carried over. */
         internal fun remade(shown: Map<SecretField, String>, copied: String?, copiedUntil: Long): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files, passkeyAsked, passkeyRemoving, passkeySaid)
 
         /** This page made anew with its delete as given, everything else carried over. */
         internal fun withDelete(asked: Boolean, running: Boolean, said: String?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, asked, running, said, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, asked, running, said, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files, passkeyAsked, passkeyRemoving, passkeySaid)
 
         /** This page made anew with [editor] standing on it (null for none), everything else carried over. */
         internal fun withEditor(editor: ItemEditor?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files, passkeyAsked, passkeyRemoving, passkeySaid)
 
         /** This page made anew with the question of a restore and the message of its earlier versions as given, everything else carried over. */
         internal fun withVersions(ask: VersionAsk?, said: String?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, ask, versionShown, said, moveOpen, moving, moveSaid, files)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, ask, versionShown, said, moveOpen, moving, moveSaid, files, passkeyAsked, passkeyRemoving, passkeySaid)
 
         /** This page made anew with the earlier versions' passwords shown as given ([versionShown]), everything else carried over. */
         internal fun withVersionShown(versionShown: Map<Long, String>): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files, passkeyAsked, passkeyRemoving, passkeySaid)
 
         /** This page made anew with its choices of another vault as given ([moveOpen], [moving], [moveSaid]), everything else carried over. */
         internal fun withMove(open: Any?, running: Boolean, said: String?): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, open, running, said, files)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, open, running, said, files, passkeyAsked, passkeyRemoving, passkeySaid)
 
         /** This page made anew with what its files hold as given ([files]), everything else carried over. */
         internal fun withFiles(files: PageFiles): ItemOnShow =
-            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files)
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files, passkeyAsked, passkeyRemoving, passkeySaid)
+
+        /** This page made anew with the removal of its passkey as given ([passkeyAsked], [passkeyRemoving], [passkeySaid]), everything else carried over. */
+        internal fun withPasskey(asked: Boolean, running: Boolean, said: String?): ItemOnShow =
+            ItemOnShow(itemId, opening, shown, owner, copied, copiedUntil, deleteAsked, deleting, deleteSaid, editor, versionAsk, versionShown, historySaid, moveOpen, moving, moveSaid, files, asked, running, said)
     }
 
     /**
@@ -823,6 +833,50 @@ class IphoneTrustModel(
     private fun closeDeleteAsk() {
         val held = itemFlow.value ?: return
         if (held.deleteAsked) itemFlow.value = held.withDelete(asked = false, running = held.deleting, said = held.deleteSaid)
+    }
+
+    // ---- removing the passkey of the login on show, after a question on its own page ----
+
+    /** A removal of a passkey is under way: one at a time for the whole model, whichever page asked. */
+    private var passkeyUnderWay = false
+
+    /**
+     * The passkey of [itemId] may be removed from its page now: the login holds one and may be changed there, as Delete
+     * is offered ([IphoneItemRows.canDelete]), read from [shown]. A fault while reading is contained and said above;
+     * nothing may be removed then.
+     */
+    private fun passkeyRemovable(shown: GuardedContent, itemId: String): Boolean {
+        val detail = shown.itemDetail(itemId) ?: return false
+        if (detail.passkey == null) return false
+        return deletable(shown, itemId)
+    }
+
+    /**
+     * Remove passkey on the page of [itemId]: the question opens on that page, once every other question has closed, and
+     * the message of an earlier removal that was not done goes. Only while that login is on show in the content handed
+     * now, holds a passkey that may be removed there, and no removal or delete of it runs. Nothing is removed.
+     */
+    internal fun askRemovePasskey(itemId: String) {
+        val (held, shown) = pageIn(itemId) ?: return
+        if (held.passkeyAsked || held.passkeyRemoving || passkeyUnderWay || held.deleting) return
+        if (!passkeyRemovable(shown, itemId)) return
+        closeAsks()
+        val now = itemFlow.value ?: return
+        if (now.itemId != itemId || now.opening !== held.opening) return
+        itemFlow.value = now.withPasskey(asked = true, running = false, said = null)
+    }
+
+    /** Keep: the passkey question on the page of [itemId] closes, and the passkey stays. Not while its removal runs. */
+    internal fun keepPasskey(itemId: String) {
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || !held.passkeyAsked || held.passkeyRemoving) return
+        itemFlow.value = held.withPasskey(asked = false, running = false, said = held.passkeySaid)
+    }
+
+    /** The passkey question of the page on show is taken away ([closeAsks]); a running removal's mark and a message stay. */
+    private fun closePasskeyAsk() {
+        val held = itemFlow.value ?: return
+        if (held.passkeyAsked) itemFlow.value = held.withPasskey(asked = false, running = held.passkeyRemoving, said = held.passkeySaid)
     }
 
     // ---- the earlier versions of the item on show, and a restore after a question on its own page ----
@@ -10331,6 +10385,72 @@ class IphoneTrustModel(
         }
     }
 
+    /**
+     * The passkey question's yes on the page of [itemId] built in [opening]: the content removes that login's passkey,
+     * once ([VaultContent.removePasskey]), through the guarded content handed now. Only where that login is on show in
+     * that opening, its question stands, its passkey may be removed there and no removal runs; otherwise nothing is
+     * launched and null is answered. The content's answer is handed to [after], and taken by the page only while that
+     * same item of that opening is still on show with its removal running ([passkeyAnswered]).
+     */
+    internal fun removePasskeyAnswering(itemId: String, opening: Any, after: (ActionResult) -> Unit): Job? {
+        if (passkeyUnderWay) return null
+        val (held, shown) = pageIn(itemId) ?: return null
+        if (held.opening !== opening || !held.passkeyAsked || held.passkeyRemoving) return null
+        if (!passkeyRemovable(shown, itemId)) return null
+        val now = itemFlow.value ?: return null
+        if (now !== held) return null
+        passkeyUnderWay = true
+        itemFlow.value = held.withPasskey(asked = true, running = true, said = null)
+        return try {
+            scope.launchOvertakable(onFault = { fault(null) }) {
+                try {
+                    val r = shown.removePasskey(itemId)
+                    passkeyAnswered(itemId, opening, r)
+                    after(r)
+                } finally {
+                    passkeyEnded(itemId, opening)
+                }
+            }
+        } catch (t: Throwable) {
+            passkeyEnded(itemId, opening)
+            throw t
+        }
+    }
+
+    /**
+     * The content's answer [r] to the removal of the passkey of [itemId] asked in [opening], taken only while that item of
+     * that opening is on show with its removal running: the question closes; the model's own contained failure, its line
+     * is said ([containedLine]); a message of the content's, it is held for the page; done or no message, nothing is
+     * said. The page holds no detail: its next build reads the login from the content, without the passkey once it is
+     * removed.
+     */
+    private fun passkeyAnswered(itemId: String, opening: Any, r: ActionResult) {
+        if (closed) return
+        val held = itemFlow.value ?: return
+        if (held.itemId != itemId || held.opening !== opening || !held.passkeyRemoving) return
+        val line = containedLine(r)
+        if (line != null) {
+            itemFlow.value = held.withPasskey(asked = false, running = false, said = null)
+            say(line)
+            return
+        }
+        val message = when (r) {
+            is ActionResult.Failed -> r.message
+            is ActionResult.NotDone -> r.message
+            else -> null
+        }
+        itemFlow.value = held.withPasskey(asked = false, running = false, said = message?.takeIf { it.isNotEmpty() })
+    }
+
+    /** The removal of the passkey of [itemId] asked in [opening] ended, answered or not: its marks are taken off. */
+    private fun passkeyEnded(itemId: String, opening: Any) {
+        passkeyUnderWay = false
+        val held = itemFlow.value ?: return
+        if (held.itemId == itemId && held.opening === opening && held.passkeyRemoving) {
+            itemFlow.value = held.withPasskey(asked = held.passkeyAsked, running = false, said = held.passkeySaid)
+        }
+    }
+
     /** The delete of [itemId] asked in [opening] ended, answered or not: its marks are taken off. */
     private fun deleteEnded(itemId: String, opening: Any) {
         deleteUnderWay = false
@@ -10981,7 +11101,7 @@ class IphoneTrustModel(
                     if (shown == null || shown.retired || shown.inner !== api.content) IphoneSystemLogins.Leave
                     else IphoneSystemLogins.Hold(
                         shown.inner.credentialIdentities(),
-                        shown.inner.offerablePasskeys(null).mapNotNull { iphonePasskeyIdentity(it) },
+                        shown.inner.passkeyIdentities().mapNotNull { iphonePasskeyIdentity(it) },
                         providerAndRoundFlow.value.second,
                     )
                 }
@@ -11760,6 +11880,7 @@ class IphoneTrustModel(
         forgetOtherAskFlow.value = null
         forgetOtherShownAtMs = null
         closeDeleteAsk()
+        closePasskeyAsk()
         closeVersionAsk()
         closeLeaveAsk()
         closeAddingLeaveAsk()

@@ -28,6 +28,17 @@ internal object IphoneReleaseWording {
     }.distinct()
 
     /**
+     * Each of [entries] whose words [wordsOf] gives none, as "IphonePlaceholder.NAME: NAME", once: drawn, it would be a
+     * stand-in, whether or not [everyLine] reaches it (a rows builder draws placeholders straight from the enum).
+     */
+    fun wordless(entries: List<IphonePlaceholder> = IphonePlaceholder.entries, wordsOf: (IphonePlaceholder) -> String? = { it.words }): List<String> =
+        entries.filter { wordsOf(it) == null }.map { "IphonePlaceholder.${it.name}: ${it.name}" }.distinct()
+
+    /** Every offender of the release: each line of [lines] drawn as a stand-in, then each placeholder with no words ([wordless]). */
+    fun releaseOffenders(lines: List<Pair<String, IphoneText?>>, wordlessEntries: List<String> = wordless()): List<String> =
+        (offenders(lines) + wordlessEntries).distinct()
+
+    /**
      * Every line the iPhone draws from the shared code: each key, each result of an intent (with and without a wait the
      * server named), each trouble, each line of the model's own, each end of a device link and each vault history state.
      */
@@ -88,8 +99,8 @@ internal object IphoneReleaseWording {
 /** Lists every line the iPhone could draw without its approved words, and fails while there is one. */
 fun main() {
     val lines = IphoneReleaseWording.everyLine()
-    val offenders = IphoneReleaseWording.offenders(lines)
-    println("checkIphoneReleaseWording: ${lines.size} line(s) drawn, ${offenders.size} without approved words")
+    val offenders = IphoneReleaseWording.releaseOffenders(lines)
+    println("checkIphoneReleaseWording: ${lines.size} line(s) drawn and ${IphonePlaceholder.entries.size} placeholder(s), ${offenders.size} without approved words")
     offenders.forEach { println("  $it") }
     if (offenders.isNotEmpty()) {
         System.err.println("No iPhone release may be made while a line it can draw waits for its approved words.")

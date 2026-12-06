@@ -455,10 +455,18 @@ extension UITestCase {
         enter(Fixture.password + "\n", into: password, what: "the sign-in's password field", file: file, line: line)
     }
 
-    /// The master password on the lock screen. The field's return key presses the unlock.
+    /// The master password on the lock screen. The field's return key presses the unlock. Nothing is typed until the
+    /// lock screen is free of a quick unlock (its unlock press stands, the line drawn while an unlock runs is gone): a
+    /// field under the system's Face ID sheet never takes the keyboard.
     func typeNewUnlock(file: StaticString = #filePath, line: UInt = #line) {
         let field = newLockPasswordField
         require(field, "the lock screen's password field", file: file, line: line)
+        if !waitUntil(20, { self.newLockIsLive }) {
+            dumpTree(app, as: "lock-not-free")
+            dumpTree(springboard, as: "lock-not-free-springboard")
+            XCTFail("the lock screen's unlock press did not stand free of a running unlock within 20 s, so the master password was not typed; \(newQuickUnlockOnShow())", file: file, line: line)
+            return
+        }
         clearField(field)
         enter(Fixture.password + "\n", into: field, what: "the lock screen's password field", file: file, line: line)
     }

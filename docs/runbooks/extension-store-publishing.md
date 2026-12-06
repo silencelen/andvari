@@ -107,8 +107,8 @@ Privacy policy: https://monahanhosting.com/andvari/privacy/
   in actual use — no pure marketing frames.
 - **Small promo tile (440×280, optional):** `extension/store-assets/promo-tile-440x280.png` if
   present; safe to skip for an unlisted item.
-- **Additional fields:** Homepage URL `https://andvari.monahanhosting.com` · Support URL the same ·
-  skip "Official URL" (needs a Search-Console-verified domain — unnecessary) · Mature content: **No**
+- **Additional fields:** Homepage URL `https://andvaripass.com` · Support URL `https://andvaripass.com/help/` ·
+  Official URL `andvaripass.com`, after verifying it in Google Search Console with the developer account · Mature content: **No**
   · no Google Analytics ID.
 
 ### Privacy tab (this is what review actually reads — answer exactly)
@@ -126,10 +126,10 @@ andvari is a password manager. Its single purpose is giving the user access to t
   - **scripting** — `Registers and injects the autofill content script on the page the user is working on, so login fields can be detected and filled. It is injected only into origins the user has granted, and it reads form structure only.`
   - **contextMenus** — `Adds a single right-click entry ("andvari") on editable fields whose only action is to open the extension's own popup, so the user can reach their vault from the field they are typing in. It reads nothing from the page and sends no traffic.`
   - **Host permission justification** (mind the current manifest: the only *install-time* host is the
-    default server origin `https://andvari.monahanhosting.com/*`; the broad `https://*/*` for autofill
-    plus `http://localhost/*` / `http://127.0.0.1/*` for self-hosted dev servers sit in
+    public andvari server `https://vault.andvaripass.com/*`; the extension picks no server by itself, and the broad `https://*/*` for autofill,
+    the person's own server, and `http://localhost/*` / `http://127.0.0.1/*` for a server on their own machine sit in
     `optional_host_permissions`, granted at runtime by the user's own gesture) —
-    `The install-time host permission is the default andvari server origin — the only endpoint the extension contacts without further consent — used to fetch and store the user's end-to-end-encrypted vault. Users who run their own andvari server grant that origin themselves from the options page. The broad web pattern is OPTIONAL, not granted on install: a password manager must detect login/registration forms on whatever site the user visits in order to offer autofill and save, so the user grants it when they turn autofill on, and the content script reads form structure only — nothing from the page is sent anywhere except to the extension itself.`
+    `vault.andvaripass.com is the public andvari server, used to sign in and sync the encrypted vault. The other hosts are optional and asked for only when the user acts: https://*/* to fill on any site, the user's own server, and localhost/127.0.0.1 for a server on their own machine. Nothing from a page is sent anywhere except a login the user chooses to save, encrypted first.`
 - **Remote code:** **"No, I am not using remote code."** (Everything is bundled by esbuild; no
   eval, no WASM, extension-page CSP is `script-src 'self'`.)
 - **Data usage — check exactly two** (Bitwarden-precedent, accurate for us):

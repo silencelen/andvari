@@ -47,7 +47,8 @@ class StepAndFaultLinesTest {
             assertTrue(line.args[0] == UiText.ph(row).shown() || line.args[0] == row.gloss, "${line.args}")
         }
         assertTrue(changes.any { it.first == Placeholder.OP_POLICY_SIGNUP }, "the sign-up mode is named by its row, sign-up")
-        assertFalse(changes.any { it.first == Placeholder.OP_SIGNUP_MODE }, "never by one choice's line")
+        val choices = setOf(Placeholder.OP_SIGNUP_NOTHING_STORED, Placeholder.OP_SIGNUP_MODE_OPEN, Placeholder.OP_SIGNUP_MODE_LINKS, Placeholder.OP_SIGNUP_MODE_CLOSED)
+        assertFalse(changes.any { it.first in choices }, "never by one choice's line")
         val check = body(src("OperatorModel.kt"), "fun checkPolicy(")
         assertTrue(check.contains("StepLine(changeLine(what, from, to))") && !check.contains(".gloss"), check)
     }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- From Android 14 on, the passkey provider is on exactly when the build's PASSKEYS_ENABLED switch
+         (app-android/build.gradle.kts, generated as passkeys_switch) is. -->
+    <bool name="passkeys_enabled">@bool/passkeys_switch</bool>
+</resources>

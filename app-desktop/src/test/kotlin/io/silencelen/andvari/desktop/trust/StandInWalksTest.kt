@@ -80,7 +80,7 @@ class StandInWalksTest {
     private fun account(api: FakeDesktopAppApi, email: String = FakeScenes.EMAIL): FakeAccount =
         api.script.publicInstance.accounts.values.first { it.email == email }
 
-    private val bare = setOf(Placeholder.TROUBLE, Placeholder.REFUSAL, Placeholder.RESERVED_COPY)
+    private val bare = setOf(Placeholder.TROUBLE_STALE, Placeholder.TROUBLE_FAILED, Placeholder.REFUSAL)
 
     private fun isBare(t: UiText?): Boolean = (t as? UiText.Ph)?.placeholder in bare
 

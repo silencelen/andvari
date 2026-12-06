@@ -76,10 +76,32 @@ extension UITestCase {
     }
 
     /// iOS asks which provider's list to open when two are on: choose andvari, and make sure the choice took. A tap
-    /// while the chooser is still sliding in is lost, so it is tried again.
+    /// while the chooser is still sliding in is lost, so it is tried again. A tap on the keyboard's Passwords key made
+    /// while the keyboard's bar was still settling is taken as nothing: where neither the chooser comes nor anything
+    /// covers the key, the key is tapped once more, once it can be tapped and Safari has settled. Where the chooser
+    /// never comes, Safari and the system's own screen are dumped beside the app, as the chooser is the system's.
     func chooseAndvariProvider(in application: XCUIApplication) {
         let chooser = application.buttons["andvari"]
-        require(chooser, "andvari in the provider chooser", timeout: 8)
+        let key = application.buttons["Passwords"]
+        if !waitUntil(4, { chooser.exists }) && key.exists {
+            _ = waitUntil(5) { self.safelyHittable(key) }
+            Thread.sleep(forTimeInterval: 2)
+            if !chooser.exists && safelyHittable(key) {
+                print("chooseAndvariProvider: no chooser and the Passwords key still stands; the key is tapped once more")
+                tapWhereItIs(key, in: application)
+            }
+        }
+        if !waitUntil(8, { chooser.exists }) {
+            let name = "missing-andvari-in-the-provider-chooser"
+            dumpTree(app, as: name)
+            if safari.state == .runningForeground {
+                dumpEverything(name)
+            } else {
+                dumpTree(springboard, as: name + "-springboard")
+            }
+            XCTFail("andvari in the provider chooser did not appear within 8 s")
+            return
+        }
         for _ in 0..<3 {
             Thread.sleep(forTimeInterval: 0.8)
             tapWhereItIs(chooser, in: application)

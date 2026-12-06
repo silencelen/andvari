@@ -778,7 +778,7 @@ class Host(
         ((WireJson.json.parseToJsonElement(text) as kotlinx.serialization.json.JsonObject)["email"] as kotlinx.serialization.json.JsonPrimitive).content
     }.getOrNull()?.let(io.silencelen.andvari.core.trust.TrustGrammar::emailNorm)
 
-    /** The display name this device registered or was told, per (origin, userId); the server does not serve it. */
+    /** The display name this device registered or was told, per (origin, userId). The server keeps the sign-up name too, but no sign-in answer carries it, so this device never reads it from there. */
     fun displayName(origin: String, userId: String): String = state.get("$CLI_NAME$origin|$userId") ?: ""
     fun rememberName(origin: String, userId: String, name: String) = state.set("$CLI_NAME$origin|$userId", name)
 

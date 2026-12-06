@@ -1,0 +1,35 @@
+SIGN_IN_AGAIN	Sign in again
+DEVICE_LINK_APPROVE	The digits matched. Add {0} ({1}) to your account? Enter your master password and press Add this device, or press Cancel and it isn't added.
+KEEP_NO_KEY_STORE_FILE	Keep it in that file
+KEEP_NO_KEY_STORE_NOT	Don't keep me signed in
+OPEN_SITE_USERINFO	andvari didn't open this address. It has a user name or password in front of the site's name, which can hide where it really goes.
+UPDATE_AVAILABLE_BANNER	andvari {0} is available. Download it from {1}.
+OP_DELETE_WHY	Why are you deleting it?
+OP_DELETE_WHY_30_DAYS	It has been disabled for at least 30 days.
+OP_DELETE_WHY_UNDER_AGE	The person is under the minimum age.
+OP_DELETE_UNDER_AGE_DETAIL	This lifts the 30-day wait and nothing else: the account must already be disabled.
+OP_CARD_MOVE	Move {0} to a new address
+TROUBLE_STALE	That screen changed before andvari could act on it, so nothing was done. Try again.
+TROUBLE_FAILED	That didn't work. Try again later.
+OPERATOR_HELP_CODE_NEEDED	If your account uses admin recovery, an email with a 6-digit code is on its way. Enter it here.
+OPERATOR_HELP_HOLDING	Your request is in its wait. Until it ends, your signed-in devices can cancel it.
+OPERATOR_HELP_AWAITING_OPERATOR	The wait is over. The server's admin will contact you. Read them the code above.
+OPERATOR_HELP_EXPIRED	This request has expired. You can ask again.
+OPERATOR_HELP_DID_NOT_CHECK_OUT	The server's admin's answer didn't pass andvari's checks, so nothing was changed. Ask the server's admin what happened.
+SIGNED_OUT_BY_SERVER	The server signed this device out. Your master password still opens the copy on this device, to read only. Sign in again to sync and make changes.
+SIGNED_OUT_BY_SERVER_OPEN	The server signed this device out. You're reading the copy on this device: nothing is sent, and nothing can be changed. Sign in again to sync and make changes.
+VAULT_OFFER_TO_YOU	You've been asked to become this vault's owner. As its owner you would manage its members, and only you could rename it, hand it over or delete it.
+KEEP_NO_KEY_STORE	This computer has no key store andvari can use to protect your kept sign-in.
+KEEP_NO_KEY_STORE_BODY	andvari can keep it in a file that only your user account on this computer, and its administrators, can read. Keep it that way?
+UPDATE_SIGNED_NOT_GIVEN	Updates last checked {2}, from {0}. The list there gives no date.
+OP_ACCOUNT_ROW	Created {0} · last seen {1} · recovery, as the server records it: {2} · {3} stored · {4} · owns {5} · {6} signed in
+OP_COUNT_ITEMS_ONE	1 item
+OP_COUNT_ITEMS	{0} items
+OP_COUNT_VAULTS_ONE	1 vault
+OP_COUNT_VAULTS	{0} vaults
+OP_COUNT_DEVICES_ONE	1 device
+OP_COUNT_DEVICES	{0} devices
+OP_SIGNUP_MODE_OPEN	Open
+OP_SIGNUP_MODE_LINKS	Invitation links only
+OP_SIGNUP_MODE_CLOSED	Closed
+DISMISS	Close

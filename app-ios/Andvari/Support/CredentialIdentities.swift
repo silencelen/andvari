@@ -24,9 +24,9 @@ enum CredentialIdentities {
         }
     }
 
-    /// The AutoFill extension cannot answer a passkey request yet, so the system must not be told of any; the piece
-    /// that makes it answer turns this on together with the extension's `ProvidesPasskeys`.
-    static let passkeysOn = false
+    /// The AutoFill extension answers a passkey sign-in (its `ProvidesPasskeys` is set), so the system is told of the
+    /// personal vault's passkeys beside the logins.
+    static let passkeysOn = true
 
     /// Hand the system the list, only while andvari is the enabled provider. `written`, where given, is called once for a
     /// request that was still the latest, on the store's own queue: with whether andvari is the enabled provider and

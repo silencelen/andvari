@@ -4,12 +4,16 @@ import io.silencelen.andvari.core.app.FillCard
 import io.silencelen.andvari.core.app.FillCredential
 import io.silencelen.andvari.core.app.FillLogin
 import io.silencelen.andvari.core.app.FillSnapshotStore
+import io.silencelen.andvari.core.app.PasskeyOffer
 import io.silencelen.andvari.core.client.AccountWipedException
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
 import io.silencelen.andvari.core.client.OriginCanon
+import io.silencelen.andvari.core.client.PasskeyRecord
 import io.silencelen.andvari.core.client.VaultItem
 import io.silencelen.andvari.core.client.onboard.OpenedAccount
+import io.silencelen.andvari.core.client.passkey.PasskeyKeyRecord
+import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.Totp
 import io.silencelen.andvari.core.trust.TrustGrammar
@@ -19,8 +23,8 @@ import kotlinx.serialization.json.Json
 
 /**
  * One item of the fill snapshot: only what a fill needs. A login keeps its name, username, password, addresses and
- * one-time code secret; a card its name and card fields. Notes, password history, files and their keys, and every
- * other kind of item are never in it.
+ * one-time code secret, and its passkey record when the app would offer that record to the system; a card its name and
+ * card fields. Notes, password history, files and their keys, and every other kind of item are never in it.
  */
 @Serializable
 internal class FillSnapshotItem(val itemId: String, val vaultId: String, val rev: Long, val updatedAt: Long, val doc: ItemDoc)
@@ -60,13 +64,18 @@ internal class ContentFillSnapshot(
         fun decode(bytes: ByteArray): ContentFillSnapshot? =
             runCatching { json.decodeFromString(serializer(), bytes.decodeToString()) }.getOrNull()?.takeIf { it.v == VERSION }
 
-        /** What of [item] goes into the snapshot; null for an item that is not filled (a note, or anything else). */
-        fun fillable(item: VaultItem): FillSnapshotItem? {
+        /**
+         * What of [item] goes into the snapshot; null for an item that is not filled (a note, or anything else). A login
+         * keeps its typed passkey record only with [withPasskey], which the writer sets for exactly the records the app
+         * offers (the personal vault's ES256 records, one per credential id); the record's unknown keys are left out.
+         */
+        fun fillable(item: VaultItem, withPasskey: Boolean = false): FillSnapshotItem? {
             val d = item.doc
             val doc = when {
                 d.type == "login" && d.login != null -> d.login.let { l ->
                     // Only the addresses a fill reads ([FillRules.MAX_FILL_ADDRESSES]), as the app's own fill reads them.
-                    ItemDoc(type = "login", name = d.name, login = LoginData(username = l.username, password = l.password, uris = FillRules.addresses(l), totp = l.totp))
+                    val passkey = l.passkey?.takeIf { withPasskey }?.copy(extras = emptyMap())
+                    ItemDoc(type = "login", name = d.name, login = LoginData(username = l.username, password = l.password, uris = FillRules.addresses(l), totp = l.totp, passkey = passkey))
                 }
                 d.type == "card" && d.card != null -> ItemDoc(type = "card", name = d.name, card = d.card.copy(extras = emptyMap()))
                 else -> return null
@@ -166,6 +175,42 @@ class FillSnapshotVault private constructor(private var items: List<VaultItem>, 
     fun holds(itemId: String): Boolean = items.any { it.itemId == itemId }
 
     fun cards(): List<FillCard> = FillRules.cards(items)
+
+    /** The ES256 passkey record of [item], or null. */
+    private fun passkeyOf(item: VaultItem?): PasskeyRecord? =
+        item?.doc?.takeIf { it.type == "login" }?.login?.passkey?.takeIf { it.alg == ContentController.PASSKEY_ALG_ES256 }
+
+    /**
+     * The passkeys this copy offers for exactly the site id [rpId] (compared as written, never normalised), newest record
+     * first and one per credential id, as the app offers them: the item, the site, the user name, the credential id and
+     * the user handle, never the key. Empty once closed.
+     */
+    fun passkeys(rpId: String): List<PasskeyOffer> {
+        val seen = HashSet<String>()
+        return items.filter { passkeyOf(it)?.rpId == rpId }.sortedWith(ContentController.PASSKEY_ORDER)
+            .filter { seen.add(it.doc.login!!.passkey!!.credentialId) }
+            .map { item ->
+                val pk = item.doc.login!!.passkey!!
+                PasskeyOffer(item.itemId, pk.credentialId, pk.rpId, pk.userHandle, pk.userName, pk.userDisplayName, pk.createdAt)
+            }
+    }
+
+    /**
+     * The key record of login [itemId]'s passkey whose credential id is [credentialId] (as [passkeys] names it), for one
+     * signature; null once closed, for no such record, or for a value that does not decode strictly. The decoded private
+     * key is zeroed before this returns; the caller wipes the record ([PasskeyKeyRecord.wipe]) once it has signed.
+     */
+    internal fun keyRecord(itemId: String, credentialId: String): PasskeyKeyRecord? {
+        val pk = passkeyOf(byId[itemId])?.takeIf { it.credentialId == credentialId } ?: return null
+        val id = Bytes.fromB64Canonical(pk.credentialId)?.takeIf { it.isNotEmpty() } ?: return null
+        val handle = Bytes.fromB64Canonical(pk.userHandle)?.takeIf { it.isNotEmpty() } ?: return null
+        val pkcs8 = Bytes.fromB64Canonical(pk.privateKey) ?: return null
+        try {
+            return PasskeyKeyRecord(id, pk.rpId, handle, pkcs8, pk.alg)
+        } finally {
+            pkcs8.fill(0)
+        }
+    }
 
     fun cardField(itemId: String, field: String): String? = FillRules.cardField(byId[itemId], field)
 

@@ -73,20 +73,6 @@ internal fun EntryScreens(model: TrustModel, s: AppSnapshot, screen: EntryScreen
     }
 }
 
-/** A screen whose slice has not landed yet: says so visibly, and offers the way back. */
-@Composable
-internal fun NotBuilt(model: TrustModel, s: AppSnapshot, what: UiText) {
-    AuthColumn {
-        Sigil()
-        Gap()
-        Say(Placeholder.NOT_BUILT_YET, what.shown())
-        SaidHere(model, s)
-        Gap()
-        Quieter(UiText.ph(Placeholder.BACK), enabled = !s.busy) { model.act { entry.back() } }
-        Quieter(UiText.ph(Placeholder.START_OVER), enabled = !s.busy) { model.act { entry.startOver() } }
-    }
-}
-
 // ---- §12.1: the first screen ----
 
 /**

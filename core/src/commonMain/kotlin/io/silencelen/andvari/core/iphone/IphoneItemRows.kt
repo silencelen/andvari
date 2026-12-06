@@ -63,6 +63,15 @@ internal object IphoneItemRows {
     /** The question whether to delete, standing at the Delete press's place. */
     const val DELETE_ASK = "$DELETE.ask"
 
+    /** The label of a login's passkey; its value's row adds its own mark. */
+    const val PASSKEY = "vault.item.passkey"
+
+    /** The press that removes the passkey, before a dot and the item's id; the root of its answers' and its message's ids. */
+    const val PASSKEY_REMOVE = "$PASSKEY.remove"
+
+    /** The question whether to remove the passkey, standing at the press's place. */
+    const val PASSKEY_ASK = "$PASSKEY.ask"
+
     /** The closed press of a move or copy to another vault, before a dot and the item's id; the root of its choices' ids. */
     const val MOVE = "vault.item.move"
     const val MOVE_BACK = "$MOVE.back"
@@ -174,6 +183,12 @@ internal object IphoneItemRows {
             }
         }
         if (d.hasNotes) addSecret(NOTES, IphonePlaceholder.ITEM_NOTES, SecretField.NOTES)
+        // A login's passkey: the site it is for, never a part of the key; its removal only where Delete is offered.
+        val passkey = d.passkey?.takeIf { d.type == "login" }
+        if (passkey != null) {
+            rows += field(PASSKEY, IphonePlaceholder.ITEM_PASSKEY, passkey.rpId)
+            if (page != null && canDelete(d, content.state)) rows += passkeyRows(form, page, d, busy, actions)
+        }
         if (page != null) rows += fileRows(form, page, content, d, busy, actions)
         if (page != null) rows += historyRows(form, page, content, busy, actions)
         if (page != null && canDelete(d, content.state)) {
@@ -446,6 +461,38 @@ internal object IphoneItemRows {
         }
         val said = page.deleteSaid ?: return listOf(press)
         return listOf(press, IphoneRow.Line(DELETE + SAID, IphoneText.Plain(said), IphoneLineLook.ERROR))
+    }
+
+    /**
+     * The passkey's removal, as Delete's rows: the press in the danger style, which opens the question and removes
+     * nothing ([IphoneActions.askRemovePasskey]); while [page] holds the question, the question in the press's place, the
+     * item's name over the line that asks, its yes in the danger style ([IphoneActions.removePasskey], for the login and
+     * the opening of [page] only) and its no, Keep ([IphoneActions.keepPasskey]), both not enabled while the removal runs;
+     * and where [page] holds the content's message of a removal that was not done, that message directly after the press.
+     * The presses carry the item's id, so a press kept from one item's page is never offered on another's.
+     */
+    private fun passkeyRows(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, d: ItemDetail, busy: Boolean, actions: IphoneActions): List<IphoneRow> {
+        val itemId = page.itemId
+        val opening = page.opening
+        val label = IphoneSentences.placeholder(IphonePlaceholder.ITEM_PASSKEY_REMOVE)
+        if (page.passkeyAsked) {
+            val answering = !busy && !page.passkeyRemoving
+            val yes = form.press("$PASSKEY_REMOVE$YES$itemId", label, null, IphonePressStyle.DANGER, answering, false, emptyList()) { _, run ->
+                actions.removePasskey(itemId, opening) { run.done() }
+            }
+            val no = form.press("$PASSKEY_REMOVE$KEEP$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_KEEP), null, IphonePressStyle.SECOND, answering, false, emptyList()) { _, run ->
+                actions.keepPasskey(itemId)
+                run.done()
+            }
+            val body = listOf(IphoneRow.Line(PASSKEY_ASK + ASK_LINE, IphoneSentences.placeholder(IphonePlaceholder.ITEM_PASSKEY_REMOVE_CONFIRM), IphoneLineLook.PLAIN))
+            return listOf(IphoneRow.Ask(PASSKEY_ASK, IphoneText.Plain(d.name), body, yes, no, false))
+        }
+        val press = form.press("$PASSKEY_REMOVE.$itemId", label, null, IphonePressStyle.DANGER, !busy && !page.passkeyRemoving && !page.deleting, false, emptyList()) { _, run ->
+            actions.askRemovePasskey(itemId)
+            run.done()
+        }
+        val said = page.passkeySaid ?: return listOf(press)
+        return listOf(press, IphoneRow.Line(PASSKEY_REMOVE + SAID, IphoneText.Plain(said), IphoneLineLook.ERROR))
     }
 
     /**

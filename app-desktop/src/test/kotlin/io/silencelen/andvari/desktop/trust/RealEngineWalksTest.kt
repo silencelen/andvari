@@ -113,7 +113,7 @@ class RealEngineWalksTest {
         val shown = lines.filterNotNull()
         if (shown.isEmpty()) println("WALK|$step|(nothing)")
         for (l in shown) {
-            val bare = (l as? UiText.Ph)?.placeholder in setOf(Placeholder.TROUBLE, Placeholder.REFUSAL, Placeholder.RESERVED_COPY)
+            val bare = (l as? UiText.Ph)?.placeholder in setOf(Placeholder.TROUBLE_STALE, Placeholder.TROUBLE_FAILED, Placeholder.REFUSAL)
             println("WALK|$step|${if (bare) "WITHOUT WORDING: " else ""}${l.shown()}")
         }
     }
@@ -194,7 +194,7 @@ class RealEngineWalksTest {
             // The answer carries the identity fault's own line, said above the offer as handed; never a line without wording.
             val above = assertNotNull(saidDrawn(r.m, r.api.snapshot), "the identity fault's line above the offer")
             assertEquals(UiText.of(CopyKey.IDENTITY_FAULT_ADDRESS_KNOWN).shown(), above.text.shown())
-            assertFalse((above.text as? UiText.Ph)?.placeholder in setOf(Placeholder.TROUBLE, Placeholder.REFUSAL), "no line without wording above the offer")
+            assertFalse((above.text as? UiText.Ph)?.placeholder in setOf(Placeholder.TROUBLE_STALE, Placeholder.TROUBLE_FAILED, Placeholder.REFUSAL), "no line without wording above the offer")
             draws("b1 said", listOf(saidDrawn(r.m, r.api.snapshot)?.text))
             draws("b1 the offer", earlierOfferLines(offer) + UiText.of(offer.forgetLabel))
             // The second step.

@@ -417,9 +417,9 @@ private fun AccountRows(op: OperatorModel, s: AppSnapshot, c: OperatorConsole, o
                     a.lastSeenAt?.let { opDate(it) } ?: UiText.ph(Placeholder.OP_NEVER).shown(),
                     a.recovery,
                     sizeText(a.usedBytes),
-                    a.itemCount.toString(),
-                    a.ownedVaultCount.toString(),
-                    a.liveDeviceCount.toString(),
+                    opCount(a.itemCount, Placeholder.OP_COUNT_ITEMS_ONE, Placeholder.OP_COUNT_ITEMS),
+                    opCount(a.ownedVaultCount, Placeholder.OP_COUNT_VAULTS_ONE, Placeholder.OP_COUNT_VAULTS),
+                    opCount(a.liveDeviceCount, Placeholder.OP_COUNT_DEVICES_ONE, Placeholder.OP_COUNT_DEVICES),
                 ),
             )
             a.disabledAt?.let { Quiet(UiText.ph(Placeholder.OP_DISABLED_SINCE, opDate(it))) }
@@ -1014,10 +1014,15 @@ private fun PolicyInputs(op: OperatorModel, s: AppSnapshot, chosen: OperatorMode
         Field(UiText.ph(Placeholder.OP_POLICY_KDF_MEM), mem, mono = true) { mem = it }
         Say(Placeholder.OP_POLICY_SIGNUP, style = MaterialTheme.typography.labelMedium)
         Quiet(UiText.Plain(OperatorDesignWords.SIGNUP_TIGHTEN))
-        for (m in listOf(null, "open", "links", "closed")) {
-            // One placeholder per choice: a gloss inside another showed nested brackets (found in the run).
-            val label = if (m == null) UiText.ph(Placeholder.OP_SIGNUP_NOTHING_STORED) else UiText.ph(Placeholder.OP_SIGNUP_MODE, m)
-            Choice(label, UiText.Plain(""), selected = mode == m, enabled = !s.busy) { mode = m }
+        // Each choice with its own words: nothing stored (the host's setting governs), then each mode the server stores.
+        val choices = listOf(
+            null to Placeholder.OP_SIGNUP_NOTHING_STORED,
+            "open" to Placeholder.OP_SIGNUP_MODE_OPEN,
+            "links" to Placeholder.OP_SIGNUP_MODE_LINKS,
+            "closed" to Placeholder.OP_SIGNUP_MODE_CLOSED,
+        )
+        for ((m, line) in choices) {
+            Choice(UiText.ph(line), UiText.Plain(""), selected = mode == m, enabled = !s.busy) { mode = m }
         }
         Field(UiText.ph(Placeholder.OP_POLICY_CAP), cap, mono = true) { cap = it }
         if (p.minVersion.isNotEmpty()) Quiet(UiText.ph(Placeholder.OP_POLICY_MIN_VERSIONS, p.minVersion.entries.joinToString { "${it.key} ${it.value}" }))
@@ -1087,3 +1092,7 @@ internal fun OperatorSaid(op: OperatorModel, area: OperatorModel.Area, key: Stri
 
 /** A server time as the console shows it: date and time, in this computer's zone. */
 internal fun opDate(ms: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+
+/** A count with its noun: [one] for exactly one, else [many] with the count (none takes [many] too). */
+internal fun opCount(n: Number, one: Placeholder, many: Placeholder): String =
+    if (n.toLong() == 1L) UiText.ph(one).shown() else UiText.ph(many, n.toString()).shown()

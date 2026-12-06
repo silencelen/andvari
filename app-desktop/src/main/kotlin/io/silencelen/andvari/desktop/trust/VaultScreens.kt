@@ -75,12 +75,12 @@ internal fun vaultRowName(row: SharedVaultRow): String =
     row.name ?: if (row.log == VaultLogState.KEY_MISSING) ApprovedCopy.words("VAULT_KEY_MISSING.title") else vaultSlot(null).text
 
 /**
- * The note on a vault while an ownership offer is open: the approved line where this account made it;
- * where it is offered to this account the design gives no words yet.
+ * The note on a vault while an ownership offer is open: the approved line where this account made it; where it is
+ * offered to this account, the line for the one asked (it names nobody, as the reader is the one asked).
  */
 internal fun offerLine(row: SharedVaultRow, o: OwnershipOfferRow, date: DateFormat): UiText =
     if (o.toMe) {
-        UiText.ph(Placeholder.VAULT_OFFER, personLine(o.to).shown())
+        UiText.ph(Placeholder.VAULT_OFFER_TO_YOU)
     } else {
         UiText.Plain(ApprovedCopy.lineWith("OWNERSHIP_OFFER.body", 1, said(personLine(o.to).shown()), vaultSlot(row.name), said(date.format(Date(o.expiresAtMs)))))
     }
@@ -382,14 +382,12 @@ internal val LocalMembersWarningTaps = staticCompositionLocalOf { MembersWarning
 
 /** A shared-code line ([CopyKey], perhaps still a draft) with its `{0}`, `{1}`, … filled, styled as core marks it. */
 internal fun keyLine(key: CopyKey, vararg values: String): UiText = when {
-    key.reserved -> UiText.ph(Placeholder.RESERVED_COPY, key.name, *values)
     key.awaitingOwner -> UiText.Awaiting(fillCopy(key, *values))
     else -> UiText.Plain(fillCopy(key, *values))
 }
 
 /** As [keyLine], where some slots may hold the plain words for a name not known ([Slot]): the sentence does not quote those. */
 internal fun keyLineWith(key: CopyKey, vararg slots: Slot): UiText = when {
-    key.reserved -> UiText.ph(Placeholder.RESERVED_COPY, key.name, *slots.map { it.text }.toTypedArray())
     key.awaitingOwner -> UiText.Awaiting(fillTemplate(key.english, slots.map { it.text }, unnamedOf(slots)))
     else -> UiText.Plain(fillTemplate(key.english, slots.map { it.text }, unnamedOf(slots)))
 }

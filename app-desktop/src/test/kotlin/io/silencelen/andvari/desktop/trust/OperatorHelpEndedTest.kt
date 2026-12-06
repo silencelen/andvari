@@ -47,14 +47,14 @@ class OperatorHelpEndedTest {
         }
     }
 
-    private fun bare(t: UiText?): Boolean = (t as? UiText.Ph)?.placeholder in setOf(Placeholder.REFUSAL, Placeholder.TROUBLE)
+    private fun bare(t: UiText?): Boolean = (t as? UiText.Ph)?.placeholder in setOf(Placeholder.REFUSAL, Placeholder.TROUBLE_STALE, Placeholder.TROUBLE_FAILED)
 
     @Test
     fun aRequestTheServerEndedAfterItsCodeSaysTheSharedEndedLineInPlaceOfItsStage() {
         val (api, m) = at(FakeScene.OPERATOR_HELP_HOLDING)
         val holding = assertIs<EntryScreen.OperatorHelp>(api.snapshot.entry)
         assertNull(holding.endedLine)
-        assertEquals(UiText.ph(Placeholder.OPERATOR_HELP_STAGE, holding.stage.name).shown(), operatorHelpStageLine(holding).shown(), "a request on its way says where it stands")
+        assertEquals(UiText.ph(Placeholder.OPERATOR_HELP_HOLDING).shown(), operatorHelpStageLine(holding).shown(), "a request on its way says where it stands")
 
         assertTrue(api.script.serverEndsRequest(), "this computer holds the request")
         m.run({ entry.refreshOperatorHelp(holding) })
@@ -64,7 +64,7 @@ class OperatorHelpEndedTest {
         assertNull(operatorHelpStop(ended), "no stop stands, so the stage line is drawn")
         val line = operatorHelpStageLine(ended)
         assertEquals(UiText.of(CopyKey.ASSIST_REQUEST_ENDED).shown(), line.shown(), "the shared code's ended line")
-        assertNotEquals(UiText.ph(Placeholder.OPERATOR_HELP_STAGE, ended.stage.name).shown(), line.shown(), "never the stage's name")
+        assertTrue(ended.stage.name !in line.shown(), "never the stage's name")
         draw(m, api)
     }
 

@@ -25,6 +25,7 @@ androidx-fragment = "1.8.5"
 lifecycle = "2.8.7"
 compose-multiplatform = "1.7.3"
 androidx-autofill = "1.1.0"
+androidx-credentials = "1.6.0"
 # The Android in-app QR scanner (onboarding and trust design §12.1 "three scanners, three jobs"): camera frames only,
 # decoded by zxing-core above. No ML Kit, no Google Play services. Approved by the owner on 2026-11-15.
 camerax = "1.4.2"
@@ -87,6 +88,7 @@ androidx-browser = { group = "androidx.browser", name = "browser", version = "1.
 # Explicit modern fragment overriding the 1.2.5 biometric drags in (see the version note above).
 androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "androidx-fragment" }
 androidx-autofill = { group = "androidx.autofill", name = "autofill", version.ref = "androidx-autofill" }
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "androidx-credentials" }
 androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }

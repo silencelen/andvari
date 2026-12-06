@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.app
 
 import io.silencelen.andvari.core.app.content.ContentCopy
+import io.silencelen.andvari.core.client.Duplicates
 import io.silencelen.andvari.core.client.Strength
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,10 +20,16 @@ class LiveWordsSharedInPlaceTest {
                 it.substring(0, tab) to it.substring(tab + 1)
             }
 
-    /** The two lines that are constants of their own, not keys. */
+    /**
+     * The lines that are constants of their own, not keys. The three passkey lines are named as the wording page
+     * names them; their words are still proposed there, so a change to either side turns this test red.
+     */
     private val constants: Map<String, String> = mapOf(
         "TRASH_LIST_INCOMPLETE" to ContentCopy.TRASH_LIST_INCOMPLETE,
         "PATTERN_WARNING" to Strength.PATTERN_WARNING,
+        "ContentCopy.PASSKEY_STAYS_MOVE" to ContentCopy.PASSKEY_STAYS_MOVE,
+        "ContentCopy.PASSKEY_STAYS_COPY" to ContentCopy.PASSKEY_STAYS_COPY,
+        "Duplicates.REFUSAL_PASSKEYS" to Duplicates.REFUSAL_PASSKEYS,
     )
 
     private fun inCode(name: String): String =
@@ -30,7 +37,7 @@ class LiveWordsSharedInPlaceTest {
 
     @Test
     fun everyLineCarriesThePageWordsByteForByte() {
-        assertEquals(206, rows.size, "one fixture row per line put in")
+        assertEquals(209, rows.size, "one fixture row per line put in")
         assertEquals(rows.size, rows.map { it.first }.toSet().size, "each line once")
         for ((name, words) in rows) {
             val code = inCode(name)

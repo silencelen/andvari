@@ -104,7 +104,7 @@ object Cli {
         |  link create [--kind connect|register] [--hours H] [--share VAULT[:ROLE]]... [--name N] | link list | link revoke ID
         |  link open <url> [--name N] | link answers | link code CONTACT | link compare CONTACT [--code DIGITS] | contacts
         |    --name N: the name your account goes by in its links, kept on this device; needed where the account was not
-        |    made here (the server does not keep it), asked for at a terminal
+        |    made here (this tool never reads it from the server), asked for at a terminal
         |  vault list | create NAME | add V CONTACT [--role writer|reader] [--uncompared] | role V M ROLE | remove V M
         |        leave V | delete V | restore V | offer V TO [--days N] | cancel V | accept V | incoming V --accept|--decline
         |        send-deletion V | keep V                                      a vault's deletion that got no answer waits: send it now, or keep the vault

@@ -50,6 +50,16 @@ class IphoneReleaseWordingTest {
         }
     }
 
+    /** A placeholder with no words counts though no walked line draws it; with its words it counts nothing. */
+    @Test
+    fun aPlantedWordlessPlaceholderIsCountedThoughNoWalkReachesIt() {
+        val planted = IphoneReleaseWording.wordless(IphonePlaceholder.entries) { if (it == IphonePlaceholder.ITEM_PASSKEY) null else it.words }
+        assertEquals(listOf("IphonePlaceholder.ITEM_PASSKEY: ITEM_PASSKEY"), planted)
+        assertEquals(listOf("IphonePlaceholder.ITEM_PASSKEY: ITEM_PASSKEY"), IphoneReleaseWording.releaseOffenders(withWords, planted))
+        val worded = IphoneReleaseWording.wordless(listOf(IphonePlaceholder.ITEM_PASSKEY)) { "w" }
+        assertEquals(emptyList(), IphoneReleaseWording.releaseOffenders(withWords, worded))
+    }
+
     @Test
     fun thePlantedLineIsFoundAmongEveryLineTheIphoneDraws() {
         val lines = IphoneReleaseWording.everyLine()

@@ -165,6 +165,11 @@ class FakeVaultContent private constructor(
         fake.trashActionsStoreNothing = on
     }
 
+    /** From now on, whether the pretend server's policy allows keeping data on this device ([ContentHost.offlineCacheAllowed]). */
+    fun keepDataOnDevice(on: Boolean) {
+        fake.keepsData = on
+    }
+
     /**
      * The fake with the extensions' save queue [saveQueue], the twin of [ContentCapture.queue] for the screens' tests:
      * the key is published there at the first sync, a capture queued there (by [ContentCapture.queue], or an extension's

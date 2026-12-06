@@ -32,6 +32,8 @@ class IphoneSystemPasskeysTest {
             val (a, model) = openVault(crashes)
             api = a
             m = model
+            // The system's list holds passkeys only while the policy allows keeping data on this device.
+            fake.keepDataOnDevice(true)
             // The unlock's first read, after which the content offers its passkeys.
             runBlocking { fake.refresh() }
             seen()
@@ -145,6 +147,22 @@ class IphoneSystemPasskeysTest {
         assertEquals(1, b.held().passkeys.size, "the bed: handed while open")
         assertIs<GuardedContent>(b.m.content.value, "the bed: the content on show").retire()
         assertEquals(IphoneSystemLogins.Leave, b.m.systemLogins())
+        b.crashes.none()
+    }
+
+    /** Attack: a passkey handed to the system while the server forbids keeping data on this device. */
+    @Test
+    fun whileKeepingDataOnTheDeviceIsForbidden_noPasskeyIsHanded() {
+        val b = Bed()
+        b.seed(PERSONAL, "With key", record())
+        assertEquals(1, b.held().passkeys.size, "the bed: handed while allowed")
+        b.fake.keepDataOnDevice(false)
+        b.seen()
+        assertEquals(emptyList(), b.held().passkeys)
+        assertEquals(1, b.fake.offerablePasskeys(null).size, "the bed: the content still offers it to a live signer")
+        b.fake.keepDataOnDevice(true)
+        b.seen()
+        assertEquals(1, b.held().passkeys.size, "handed again once allowed")
         b.crashes.none()
     }
 

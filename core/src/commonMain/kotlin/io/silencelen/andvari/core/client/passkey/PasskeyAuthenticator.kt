@@ -17,8 +17,17 @@ import io.silencelen.andvari.core.crypto.passkey.CoseKey
  * made for (compared exactly, never normalised), the user handle, the private key as P-256 PKCS#8 DER, and the
  * COSE algorithm (only ES256, -7, is used). The caller maps its own vault record onto this; nothing here reads or
  * writes the vault. [wipe] zeroes this copy of the private key.
+ *
+ * The constructor is the one place a credential id's size is checked: it must be 1 to
+ * [PasskeyAuthenticator.MAX_CREDENTIAL_ID] bytes, or it throws [IllegalArgumentException]. So no record with an empty
+ * id exists, and an empty entry in an allow or exclude list can match none. A caller whose stored record breaks this
+ * leaves that record out.
  */
 class PasskeyKeyRecord(credentialId: ByteArray, val rpId: String, userHandle: ByteArray, privateKeyPkcs8: ByteArray, val alg: Long) {
+    init {
+        require(credentialId.size in 1..PasskeyAuthenticator.MAX_CREDENTIAL_ID) { "a credential id is 1 to 1023 bytes" }
+    }
+
     private val id: ByteArray = credentialId.copyOf()
     private val handle: ByteArray = userHandle.copyOf()
     private val pkcs8: ByteArray = privateKeyPkcs8.copyOf()
@@ -52,7 +61,7 @@ class PublicKeyCredentialParam(val type: String, val alg: Long)
 
 /** Why a request was refused before anything was made or signed. */
 enum class PasskeyRequestFault {
-    /** The request names no relying party id. */
+    /** The request names no relying party id: [PasskeyAuthenticator.create] and [PasskeyAuthenticator.get] alike. */
     RP_ID_EMPTY,
 
     /** The user handle is not 1 to 64 bytes. */
@@ -168,6 +177,9 @@ object PasskeyAuthenticator {
     const val ALG_ES256 = -7L
     const val CREDENTIAL_ID_BYTES = 16
     const val MAX_USER_HANDLE = 64
+
+    /** The longest credential id a record may hold, in bytes (WebAuthn's limit). */
+    const val MAX_CREDENTIAL_ID = 1023
     private const val PUBLIC_KEY = "public-key"
 
     private val aaguid: ByteArray = Bytes.fromHexLower("6d7d2a6603b5451a8df2548cef2f342a")!!
@@ -178,6 +190,10 @@ object PasskeyAuthenticator {
     /**
      * Makes a new passkey for [request], or declines. [existing] are the caller's records (any rpId); one whose rpId
      * equals the request's and whose credential id is in the exclude list declines the creation.
+     *
+     * The request's rpId must ALREADY have been checked against the calling origin or app by the platform that
+     * calls this (the browser or the operating system's credential service). Nothing here checks it: the
+     * authenticator trusts its caller for which site is asking, and only refuses an empty rpId.
      */
     fun create(crypto: CryptoProvider, request: PasskeyCreateRequest, existing: List<PasskeyKeyRecord>): PasskeyCreateOutcome {
         precheck(request, existing)?.let { return it }
@@ -244,16 +260,29 @@ object PasskeyAuthenticator {
     fun candidates(request: PasskeyGetRequest, records: List<PasskeyKeyRecord>): List<PasskeyKeyRecord> =
         records.filter { allowed(request, it) }
 
-    /** Signs [request] with [chosen], after checking again that [chosen] may answer it ([candidates]). */
-    fun get(request: PasskeyGetRequest, chosen: PasskeyKeyRecord): PasskeyGetOutcome {
+    /**
+     * Signs [request] with [chosen], after checking again that [chosen] may answer it ([candidates]).
+     *
+     * As in [create], the request's rpId must ALREADY have been checked against the calling origin or app by the
+     * platform that calls this; nothing here checks it. An empty rpId is [PasskeyGetOutcome.Invalid] with
+     * [PasskeyRequestFault.RP_ID_EMPTY], the same answer [create] gives, since it is a malformed request rather than
+     * a record that does not match. A signature the platform answers that is not strict DER throws
+     * [IllegalStateException] with a fixed message; the key is wiped all the same.
+     */
+    fun get(request: PasskeyGetRequest, chosen: PasskeyKeyRecord): PasskeyGetOutcome =
+        get(request, chosen) { key, message -> key.sign(message) }
+
+    /** [get] with the signing step given, so a test can stand in a platform that answers a malformed signature. */
+    internal fun get(request: PasskeyGetRequest, chosen: PasskeyKeyRecord, sign: (P256PrivateKey, ByteArray) -> ByteArray): PasskeyGetOutcome {
+        if (request.rpId.isEmpty()) return PasskeyGetOutcome.Invalid(PasskeyRequestFault.RP_ID_EMPTY)
         if (request.clientDataHash.size != 32) return PasskeyGetOutcome.Invalid(PasskeyRequestFault.CLIENT_DATA_HASH_SIZE)
-        if (request.rpId.isEmpty() || !allowed(request, chosen)) return PasskeyGetOutcome.NotAllowed
+        if (!allowed(request, chosen)) return PasskeyGetOutcome.NotAllowed
         val key = chosen.readKey() ?: return PasskeyGetOutcome.UnusableKey
         try {
             val flags = AuthenticatorData.FLAG_UP or AuthenticatorData.FLAG_BE or AuthenticatorData.FLAG_BS or
                 (if (request.userVerified) AuthenticatorData.FLAG_UV else 0)
             val authData = AuthenticatorData.build(AuthenticatorData.rpIdHash(chosen.rpId), flags, 0, null)
-            val signature = key.sign(ClientData.signedBytes(authData, request.clientDataHash))
+            val signature = sign(key, ClientData.signedBytes(authData, request.clientDataHash))
             return PasskeyGetOutcome.Signed(chosen.credentialId, authData, signature, chosen.userHandleBytes())
         } finally {
             key.wipe()

@@ -43,23 +43,20 @@ sealed class UiText {
     companion object {
         /**
          * Core's words for [key]. The approved words for the `SERVER_*` and `LINK_REQUIRED_*` keys now come from
-         * core itself, so the desktop keeps no copy of its own; a key core still reserves is a placeholder.
+         * core itself, so the desktop keeps no copy of its own. Every shared key carries its words (none is reserved).
          */
         fun of(key: CopyKey): UiText = when {
-            key.reserved -> Ph(Placeholder.RESERVED_COPY, listOf(key.name))
             key.awaitingOwner -> Awaiting(key.english)
             else -> Plain(key.english)
         }
 
         fun of(line: CopyLine): UiText = when {
-            line.key.reserved -> Ph(Placeholder.RESERVED_COPY, listOf(line.key.name) + line.values)
             line.key.awaitingOwner -> Awaiting(line.english)
             else -> Plain(line.english)
         }
 
         /** Core's words for [key] with its `{0}`, `{1}`, … filled by the app (a date it formats), as [of] a line. */
         fun filled(key: CopyKey, vararg values: String): UiText = when {
-            key.reserved -> Ph(Placeholder.RESERVED_COPY, listOf(key.name) + values)
             key.awaitingOwner -> Awaiting(fillTemplate(key.english, values.toList()))
             else -> Plain(fillTemplate(key.english, values.toList()))
         }
@@ -105,7 +102,12 @@ sealed class UiText {
                 // line without wording (every result drawn in place comes through here).
                 Trouble.UNREACHABLE -> Ph(Placeholder.TROUBLE_UNREACHABLE, emptyList())
                 null -> Ph(Placeholder.REFUSAL, listOf(name))
-                else -> Ph(Placeholder.TROUBLE, listOf(name))
+                // The screen moved on before the act: nothing was done, and what is shown now is current.
+                Trouble.STALE -> Ph(Placeholder.TROUBLE_STALE, emptyList())
+                // Any other refusal: pressing again at once meets the same answer.
+                Trouble.FAILED -> Ph(Placeholder.TROUBLE_FAILED, emptyList())
+                // This server was stopped on this computer before the act was finished: the shared code's line for it.
+                Trouble.SERVER_STOPPED -> of(CopyKey.RESTORED_NOT_ASKED)
             }
         }
     }
@@ -136,15 +138,14 @@ internal fun reusedLine(others: Int): UiText =
  */
 enum class Placeholder(val gloss: String, val words: String? = null) {
     // ---- generic ----
-    RESERVED_COPY("reserved copy key"),
     REFUSAL("result without wording", words = "andvari couldn't do that."),
-    TROUBLE("trouble without wording"),
+    TROUBLE_STALE("the screen changed before it was acted on, so nothing was done", words = "That screen changed before andvari could act on it, so nothing was done. Try again."),
+    TROUBLE_FAILED("that did not work", words = "That didn't work. Try again later."),
     TROUBLE_UNREACHABLE("the server did not answer: check the connection and try again", words = "The server didn't answer. Check your connection and try again."),
     TROUBLE_TOO_MANY("the server refused this as one of too many requests for now: try again after (the wait); never “unreachable”", words = "The server asks you to wait {0} before trying again."),
     BACK("back", words = "Back"),
     START_OVER("start over", words = "Start over"),
     CONTINUE("continue", words = "Continue"),
-    NOT_BUILT_YET("screen not built yet in this build"),
     DISMISS("dismiss", words = "Close"),
     OPEN_SECTION("open this section", words = "Open"),
     CHECKING_PASSWORD("checking the master password; this takes a few seconds", words = "Checking your master password. This takes a few seconds."),
@@ -221,7 +222,11 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     LINK_DEVICE_WAITING("waiting for your other device", words = "Waiting for your other device…"),
     KIT_TEXT_FIELD("recovery kit text", words = "Your kit's text"),
     KIT_GROUPS_FIELD("the eleven groups of your kit", words = "The 11 groups on your kit"),
-    OPERATOR_HELP_STAGE("where the request stands"),
+    OPERATOR_HELP_CODE_NEEDED("type the code sent to this email address", words = "If your account uses admin recovery, an email with a 6-digit code is on its way. Enter it here."),
+    OPERATOR_HELP_HOLDING("the request is waiting: your signed-in devices can cancel it", words = "Your request is in its wait. Until it ends, your signed-in devices can cancel it."),
+    OPERATOR_HELP_AWAITING_OPERATOR("the wait is over: the operator has yet to act", words = "The wait is over. The server's admin will contact you. Read them the code above."),
+    OPERATOR_HELP_EXPIRED("the request expired", words = "This request has expired. You can ask again."),
+    OPERATOR_HELP_DID_NOT_CHECK_OUT("the operator's answer did not check out: nothing was applied", words = "The server's admin's answer didn't pass andvari's checks, so nothing was changed. Ask the server's admin what happened."),
     RECOVERY_IDLE_DROPPED("the recovery was left unattended and was dropped", words = "This recovery was left unfinished for too long, so andvari dropped it. Nothing was changed. Start again."),
 
     // ---- the kit ----
@@ -583,8 +588,9 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     DEVICE_REQUIRE_LINK_IS_OFF("the setting is off", words = "It's off."),
     DEVICE_REQUIRE_LINK_ON("require new devices to be linked from one of mine", words = "Turn on"),
     DEVICE_REQUIRE_LINK_OFF("stop requiring new devices to be linked", words = "Turn off"),
-    SIGNED_OUT_BY_SERVER("the server ended this computer's session: the copy here opens read-only, and nothing is sent until you sign in again"),
-    SIGN_IN_AGAIN("sign in again"),
+    SIGNED_OUT_BY_SERVER("the server ended this computer's session: the copy here opens read-only, and nothing is sent until you sign in again", words = "The server signed this device out. Your master password still opens the copy on this device, to read only. Sign in again to sync and make changes."),
+    SIGNED_OUT_BY_SERVER_OPEN("signed out by the server, above the open copy: read-only, nothing is sent", words = "The server signed this device out. You're reading the copy on this device: nothing is sent, and nothing can be changed. Sign in again to sync and make changes."),
+    SIGN_IN_AGAIN("sign in again", words = "Sign in again"),
     DEVICE_REQUIRE_LINK_NOT_KNOWN("new devices must be linked from one of mine: whether this is on is not known on this computer", words = "This device doesn't know whether it's on, because the server doesn't say. Choose on or off."),
     DEVICE_ADD("add a device", words = "Add a device"),
     DEVICE_LINK_TIME_LEFT("time left (m:ss)", words = "Time left: {0}"),
@@ -592,7 +598,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     DEVICE_LINK_DID_NOT_CHECK_OUT("the new device's answer did not check out, so the link was stopped; nothing was linked", words = "The new device's answer didn't pass andvari's checks, so andvari stopped the link. Nothing was linked."),
     DEVICE_LINK_WRONG_PASSWORD("the master password is wrong; nothing was approved and the link still waits", words = "That master password isn't right. Nothing was approved, and the new device is still waiting: try again."),
     DEVICE_LINK_CLAIMED("a new device picked up the link (name, platform)", words = "A new device opened the link: {0} ({1})."),
-    DEVICE_LINK_APPROVE("approve adding (name, platform)"),
+    DEVICE_LINK_APPROVE("approve adding (name, platform)", words = "The digits matched. Add {0} ({1}) to your account? Enter your master password and press Add this device, or press Cancel and it isn't added."),
     DEVICE_LINK_APPROVE_BUTTON("approve", words = "Add this device"),
     DEVICE_LINK_APPROVED("approved, waiting for the new device's password", words = "Approved. Now enter your master password on {0}."),
     RECOVERY_SETTINGS("recovery", words = "Recovery"),
@@ -643,7 +649,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),
     VAULT_DELETED_IN_GRACE("deleted; can be restored until", words = "Deleted. It can be restored until {0}."),
     VAULT_HELD_UNTIL("this computer keeps a copy until", words = "This device keeps a copy until {0}."),
-    VAULT_OFFER("ownership offered to"),
+    VAULT_OFFER_TO_YOU("you were offered this vault's ownership", words = "You've been asked to become this vault's owner. As its owner you would manage its members, and only you could rename it, hand it over or delete it."),
     VAULT_ACCEPT_OWNERSHIP("accept ownership", words = "Become the owner"),
     VAULT_CANCEL_OFFER("cancel the offer", words = "Cancel the offer"),
     VAULT_MEMBERS("members", words = "Members"),
@@ -691,15 +697,15 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     KEEP_UNKNOWN_YES("keep it on this computer", words = "Keep it on this computer"),
     KEEP_UNKNOWN_NO("do not keep it here (deletes what is kept)", words = "Remove it from this computer"),
     KEEP_UNKNOWN_NO_REMOVES("said under \"Remove it from this computer\" while no copy andvari stopped using is kept here: what that answer removes", words = "If you remove it, any copies kept on this computer go too, with any changes in them that weren't sent yet."),
-    KEEP_STAYS_ON_STOPPED("“keep me signed in” stays on while a copy stopped after a server restore is kept on this computer: it goes with that copy, by a sign-out or by “Turn it off” after its question"),
     KEEP_STAYS_ON_STOPPED_OPEN("“keep me signed in” stays on over a stopped copy that is the open account's own or has no account open: it goes by a sign-out or “Turn it off”", words = "“Keep me signed in” stays on while this computer keeps the copy andvari stopped using. It goes off when you sign out, or when you choose Turn it off."),
     KEEP_STAYS_ON_STOPPED_UNREADABLE("the same, said under the question about settings that could not be read: the first sentence, then how to open the copy", words = "“Keep me signed in” stays on while this computer keeps the copy andvari stopped using. To open that copy, choose Keep it on this computer, then start andvari again."),
     KEEP_STAYS_ON_STOPPED_UNREADABLE_OWN("the same, said under the question about settings that could not be read while the account whose copy was stopped is signed in: the first sentence, then that Remove it can be chosen after the sign-out", words = "“Keep me signed in” stays on while this computer keeps the copy andvari stopped using. You can choose Remove it from this computer after you sign out."),
     KEEP_STAYS_ON_STOPPED_OTHER("“keep me signed in” stays on because the stopped copy kept here is another account's; it goes off when that account signs out here", words = "“Keep me signed in” stays on because this computer keeps another account's copy that andvari stopped using. It goes off when that account signs out here."),
     KEEP_FORBIDDEN_STOPPED("the server does not allow a copy on devices, but the stopped copy is kept until the sign-out", words = "This server doesn't allow a copy on devices, but andvari keeps this computer's copy until you sign out, because it stopped using this server."),
-    KEEP_NO_KEY_STORE("this computer has no key store to lock the kept sign-in with, so it would be kept in a file that only your account on this computer can read; keep it that way?"),
-    KEEP_NO_KEY_STORE_FILE("keep it in that file"),
-    KEEP_NO_KEY_STORE_NOT("do not keep me signed in"),
+    KEEP_NO_KEY_STORE("this computer has no key store to lock the kept sign-in with", words = "This computer has no key store andvari can use to protect your kept sign-in."),
+    KEEP_NO_KEY_STORE_BODY("it can be kept in a file only your account on this computer can read; keep it that way?", words = "andvari can keep it in a file that only your user account on this computer, and its administrators, can read. Keep it that way?"),
+    KEEP_NO_KEY_STORE_FILE("keep it in that file", words = "Keep it in that file"),
+    KEEP_NO_KEY_STORE_NOT("do not keep me signed in", words = "Don't keep me signed in"),
     // A wait the server named, as a length of time ([waitText]), filled into the lines that say a wait.
     WAIT_SECONDS("(n) seconds", words = "{0} seconds"),
     WAIT_MINUTES("(n) minutes", words = "{0} minutes"),
@@ -725,15 +731,15 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     STATE_FILE_UNREADABLE("this file of andvari's on this computer could not be read, and nothing in it was used or changed (path)", words = "andvari couldn't read one of its files on this computer: {0}. Nothing in it was used or changed."),
     STATE_FILE_FRESH_WHAT("starting fresh keeps the file under a new name; andvari then no longer knows the servers it trusted here and asks again", words = "Starting fresh keeps that file under a new name. andvari then no longer knows the servers you used on this computer, and asks you to check each one again before it connects."),
     STATE_FILE_FRESH("keep it under a new name and start fresh on this computer", words = "Start fresh"),
-    OPEN_SITE_USERINFO("this address carries a user name or password before the site's name, which can send the browser elsewhere, so andvari does not open it"),
+    OPEN_SITE_USERINFO("this address carries a user name or password before the site's name, which can send the browser elsewhere, so andvari does not open it", words = "andvari didn't open this address. It has a user name or password in front of the site's name, which can hide where it really goes."),
     FILE_RISKY_TYPE("this file's name ends like a program, a shortcut or a script, which can run when opened; it came from whoever wrote this item; save it anyway? (name, type)", words = "“{0}” is a kind of file ({1}) that can run something when it's opened. It came from whoever added it to this item. Save it anyway?"),
     FILE_RISKY_SAVE("save it anyway", words = "Save it anyway"),
     UPDATE_LAST_CHECKED("updates: the last verified list came from (source), signed on (the list's own date), last checked (when)", words = "Updates last checked {2}, from {0}. The list there is dated {1}."),
-    UPDATE_SIGNED_NOT_GIVEN("no date given"),
+    UPDATE_SIGNED_NOT_GIVEN("updates: last checked (when), from (source); the list there gives no date", words = "Updates last checked {2}, from {0}. The list there gives no date."),
     UPDATE_NOT_ASKED("updates are not checked until a server is chosen", words = "andvari doesn't check for updates until you choose a server."),
     UPDATE_COULD_NOT_CHECK_SINCE("could not check for updates since (when)", words = "andvari hasn't been able to check for updates since {0}."),
     UPDATE_NEVER("never", words = "it was installed"),
-    UPDATE_AVAILABLE_BANNER("version (version) is available; download it from (the signed list's address, or the project's GitHub releases page)"),
+    UPDATE_AVAILABLE_BANNER("version (version) is available; download it from (the signed list's address, or the project's GitHub releases page)", words = "andvari {0} is available. Download it from {1}."),
     UPDATE_COULD_NOT_VERIFY("could not verify the update list from (source)", words = "andvari couldn't verify the list of updates from {0}."),
     UPDATE_STALE("the update list from (source) is old, so a newer version may be held back", words = "The list of updates from {0} is old, so a newer version may be held back."),
     STATE_FILE_ASIDE_FAILED("the file could not be moved aside, so andvari did not start fresh (path)", words = "andvari couldn't rename {0}, so it didn't start fresh."),
@@ -766,7 +772,6 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     PASSWORD_CHANGED_KIT_STAYS("your recovery kit and any operator recovery still work; no new kit is needed", words = "Your recovery kit, and operator recovery if you use it, still work. You don't need a new kit."),
     PASSWORD_CHANGED_PREVIOUS_OPENS_HERE("your master password is changed at the server, but this computer's copy could not follow: your previous master password still opens it here", words = "Your master password is changed, but andvari on this device couldn't switch to it. Here, your previous master password still opens andvari. Everywhere else, use the new one."),
     LOCKED_PREVIOUS_PASSWORD_OPENS("your master password was changed, but this computer's copy still opens with the previous one", words = "Your master password was changed, but on this device andvari still opens with your previous one."),
-    INVITE_NOT_USED_DISMISS("put this away"),
 
     // ---- what the shared code threw that nobody expected ----
     SOMETHING_WENT_WRONG("something went wrong here, and nothing else was affected; try again, or quit and start andvari again if it keeps happening", words = "Something went wrong here, and nothing else was affected. Try again, or quit andvari and start it again if it keeps happening."),
@@ -874,7 +879,13 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     OP_COUNTS_DISAGREE("the server's own count of accounts and its own list disagree (count, accounts listed); both are shown as the server gave them", words = "The server counts {0} accounts but lists {1}. Both are shown as the server gave them."),
     OP_STATUS_DISABLED("disabled", words = "Disabled"),
     OP_ROLE_OPERATOR("this server's operator account", words = "This server's operator account"),
-    OP_ACCOUNT_ROW("created, last seen, recovery as the server records it, storage used, items, vaults owned, devices signed in"),
+    OP_ACCOUNT_ROW("created, last seen, recovery as the server records it, storage used, items, vaults owned, devices signed in", words = "Created {0} · last seen {1} · recovery, as the server records it: {2} · {3} stored · {4} · owns {5} · {6} signed in"),
+    OP_COUNT_ITEMS_ONE("one item", words = "1 item"),
+    OP_COUNT_ITEMS("(count) items", words = "{0} items"),
+    OP_COUNT_VAULTS_ONE("one vault", words = "1 vault"),
+    OP_COUNT_VAULTS("(count) vaults", words = "{0} vaults"),
+    OP_COUNT_DEVICES_ONE("one device", words = "1 device"),
+    OP_COUNT_DEVICES("(count) devices", words = "{0} devices"),
     OP_NEVER("never", words = "never"),
     OP_DISABLED_SINCE("disabled since", words = "Disabled since {0}"),
     OP_MANAGE("manage (account)", words = "Manage {0}"),
@@ -894,10 +905,10 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     OP_NOT_A_WHOLE_NUMBER("each field takes a whole number of 0 or more, or nothing; nothing was sent", words = "Each field takes a whole number, 0 or more, or nothing. Nothing was sent."),
     OP_DELETE("delete this account (account)", words = "Delete {0}"),
     OP_DELETE_WHAT("deleting it removes the account, its personal vault and every vault only it holds from the server for good, and the person is emailed at the address the server has; it signs nothing for them, so they stay in other people's vault histories until each owner removes them", words = "Deleting removes the account from the server for good, with its personal vault and every vault nobody else is in. The person is emailed at the address the server has. Shared vaults they were in keep listing them, as deleted by the operator, until each vault's owner removes them from the list."),
-    OP_DELETE_WHY("why it is deleted"),
-    OP_DELETE_WHY_30_DAYS("it has been disabled for at least 30 days"),
-    OP_DELETE_WHY_UNDER_AGE("the account holder is under the minimum age"),
-    OP_DELETE_UNDER_AGE_DETAIL("this lifts the 30 days and nothing else: the account must already be disabled"),
+    OP_DELETE_WHY("why it is deleted", words = "Why are you deleting it?"),
+    OP_DELETE_WHY_30_DAYS("it has been disabled for at least 30 days", words = "It has been disabled for at least 30 days."),
+    OP_DELETE_WHY_UNDER_AGE("the account holder is under the minimum age", words = "The person is under the minimum age."),
+    OP_DELETE_UNDER_AGE_DETAIL("this lifts the 30 days and nothing else: the account must already be disabled", words = "This lifts the 30-day wait and nothing else: the account must already be disabled."),
     OP_DELETE_RECORD("the server will record in its audit that its operator deleted an account, naming it by a pseudonym; this record is the operator's own and is kept for the audit's usual time, after the account itself is gone", words = "The server will record in its audit list that you, its operator, deleted an account. The record names the account by a pseudonym, not by its email address, and stays for as long as the audit list keeps its records, after the account itself is gone."),
     OP_DELETE_RECORD_UNDER_AGE("the server will record in its audit that its operator deleted an account because its holder is under the minimum age, naming it by a pseudonym; this record is the operator's own and is kept for the audit's usual time, after the account itself is gone", words = "The server will record in its audit list that you, its operator, deleted an account because its holder is under the minimum age. The record names the account by a pseudonym, not by its email address, and stays for as long as the audit list keeps its records, after the account itself is gone."),
     OP_DELETE_CONFIRM("delete (account) permanently", words = "Delete {0} permanently"),
@@ -941,7 +952,9 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     OP_POLICY_KDF_OPS("master-password hashing: passes", words = "Master-password hashing: passes"),
     OP_POLICY_KDF_MEM("master-password hashing: memory, in bytes (a whole number of KiB)", words = "Master-password hashing: memory, in bytes (a multiple of 1024)"),
     OP_POLICY_SIGNUP("sign-up", words = "Sign-up"),
-    OP_SIGNUP_MODE("mode"),
+    OP_SIGNUP_MODE_OPEN("sign-up mode: anyone", words = "Open"),
+    OP_SIGNUP_MODE_LINKS("sign-up mode: invitation links only", words = "Invitation links only"),
+    OP_SIGNUP_MODE_CLOSED("sign-up mode: no new accounts", words = "Closed"),
     OP_SIGNUP_NOTHING_STORED("mode: store nothing (the host's setting governs)", words = "As the host sets it"),
     OP_POLICY_CAP("cap on accounts (empty: store nothing)", words = "Most accounts allowed (leave empty to keep the host's setting)"),
     OP_POLICY_MIN_VERSIONS("minimum app versions, kept as read", words = "Oldest andvari versions the server accepts, not changed here: {0}"),
@@ -993,7 +1006,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     OP_CARD_RENAME("sign a card for (server) with a new name", words = "Rename {0}"),
     OP_CARD_ORIGIN("the server's new address", words = "The server's new address"),
     OP_CARD_MOVE_WHAT("devices follow the move after one tap; the store apps never follow a move of the public server", words = "Devices that use this server follow the move with one tap, and are asked to make a new recovery kit. The store versions of andvari never follow a move of the public server: it moves with an app update."),
-    OP_CARD_MOVE("sign a card for (server) with a new address"),
+    OP_CARD_MOVE("sign a card for (server) with a new address", words = "Move {0} to a new address"),
     OP_RECOVERY_KEY("the recovery key for operator recovery", words = "The recovery key for operator recovery"),
     OP_RECOVERY_FP("the new recovery key's fingerprint (64 hex, from recovery-cli)", words = "The new recovery key's fingerprint, from recovery-cli (64 characters, 0–9 and a–f)"),
     OP_ROTATION_STATEMENT("the rotation statement recovery-cli rotate made with the old key (empty: none)", words = "The rotation statement recovery-cli rotate made with the old key (leave empty if you have none)"),

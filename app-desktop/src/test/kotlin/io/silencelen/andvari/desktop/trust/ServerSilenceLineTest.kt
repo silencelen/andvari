@@ -28,8 +28,10 @@ class ServerSilenceLineTest {
         for (r in results) {
             assertEquals(Placeholder.TROUBLE_UNREACHABLE, assertIs<UiText.Ph>(UiText.forResult(r, 0)).placeholder, "$r")
         }
-        // The line without wording is made in one place only, the branch for the other troubles.
+        // The stale screen's line and the failure's line are each made in one place only, the branch for those troubles.
         val src = File("src/main/kotlin/io/silencelen/andvari/desktop/trust/").listFiles()!!.filter { it.name.endsWith(".kt") }.joinToString("\n") { it.readText() }
-        assertEquals(1, Regex("""Placeholder\.TROUBLE\b(?!_)""").findAll(src).count(), "made only in UiText.forResult (the plain one; a wait has its own line)")
+        assertEquals(0, Regex("""Placeholder\.TROUBLE\b(?!_)""").findAll(src).count(), "no general trouble line")
+        assertEquals(1, Regex("""Placeholder\.TROUBLE_STALE\b""").findAll(src).count(), "made only in UiText.forResult")
+        assertEquals(1, Regex("""Placeholder\.TROUBLE_FAILED\b""").findAll(src).count(), "made only in UiText.forResult")
     }
 }

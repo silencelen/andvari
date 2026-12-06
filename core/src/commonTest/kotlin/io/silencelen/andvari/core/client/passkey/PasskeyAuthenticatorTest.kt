@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.client.passkey
 
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.P256
+import io.silencelen.andvari.core.crypto.P256PrivateKey
 import io.silencelen.andvari.core.crypto.P256PublicKey
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.crypto.passkey.AuthenticatorData
@@ -9,6 +10,7 @@ import io.silencelen.andvari.core.crypto.passkey.Cbor
 import io.silencelen.andvari.core.crypto.passkey.CborValue
 import io.silencelen.andvari.core.crypto.passkey.ClientData
 import io.silencelen.andvari.core.crypto.passkey.CoseKey
+import io.silencelen.andvari.core.crypto.passkey.P256Pkcs8
 import io.silencelen.andvari.core.readVector
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +22,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
@@ -162,10 +165,12 @@ class PasskeyAuthenticatorTest {
     @Test
     fun aRecordIsNeverSignedWithForAnRpIdThatDiffersByOneCharacter() {
         val r = record(rp = "example.com")
-        for (asked in listOf("Example.com", "example.com.", "www.example.com", "xample.com", "example.co", "example.com ", "")) {
+        for (asked in listOf("Example.com", "example.com.", "www.example.com", "xample.com", "example.co", "example.com ")) {
             assertSame(PasskeyGetOutcome.NotAllowed, PasskeyAuthenticator.get(PasskeyGetRequest(asked, emptyList(), hash, true), r), asked)
             assertTrue(PasskeyAuthenticator.candidates(PasskeyGetRequest(asked, emptyList(), hash, true), listOf(r)).isEmpty(), asked)
         }
+        // An empty rpId is a malformed request, not a mismatch (see anEmptyRpIdIsTheSameFaultInCreateAndGet).
+        assertTrue(PasskeyAuthenticator.candidates(PasskeyGetRequest("", emptyList(), hash, true), listOf(r)).isEmpty())
         val upper = record(rp = "Example.com")
         assertSame(PasskeyGetOutcome.NotAllowed, PasskeyAuthenticator.get(getRequest(), upper))
         assertIs<PasskeyGetOutcome.Signed>(PasskeyAuthenticator.get(getRequest(), r))
@@ -202,6 +207,121 @@ class PasskeyAuthenticatorTest {
         val g = PasskeyAuthenticator.get(PasskeyGetRequest(rpId, emptyList(), ByteArray(33), true), record())
         assertEquals(PasskeyRequestFault.CLIENT_DATA_HASH_SIZE, assertIs<PasskeyGetOutcome.Invalid>(g).fault)
     }
+
+    @Test
+    fun anEmptyRpIdIsTheSameFaultInCreateAndGet() {
+        val create = assertIs<PasskeyCreateOutcome.Invalid>(PasskeyAuthenticator.create(crypto, createRequest(rp = ""), emptyList()))
+        val get = assertIs<PasskeyGetOutcome.Invalid>(PasskeyAuthenticator.get(getRequest(rp = ""), record()))
+        assertEquals(PasskeyRequestFault.RP_ID_EMPTY, create.fault)
+        assertEquals(PasskeyRequestFault.RP_ID_EMPTY, get.fault)
+        // With a wrong hash as well, both name the empty rpId first.
+        val createBoth = PasskeyAuthenticator.create(crypto, createRequest(rp = "", clientDataHash = ByteArray(31)), emptyList())
+        val getBoth = PasskeyAuthenticator.get(PasskeyGetRequest("", emptyList(), ByteArray(31), true), record())
+        assertEquals(PasskeyRequestFault.RP_ID_EMPTY, assertIs<PasskeyCreateOutcome.Invalid>(createBoth).fault)
+        assertEquals(PasskeyRequestFault.RP_ID_EMPTY, assertIs<PasskeyGetOutcome.Invalid>(getBoth).fault)
+    }
+
+    @Test
+    fun aRecordTakesOnlyACredentialIdOf1To1023Bytes() {
+        for (size in listOf(0, 1024, 4096)) {
+            val e = assertFailsWith<IllegalArgumentException>("$size") { record(id = ByteArray(size)) }
+            assertEquals("a credential id is 1 to 1023 bytes", e.message, "$size")
+        }
+        for (size in listOf(1, 16, 1023)) {
+            val r = record(id = ByteArray(size) { 5 })
+            assertContentEquals(ByteArray(size) { 5 }, r.credentialId, "$size")
+            assertIs<PasskeyGetOutcome.Signed>(PasskeyAuthenticator.get(getRequest(allow = listOf(ByteArray(size) { 5 })), r), "$size")
+        }
+    }
+
+    @Test
+    fun anEmptyEntryInTheAllowOrExcludeListMatchesNoRecord() {
+        val r = record()
+        val emptyEntry = listOf(ByteArray(0))
+        assertTrue(PasskeyAuthenticator.candidates(getRequest(allow = emptyEntry), listOf(r)).isEmpty())
+        assertSame(PasskeyGetOutcome.NotAllowed, PasskeyAuthenticator.get(getRequest(allow = emptyEntry), r))
+        assertIs<PasskeyCreateOutcome.Created>(PasskeyAuthenticator.create(crypto, createRequest(exclude = emptyEntry), listOf(r)))
+    }
+
+    @Test
+    fun aNonAsciiRpIdIsComparedAndHashedExactlyAsGiven() {
+        val composed = "b${Char(0xFC)}cher.example" // u with diaeresis as one code point
+        val decomposed = "bu${Char(0x308)}cher.example" // u, then a combining diaeresis
+        val punycode = "xn--bcher-kva.example"
+        val c = created(createRequest(rp = composed))
+        assertEquals(composed, c.record.rpId)
+        // The rpId hash is SHA-256 of the UTF-8 bytes as given, with no case, form or IDNA change.
+        assertContentEquals(ClientData.hash(composed.encodeToByteArray()), c.authenticatorData.copyOfRange(0, 32))
+        for (asked in listOf(decomposed, punycode, composed.uppercase())) {
+            assertSame(PasskeyGetOutcome.NotAllowed, PasskeyAuthenticator.get(getRequest(rp = asked), c.record), asked)
+            assertTrue(PasskeyAuthenticator.candidates(getRequest(rp = asked), listOf(c.record)).isEmpty(), asked)
+        }
+        val signed = assertIs<PasskeyGetOutcome.Signed>(PasskeyAuthenticator.get(getRequest(rp = composed), c.record))
+        assertContentEquals(ClientData.hash(composed.encodeToByteArray()), signed.authenticatorData.copyOfRange(0, 32))
+    }
+
+    @Test
+    fun aVeryLongRpIdIsTakenAsGivenAndMatchedExactly() {
+        val long = "a".repeat(100_000) + ".example"
+        val c = created(createRequest(rp = long))
+        assertEquals(long, c.record.rpId)
+        assertContentEquals(AuthenticatorData.rpIdHash(long), c.authenticatorData.copyOfRange(0, 32))
+        assertIs<PasskeyGetOutcome.Signed>(PasskeyAuthenticator.get(getRequest(rp = long), c.record))
+        assertSame(PasskeyGetOutcome.NotAllowed, PasskeyAuthenticator.get(getRequest(rp = long.dropLast(1)), c.record))
+        assertSame(PasskeyGetOutcome.NotAllowed, PasskeyAuthenticator.get(getRequest(rp = long + "x"), c.record))
+    }
+
+    @Test
+    fun largeAllowAndExcludeListsAreReadWhole() {
+        val mine = record(id = ByteArray(16) { 9 })
+        // 20,000 distinct ids, none of them the record's (bytes 4 to 15 are 0x55).
+        val others = List(20_000) { i -> ByteArray(16) { b -> if (b < 4) (i shr (8 * b)).toByte() else 0x55 } }
+        val withMine = others + listOf(mine.credentialId)
+        assertIs<PasskeyCreateOutcome.Created>(PasskeyAuthenticator.create(crypto, createRequest(exclude = others), listOf(mine)))
+        assertSame(PasskeyCreateOutcome.Excluded, PasskeyAuthenticator.create(crypto, createRequest(exclude = withMine), listOf(mine)))
+        assertTrue(PasskeyAuthenticator.candidates(getRequest(allow = others), listOf(mine)).isEmpty())
+        assertSame(PasskeyGetOutcome.NotAllowed, PasskeyAuthenticator.get(getRequest(allow = others), mine))
+        assertEquals(listOf(mine), PasskeyAuthenticator.candidates(getRequest(allow = withMine), listOf(mine)))
+        assertIs<PasskeyGetOutcome.Signed>(PasskeyAuthenticator.get(getRequest(allow = withMine), mine))
+    }
+
+    @Test
+    fun anotherCurvesKeyIsNotSignedWith() {
+        val k1 = assertNotNull(Bytes.fromHexLower(SECP256K1_PKCS8))
+        val p384 = assertNotNull(Bytes.fromHexLower(P384_PKCS8))
+        // secp256k1's scalar and point put into the P-256 shape: the shape reads, the pair check refuses it.
+        val wrapped = P256Pkcs8.encode(k1.copyOfRange(33, 65), k1.copyOfRange(k1.size - 64, k1.size - 32), k1.copyOfRange(k1.size - 32, k1.size))
+        for ((name, pkcs8) in listOf("secp256k1" to k1, "P-384" to p384, "secp256k1 in the P-256 shape" to wrapped)) {
+            assertSame(PasskeyGetOutcome.UnusableKey, PasskeyAuthenticator.get(getRequest(), record(pkcs8 = pkcs8)), name)
+        }
+    }
+
+    @Test
+    fun aSignatureThatIsNotStrictDerThrowsAFixedMessageAndTheKeyIsWiped() {
+        val r = record()
+        var used: P256PrivateKey? = null
+        val e = assertFailsWith<IllegalStateException> {
+            PasskeyAuthenticator.get(getRequest(), r) { key, message ->
+                used = key
+                // A platform answer with one byte too many, put through the same check every platform answer passes.
+                P256.checkedSignature(key.sign(message) + byteArrayOf(0))
+            }
+        }
+        assertEquals("the platform's signature is not strict DER", e.message)
+        val wiped = assertFailsWith<IllegalStateException> { assertNotNull(used).sign(hash) }
+        assertEquals("the key was wiped", wiped.message)
+    }
+
+    /** Throwaway test keys of other curves, as PKCS#8 DER written by OpenSSL. */
+    private val SECP256K1_PKCS8 =
+        "308184020100301006072a8648ce3d020106052b8104000a046d306b020101042075cf7a92bece2aad47bc4c1116caf7310dd09a602fdf480f" +
+            "e6aa675e87dfb26fa144034200047b34c0d229719ee9b723c1a52bf13d7af4365d67859d2ba18f0b9d3160cc8de0f127cb5b6834c0e177" +
+            "4e620aca068e3e87e36912b0240625b2187352dfbca531"
+    private val P384_PKCS8 =
+        "3081b6020100301006072a8648ce3d020106052b8104002204819e30819b0201010430d0918e9b40583d6a24942ae23385ed425321ec3864" +
+            "cf884b18330d65889d452279ca1ae5b78df3708b350749aab0779ba1640362000440b3f0abbdaf0a0acf4998f4837120635be5419944f1fd" +
+            "5cbbada8fb28f1c5e0752da02510a3b6cbab5bf1a7bb80b5030e84f362d40cb781bc1a7add385faadcc808c56d06aa0907575b729b901cf8" +
+            "3e1a367a3d7d542240b4203d7a50ed9399"
 
     @Test
     fun createMatchesTheKnownAnswers() {

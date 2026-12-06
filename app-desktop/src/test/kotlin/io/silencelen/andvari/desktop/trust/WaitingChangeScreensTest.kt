@@ -192,7 +192,11 @@ class WaitingChangeScreensTest {
             }
             Answer.TROUBLE -> {
                 val trouble = assertNotNull(r.trouble)
-                val expected = if (trouble == Trouble.UNREACHABLE) Placeholder.TROUBLE_UNREACHABLE else Placeholder.TROUBLE
+                val expected = when (trouble) {
+                    Trouble.UNREACHABLE -> Placeholder.TROUBLE_UNREACHABLE
+                    Trouble.STALE -> Placeholder.TROUBLE_STALE
+                    else -> Placeholder.TROUBLE_FAILED
+                }
                 assertEquals(expected, assertIs<UiText.Ph>(text, "$where, ${r.name}").placeholder, "$where, ${r.name}")
             }
         }

@@ -16,6 +16,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         /// A login the system asked to save was not queued: the page says why and offers only Cancel. It carries the
         /// reason and nothing of the login.
         case notKept(SaveNotQueued)
+        /// A passkey sign-in for the site id `rpId`, answered with the request's own `clientDataHash`. With an item id
+        /// and a credential id the system named the passkey; without them the list is shown, its passkeys first, and
+        /// `allowed` holds the credential ids the site accepts (empty: any).
+        case passkey(itemId: String?, credentialId: Data?, rpId: String, clientDataHash: Data, allowed: [Data])
     }
 
     private static let log = Logger(subsystem: "io.silencelen.andvari.autofill", category: "save")
@@ -29,6 +33,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private var hosts: [String] = []
     private var logins: [FillLogin] = []
     private var shown: [FillLogin] = []
+    /// The passkeys for the site id of a passkey request, shown above the logins; empty for every other request.
+    private var passkeyRows: [IphonePasskeyIdentity] = []
+    private var passkeyShown: [IphonePasskeyIdentity] = []
     private var started = false
     /// The unlock in flight, so it is cancelled when the request ends first.
     private var unlocking: Task<Void, Never>?
@@ -50,6 +57,18 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         hosts = serviceIdentifiers.map(\.identifier)
     }
 
+    /// A passkey request is active: the list as for `prepareCredentialList(for:)`, with the site's passkeys above it.
+    override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier], requestParameters: ASPasskeyCredentialRequestParameters) {
+        mode = .passkey(
+            itemId: nil,
+            credentialId: nil,
+            rpId: requestParameters.relyingPartyIdentifier,
+            clientDataHash: requestParameters.clientDataHash,
+            allowed: requestParameters.allowedCredentials
+        )
+        hosts = serviceIdentifiers.map(\.identifier)
+    }
+
     @available(iOS 18.0, *)
     override func prepareOneTimeCodeCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
         mode = .oneTimeCodeList
@@ -64,6 +83,23 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     override func prepareInterfaceToProvideCredential(for credentialRequest: any ASCredentialRequest) {
         // The site iOS is filling for: the record is completed only if it is still a login for that site.
         hosts = [credentialRequest.credentialIdentity.serviceIdentifier.identifier]
+        if credentialRequest.type == .passkeyAssertion {
+            // The record is the login's item id; a passkey request without one is never answered with a password.
+            guard let request = credentialRequest as? ASPasskeyCredentialRequest,
+                  let identity = request.credentialIdentity as? ASPasskeyCredentialIdentity,
+                  let record = identity.recordIdentifier else {
+                fail(.credentialIdentityNotFound)
+                return
+            }
+            mode = .passkey(
+                itemId: record,
+                credentialId: identity.credentialID,
+                rpId: identity.relyingPartyIdentifier,
+                clientDataHash: request.clientDataHash,
+                allowed: []
+            )
+            return
+        }
         guard let record = credentialRequest.credentialIdentity.recordIdentifier else {
             mode = .list
             return
@@ -280,6 +316,15 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         case .list, .configuration:
             logins = vault.logins(hosts: hosts)
             showList(anyLogin: !logins.isEmpty)
+        case let .passkey(itemId, credentialId, rpId, _, _):
+            if let itemId, let credentialId {
+                completePasskey(itemId: itemId, credentialId: credentialId.base64EncodedString())
+            } else {
+                // Only the passkeys whose own site id is this one; the signing call checks it again.
+                passkeyRows = vault.passkeys(rpId: rpId)
+                logins = vault.logins(hosts: hosts)
+                showList(anyLogin: !logins.isEmpty)
+            }
         case .notKept:
             // The page of a save that was not kept never unlocks, so it never comes here.
             break
@@ -289,7 +334,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// The list of `logins`; `anyLogin` says whether the vault held any login for these hosts before a filter.
     private func showList(anyLogin: Bool) {
         shown = logins
-        if logins.isEmpty {
+        passkeyShown = passkeyRows
+        if logins.isEmpty, passkeyRows.isEmpty {
             var oneTimeCodes = false
             if case .oneTimeCodeList = mode { oneTimeCodes = true }
             show(IosExtensionWords.shared.nothingToList(oneTimeCodes: oneTimeCodes, anyLogin: anyLogin))
@@ -342,6 +388,45 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: credential.username, password: credential.password))
     }
 
+    /// Answer the passkey request with login `itemId`'s passkey `credentialId` (standard base64). The core signs only for
+    /// a record whose own site id is the request's and that the request's allow list holds, and sets the user-verified
+    /// flag from `open`, which only this view's own unlock sets. Every byte value crosses as standard base64.
+    private func completePasskey(itemId: String, credentialId: String) {
+        guard !finished else { return }
+        guard open, let vault, case let .passkey(_, _, rpId, clientDataHash, allowed) = mode else {
+            fail(.credentialIdentityNotFound)
+            return
+        }
+        defer { end() }
+        guard let answer = vault.signPasskey(
+            itemId: itemId,
+            credentialId: credentialId,
+            rpId: rpId,
+            clientDataHash: clientDataHash.base64EncodedString(),
+            allowed: allowed.map { $0.base64EncodedString() },
+            userVerified: open
+        ),
+            let userHandle = Data(base64Encoded: answer.userHandle),
+            let signature = Data(base64Encoded: answer.signature),
+            let authenticatorData = Data(base64Encoded: answer.authenticatorData),
+            let credentialID = Data(base64Encoded: answer.credentialId)
+        else {
+            fail(.credentialIdentityNotFound)
+            return
+        }
+        // The sign-in is one use of the item: queued for the app to record, and nothing here waits on it.
+        _ = vault.queueUse(itemId: itemId)
+        finished = true
+        extensionContext.completeAssertionRequest(using: ASPasskeyAssertionCredential(
+            userHandle: userHandle,
+            relyingParty: rpId,
+            signature: signature,
+            clientDataHash: clientDataHash,
+            authenticatorData: authenticatorData,
+            credentialID: credentialID
+        ))
+    }
+
     private func fail(_ code: ASExtensionError.Code) {
         end()
         guard !finished else { return }
@@ -354,36 +439,59 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private var matching: [FillLogin] { shown.filter(\.matches) }
     private var others: [FillLogin] { shown.filter { !$0.matches } }
 
+    /// The passkeys of a passkey request take the first section; with none, the sections are the logins' alone.
+    private var passkeySection: Bool { !passkeyShown.isEmpty }
+
+    /// The logins' own section number of the table's `section`.
+    private func loginSection(_ section: Int) -> Int {
+        passkeySection ? section - 1 : section
+    }
+
     private func rows(_ section: Int) -> [FillLogin] {
         matching.isEmpty ? others : (section == 0 ? matching : others)
     }
 
     func numberOfSections(in tableView: UITableView) -> Int {
-        matching.isEmpty || others.isEmpty ? 1 : 2
+        let loginSections = passkeySection && logins.isEmpty ? 0 : (matching.isEmpty || others.isEmpty ? 1 : 2)
+        return (passkeySection ? 1 : 0) + loginSections
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        rows(section).count
+        if passkeySection && section == 0 { return passkeyShown.count }
+        return rows(loginSection(section)).count
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        if passkeySection && section == 0 { return nil }
         if matching.isEmpty { return "All logins" }
-        return section == 0 ? "For this site" : "Other logins"
+        return loginSection(section) == 0 ? "For this site" : "Other logins"
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "login") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "login")
-        let login = rows(indexPath.section)[indexPath.row]
         var content = cell.defaultContentConfiguration()
-        content.text = login.name
-        content.secondaryText = [login.username, login.host ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        if passkeySection && indexPath.section == 0 {
+            // A passkey row: the account's name at the site, then the site id.
+            let passkey = passkeyShown[indexPath.row]
+            content.text = passkey.userName
+            content.secondaryText = passkey.rpId
+        } else {
+            let login = rows(loginSection(indexPath.section))[indexPath.row]
+            content.text = login.name
+            content.secondaryText = [login.username, login.host ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         content.secondaryTextProperties.color = .secondaryLabel
         cell.contentConfiguration = content
         return cell
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        let login = rows(indexPath.section)[indexPath.row]
+        if passkeySection && indexPath.section == 0 {
+            let passkey = passkeyShown[indexPath.row]
+            completePasskey(itemId: passkey.itemId, credentialId: passkey.credentialId)
+            return
+        }
+        let login = rows(loginSection(indexPath.section))[indexPath.row]
         var oneTimeCode = false
         if case .oneTimeCodeList = mode { oneTimeCode = true }
         complete(itemId: login.itemId, oneTimeCode: oneTimeCode)
@@ -393,6 +501,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         let query = searchText.trimmingCharacters(in: .whitespaces).lowercased()
         shown = query.isEmpty ? logins : logins.filter {
             $0.name.lowercased().contains(query) || $0.username.lowercased().contains(query) || ($0.host ?? "").lowercased().contains(query)
+        }
+        passkeyShown = query.isEmpty ? passkeyRows : passkeyRows.filter {
+            $0.userName.lowercased().contains(query) || $0.rpId.lowercased().contains(query)
         }
         table.reloadData()
     }

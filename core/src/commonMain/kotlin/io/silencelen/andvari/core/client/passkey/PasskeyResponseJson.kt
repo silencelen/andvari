@@ -15,6 +15,10 @@ import kotlinx.serialization.json.putJsonObject
  * AuthenticationResponseJSON, written in their IDL order, compact, binary values as base64url without padding.
  * [clientDataJson] is the exact client data JSON the request's hash was taken of (the caller's: the platform builds
  * it, or passes the placeholder its browser rules ask for).
+ *
+ * Nothing here checks [clientDataJson] against the hash that was signed: the platform passes the matching bytes. A
+ * caller that passes other bytes gets a response the relying party refuses (it hashes the JSON it receives), a
+ * failed sign-in, not a forged one.
  */
 object PasskeyResponseJson {
     private const val PUBLIC_KEY = "public-key"

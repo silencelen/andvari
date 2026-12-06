@@ -171,8 +171,8 @@ class UpdateChannelTest {
             listOf(Placeholder.UPDATE_LAST_CHECKED to listOf("gh", "T5", "T9"), Placeholder.UPDATE_COULD_NOT_CHECK_SINCE to listOf("T9")),
             lines(UpdateReport(UpdateSource.GitHubReleases, UpdateCheck.Unreachable, 20), 9L to "gh"),
         )
-        // No signed date recorded (a list from before this build): said as such, never as today.
-        assertEquals(listOf("gh", UiText.ph(Placeholder.UPDATE_SIGNED_NOT_GIVEN).shown(), "T9"), lines(null, 9L to "gh", signedAt = "").single().second)
+        // No signed date recorded (a list from before this build): said in a line of its own, never as today.
+        assertEquals(Placeholder.UPDATE_SIGNED_NOT_GIVEN to listOf("gh", "", "T9"), lines(null, 9L to "gh", signedAt = "").single())
         // A date that does not parse is shown as the list signed it, cut short and with no control characters.
         assertEquals("not-a-date", lines(null, 9L to "gh", signedAt = "not-a-date\n").single().second[1])
         assertEquals(

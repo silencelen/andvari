@@ -94,9 +94,9 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
 ## Load + verify (manual, on a real browser)
 
 1. `chrome://extensions` → Developer mode → **Load unpacked** → select `extension/dist`.
-2. Open the popup → **Test server connection**. Expect "Server reachable." — proves the granted
-   host permission reaches the configured server with **no CORS** (preconfigured:
-   `https://andvari.monahanhosting.com`; on Firefox grant the host permission first — see
+2. Choose a server in the popup first (nothing is preconfigured: "andvari" is the public server at
+   `https://vault.andvaripass.com`, or "Your own server"), then **Test server connection**. Expect "Server reachable." — proves the granted
+   host permission reaches the chosen server with **no CORS** (on Firefox grant the host permission first — see
    "Host permissions" below).
 3. Service-worker console (chrome://extensions → "service worker"): **no CSP violation** — confirms
    the bundled `@noble` crypto loads (the spike's whole premise: no WASM, no eval).
@@ -238,11 +238,11 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
 
 ## Host permissions & the install-warning strategy (B2-10 — read before ANY host change)
 
-- **Chrome (`manifest.json`):** `host_permissions` carries ONLY the reference instance
-  (`https://andvari.monahanhosting.com/*`); the broad patterns (`https://*/*`,
+- **Chrome (`manifest.json`):** `host_permissions` carries ONLY the public andvari server
+  (`https://vault.andvaripass.com/*`); the broad patterns (`https://*/*`,
   `http://localhost/*`, `http://127.0.0.1/*`) live in `optional_host_permissions` and are granted
   **at runtime, per user gesture** (the wave-3 options page's Trust-Gate → `permissions.request`).
-  Install shows only the reference-instance warning; autofill *injects* only on granted origins —
+  Install shows only the public server's warning; autofill *injects* only on granted origins —
   until the broad grant, the dynamic registration is effective nowhere (the vault origins are
   excluded anyway).
 - **Firefox (`manifest.firefox.json`):** MV3 host permissions are **optional-by-default**, so ALL

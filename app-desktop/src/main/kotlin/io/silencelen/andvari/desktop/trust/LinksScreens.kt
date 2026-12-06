@@ -63,7 +63,7 @@ internal fun LinksSection(model: TrustModel, s: AppSnapshot, account: AccountSna
         // filled by core with that server's pinned name and address, in place of the invite; put away by dismissOpened.
         account.inviteNotUsed?.let { line ->
             Say(line)
-            Quieter(UiText.ph(Placeholder.INVITE_NOT_USED_DISMISS), enabled = !s.busy) { model.act { links.dismissOpened() } }
+            Quieter(UiText.ph(Placeholder.DISMISS), enabled = !s.busy) { model.act { links.dismissOpened() } }
         }
         account.shareWarning?.let { UncomparedWarningView(model, s, it) }
     }

@@ -266,6 +266,7 @@ class EngineStoppedCopyAsksNothingTest {
         w("VaultContent.markVaultClosedForWriting/2") { c().markVaultClosedForWriting("AAAAAAAAAAAAAAAAAAAAAA", null) }
         w("VaultContent.credentialIdentities/0") { c().credentialIdentities() }
         w("VaultContent.offerablePasskeys/1") { c().offerablePasskeys(null) }
+        w("VaultContent.passkeyIdentities/0") { c().passkeyIdentities() }
         w("VaultContent.readSaveQueue/0") { c().readSaveQueue() }
         w("VaultContent.pendingSavePassword/1") { c().pendingSavePassword("x") }
         w("VaultContent.confirmPendingSave/1") { c().confirmPendingSave("x") }

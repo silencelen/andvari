@@ -240,7 +240,8 @@ private fun NoKeyStoreQuestion(model: TrustModel) {
     val ask by model.noKeyStoreQuestion.collectAsState()
     if (!ask) return
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Say(Placeholder.KEEP_NO_KEY_STORE)
+        Say(Placeholder.KEEP_NO_KEY_STORE, style = MaterialTheme.typography.titleSmall)
+        Say(Placeholder.KEEP_NO_KEY_STORE_BODY)
         Quieter(UiText.ph(Placeholder.KEEP_NO_KEY_STORE_FILE)) { model.answerNoKeyStore(true) }
         Quieter(UiText.ph(Placeholder.KEEP_NO_KEY_STORE_NOT)) { model.answerNoKeyStore(false) }
     }

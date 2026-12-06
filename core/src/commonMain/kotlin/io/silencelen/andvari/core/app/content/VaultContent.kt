@@ -523,6 +523,13 @@ interface VaultContent {
     fun offerablePasskeys(rpId: String?): List<io.silencelen.andvari.core.app.PasskeyOffer>
 
     /**
+     * The passkeys the system's AutoFill suggestions may know (iOS `ASCredentialIdentityStore`): what
+     * [offerablePasskeys] answers for every site, and empty while the policy forbids an offline cache
+     * ([ContentHost.offlineCacheAllowed]), as [credentialIdentities] is. Holds no key. Empty once closed.
+     */
+    fun passkeyIdentities(): List<io.silencelen.andvari.core.app.PasskeyOffer>
+
+    /**
      * The whole record to sign with, for one offer of [offerablePasskeys] as it would answer now; null for anything it
      * would not offer (a shared vault's record, the one left out of two that share [credentialId], another algorithm).
      * Nothing is written, and no use is recorded (spec 08 §2: using a passkey never writes the item).

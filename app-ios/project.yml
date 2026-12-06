@@ -166,6 +166,7 @@ targets:
           NSExtensionAttributes:
             ASCredentialProviderExtensionCapabilities:
               ProvidesPasswords: true
+              ProvidesPasskeys: true
               ProvidesOneTimeCodes: true
               # iOS 26.2: the system offers to save new logins to andvari (queued for the app to confirm).
               SupportsSavePasswordCredentials: true

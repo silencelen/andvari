@@ -9,10 +9,22 @@ import io.silencelen.andvari.core.app.FillCredential
 import io.silencelen.andvari.core.app.FillLogin
 import io.silencelen.andvari.core.app.SaveNotQueued
 import io.silencelen.andvari.core.app.SaveQueued
+import io.silencelen.andvari.core.client.passkey.PasskeyGetOutcome
 import io.silencelen.andvari.core.client.session.IosClocks
+import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.createCryptoProvider
+import io.silencelen.andvari.core.iphone.IphonePasskeyIdentity
+import io.silencelen.andvari.core.iphone.iphonePasskeyIdentity
 import platform.Foundation.NSUserDefaults
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+
+/**
+ * A signed passkey sign-in for the system ([IosExtensionFill.signPasskey]): the credential id, the authenticator data,
+ * the signature (ES256, DER) and the user handle, each as STANDARD base64 with padding.
+ */
+class IosPasskeyAssertion internal constructor(val credentialId: String, val authenticatorData: String, val signature: String, val userHandle: String)
 
 /**
  * The fill of the iPhone's AutoFill extension and the Safari extension's native handler, by the new path's rules: the
@@ -69,6 +81,35 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
     fun oneTimeCode(itemId: String): String? = fill.oneTimeCode(itemId)
 
     /**
+     * The passkeys for exactly the site id [rpId] ([ExtensionFill.passkeys]), each with its credential id and user handle
+     * as STANDARD base64 with padding, as the system's list gets them; never a key. Empty while not open.
+     */
+    fun passkeys(rpId: String): List<IphonePasskeyIdentity> = fill.passkeys(rpId).mapNotNull { iphonePasskeyIdentity(it) }
+
+    /**
+     * Sign a passkey sign-in ([ExtensionFill.signPasskey]) with login [itemId]'s record [credentialId], for the request's
+     * site id [rpId], its [clientDataHash] and its allow list [allowed] (empty: any). Every byte value, in and out, is
+     * STANDARD base64 with padding, so no byte array crosses. [userVerified] is whether this extension's own prompt
+     * verified the person for this request. Null for every refusal: not open, no such record, a value that does not
+     * decode, a site id that is not exactly the record's, a record the allow list leaves out, or a hash that is not 32
+     * bytes. Anything thrown while signing (the platform's signer included) is null too: a Kotlin exception that
+     * reaches Swift ends the extension's process.
+     */
+    fun signPasskey(itemId: String, credentialId: String, rpId: String, clientDataHash: String, allowed: List<String>, userVerified: Boolean): IosPasskeyAssertion? = try {
+        signed(itemId, credentialId, rpId, clientDataHash, allowed, userVerified)
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun signed(itemId: String, credentialId: String, rpId: String, clientDataHash: String, allowed: List<String>, userVerified: Boolean): IosPasskeyAssertion? {
+        val id = standardBytes(credentialId)?.takeIf { it.isNotEmpty() } ?: return null
+        val hash = standardBytes(clientDataHash) ?: return null
+        val allow = allowed.map { standardBytes(it) ?: return null }
+        val signed = fill.signPasskey(itemId, Bytes.toB64(id), rpId, hash, allow, userVerified) as? PasskeyGetOutcome.Signed ?: return null
+        return IosPasskeyAssertion(standard(signed.credentialId), standard(signed.authenticatorData), standard(signed.signature), standard(signed.userHandle))
+    }
+
+    /**
      * Queue a login the system asked this extension to save: sealed to the account's published key, an entry of its own,
      * for the app to show and import at its next unlock ([ExtensionFill.queueSave]). Needs no unlock and sends nothing.
      */
@@ -93,6 +134,17 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
     companion object {
         /** What a queued save names as where it was caught, as the extensions have always named it. */
         private const val SOURCE = "autofill"
+
+        @OptIn(ExperimentalEncodingApi::class)
+        private fun standard(bytes: ByteArray): String = Base64.Default.encode(bytes)
+
+        /** STANDARD padded base64 to bytes; null for anything that does not decode. */
+        @OptIn(ExperimentalEncodingApi::class)
+        private fun standardBytes(text: String): ByteArray? = try {
+            Base64.Default.decode(text)
+        } catch (e: IllegalArgumentException) {
+            null
+        }
 
         /**
          * The entry of an extension's process over the shipping layout ([IosAppLayout.shipping]), or null where the
