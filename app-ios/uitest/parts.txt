@@ -1,0 +1,18 @@
+# Which of the three jobs of .github/workflows/ios-uitest.yml runs each UI test class of the new screens.
+# The three parts run side by side, each with its own server, simulator and build, so a run takes about
+# as long as its longest part: the split keeps the parts' test times close to each other.
+# One line per class, sorted by class name: the part (1, 2 or 3), a space, and the class, named as its
+# file app-ios/AndvariUITests/Tests/<Class>.swift. A class not named here runs in part 3. A line of any
+# other shape, or one that names a class with no such file, stops every part before its tests run.
+2 N1AppFlowTests
+3 N2QuickUnlockTests
+3 N3HealthAndDeletionTests
+3 N4ItemLifeTests
+2 N5VaultFeatureTests
+3 N6OtherSideTests
+2 N7FillingTests
+1 N8MembersAndEditorTests
+1 N9aCardFillTests
+3 N9bSafariExtensionTests
+3 N9cSavePromptTests
+2 N9dSaveUndoTests

@@ -64,6 +64,12 @@ internal class CsvSession(val parsed: CsvImport.Parsed, val rowOrdinals: Map<Int
 
     /** Done, but the list does not hold all of its items yet (the last pull got no answer): they show after the next sync. */
     var listedLater = false
+
+    /** Done: how many items the server took; null where only the plan's count is known. */
+    var taken: Int? = null
+
+    /** Done: the names of the planned items the server did not take, in the plan's order; they are not added. */
+    var refusedNames: List<String> = emptyList()
 }
 
 internal fun csvImportView(s: CsvSession, vaultName: (String) -> String, choices: List<VaultChoiceView>): CsvImportView {
@@ -89,6 +95,8 @@ internal fun csvImportView(s: CsvSession, vaultName: (String) -> String, choices
             ImportCopy.ARCHIVED to report.archivedSkipped,
             ImportCopy.UNKNOWN_TYPE to report.unknownTypeSkipped,
             ImportCopy.TOTP_UNSUPPORTED to report.totpUnsupported,
+            // On the done screen only: the rows the server did not take, which are not in the vault.
+            ImportCopy.REFUSED to if (s.done) s.refusedNames else emptyList(),
         ).filter { it.second.isNotEmpty() }.map { (title, names) -> ImportBucketView(title, names.size, names.take(ImportCopy.NAMES_SHOWN)) },
         errors = report?.errors.orEmpty().let { errors ->
             errors.take(ImportCopy.ERRORS_SHOWN).map { e ->
@@ -103,6 +111,12 @@ internal fun csvImportView(s: CsvSession, vaultName: (String) -> String, choices
         retryable = s.retryable,
         done = when {
             !s.done -> null
+            s.refusedNames.isNotEmpty() -> {
+                val taken = s.taken ?: 0
+                val added = if (s.listedLater && taken > 0) io.silencelen.andvari.core.app.content.ContentCopy.importDoneListedLaterSomeRefused(taken, vaultName(s.vaultId))
+                else ImportCopy.doneSomeRefused(taken, vaultName(s.vaultId))
+                added + " " + ImportCopy.refusedRows(s.refusedNames.size)
+            }
             s.listedLater -> io.silencelen.andvari.core.app.content.ContentCopy.importDoneListedLater(report?.imported ?: 0, vaultName(s.vaultId))
             else -> ImportCopy.done(report?.imported ?: 0, vaultName(s.vaultId))
         },
@@ -162,4 +176,36 @@ internal object ImportCopy {
 
     fun done(n: Int, vault: String): String =
         (if (n == 1) "Added 1 item" else "Added $n items") + " to “$vault”. Now delete the CSV file: it holds your passwords in plain text."
+
+    /** A done import the server took only part of: {0} the rows it took (2 or more), {1} the vault. [refusedRows] follows. */
+    const val DONE_SOME_REFUSED = "Added {0} items to “{1}”."
+
+    /** [DONE_SOME_REFUSED] for exactly 1 row taken: {0} the vault. */
+    const val DONE_SOME_REFUSED_ONE = "Added 1 item to “{0}”."
+
+    /** [DONE_SOME_REFUSED] when the server took none of the rows: {0} the vault. */
+    const val DONE_NONE_ADDED = "No items were added to “{0}”."
+
+    /** After the done line: {0} the rows the server didn't accept (2 or more); their names are listed under [REFUSED]. */
+    const val REFUSED_ROWS =
+        "The server didn't accept {0} rows, so they weren't added. Check them in the CSV file and add what you need by hand, then delete the file: it holds your passwords in plain text."
+
+    /** [REFUSED_ROWS] for exactly 1 row. */
+    const val REFUSED_ROWS_ONE =
+        "The server didn't accept 1 row, so it wasn't added. Check it in the CSV file and add it by hand if you need it, then delete the file: it holds your passwords in plain text."
+
+    /** The title over the names of the rows the server didn't accept, on the done screen only. */
+    const val REFUSED = "Not accepted by the server, so not imported"
+
+    fun doneSomeRefused(taken: Int, vault: String): String = when (taken) {
+        0 -> filled(DONE_NONE_ADDED, vault)
+        1 -> filled(DONE_SOME_REFUSED_ONE, vault)
+        else -> filled(DONE_SOME_REFUSED, taken.toString(), vault)
+    }
+
+    fun refusedRows(n: Int): String = if (n == 1) REFUSED_ROWS_ONE else filled(REFUSED_ROWS, n.toString())
+
+    /** [template] with [values] in place of `{0}`, `{1}`, … in one pass, so a value that reads "{0}" is copied as it is. */
+    private fun filled(template: String, vararg values: String): String =
+        Regex("\\{(\\d)\\}").replace(template) { m -> values.getOrNull(m.groupValues[1].toInt()) ?: m.value }
 }

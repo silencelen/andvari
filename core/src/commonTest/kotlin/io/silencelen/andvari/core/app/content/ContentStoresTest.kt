@@ -69,7 +69,8 @@ class ContentStoresTest {
 
         stores.drop(origin, alice, CopyDeletion.SIGNED_OUT)
         assertEquals(emptyList(), disk.holds())
-        assertTrue(queue.entries().isEmpty(), "the extensions' queue is emptied")
+        // A sign-out takes only the signing-out account's entries; one that names no account stays.
+        assertEquals(setOf("q1"), queue.entries().keys, "the extensions' queue keeps what is no one's")
     }
 
     @Test

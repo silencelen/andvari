@@ -603,6 +603,15 @@ export const SAVE_COPY_REMOVAL_BLOCKED =
   "This change wasn't made: this browser can't finish removing its offline copy while andvari is open in another tab. Close andvari's other tabs in this browser, then make the change again.";
 
 /**
+ * A change refused while the server's policy would remove this browser's offline copy, but the removal's one try waits
+ * for the server's card to verify: nothing is sent or wiped until then, however long, and the copy stays closed for
+ * changes. Once the card verifies and the rules still forbid the copy, what waits is sent, the copy goes and the notice
+ * says what became of it.
+ */
+export const SAVE_COPY_REMOVAL_HELD =
+  "This change wasn't made: this server's rules say this browser can't keep an offline copy, but andvari couldn't confirm this server is genuine, so the copy stays here, closed for changes. You can still read and copy what's here; once the server's confirmed, if its rules still say so, andvari sends what's waiting, removes the copy and tells you what happened to changes that hadn't synced.";
+
+/**
  * PLACEHOLDER: an answer whose size grows with the vault or a file (a sync, a file's upload or
  * download, an import) was ended because nothing came from the server for 30 seconds. Must say: the server stopped
  * answering in the middle; what it was doing may or may not have been done; try again (it is not the person's password).
@@ -1210,6 +1219,18 @@ export const TWO_STEP_TURN_ON = "Turn on two-step sign-in";
 export const IMPORT_TOTP_DIFFERS = "The same login as one in your vault, but with a different one-time code. Imported separately, under a new name, for you to check:";
 /** PLACEHOLDER: the same group on the import's PREVIEW, before anything is imported: what will be done. */
 export const IMPORT_TOTP_DIFFERS_PREVIEW = "The same login as one in your vault, but with a different one-time code. Will be imported separately, under a new name, for you to check:";
+/** A finished import the server took only part of: {0} the rows it took (2 or more), {1} where they went, with its own quotes. */
+export const IMPORT_DONE_SOME_REFUSED = "Added {0} items to {1}.";
+/** As IMPORT_DONE_SOME_REFUSED for exactly 1 row taken: {0} where it went. */
+export const IMPORT_DONE_SOME_REFUSED_ONE = "Added 1 item to {0}.";
+/** As IMPORT_DONE_SOME_REFUSED when the server took no row: {0} where they were to go. */
+export const IMPORT_DONE_NONE_ADDED = "No items were added to {0}.";
+/** Follows one of the three lines above: {0} the rows the server did not take (2 or more), {1} the file's name or "the CSV file". */
+export const IMPORT_REFUSED_ROWS = "The server didn't accept {0} rows, so they weren't added. Check them in {1} and add what you need by hand, then delete {1} and empty your trash.";
+/** As IMPORT_REFUSED_ROWS for exactly 1 row: {0} the file's name or "the CSV file". */
+export const IMPORT_REFUSED_ROWS_ONE = "The server didn't accept 1 row, so it wasn't added. Check it in {0} and add it by hand if you need it, then delete {0} and empty your trash.";
+/** The intro over the names of the rows the server did not take, on the finished screen only. */
+export const IMPORT_REFUSED_BUCKET = "Not accepted by the server, so not imported:";
 /** The session ended before two-factor sign-in was turned off (nothing changed). */
 export const TOTP_OFF_SESSION_ENDED = "Your session ended, so two-step sign-in is still on. Sign in again, then turn it off.";
 /** The two-factor card, when the session ended as two-step sign-in was being set up. */

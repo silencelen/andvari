@@ -933,6 +933,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         items: List<CsvImport.PlannedItem>,
         onProgress: ((done: Int, total: Int) -> Unit)?,
         vaultId: String?,
+        onAnswered: (refused: Set<String>) -> Unit,
         onStopped: (io.silencelen.andvari.core.client.items.ImportStopped) -> Unit,
     ): ItemResult<Unit> {
         // Nothing is sent at all with no answer, so nothing is kept or half done: the plain failure is the whole story.
@@ -956,6 +957,8 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
             if (live[p.itemId] == null) apply(Queued(p.itemId, target, p.doc))
             onProgress?.invoke(++done, items.size)
         }
+        // This fake's server takes every row.
+        onAnswered(emptySet())
         return ItemResult.Ok(Unit)
     }
 

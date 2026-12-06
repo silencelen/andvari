@@ -524,7 +524,7 @@ class FakeVaultContentTest {
         val c = FakeVaultContent()
         c.addSharedVault(shared, "Family", VaultAccess.ROLE_WRITER, VaultStanding.VERIFIED)
         c.seedLogin(personal, "GH", "jordan", "pw", "https://gh.test")
-        val csv = "name,url,username,password,note\nGH,https://gh.test,jordan,pw,hi\nNT,https://n.test,ana,pw2,\n".encodeToByteArray()
+        val csv = "name,url,username,password,note\nGH,https://gh.test,jordan,pw,\nNT,https://n.test,ana,pw2,\n".encodeToByteArray()
         assertEquals(ActionResult.Ok, c.importCsv(csv))
         assertTrue(csv.all { it == 0.toByte() }, "the file's bytes are zeroed once read")
         val view = c.state.csvImport!!

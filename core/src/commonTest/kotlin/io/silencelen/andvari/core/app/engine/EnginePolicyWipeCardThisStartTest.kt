@@ -234,13 +234,16 @@ class EnginePolicyWipeCardThisStartTest {
         return e
     }
 
-    /** Held, as [assertHeld] says, and the person is told so by the lines a removal draws: the vault is closed for writing. */
+    /**
+     * Held, as [assertHeld] says, and the person is told so by the lines of a removal held for the card: the vault is
+     * closed for writing, and nothing says that the removal comes in a moment.
+     */
     private suspend fun Env.assertHeldAndSaid(name: String, what: String) {
         assertHeld(name, what)
         assertTrue(assertNotNull(app.vault, "the vault stays open to read: $what").wipeOwed, "closed for writing: $what")
         val c = assertNotNull(app.content, what)
-        assertEquals(ContentCopy.REMOVING_LINE, c.state.removingLine, "the line that the copy is being removed: $what")
-        assertEquals(ActionResult.Failed(ContentCopy.COPY_BEING_REMOVED), c.saveLogin(null, login("Late"), null), "a change is refused: $what")
+        assertEquals(ContentCopy.REMOVAL_HELD_LINE, c.state.removingLine, "the line that the removal waits for the card: $what")
+        assertEquals(ActionResult.Failed(ContentCopy.COPY_REMOVAL_HELD), c.saveLogin(null, login("Late"), null), "a change is refused: $what")
     }
 
     /**

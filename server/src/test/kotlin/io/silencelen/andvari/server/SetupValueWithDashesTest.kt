@@ -87,6 +87,44 @@ class SetupValueWithDashesTest {
     }
 
     @Test
+    fun aMailSecretFlagWithNoValueBeforeAnotherOptionLeavesThatOptionAlone() {
+        val a = HostCli.Args(listOf("setup", "--smtp-pass", "--kind", "private"))
+        assertEquals(listOf("setup"), a.positional)
+        assertEquals("private", a.opt("kind"))
+        assertEquals(null, a.opt("smtp-pass"))
+        val env = File(TestKit.tempDir(), "andvari.env")
+        run("setup", "--test", "--stop-at-setup", "--env-file", env.path, "--smtp-pass", "--kind", "private")
+        assertFalse(envLines(env).values.any { it.startsWith("--kind") })
+    }
+
+    @Test
+    fun aMailSecretFlagBeforeASwitchLeavesTheSwitchActedOn() {
+        val env = File(TestKit.tempDir(), "andvari.env")
+        val code = run("setup", "--stop-at-setup", "--env-file", env.path, "--graph-client-secret", "--test").first
+        assertEquals(0, code)
+        assertFalse(envLines(env).values.any { it.startsWith("--test") })
+    }
+
+    @Test
+    fun aMailSecretFlagBeforeAnOptionInTheEqualsFormLeavesThatOptionAlone() {
+        val a = HostCli.Args(listOf("setup", "--smtp-pass", "--kind=private"))
+        assertEquals("private", a.opt("kind"))
+        assertEquals(null, a.opt("smtp-pass"))
+        val env = File(TestKit.tempDir(), "andvari.env")
+        run("setup", "--test", "--stop-at-setup", "--env-file", env.path, "--graph-client-secret", "--kind=private")
+        assertFalse(envLines(env).values.any { it.startsWith("--kind") })
+    }
+
+    @Test
+    fun aMailSecretThatOnlyBeginsLikeAnOptionIsWrittenAsGiven() {
+        for (given in listOf("--kindly", "--test9")) {
+            val env = File(TestKit.tempDir(), "andvari.env")
+            assertEquals(0, run("setup", "--test", "--stop-at-setup", "--env-file", env.path, "--smtp-pass", given).first, given)
+            assertEquals(given, envLines(env)["ANDVARI_SMTP_PASS"], given)
+        }
+    }
+
+    @Test
     fun theKeyFlagAsTheLastArgumentIsRefusedLikeAnyOtherBadKey() {
         val env = File(TestKit.tempDir(), "andvari.env")
         val (code, out) = run("setup", "--test", "--stop-at-setup", "--env-file", env.path, "--recovery-pubkey")

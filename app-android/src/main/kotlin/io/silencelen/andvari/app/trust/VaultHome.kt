@@ -45,12 +45,17 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +70,7 @@ import io.silencelen.andvari.core.app.content.ContentVault
 import androidx.compose.material3.TextButton
 import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.content.VaultContent
+import kotlin.math.roundToInt
 
 /*
  * The vault's screens in the current app's structure (the 0.30.0 Android app is the reference since 2026-11-16): a top
@@ -180,13 +186,29 @@ internal fun VaultList(
 ) {
     val scope = rememberCoroutineScope()
     val shown = remember(state.items, state.vaults, controls) { listView(state.items, controls, state.vaults) }
+    // Where the search field's top stands in the list's first row (under the cards above it), and whether it holds the
+    // focus. When it takes the focus (and the keyboard), the list brings the field to its top, so the field and the
+    // first results sit in the room the keyboard leaves, however tall the cards above it are. Typing moves nothing.
+    val fieldTop = remember { mutableIntStateOf(0) }
+    val fieldFocused = remember { mutableStateOf(false) }
     PullToRefreshBox(isRefreshing = state.busy, onRefresh = { scope.launchOvertakable { c.refresh() } }) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(16.dp)) {
             item(key = "header") {
                 Column {
                     header()
                     OutlinedTextField(
-                        state.query, { c.setQuery(it) }, Modifier.fillMaxWidth(),
+                        state.query, { c.setQuery(it) },
+                        Modifier.fillMaxWidth()
+                            .onGloballyPositioned { fieldTop.intValue = it.positionInParent().y.roundToInt() }
+                            .onFocusChanged { f ->
+                                if (f.isFocused && !fieldFocused.value) scope.launchOvertakable {
+                                    // One frame first: the field's own request to be brought into view, made as it
+                                    // takes the focus, starts before this scroll, which then takes its place.
+                                    withFrameNanos { }
+                                    listState.animateScrollToItem(0, fieldTop.intValue)
+                                }
+                                fieldFocused.value = f.isFocused
+                            },
                         label = { Text(UiText.ph(Placeholder.VAULT_SEARCH).shown()) },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, null) },

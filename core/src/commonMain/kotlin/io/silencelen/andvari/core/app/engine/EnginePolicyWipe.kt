@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
 import io.silencelen.andvari.core.app.PolicyWipeNotice
+import io.silencelen.andvari.core.app.content.PolicyRemovalWait
 import io.silencelen.andvari.core.client.VaultCache
 import io.silencelen.andvari.core.client.items.CopyDeletion
 import io.silencelen.andvari.core.client.items.WireItemTransport
@@ -327,8 +328,9 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         }
         // A stopped copy waits for its sign-out: no attempt, no count, no wipe, no notice ([startIfOwed]). A copy whose
         // stop cannot be read may be a stopped one: it is left as it is, and the removal stays owed for the next try.
-        if (app.copyStopRead(origin, userId) != false) return@hold
+        if (stopLeaves(origin, userId)) return@hold
         runningNotStopped = origin to userId
+        waitsFor(origin, userId, PolicyRemovalWait.RUNNING)
         try {
             // The run's first request reads the server's rules (and the number of its last jump) anew: the number kept
             // with the rules that owed this run may come from before the server was put back from a backup. Nothing is
@@ -350,7 +352,7 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
                 openLifted(origin, userId)
                 return@hold
             }
-            if (app.copyStopRead(origin, userId) != false) return@hold
+            if (stopLeaves(origin, userId)) return@hold
             // Locked, or opened again, while the read was out: the opening that holds the account now, if it is another
             // one, takes the removal up once this run has ended ([startIfOwed]); a lock waits for the next opening (a
             // session its server ended needs no opening).
@@ -360,20 +362,41 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
                 return@hold
             }
             // The jump first: by the number this read answered; with no answer, by the number kept (it can stop the copy,
-            // never remove it).
+            // never remove it). With no answer, or a jump that cannot be told, the removal waits unchecked.
             when (jumpFirst(origin, userId, if (fresh != null) fresh.lastJumpRev else app.policies.get(origin)?.lastJumpRev)) {
-                JumpFirst.NOT_ABOVE -> if (fresh == null) return@hold
+                JumpFirst.NOT_ABOVE -> if (fresh == null) {
+                    waitsFor(origin, userId, PolicyRemovalWait.UNCHECKED)
+                    return@hold
+                }
                 JumpFirst.STOPPED -> {
                     marking { end(origin, userId) }
                     app.publish()
                     return@hold
                 }
-                JumpFirst.CANNOT_TELL -> return@hold
+                JumpFirst.CANNOT_TELL -> {
+                    waitsFor(origin, userId, PolicyRemovalWait.UNCHECKED)
+                    return@hold
+                }
             }
             runOver(origin, userId)
         } finally {
             runningNotStopped = null
         }
+    }
+
+    /**
+     * True when the copy's stop leaves it as it is: stopped (it waits for its sign-out, no line speaks of a removal), or
+     * not readable, where the removal waits unchecked until the next try.
+     */
+    private fun stopLeaves(origin: String, userId: String): Boolean {
+        val stop = app.copyStopRead(origin, userId)
+        if (stop == null) waitsFor(origin, userId, PolicyRemovalWait.UNCHECKED)
+        return stop != false
+    }
+
+    /** The open vault closed for the removal of [userId]'s copy at [origin] waits for [why] from now ([EngineVault.wipeWait]). */
+    private fun waitsFor(origin: String, userId: String, why: PolicyRemovalWait) {
+        app.vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && it.wipeOwed }?.wipeWaits(why)
     }
 
     /**
@@ -650,6 +673,8 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
             // ([cardVerified]) and is not told again: taken up once this run has ended ([startIfOwed]).
             if (noCardThisStart && app.trust.cardVerifiedThisStart(origin)) retakeFor = origin
             if (cardNotReadNow && !checkedAfterRead && !pinOutOfForce(origin) && app.trust.checkedHere(origin)) retakeFor = origin
+            // The vault's line and each refusal say that the removal waits for the card, not that it comes in a moment.
+            waitsFor(origin, userId, PolicyRemovalWait.HELD)
             app.publish()
             return
         }

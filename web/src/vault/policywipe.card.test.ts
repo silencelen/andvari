@@ -11,7 +11,9 @@ import { applyOrgOfflineCachePolicy } from "../ui/session";
 import { webStorage } from "../ui/restorestop.testkit";
 import { openVaultCache, readWaiting } from "./idbcache";
 import { RESTORE_STOP } from "./restorestop";
-import { copyIsBeingRemoved, type PolicyWipeClock, type SendOnce, sendWaitingOnce, senderForCopy } from "./policywipe";
+import { copyIsBeingRemoved, copyRemovalRefusal, type PolicyWipeClock, type SendOnce, sendWaitingOnce, senderForCopy } from "./policywipe";
+import { SAVE_COPY_BEING_REMOVED, SAVE_COPY_REMOVAL_HELD } from "../ui/copy";
+import { saveErrorText } from "../ui/saveerror";
 
 /**
  * The one try before a policy's wipe, over the real transport and its card check: a try the card check held back (the
@@ -304,5 +306,47 @@ describe("a try held back by the card check never left: the wipe waits for the c
     push = "network";
     expect(await ruleOf(ctx)).toEqual({ server: "Family", unsent: 0, unsure: 2 });
     expect(await waiting()).toBeNull();
+  });
+});
+
+describe("a change refused while the wipe waits for the card says that it waits, not 'in a moment'", () => {
+  const HELD =
+    "This change wasn't made: this server's rules say this browser can't keep an offline copy, but andvari couldn't confirm this server is genuine, so the copy stays here, closed for changes. You can still read and copy what's here; once the server's confirmed, if its rules still say so, andvari sends what's waiting, removes the copy and tells you what happened to changes that hadn't synced.";
+
+  it("the held refusal carries its words byte for byte", () => {
+    expect(SAVE_COPY_REMOVAL_HELD).toBe(HELD);
+  });
+
+  it("held for the card: the held refusal; once the card verifies, the run's refusal while its try is made, then none", async () => {
+    const ctx = await verifiedHere();
+    await copyWith([mutation(1), mutation(2)]);
+    const real = senderForCopy(ctx.client, ctx.wire, X, anyVault)!;
+    const turned: SendOnce = Object.assign(
+      async (m: Mutation[], signal: AbortSignal) => {
+        card = "withheld";
+        await ctx.pins.refresh(ORIGIN);
+        return real(m, signal);
+      },
+      { left: real.left },
+    );
+    expect(await ruleOf(ctx, turned), "nothing is said: the copy is not wiped").toBeNull();
+    expect(pushes, "nothing left").toEqual([]);
+    expect(copyIsBeingRemoved(X), "the copy stays closed for new changes").toBe(true);
+    expect(saveErrorText(copyRemovalRefusal(X), true), "a change says the wipe waits for the card").toBe(HELD);
+
+    card = "served";
+    const again = senderForCopy(ctx.client, ctx.wire, X, anyVault)!;
+    const atTry: string[] = [];
+    const watched: SendOnce = Object.assign(
+      async (m: Mutation[], signal: AbortSignal) => {
+        atTry.push(saveErrorText(copyRemovalRefusal(X), true));
+        return again(m, signal);
+      },
+      { left: again.left },
+    );
+    expect(await ruleOf(ctx, watched), "the rule read again once the card verifies").toEqual({ server: "Family", unsent: 0, unsure: 0 });
+    expect(atTry, "the run's own refusal while its try is made").toEqual([SAVE_COPY_BEING_REMOVED]);
+    expect(await waiting(), "the copy is gone").toBeNull();
+    expect(copyIsBeingRemoved(X), "nothing is refused any more").toBe(false);
   });
 });

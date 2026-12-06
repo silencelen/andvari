@@ -26,8 +26,11 @@ internal sealed class CopyRoad(
     /** Which of the logins the phone caught go with it ([ContentStores.drop]); null: none, and their key stays. */
     val caught: CaughtLoginsGo?,
 ) {
-    /** Any road that is not one of a stop's own ends: every caught login goes, unless [caught] says otherwise. */
-    class Other(why: CopyDeletion?, caught: CaughtLoginsGo = CaughtLoginsGo.ALL) : CopyRoad(why, caught)
+    /**
+     * Any road that is not one of a stop's own ends: the logins caught for the account that goes go, unless [caught] says
+     * otherwise; another account's stay, sealed, for its own next sign-in.
+     */
+    class Other(why: CopyDeletion?, caught: CaughtLoginsGo = CaughtLoginsGo.THE_ACCOUNTS) : CopyRoad(why, caught)
 
     /** One of a stop's own ends. */
     class StopEnd private constructor(why: CopyDeletion?, caught: CaughtLoginsGo?) : CopyRoad(why, caught) {
@@ -35,7 +38,8 @@ internal sealed class CopyRoad(
             /**
              * The sign-out of [confirmed], the check the person confirmed: a stop's end only where that check asked the
              * question about the backup file ([SignOutCheck.restoredStop]); otherwise a sign-out like any other. The
-             * logins the phone caught beside the stopped copy stay for the account's next sign-in.
+             * logins the phone caught beside the stopped copy stay for the account's next sign-in. Any other sign-out takes
+             * the account's own caught logins, and no other account's.
              */
             fun afterSignOutQuestion(confirmed: SignOutCheck): CopyRoad =
                 if (confirmed.restoredStop) StopEnd(CopyDeletion.SIGNED_OUT, CaughtLoginsGo.NONE) else Other(CopyDeletion.SIGNED_OUT)
@@ -93,10 +97,10 @@ internal sealed class CopyRoad(
              * confirmation says that the removal deletes this phone's copy
              * ([io.silencelen.andvari.core.app.HeldOperatorAccount.removeLine]): a stopped copy goes with it, so that none
              * is left at rest with nothing on the device that leads to it. What else goes is what a sign-out takes, as the
-             * removal of a copy that is not stopped takes it.
+             * removal of a copy that is not stopped takes it: of the logins the phone caught, that account's own.
              */
             fun removingTheHeldAccount(@Suppress("UNUSED_PARAMETER") confirmed: io.silencelen.andvari.core.app.HeldOperatorAccount): CopyRoad =
-                StopEnd(CopyDeletion.SIGNED_OUT, CaughtLoginsGo.ALL)
+                StopEnd(CopyDeletion.SIGNED_OUT, CaughtLoginsGo.THE_ACCOUNTS)
         }
     }
 }

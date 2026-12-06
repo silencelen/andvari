@@ -348,4 +348,78 @@ class CsvImportTest {
         assertEquals(a.items.map { it.doc }, b.items.map { it.doc })
         assertEquals(a.report, b.report)
     }
+
+    // ==== a row that differs only in its name or notes is kept, never merged or skipped ====
+
+    @Test fun inFile_rowsEqualButForNotes_bothPlanned() {
+        val p = plan("name,url,username,password,note\nA,https://a.test,u,p,first\nA,https://a.test,u,p,second\n")
+        assertEquals(listOf("A", "A (2)"), p.items.map { it.doc.name })
+        assertEquals(listOf("first", "second"), p.items.map { it.doc.notes })
+        assertEquals(0, p.report.collapsed)
+        assertEquals(listOf("A (2)"), p.report.flagged)
+    }
+
+    // Custom fields are folded into the notes at parse, so a row whose only difference is a
+    // custom field is kept as well.
+    @Test fun inFile_rowsEqualButForCustomField_bothPlanned() {
+        val p = plan(
+            BW_HEADER +
+                ",,login,A,,PIN: 1,0,https://a.test,u,p,\n" +
+                ",,login,A,,PIN: 2,0,https://a.test,u,p,\n",
+        )
+        assertEquals(2, p.items.size)
+        assertEquals(0, p.report.collapsed)
+    }
+
+    @Test fun inFile_rowsEqualButForName_bothPlannedUnderTheirOwnNames() {
+        val p = plan("name,url,username,password,note\nWork,https://a.test,u,p,n\nHome,https://a.test,u,p,n\n")
+        assertEquals(listOf("Work", "Home"), p.items.map { it.doc.name })
+        assertEquals(0, p.report.collapsed)
+        assertEquals(emptyList(), p.report.flagged) // no name was taken, so none is renamed
+    }
+
+    @Test fun inFile_rowsTrulyEqual_mergedAndCounted() {
+        val p = plan("name,url,username,password,note\nA,https://a.test,u,p,n\nA,https://a.test,u,p,n\n")
+        assertEquals(1, p.items.size)
+        assertEquals(1, p.report.collapsed)
+        assertEquals(emptyList(), p.report.flagged)
+    }
+
+    private fun vaultLogin(name: String, uris: List<String>, notes: String?) = CsvImport.projections(
+        listOf(ItemDoc(type = "login", name = name, notes = notes, login = LoginData(username = "u", password = "p", uris = uris))),
+    )
+
+    @Test fun vault_itemEqualButForNotes_rowImportedRenamed() {
+        val p = plan("name,url,username,password,note\nA,https://a.test,u,p,new text\n", vaultLogin("A", listOf("https://a.test"), "old text"))
+        assertEquals(listOf("A (2)"), p.items.map { it.doc.name })
+        assertEquals("new text", p.items[0].doc.notes)
+        assertEquals(emptyList(), p.report.alreadyInVault)
+        assertEquals(listOf("A (2)"), p.report.flagged)
+        assertEquals(emptyList(), p.report.passwordDiffers)
+        assertEquals(emptyList(), p.report.totpDiffers)
+    }
+
+    @Test fun vault_itemEqualButForName_rowImportedUnderItsOwnName() {
+        val p = plan("name,url,username,password,note\nHome,https://a.test,u,p,n\n", vaultLogin("Work", listOf("https://a.test"), "n"))
+        assertEquals(listOf("Home"), p.items.map { it.doc.name })
+        assertEquals(emptyList(), p.report.alreadyInVault)
+        assertEquals(emptyList(), p.report.flagged)
+        assertEquals(emptyList(), p.report.totpDiffers)
+    }
+
+    @Test fun vault_itemTrulyEqual_stillSkipped() {
+        val p = plan("name,url,username,password,note\nA,https://a.test,u,p,n\n", vaultLogin("A", listOf("https://a.test"), "n"))
+        assertEquals(0, p.items.size)
+        assertEquals(listOf("A"), p.report.alreadyInVault)
+    }
+
+    // Importing the same file twice adds nothing the second time, renamed rows included.
+    @Test fun reimportOfKeptRows_isAlreadyInVault() {
+        val csv = "name,url,username,password,note\nA,https://a.test,u,p,first\nA,https://a.test,u,p,second\nHome,https://a.test,u,p,first\n"
+        val first = plan(csv)
+        assertEquals(3, first.items.size)
+        val again = plan(csv, CsvImport.projections(first.items.map { it.doc }))
+        assertEquals(0, again.items.size)
+        assertEquals(listOf("A", "A", "Home"), again.report.alreadyInVault)
+    }
 }

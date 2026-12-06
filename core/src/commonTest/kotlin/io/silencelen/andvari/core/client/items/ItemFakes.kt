@@ -46,8 +46,14 @@ class FakeItemServer : ItemTransport {
     /** Per-row `rejected`: itemId → reason. */
     val rejectItems = mutableMapOf<String, String>()
 
+    /** Per-row `rejected` chosen by the row itself: the reason, or null to take it. */
+    var rejectIf: ((Mutation) -> String?)? = null
+
     /** Per-row `denied`: every mutation into these vaults. */
     val denyVaults = mutableSetOf<String>()
+
+    /** Per-row `denied` chosen by the row itself. */
+    var denyIf: ((Mutation) -> Boolean)? = null
 
     /** A batch containing any of these itemIds is refused WHOLE with `400`. */
     val refuseBatchIfContains = mutableSetOf<String>()
@@ -100,7 +106,7 @@ class FakeItemServer : ItemTransport {
     }
 
     private fun applyFresh(m: Mutation): MutationResult {
-        if (m.vaultId in denyVaults) return MutationResult(m.mutationId, "denied")
+        if (m.vaultId in denyVaults || denyIf?.invoke(m) == true) return MutationResult(m.mutationId, "denied")
         val existing = itemRows[m.itemId]
         val newRev = ++rev
         if (m.op == "delete") {
@@ -181,7 +187,7 @@ class FakeItemServer : ItemTransport {
         }
         if (mutations.any { it.vaultId in emptyResultsVaults }) return WireResult.Ok(PushResponse(rev, emptyList()), 200)
         val results = mutations.map { m ->
-            val reason = rejectItems[m.itemId] ?: m.item?.attachmentIds?.takeIf { checkAttachmentRefs }?.firstOrNull { it !in attachments }?.let { "unknown_attachment" }
+            val reason = rejectItems[m.itemId] ?: rejectIf?.invoke(m) ?: m.item?.attachmentIds?.takeIf { checkAttachmentRefs }?.firstOrNull { it !in attachments }?.let { "unknown_attachment" }
             reason?.let { MutationResult(m.mutationId, "rejected", reason = it) } ?: applyMutation(m)
         }
             .map { if (omitServerItems && it.serverItem != null) it.copy(serverItem = null, serverItemOmitted = true) else it }

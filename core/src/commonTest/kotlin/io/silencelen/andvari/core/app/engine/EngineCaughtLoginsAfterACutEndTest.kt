@@ -126,6 +126,31 @@ class EngineCaughtLoginsAfterACutEndTest {
         next.opensItsOwn(b)
     }
 
+    /** A sign-out of the going account, cut after its own end was recorded: the start takes only that account's entries. */
+    @Test fun aCutSignOutFinishedAtTheStartTakesOnlyTheSigningOutAccountsEntries() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val b = e.bed()
+        val o = e.account().first
+        val next = e.restartAfter {
+            app.noteHeld(o, going)
+            state.set(SessionKeeper.OWN_ENDS_KEY, "$o|$going")
+        }
+        assertEquals(sorted(b.staying, b.goingThere, b.elsewhere), next.queuedFor())
+        next.opensItsOwn(b)
+    }
+
+    /** A sign-out's wipe that waited behind a policy's run when the app stopped: made at the start, for that account only. */
+    @Test fun aSignOutsWipeLeftByAStopTakesOnlyTheSigningOutAccountsEntries() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val b = e.bed()
+        val o = e.account().first
+        val next = e.restartAfter { PolicyWipeMarks(state).ownWipeWaits(o, going, CopyDeletion.SIGNED_OUT.name) }
+        assertEquals(sorted(b.staying, b.goingThere, b.elsewhere), next.queuedFor())
+        next.opensItsOwn(b)
+    }
+
     /** A deletion's wipe that waited behind a policy's run when the app stopped: made at the start, for that account only. */
     @Test fun aDeletionsWipeLeftByAStopTakesOnlyTheDeletedAccountsEntries() = runBlocking<Unit> {
         val e = RestoredStopRig.env(crypto)

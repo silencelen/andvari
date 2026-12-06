@@ -314,8 +314,8 @@ class EngineLiftedRuleOpensVaultTest {
         val v = assertNotNull(e.app.vault)
         assertTrue(v.wipeOwed && v.items.halted, "the vault stays closed for the removal")
         assertEquals(
-            ActionResult.Failed(ContentCopy.COPY_BEING_REMOVED), assertNotNull(e.app.content).saveLogin(null, login("Card"), null),
-            "a change is refused under the removal's line",
+            ActionResult.Failed(ContentCopy.COPY_REMOVAL_UNCHECKED), assertNotNull(e.app.content).saveLogin(null, login("Card"), null),
+            "a change is refused under the line of a removal not yet checked with the server",
         )
         e.files.cursorUnreadable = false
         assertFalse(name in e.files.deleted, "nothing is deleted")

@@ -363,6 +363,9 @@ export const COPY_BEING_REMOVED_PREFIX = "andvari.copyBeingRemoved.";
 /** The mark's value while the copy's deletion is held up by a connection of another tab that keeps it open. */
 const REMOVAL_BLOCKED = "blocked";
 
+/** The mark's value while the removal's one try waits for the server's card to verify (nothing left, nothing wiped). */
+const REMOVAL_HELD = "held";
+
 /** Marks [userId]'s copy as being removed: its store queues nothing new into it from this moment. A mark that says the
  *  removal is held up stays as it is: a new run does not make it "in a moment" again. */
 export function markCopyBeingRemoved(userId: string): void {
@@ -390,6 +393,35 @@ export function copyRemovalBlocked(userId: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * [userId]'s removal waits for the server's card: its one try was held back and nothing was wiped, so a change refused
+ * meanwhile says so, not "in a moment". Only a mark of a removal under way turns so; the next run marks it under way
+ * again ({@link markCopyBeingRemoved}).
+ */
+function markCopyRemovalHeld(userId: string): void {
+  try {
+    const now = localStorage.getItem(COPY_BEING_REMOVED_PREFIX + userId);
+    if (now === null || now === REMOVAL_BLOCKED) return;
+    localStorage.setItem(COPY_BEING_REMOVED_PREFIX + userId, REMOVAL_HELD);
+  } catch {
+    /* storage unreachable */
+  }
+}
+
+/** Whether [userId]'s removal waits for the server's card to verify (any tab). */
+export function copyRemovalHeld(userId: string): boolean {
+  try {
+    return localStorage.getItem(COPY_BEING_REMOVED_PREFIX + userId) === REMOVAL_HELD;
+  } catch {
+    return false;
+  }
+}
+
+/** The refusal of a change made now while [userId]'s copy is being removed, with why the removal waits. */
+export function copyRemovalRefusal(userId: string): CopyBeingRemovedError {
+  return new CopyBeingRemovedError(copyRemovalBlocked(userId), copyRemovalHeld(userId));
 }
 
 /** Ends the mark of [userId]'s copy: it is gone, or used again. */
@@ -438,12 +470,20 @@ export function releaseCopiesAfterLift(): void {
 
 /** A change made while a server's policy is removing this browser's copy: refused, so nothing is queued into it. */
 export class CopyBeingRemovedError extends Error {
-  /** [blocked]: the removal is held up because another tab of this browser keeps the copy open (said as such). */
-  constructor(readonly blocked: boolean = false) {
+  /**
+   * [blocked]: the removal is held up because another tab of this browser keeps the copy open (said as such). [held]:
+   * the removal waits for the server's card to verify, with nothing sent or wiped (said as such).
+   */
+  constructor(
+    readonly blocked: boolean = false,
+    readonly held: boolean = false,
+  ) {
     super(
       blocked
         ? "the server's policy is removing this browser's offline copy, and another tab keeps it open: the change was not made"
-        : "the server's policy is removing this browser's offline copy: the change was not made",
+        : held
+          ? "the server's policy would remove this browser's offline copy once the server's card verifies: the change was not made"
+          : "the server's policy is removing this browser's offline copy: the change was not made",
     );
     this.name = "CopyBeingRemovedError";
   }
@@ -650,9 +690,11 @@ export function removeCopyForPolicy(userId: string, server: string, send: SendOn
 async function runOnce(userId: string, server: string, send: SendOnce | null, mayWrite: MayWrite, limits: PolicyWipeLimits, jump: number | null): Promise<PolicyWipeRun> {
   if (policyForbidsCopy()) markCopyBeingRemoved(userId);
   const r = await runOnceMarked(userId, server, send, mayWrite, limits, jump);
-  // A wipe that waits for the server's card keeps the copy closed (a rule that allows the copy opens it again).
+  // A wipe that waits for the server's card keeps the copy closed (a rule that allows the copy opens it again), and a
+  // change refused meanwhile says that it waits for the card.
   const waitsForCard = r.sent?.end === "never_left";
   if (r.gone || (heldNotice(userId) === null && !deleting.has(userId) && !waitsForCard)) clearCopyBeingRemoved(userId);
+  else if (waitsForCard) markCopyRemovalHeld(userId);
   return r;
 }
 

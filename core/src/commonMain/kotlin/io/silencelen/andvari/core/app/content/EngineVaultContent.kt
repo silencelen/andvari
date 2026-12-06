@@ -46,6 +46,22 @@ class EngineVaultContent private constructor(private val controller: ContentCont
     internal suspend fun settled() = controller.settled()
 }
 
+/** Why the removal of this device's copy that the server's rules owe has not happened yet. */
+enum class PolicyRemovalWait {
+    /** Its run is under way: what waits is sent once, then the copy is removed. */
+    RUNNING,
+
+    /** Its one try waits for the server's card to verify; nothing is counted or removed until then, however long. */
+    HELD,
+
+    /**
+     * Its run could not finish checking with the server: the read of the rules got no answer, the copy's stop could not
+     * be read, or the jump of the server's counter could not be told. It is tried again at the next opening, start or
+     * read of the rules.
+     */
+    UNCHECKED,
+}
+
 /** What the vault's content needs from the session that made it. Each is read when it is needed, never kept. */
 interface ContentHost {
     /** The wall clock, unix milliseconds (the session's `Clocks.wallMs`): one-time codes, dates. */
@@ -91,6 +107,9 @@ interface ContentHost {
      * the person makes is refused with [ContentCopy.COPY_BEING_REMOVED] (the item engine is halted meanwhile).
      */
     fun removingForPolicy(): Boolean = false
+
+    /** While [removingForPolicy]: why the removal waits, which the vault's line and each refusal say. */
+    fun policyRemovalWait(): PolicyRemovalWait = PolicyRemovalWait.RUNNING
 
     /**
      * The usage ledger's store (spec 02 §8.2), for Health's "last used": the session's

@@ -34,9 +34,10 @@ import kotlin.test.assertTrue
 
 /**
  * The logins the phone caught ("Save to andvari?") wait in one save queue for every account on the phone, each sealed
- * to the account it was caught for. Each of three ends removes only the entries of the account that goes:
+ * to the account it was caught for. Each of four ends removes only the entries of the account that goes:
  * "Forget this server" those of every account of that server on this device, a deletion the server
- * confirmed and "Forget the earlier account" those of that account. Another account's entries stay, sealed, for its next
+ * confirmed, "Forget the earlier account" and a sign-out those of that account (a sign-out over a stopped copy whose
+ * question was answered keeps them all). Another account's entries stay, sealed, for its next
  * sign-in; the published key goes only where it is the going account's own. And the content of one account neither
  * removes nor counts the entries sealed to another. The stand-in engine keeps no save queue beside its accounts and has
  * none of these ends that take it, so these cases run on the engine alone, on the phone's road.
@@ -124,6 +125,35 @@ class EngineCaughtLoginsOfTheAccountThatGoesTest {
         val left = e.queuedFor()
         assertTrue(own !in left, "the deleted account's entry goes")
         assertEquals(listOf(sameServer, elsewhere).sortedBy { "${it.first}|${it.second}" }, left, "the other accounts' entries stay")
+    }
+
+    /**
+     * A sign-out of a copy that is not stopped: only the entries of the account signing out go, and its key; another
+     * account's at the same server and one at another server stay, sealed, for that account's own next sign-in.
+     */
+    @Test fun aPlainSignOutTakesOnlyTheSigningOutAccountsEntries() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.copyAtRest()
+        val (own, sameServer, elsewhere) = e.threeEntries()
+        e.app.lock()
+        assertNotNull(e.queue.publication(), "the key is published")
+        assertEquals(PlainResult.DONE, e.app.signOutConfirmed(assertNotNull(e.app.signOutCheck())))
+        val left = e.queuedFor()
+        assertTrue(own !in left, "the entry of the account signing out goes")
+        assertEquals(listOf(sameServer, elsewhere).sortedBy { "${it.first}|${it.second}" }, left, "the other accounts' entries stay")
+        assertNull(e.queue.publication(), "the key of the account signing out goes")
+    }
+
+    /** The sign-out answered over a stopped copy keeps every entry, its own account's too, as it did before. */
+    @Test fun theAnsweredSignOutOfAStoppedCopyKeepsEveryEntry() = runBlocking<Unit> {
+        val e = RestoredStopRig.env(crypto)
+        e.stoppedByMark()
+        val (own, sameServer, elsewhere) = e.threeEntries()
+        e.app.lock()
+        val check = assertNotNull(e.app.signOutCheck())
+        assertTrue(check.restoredStop, "the question asks about the backup file")
+        assertEquals(PlainResult.DONE, e.app.signOutConfirmed(check))
+        assertEquals(listOf(own, sameServer, elsewhere).sortedBy { "${it.first}|${it.second}" }, e.queuedFor(), "every entry waits")
     }
 
     /**

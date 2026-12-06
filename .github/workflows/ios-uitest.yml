@@ -29,9 +29,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Three jobs side by side, each with its own server, simulator and build; app-ios/uitest/parts.txt says which
+  # test classes each part runs. A run that names its tests runs them in part 1: every step of parts 2 and 3 is
+  # then skipped (the step-level if below), so those two end green at once without building anything.
   uitest:
-    name: UI tests on the iOS simulator
+    name: UI tests on the iOS simulator (part ${{ matrix.part }} of 3)
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     # The whole suite takes about 90 minutes of test time on a hosted runner, after about 15 of setup and build. At
     # 120 the job was cancelled while it collected logs, so a run's screenshots were never kept. A failed test is run
     # up to three times, so a run in which several new tests fail takes far longer than a green one: the limit leaves
@@ -39,12 +46,14 @@ jobs:
     timeout-minutes: 300
     steps:
       - name: Checkout
+        if: ${{ !inputs.only || matrix.part == 1 }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Select Xcode 26
+        if: ${{ !inputs.only || matrix.part == 1 }}
         run: |
           X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           [ -n "$X" ] && sudo xcode-select -s "$X"
@@ -52,6 +61,7 @@ jobs:
           xcrun simctl list runtimes
 
       - name: Java
+        if: ${{ !inputs.only || matrix.part == 1 }}
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
@@ -61,6 +71,7 @@ jobs:
       # Swift or to the tests alone skips the Kotlin/Native link, which is most of a cold run. The Safari files are the
       # UI-test build (UITEST=1, below), so the key says so: a cache of release files is never taken for them.
       - name: Restore the built core, Safari files and server
+        if: ${{ !inputs.only || matrix.part == 1 }}
         id: built
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -75,14 +86,14 @@ jobs:
           key: uitest-built-setup-cli-${{ runner.os }}-${{ hashFiles('core/**', 'server/**', 'tools/uitest-seed/**', 'tools/andvari-cli/**', 'extension/**', 'spec/**', 'gradle/**', '*.gradle.kts', 'gradle.properties', 'docs/self-hosting.md', 'deploy/**', 'scripts/ci/build-libsodium-ios.sh', 'app-ios/scripts/prepare.sh') }}
 
       - name: Restore libsodium
-        if: steps.built.outputs.cache-hit != 'true'
+        if: ${{ steps.built.outputs.cache-hit != 'true' && (!inputs.only || matrix.part == 1) }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: core/build/libsodium
           key: libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
 
       - name: Kotlin/Native tools cache
-        if: steps.built.outputs.cache-hit != 'true'
+        if: ${{ steps.built.outputs.cache-hit != 'true' && (!inputs.only || matrix.part == 1) }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.konan
@@ -93,16 +104,16 @@ jobs:
       # CARDFILL=1: in-page card fill on, which the App Store build ships without (owner decision 2026-11-14), so the
       # card tests keep running.
       - name: Kotlin framework and Safari files
-        if: steps.built.outputs.cache-hit != 'true'
+        if: ${{ steps.built.outputs.cache-hit != 'true' && (!inputs.only || matrix.part == 1) }}
         run: UITEST=1 CARDFILL=1 app-ios/scripts/prepare.sh iosSimulatorArm64
 
       # start-backend.sh sets the server up with `andvari setup --test`, which runs andvari-cli's installed start script.
       - name: Server, seeding tool and command-line tool
-        if: steps.built.outputs.cache-hit != 'true'
+        if: ${{ steps.built.outputs.cache-hit != 'true' && (!inputs.only || matrix.part == 1) }}
         run: ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx3g :server:shadowJar :tools:uitest-seed:shadowJar :tools:andvari-cli:installDist
 
       - name: Keep the built core, Safari files and server
-        if: steps.built.outputs.cache-hit != 'true'
+        if: ${{ steps.built.outputs.cache-hit != 'true' && (!inputs.only || matrix.part == 1) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -119,12 +130,14 @@ jobs:
       # device framework is checked for its absence in ios-core.yml. Here: it is really in the build under test, by the
       # class that marks it in the framework's generated header (the same check ios-core.yml makes, the other way round).
       - name: The simulator build has its stand-in quick-unlock key
+        if: ${{ !inputs.only || matrix.part == 1 }}
         run: |
           grep -q 'swift_name("SimulatorSoftwareQuickUnlockKey")' core/build/bin/iosSimulatorArm64/releaseFramework/AndvariCore.framework/Headers/AndvariCore.h
 
       # A card is filled only into a payment provider's card form (owner decision 2026-11-14). The worker and the content
       # script under test both carry the stand-in provider, or no card fill could be tested here.
       - name: The Safari files are the UI-test build, with the stand-in payment provider
+        if: ${{ !inputs.only || matrix.part == 1 }}
         run: |
           for f in background.js content.js; do
             grep -q 'pay.andvari-uitest.test' "app-ios/AndvariSafari/web/$f" || { echo "$f does not list the stand-in provider"; exit 1; }
@@ -133,9 +146,11 @@ jobs:
           grep -q 'no card grant' app-ios/AndvariSafari/web/background.js || { echo "the UI-test build has no card fill"; exit 1; }
 
       - name: Names for the test site
+        if: ${{ !inputs.only || matrix.part == 1 }}
         run: echo "127.0.0.1 site.andvari-uitest.test other-uitest.test plainhttp-uitest.test pay.andvari-uitest.test" | sudo tee -a /etc/hosts
 
       - name: Start the server, seed the account, serve the test site
+        if: ${{ !inputs.only || matrix.part == 1 }}
         run: |
           mkdir -p out
           app-ios/uitest/start-backend.sh "$RUNNER_TEMP/uitest-backend"
@@ -146,12 +161,14 @@ jobs:
           curl -fsS "$UITEST_HTTP_ORIGIN/login.html" | grep -q "Sign in"
 
       - name: Boot a fresh simulator
+        if: ${{ !inputs.only || matrix.part == 1 }}
         run: |
           UDID="$(app-ios/uitest/boot-simulator.sh "$RUNNER_TEMP/uitest-backend/ca.pem" | tail -1)"
           echo "UITEST_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl list devices booted
 
       - name: Build the app and the tests
+        if: ${{ !inputs.only || matrix.part == 1 }}
         run: |
           brew install xcodegen
           (cd app-ios && xcodegen generate)
@@ -170,8 +187,10 @@ jobs:
           exit "$status"
 
       - name: Run the UI tests
+        if: ${{ !inputs.only || matrix.part == 1 }}
         env:
           UITEST_ONLY: ${{ inputs.only }}
+          UITEST_PART: ${{ matrix.part }}
         run: |
           . app-ios/uitest/env.sh
           # A manual run may name a few tests. The names reach the shell only through the environment, and only
@@ -188,11 +207,38 @@ jobs:
           # Unless a run names its tests, it runs the tests of the new screens: the classes in the files
           # Tests/N*Tests.swift, each named as its file. The T classes drive the old screens, whose client cannot
           # sign in to this server, so they stay in the tree and run only when a run names them.
+          # Each class runs in the part app-ios/uitest/parts.txt gives it; a class the file does not name runs in
+          # part 3. The file's lines are read first: a line that is not a part and a class with a file of the new
+          # screens stops the job, as does a part that would run no class.
           if [ "${#only[@]}" -eq 0 ]; then
+            parts=app-ios/uitest/parts.txt
+            named=" "
+            while IFS= read -r line || [ -n "$line" ]; do
+              case "$line" in ''|'#'*) continue ;; esac
+              if ! printf '%s\n' "$line" | grep -Eq '^[123] N[A-Za-z0-9_]*Tests$'; then
+                echo "::error::$parts: not a part (1, 2 or 3) and a class: $line"; exit 2
+              fi
+              class="${line#? }"
+              if [ ! -f "app-ios/AndvariUITests/Tests/$class.swift" ]; then
+                echo "::error::$parts names $class, which has no file app-ios/AndvariUITests/Tests/$class.swift"; exit 2
+              fi
+              case "$named" in *" $class:"*) echo "::error::$parts names $class twice"; exit 2 ;; esac
+              named="$named$class:${line%% *} "
+            done < "$parts"
             for f in app-ios/AndvariUITests/Tests/N*Tests.swift; do
               [ -e "$f" ] || { echo "::error::no test of the new screens found"; exit 2; }
-              only+=("-only-testing:AndvariUITests/$(basename "$f" .swift)")
+              class="$(basename "$f" .swift)"
+              case "$named" in
+                *" $class:"*) rest="${named#* $class:}"; part="${rest%% *}" ;;
+                *) part=3 ;;
+              esac
+              if [ "$part" = "$UITEST_PART" ]; then
+                only+=("-only-testing:AndvariUITests/$class")
+              fi
             done
+            if [ "${#only[@]}" -eq 0 ]; then
+              echo "::error::part $UITEST_PART of 3 would run no test class ($parts)"; exit 2
+            fi
           fi
           [ "${#only[@]}" -gt 0 ] && echo "Running only: ${only[*]}"
           set +e
@@ -226,13 +272,17 @@ jobs:
           exit "$status"
 
       - name: Summary
-        if: always()
+        if: ${{ always() && (!inputs.only || matrix.part == 1) }}
+        env:
+          UITEST_PART: ${{ matrix.part }}
         run: |
+          echo "### Part $UITEST_PART of 3" >> "$GITHUB_STEP_SUMMARY"
+          echo "Part $UITEST_PART of 3"
           python3 app-ios/uitest/summarize.py out/uitest-summary.json --markdown >> "$GITHUB_STEP_SUMMARY" || true
           python3 app-ios/uitest/summarize.py out/uitest-summary.json || true
 
       - name: Collect logs
-        if: always()
+        if: ${{ always() && (!inputs.only || matrix.part == 1) }}
         run: |
           app-ios/uitest/stop-backend.sh "$RUNNER_TEMP/uitest-backend" || true
           cp "$RUNNER_TEMP/uitest-backend/server.log" "$RUNNER_TEMP/uitest-backend/site.log" out/ 2>/dev/null || true
@@ -251,11 +301,12 @@ jobs:
           fi
           ls -la out out/screenshots 2>/dev/null | head -150
 
+      # One artifact per part (an artifact's name is unique in a run); app-ios/scripts/uitest-report.sh reads all three.
       - name: Keep the results
-        if: always()
+        if: ${{ always() && (!inputs.only || matrix.part == 1) }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: ios-uitest
+          name: ios-uitest-part-${{ matrix.part }}
           path: out
           if-no-files-found: warn
           retention-days: 14

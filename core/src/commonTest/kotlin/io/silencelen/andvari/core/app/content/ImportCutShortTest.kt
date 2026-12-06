@@ -211,6 +211,64 @@ class ImportCutShortTest {
         assertEquals(ContentCopy.fillNames(CopyKey.IMPORT_DONE_LISTED_LATER_ONE, ContentCopy.Slot("Personal", true)), ContentCopy.importDoneListedLater(1, "Personal"))
     }
 
+    /**
+     * An import of three rows of which the server refuses the ones [refuse] names (rejected for good), or denies the ones
+     * [deny] names. Answers the rig, the content and the import's view once it ended.
+     */
+    private suspend fun threeRows(
+        refuse: Set<String> = emptySet(),
+        deny: Set<String> = emptySet(),
+    ): Triple<ItemRig, EngineVaultContent, io.silencelen.andvari.core.app.CsvImportView> {
+        val r = ItemRig(InMemoryVaultCache())
+        val c = content(r)
+        c.syncQuietly()
+        val csv = "name,url,username,password,note\n" + (1..3).joinToString("") { "Site $it,https://s$it.test,user$it,pw$it,\n" }
+        assertEquals(ActionResult.Ok, c.importCsv(csv.encodeToByteArray()))
+        r.server.rejectIf = { m -> if (r.pushedDoc(m).name in refuse) "body_too_large" else null }
+        r.server.denyIf = { m -> r.pushedDoc(m).name in deny }
+        assertEquals(ActionResult.Ok, c.confirmImport())
+        return Triple(r, c, c.state.csvImport ?: fail("the import says nothing"))
+    }
+
+    private val refusedOne =
+        "The server didn't accept 1 row, so it wasn't added. Check it in the CSV file and add it by hand if you need it, then delete the file: it holds your passwords in plain text."
+
+    @Test
+    fun aRowTheServerRefuses_isNotCountedAsAdded_isNamed_raisesNoOfflineChangeNotice_andIsKept() = runBlocking<Unit> {
+        val (r, c, view) = threeRows(refuse = setOf("Site 2"))
+        assertNull(view.error, view.error)
+        assertEquals(2, r.server.itemRows.size, "the server took two")
+        assertEquals("Added 2 items to “${view.vaultName}”. $refusedOne", view.done)
+        val bucket = view.buckets.single { it.title == "Not accepted by the server, so not imported" }
+        assertEquals(1, bucket.count)
+        assertEquals(listOf("Site 2"), bucket.names)
+        assertTrue(r.engine.notices().none { it.kind == io.silencelen.andvari.core.client.items.ItemNotice.WRITE_REJECTED }, "the import's own line tells it")
+        assertEquals(1, r.cache.stagedDenied().size, "the refused row is kept on this device")
+        assertEquals(setOf("Site 1", "Site 3"), c.names())
+    }
+
+    @Test
+    fun anImportWhoseEveryRowTheServerRefuses_saysNoItemsWereAdded_andCountsThemAll() = runBlocking<Unit> {
+        val (r, _, view) = threeRows(refuse = setOf("Site 1", "Site 2", "Site 3"))
+        assertEquals(0, r.server.itemRows.size)
+        assertEquals(
+            "No items were added to “${view.vaultName}”. The server didn't accept 3 rows, so they weren't added. Check them in the CSV file and add what you need by hand, then delete the file: it holds your passwords in plain text.",
+            view.done,
+        )
+        assertEquals(listOf("Site 1", "Site 2", "Site 3"), view.buckets.single { it.title == "Not accepted by the server, so not imported" }.names)
+        assertEquals(3, r.cache.stagedDenied().size, "every refused row is kept on this device")
+    }
+
+    @Test
+    fun aRowTheServerDenies_isNotCountedAsAdded_andIsNamed() = runBlocking<Unit> {
+        val (r, _, view) = threeRows(deny = setOf("Site 3"))
+        assertNull(view.error, view.error)
+        assertEquals(2, r.server.itemRows.size)
+        assertEquals("Added 2 items to “${view.vaultName}”. $refusedOne", view.done)
+        assertEquals(listOf("Site 3"), view.buckets.single { it.title == "Not accepted by the server, so not imported" }.names)
+        assertTrue(r.engine.notices().none { it.kind == io.silencelen.andvari.core.client.items.ItemNotice.WRITE_DENIED }, "the import's own line tells it")
+    }
+
     @Test
     fun noAnswerAtTheFirstPush_onACopyInMemory_isTheLineItWasBefore_withNothingSaved_andNothingKept() = runBlocking<Unit> {
         val cache = InMemoryVaultCache()

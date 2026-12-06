@@ -924,6 +924,13 @@ private fun VaultListLines(c: VaultContent, state: ContentState) {
  * core saved by itself, each with an undo until the list is dismissed, and what waits for the person, each with its
  * reason, its password on request, Save and Discard. Every answer is the content's own sentence.
  */
+/**
+ * What the list of logins to check says under its title while [listed] of them are listed: how long each is kept (the
+ * content removes one at its first read 30 days after it was caught). Nothing while none is listed.
+ */
+internal fun pendingSavesLines(listed: Int): List<UiText> =
+    if (listed > 0) listOf(UiText.ph(Placeholder.PENDING_SAVES_HOW_LONG)) else emptyList()
+
 @Composable
 private fun AutofillSavesSection(c: VaultContent, state: ContentState) {
     if (state.pendingSaves.isEmpty() && state.appliedSaves.isEmpty()) return
@@ -953,6 +960,7 @@ private fun AutofillSavesSection(c: VaultContent, state: ContentState) {
     }
     if (state.pendingSaves.isNotEmpty()) {
         Say(Placeholder.PENDING_SAVES, style = MaterialTheme.typography.titleSmall)
+        for (line in pendingSavesLines(state.pendingSaves.size)) Quiet(line)
         state.pendingSaves.forEach { p ->
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Text(p.host + (if (p.username.isEmpty()) "" else "  ·  " + p.username), style = MaterialTheme.typography.bodyLarge)

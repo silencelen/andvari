@@ -10,7 +10,10 @@ Read a run without a Mac:
 app-ios/scripts/uitest-report.sh <run id> [directory]
 ```
 
-That downloads the run's artifact and prints one line per test. The directory then holds
+That downloads the run's artifacts and prints one line per test. The tests run as three jobs side by side
+(below), and each keeps its own artifact, `ios-uitest-part-1` to `ios-uitest-part-3`, downloaded into
+`part-1` to `part-3` of the directory; a run from before the parts kept one artifact, `ios-uitest`, which lands
+in the directory itself. Each holds
 `uitest-summary.json` (test, status, failure or skip message, screenshot names),
 `screenshots/<Class>.<test>__NN_<step>.png` (one per step, plus the screen at the end of each test),
 `server.log`, the `xcodebuild` logs and the `.xcresult` bundle.
@@ -32,6 +35,13 @@ The account's email and master password are in `env.sh`. They are fixtures for a
 
 Unless a run names its tests, the workflow runs the classes of the new screens (`Tests/N*Tests.swift`). The `T`
 classes drive the old screens, whose client cannot sign in to the current server; they run only when named.
+
+The classes run in three parts, three jobs of the same workflow at the same time, each with its own server,
+simulator and build, so a run takes about as long as its longest part. `parts.txt` gives each class its part,
+chosen so that the parts' test times stay close; a class it does not name runs in part 3. A line of `parts.txt`
+that is not a part and a class, or that names a class with no file under `Tests/`, stops the run, and so does a
+part left with no class. A run that names its tests runs them in part 1; parts 2 and 3 then build nothing and
+end at once.
 
 A card is filled only into a payment provider's card form (owner decision 2026-11-14), so the test site has a
 stand-in provider: `https://pay.andvari-uitest.test:8443` (`UITEST_PROVIDER_ORIGIN` in `env.sh`), the same server

@@ -61,20 +61,45 @@ class CaughtLoginsOnAStoppedCopyTest {
     fun theQuestionDrawsItsLineOverAStoppedCopyWithACaughtLogin() {
         val check = checkOf(true)
         assertTrue(restoredLines(check).isNotEmpty(), "the copy is stopped")
-        assertEquals(listOf(Placeholder.SIGN_OUT_CAUGHT_LOGINS_KEPT), caughtLoginsLines(check, true).map { keyOf(it) })
+        // Over a stopped copy every caught login stays, whoever's it is: the count of the account's own does not matter.
+        for (own in listOf(0, 1, 3, null)) {
+            assertEquals(listOf(Placeholder.SIGN_OUT_CAUGHT_LOGINS_KEPT), caughtLoginsLines(check, true, own).map { keyOf(it) }, "own: $own")
+        }
     }
 
     @Test
     fun theQuestionDrawsNoLineOverAStoppedCopyWithAnEmptyQueue() {
-        assertEquals(emptyList(), caughtLoginsLines(checkOf(true), false))
+        assertEquals(emptyList(), caughtLoginsLines(checkOf(true), false, 0))
     }
 
+    /**
+     * Over a copy that is not stopped the sign-out deletes the account's own caught logins, so the question says how
+     * many are lost: one, more, or that the phone can't tell. None of its own: nothing is said. No check: nothing.
+     */
     @Test
-    fun theQuestionDrawsNoLineOverACopyThatIsNotStoppedWithACaughtLogin() {
+    fun theQuestionSaysWhatIsLostOverACopyThatIsNotStoppedWithACaughtLogin() {
         val check = checkOf(false)
         assertTrue(restoredLines(check).isEmpty())
-        assertEquals(emptyList(), caughtLoginsLines(check, true))
-        assertEquals(emptyList(), caughtLoginsLines(null, true))
+        assertEquals(listOf(Placeholder.SIGN_OUT_CAUGHT_LOGINS_LOST_ONE), caughtLoginsLines(check, true, 1).map { keyOf(it) })
+        val many = caughtLoginsLines(check, true, 3)
+        assertEquals(listOf(Placeholder.SIGN_OUT_CAUGHT_LOGINS_LOST_MANY), many.map { keyOf(it) })
+        assertEquals(listOf("3"), assertIs<UiText.Ph>(many.single()).args)
+        assertEquals(listOf(Placeholder.SIGN_OUT_CAUGHT_LOGINS_UNKNOWN), caughtLoginsLines(check, true, null).map { keyOf(it) })
+        assertEquals(listOf(Placeholder.SIGN_OUT_CAUGHT_LOGINS_UNKNOWN), caughtLoginsLines(check, false, null).map { keyOf(it) }, "can't tell, whatever the plain read gave")
+        assertEquals(emptyList(), caughtLoginsLines(check, true, 0), "another account's only: they stay, nothing to say")
+        assertEquals(emptyList(), caughtLoginsLines(null, true, 2))
+    }
+
+    /** What the question reads of this account's caught logins: null where the queue can't be read, so it says it can't tell. */
+    @Test
+    fun aQueueThatCannotBeReadIsCountedAsCantTell() {
+        val check = assertNotNull(checkOf(false))
+        val base = kotlin.io.path.createTempDirectory("andvari-cant-tell").toFile()
+        File(base, "save-queue").mkdirs()
+        File(base, "save-queue/entries").writeText("not a directory")
+        assertEquals(null, caughtLoginsWaiting(AndroidSaveQueue(File(base, "save-queue")), check))
+        val empty = kotlin.io.path.createTempDirectory("andvari-none-waiting").toFile()
+        assertEquals(0, caughtLoginsWaiting(AndroidSaveQueue(File(empty, "save-queue")), check))
     }
 
     @Test

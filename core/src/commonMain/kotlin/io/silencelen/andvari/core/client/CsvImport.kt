@@ -77,6 +77,8 @@ object CsvImport {
         val username: String,
         val password: String,
         val totp: String? = null,
+        /** The item's notes: vault rule 1 skips a row only when these equal the row's notes. */
+        val notes: String = "",
     )
 
     data class NoteProjection(val name: String, val notes: String)
@@ -392,7 +394,7 @@ object CsvImport {
                     LoginProjection(
                         name = d.name, uris = d.login?.uris ?: emptyList(),
                         username = d.login?.username ?: "", password = d.login?.password ?: "",
-                        totp = d.login?.totp,
+                        totp = d.login?.totp, notes = d.notes ?: "",
                     ),
                 )
                 "note" -> notes.add(NoteProjection(d.name, d.notes ?: ""))
@@ -403,10 +405,13 @@ object CsvImport {
 
     /**
      * Vault-aware plan (spec 06 §4 addendum). Per row, kind-scoped (A1):
-     * skip-empty → vault rule 1 (exact match → alreadyInVault) → vault rule 2 (logins only:
-     * same site+user, different secret → import renamed, passwordDiffers/totpDiffers) →
-     * in-file exact collapse → in-file group rename, groupCount SEEDED from the vault's
-     * (url, username) counts, "(k)" bumped until free (A9). The existing vault is NEVER
+     * skip-empty → vault rule 1 (exact match, name and notes included →
+     * alreadyInVault) → vault rule 2 (logins only: same site+user, different secret →
+     * import renamed, passwordDiffers/totpDiffers) → in-file exact collapse (name and notes
+     * included) → in-file group rename, groupCount SEEDED from the vault's
+     * (url, username) counts, "(k)" bumped until free (A9); a row that is the same login as
+     * an earlier row or a vault item (only its name or notes differ) is renamed only
+     * when its name is taken, and then listed as renamed. The existing vault is NEVER
      * mutated — zero-destruction. Keying per A7: url equality is the spec 02 §3.1
      * normalizer's equivalence against EVERY saved uri; totp compares by PARSED parameters
      * (wildcard when the file has no totp column); NUL-joined composite keys throughout.
@@ -418,9 +423,26 @@ object CsvImport {
         val siteUser = HashMap<String, Int>() // class NUL user → existing item count (rule 2 + seed)
         val altExact = HashMap<String, MutableSet<String>>() // name NUL pass → fingerprints (guard items)
         val noteExact = HashSet<String>() // name NUL notes (vault side CRLF/CR → LF)
+        // Rule 1 proper: the content key above PLUS the item's name (and its stripped base
+        // name, rename-aware) and its notes. A row that matches the content key but not
+        // this one differs in name or notes: it is imported.
+        val fullExact = HashMap<String, MutableSet<String>>()
         for (l in existing.logins) {
             val classes = l.uris.mapNotNull { uriClass(it) }.distinct().ifEmpty { listOf(NO_URI) }
             val fp = totpFp(l.totp)
+            val rest = "\u0000${toLf(l.notes)}"
+            val names = listOfNotNull(l.name, baseNameOf(l.name))
+            if (classes == listOf(NO_URI) && l.username.isEmpty()) {
+                for (n in names) {
+                    val set = fullExact.getOrPut("g\u0000$n\u0000${l.password}$rest") { HashSet() }
+                    if (fp != null) set.add(fp)
+                }
+            } else {
+                for (c in classes) for (n in names) {
+                    val set = fullExact.getOrPut("$c\u0000${l.username}\u0000${l.password}\u0000$n$rest") { HashSet() }
+                    if (fp != null) set.add(fp)
+                }
+            }
             if (classes == listOf(NO_URI) && l.username.isEmpty()) {
                 val set = altExact.getOrPut("${l.name}\u0000${l.password}") { HashSet() }
                 if (fp != null) set.add(fp)
@@ -458,8 +480,9 @@ object CsvImport {
         val totpDiffers = ArrayList<String>()
         val totpUnsupported = ArrayList<String>()
         val noteItems = ArrayList<String>()
-        val loginExactSeen = HashSet<String>() // uris,user,pass,totp — totp included so a row differing
-        //                                        ONLY by its TOTP seed is not dropped as an exact dup
+        val loginExactSeen = HashSet<String>() // uris,user,pass,totp,name,notes — a row differing ONLY
+        //                                        by its TOTP seed, name or notes is not dropped as an exact dup
+        val loginContentSeen = HashSet<String>() // uris,user,pass,totp — an earlier row with the same login
         val noteExactSeen = HashSet<String>() // name,notes (A1)
         val groupCount = HashMap<String, Int>() // raw url NUL user → last k used (lazy vault seed)
         val noteGroupCount = HashMap<String, Int>() // name → last k used
@@ -510,23 +533,34 @@ object CsvImport {
             val fpRow = totpFp(row.totp)
             val fpSet = if (bothEmpty) altExact["${row.name}\u0000${row.password}"]
             else exactFps["$rowClass\u0000${row.username}\u0000${row.password}"]
-            // vault rule 1 — exact match (totp wildcard when the file has no totp column)
-            if (fpSet != null && (!parsed.totpColumn || (fpRow != null && fpRow in fpSet))) {
+            val rowRest = "\u0000${row.notes}"
+            val fullSet = if (bothEmpty) fullExact["g\u0000${row.name}\u0000${row.password}$rowRest"]
+            else fullExact["$rowClass\u0000${row.username}\u0000${row.password}\u0000${row.name}$rowRest"]
+            fun matches(set: Set<String>?) = set != null && (!parsed.totpColumn || (fpRow != null && fpRow in set))
+            // vault rule 1 — exact match (totp wildcard when the file has no totp column),
+            // name and notes included
+            if (matches(fullSet)) {
                 alreadyInVault.add(row.name)
                 continue
             }
+            // the same login as a vault item, but another name or other notes
+            val vaultSameLogin = matches(fpSet)
             // vault rule 2 — same site+user, different secret (never fires under the guard)
-            val vaultDiffers: String? = if (!bothEmpty && "$rowClass\u0000${row.username}" in siteUser) {
+            val vaultDiffers: String? = if (!vaultSameLogin && !bothEmpty && "$rowClass\u0000${row.username}" in siteUser) {
                 if ("$rowClass\u0000${row.username}\u0000${row.password}" in exactFps) "totp" else "password"
             } else null
-            // in-file exact collapse (raw values, NUL/SOH-joined)
-            val exactKey = row.uris.joinToString("\u0001") + "\u0000" + row.username + "\u0000" + row.password + "\u0000" + (row.totp ?: "")
-            if (!loginExactSeen.add(exactKey)) { collapsed++; continue }
+            // in-file exact collapse (raw values, NUL/SOH-joined): only a row whose name and
+            // notes are equal too is merged
+            val contentKey = row.uris.joinToString("\u0001") + "\u0000" + row.username + "\u0000" + row.password + "\u0000" + (row.totp ?: "")
+            if (!loginExactSeen.add(contentKey + "\u0000" + row.name + "\u0000" + row.notes)) { collapsed++; continue }
+            val sameLogin = !loginContentSeen.add(contentKey) || vaultSameLogin
             // in-file group, seeded from the vault so renames continue the visible sequence
             val gkey = "${row.url}\u0000${row.username}"
             var k = (groupCount[gkey] ?: (if (bothEmpty) 0 else siteUser["$rowClass\u0000${row.username}"] ?: 0)) + 1
             var name = row.name
-            if (k >= 2) {
+            // A second copy of the same login under a name nothing holds yet keeps its name.
+            val keepsName = sameLogin && vaultDiffers == null && name !in existingNames && name !in plannedNames
+            if (k >= 2 && !keepsName) {
                 val (cand, usedK) = freeName(row.name, k)
                 name = cand; k = usedK
                 when (vaultDiffers) {

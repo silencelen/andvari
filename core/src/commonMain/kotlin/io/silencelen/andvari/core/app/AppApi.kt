@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.app
 
+import io.silencelen.andvari.core.app.content.entriesStrict
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -916,6 +917,23 @@ class SignOutCheck internal constructor(
      * or the copy cannot be opened ([unopenableCopy]).
      */
     val needsConfirmation: Boolean get() = unsentChanges != 0 || restoredStop || unopenableCopy
+
+    /**
+     * How many logins the phone caught for this account wait in [store], counted by what each entry's outside names (this
+     * account at this server, as the sign-out takes them); entries that name nobody are not counted. Null where [store]
+     * cannot be read now: this device cannot tell. Additive.
+     */
+    fun caughtLoginsWaiting(store: SaveQueueStore): Int? {
+        val entries = try {
+            store.entriesStrict()
+        } catch (e: Exception) {
+            return null
+        }
+        val here = io.silencelen.andvari.core.client.OriginCanon.canonicalOrigin(origin)
+        return entries.values.count { bytes ->
+            io.silencelen.andvari.core.app.content.QueueEntries.decode(bytes)?.let { it.userId == userId && it.origin == here } == true
+        }
+    }
 
     /**
      * Where [restoredStop]: [CopyKey.RESTORED_KEEP_SAVES], the question about a backup file, shown before [line]; null

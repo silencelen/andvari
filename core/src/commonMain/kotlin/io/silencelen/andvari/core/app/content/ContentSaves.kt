@@ -101,7 +101,10 @@ internal class ContentSaves(
         /** Read; nothing had to be removed unread. */
         READ,
 
-        /** Read; entries this account cannot open were removed ([SAVES_UNREADABLE]). */
+        /**
+         * Read; entries this account cannot open ([removedUnread], [SAVES_UNREADABLE]) or its own that waited too long
+         * ([removedOld]) were removed: [removedLines] says which.
+         */
         ENTRIES_REMOVED,
 
         /** The queue or the stored list could not be read: nothing was applied, stored or removed. */
@@ -243,12 +246,30 @@ internal class ContentSaves(
         json.encodeToString(SaveKeyPublication.serializer(), SaveKeyPublication(origin = OriginCanon.canonicalOrigin(origin), userId = records.userId, identityPub = Bytes.toB64(records.identityPub())))
             .encodeToByteArray()
 
+    /** What opening one entry came to: its capture, a capture that waited too long, or nothing this account can read. */
+    private sealed class Opened {
+        class Login(val login: CapturedLogin) : Opened()
+
+        /** A capture of this account, read whole, caught [SaveQueue.MAX_AGE_MS] or longer ago: it waited too long. */
+        object TooOld : Opened()
+
+        /** Anything that is not a save sealed to this account here, or not one it can read. */
+        object Unreadable : Opened()
+    }
+
     /**
-     * One entry as this account at [origin]: the capture, or null for anything that is not a save sealed to this account
-     * here (oversized, malformed, another account's, a seal that does not open, an inside naming another account, a
-     * capture older than [SaveQueue.MAX_AGE_MS]). A locked account throws [LockedNow]: the entry is never judged then.
+     * One entry as this account at [origin]: the capture; [Opened.TooOld] for a capture of this account that is whole
+     * but older than [SaveQueue.MAX_AGE_MS]; [Opened.Unreadable] for anything that is not a save sealed to this account
+     * here (oversized, malformed, another account's, a seal that does not open, an inside naming another account). A
+     * locked account throws [LockedNow]: the entry is never judged then.
      */
-    private fun open(origin: String, bytes: ByteArray, now: Long): CapturedLogin? {
+    private fun open(origin: String, bytes: ByteArray, now: Long): Opened {
+        val login = readEntry(origin, bytes) ?: return Opened.Unreadable
+        return if (now - login.capturedAtMs < SaveQueue.MAX_AGE_MS) Opened.Login(login) else Opened.TooOld
+    }
+
+    /** One entry as this account at [origin], whatever its age; null where it is not one this account can read. */
+    private fun readEntry(origin: String, bytes: ByteArray): CapturedLogin? {
         val here = OriginCanon.canonicalOrigin(origin)
         val entry = QueueEntries.decode(bytes) ?: return null
         if (entry.userId != records.userId || entry.origin != here) return null
@@ -268,13 +289,19 @@ internal class ContentSaves(
         }
         return login?.takeIf {
             it.magic == SaveQueue.MAGIC && it.userId == records.userId && it.origin == inside && it.password.isNotEmpty() &&
-                now - it.capturedAtMs < SaveQueue.MAX_AGE_MS &&
                 it.password.length <= SaveQueue.MAX_FIELD_CHARS && it.username.length <= SaveQueue.MAX_FIELD_CHARS && it.site.isNotBlank() && it.site.length <= SaveQueue.MAX_SITE_CHARS
         }
     }
 
     /** How many entries the last read removed because this account could not open them ([QueueRead.ENTRIES_REMOVED]). */
     var removedUnread = 0
+        private set
+
+    /**
+     * How many entries of this account the last read removed because they waited [SaveQueue.MAX_AGE_MS] from their
+     * capture unsaved ([QueueRead.ENTRIES_REMOVED]); not counted in [removedUnread].
+     */
+    var removedOld = 0
         private set
 
     /**
@@ -306,6 +333,7 @@ internal class ContentSaves(
         val vault = logins()
         var unreadable = false
         removedUnread = 0
+        removedOld = 0
         val opened = ArrayList<Pair<String, CapturedLogin>>()
         val seals = HashSet<String>()
         val here = OriginCanon.canonicalOrigin(origin)
@@ -314,18 +342,26 @@ internal class ContentSaves(
             // sealed, for its next sign-in, neither removed nor counted here.
             val outside = QueueEntries.decode(bytes)
             if (outside != null && (outside.userId != records.userId || outside.origin != here)) continue
-            val login = open(origin, bytes, now)
-            if (login == null) {
-                // Said and counted ([removedUnread]), never dropped without a word.
-                unreadable = true
-                removedUnread++
-                runCatching { queue.remove(id) }
-            } else if (outside != null && !seals.add(outside.sealed)) {
-                // A second entry with the same seal (a filing again whose removal failed) is the same login: it is
-                // offered once, through the first, and this copy goes.
-                runCatching { queue.remove(id) }
-            } else {
-                opened += id to login
+            when (val o = open(origin, bytes, now)) {
+                Opened.Unreadable -> {
+                    // Said and counted ([removedUnread]), never dropped without a word.
+                    unreadable = true
+                    removedUnread++
+                    runCatching { queue.remove(id) }
+                }
+                Opened.TooOld -> {
+                    // Said and counted apart ([removedOld]): it was read, it only waited too long.
+                    unreadable = true
+                    removedOld++
+                    runCatching { queue.remove(id) }
+                }
+                is Opened.Login -> if (outside != null && !seals.add(outside.sealed)) {
+                    // A second entry with the same seal (a filing again whose removal failed) is the same login: it is
+                    // offered once, through the first, and this copy goes.
+                    runCatching { queue.remove(id) }
+                } else {
+                    opened += id to o.login
+                }
             }
         }
         opened.sortBy { it.second.capturedAtMs }
@@ -699,5 +735,16 @@ internal class ContentSaves(
 
         /** [SAVES_UNREADABLE] with the number of entries removed ([removedUnread]); the general line where it is not known. */
         fun savesUnreadable(n: Int): String = ContentCopy.capturesUnreadable(n)
+
+        /**
+         * What a read that removed entries says: the line for those that waited too long ([old] of them) and the line for
+         * those that could not be read ([unread]), each only where it counts one, both where both do; the general
+         * unreadable line where neither is known.
+         */
+        fun removedLines(unread: Int, old: Int): String = when {
+            old < 1 -> savesUnreadable(unread)
+            unread < 1 -> ContentCopy.capturesTooOld(old)
+            else -> ContentCopy.capturesTooOld(old) + " " + savesUnreadable(unread)
+        }
     }
 }

@@ -592,7 +592,7 @@ describe("a value a conflict displaced on the direct send", () => {
     expect(seen(c.s, c.store)).toEqual(AFTER_MARK);
   });
 
-  it("one answer holds a conflict and then a denied change: the displaced value is kept, and the caller gets the denial as before", async () => {
+  it("one answer holds a conflict and then a denied change: the displaced value is kept, and the import goes on with the row it took", async () => {
     const c = await itemThere();
     const deniedId = c.s.owner.account.newItemId();
     const push = c.api.pushMutations.bind(c.api);
@@ -601,11 +601,11 @@ describe("a value a conflict displaced on the direct send", () => {
       if (!ms.some((m) => m.itemId === deniedId)) return answer;
       return { rev: answer.rev, results: [...answer.results, { mutationId: deniedId, status: "denied" as const }] };
     });
-    const e = await quiet(() =>
-      result(c.store.importDocs([{ itemId: c.thereId, doc: { ...DOC, name: "imported" } }, { itemId: deniedId, doc: { ...DOC, name: "refused" } }], undefined, c.s.vaultId)),
+    // An import names a denied row itself instead of failing the rows the server took.
+    const answered = await quiet(() =>
+      c.store.importDocs([{ itemId: c.thereId, doc: { ...DOC, name: "imported" } }, { itemId: deniedId, doc: { ...DOC, name: "refused" } }], undefined, c.s.vaultId),
     );
-    expect(e).toBeInstanceOf(ApiError);
-    expect([(e as ApiError).status, (e as ApiError).code]).toEqual([403, "denied"]);
+    expect(answered.taken).toEqual([c.thereId]);
     vi.restoreAllMocks();
     await quiet(() => c.store.sync());
     await quiet(() => c.store.sync());

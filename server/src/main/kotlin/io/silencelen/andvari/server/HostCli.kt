@@ -83,7 +83,7 @@ object HostCli {
                     when {
                         eq > 0 -> flags[a.substring(2, eq)] = a.substring(eq + 1)
                         // A key or a secret is random text, which may itself begin with two dashes: it is the value whatever it begins with.
-                        a.substring(2) in VALUE_WHATEVER_IT_BEGINS_WITH && i + 1 < argv.size -> { flags[a.substring(2)] = argv[i + 1]; i++ }
+                        a.substring(2) in VALUE_WHATEVER_IT_BEGINS_WITH && i + 1 < argv.size && !isOwnOption(argv[i + 1]) -> { flags[a.substring(2)] = argv[i + 1]; i++ }
                         i + 1 < argv.size && !argv[i + 1].startsWith("--") && a.substring(2) !in SWITCHES -> { flags[a.substring(2)] = argv[i + 1]; i++ }
                         else -> switches += a.substring(2)
                     }
@@ -95,6 +95,14 @@ object HostCli {
         fun opt(name: String): String? = flags[name]
         fun has(name: String): Boolean = name in switches
     }
+
+    /** The option names this command reads, as `--<name>` or `--<name>=<value>`. */
+    private val OPTION_NAMES: Set<String> by lazy {
+        SWITCHES + WRITTEN_FLAGS + setOf("cli", "enrol", "env-file", "help") + MAIL_SECRETS.map { "$it-file" }
+    }
+
+    private fun isOwnOption(arg: String): Boolean =
+        arg.startsWith("--") && arg.substring(2).substringBefore('=') in OPTION_NAMES
 
     private val SWITCHES = setOf("test", "stop-at-setup", "status", "reset-setup", "age-confirm", "qr", "yes", "json", "help")
 

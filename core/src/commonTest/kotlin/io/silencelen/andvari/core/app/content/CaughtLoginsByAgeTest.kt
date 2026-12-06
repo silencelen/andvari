@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.app.content
 
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.AttachmentRules
+import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.InMemoryBlobs
 import io.silencelen.andvari.core.app.InMemoryFillSnapshots
 import io.silencelen.andvari.core.app.InMemorySaveQueue
@@ -173,6 +174,42 @@ class CaughtLoginsByAgeTest {
         assertFalse(id in queue.map, "removed by the time inside its seal, as before")
         assertEquals(ContentNoticeKind.RECORDS, c.state.noticeKind, "and said, as before")
         assertEquals(emptyList(), hosts(c))
+    }
+
+    /** The shared code's key of that name. */
+    private fun key(name: String) = CopyKey.entries.single { it.name == name }
+
+    /** The account's own entry of 31 days goes, and the notice says that it waited 30 days unsaved, not that it could not be read. */
+    @Test
+    fun theAccountsOwnEntryOf31DaysIsSaidToBeTooOld_notUnreadable() {
+        val (r, account) = rig()
+        val t0 = r.now
+        val id = caught(r, a, "https://shop.test/login", "ana")
+        r.now = t0 + 31 * day
+        val c = read(r, account, a)
+        assertFalse(id in queue.map, "it goes")
+        assertEquals(ContentNoticeKind.RECORDS, c.state.noticeKind)
+        assertNotEquals(ContentSaves.savesUnreadable(1), c.state.notice, "not the line of a login that could not be read")
+        assertEquals(key("CAPTURES_TOO_OLD_REMOVED_ONE").english, c.state.notice)
+    }
+
+    /** Removed for age and removed unread in one read: each is counted apart, and both lines are said. */
+    @Test
+    fun entriesTooOldAndOneUnreadable_areCountedApart_andBothLinesAreSaid() {
+        val (r, account) = rig()
+        val t0 = r.now
+        val first = caught(r, a, "https://shop.test/login", "ana")
+        val second = caught(r, a, "https://bank.test/login", "bo")
+        queue.map["s-unreadable"] = QueueEntries.encode(
+            QueueEntry(origin = OriginCanon.canonicalOrigin(a), userId = r.userId, sealed = Bytes.toB64(ByteArray(64) { it.toByte() }), caughtAtMs = t0),
+        )
+        r.now = t0 + 31 * day
+        val c = read(r, account, a)
+        assertEquals(emptyMap(), queue.map.filterKeys { it == first || it == second || it == "s-unreadable" }, "all three go")
+        val notice = assertNotNull(c.state.notice)
+        assertTrue(ContentSaves.savesUnreadable(1) in notice, "one could not be read: $notice")
+        assertTrue(key("CAPTURES_TOO_OLD_REMOVED_MANY").english.replace("{0}", "2") in notice, "two waited too long: $notice")
+        assertFalse(ContentSaves.savesUnreadable(3) in notice, "the old ones are not counted as unreadable: $notice")
     }
 
     /**

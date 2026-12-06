@@ -165,9 +165,9 @@ object DatasetBuilder {
      * optimistically. Fill kept working, save never fired (owner report 2026-08-22). Demoting the
      * username to optional makes the password the only required id, which is exactly this case.
      *
-     * This is the same correction the card path below already carries for the same reason
-     * ("requiring every PAN-ish field would silently suppress the prompt whenever one stays
-     * empty"). Demoting the username costs nothing: `setOptionalIds` still delivers its value
+     * This is the same correction a card anchor gets here ([ccAnchor] is ONE required id, for
+     * the same reason: requiring every PAN-ish field would suppress the prompt whenever one
+     * stays empty; [saveInfoFor] passes none while cards from autofill are not kept). Demoting the username costs nothing: `setOptionalIds` still delivers its value
      * to onSaveRequest when the user did type one, and SaveConfirmActivity already handles a
      * null/empty username end to end (its planFor has an explicit no-username branch).
      */
@@ -182,37 +182,25 @@ object DatasetBuilder {
      * SaveInfo for "Save to andvari?" — the login rule: watch the form's username + password
      * fields and REQUIRE a password (SAVE_DATA_TYPE_PASSWORD [+USERNAME]). Which of those ids
      * actually TRIGGERS the prompt is decided by [saveTrigger] — password-only since
-     * 2026-08-22, read its KDoc before widening it back. 0.7.0 cards: any
-     * classified cc field ids are added as OPTIONAL ids so the platform hands their values to
-     * onSaveRequest alongside the login trigger; a form with NO password field but WITH a
-     * CC_NUMBER instead uses the number field(s) as the required trigger with
-     * SAVE_DATA_TYPE_CREDIT_CARD — card-only checkouts offer save too. Null when the form has
-     * neither (nothing worth saving). Set on EVERY FillResponse (match, no-match fallback, and
-     * the locked auth row) so save is offered regardless of the fill outcome.
+     * 2026-08-22, read its KDoc before widening it back. The save types are only what a save
+     * from autofill keeps ([AutofillSave.capture]: the user name and the password), never
+     * SAVE_DATA_TYPE_CREDIT_CARD: the system dialog must not offer to save a card that is then
+     * dropped. Classified cc field ids still ride as OPTIONAL ids on a login form. Null when the
+     * form has no password field, a card-only checkout included (nothing on it would be kept).
+     * Set on EVERY FillResponse (match, no-match fallback, and the locked auth row) so save is
+     * offered regardless of the fill outcome.
      */
     fun saveInfoFor(form: ParsedForm): SaveInfo? {
         val pw = form.fields.filter { it.kind == FieldKind.PASSWORD }
-        val ccNumber = form.ccFields.filter { it.kind == FieldKind.CC_NUMBER }
-        if (pw.isEmpty() && ccNumber.isEmpty()) return null
+        if (pw.isEmpty()) return null
         val user = form.fields.filter { it.kind == FieldKind.USERNAME }
-        var type = 0
-        if (pw.isNotEmpty()) type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (user.isNotEmpty()) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
-        if (ccNumber.isNotEmpty()) type = type or SaveInfo.SAVE_DATA_TYPE_CREDIT_CARD
-        // Required ids trigger the save UI; the rest of the cc fields ride along as optional so
-        // the submitted structure carries expiry/name/CSC values for the extractor.
-        // Card-only forms: the design contract is CC_NUMBER as the SOLE required id — the
-        // platform shows the save UI only once EVERY required view changed, so requiring every
-        // PAN-ish field (a membership/rewards input can still classify CC_NUMBER — the [T10]
-        // gift guard's suppressor vocabulary is deliberately narrow and hint claims are always
-        // honored) would silently suppress the prompt whenever one stays empty. Pick the anchor
-        // of the RICHEST frame cluster (the real payment block has expiry/CVV siblings; a lone
-        // membership input doesn't), tree order on ties. Residual platform limit (no OR
-        // semantics): a user who fills only a DIFFERENT PAN field gets no prompt — accepted.
-        val requiredCc = ccNumber.maxByOrNull { anchor -> form.ccFields.count { it.webDomain == anchor.webDomain } }
+        val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (user.isNotEmpty()) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
+        // Required ids trigger the save UI; the cc fields ride along as optional. No card anchor:
+        // a form with no password field got no SaveInfo above.
         val trigger = saveTrigger(
             passwords = pw.map { it.id },
             usernames = user.map { it.id },
-            ccAnchor = requiredCc?.id,
+            ccAnchor = null,
             ccAll = form.ccFields.map { it.id },
         )
         val required = trigger.required

@@ -698,7 +698,7 @@ describe("conflict copies against hostile and racing servers", () => {
 
   // One answer holds a conflict, a denied change, then a second conflict.
   for (const queue of [false, true]) {
-    it(`one answer with a conflict, a denied change and a second conflict (queue ${queue}): both values kept, same error`, async () => {
+    it(`one answer with a conflict, a denied change and a second conflict (queue ${queue}): both values kept, the denied row named`, async () => {
       const c = await itemsThere(queue, 2);
       const deniedId = c.s.owner.account.newItemId();
       const push = c.api.pushMutations.bind(c.api);
@@ -707,21 +707,20 @@ describe("conflict copies against hostile and racing servers", () => {
         const byId = new Map(answer.results.map((r) => [r.mutationId, r]));
         return { rev: answer.rev, results: ms.map((m) => (m.itemId === deniedId ? { mutationId: m.mutationId, status: "denied" as const } : byId.get(m.mutationId)!)) };
       });
-      const e = await quiet(() =>
-        result(
-          c.store.importDocs(
-            [
-              { itemId: c.there[0]!.itemId, doc: { ...DOC, name: "imported1" } },
-              { itemId: deniedId, doc: { ...DOC, name: "refused" } },
-              { itemId: c.there[1]!.itemId, doc: { ...DOC, name: "imported2" } },
-            ],
-            undefined,
-            c.s.vaultId,
-          ),
+      // An import names a denied row itself instead of failing the rows the server took.
+      const answered = await quiet(() =>
+        c.store.importDocs(
+          [
+            { itemId: c.there[0]!.itemId, doc: { ...DOC, name: "imported1" } },
+            { itemId: deniedId, doc: { ...DOC, name: "refused" } },
+            { itemId: c.there[1]!.itemId, doc: { ...DOC, name: "imported2" } },
+          ],
+          undefined,
+          c.s.vaultId,
         ),
       );
-      expect(e).toBeInstanceOf(ApiError);
-      expect([(e as ApiError).status, (e as ApiError).code]).toEqual([403, "denied"]);
+      expect(answered.taken).toEqual([c.there[0]!.itemId, c.there[1]!.itemId]);
+      expect(answered.refused).toEqual([deniedId]);
       vi.restoreAllMocks();
       if (queue) persisted();
       await quiet(() => c.store.sync());

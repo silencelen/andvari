@@ -1372,7 +1372,7 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
     ): Pair<VaultActionResult, AppendOutcome?> {
         val v = vault() ?: return VaultActionResult.STALE to null
         if (!byMove && vaultId != null && moveDeleteWaiting(v, vaultId)) return VaultActionResult.MOVE_DELETE_WAITING to null
-        if (app.content?.state?.removingLine != null) return VaultActionResult.REMOVING_COPY to null
+        removingCopy(v)?.let { return it to null }
         if (app.content.isNullOrStopped()) return stoppedAnswer(v) to null
         if (departing && vaultId != null) v.beforeDeparture(vaultId)
         // A lock during the append's waits: the log engine signed and sent nothing more, and the intent
@@ -1585,11 +1585,24 @@ internal class EngineSharedVaults(private val app: EngineAppApi) : SharedVaultsA
         return r
     }
 
+    /**
+     * A shared vault's change refused while this device's copy owes its removal to the server's rules (the content's
+     * state carries the removal's line): the refusal for why the removal waits. Null where no removal is owed.
+     */
+    private fun removingCopy(v: EngineVault): VaultActionResult? {
+        if (app.content?.state?.removingLine == null) return null
+        return when (v.wipeWait) {
+            io.silencelen.andvari.core.app.content.PolicyRemovalWait.RUNNING -> VaultActionResult.REMOVING_COPY
+            io.silencelen.andvari.core.app.content.PolicyRemovalWait.HELD -> VaultActionResult.REMOVING_COPY_HELD
+            io.silencelen.andvari.core.app.content.PolicyRemovalWait.UNCHECKED -> VaultActionResult.REMOVING_COPY_UNCHECKED
+        }
+    }
+
     private suspend fun answer(prompt: AccountPrompt.IncomingVault, accept: Boolean): VaultActionResult {
         val v = vault() ?: return VaultActionResult.STALE
         if (incoming[prompt.vaultId] !== prompt) return VaultActionResult.STALE
         val ask = adoptions[prompt.vaultId] as? Adoption.AskAccept ?: return VaultActionResult.STALE
-        if (app.content?.state?.removingLine != null) return VaultActionResult.REMOVING_COPY
+        removingCopy(v)?.let { return it }
         if (app.content.isNullOrStopped()) return stoppedAnswer(v)
         if (moveDeleteWaiting(v, prompt.vaultId)) return VaultActionResult.MOVE_DELETE_WAITING
         // A decline signs a `leave`: the item engine is told first, so the vault goes quietly.

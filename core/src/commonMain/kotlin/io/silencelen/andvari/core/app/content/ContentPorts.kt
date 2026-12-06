@@ -178,13 +178,15 @@ internal class ContentPorts(
             published()
         }
         var stopped: io.silencelen.andvari.core.client.items.ImportStopped? = null
+        // The planned items the server did not take, once every batch was answered: never counted as added.
+        var refused: Set<String> = emptySet()
         val r = try {
             source.importAll(plan.items, { done, total ->
                 if (csv === s) {
                     s.progress = ScanProgressView(done, total)
                     published()
                 }
-            }, vaultId) { stopped = it }
+            }, vaultId, onAnswered = { refused = it }) { stopped = it }
         } catch (e: io.silencelen.andvari.core.client.items.LockedBeforeKept) {
             // The screen has gone with the lock: the next unlock says how many were saved and how many were not.
             unkeptImport(e.kept, plan.items.size - e.kept)
@@ -218,9 +220,13 @@ internal class ContentPorts(
             else -> {
                 s.done = true
                 s.progress = null
+                // Only the rows the server took are added; the others are named, and kept on this device.
+                val taken = plan.items.filter { it.itemId !in refused }
+                s.taken = taken.size
+                s.refusedNames = plan.items.filter { it.itemId in refused }.map { it.doc.name }
                 // Every batch landed but the last pull got no answer: the list holds the items only after the next
                 // sync, and an import of the same file before then cannot see them and would add them again.
-                s.listedLater = plan.items.any { source.item(it.itemId) == null }
+                s.listedLater = taken.any { source.item(it.itemId) == null }
             }
         }
         return ActionResult.Ok

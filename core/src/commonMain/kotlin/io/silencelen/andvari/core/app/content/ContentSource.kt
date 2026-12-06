@@ -128,11 +128,16 @@ internal interface ContentSource {
     fun envelopes(): List<SyncItem>
     suspend fun breachRange(prefix: String): ItemResult<String>
     fun importProjections(vaultId: String?): ItemResult<CsvImport.ImportProjections>
-    /** [onStopped]: what an import that did not land whole came to, heard before the failure is answered. */
+    /**
+     * [onStopped]: what an import that did not land whole came to, heard before the failure is answered. [onAnswered]:
+     * once every batch was answered, the ids of the planned items the server did not take; the import's own report names
+     * them, so they raise no notice of their own ([io.silencelen.andvari.core.client.items.ItemEngine.importAll]).
+     */
     suspend fun importAll(
         items: List<CsvImport.PlannedItem>,
         onProgress: ((done: Int, total: Int) -> Unit)?,
         vaultId: String?,
+        onAnswered: (refused: Set<String>) -> Unit,
         onStopped: (io.silencelen.andvari.core.client.items.ImportStopped) -> Unit,
     ): ItemResult<Unit>
 
@@ -220,8 +225,9 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
         items: List<CsvImport.PlannedItem>,
         onProgress: ((done: Int, total: Int) -> Unit)?,
         vaultId: String?,
+        onAnswered: (refused: Set<String>) -> Unit,
         onStopped: (io.silencelen.andvari.core.client.items.ImportStopped) -> Unit,
-    ): ItemResult<Unit> = engine.importAll(items, onProgress, vaultId, onStopped)
+    ): ItemResult<Unit> = engine.importAll(items, onProgress, vaultId, onStopped, onAnswered)
     override fun quota(): QuotaUse? = engine.quota()
     override suspend fun roomFor(size: CopySize): ItemResult<QuotaRoom> = engine.roomFor(size)
     override fun importSize(items: List<CsvImport.PlannedItem>): CopySize = engine.importSize(items)

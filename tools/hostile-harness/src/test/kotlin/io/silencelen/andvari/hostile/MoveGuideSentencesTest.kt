@@ -9,6 +9,7 @@ import io.silencelen.andvari.core.client.MemoryDeviceState
 import io.silencelen.andvari.core.client.account.CardChangeResult
 import io.silencelen.andvari.core.client.devicelink.ExistingStep
 import io.silencelen.andvari.core.client.devicelink.NewStep
+import io.silencelen.andvari.core.client.link.CreateOutcome
 import io.silencelen.andvari.core.client.link.RecipientStep
 import io.silencelen.andvari.core.client.onboard.SignIn
 import io.silencelen.andvari.core.client.pin.CardStatus
@@ -267,5 +268,30 @@ class MoveGuideSentencesTest {
         Steps.registerThrough(n2, to, fresh, "bob@example.org", trustGate = true)
         assertNotNull(n2.session(to), "the new device is signed in at the new address")
         assertTrue(proxy.requests(WireRoute.REGISTER, "new", mark).isNotEmpty(), "the account was made at the new address")
+    }
+
+    /**
+     * An invitation the member at the old address makes between the signed move and the change of the server's setting
+     * names the old address, and a new device refuses it with the same six holds.
+     */
+    @Test fun aNewDeviceRefusesAnInvitationLinkThatNamesTheOldAddressOnceTheMoveIsSigned() = world {
+        val (oh, ah) = memberAtTheOldAddress()
+        val to = proxy.dial("new")
+        signTheMove(oh, to)
+
+        val stale = assertIs<CreateOutcome.Created>(ah.links.create("register", 3_600_000L, emptyList()), "the member makes an invitation").link.url
+        assertEquals(b64(origin), namedOrigin(stale), "the invitation names the old address")
+
+        val n1 = directDevice("n1")
+        val mark = proxy.mark()
+        val refused = assertIs<RecipientStep.OriginMismatch>(n1.links.open(stale, GateEntry.PASTE_INVITE), "the old invitation is refused")
+        assertEquals(origin, refused.dialedOrigin)
+        assertEquals(to, refused.cardOrigin)
+        assertEquals(PinState.None, n1.trust.pinState(origin), "nothing was pinned")
+        assertEquals(PinState.None, n1.trust.pinState(to))
+        assertNull(n1.session(origin))
+        assertNull(n1.session(to))
+        assertTrue(proxy.requests(WireRoute.REGISTER, since = mark).isEmpty(), "no account was made and nothing was claimed")
+        assertTrue(proxy.requests(tag = "new", since = mark).isEmpty(), "the new address was not dialed")
     }
 }

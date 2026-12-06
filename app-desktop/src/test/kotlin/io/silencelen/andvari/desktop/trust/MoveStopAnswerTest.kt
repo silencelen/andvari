@@ -51,6 +51,8 @@ class MoveStopAnswerTest {
         VaultActionResult.OUT_OF_SPACE to Under.SENTENCE,
         VaultActionResult.MOVE_DELETE_WAITING to Under.SENTENCE,
         VaultActionResult.REMOVING_COPY to Under.SENTENCE,
+        VaultActionResult.REMOVING_COPY_HELD to Under.SENTENCE,
+        VaultActionResult.REMOVING_COPY_UNCHECKED to Under.SENTENCE,
         VaultActionResult.OTHER_CHANGE_WAITS to Under.SENTENCE,
         VaultActionResult.SENT_PLACE_READ_FIRST to Under.SENTENCE,
         VaultActionResult.STALE to Under.TROUBLE,

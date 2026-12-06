@@ -162,20 +162,22 @@ class UseQueueReadRulesTest {
         assertEntryGoesAndSavesAreRead("u-smallest") { r, id -> sealRaw(r, useText(r, id, Long.MIN_VALUE)) }
     }
 
-    // A sign-out takes the waiting uses with the waiting saves (the `CaughtLoginsGo.ALL -> uses.clear()` line of the drop),
-    // another account's waiting use too, as a waiting save of another account goes.
-    @Test fun aSignOutTakesTheWaitingUsesAsItTakesTheWaitingSaves() = runBlocking<Unit> {
+    // A sign-out takes the account's own waiting uses with its own waiting saves (the `dropUses` filter of the drop);
+    // another account's waiting uses stay, as its waiting saves do, for its own next sign-in.
+    @Test fun aSignOutTakesTheAccountsOwnWaitingUsesAsItTakesItsWaitingSaves() = runBlocking<Unit> {
         val (r, id) = bed()
         opened(r)
-        // Entries of another account, which no read of this account's takes, so that only the sign-out can empty them.
+        // Entries of another account, which no read of this account's takes, so that only a sign-out could empty them.
         assertTrue(plant(r, id, r.clocks.wall, keyOf(r, otherAccount)))
         assertTrue(plant(r, id, r.clocks.wall, keyOf(r, "0b0b0b0b-0000-4000-8000-0000000000fd")))
+        val others = r.uses.map.keys.toSet()
+        assertTrue(plant(r, id, r.clocks.wall))
         r.queue.map["s-waiting"] = sealRaw(r, "x")
-        assertEquals(2, r.uses.map.size)
+        assertEquals(3, r.uses.map.size)
         val out = r.app.signOut()
         if (out == PlainResult.UNSENT_NOT_CONFIRMED) assertEquals(PlainResult.DONE, r.app.signOutConfirmed(assertNotNull(r.app.signOutCheck())))
-        assertTrue(r.uses.map.isEmpty(), "the waiting uses went: ${r.uses.map.keys}")
-        assertTrue(r.queue.map.isEmpty(), "the waiting saves went: ${r.queue.map.keys}")
+        assertEquals(others, r.uses.map.keys.toSet(), "the account's own use went, the other accounts' wait")
+        assertTrue("s-waiting" !in r.queue.map, "the account's own waiting save went: ${r.queue.map.keys}")
     }
 
     // The account's end takes that account's uses only (the `dropUses` filter of the drop): another account's wait.
@@ -209,7 +211,7 @@ class UseQueueReadRulesTest {
         assertEquals(1, r.queue.map.size, "the waiting save stays")
         assertNotNull(r.queue.publication(), "the key stays published")
         // And a sign-out of the same stores does take them, so the case above does not pass for want of a wipe.
-        stores.drop(key.origin, key.userId, CopyDeletion.SIGNED_OUT, CaughtLoginsGo.ALL)
+        stores.drop(key.origin, key.userId, CopyDeletion.SIGNED_OUT, CaughtLoginsGo.THE_ACCOUNTS)
         assertTrue(r.uses.map.isEmpty())
         assertTrue(r.queue.map.isEmpty())
     }

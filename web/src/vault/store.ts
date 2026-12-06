@@ -48,7 +48,7 @@ import { VAULT_META_MOVE_OF } from "./logstore";
 import type { VaultState } from "../crypto/trust/vaultlog";
 import { heldRowKey, NullCache, type PullBatch, type QueuedPreEdit, readWaiting, type VaultCache } from "./idbcache";
 import { SessionClosedError, type SessionFence } from "./sessionfence";
-import { CopyBeingRemovedError, copyIsBeingRemoved, copyRemovalBlocked } from "./policywipe";
+import { type CopyBeingRemovedError, copyIsBeingRemoved, copyRemovalRefusal } from "./policywipe";
 import { counterJumped, markRestoreStop, restoreStopped } from "./restorestop";
 
 /**
@@ -126,6 +126,15 @@ function canonicalJson(v: unknown): string {
       .join(",")}}`;
   }
   return JSON.stringify(v) ?? "null";
+}
+
+/**
+ * What the server answered for an import's rows ({@link VaultStore.importDocs}), in the plan's order: the item ids of the
+ * rows it took, and of the rows it did not take (rejected for good, or denied).
+ */
+export interface ImportAnswered {
+  taken: string[];
+  refused: string[];
 }
 
 /** Minimal identity of an item we hold the vault key for but could not decrypt —
@@ -1190,7 +1199,7 @@ export class VaultStore {
    * in the same browser goes on as before, until its own policy read removes its copy.
    */
   private refuseWhileCopyIsRemoved(): void {
-    if (this.copyBeingRemoved()) throw new CopyBeingRemovedError(copyRemovalBlocked(this.account.userId));
+    if (this.copyBeingRemoved()) throw copyRemovalRefusal(this.account.userId);
   }
 
   /** While the copy is being removed, its queue is the policy's one attempt's to send: the store's drain stays out. */
@@ -5267,6 +5276,7 @@ export class VaultStore {
           username: it.doc.login?.username ?? "",
           password: it.doc.login?.password ?? "",
           totp: it.doc.login?.totp ?? null,
+          notes: it.doc.notes ?? "",
         });
       } else if (it.doc.type === "note") {
         notes.push({ name: it.doc.name, notes: it.doc.notes ?? "" });
@@ -5286,7 +5296,7 @@ export class VaultStore {
     items: { itemId: string; doc: ItemDoc }[],
     onProgress?: (done: number, total: number) => void,
     destinationVaultId?: string,
-  ): Promise<void> {
+  ): Promise<ImportAnswered> {
     this.assertWritable();
     if (await this.restoreStopMarked()) this.assertWritable(); // another tab's stop, where only the copy keeps its mark
     const vaultId = destinationVaultId ?? this.personalVaultOrRefuse();
@@ -5318,13 +5328,23 @@ export class VaultStore {
       const room = quotaRoom(this.lastQuota, copySize(fresh.reduce((sum, m) => sum + (m.item?.blob.length ?? 0), 0), fresh.length));
       if (room.kind === "short") throw new QuotaShortError(room.limits);
     }
+    // A row the server did not take (rejected for good, or denied) is not counted as added: the import's own message
+    // names it, so it raises no notice of an offline change and fails none of the rows the server took.
+    const refused = new Set<string>();
+    const taken = new Set<string>();
     for (let start = 0; start < mutations.length; start += VaultStore.SERVER_BATCH_MAX) {
       const chunk = mutations.slice(start, start + VaultStore.SERVER_BATCH_MAX);
-      await this.push(chunk);
-      done += chunk.length;
+      const answer = await this.pushReading(chunk);
+      for (const id of answer.refused) refused.add(id);
+      for (const r of answer.resp.results) if (!refused.has(r.mutationId)) taken.add(r.mutationId);
+      done = taken.size;
       onProgress?.(done, total);
     }
     await this.sync();
+    return {
+      taken: mutations.filter((m) => taken.has(m.mutationId)).map((m) => m.itemId),
+      refused: mutations.filter((m) => refused.has(m.mutationId)).map((m) => m.itemId),
+    };
   }
 
   /** Fetch + decrypt one attachment blob (24-byte secretstream header ‖ chunks). */
@@ -7308,20 +7328,30 @@ export class VaultStore {
    * since the server took the change that displaced it. A denied change then throws, as it always has.
    */
   private async push(mutations: Mutation[]): Promise<PushResponse> {
-    const { resp, displaced, denied } = await this.sendCollectingDisplaced(mutations);
-    const copies: Mutation[] = [];
-    await this.keepConflictCopies(displaced, copies);
-    await this.sendQueuedCopies(copies);
-    await this.makeHeldConflictCopies();
+    const { resp, denied } = await this.pushReading(mutations);
     if (denied) throw new ApiError(403, "denied", "write denied");
     return resp;
   }
 
   /**
-   * Sends [mutations] and reads the whole answer: the values their conflicts displaced, and whether any was denied.
-   * Throws only where the send itself fails.
+   * [push] that throws for no denial: it answers the server's answer, whether any row was denied, and the ids of the rows
+   * the server did not take (denied, or rejected for good), for a caller that says those itself.
    */
-  private async sendCollectingDisplaced(mutations: Mutation[]): Promise<{ resp: PushResponse; displaced: Displaced[]; denied: boolean }> {
+  private async pushReading(mutations: Mutation[]): Promise<{ resp: PushResponse; denied: boolean; refused: string[] }> {
+    const { resp, displaced, denied, refused } = await this.sendCollectingDisplaced(mutations);
+    const copies: Mutation[] = [];
+    await this.keepConflictCopies(displaced, copies);
+    await this.sendQueuedCopies(copies);
+    await this.makeHeldConflictCopies();
+    return { resp, denied, refused };
+  }
+
+  /**
+   * Sends [mutations] and reads the whole answer: the values their conflicts displaced, whether any was denied, and the
+   * mutation ids of the rows the server did not take (denied, or rejected for good). Throws only where the send itself
+   * fails.
+   */
+  private async sendCollectingDisplaced(mutations: Mutation[]): Promise<{ resp: PushResponse; displaced: Displaced[]; denied: boolean; refused: string[] }> {
     const resp = await this.sendItemChanges(mutations);
     // PDD-1: on a conflicting PUT the server keeps OUR value live (LWW) and returns the
     // DISPLACED (losing) version as serverItem. The copy is made from THAT — the pull side
@@ -7333,10 +7363,16 @@ export class VaultStore {
     // spurious duplicate of the still-live item.
     const byId = new Map(mutations.map((m) => [m.mutationId, m]));
     const displaced: Displaced[] = [];
+    const refused: string[] = [];
     let denied = false;
     for (const r of resp.results) {
       if (r.status === "denied") {
         denied = true;
+        refused.push(r.mutationId);
+        continue;
+      }
+      if (r.status === "rejected") {
+        refused.push(r.mutationId);
         continue;
       }
       const m = byId.get(r.mutationId);
@@ -7349,6 +7385,6 @@ export class VaultStore {
         if (d !== null) displaced.push({ ...d, put: m });
       }
     }
-    return { resp, displaced, denied };
+    return { resp, displaced, denied, refused };
   }
 }

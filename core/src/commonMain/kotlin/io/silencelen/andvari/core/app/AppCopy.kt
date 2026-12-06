@@ -1301,6 +1301,15 @@ enum class CopyKey(
     CAPTURES_UNREADABLE_REMOVED("andvari couldn't open some logins it caught on this phone, so it removed them. Save them again if you need them."),
 
     /**
+     * The content's notice: one login andvari caught, read and opened, was removed because it waited
+     * [SaveQueue.MAX_AGE_MS] from its capture unsaved (in place of [CAPTURES_UNREADABLE_REMOVED_ONE] for that one).
+     */
+    CAPTURES_TOO_OLD_REMOVED_ONE("1 login from autofill wasn't saved within 30 days, so andvari removed it. If you still need it, sign in to that site again and save it then."),
+
+    /** As [CAPTURES_TOO_OLD_REMOVED_ONE], {0} of them. */
+    CAPTURES_TOO_OLD_REMOVED_MANY("{0} logins from autofill weren't saved within 30 days, so andvari removed them. If you still need them, sign in to those sites again and save them then."),
+
+    /**
      * A change the person makes while this device's copy is being removed for the policy (the content's refusal): it
      * was not made, why, and to make it again in a moment. What the person typed stays on the screen.
      */
@@ -1311,6 +1320,28 @@ enum class CopyKey(
      * be, for as long as this device's copy is being removed for the policy. Not a refusal: nothing was asked for.
      */
     POLICY_COPY_BEING_REMOVED("andvari is removing this device's copy of your vault, because your server doesn't allow a copy on devices. What was waiting here is sent first. You can make changes again in a moment."),
+
+    /**
+     * [io.silencelen.andvari.core.app.content.ContentState.removingLine] while the removal's one try waits for the
+     * server's card to verify: nothing is counted or removed until then, however long; the copy stays readable and closed
+     * for changes. Once the card verifies, the rules are read again, and only rules that still forbid the copy make the
+     * try, the removal and the notice.
+     */
+    POLICY_COPY_REMOVAL_HELD("Your server's rules say this device can't keep a copy of your vault, but andvari couldn't confirm this server is genuine, so it hasn't removed the copy. You can read and copy what's here but can't change it; once the server's confirmed, if its rules still say so, andvari sends what's waiting here, removes the copy and tells you what happened to changes that hadn't synced."),
+
+    /**
+     * [io.silencelen.andvari.core.app.content.ContentState.removingLine] while the removal waits because its run could
+     * not finish checking with the server (its read of the rules got no answer, the copy's stop could not be read, or the
+     * jump of the server's counter could not be told): nothing is sent, counted or removed; it is tried again at the next
+     * opening, start, or read of the rules.
+     */
+    POLICY_COPY_REMOVAL_UNCHECKED("Your server's rules say this device can't keep a copy of your vault, but andvari couldn't finish checking with the server, so it hasn't removed the copy yet. You can read and copy what's here but can't change it, and andvari tries again the next time you open your vault."),
+
+    /** A change the person makes while the removal waits for the server's card ([POLICY_COPY_REMOVAL_HELD]): not made. */
+    SAVE_COPY_REMOVAL_HELD("This change wasn't made: your server's rules say this device can't keep a copy of your vault, but andvari couldn't confirm this server is genuine, so the copy stays here, closed for changes. You can still read and copy what's here."),
+
+    /** A change the person makes while the removal waits to check with the server ([POLICY_COPY_REMOVAL_UNCHECKED]): not made. */
+    SAVE_COPY_REMOVAL_UNCHECKED("This change wasn't made: your server's rules say this device can't keep a copy of your vault, but andvari couldn't finish checking with the server, so the copy stays here, closed for changes. You can still read and copy what's here."),
 
     /**
      * A save that was already in this device's copy when its removal began (the policy's one try sends it): it is not
@@ -1757,6 +1788,15 @@ enum class CopyKey(
 
     /** [IMPORT_DONE_LISTED_LATER] for one item: {0} the vault. */
     IMPORT_DONE_LISTED_LATER_ONE("Added 1 item to “{0}”. It shows in the list after the next sync: don't import the file again before then, or it's added twice. Once it shows, delete the CSV file: it holds your passwords in plain text."),
+
+    /**
+     * [IMPORT_DONE_LISTED_LATER] for an import the server took only part of: {0} how many it took (2 or more), {1} the
+     * vault. The line of the rows it didn't accept follows, with the advice to delete the file.
+     */
+    IMPORT_DONE_LISTED_LATER_SOME_REFUSED("Added {0} items to “{1}”. Don't import the file again before they show after the next sync, or they're added twice."),
+
+    /** [IMPORT_DONE_LISTED_LATER_SOME_REFUSED] for one item taken: {0} the vault. */
+    IMPORT_DONE_LISTED_LATER_SOME_REFUSED_ONE("Added 1 item to “{0}”. Don't import the file again before it shows after the next sync, or it's added twice."),
 
     /** An import cut short on a copy kept at rest because the server ended the session: one item kept here, sent at the next sign-in. */
     IMPORT_KEPT_UNTIL_SIGN_IN_ONE("1 imported item is kept on this device. The server ended this session, so it's sent when you sign in again."),

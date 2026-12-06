@@ -175,6 +175,13 @@ object ContentCopy {
         return if (n == 1) fillNames(CopyKey.IMPORT_DONE_LISTED_LATER_ONE, into) else fillNames(CopyKey.IMPORT_DONE_LISTED_LATER, number(n), into)
     }
 
+    /** [importDoneListedLater] for an import the server took only part of: [n] the rows it took; the refused rows' line follows. */
+    fun importDoneListedLaterSomeRefused(n: Int, vault: String): String {
+        val into = if (vault.isBlank()) Slot("a vault", named = false) else Slot(vault, named = true)
+        return if (n == 1) fillNames(CopyKey.IMPORT_DONE_LISTED_LATER_SOME_REFUSED_ONE, into)
+        else fillNames(CopyKey.IMPORT_DONE_LISTED_LATER_SOME_REFUSED, number(n), into)
+    }
+
     /** An import cut short whose [kept] items wait on this device, sent later as [how] says ([Written.keptFor]). */
     fun importKept(kept: Int, how: io.silencelen.andvari.core.client.items.Written): String =
         if (how == io.silencelen.andvari.core.client.items.Written.KEPT_SESSION_ENDED) counted(kept, CopyKey.IMPORT_KEPT_UNTIL_SIGN_IN_ONE, CopyKey.IMPORT_KEPT_UNTIL_SIGN_IN_MANY)
@@ -405,6 +412,32 @@ object ContentCopy {
     /** NEW (placeholder). The state's line while this device's copy is being removed for the server's policy (not a refusal). */
     val REMOVING_LINE: String get() = fillNames(CopyKey.POLICY_COPY_BEING_REMOVED)
 
+    /** The state's line while the removal's one try waits for the server's card to verify. */
+    val REMOVAL_HELD_LINE: String get() = fillNames(CopyKey.POLICY_COPY_REMOVAL_HELD)
+
+    /** The state's line while the removal waits because its run could not finish checking with the server. */
+    val REMOVAL_UNCHECKED_LINE: String get() = fillNames(CopyKey.POLICY_COPY_REMOVAL_UNCHECKED)
+
+    /** A change refused while the removal's one try waits for the server's card. */
+    val COPY_REMOVAL_HELD: String get() = fillNames(CopyKey.SAVE_COPY_REMOVAL_HELD)
+
+    /** A change refused while the removal waits to check with the server. */
+    val COPY_REMOVAL_UNCHECKED: String get() = fillNames(CopyKey.SAVE_COPY_REMOVAL_UNCHECKED)
+
+    /** The state's line of a removal owed for the server's policy, by why it waits. */
+    fun removingLine(wait: PolicyRemovalWait): String = when (wait) {
+        PolicyRemovalWait.RUNNING -> REMOVING_LINE
+        PolicyRemovalWait.HELD -> REMOVAL_HELD_LINE
+        PolicyRemovalWait.UNCHECKED -> REMOVAL_UNCHECKED_LINE
+    }
+
+    /** A change refused while a removal for the server's policy is owed, by why it waits. */
+    fun removalRefusal(wait: PolicyRemovalWait): String = when (wait) {
+        PolicyRemovalWait.RUNNING -> COPY_BEING_REMOVED
+        PolicyRemovalWait.HELD -> COPY_REMOVAL_HELD
+        PolicyRemovalWait.UNCHECKED -> COPY_REMOVAL_UNCHECKED
+    }
+
     /** NEW (placeholder). A save already in the copy when its removal began: the policy's one try sends it (not "not made"). */
     val IN_POLICY_ATTEMPT: String get() = fillNames(CopyKey.SAVE_IN_POLICY_ATTEMPT)
 
@@ -415,6 +448,9 @@ object ContentCopy {
     fun capturesUnreadable(n: Int): String =
         if (n < 1) fillNames(CopyKey.CAPTURES_UNREADABLE_REMOVED)
         else counted(n, CopyKey.CAPTURES_UNREADABLE_REMOVED_ONE, CopyKey.CAPTURES_UNREADABLE_REMOVED_MANY)
+
+    /** Caught logins removed because they waited 30 days unsaved: [n] of them (n of 1 or more). */
+    fun capturesTooOld(n: Int): String = counted(n, CopyKey.CAPTURES_TOO_OLD_REMOVED_ONE, CopyKey.CAPTURES_TOO_OLD_REMOVED_MANY)
 
     /** NEW (placeholder). The reason a kept save is let go when a file set aside for it is no longer on this device. */
     val KEPT_FILE_NOT_ON_DEVICE: String get() = fillNames(CopyKey.KEPT_FILE_NOT_ON_DEVICE)

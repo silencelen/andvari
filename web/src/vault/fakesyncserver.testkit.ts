@@ -85,6 +85,10 @@ export class FakeSyncServer {
   writes: string[] = [];
   /** How many sync requests were received (each `GET /sync`, a 410's refetch included). */
   syncs = 0;
+  /** A row this answers a reason for is answered `rejected` with it (the server refuses that row for good). */
+  rejectRow: ((m: Mutation) => string | null) | null = null;
+  /** A row this answers true for is answered `denied`. */
+  denyRow: ((m: Mutation) => boolean) | null = null;
   /** Awaited as a push arrives, before it is taken (a test looks at a browser while its push is on its way). */
   beforePush: (() => Promise<void>) | null = null;
   /**
@@ -207,8 +211,13 @@ export class FakeSyncServer {
             results.push(done);
             continue;
           }
-          if (!s.canWrite(userId, m.vaultId)) {
+          if (!s.canWrite(userId, m.vaultId) || s.denyRow?.(m) === true) {
             results.push({ mutationId: m.mutationId, status: "denied" });
+            continue;
+          }
+          const reason = s.rejectRow?.(m) ?? null;
+          if (reason !== null) {
+            results.push({ mutationId: m.mutationId, status: "rejected", reason });
             continue;
           }
           const prev = s.items.get(m.itemId);

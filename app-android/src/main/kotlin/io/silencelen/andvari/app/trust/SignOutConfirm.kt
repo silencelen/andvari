@@ -244,9 +244,31 @@ internal fun unopenableAnswers(check: SignOutCheck?): List<CopyLine> = listOfNot
 internal fun phoneHoldsCaughtLogins(context: android.content.Context): Boolean =
     runCatching { TrustSeam.saveQueue(context).entries().isNotEmpty() }.getOrDefault(false)
 
-/** The line that says where caught logins stand: only over a stopped copy (the backup line is there) that holds one. */
-internal fun caughtLoginsLines(check: SignOutCheck?, queueHoldsEntry: Boolean): List<UiText> =
-    if (queueHoldsEntry && restoredLines(check).isNotEmpty()) listOf(UiText.ph(Placeholder.SIGN_OUT_CAUGHT_LOGINS_KEPT)) else emptyList()
+/**
+ * How many logins autofill caught for the account of [check] wait in [queue] ([SignOutCheck.caughtLoginsWaiting]): null
+ * when the queue cannot be read now; 0 without a check.
+ */
+internal fun caughtLoginsWaiting(queue: io.silencelen.andvari.core.app.SaveQueueStore, check: SignOutCheck?): Int? =
+    if (check == null) 0 else check.caughtLoginsWaiting(queue)
+
+/** [caughtLoginsWaiting] in this phone's queue; null when it cannot be opened or read. */
+internal fun phoneCaughtLoginsWaiting(context: android.content.Context, check: SignOutCheck?): Int? =
+    runCatching { caughtLoginsWaiting(TrustSeam.saveQueue(context), check) }.getOrNull()
+
+/**
+ * The line that says where caught logins stand. Over a stopped copy (its sign-out keeps every caught login): only where
+ * the backup line is there and the phone holds one ([queueHoldsEntry]), that they stay. Over any other copy the sign-out
+ * deletes this account's own ([own] of them, null where that can't be told): how many are lost, or that it can't be told;
+ * nothing where none of its own waits.
+ */
+internal fun caughtLoginsLines(check: SignOutCheck?, queueHoldsEntry: Boolean, own: Int?): List<UiText> = when {
+    check == null -> emptyList()
+    check.restoredStop -> if (queueHoldsEntry && restoredLines(check).isNotEmpty()) listOf(UiText.ph(Placeholder.SIGN_OUT_CAUGHT_LOGINS_KEPT)) else emptyList()
+    own == null -> listOf(UiText.ph(Placeholder.SIGN_OUT_CAUGHT_LOGINS_UNKNOWN))
+    own == 0 -> emptyList()
+    own == 1 -> listOf(UiText.ph(Placeholder.SIGN_OUT_CAUGHT_LOGINS_LOST_ONE))
+    else -> listOf(UiText.ph(Placeholder.SIGN_OUT_CAUGHT_LOGINS_LOST_MANY, own.toString()))
+}
 
 /** What "try sending them first" answered, said inside the confirmation; null when it sent everything. */
 internal fun sendAnswerWords(r: SendFirstResult?): UiText? = r?.let { UiText.forResult(it, 0) }
@@ -296,7 +318,8 @@ internal fun SignOutConfirm(ask: SignOutAsk, s: AppSnapshot, title: UiText, warn
                     if (backup != null && ask.offersBackup) {
                         Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !s.busy) { ask.backupFirst { backup.export(ExportKind.BACKUP) } }
                     }
-                    for (line in caughtLoginsLines(ask.check, phoneHoldsCaughtLogins(androidx.compose.ui.platform.LocalContext.current))) Say(line)
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    for (line in caughtLoginsLines(ask.check, phoneHoldsCaughtLogins(context), phoneCaughtLoginsWaiting(context, ask.check))) Say(line)
                     body?.let { Say(it) }
                     warning?.let { Say(it, color = MaterialTheme.colorScheme.error) }
                     UnsentLines(ask, s)

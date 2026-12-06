@@ -48,7 +48,7 @@ describe("the import's report across a removal", () => {
     await click([...screen.page.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Import")!);
     const fileInput = [...screen.page.querySelectorAll("input")].find((i) => i.type === "file" && i.getAttribute("aria-label") !== "Attach files")!;
     // One row is the gate as the vault holds it (the report says it is already there); one is new.
-    const csv = `name,url,username,password\n${GATE.name},${GATE.login!.uris![0]},${GATE.login!.username},${GATE.login!.password}\nImported row,https://row.example.org,row-user,row-pw-61\n`;
+    const csv = `name,url,username,password,note\n${GATE.name},${GATE.login!.uris![0]},${GATE.login!.username},${GATE.login!.password},${GATE.notes}\nImported row,https://row.example.org,row-user,row-pw-61,\n`;
     await pick(screen, fileInput as HTMLInputElement, "browser.csv", csv);
     const select = [...screen.page.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === old)) as HTMLSelectElement | undefined;
     expect(select, screen.text()).toBeDefined();

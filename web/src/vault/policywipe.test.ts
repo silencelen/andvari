@@ -17,6 +17,9 @@ import {
   policyWipeText,
 } from "../ui/copy";
 import { applyOrgOfflineCachePolicy, setOfflineCopyEnabled, unsentChangeCount, wipeLocalAccountState, wipeVaultCache } from "../ui/session";
+// Loaded with the file, before any case's time starts: its first load prepares a large set of modules (about a second
+// here, several on a busy host), which a case's own import after vi.resetModules then only runs again.
+import "../ui/opensession";
 import { openVaultCache, vaultDbName } from "./idbcache";
 import { VaultLogStore } from "./logstore";
 import { initSodium } from "../crypto/sodium";

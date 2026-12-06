@@ -420,7 +420,7 @@ class ContentStores(
      * and for such a policy a holder an opening in memory made beside the records at rest ([Held.beside]) stays as well.
      * [caught] null leaves the extensions' queue as it is, its key too (the person stays signed in).
      */
-    fun drop(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo? = CaughtLoginsGo.ALL): Unit = drop(origin, userId, why, caught, memoryToo = true)
+    fun drop(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo? = CaughtLoginsGo.THE_ACCOUNTS): Unit = drop(origin, userId, why, caught, memoryToo = true)
 
     /**
      * The wipe of a copy counted earlier, for a policy that forbids an offline copy: what [disk] holds of [userId] at
@@ -704,7 +704,7 @@ enum class CaughtLoginsGo {
 
     /**
      * The entries of the account that goes; another account's stay, sealed, for its next sign-in, and the key goes only
-     * where it is the going account's own (a deletion the server confirmed, the forgetting of an earlier account).
+     * where it is the going account's own (a sign-out, a deletion the server confirmed, the forgetting of an earlier account).
      */
     THE_ACCOUNTS,
 

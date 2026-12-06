@@ -1,10 +1,14 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
+import type { ItemDoc } from "../api/types";
 import { KdfPolicyError, WEAK_KDF_MESSAGE } from "../crypto/keys";
+import { initSodium } from "../crypto/sodium";
+import { ALICE, browser, FakeSyncServer, person } from "../vault/fakesyncserver.testkit";
+import { IMPORT_REFUSED_BUCKET } from "./copy";
 import { NetworkError } from "./errors";
-import { importPushOutcome } from "./Vault";
+import { importFinishedText, importPushOutcome } from "./Vault";
 
 /**
  * ux-error--1 (polish audit 2026-07-27): every import PUSH failure collapsed into ONE retryable
@@ -85,5 +89,65 @@ describe("the Retry button is gated on the outcome, not merely on there being an
     // …and the terminal arm's button is the exit (onDone, so landed rows show), not a retry.
     expect(vaultTsx.slice(fatalArm, retryArm)).toContain("onClick={onDone}");
     expect(vaultTsx.slice(fatalArm, retryArm)).not.toContain("runImport");
+  });
+});
+
+describe("an import the server took only part of", () => {
+  beforeAll(async () => {
+    await initSodium();
+  });
+
+  /** An import of three notes into [who]'s personal vault, the server refusing or denying the rows the test names. */
+  async function threeRows(refuse: number[], deny: number[] = []) {
+    const server = new FakeSyncServer();
+    const who = await browser(server, person(ALICE), []);
+    const items = ["Site 1", "Site 2", "Site 3"].map((name) => ({ itemId: crypto.randomUUID() as string, doc: { type: "note", name } as ItemDoc }));
+    const refusedIds = refuse.map((i) => items[i]!.itemId);
+    const deniedIds = deny.map((i) => items[i]!.itemId);
+    server.rejectRow = (m) => (refusedIds.includes(m.itemId) ? "item_attachment_quota" : null);
+    server.denyRow = (m) => deniedIds.includes(m.itemId);
+    const outcome = await who.store.importDocs(items);
+    const stored = items.filter((it) => server.items.has(it.itemId)).map((it) => it.doc.name);
+    return { who, items, outcome, stored };
+  }
+
+  it("a row the server refuses is not counted as added, is named, and raises no notice of an offline change", async () => {
+    const { who, items, outcome, stored } = await threeRows([1]);
+    expect(stored).toEqual(["Site 1", "Site 3"]);
+    expect(outcome.taken).toEqual([items[0]!.itemId, items[2]!.itemId]);
+    expect(outcome.refused).toEqual([items[1]!.itemId]);
+    expect(who.store.notices().some((n) => n.kind === "write-rejected")).toBe(false);
+    expect(importFinishedText(outcome.taken.length, outcome.refused.length, "your personal vault", "notes.csv")).toBe(
+      "Added 2 items to your personal vault. The server didn't accept 1 row, so it wasn't added. Check it in notes.csv and add it by hand if you need it, then delete notes.csv and empty your trash.",
+    );
+  });
+
+  it("an import whose every row the server refuses says no items were added", async () => {
+    const { outcome, stored } = await threeRows([0, 1, 2]);
+    expect(stored).toEqual([]);
+    expect(outcome.taken).toEqual([]);
+    expect(outcome.refused.length).toBe(3);
+    expect(importFinishedText(0, 3, "“Family” (shared)", "the CSV file")).toBe(
+      "No items were added to “Family” (shared). The server didn't accept 3 rows, so they weren't added. Check them in the CSV file and add what you need by hand, then delete the CSV file and empty your trash.",
+    );
+    expect(importFinishedText(1, 2, "your personal vault", "the CSV file")).toBe(
+      "Added 1 item to your personal vault. The server didn't accept 2 rows, so they weren't added. Check them in the CSV file and add what you need by hand, then delete the CSV file and empty your trash.",
+    );
+  });
+
+  it("a row the server denies is not counted as added, and is named", async () => {
+    const { items, outcome, stored } = await threeRows([], [2]);
+    expect(stored).toEqual(["Site 1", "Site 2"]);
+    expect(outcome.taken.length).toBe(2);
+    expect(outcome.refused).toEqual([items[2]!.itemId]);
+  });
+
+  it("the finished screen counts only the rows the server took and lists the refused ones there alone", () => {
+    const vaultTsx = readFileSync(here("./Vault.tsx"), "utf8");
+    expect(IMPORT_REFUSED_BUCKET).toBe("Not accepted by the server, so not imported:");
+    const finished = vaultTsx.slice(vaultTsx.indexOf("finished && report ? ("), vaultTsx.indexOf(") : planned && report ? ("));
+    expect(finished).toContain("<ReportTiles report={report} done taken={taken}");
+    expect(finished).toContain("refused={refusedNames}");
+    expect(vaultTsx).toContain("tone-good\">{taken ?? report.imported}");
   });
 });

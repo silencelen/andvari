@@ -414,6 +414,88 @@ describe("vault-aware plan (F75 rules, A7)", () => {
   });
 });
 
+describe("a row that differs only in its name or notes is kept, never merged or skipped", () => {
+  const chrome = (rows: string) => parseCsvImport(utf8(`name,url,username,password,note\n${rows}`));
+  const vaultLogin = (name: string, uris: string[], notes: string): ImportProjections => ({
+    logins: [{ name, uris, username: "u", password: "p", totp: null, notes }],
+    notes: [],
+    names: [name],
+  });
+  let seq = 0;
+  const id = () => `id-${seq++}`;
+
+  it("two file rows equal but for notes are both planned", () => {
+    const plan = planImport(chrome("A,https://a.test,u,p,first\nA,https://a.test,u,p,second\n"), NO_VAULT, id);
+    expect(plan.items.map((i) => i.doc.name)).toEqual(["A", "A (2)"]);
+    expect(plan.items.map((i) => i.doc.notes)).toEqual(["first", "second"]);
+    expect(plan.report.collapsed).toBe(0);
+    expect(plan.report.flagged).toEqual(["A (2)"]);
+  });
+  it("two file rows equal but for a custom field (folded into the notes) are both planned", () => {
+    const bw = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n";
+    const plan = planImport(
+      parseCsvImport(utf8(`${bw},,login,A,,PIN: 1,0,https://a.test,u,p,\n,,login,A,,PIN: 2,0,https://a.test,u,p,\n`)),
+      NO_VAULT,
+      id,
+    );
+    expect(plan.items.length).toBe(2);
+    expect(plan.report.collapsed).toBe(0);
+  });
+  it("two file rows equal but for the name are both planned under their own names", () => {
+    const plan = planImport(chrome("Work,https://a.test,u,p,n\nHome,https://a.test,u,p,n\n"), NO_VAULT, id);
+    expect(plan.items.map((i) => i.doc.name)).toEqual(["Work", "Home"]);
+    expect(plan.report.collapsed).toBe(0);
+    expect(plan.report.flagged).toEqual([]);
+  });
+  it("two truly equal file rows are merged and counted", () => {
+    const plan = planImport(chrome("A,https://a.test,u,p,n\nA,https://a.test,u,p,n\n"), NO_VAULT, id);
+    expect(plan.items.length).toBe(1);
+    expect(plan.report.collapsed).toBe(1);
+    expect(plan.report.flagged).toEqual([]);
+  });
+  it("a vault item equal but for notes: the row is imported renamed", () => {
+    const plan = planImport(chrome("A,https://a.test,u,p,new text\n"), vaultLogin("A", ["https://a.test"], "old text"), id);
+    expect(plan.items.map((i) => i.doc.name)).toEqual(["A (2)"]);
+    expect(plan.items[0]!.doc.notes).toBe("new text");
+    expect(plan.report.alreadyInVault).toEqual([]);
+    expect(plan.report.flagged).toEqual(["A (2)"]);
+    expect(plan.report.passwordDiffers).toEqual([]);
+    expect(plan.report.totpDiffers).toEqual([]);
+  });
+  it("a vault item equal but for the name: the row is imported under its own name", () => {
+    const plan = planImport(chrome("Home,https://a.test,u,p,n\n"), vaultLogin("Work", ["https://a.test"], "n"), id);
+    expect(plan.items.map((i) => i.doc.name)).toEqual(["Home"]);
+    expect(plan.report.alreadyInVault).toEqual([]);
+    expect(plan.report.flagged).toEqual([]);
+    expect(plan.report.totpDiffers).toEqual([]);
+  });
+  it("a truly equal vault item still skips the row", () => {
+    const plan = planImport(chrome("A,https://a.test,u,p,n\n"), vaultLogin("A", ["https://a.test"], "n"), id);
+    expect(plan.items.length).toBe(0);
+    expect(plan.report.alreadyInVault).toEqual(["A"]);
+  });
+  it("importing the same file twice adds nothing the second time, renamed rows included", () => {
+    const csv = "A,https://a.test,u,p,first\nA,https://a.test,u,p,second\nHome,https://a.test,u,p,first\n";
+    const first = planImport(chrome(csv), NO_VAULT, id);
+    expect(first.items.length).toBe(3);
+    const vault: ImportProjections = {
+      logins: first.items.map((i) => ({
+        name: i.doc.name,
+        uris: i.doc.login?.uris ?? [],
+        username: i.doc.login?.username ?? "",
+        password: i.doc.login?.password ?? "",
+        totp: i.doc.login?.totp ?? null,
+        notes: i.doc.notes ?? "",
+      })),
+      notes: [],
+      names: first.items.map((i) => i.doc.name),
+    };
+    const again = planImport(chrome(csv), vault, id);
+    expect(again.items.length).toBe(0);
+    expect(again.report.alreadyInVault).toEqual(["A", "A", "Home"]);
+  });
+});
+
 describe("totp differentiates exact dupes (review finding)", () => {
   it("keeps two rows that differ only by totp; collapses a true exact repeat", () => {
     const two = planImport(

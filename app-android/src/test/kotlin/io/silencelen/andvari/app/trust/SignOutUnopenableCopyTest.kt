@@ -93,7 +93,7 @@ class SignOutUnopenableCopyTest {
         assertEquals(listOf(CopyKey.SIGN_OUT_COPY_UNOPENABLE), keys(unopenableLines(check)))
         assertEquals(listOf(CopyKey.SIGN_OUT_UNOPENABLE_TRY_AGAIN, CopyKey.SIGN_OUT_UNOPENABLE_DELETE), keys(unopenableAnswers(check)))
         assertEquals(emptyList(), restoredLines(check))
-        assertEquals(emptyList(), caughtLoginsLines(check, true))
+        assertEquals(emptyList(), caughtLoginsLines(check, true, 0))
         assertFalse(ask.offersBackup)
         ask.tryAgain()
         assertEquals(SignOutAsk.Step.CLOSED, ask.step)

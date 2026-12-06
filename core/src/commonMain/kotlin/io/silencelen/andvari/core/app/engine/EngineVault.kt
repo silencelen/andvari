@@ -279,9 +279,25 @@ internal class EngineVault private constructor(
     var wipeOwed: Boolean = false
         private set
 
+    /**
+     * While [wipeOwed]: why the removal waits ([EnginePolicyWipe] sets it): its run under way, its one try held for the
+     * server's card, or its run unable to finish checking with the server. Memory only: a new opening starts under way.
+     */
+    var wipeWait: io.silencelen.andvari.core.app.content.PolicyRemovalWait = io.silencelen.andvari.core.app.content.PolicyRemovalWait.RUNNING
+        private set
+
+    /** The removal owed waits for [why] now: the content's line and its refusals say so at once. */
+    fun wipeWaits(why: io.silencelen.andvari.core.app.content.PolicyRemovalWait) {
+        if (!wipeOwed || wipeWait == why) return
+        wipeWait = why
+        content.republish()
+        app.publish()
+    }
+
     /** A forbidding policy was read while this vault is open over its copy at rest: it takes nothing new from now on. */
     fun closeForWipe() {
         wipeOwed = true
+        wipeWait = io.silencelen.andvari.core.app.content.PolicyRemovalWait.RUNNING
         items.halt()
         bell?.stop()
         // The content's state says so at once (the copy is being removed, with its line), not at its next change.
@@ -801,6 +817,8 @@ internal class EngineVault private constructor(
                 override fun backupKdfParams(): KdfParams? = app.policies.get(origin)?.kdfParams
                 override fun offlineCacheAllowed(): Boolean = app.policies.get(origin)?.offlineCacheAllowed == true
                 override fun removingForPolicy(): Boolean = self?.wipeOwed == true
+                override fun policyRemovalWait(): io.silencelen.andvari.core.app.content.PolicyRemovalWait =
+                    self?.wipeWait ?: io.silencelen.andvari.core.app.content.PolicyRemovalWait.RUNNING
                 override fun openInvitationName(vaultId: String): String? = app.openInvitationName(vaultId)
             }
             // What a lock cuts short is kept sealed to the account in the process's stores, which outlive the lock. A copy

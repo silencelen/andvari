@@ -3,11 +3,14 @@ import { VaultKeyNotVerifiedError } from "../vault/account";
 import { ItemChangedVaultsError, MoveWaitingError, NoPersonalVaultError, OfflineNotSavedError, ReadOnlyCopyError, VaultNotOpenError } from "../vault/store";
 import { CopyBeingRemovedError } from "../vault/policywipe";
 import { answerLimitText } from "./errors";
-import { MOVE_WAITING_REFUSED, OWNER_OUT_OF_SPACE, OWNER_OUT_OF_SPACE_THEIRS, OWNER_OUT_OF_SPACE_YOURS, SAVE_COPY_BEING_REMOVED, SAVE_COPY_REMOVAL_BLOCKED, SAVE_OFFLINE_ATTACHMENTS, SAVE_OFFLINE_NO_COPY, SAVE_OFFLINE_NOT_PERSISTENT, SAVE_VAULT_NOT_OPEN } from "./copy";
+import { MOVE_WAITING_REFUSED, OWNER_OUT_OF_SPACE, OWNER_OUT_OF_SPACE_THEIRS, OWNER_OUT_OF_SPACE_YOURS, SAVE_COPY_BEING_REMOVED, SAVE_COPY_REMOVAL_BLOCKED, SAVE_COPY_REMOVAL_HELD, SAVE_OFFLINE_ATTACHMENTS, SAVE_OFFLINE_NO_COPY, SAVE_OFFLINE_NOT_PERSISTENT, SAVE_VAULT_NOT_OPEN } from "./copy";
 
-/** A change refused while a server's policy removes the copy: "in a moment", or, while another tab holds the removal up, what to do. */
+/**
+ * A change refused while a server's policy removes the copy: "in a moment"; while another tab holds the removal up,
+ * what to do; while the removal waits for the server's card, that the copy stays, closed for changes, until then.
+ */
 export function copyRemovalText(err: CopyBeingRemovedError): string {
-  return err.blocked ? SAVE_COPY_REMOVAL_BLOCKED : SAVE_COPY_BEING_REMOVED;
+  return err.blocked ? SAVE_COPY_REMOVAL_BLOCKED : err.held ? SAVE_COPY_REMOVAL_HELD : SAVE_COPY_BEING_REMOVED;
 }
 
 /**

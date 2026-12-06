@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ApiClient, ApiError, type SessionEndKind } from "../api/client";
 import type { AttachmentRef, ItemDoc } from "../api/types";
 import type { ClientPolicyV2 as ClientPolicy } from "../api/wire";
@@ -13,6 +13,7 @@ import { CARD_CREATE_ENABLED, brand, brandLabel, cardSubtitle, composeShortExpir
 import {
   CopyDeniedError,
   ALREADY_RECORDED,
+  type ImportAnswered,
   ItemChangedError,
   ItemChangedVaultsError,
   LEFT_UNPROVEN,
@@ -60,7 +61,7 @@ import { EscrowPrompt } from "./EscrowPrompt";
 import { QuotaShortError } from "../vault/quota";
 import { quotaShortText } from "./quotatext";
 import { heldNoticeText } from "./heldtext";
-import { fill, RESEND_DELETE_ASK, RESEND_DELETE_ASK_KEEP, RESEND_DELETE_ASK_NOW, RESEND_DELETE_ASK_UNNAMED, RESEND_DELETE_MADE, RESEND_DELETE_MADE_UNNAMED, MOVE_STORED_COPIED, MOVE_STORED_COPY,MOVE_STORED_LATE, MOVE_STORED_NOTHING_LATE, MOVE_DELETED_OUTSIDE, MOVE_STORED_UNSEEN, MOVE_UNNAMED_OLD, MOVE_UNNAMED_VAULT, MOVE_WAITING_READ_ONLY, MOVE_WAITING_REFUSED, IMPORT_TOTP_DIFFERS, IMPORT_TOTP_DIFFERS_PREVIEW, MOVE_DISCARD_KEPT, ITEM_BROUGHT_BACK, ITEM_BROUGHT_BACK_MANY, ITEM_BROUGHT_BACK_UNNAMED, RESEND_DELETE_MADE_NO_DAY, RESEND_DELETE_MADE_UNNAMED_NO_DAY, ITEM_CLOSED, ITEM_CLOSED_EDITING, ITEM_CLOSED_EDITING_NOT_KEPT, ITEM_CLOSED_EDITING_SENT, EDITOR_VAULT_GONE } from "./copy";
+import { fill, RESEND_DELETE_ASK, RESEND_DELETE_ASK_KEEP, RESEND_DELETE_ASK_NOW, RESEND_DELETE_ASK_UNNAMED, RESEND_DELETE_MADE, RESEND_DELETE_MADE_UNNAMED, MOVE_STORED_COPIED, MOVE_STORED_COPY,MOVE_STORED_LATE, MOVE_STORED_NOTHING_LATE, MOVE_DELETED_OUTSIDE, MOVE_STORED_UNSEEN, MOVE_UNNAMED_OLD, MOVE_UNNAMED_VAULT, MOVE_WAITING_READ_ONLY, MOVE_WAITING_REFUSED, IMPORT_TOTP_DIFFERS, IMPORT_TOTP_DIFFERS_PREVIEW, IMPORT_DONE_SOME_REFUSED, IMPORT_DONE_SOME_REFUSED_ONE, IMPORT_DONE_NONE_ADDED, IMPORT_REFUSED_ROWS, IMPORT_REFUSED_ROWS_ONE, IMPORT_REFUSED_BUCKET, MOVE_DISCARD_KEPT, ITEM_BROUGHT_BACK, ITEM_BROUGHT_BACK_MANY, ITEM_BROUGHT_BACK_UNNAMED, RESEND_DELETE_MADE_NO_DAY, RESEND_DELETE_MADE_UNNAMED_NO_DAY, ITEM_CLOSED, ITEM_CLOSED_EDITING, ITEM_CLOSED_EDITING_NOT_KEPT, ITEM_CLOSED_EDITING_SENT, EDITOR_VAULT_GONE } from "./copy";
 import { DELETED_PARKED_ONE } from "./copy";
 import {
   ITEMS_SET_ASIDE_FROZEN_NOTICE,
@@ -2899,7 +2900,43 @@ export function importTotpDiffersText(preview: boolean): string {
   return preview ? IMPORT_TOTP_DIFFERS_PREVIEW : IMPORT_TOTP_DIFFERS;
 }
 
-function ReportBuckets({ report, preview = false }: { report: ImportReport; preview?: boolean }) {
+/** [template] cut at its slots, each slot replaced by its value: a value may be drawn (a file's name in bold). */
+function slotParts<T>(template: string, values: (string | T)[]): (string | T)[] {
+  return template
+    .split(/(\{\d\})/)
+    .filter((p) => p !== "")
+    .map((p) => {
+      const slot = /^\{(\d)\}$/.exec(p);
+      return slot ? (values[Number(slot[1])] ?? p) : p;
+    });
+}
+
+/**
+ * The finished import's message where the server did not take [refused] of its rows (1 or more): how many it took
+ * ([taken], counted from its answer, never the plan's size) into [dest], then how many it did not and what to do, with
+ * [file] the file's name or "the CSV file".
+ */
+function importFinishedParts<T>(taken: number, refused: number, dest: string, file: string | T): (string | T)[] {
+  const head =
+    taken === 0 ? slotParts<T>(IMPORT_DONE_NONE_ADDED, [dest]) : taken === 1 ? slotParts<T>(IMPORT_DONE_SOME_REFUSED_ONE, [dest]) : slotParts<T>(IMPORT_DONE_SOME_REFUSED, [String(taken), dest]);
+  const tail = refused === 1 ? slotParts<T>(IMPORT_REFUSED_ROWS_ONE, [file]) : slotParts<T>(IMPORT_REFUSED_ROWS, [String(refused), file]);
+  return [...head, " ", ...tail];
+}
+
+/** The names of the rows of [items] the server did not take, in the plan's order. */
+function refusedRowNames(answered: ImportAnswered | null, items: { itemId: string; doc: ItemDoc }[]): string[] {
+  if (!answered || answered.refused.length === 0) return [];
+  const names = new Map(items.map((it) => [it.itemId, it.doc.name]));
+  return answered.refused.map((id) => names.get(id) ?? "");
+}
+
+/** [importFinishedParts] as one plain text (what is announced). */
+export function importFinishedText(taken: number, refused: number, dest: string, file: string): string {
+  return importFinishedParts<string>(taken, refused, dest, file).join("");
+}
+
+/** [refused]: the names of the rows the server did not take, listed on the finished screen only. */
+function ReportBuckets({ report, preview = false, refused = [] }: { report: ImportReport; preview?: boolean; refused?: string[] }) {
   const bucket = (names: string[], intro: string) =>
     names.length > 0 ? (
       <div className="msg info" style={{ display: "block" }}>
@@ -2916,14 +2953,16 @@ function ReportBuckets({ report, preview = false }: { report: ImportReport; prev
       {bucket(report.unknownTypeSkipped, "Item types andvari can't import yet — skipped:")}
       {bucket(report.totpUnsupported, "One-time-code secrets in a format andvari can't verify — kept as text in each item's notes:")}
       {bucket(report.noteItems, "Secure notes imported:")}
+      {preview ? null : bucket(refused, IMPORT_REFUSED_BUCKET)}
     </>
   );
 }
 
-function ReportTiles({ report, done }: { report: ImportReport; done: boolean }) {
+/** [taken]: on the finished screen, how many rows the server took (its answer, never the plan's size). */
+function ReportTiles({ report, done, taken }: { report: ImportReport; done: boolean; taken?: number }) {
   return (
     <div className="tiles" style={{ marginTop: 4 }}>
-      <div className="tile"><div className="tile-value tone-good">{report.imported}</div><div className="tile-label">{done ? "Imported" : "To import"}</div></div>
+      <div className="tile"><div className="tile-value tone-good">{taken ?? report.imported}</div><div className="tile-label">{done ? "Imported" : "To import"}</div></div>
       {report.alreadyInVault.length > 0 && <div className="tile"><div className="tile-value">{report.alreadyInVault.length}</div><div className="tile-label">Already in vault</div></div>}
       {report.collapsed > 0 && <div className="tile"><div className="tile-value">{report.collapsed}</div><div className="tile-label">Merged (dupes)</div></div>}
       {report.flagged.length > 0 && <div className="tile"><div className="tile-value tone-mid">{report.flagged.length}</div><div className="tile-label">Renamed</div></div>}
@@ -2973,6 +3012,8 @@ function ImportPanel({ store, personalVaultId, onClose, onDone }: { store: Vault
    *  the user needs to choose again with. */
   const [pickErr, setPickErr] = useState("");
   const [finished, setFinished] = useState(false);
+  /** What the server answered for the finished import's rows: the rows it took, and those it did not. */
+  const [answered, setAnswered] = useState<ImportAnswered | null>(null);
 
   // F18 idiom (mirrors newItemVaultChoices): personal + shared vaults we can WRITE to —
   // readers never appear. Computed per render, not memoized: the first sync can finish
@@ -2989,6 +3030,7 @@ function ImportPanel({ store, personalVaultId, onClose, onDone }: { store: Vault
     setImportErr("");
     setImportFatal(false);
     setFinished(false);
+    setAnswered(null);
     setProgress(null);
   };
 
@@ -3087,7 +3129,7 @@ function ImportPanel({ store, personalVaultId, onClose, onDone }: { store: Vault
       // Reuse plan.items on every attempt: each carries its own itemId, used as the push
       // mutationId → the server dedupes an already-applied put, so Retry never duplicates.
       // Destination = the vault CAPTURED with the plan (S2 invariant), never the picker.
-      await store.importDocs(planned.plan.items, (done, total) => setProgress({ done, total }), planned.vault.vaultId);
+      setAnswered(await store.importDocs(planned.plan.items, (done, total) => setProgress({ done, total }), planned.vault.vaultId));
       setFinished(true);
     } catch (e) {
       const outcome = importPushOutcome(e);
@@ -3103,6 +3145,9 @@ function ImportPanel({ store, personalVaultId, onClose, onDone }: { store: Vault
   // Destination shown in the plan summary + final report — "your personal vault" keeps the
   // pre-S2 copy for the default; a shared vault is named so the reader knows who sees it.
   const destLabel = planned ? (planned.vault.type === "personal" ? "your personal vault" : `“${planned.vault.name}” (shared)`) : "";
+  // Counted from the server's answer: a row it did not take is not added, and is named on the finished screen.
+  const taken = answered ? answered.taken.length : undefined;
+  const refusedNames = refusedRowNames(answered, planned?.plan.items ?? []);
 
   return (
     <div className="sheet">
@@ -3112,7 +3157,9 @@ function ImportPanel({ store, personalVaultId, onClose, onDone }: { store: Vault
       <Announcer
         text={
           finished && report && !reportGone
-            ? `Import complete. Added ${report.imported} ${report.imported === 1 ? "item" : "items"} to ${destLabel}.`
+            ? refusedNames.length > 0
+              ? importFinishedText(taken ?? 0, refusedNames.length, destLabel, fileName || "the CSV file")
+              : `Import complete. Added ${taken ?? report.imported} ${(taken ?? report.imported) === 1 ? "item" : "items"} to ${destLabel}.`
             : busy && planned
               ? `Importing ${planned.plan.items.length} ${planned.plan.items.length === 1 ? "item" : "items"}…`
               : ""
@@ -3141,12 +3188,20 @@ function ImportPanel({ store, personalVaultId, onClose, onDone }: { store: Vault
 
       {reportGone ? null : finished && report ? (
         <>
-          <ReportTiles report={report} done />
-          <ReportBuckets report={report} />
-          <div className="msg info" style={{ display: "block" }}>
-            Added {report.imported} {report.imported === 1 ? "item" : "items"} to {destLabel}.
-            Now delete <strong>{fileName || "the CSV file"}</strong> and empty your trash.
-          </div>
+          <ReportTiles report={report} done taken={taken} />
+          <ReportBuckets report={report} refused={refusedNames} />
+          {refusedNames.length > 0 ? (
+            <div className="msg info" style={{ display: "block" }}>
+              {importFinishedParts(taken ?? 0, refusedNames.length, destLabel, <strong>{fileName || "the CSV file"}</strong>).map((p, i) => (
+                <Fragment key={i}>{p}</Fragment>
+              ))}
+            </div>
+          ) : (
+            <div className="msg info" style={{ display: "block" }}>
+              Added {taken ?? report.imported} {(taken ?? report.imported) === 1 ? "item" : "items"} to {destLabel}.
+              Now delete <strong>{fileName || "the CSV file"}</strong> and empty your trash.
+            </div>
+          )}
           <div className="actions">
             <button type="button" className="primary" onClick={onDone}>Done</button>
           </div>

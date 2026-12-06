@@ -370,7 +370,7 @@ internal class ContentController(
             deletedVaults = deletedVaultsRead,
             space = space,
             storage = AccountStorage.of(source.quota()),
-            removingLine = if (removing) ContentCopy.REMOVING_LINE else null,
+            removingLine = if (removing) ContentCopy.removingLine(host.policyRemovalWait()) else null,
         )
     }
 
@@ -1779,7 +1779,7 @@ internal class ContentController(
         if (!closed && !source.halted) uses?.read(host.origin(), wallMs(), { !closed }) { itemId, at -> recordFillPickedAt(itemId, at) }
         if (!closed) {
             when (r) {
-                ContentSaves.QueueRead.ENTRIES_REMOVED -> say(ContentSaves.savesUnreadable(s.removedUnread), ContentNoticeKind.RECORDS)
+                ContentSaves.QueueRead.ENTRIES_REMOVED -> say(ContentSaves.removedLines(s.removedUnread, s.removedOld), ContentNoticeKind.RECORDS)
                 ContentSaves.QueueRead.UNREADABLE -> say(ContentCopy.SAVES_LIST_UNREADABLE, ContentNoticeKind.RECORDS)
                 ContentSaves.QueueRead.READ, ContentSaves.QueueRead.NOT_DONE -> Unit
             }
@@ -1831,14 +1831,18 @@ internal class ContentController(
 
     override suspend fun dismissAppliedSaves(): ActionResult = savesAct { it.dismiss() }
 
-    /** Why nothing can be written while the item engine is halted: the policy's wipe under way, or a stopped server. */
-    private val stoppedLine: String get() = if (host.removingForPolicy()) ContentCopy.COPY_BEING_REMOVED else ContentCopy.SERVER_STOPPED
+    /**
+     * Why nothing can be written while the item engine is halted: the policy's removal owed (under way, held for the
+     * server's card, or not checked with the server yet), or a stopped server.
+     */
+    private val stoppedLine: String get() =
+        if (host.removingForPolicy()) ContentCopy.removalRefusal(host.policyRemovalWait()) else ContentCopy.SERVER_STOPPED
 
     /** A failure as the person reads it; a sync state it reveals is kept too. */
     private fun failed(why: ItemFailure, during: ContentCopy.During): ActionResult {
         noteSyncFailure(why)
         // Halted for the policy's wipe: the refusal says why, not that the server is stopped.
-        if (why == ItemFailure.Halted && host.removingForPolicy()) return ActionResult.Failed(ContentCopy.COPY_BEING_REMOVED)
+        if (why == ItemFailure.Halted && host.removingForPolicy()) return ActionResult.Failed(ContentCopy.removalRefusal(host.policyRemovalWait()))
         return ActionResult.Failed(ContentCopy.forFailure(why, during))
     }
 

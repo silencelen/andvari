@@ -721,7 +721,7 @@ class RestoredStopSavesEngineTest {
         assertEquals(Placeholder.SAVE_QUEUED_COPY_STOPPED, assertIs<UiText.Ph>(io.silencelen.andvari.app.autofill.caughtWords(o, io.silencelen.andvari.app.autofill.copyIsStopped(p.api))).placeholder)
         val ask = p.m.signOutAsk()
         ask.open()
-        val lines = caughtLoginsLines(ask.check, p.queue.entries().isNotEmpty())
+        val lines = caughtLoginsLines(ask.check, p.queue.entries().isNotEmpty(), caughtLoginsWaiting(p.queue, ask.check))
         assertEquals(listOf(Placeholder.SIGN_OUT_CAUGHT_LOGINS_KEPT), lines.map { assertIs<UiText.Ph>(it).placeholder })
 
         val twin = Phone()
@@ -733,7 +733,35 @@ class RestoredStopSavesEngineTest {
         assertEquals(Placeholder.SAVE_QUEUED, assertIs<UiText.Ph>(io.silencelen.andvari.app.autofill.caughtWords(o2, false)).placeholder)
         val ask2 = twin.m.signOutAsk()
         ask2.open()
-        assertEquals(emptyList(), caughtLoginsLines(ask2.check, twin.queue.entries().isNotEmpty()))
+        // Over a copy that is not stopped the sign-out deletes the account's own caught login: the question says so.
+        val lines2 = caughtLoginsLines(ask2.check, twin.queue.entries().isNotEmpty(), caughtLoginsWaiting(twin.queue, ask2.check))
+        assertEquals(listOf(Placeholder.SIGN_OUT_CAUGHT_LOGINS_LOST_ONE), lines2.map { assertIs<UiText.Ph>(it).placeholder })
+    }
+
+    /**
+     * A sign-out of a copy that is not stopped, with logins caught for this account and for another one: the question
+     * counts this account's only, and the sign-out deletes those only. The other account's stays, sealed, for its own
+     * next sign-in.
+     */
+    @Test
+    fun theSignOutQuestionCountsThisAccountsCaughtLoginsAndTheSignOutDeletesOnlyThose() = walk {
+        val p = Phone()
+        p.copyAtRest()
+        p.lockNow()
+        assertEquals(AutofillSave.Outcome.QUEUED, p.capture("caught-pass-7"))
+        assertEquals(AutofillSave.Outcome.QUEUED, p.capture("caught-pass-8"))
+        val origin = io.silencelen.andvari.core.client.OriginCanon.canonicalOrigin(p.instance.origin)
+        val another = "{\"v\":${io.silencelen.andvari.core.app.SaveQueue.VERSION},\"origin\":\"$origin\",\"userId\":\"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee\",\"sealed\":\"AAAA\"}"
+        assertTrue(p.queue.add("s-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", another.encodeToByteArray()))
+        assertEquals(3, p.queue.entries().size)
+        val ask = p.m.signOutAsk()
+        ask.open()
+        val lines = caughtLoginsLines(ask.check, p.queue.entries().isNotEmpty(), caughtLoginsWaiting(p.queue, ask.check))
+        val many = assertIs<UiText.Ph>(lines.single())
+        assertEquals(Placeholder.SIGN_OUT_CAUGHT_LOGINS_LOST_MANY, many.placeholder)
+        assertEquals(listOf("2"), many.args, "this account's two, not the other account's")
+        p.signOutAnswered()
+        assertEquals(listOf("s-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"), p.queue.entries().keys.toList(), "only the other account's stays")
     }
 
     /**

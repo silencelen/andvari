@@ -221,6 +221,22 @@ class ItemEngine(
     private val rejectedMutationIds = mutableMapOf<String, String>()
     private val rejectedByVault = mutableMapOf<String, MutableList<String>>()
 
+    /**
+     * The rows of the import now being sent whose refusals the import tells itself ([importAll] with `onAnswered`): a
+     * refusal of one of them raises no notice of its own. Null while no such import is sending.
+     */
+    private var importRows: Set<String>? = null
+
+    /** The items of that import the server refused for good (rejected) or denied, and each rejection's vault and reason. */
+    private val importRefused = LinkedHashSet<String>()
+    private val importRejections = mutableListOf<Pair<String, String>>()
+
+    /**
+     * Denied rows of an answered import whose denial its own report told: when the denial is judged genuine, they are
+     * kept as every refused change is, with no notice and no failure of their own. Their mutation ids.
+     */
+    private val deniedToldByImport = HashSet<String>()
+
     /** The decrypted view of a queued put, by mutationId; pruned to the live queue on each read, never persisted. */
     private val pendingDocCache = mutableMapOf<String, VaultItem?>()
 
@@ -1324,6 +1340,7 @@ class ItemEngine(
             when (r.status) {
                 MutationStatus.REJECTED -> rejectRow(m, r.reason ?: MutationStatus.REJECTED)
                 MutationStatus.DENIED -> {
+                    if (importRows?.contains(m.mutationId) == true) importRefused += m.itemId
                     store.markStagedDenied(m.mutationId)
                     staged.getOrPut(m.vaultId) { mutableListOf() }.add(StagedDenial(m, pullStartCounter, replayedFor))
                 }
@@ -1479,6 +1496,12 @@ class ItemEngine(
         val refusal = ItemFailure.Refused(reason, if (reason == WireErrors.ITEM_ATTACHMENT_QUOTA || reason == WireErrors.BODY_TOO_LARGE) 413 else 400)
         kotlinx.atomicfu.locks.synchronized(refusalLock) { refusedForGood[m.itemId] = refusal }
         rejectedMutationIds[m.mutationId] = reason
+        if (importRows?.contains(m.mutationId) == true) {
+            // The import's own report names it ([importAll]); it is said by a notice only if that report never comes.
+            importRefused += m.itemId
+            importRejections += m.vaultId to reason
+            return
+        }
         rejectedByVault.getOrPut(m.vaultId) { mutableListOf() }.add(reason)
     }
 
@@ -1552,9 +1575,11 @@ class ItemEngine(
                     val at = vaultId to e.replayedFor!!
                     replayDeniedByVault[at] = (replayDeniedByVault[at] ?: 0) + 1
                 }
-                genuine += firstHand.size
                 for (e in firstHand) {
                     kotlinx.atomicfu.locks.synchronized(refusalLock) { refusedForGood[e.mutation.itemId] = ItemFailure.Denied(1) }
+                    // A row of an import whose own report named it: kept below, with no notice and no failure.
+                    if (deniedToldByImport.remove(e.mutation.mutationId)) continue
+                    genuine++
                     if (e.mutation.mutationId == write?.mutationId) {
                         ownDenied = true
                     } else {
@@ -1908,19 +1933,63 @@ class ItemEngine(
      * closed content says nothing at once. When the rest of the plan was never sealed, the import ends as a lock does,
      * with [LockedBeforeKept] carrying how many were sealed (all of them kept), so the next opening says how many were
      * saved and how many were not, as on a durable cache; when every batch was sealed, nothing is said.
+     *
+     * With [onAnswered], the import tells the rows the server refused itself: once every batch was answered it hears the
+     * ids of the items the server refused for good or denied (every other item of the plan the server took), and those
+     * rows raise no notice of their own ([ItemNotice.WRITE_REJECTED], [ItemNotice.WRITE_DENIED]) and fail nothing. They
+     * are kept on this device as every refused change is ([keepRefused]). An import that ends before that answer says
+     * its rejected rows by the notice, as before, and a denial of its rows is judged as any other.
      */
     suspend fun importAll(
         items: List<CsvImport.PlannedItem>,
         onProgress: ((done: Int, total: Int) -> Unit)? = null,
         vaultId: String? = null,
         onStopped: ((ImportStopped) -> Unit)? = null,
+        onAnswered: ((refused: Set<String>) -> Unit)? = null,
+    ): ItemResult<Unit> {
+        val ids = items.mapTo(HashSet()) { it.itemId }
+        if (onAnswered == null) return importAllOf(items, onProgress, vaultId, onStopped, ids, null)
+        syncMutex.withLock {
+            importRows = ids
+            importRefused.clear()
+            importRejections.clear()
+        }
+        var told = false
+        try {
+            return importAllOf(items, onProgress, vaultId, onStopped, ids) { refused ->
+                told = true
+                onAnswered(refused)
+            }
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                syncMutex.withLock {
+                    importRows = null
+                    // No report came: the rows it would have named are said by the notice, as any refused change is.
+                    if (!told && importRejections.isNotEmpty()) {
+                        for ((v, reason) in importRejections) rejectedByVault.getOrPut(v) { mutableListOf() }.add(reason)
+                        runCatching { mintRejectedNotices() }
+                    }
+                    importRefused.clear()
+                    importRejections.clear()
+                }
+            }
+        }
+    }
+
+    /** [importAll]; [onAnswered] hears the refused items once every batch was answered, before the staged denials are judged. */
+    private suspend fun importAllOf(
+        items: List<CsvImport.PlannedItem>,
+        onProgress: ((done: Int, total: Int) -> Unit)?,
+        vaultId: String?,
+        onStopped: ((ImportStopped) -> Unit)?,
+        ids: Set<String>,
+        onAnswered: ((Set<String>) -> Unit)?,
     ): ItemResult<Unit> {
         // How many of [items] were sealed and queued here: a lock stops the rest, and says how many were kept.
         var kept = 0
         // A lock or the server's end closed a copy held in memory while a batch was on its way: its host kept the copy's
         // queue, that batch in it, so every row sealed so far is kept, and only the rest is said as not saved.
         var keptByTheClose = false
-        val ids = items.mapTo(HashSet()) { it.itemId }
         try {
             return guard {
                 live()
@@ -1968,6 +2037,11 @@ class ItemEngine(
                         pull()
                     } catch (e: Stop) {
                         if (e.why !is ItemFailure.Unreachable) throw e
+                    }
+                    if (onAnswered != null) {
+                        // The import's own report names its refused rows: a denial of one raises no notice when judged.
+                        for (m in staged.values.flatten()) if (m.mutation.mutationId in ids) deniedToldByImport += m.mutation.mutationId
+                        onAnswered(LinkedHashSet(importRefused))
                     }
                     surfaceStagedDenials()
                 }

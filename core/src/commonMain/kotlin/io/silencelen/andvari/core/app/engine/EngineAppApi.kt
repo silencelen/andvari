@@ -843,11 +843,11 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             // Of the logins the phone caught, the end finished here takes what the same end takes when nothing cuts it:
             // a deletion the account's own entries, a forgetting of the server those of its
             // server's accounts ("Forget this server", and the forgetting after a deletion whose outcome is not known, which
-            // this record does not tell apart: the one that takes fewer of another account's), a sign-out every entry.
+            // this record does not tell apart: the one that takes fewer of another account's), a sign-out the account's own.
             val caught = when (e.why) {
                 io.silencelen.andvari.core.client.session.SessionKeeper.OWN_END_DELETED -> CaughtLoginsGo.THE_ACCOUNTS
                 io.silencelen.andvari.core.client.session.SessionKeeper.OWN_END_FORGOTTEN -> CaughtLoginsGo.THE_SERVERS
-                else -> CaughtLoginsGo.ALL
+                else -> CaughtLoginsGo.THE_ACCOUNTS
             }
             // The kept session spares the end's copies only where it is that account at that server (or a former address
             // of it): the same id kept at another server is that server's, and the end at [o] still takes what [o] held.
@@ -974,11 +974,11 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     /** What a stop left of the person's own wipes that waited behind a policy's run is made now. */
     private fun ownWipesAtStart() {
         // A record of a wipe is not the person's answer: a stopped copy stays ([deleteCopyAtRest]), and takes nothing.
-        // Of the logins the phone caught, a deletion's or a forgetting's wipe takes the account's own entries, and no other
-        // account's (the record names the one account, whichever end it was: each account of a
-        // forgotten server has its own); a sign-out's takes every entry, as a sign-out does.
+        // Of the logins the phone caught, each wipe takes the account's own entries, and no other account's (the record
+        // names the one account, whichever end it was: each account of a forgotten server has its own; a sign-out takes
+        // the account's own, as a sign-out does).
         for ((o, u, why) in policyWipe.ownWipesLeft()) {
-            dropData(o, u, CopyRoad.Other(why, if (why == CopyDeletion.SIGNED_OUT) CaughtLoginsGo.ALL else CaughtLoginsGo.THE_ACCOUNTS))
+            dropData(o, u, CopyRoad.Other(why, CaughtLoginsGo.THE_ACCOUNTS))
         }
     }
 

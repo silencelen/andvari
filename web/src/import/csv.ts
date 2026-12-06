@@ -97,7 +97,8 @@ export interface Parsed {
  * display names (every item type) — the A9 rename-until-free pool.
  */
 export interface ImportProjections {
-  logins: { name: string; uris: string[]; username: string; password: string; totp: string | null }[];
+  /** `notes`: the item's notes; vault rule 1 skips a row only when they equal the row's (absent = ""). */
+  logins: { name: string; uris: string[]; username: string; password: string; totp: string | null; notes?: string }[];
   notes: { name: string; notes: string }[];
   names: string[];
 }
@@ -524,10 +525,27 @@ export function planImport(parsed: Parsed, existing: ImportProjections, newId: (
   const siteUser = new Map<string, number>(); // class NUL user → existing item count (rule 2 + seed)
   const altExact = new Map<string, Set<string>>(); // name NUL pass → fingerprints (guard items)
   const noteExact = new Set<string>(); // name NUL notes (vault side CRLF/CR → LF)
+  // Rule 1 proper: the content key above PLUS the item's name (and its stripped base name,
+  // rename-aware) and its notes. A row that matches the content key but not this one
+  // differs in name or notes: it is imported.
+  const fullExact = new Map<string, Set<string>>();
+  const addFull = (key: string, fp: string | null) => {
+    const set = fullExact.get(key) ?? new Set<string>();
+    if (fp !== null) set.add(fp);
+    fullExact.set(key, set);
+  };
   for (const l of existing.logins) {
     const mapped = [...new Set(l.uris.map(uriClass).filter((c): c is string => c !== null))];
     const classes = mapped.length > 0 ? mapped : [NO_URI];
     const fp = totpFp(l.totp ?? null);
+    const rest = `\u0000${toLf(l.notes ?? "")}`;
+    const lBase = baseNameOf(l.name);
+    const names = lBase !== null ? [l.name, lBase] : [l.name];
+    const guard = classes.length === 1 && classes[0] === NO_URI && l.username.length === 0;
+    for (const n of names) {
+      if (guard) addFull(`g\u0000${n}\u0000${l.password}${rest}`, fp);
+      else for (const c of classes) addFull(`${c}\u0000${l.username}\u0000${l.password}\u0000${n}${rest}`, fp);
+    }
     if (classes.length === 1 && classes[0] === NO_URI && l.username.length === 0) {
       const key = `${l.name}\u0000${l.password}`;
       const set = altExact.get(key) ?? new Set<string>();
@@ -573,8 +591,9 @@ export function planImport(parsed: Parsed, existing: ImportProjections, newId: (
   const totpDiffers: string[] = [];
   const totpUnsupported: string[] = [];
   const noteItems: string[] = [];
-  const loginExactSeen = new Set<string>(); // uris,user,pass,totp — totp included so a row differing
-  //                                           ONLY by its TOTP seed is not dropped as an exact dup
+  const loginExactSeen = new Set<string>(); // uris,user,pass,totp,name,notes — a row differing ONLY
+  //                                           by its TOTP seed, name or notes is not dropped as an exact dup
+  const loginContentSeen = new Set<string>(); // uris,user,pass,totp — an earlier row with the same login
   const noteExactSeen = new Set<string>(); // name,notes (A1)
   const groupCount = new Map<string, number>(); // raw url NUL user → last k used (lazy vault seed)
   const noteGroupCount = new Map<string, number>(); // name → last k used
@@ -649,30 +668,45 @@ export function planImport(parsed: Parsed, existing: ImportProjections, newId: (
     const fpSet = bothEmpty
       ? altExact.get(`${row.name}\u0000${row.password}`)
       : exactFps.get(`${rowClass}\u0000${row.username}\u0000${row.password}`);
-    // Vault rule 1 — exact match (totp wildcard when the file has no totp column).
-    if (fpSet !== undefined && (!parsed.totpColumn || (fpRow !== null && fpSet.has(fpRow)))) {
+    const rowRest = `\u0000${row.notes}`;
+    const fullSet = bothEmpty
+      ? fullExact.get(`g\u0000${row.name}\u0000${row.password}${rowRest}`)
+      : fullExact.get(`${rowClass}\u0000${row.username}\u0000${row.password}\u0000${row.name}${rowRest}`);
+    const matches = (set: Set<string> | undefined) =>
+      set !== undefined && (!parsed.totpColumn || (fpRow !== null && set.has(fpRow)));
+    // Vault rule 1 — exact match (totp wildcard when the file has no totp column), name,
+    // and notes included.
+    if (matches(fullSet)) {
       alreadyInVault.push(row.name);
       continue;
     }
+    // The same login as a vault item, but another name or other notes.
+    const vaultSameLogin = matches(fpSet);
     // Vault rule 2 — same site+user, different secret (never fires under the guard).
     const vaultDiffers: "totp" | "password" | null =
-      !bothEmpty && siteUser.has(`${rowClass}\u0000${row.username}`)
+      !vaultSameLogin && !bothEmpty && siteUser.has(`${rowClass}\u0000${row.username}`)
         ? exactFps.has(`${rowClass}\u0000${row.username}\u0000${row.password}`)
           ? "totp"
           : "password"
         : null;
-    // In-file exact collapse (raw values, NUL/SOH-joined).
-    const exactKey = `${row.uris.join("\u0001")}\u0000${row.username}\u0000${row.password}\u0000${row.totp ?? ""}`;
+    // In-file exact collapse (raw values, NUL/SOH-joined): only a row whose name and notes
+    // are equal too is merged.
+    const contentKey = `${row.uris.join("\u0001")}\u0000${row.username}\u0000${row.password}\u0000${row.totp ?? ""}`;
+    const exactKey = `${contentKey}\u0000${row.name}\u0000${row.notes}`;
     if (loginExactSeen.has(exactKey)) {
       collapsed++;
       continue;
     }
     loginExactSeen.add(exactKey);
+    const sameLogin = loginContentSeen.has(contentKey) || vaultSameLogin;
+    loginContentSeen.add(contentKey);
     // In-file group (rule 3), seeded from the vault so renames continue the visible sequence.
     const gkey = `${row.url}\u0000${row.username}`;
     let k = (groupCount.get(gkey) ?? (bothEmpty ? 0 : siteUser.get(`${rowClass}\u0000${row.username}`) ?? 0)) + 1;
     let name = row.name;
-    if (k >= 2) {
+    // A second copy of the same login under a name nothing holds yet keeps its name.
+    const keepsName = sameLogin && vaultDiffers === null && !existingNames.has(name) && !plannedNames.has(name);
+    if (k >= 2 && !keepsName) {
       const free = freeName(row.name, k);
       name = free.name;
       k = free.k;

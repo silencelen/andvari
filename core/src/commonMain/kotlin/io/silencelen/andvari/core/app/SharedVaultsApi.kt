@@ -631,6 +631,18 @@ enum class VaultActionResult(override val trouble: Trouble? = null, override val
     REMOVING_COPY(sentence = CopyKey.SAVE_COPY_BEING_REMOVED),
 
     /**
+     * As [REMOVING_COPY], while the removal's one try waits for the server's card to verify: nothing was signed or sent,
+     * and the copy stays, closed for changes, until then. Additive.
+     */
+    REMOVING_COPY_HELD(sentence = CopyKey.SAVE_COPY_REMOVAL_HELD),
+
+    /**
+     * As [REMOVING_COPY], while the removal waits because its run could not finish checking with the server: nothing was
+     * signed or sent; it is tried again at the next opening. Additive.
+     */
+    REMOVING_COPY_UNCHECKED(sentence = CopyKey.SAVE_COPY_REMOVAL_UNCHECKED),
+
+    /**
      * An accept of an invitation is saved for the account, and the vault is taken only after this device has read its
      * history once (a read that got no answer, failed, or was skipped leaves it waiting). Not a trouble: there is nothing
      * to try again, the invitation is gone, and nothing of the vault is open until that read completes; the vault then
