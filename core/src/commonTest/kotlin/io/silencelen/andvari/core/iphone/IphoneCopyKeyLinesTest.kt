@@ -31,23 +31,13 @@ class IphoneCopyKeyLinesTest {
         }
     }
 
-    /** Attack: a key that waits for its words drawn as a sentence, as another placeholder, or without its gloss. */
+    /** Attack: a key of the shared code drawn as anything but its own sentence. */
     @Test
-    fun aKeyThatWaitsForItsWordsIsDrawnAsThatPlaceholderWithItsGloss() {
+    fun everyKeyIsDrawnAsItsOwnSentence() {
         for (key in CopyKey.entries) {
-            val texts = listOf(IphoneText.of(key), IphoneText.of(key, "a"), IphoneText.of(CopyLine.of(key, "a")))
-            if (!key.awaitingOwner) {
-                assertEquals(key.english, assertIs<IphoneText.Plain>(texts[0], key.name).text, key.name)
-                continue
-            }
-            for (text in texts) {
-                val ph = assertIs<IphoneText.Ph>(text, key.name)
-                assertEquals(IphonePlaceholder.AWAITING_OWNER, ph.placeholder, key.name)
-                val gloss = ph.args.single()
-                assertTrue(gloss.isNotBlank(), "${key.name}: an empty gloss")
-            }
-            val gloss = assertIs<IphoneText.Ph>(texts[0]).args.single()
-            assertTrue(gloss in key.english, "${key.name}: the key's own gloss")
+            assertEquals(key.english, assertIs<IphoneText.Plain>(IphoneText.of(key), key.name).text, key.name)
+            assertIs<IphoneText.Plain>(IphoneText.of(key, "a"), key.name)
+            assertIs<IphoneText.Plain>(IphoneText.of(CopyLine.of(key, "a")), key.name)
         }
     }
 }

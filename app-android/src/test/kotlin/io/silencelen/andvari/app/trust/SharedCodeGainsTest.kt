@@ -18,19 +18,13 @@ class SharedCodeGainsTest {
     private fun src(name: String) = File("src/main/kotlin/io/silencelen/andvari/app/trust/$name").readText()
 
     @Test
-    fun theKeysAwaitingTheOwnersWordsShowAsPlaceholdersWhereTheyAreNamed() {
-        // A key still awaiting its words shows as a placeholder; once it has them, it shows them plain.
+    fun theKeysTheSharedCodeGainedShowTheirWordsWhereTheyAreNamed() {
+        // Each key shows its own sentence, plain.
         for (key in listOf(CopyKey.DEVICES_REVOKE_DOES_NOT_WIPE, CopyKey.SIGN_UP_CODE_LINE, CopyKey.KIT_RECOVER_SETS_PASSWORD)) {
-            if (!key.awaitingOwner) {
-                assertEquals(key.english, assertIs<UiText.Plain>(UiText.of(key), key.name).shown())
-                continue
-            }
-            val shown = assertIs<UiText.Ph>(UiText.of(key), key.name)
-            assertEquals(Placeholder.AWAITING_OWNER, shown.placeholder)
-            assertFalse(shown.shown().contains("⟦⟦"), "one pair of marks")
+            assertEquals(key.english, assertIs<UiText.Plain>(UiText.of(key), key.name).shown())
         }
-        // A line made from such a key is a placeholder too (CopyLine cannot be built outside core: read the rule).
-        assertTrue(src("UiText.kt").contains("line.key.awaitingOwner -> Ph(Placeholder.AWAITING_OWNER, listOf(unbracket(line.english)))"))
+        // A line made from a key is its sentence too (CopyLine cannot be built outside core: read the rule).
+        assertTrue(src("UiText.kt").contains("fun of(line: CopyLine): UiText = Plain(line.english)"))
         // A key with words is still plain.
         assertIs<UiText.Plain>(UiText.of(CopyKey.ALREADY_SIGNED_IN_THERE))
         // Where they show: always on Devices, above the sign-up code field, under the kit recovery's title.

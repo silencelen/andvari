@@ -50,6 +50,6 @@ class NoOperatorActionsOnPhonesTest {
         val prompts = File(main, "io/silencelen/andvari/app/trust/PeopleScreens.kt").readText()
         assertTrue(prompts.contains("is AccountPrompt.FinishServerSetup -> {}"), "the server setup is finished on a computer")
         val entry = File(main, "io/silencelen/andvari/app/trust/EntryScreens.kt").readText()
-        assertTrue(entry.contains("is EntryScreen.ServerSetup -> NotBuilt(model, s, \"ServerSetup\")"))
+        assertTrue(entry.contains("is EntryScreen.ServerSetup -> NotBuilt(model, s)"))
     }
 }

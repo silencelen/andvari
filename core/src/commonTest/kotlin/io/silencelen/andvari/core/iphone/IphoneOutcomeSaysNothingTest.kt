@@ -146,20 +146,14 @@ class IphoneOutcomeSaysNothingTest {
         assertFalse(line.isPlaceholder, "${approved.name}: its approved words")
         assertEquals(IphoneOutcomeWords.words[approved], line.shown(), approved.name)
 
-        val standIn = assertNotNull(
-            IphoneOutcomeWords.refusals.keys.firstOrNull { key ->
-                val r = key as IntentResult
-                plain(r) && key !in IphoneOutcomeWords.words && key !in ownEntry && key.declaringClass() in quietTypes(quiet)
-            },
-            "a result without approved words, of a type the set also holds",
-        )
-        val shown = assertIs<IphoneText.Ph>(IphoneText.forResult(standIn as IntentResult, 0), standIn.name)
-        assertTrue(shown.isPlaceholder, "${standIn.name}: a stand-in")
-        assertEquals(IphoneOutcomeWords.refusals[standIn], shown.ownGloss, standIn.name)
+        // A result without approved words, of a type the set also holds: the one refusal line, never nothing.
+        val unworded: IntentResult = SignInAnswer.ANOTHER_ACCOUNT_KEPT
+        val asEnum: Enum<*> = SignInAnswer.ANOTHER_ACCOUNT_KEPT
+        assertTrue(plain(unworded) && !IphoneOutcomeWords.words.containsKey(asEnum), "a result without approved words")
+        assertTrue(asEnum.declaringClass() in quietTypes(quiet), "of a type the set also holds")
+        val shown = assertNotNull(IphoneText.forResult(unworded, 0), "a line")
+        assertEquals(IphoneText.ph(IphonePlaceholder.REFUSAL).shown(), shown.shown())
     }
-
-    /** Results said by an entry of their own, neither quiet nor a stand-in. */
-    private val ownEntry: Set<Any> = setOf(MoveResult.NOT_FINISHED)
 
     /** Attack: a move that did not finish said as a stand-in, or not at all. */
     @Test

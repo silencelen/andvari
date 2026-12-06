@@ -15,9 +15,12 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import platform.CoreFoundation.CFDataGetBytePtr
+import platform.CoreFoundation.CFDataGetLength
 import platform.CoreFoundation.CFDataRef
 import platform.CoreFoundation.CFErrorRefVar
 import platform.CoreFoundation.CFRelease
+import platform.CoreFoundation.kCFBooleanFalse
 import platform.Foundation.CFBridgingRelease
 import platform.Foundation.NSData
 import platform.Foundation.NSMakeRange
@@ -32,6 +35,7 @@ import platform.Security.SecKeyCreateSignature
 import platform.Security.SecKeyCreateWithData
 import platform.Security.SecKeyRef
 import platform.Security.SecKeyVerifySignature
+import platform.Security.kSecAttrIsPermanent
 import platform.Security.kSecAttrKeyClass
 import platform.Security.kSecAttrKeyClassPrivate
 import platform.Security.kSecAttrKeyClassPublic
@@ -39,6 +43,8 @@ import platform.Security.kSecAttrKeySizeInBits
 import platform.Security.kSecAttrKeyType
 import platform.Security.kSecAttrKeyTypeECSECPrimeRandom
 import platform.Security.kSecKeyAlgorithmECDSASignatureMessageX962SHA256
+import platform.posix.memcpy
+import platform.posix.memset
 
 /**
  * P-256 through the Security framework: SecKeyCreateRandomKey for a new key (in memory, never in the Keychain),
@@ -58,10 +64,17 @@ internal actual object P256Platform {
             val attrs = owned.dictionary(
                 kSecAttrKeyType to kSecAttrKeyTypeECSECPrimeRandom,
                 kSecAttrKeySizeInBits to owned.retain(NSNumber.numberWithInt(256)),
+                // Said outright, not left to the default: the key lives in memory only, never in the Keychain.
+                kSecAttrIsPermanent to kCFBooleanFalse,
             )
             key = SecKeyCreateRandomKey(attrs, error.ptr) ?: kotlin.error("the Security framework made no P-256 key")
             val external = SecKeyCopyExternalRepresentation(key, error.ptr) ?: kotlin.error("the Security framework gave no key bytes")
-            val bytes = (CFBridgingRelease(external) as NSData).toByteArray()
+            // The framework's buffer holds d: it is copied out and zeroed before it is released.
+            val bytes = try {
+                copyThenZero(external)
+            } finally {
+                CFRelease(external)
+            }
             try {
                 check(bytes.size == 97 && bytes[0].toInt() == 4) { "unexpected P-256 key bytes" }
                 arrayOf(bytes.copyOfRange(65, 97), bytes.copyOfRange(1, 33), bytes.copyOfRange(33, 65))
@@ -118,6 +131,23 @@ internal actual object P256Platform {
             error.value?.let { CFRelease(it) }
             owned.release()
         }
+    }
+
+    /**
+     * A copy of [data]'s bytes, then those bytes zeroed in place. CoreFoundation hands out an immutable CFData and
+     * has no call that clears one, so its byte pointer is written through (Kotlin/Native maps it without the const),
+     * as the Secure Enclave code does. The buffer is the CFData's own, held only here and released right after.
+     * Still to be seen on a device: that the bytes read back as zero before the release and the write does not fault.
+     */
+    private fun copyThenZero(data: CFDataRef): ByteArray {
+        val n = CFDataGetLength(data).toInt()
+        val bytes = CFDataGetBytePtr(data) ?: return ByteArray(0)
+        val out = ByteArray(n)
+        if (n > 0) {
+            out.usePinned { memcpy(it.addressOf(0), bytes, n.convert()) }
+            memset(bytes, 0, n.convert())
+        }
+        return out
     }
 
     private fun keyAttributes(owned: CfOwned, isPrivate: Boolean) = owned.dictionary(

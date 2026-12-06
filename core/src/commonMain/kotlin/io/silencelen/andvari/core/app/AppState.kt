@@ -220,6 +220,8 @@ data class ItemSummary(
     val updatedAt: Long = 0L,
     /** This account may change the item: false in a vault it only reads, so a view-only item offers no Edit. */
     val editable: Boolean = false,
+    /** The login holds a passkey record, in any vault: exactly when its detail's [ItemDetail.passkey] is not null. */
+    val hasPasskey: Boolean = false,
 )
 
 /** An item's detail screen. Secrets are read through [SessionController.revealSecret] and [SessionController.oneTimeCode]. */
@@ -244,7 +246,40 @@ data class ItemDetail(
     val card: CardDetail?,
     /** The item's files, by name and size; opened one at a time ([SessionController.readAttachment]). */
     val attachments: List<AttachmentView> = emptyList(),
+    /** The login's passkey record as the detail shows it, in any vault; null when the login holds none (spec 08). */
+    val passkey: PasskeyView? = null,
 )
+
+/**
+ * A login's passkey as its detail shows it: no key and no handle. [usable] is true exactly when the record is one the
+ * signer may offer now ([io.silencelen.andvari.core.app.content.VaultContent.offerablePasskeys]): a typed ES256 record
+ * of a login of the personal vault, and the one kept for its credential id where two logins share it (spec 08 §6, §8).
+ */
+data class PasskeyView(
+    val rpId: String,
+    val userName: String,
+    /** Epoch milliseconds, as the record says (the creating client's clock). */
+    val createdAt: Long,
+    val usable: Boolean,
+)
+
+/**
+ * One passkey the signer may offer (spec 08): what a picker shows and what names the record to sign with
+ * ([io.silencelen.andvari.core.app.content.VaultContent.passkeyForSigning]). It holds no key.
+ */
+data class PasskeyOffer(
+    val itemId: String,
+    val credentialId: String,
+    val rpId: String,
+    val userHandle: String,
+    val userName: String,
+    val userDisplayName: String?,
+    /** Epoch milliseconds, as the record says (the creating client's clock). */
+    val createdAt: Long,
+) {
+    /** The item and the site only: the account's handle at the site and the credential id stay out of any log line. */
+    override fun toString(): String = "PasskeyOffer(itemId=$itemId, rpId=$rpId)"
+}
 
 /**
  * A payment card as its detail shows it. The number and the security code are not here: they are read on request

@@ -33,6 +33,15 @@ object P256 {
         return key
     }
 
+    /**
+     * [der] when it is a strict DER ES256 signature; otherwise throws [IllegalStateException]. A platform's signer
+     * answer goes through this before it leaves, so a malformed one is never handed to a relying party.
+     */
+    internal fun checkedSignature(der: ByteArray): ByteArray {
+        check(EcdsaSignature.derToRaw(der) != null) { "the platform's signature is not strict DER" }
+        return der
+    }
+
     private val PAIR_CHECK = "andvari/v1|p256 pair check".encodeToByteArray()
 }
 
@@ -73,7 +82,7 @@ class P256PrivateKey internal constructor(private val d: ByteArray, val publicKe
     /** An ES256 signature of [message] (SHA-256 is applied here), in DER. */
     fun sign(message: ByteArray): ByteArray {
         check(!wiped) { "the key was wiped" }
-        return P256Platform.sign(d, publicKey.x, publicKey.y, message)
+        return P256.checkedSignature(P256Platform.sign(d, publicKey.x, publicKey.y, message))
     }
 
     /** The key as PKCS#8 DER ([P256Pkcs8]); the caller wipes the result once it has sealed it. */

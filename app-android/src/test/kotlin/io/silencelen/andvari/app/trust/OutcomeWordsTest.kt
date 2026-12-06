@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.LinkDeviceEnd
 import io.silencelen.andvari.core.app.MoveStage
 import io.silencelen.andvari.core.app.OperatorHelpStage
+import io.silencelen.andvari.core.app.OperatorResult
 import io.silencelen.andvari.core.app.Trouble
 import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.VaultLogState
@@ -114,21 +115,18 @@ class OutcomeWordsTest {
                     return@forEach
                 }
                 if (r.sentence == null && r != VaultActionResult.SENT_PENDING) withoutWords++
+                // Said by its own line before the result is (another account kept), or never asked on a phone (the
+                // operator's panel): the result itself may fall to the one refusal line.
+                if (keptRefusal(r) != null || (r is OperatorResult && r.sentence == null && r.trouble == null)) {
+                    assertNoInternalName(assertNotNull(UiText.forResult(r, 30), "${c.simpleName}.$e").shown(), c.simpleName, (e as Enum<*>).name)
+                    return@forEach
+                }
                 assertOwnWords(UiText.forResult(r, 30), "${c.simpleName}.$e", c.simpleName, (e as Enum<*>).name)
             }
         }
         // How many results the design gives no sentence for: each now has its own placeholder (counted for the report).
         println("results without the design's words: $withoutWords")
         assertTrue(withoutWords > 0)
-    }
-
-    @Test
-    fun theTableNamesOnlyResultsThatExistAndNeedIt() {
-        OutcomeWords.refusals.keys.forEach { e ->
-            val r = e as IntentResult
-            assertTrue(!r.done && r.sentence == null && r.trouble == null, "${e.javaClass.simpleName}.$e needs no entry")
-        }
-        assertTrue(OutcomeWords.refusals.values.all { it.isNotBlank() && internalName.find(it) == null })
     }
 
     @Test

@@ -67,3 +67,11 @@ the newest `createdAt`, then the item changed last, and offers one.
 
 The sealed export carries the record with its item (spec 07 §2). The CSV export does not carry it
 (spec 07 §1).
+
+## 10. Vault borders
+
+Each vault is told by its kind (§6). A move or a copy of a login with a record out of the personal
+vault into any other vault is refused when it is planned, before anything is written. A copy into
+the personal vault from another vault is written without the record; the source is untouched (a
+move still deletes it). Between two shared vaults the record is carried untouched. A value under
+`login.passkey` that is no record is carried on every road as any unknown key.

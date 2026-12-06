@@ -24,19 +24,38 @@ enum CredentialIdentities {
         }
     }
 
-    static func replace(_ identities: [CredentialIdentity], group: String = appGroup) {
+    /// The AutoFill extension cannot answer a passkey request yet, so the system must not be told of any; the piece
+    /// that makes it answer turns this on together with the extension's `ProvidesPasskeys`.
+    static let passkeysOn = false
+
+    /// Hand the system the list, only while andvari is the enabled provider. `written`, where given, is called once for a
+    /// request that was still the latest, on the store's own queue: with whether andvari is the enabled provider and
+    /// whether the system took the list (false when andvari is not the provider, when the system's call failed, or when
+    /// the store did not answer in time). A request overtaken by a newer one calls nothing.
+    static func replace(_ identities: [CredentialIdentity], passkeys: [IphonePasskeyIdentity] = [], group: String = appGroup,
+                        written: (@Sendable (Bool, Bool) -> Void)? = nil) {
         let wanted: [(host: String, user: String, record: String, totp: Bool)] = identities.map { ($0.host, $0.username, $0.itemId, $0.hasTotp) }
+        let wantedPasskeys: [(rp: String, user: String, credential: Data, handle: Data, record: String)] =
+            passkeysOn ? passkeys.compactMap { passkey($0) } : []
         queue.async {
             generation += 1
             let mine = generation
             let store = ASCredentialIdentityStore.shared
             let done = DispatchSemaphore(value: 0)
+            // `written` is called once: an answer of the store that comes after the timeout calls nothing more.
+            // It starts at zero and is signalled once, because the system stops a process that frees a semaphore
+            // holding less than its starting value.
+            let once = DispatchSemaphore(value: 0)
+            once.signal()
             store.getState { state in
                 // The Safari extension reads this: on iOS 26.2 it leaves saving to the system only while andvari is
                 // the enabled provider (SafariWebExtensionHandler).
                 UserDefaults(suiteName: group)?.set(state.isEnabled, forKey: providerEnabledKey)
                 // Still the latest request? `generation` is only written on this queue, which is waiting on us.
                 guard state.isEnabled, mine == generation else {
+                    if mine == generation, once.wait(timeout: .now()) == .success {
+                        written?(false, false)
+                    }
                     done.signal()
                     return
                 }
@@ -48,10 +67,20 @@ enum CredentialIdentities {
                         ASOneTimeCodeCredentialIdentity(serviceIdentifier: service($0.host), label: $0.user, recordIdentifier: $0.record)
                     }
                 }
-                store.replaceCredentialIdentities(all) { _, _ in done.signal() }
+                all += wantedPasskeys.map {
+                    ASPasskeyCredentialIdentity(relyingPartyIdentifier: $0.rp, userName: $0.user, credentialID: $0.credential, userHandle: $0.handle, recordIdentifier: $0.record)
+                }
+                store.replaceCredentialIdentities(all) { taken, _ in
+                    if once.wait(timeout: .now()) == .success {
+                        written?(true, taken)
+                    }
+                    done.signal()
+                }
             }
             // A store that never answers must not hold every later change (a sign-out's clear) behind it.
-            _ = done.wait(timeout: .now() + storeTimeout)
+            if done.wait(timeout: .now() + storeTimeout) == .timedOut, once.wait(timeout: .now()) == .success {
+                written?(true, false)
+            }
         }
     }
 
@@ -62,6 +91,12 @@ enum CredentialIdentities {
             ASCredentialIdentityStore.shared.removeAllCredentialIdentities { _, _ in done.signal() }
             _ = done.wait(timeout: .now() + storeTimeout)
         }
+    }
+
+    /// One passkey for the store, its credential id and handle decoded from standard base64; nil where either does not.
+    private static func passkey(_ identity: IphonePasskeyIdentity) -> (rp: String, user: String, credential: Data, handle: Data, record: String)? {
+        guard let credential = Data(base64Encoded: identity.credentialId), let handle = Data(base64Encoded: identity.userHandle) else { return nil }
+        return (identity.rpId, identity.userName, credential, handle, identity.itemId)
     }
 
     private static func service(_ host: String) -> ASCredentialServiceIdentifier {

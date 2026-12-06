@@ -354,6 +354,11 @@ final class IphoneModel: ObservableObject {
 
     /// The logins handed to the system last; nil while none were handed, or since the list was emptied.
     private var handedLogins: [CredentialIdentity]?
+    /// The passkeys handed with `handedLogins`; nil while none were handed, or since the list was emptied.
+    private var handedPasskeys: [IphonePasskeyIdentity]?
+    /// The round handed with `handedLogins` (the model's count of times the same lists must be handed again); nil while
+    /// none was handed, or since the list was emptied.
+    private var handedRound: Int32?
     /// Whether the system's list was emptied and nothing was handed since.
     private var loginsEmptied = false
 
@@ -365,13 +370,29 @@ final class IphoneModel: ObservableObject {
             guard !loginsEmptied else { return }
             loginsEmptied = true
             handedLogins = nil
+            handedPasskeys = nil
+            handedRound = nil
             CredentialIdentities.clear(group: Self.systemLoginsGroup)
         case let hold as IphoneSystemLogins.Hold:
             let list = hold.list
-            guard list != handedLogins else { return }
+            let passkeys = hold.passkeys
+            let round = hold.round
+            guard list != handedLogins || passkeys != handedPasskeys || round != handedRound else { return }
             handedLogins = list
+            handedPasskeys = passkeys
+            handedRound = round
             loginsEmptied = false
-            CredentialIdentities.replace(list, group: Self.systemLoginsGroup)
+            // When andvari is not the provider the model is told so (the round grows when the provider is switched on);
+            // a write the system did not take while andvari is the provider makes it grow the round, and the lists are handed again.
+            CredentialIdentities.replace(list, passkeys: passkeys, group: Self.systemLoginsGroup) { on, taken in
+                Task { @MainActor in
+                    if !on {
+                        IphoneModel.shared.screens?.model.autofillProviderIs(on: false)
+                    } else {
+                        IphoneModel.shared.screens?.model.systemLoginsWritten(taken: taken)
+                    }
+                }
+            }
         default:
             break
         }

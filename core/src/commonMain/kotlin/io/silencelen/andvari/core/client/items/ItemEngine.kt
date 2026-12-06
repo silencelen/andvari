@@ -2374,10 +2374,22 @@ class ItemEngine(
         planFor(src, targetVaultId, deleteSource)
     }
 
-    private fun planFor(src: VaultItem, targetVaultId: String, deleteSource: Boolean, targetItemId: String = codec.freshId()) = MovePlan(
-        codec.freshId(), src.itemId, src.vaultId, src.rev, targetVaultId, targetItemId, deleteSource,
-        src.doc.attachments.map { MovedAttachment(it.id, codec.freshId(), Bytes.toB64(codec.freshFileKey()), it.name, it.size) },
-    )
+    private fun planFor(src: VaultItem, targetVaultId: String, deleteSource: Boolean, targetItemId: String = codec.freshId()): MovePlan {
+        // A typed passkey never leaves the personal vault (spec 08 §10): refused here, so no plan is made or kept.
+        if (passkeyBorder(src, targetVaultId) == PasskeyBorder.REFUSE) refuse(PasskeyBorder.refusal(deleteSource))
+        return MovePlan(
+            codec.freshId(), src.itemId, src.vaultId, src.rev, targetVaultId, targetItemId, deleteSource,
+            src.doc.attachments.map { MovedAttachment(it.id, codec.freshId(), Bytes.toB64(codec.freshFileKey()), it.name, it.size) },
+        )
+    }
+
+    /**
+     * What crossing from [src]'s vault into [targetVaultId] does with its typed passkey. The source is personal exactly
+     * when it is the account's personal vault by id, so a source whose access is unknown is never read as shared; the
+     * target is told by its kind ([VaultAccess.personal]).
+     */
+    private fun passkeyBorder(src: VaultItem, targetVaultId: String): PasskeyBorder =
+        PasskeyBorder.of(src.doc, src.vaultId == keys.personalVaultId, keys.access(targetVaultId)?.personal == true)
 
     /**
      * The copy leg of [plan] from [src]: attachments re-encrypted under the plan's fresh keys and uploaded, then the
@@ -2386,7 +2398,9 @@ class ItemEngine(
      * out.
      */
     private suspend fun copyLeg(src: VaultItem, plan: MovePlan, onProgress: ((done: Int, total: Int) -> Unit)?, skipUnreadableFiles: Boolean): Int {
-        var newDoc = src.doc
+        // Spec 08 §10 once more, for a plan kept from before the rule: nothing is sent for a passkey leaving the personal
+        // vault, and a copy into it from another vault is written without the record.
+        var newDoc = PasskeyBorder.crossed(src.doc, passkeyBorder(src, plan.targetVaultId)) ?: refuse(PasskeyBorder.refusal(plan.deleteSource))
         var leftOut = 0
         if (plan.attachments.isNotEmpty()) {
             val refs = ArrayList<AttachmentRef>(plan.attachments.size)
@@ -2705,6 +2719,8 @@ class ItemEngine(
             // Where the named earlier copy lives: its row, or the home its first seal recorded (a write still queued).
             val earlierHome = p.replaces?.let { store.getItem(it)?.vaultId ?: store.itemHome(it) }
             if (earlierHome != null && earlierHome != targetVaultId) refuse(ItemRefusal.ITEM_CHANGED_VAULTS)
+            // Spec 08 §10: a pick whose typed passkey would leave the personal vault refuses the run before anything is copied.
+            if (!src.deleted && passkeyBorder(src.item, targetVaultId) == PasskeyBorder.REFUSE) refuse(ItemRefusal.PASSKEY_STAYS_COPY)
             p to src
         }
         val made = ArrayList<HeldCopied>(chosen.size)

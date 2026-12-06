@@ -91,6 +91,12 @@ class IphoneSentencesEveryValueTest {
                     assertNull(shown, "${c.simpleName}.$e is said by the page and draws nothing")
                     return@forEach
                 }
+                // Said by the model's own line before the result is (another account kept), or never asked on the
+                // iPhone (the operator's panel): the result itself may fall to the one refusal line.
+                if (keptRefusal(r) != null || c in IphoneReleaseWording.NOT_ASKED_ON_THE_IPHONE) {
+                    assertNoInternalName(assertNotNull(shown, "${c.simpleName}.$e").shown(), "${c.simpleName}.$e", c.simpleName, (e as Enum<*>).name)
+                    return@forEach
+                }
                 assertOwnWords(shown, "${c.simpleName}.$e", c.simpleName, (e as Enum<*>).name)
             }
         }

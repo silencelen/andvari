@@ -1,5 +1,7 @@
 import type { ItemDoc } from "../api/types";
+import { holdsPasskeyKey, passkeyKey, passkeyOf } from "../vault/passkey-boundary";
 import { pslResolve } from "../vault/psl";
+import { MERGE_PASSKEYS_DIFFER } from "./copy";
 import type { VaultItem } from "../vault/store";
 import { normalizeHostUnicode, parseSavedUri } from "../vault/urimatch";
 
@@ -177,10 +179,15 @@ function planMerge(members: { it: VaultItem }[], roleFor: RoleFor): { merge?: Me
   if (notes.length > 1) return { mergeRefusal: "The copies carry different notes — merge by hand." };
   const withAttachments = members.filter((m) => (m.it.doc.attachments?.length ?? 0) > 0);
   if (withAttachments.length > 1) return { mergeRefusal: "More than one copy has attachments — merge by hand." };
+  // A passkey is a datum like the one-time code: one passkey in the group is kept with it, two different ones are not
+  // merged (one would be lost). Any other value where a passkey goes is no passkey and decides nothing here.
+  const passkeys = [...new Set(docs.map(passkeyKey).filter((k): k is string => k !== null))];
+  if (passkeys.length > 1) return { mergeRefusal: MERGE_PASSKEYS_DIFFER };
 
   // Candidates: newest-first members that carry every distinct datum found above.
   const sorted = [...members].sort((a, b) => b.it.updatedAt - a.it.updatedAt);
   const candidates = sorted.filter(({ it }) => {
+    if (passkeys.length === 1 && passkeyKey(it.doc) !== passkeys[0]) return false;
     if (totps.length === 1 && (it.doc.login?.totp ?? "") !== totps[0]) return false;
     if (notes.length === 1 && (it.doc.notes ?? "").trim() !== notes[0]) return false;
     if (withAttachments.length === 1 && it.itemId !== withAttachments[0]!.it.itemId) return false;
@@ -264,6 +271,15 @@ export function planKeep(
   if (losers.some((m) => (m.doc.attachments?.length ?? 0) > 0)) {
     return { keepRefusal: "A copy being removed has attachments — merge by hand." };
   }
+  // A passkey: the kept login's own stays (the others go to the trash with theirs); where the kept login holds none,
+  // the one passkey among the others is carried into it, and two different ones are refused (one would be lost). A kept
+  // login that holds some other value where a passkey goes keeps that value: carrying a passkey over it is refused too.
+  let carried: Record<string, unknown> | null = null;
+  if (passkeyOf(survivor.doc) === null) {
+    const held = [...new Set(losers.map((m) => passkeyKey(m.doc)).filter((k): k is string => k !== null))];
+    if (held.length > 1 || (held.length === 1 && holdsPasskeyKey(survivor.doc))) return { keepRefusal: MERGE_PASSKEYS_DIFFER };
+    if (held.length === 1) carried = passkeyOf(losers.find((m) => passkeyKey(m.doc) === held[0])!.doc);
+  }
   const have = new Set([survivor.doc.login?.password ?? "", ...(survivor.doc.login?.passwordHistory ?? []).map((h) => h.password)]);
   const retired: { password: string; retiredAt: number }[] = [];
   for (const m of losers) {
@@ -279,7 +295,8 @@ export function planKeep(
       ...survivor.doc.login,
       uris: unionUris(survivor.doc, losers),
       passwordHistory: [...(survivor.doc.login?.passwordHistory ?? []), ...retired],
-    },
+      ...(carried === null ? {} : { passkey: structuredClone(carried) }),
+    } as NonNullable<ItemDoc["login"]>,
   };
   if (members.some((m) => m.doc.favorite === true)) doc.favorite = true;
   return { keep: { survivorId: keepId, loserIds: losers.map((m) => m.itemId), doc } };

@@ -20,8 +20,8 @@ sealed class UiText {
     class Plain(val text: String) : UiText()
 
     /**
-     * A placeholder: no approved words exist for this yet. [ownGloss] is an outcome's own gloss ([OutcomeWords]), in
-     * place of the placeholder's.
+     * A line of [Placeholder]: its approved words where it has them, else the placeholder. [ownGloss] is a gloss of the
+     * line's own in place of the placeholder's; a line with one is always shown as a placeholder.
      */
     class Ph(val placeholder: Placeholder, val args: List<String>, val ownGloss: String? = null, internal val unnamed: Set<Int> = emptySet()) : UiText()
 
@@ -41,32 +41,17 @@ sealed class UiText {
 
     companion object {
         /** A key's sentence, from the shared code: the design's or the approved words. */
-        fun of(key: CopyKey): UiText = when {
-            // A key whose wording is still to come: its english is a gloss, shown as a placeholder.
-            key.awaitingOwner -> Ph(Placeholder.AWAITING_OWNER, listOf(unbracket(key.english)))
-            else -> Plain(key.english)
-        }
+        fun of(key: CopyKey): UiText = Plain(key.english)
 
-        fun of(line: CopyLine): UiText = when {
-            line.key.awaitingOwner -> Ph(Placeholder.AWAITING_OWNER, listOf(unbracket(line.english)))
-            else -> Plain(line.english)
-        }
+        fun of(line: CopyLine): UiText = Plain(line.english)
 
         /** A key's sentence with [values] in place of `{0}`, `{1}`, … (the way core fills a [CopyLine]). */
-        fun of(key: CopyKey, vararg values: String): UiText = when {
-            key.awaitingOwner -> Ph(Placeholder.AWAITING_OWNER, listOf(unbracket(fillTemplate(key.english, values.toList()))))
-            else -> Plain(fillTemplate(key.english, values.toList()))
-        }
-
-        private fun unbracket(s: String): String = s.trim().removePrefix("⟦").removeSuffix("⟧")
+        fun of(key: CopyKey, vararg values: String): UiText = Plain(fillTemplate(key.english, values.toList()))
 
         /** [s] without a placeholder's marks anywhere in it. */
         internal fun unmarked(s: String): String = s.replace("⟦", "").replace("⟧", "")
 
         fun ph(p: Placeholder, vararg args: String): UiText = Ph(p, args.toList())
-
-        /** An outcome's own placeholder ([OutcomeWords]): its gloss says what happened, and no type's name is in it. */
-        fun outcome(gloss: String, vararg args: String): UiText = Ph(Placeholder.OUTCOME, args.toList(), gloss)
 
         /** Approved words with [values] in place of `{0}`, `{1}`, … (filled the way core fills a key). */
         fun approved(template: String, vararg values: String): UiText = Plain(fillTemplate(template, values.toList()))
@@ -80,8 +65,7 @@ sealed class UiText {
 
         /** A key's sentence as [of] with values, with [approvedNamed]'s rule for its name slots. */
         internal fun ofNamed(key: CopyKey, vararg slots: NameSlot): UiText =
-            if (key.awaitingOwner) of(key, *slots.map { it.text }.toTypedArray())
-            else Plain(fillNames(key.english, slots.map { it.text }, unnamedOf(slots)))
+            Plain(fillNames(key.english, slots.map { it.text }, unnamedOf(slots)))
 
         /** A placeholder as [ph], with [approvedNamed]'s rule for its name slots once it has words. */
         internal fun phNamed(p: Placeholder, vararg slots: NameSlot): UiText = Ph(p, slots.map { it.text }, unnamed = unnamedOf(slots))
@@ -90,8 +74,8 @@ sealed class UiText {
 
         /**
          * What an intent's result says in place: null when it was done; the design's sentence when the result carries
-         * one; the approved words where they exist for it; otherwise the outcome's own placeholder
-         * ([OutcomeWords]: a trouble, or the intent's own refusal). Never a type's name.
+         * one; the approved words where they exist for it ([OutcomeWords]: a trouble, or the intent's own refusal);
+         * otherwise the one refusal line. Never a type's name.
          */
         fun forResult(result: IntentResult, retryAfterSeconds: Int): UiText? {
             if (result.done) return null
@@ -294,12 +278,11 @@ internal fun counted(n: Long, many: Placeholder, one: Placeholder, vararg slots:
  */
 enum class Placeholder(val gloss: String, val words: String? = null) {
     // ---- generic ----
-    AWAITING_OWNER("awaiting the owner's words"),
     REFUSAL("result without wording", words = "andvari couldn't do that."),
     BACK("back", words = "Back"),
     START_OVER("start over", words = "Start over"),
     CONTINUE("continue", words = "Continue"),
-    NOT_BUILT_YET("screen not built yet in this build"),
+    NOT_BUILT_YET("the server setup screen, which a phone never reaches: a server is set up on a computer", words = "A server can't be set up on a phone. Use the andvari desktop app, or andvari-cli operator enrol."),
     WORKING("working", words = "Working…"),
 
     // ---- fields ----
@@ -818,9 +801,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     RECOVERY_ROW_STAGE_AWAITING_OPERATOR("the request's wait is over and it waits for the operator", words = "Waiting for the server's admin"),
     LINK_CODE_TYPE_THERE("type these digits on your other device", words = "Type these digits on your other device."),
 
-    // ---- no internal name on a screen: each outcome its own placeholder ----
-    /** The kind of an outcome's own placeholder; the gloss shown is the outcome's ([OutcomeWords]). */
-    OUTCOME("outcome without approved words"),
+    // ---- no internal name on a screen: each trouble its own line ----
     TROUBLE_STALE("this screen was out of date, so nothing was done: look again and retry", words = "That screen changed before andvari could act on it, so nothing was done. Try again."),
     TROUBLE_UNREACHABLE("the server did not answer: check the connection and try again", words = "The server didn't answer. Check your connection and try again."),
     TROUBLE_RATE_LIMITED("the server asks you to wait before trying again (seconds)", words = "The server asks you to wait {0} seconds before trying again."),
@@ -833,7 +814,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     WAIT_ONE_HOUR("a wait of one hour", words = "1 hour"),
     WAIT_HOURS("a wait in whole hours, rounded up (n)", words = "{0} hours"),
     TROUBLE_UPDATE_REQUIRED("this build is too old for this server: update andvari", words = "This version of andvari is too old for this server. Update andvari."),
-    TROUBLE_FAILED("that did not work: try again", words = "That didn't work. Try again."),
+    TROUBLE_FAILED("that did not work: try again", words = "That didn't work. Try again later."),
     INCOMING_ACCEPT_WAITS(
         "your accept is saved: the vault opens here once this device has read its history",
         words = "You accepted. The vault opens here once it has synced. You don't need to do anything.",

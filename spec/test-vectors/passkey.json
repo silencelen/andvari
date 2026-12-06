@@ -29,6 +29,26 @@
         {
             "why": "version 1",
             "pkcs8B64": "MIGHAgEBMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyGhRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        },
+        {
+            "why": "d = 0",
+            "pkcs8B64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAChRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        },
+        {
+            "why": "d = n, the group order",
+            "pkcs8B64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg_____wAAAAD__________7zm-q2nF56E87nKwvxjJVGhRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        },
+        {
+            "why": "d = n + 1",
+            "pkcs8B64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg_____wAAAAD__________7zm-q2nF56E87nKwvxjJVKhRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        }
+    ],
+    "pkcs8PairRefused": [
+        {
+            "why": "the RFC 6979 A.2.5 d with the generator point (the public key of d = 1): on the curve, well formed, not d's own",
+            "xB64": "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY",
+            "yB64": "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU",
+            "pkcs8B64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyGhRANCAARrF9Hy4SxCR_i85uVjpEDydwN9gS3rM6D0oTlF2JjClk_jQuL-Gn-bjufrSnwPnhYrzjNXazFezsu2QGg3v1H1"
         }
     ],
     "coseKey": [
@@ -369,6 +389,57 @@
             "valid": false
         }
     ],
+    "authenticator": {
+        "note": "The authenticator's create and get from fixed inputs: the RFC 6979 A.2.5 key as the credential's key (the pkcs8 case above), a fixed credential id and user handle, AAGUID 6d7d2a66-03b5-451a-8df2-548cef2f342a, counter 0, UP BE BS always, AT at creation only, UV only when the person was verified for the request. A create's authenticatorData and attestationObject (fmt none, attStmt empty) are exact bytes. A get's signature is randomised: the authenticator's own signature is checked by verifying it, and signatureDerB64 is one valid signature, made by the independent implementation, that the response JSON carries. The response JSON is the shape the Android credential provider returns (registrationResponseJson, authenticationResponseJson): the members of W3C WebAuthn Level 3 RegistrationResponseJSON and AuthenticationResponseJSON in their IDL order, compact, transports internal and hybrid, authenticatorAttachment platform, credProps rk true at creation.",
+        "rpId": "example.com",
+        "credentialIdB64": "oKGio6SlpqeoqaqrrK2urw",
+        "userHandleB64": "sLGys7S1tre4ubq7vL2-vw",
+        "pkcs8B64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyGhRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ",
+        "aaguidB64": "bX0qZgO1RRqN8lSM7y80Kg",
+        "publicKeySpkiB64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Z5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ",
+        "createClientDataJsonB64": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+        "getClientDataJsonB64": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+        "create": [
+            {
+                "name": "verified for the request: UP UV BE BS AT",
+                "userVerified": true,
+                "flags": 93,
+                "clientDataHashB64": "xV0eJMzGgAndsUig3p56rRmzNbeO45JPUbGfTGH2meU",
+                "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUddAAAAAG19KmYDtUUajfJUjO8vNCoAEKChoqOkpaanqKmqq6ytrq-lAQIDJiABIVggYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ",
+                "attestationObjectB64": "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViUo3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUddAAAAAG19KmYDtUUajfJUjO8vNCoAEKChoqOkpaanqKmqq6ytrq-lAQIDJiABIVggYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ",
+                "registrationResponseJson": "{\"id\":\"oKGio6SlpqeoqaqrrK2urw\",\"rawId\":\"oKGio6SlpqeoqaqrrK2urw\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJjcm9zc09yaWdpbiI6ZmFsc2V9\",\"authenticatorData\":\"o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUddAAAAAG19KmYDtUUajfJUjO8vNCoAEKChoqOkpaanqKmqq6ytrq-lAQIDJiABIVggYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ\",\"transports\":[\"internal\",\"hybrid\"],\"publicKey\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Z5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ\",\"publicKeyAlgorithm\":-7,\"attestationObject\":\"o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViUo3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUddAAAAAG19KmYDtUUajfJUjO8vNCoAEKChoqOkpaanqKmqq6ytrq-lAQIDJiABIVggYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ\"},\"authenticatorAttachment\":\"platform\",\"clientExtensionResults\":{\"credProps\":{\"rk\":true}},\"type\":\"public-key\"}"
+            },
+            {
+                "name": "presence only: UP BE BS AT, no UV",
+                "userVerified": false,
+                "flags": 89,
+                "clientDataHashB64": "xV0eJMzGgAndsUig3p56rRmzNbeO45JPUbGfTGH2meU",
+                "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUdZAAAAAG19KmYDtUUajfJUjO8vNCoAEKChoqOkpaanqKmqq6ytrq-lAQIDJiABIVggYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ",
+                "attestationObjectB64": "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViUo3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUdZAAAAAG19KmYDtUUajfJUjO8vNCoAEKChoqOkpaanqKmqq6ytrq-lAQIDJiABIVggYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ",
+                "registrationResponseJson": "{\"id\":\"oKGio6SlpqeoqaqrrK2urw\",\"rawId\":\"oKGio6SlpqeoqaqrrK2urw\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJjcm9zc09yaWdpbiI6ZmFsc2V9\",\"authenticatorData\":\"o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUdZAAAAAG19KmYDtUUajfJUjO8vNCoAEKChoqOkpaanqKmqq6ytrq-lAQIDJiABIVggYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ\",\"transports\":[\"internal\",\"hybrid\"],\"publicKey\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Z5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ\",\"publicKeyAlgorithm\":-7,\"attestationObject\":\"o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViUo3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUdZAAAAAG19KmYDtUUajfJUjO8vNCoAEKChoqOkpaanqKmqq6ytrq-lAQIDJiABIVggYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ\"},\"authenticatorAttachment\":\"platform\",\"clientExtensionResults\":{\"credProps\":{\"rk\":true}},\"type\":\"public-key\"}"
+            }
+        ],
+        "get": [
+            {
+                "name": "verified for the request: UP UV BE BS, counter 0",
+                "userVerified": true,
+                "flags": 29,
+                "clientDataHashB64": "pDibnIBczykv6QLlT-9H1s7iAjNziKZyJGsWq8Qkxlk",
+                "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcdAAAAAA",
+                "signatureDerB64": "MEUCIALKF-Z0W5Q_eJG2MXpDBw8w_-DyqYUtunXI8lJ6YgOpAiEAyjf1ev05aIb0RQ1Cw0sE4yn47TltiiVLp87n5et4Beo",
+                "authenticationResponseJson": "{\"id\":\"oKGio6SlpqeoqaqrrK2urw\",\"rawId\":\"oKGio6SlpqeoqaqrrK2urw\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJjcm9zc09yaWdpbiI6ZmFsc2V9\",\"authenticatorData\":\"o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcdAAAAAA\",\"signature\":\"MEUCIALKF-Z0W5Q_eJG2MXpDBw8w_-DyqYUtunXI8lJ6YgOpAiEAyjf1ev05aIb0RQ1Cw0sE4yn47TltiiVLp87n5et4Beo\",\"userHandle\":\"sLGys7S1tre4ubq7vL2-vw\"},\"authenticatorAttachment\":\"platform\",\"clientExtensionResults\":{},\"type\":\"public-key\"}"
+            },
+            {
+                "name": "presence only: UP BE BS, no UV, counter 0",
+                "userVerified": false,
+                "flags": 25,
+                "clientDataHashB64": "pDibnIBczykv6QLlT-9H1s7iAjNziKZyJGsWq8Qkxlk",
+                "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcZAAAAAA",
+                "signatureDerB64": "MEYCIQD3y-YrAhGPQr1QWRwtoIV1C-uZz0WROx142cgsBfmezgIhAJeWObmRnKDzYV9MkegXBWsU88Ys7xNv8DWx6jBMxfR_",
+                "authenticationResponseJson": "{\"id\":\"oKGio6SlpqeoqaqrrK2urw\",\"rawId\":\"oKGio6SlpqeoqaqrrK2urw\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJjcm9zc09yaWdpbiI6ZmFsc2V9\",\"authenticatorData\":\"o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcZAAAAAA\",\"signature\":\"MEYCIQD3y-YrAhGPQr1QWRwtoIV1C-uZz0WROx142cgsBfmezgIhAJeWObmRnKDzYV9MkegXBWsU88Ys7xNv8DWx6jBMxfR_\",\"userHandle\":\"sLGys7S1tre4ubq7vL2-vw\"},\"authenticatorAttachment\":\"platform\",\"clientExtensionResults\":{},\"type\":\"public-key\"}"
+            }
+        ]
+    },
     "base64url": [
         {
             "bytesHex": "",

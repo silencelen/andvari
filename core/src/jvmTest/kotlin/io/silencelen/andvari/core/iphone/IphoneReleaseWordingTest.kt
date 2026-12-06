@@ -22,16 +22,19 @@ class IphoneReleaseWordingTest {
         assertEquals(emptyList(), IphoneReleaseWording.offenders(withWords))
     }
 
+    /** A stand-in with a gloss of its own, as a line without words would be drawn. */
+    private fun standIn(): IphoneText = IphoneText.Ph(IphonePlaceholder.REFUSAL, emptyList(), ownGloss = "a gloss")
+
     @Test
-    fun aPlantedKeyAwaitingWordsIsNamed() {
-        val planted = "CopyKey.PLANTED" to IphoneText.ph(IphonePlaceholder.AWAITING_OWNER, "a gloss")
-        assertEquals(listOf("CopyKey.PLANTED: AWAITING_OWNER"), IphoneReleaseWording.offenders(withWords + planted))
+    fun aPlantedKeyWithoutWordsIsNamed() {
+        val planted = "CopyKey.PLANTED" to standIn()
+        assertEquals(listOf("CopyKey.PLANTED: REFUSAL"), IphoneReleaseWording.offenders(withWords + planted))
     }
 
     @Test
     fun aPlantedOutcomeWithoutWordsIsNamedOnce() {
-        val planted = "PlantedResult.REFUSED" to IphoneText.outcome("a gloss")
-        assertEquals(listOf("PlantedResult.REFUSED: OUTCOME"), IphoneReleaseWording.offenders(listOf(planted) + withWords + planted))
+        val planted = "PlantedResult.REFUSED" to standIn()
+        assertEquals(listOf("PlantedResult.REFUSED: REFUSAL"), IphoneReleaseWording.offenders(listOf(planted) + withWords + planted))
     }
 
     /** The result types the walk leaves out are named by no iPhone source but the outcome tables of IphoneSentences.kt. */
@@ -51,7 +54,7 @@ class IphoneReleaseWordingTest {
     fun thePlantedLineIsFoundAmongEveryLineTheIphoneDraws() {
         val lines = IphoneReleaseWording.everyLine()
         assertTrue(lines.size > 500, "the walk reached the keys and the results: ${lines.size}")
-        val planted = "PlantedResult.REFUSED" to IphoneText.outcome("a gloss")
-        assertTrue("PlantedResult.REFUSED: OUTCOME" in IphoneReleaseWording.offenders(lines + planted))
+        val planted = "PlantedResult.REFUSED" to standIn()
+        assertTrue("PlantedResult.REFUSED: REFUSAL" in IphoneReleaseWording.offenders(lines + planted))
     }
 }

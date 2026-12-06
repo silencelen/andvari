@@ -30,6 +30,8 @@ import kotlinx.coroutines.withContext
 import io.silencelen.andvari.core.app.LoginInput
 import io.silencelen.andvari.core.app.NoteInput
 import io.silencelen.andvari.core.app.OneTimeCode
+import io.silencelen.andvari.core.app.PasskeyOffer
+import io.silencelen.andvari.core.app.PasskeyView
 import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.Subscription
 import io.silencelen.andvari.core.app.VaultChoiceView
@@ -39,6 +41,7 @@ import io.silencelen.andvari.core.client.CardData
 import io.silencelen.andvari.core.client.CardDisplay
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
+import io.silencelen.andvari.core.client.PasskeyRecord
 import io.silencelen.andvari.core.client.VaultItem
 import io.silencelen.andvari.core.client.autofill.CardNormalize
 import io.silencelen.andvari.core.client.net.NoAnswerKind
@@ -602,6 +605,9 @@ internal class ContentController(
                 )
             },
             attachments = doc.attachments.map { AttachmentView(it.id, AttachmentRules.safeFileName(it.name), it.size) },
+            passkey = shownPasskey(doc)?.let { pk ->
+                PasskeyView(pk.rpId, pk.userName, pk.createdAt, usable = passkeyWinners()[pk.credentialId]?.itemId == item.itemId)
+            },
         )
     }
 
@@ -684,8 +690,8 @@ internal class ContentController(
         val totp = if (input.totp.isBlank()) "" else Totp.normalize(input.totp)
         if (totp.isNotEmpty() && runCatching { Totp.parseUri(totp) }.isFailure) return@action ActionResult.Failed(ContentCopy.TOTP_INVALID)
         val existing = itemId?.let { source.item(it) ?: return@action ActionResult.Failed(goneLine(it)) }
-        // A copy of the existing document, never a rebuild: favorites, the password history, attachments and fields
-        // this client does not know survive the edit (spec 02 §3).
+        // A copy of the existing document, never a rebuild: favorites, the password history, the passkey record (spec 08),
+        // attachments and fields this client does not know survive the edit (spec 02 §3).
         val base = existing?.doc ?: ItemDoc(type = "login", name = "")
         val doc = base.copy(
             name = input.name.trim(),
@@ -1766,6 +1772,49 @@ internal class ContentController(
         }
     }
 
+    // ---- passkeys (spec 08) ----
+
+    /** A login's typed passkey record, in any vault: what the detail and the row show. A kept value that is no record is none. */
+    private fun shownPasskey(doc: ItemDoc): PasskeyRecord? = doc.login?.passkey?.takeIf { doc.type == "login" }
+
+    /**
+     * The record kept for each credential id among those that may be offered (spec 08 §6, §8): the typed ES256 records
+     * of the logins of the working set's personal vault, told by the vault's kind (`type == "personal"`), never by its
+     * name or id. Of two with one id: the record created last, then the item changed last, then the smaller item id.
+     */
+    private fun passkeyWinners(): Map<String, VaultItem> {
+        if (closed || !opened) return emptyMap()
+        val personal = source.vaults().filter { it.type == "personal" }.mapTo(HashSet()) { it.vaultId }
+        val best = HashMap<String, VaultItem>()
+        for (item in workingSet()) {
+            if (item.vaultId !in personal) continue
+            val pk = shownPasskey(item.doc)?.takeIf { it.alg == PASSKEY_ALG_ES256 } ?: continue
+            val held = best[pk.credentialId]
+            if (held == null || PASSKEY_ORDER.compare(item, held) < 0) best[pk.credentialId] = item
+        }
+        return best
+    }
+
+    override fun offerablePasskeys(rpId: String?): List<PasskeyOffer> =
+        passkeyWinners().values.filter { rpId == null || it.doc.login!!.passkey!!.rpId == rpId }.sortedWith(PASSKEY_ORDER).map { item ->
+            val pk = item.doc.login!!.passkey!!
+            PasskeyOffer(item.itemId, pk.credentialId, pk.rpId, pk.userHandle, pk.userName, pk.userDisplayName, pk.createdAt)
+        }
+
+    override fun passkeyForSigning(itemId: String, credentialId: String): PasskeyRecord? =
+        passkeyWinners()[credentialId]?.takeIf { it.itemId == itemId }?.doc?.login?.passkey
+
+    override suspend fun removePasskey(itemId: String): ActionResult = action {
+        val existing = source.item(itemId) ?: return@action ActionResult.Failed(goneLine(itemId))
+        val login = existing.doc.login
+        // Nothing to remove: no write. A kept value that is no record stays where it is ([LoginData.extras]).
+        if (login?.passkey == null) return@action ActionResult.Ok
+        if (source.halted) return@action ActionResult.Failed(stoppedLine)
+        if (!writable(existing.vaultId)) return@action ActionResult.Failed(readOnlyLine(existing.vaultId))
+        // A copy of the stored login without its record, through the editors' one save path: nothing else changes.
+        write(itemId, existing, existing.doc.copy(login = login.copy(passkey = null)), null)
+    }
+
     /** Read the queue (after a sync, or when asked): what may be saved by itself is, through the write path above. */
     private suspend fun readQueue(): ContentSaves.QueueRead {
         val s = saves ?: return ContentSaves.QueueRead.NOT_DONE
@@ -1964,7 +2013,9 @@ internal class ContentController(
                         moves.copyMade(itemId, targetVaultId, move)
                         failed(why, ContentCopy.During.OTHER)
                     }
+                    // A passkey's border (spec 08 §10) refuses a plan kept from before it for good: nothing was sent.
                     refusal == ItemRefusal.COPY_DENIED || refusal == ItemRefusal.ITEM_CHANGED_VAULTS || refusal == ItemRefusal.ITEM_GONE ||
+                        refusal == ItemRefusal.PASSKEY_STAYS_MOVE || refusal == ItemRefusal.PASSKEY_STAYS_COPY ||
                         (why is ItemFailure.Refused && why.status == 403) -> {
                         moves.finished(itemId, targetVaultId, move)
                         failed(why, ContentCopy.During.OTHER)
@@ -2626,11 +2677,20 @@ internal class ContentController(
             updatedAt = item.updatedAt,
             // The rule of [itemDetail]'s `editable`, from the same vault row.
             editable = !stopped && doc.type in EDITABLE_TYPES && vault?.writable == true,
+            // The rule of [itemDetail]'s `passkey`.
+            hasPasskey = shownPasskey(doc) != null,
         )
     }
 
     internal companion object {
         val EDITABLE_TYPES = setOf("login", "card", "note")
+
+        /** COSE ES256, the only algorithm a passkey is used with (spec 08 §1). */
+        const val PASSKEY_ALG_ES256 = -7L
+
+        /** The order of passkey records (spec 08 §8): created last first, then the item changed last, then the smaller id. */
+        val PASSKEY_ORDER: Comparator<VaultItem> =
+            compareByDescending<VaultItem> { it.doc.login?.passkey?.createdAt ?: Long.MIN_VALUE }.thenByDescending { it.updatedAt }.thenBy { it.itemId }
         const val CARD_NUMBER_MAX_DIGITS = 19
         const val NEW_ITEM = "new"
 

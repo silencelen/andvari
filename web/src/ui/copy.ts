@@ -1979,6 +1979,21 @@ export const SIGN_IN_ANSWER_CHANGED_ENDED =
 export const SIGN_IN_ANSWER_CHANGED_NOT_ENDED =
   "The server took your sign-in, but its answer named other settings for your master password than it had named a moment before. So this browser opened nothing. It tried to end that session again, and the server didn't confirm it: the session ends by itself within thirty days. That isn't a wrong password. Tell the operator.";
 
+/**
+ * PLACEHOLDER: the move-or-copy control of a login of the personal vault that holds a passkey, after Move, when the
+ * other vault is any vault but the personal one. Nothing was sent. Passkeys stay in the personal vault.
+ */
+export const PASSKEY_STAYS_MOVE =
+  "This login has a passkey, and passkeys stay in your personal vault, so it can't be moved to another vault. Keep it where it is, or add a new login for the same site in the other vault.";
+/** PLACEHOLDER: the same, after Copy. */
+export const PASSKEY_STAYS_COPY =
+  "This login has a passkey, and passkeys stay in your personal vault, so it can't be copied to another vault. You can add a new login for the same site in the other vault.";
+/**
+ * PLACEHOLDER: Health, duplicates: an exact group in one vault whose logins hold different passkeys, in place of the
+ * Merge press (and as the refusal of "Keep this one" where the kept login holds none and two others hold different ones).
+ */
+export const MERGE_PASSKEYS_DIFFER = "These logins have different passkeys, so they can't be merged without losing one. Keep both, or mark them as not duplicates.";
+
 /** The line for a sign-in whose answer this browser refused ([reason]), by whether the end of the session it was given was confirmed. */
 export function signInAnswerRefusedText(reason: "cost" | "other_kdf", ended: boolean): string {
   if (reason === "cost") return ended ? SIGN_IN_ANSWER_COST_ENDED : SIGN_IN_ANSWER_COST_NOT_ENDED;

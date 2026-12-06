@@ -14,7 +14,7 @@ class AcceptWaitsSaidTest {
     fun anAcceptThatWaitsIsSaidByItsOwnLineAndNotAsTheRefusal() {
         val said = assertIs<UiText.Ph>(UiText.forResult(VaultActionResult.ACCEPT_WAITS, 0))
         assertEquals(Placeholder.INCOMING_ACCEPT_WAITS, said.placeholder)
-        assertTrue(said.placeholder != Placeholder.REFUSAL && said.placeholder != Placeholder.OUTCOME, "not the refusal: ${said.placeholder}")
+        assertTrue(said.placeholder != Placeholder.REFUSAL,"not the refusal: ${said.placeholder}")
     }
 
     @Test

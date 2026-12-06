@@ -7,7 +7,6 @@ import io.silencelen.andvari.core.app.VaultLogState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -137,19 +136,19 @@ class IphoneOutcomeWordsTest {
         .map { it.isAccessible = true; it.get(null) as String }
         .toSet() + IphonePlaceholder.entries.mapNotNull { it.words }
 
-    /** Results that get no words of the table, and that the page does not already say, keep their own stand-in. */
+    /** Every result of the map is said in the table's words or drawn as nothing: none is left as a stand-in. */
     @Test
-    fun resultsWithoutWordsKeepTheirStandIn() {
+    fun everyResultOfTheMapHasWordsOrSaysNothing() {
         val values = rows().map { it.value }.toSet()
         var seen = 0
-        for ((key, gloss) in IphoneOutcomeWords.refusals) {
-            if (valueOf(key) in values || key as IntentResult in IphoneOutcomeWords.saysNothing || key in OWN_ENTRY) continue
+        for (key in IphoneOutcomeWords.refusals.keys) {
+            if (key as IntentResult in IphoneOutcomeWords.saysNothing) continue
+            assertTrue(valueOf(key) in values, "${valueOf(key)}: a row of the table")
             val line = assertNotNull(IphoneText.forResult(key, 0), "${valueOf(key)}: a line")
-            assertTrue(line.isPlaceholder, "${valueOf(key)}: a stand-in")
-            assertEquals(gloss, assertIs<IphoneText.Ph>(line, valueOf(key)).ownGloss, valueOf(key))
+            assertFalse(line.isPlaceholder, "${valueOf(key)}: not a stand-in")
             seen++
         }
-        assertTrue(seen > 0, "results without words")
+        assertTrue(seen > 100, "results with words: $seen")
     }
 
     private companion object {

@@ -15,10 +15,8 @@ import java.util.zip.ZipFile
 import kotlin.system.exitProcess
 
 /**
- * The iPhone's release wording check: no line the iPhone can draw may still wait for its approved words. Two kinds of
- * line can: a key of the shared code that awaits the owner's words (drawn as [IphonePlaceholder.AWAITING_OWNER]), and an
- * outcome that [IphoneOutcomeWords] has no words for (drawn as [IphonePlaceholder.OUTCOME], or as any other stand-in
- * without words). The Gradle task `checkIphoneReleaseWording` of core runs [main]; it is a release check only, which no
+ * The iPhone's release wording check: no line the iPhone can draw may still wait for its approved words, that is, be
+ * drawn as a stand-in: an [IphonePlaceholder] without words, or a line with a gloss of its own. The Gradle task `checkIphoneReleaseWording` of core runs [main]; it is a release check only, which no
  * test task and no `check` runs.
  */
 internal object IphoneReleaseWording {

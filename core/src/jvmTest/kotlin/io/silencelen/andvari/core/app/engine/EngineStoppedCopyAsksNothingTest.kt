@@ -178,11 +178,13 @@ class EngineStoppedCopyAsksNothingTest {
         w("VaultContent.setQuery/1") { c().setQuery("Bank") }
         w("VaultContent.itemDetail/1") { c().itemDetail(bank()) }
         w("VaultContent.revealSecret/2") { c().revealSecret(bank(), SecretField.PASSWORD) }
+        w("VaultContent.passkeyForSigning/2") { c().passkeyForSigning(bank(), "Y3JlZGVudGlhbA") }
         w("VaultContent.passwordHistory/1") { c().passwordHistory(bank()) }
         w("VaultContent.previousPassword/2") { c().previousPassword(bank(), 0) }
         w("VaultContent.oneTimeCode/1") { c().oneTimeCode(bank()) }
         w("VaultContent.generatePassword/1") { c().generatePassword(GeneratorSettings(20, true, true, true, true, false)) }
         w("VaultContent.saveLogin/3") { c().saveLogin(null, RestoredStopRig.login("Walked"), null) }
+        w("VaultContent.removePasskey/1") { c().removePasskey(bank()) }
         w("VaultContent.saveCard/3") { c().saveCard(null, any(), null) }
         w("VaultContent.cardNumberWarning/1") { c().cardNumberWarning("4111111111111111") }
         w("VaultContent.saveNote/3") { c().saveNote(null, any(), null) }
@@ -263,6 +265,7 @@ class EngineStoppedCopyAsksNothingTest {
         w("VaultContent.recordFillPickedAt/2") { c().recordFillPickedAt(bank(), now) }
         w("VaultContent.markVaultClosedForWriting/2") { c().markVaultClosedForWriting("AAAAAAAAAAAAAAAAAAAAAA", null) }
         w("VaultContent.credentialIdentities/0") { c().credentialIdentities() }
+        w("VaultContent.offerablePasskeys/1") { c().offerablePasskeys(null) }
         w("VaultContent.readSaveQueue/0") { c().readSaveQueue() }
         w("VaultContent.pendingSavePassword/1") { c().pendingSavePassword("x") }
         w("VaultContent.confirmPendingSave/1") { c().confirmPendingSave("x") }

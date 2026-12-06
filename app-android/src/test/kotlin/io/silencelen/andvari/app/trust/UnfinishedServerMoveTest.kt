@@ -68,7 +68,7 @@ class UnfinishedServerMoveTest {
         assertEquals(MoveResult.NOT_FINISHED, r)
         val again = assertIs<UiText.Ph>(m.said.value?.text)
         assertEquals(Placeholder.MOVE_NOT_FINISHED_AGAIN, again.placeholder)
-        assertNotEquals(Placeholder.OUTCOME, again.placeholder)
+        assertNotEquals(Placeholder.REFUSAL, again.placeholder)
 
         // Try again once it can: the move is finished and the line goes.
         api.script.namespaceMoveFails = false

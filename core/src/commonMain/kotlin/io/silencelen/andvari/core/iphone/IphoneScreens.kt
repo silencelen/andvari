@@ -44,7 +44,11 @@ enum class IphoneScreenPart {
     /** Whether a move asked from the move's page runs ([IphoneTrustModel.moveRunOut]): its end redraws the presses it drew off. */
     MOVE_RUN,
 
-    /** Whether andvari is the phone's AutoFill provider, as the phone last said it ([IphoneTrustModel.autofillProvider]). */
+    /**
+     * Whether andvari is the phone's AutoFill provider, as the phone last said it ([IphoneTrustModel.autofillProvider]),
+     * or the round of the system's list of logins grew ([IphoneSystemLogins.Hold.round]): one flow holds both
+     * ([IphoneTrustModel.autofillProviderAndRound]).
+     */
     AUTOFILL_PROVIDER,
 
     /**
@@ -95,7 +99,7 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
     IphoneScreenPart.NAME_ASK to model.nameAsk,
     IphoneScreenPart.DEVICE_LINK_BEAT to model.deviceLinkBeat,
     IphoneScreenPart.MOVE_RUN to model.moveRunOut,
-    IphoneScreenPart.AUTOFILL_PROVIDER to model.autofillProvider,
+    IphoneScreenPart.AUTOFILL_PROVIDER to model.autofillProviderAndRound,
     IphoneScreenPart.AUTOFILL_SETTINGS_ASK to model.autofillSettingsAsked,
     IphoneScreenPart.FORGET_SERVER_ASK to model.forgetServerAsked,
     IphoneScreenPart.FORGET_OTHER_SERVER_ASK to model.forgetOtherServerAsked,

@@ -70,7 +70,7 @@ class IphoneScreensTest {
             IphoneScreenPart.NAME_ASK to m.nameAsk,
             IphoneScreenPart.DEVICE_LINK_BEAT to m.deviceLinkBeat,
             IphoneScreenPart.MOVE_RUN to m.moveRunOut,
-            IphoneScreenPart.AUTOFILL_PROVIDER to m.autofillProvider,
+            IphoneScreenPart.AUTOFILL_PROVIDER to m.autofillProviderAndRound,
             IphoneScreenPart.AUTOFILL_SETTINGS_ASK to m.autofillSettingsAsked,
             IphoneScreenPart.FORGET_SERVER_ASK to m.forgetServerAsked,
             IphoneScreenPart.FORGET_OTHER_SERVER_ASK to m.forgetOtherServerAsked,

@@ -80,6 +80,15 @@ enum class ItemRefusal {
      * [VaultClosedReason]): nothing is put into it or changed in it, and nothing was sealed. A copy out is allowed.
      */
     VAULT_CLOSED_FOR_WRITING,
+
+    /**
+     * Spec 08 §10: a move of a login whose typed passkey record would leave the personal vault for another vault.
+     * Refused when it is planned, before anything is written; the source keeps its record.
+     */
+    PASSKEY_STAYS_MOVE,
+
+    /** Spec 08 §10: the same for a copy, and for a copy out of a vault's held copy ([ItemEngine.bringHeldInto]). */
+    PASSKEY_STAYS_COPY,
 }
 
 /** Why the app interface closed a vault for writing on this device ([ItemEngine.markClosedForWriting]). */

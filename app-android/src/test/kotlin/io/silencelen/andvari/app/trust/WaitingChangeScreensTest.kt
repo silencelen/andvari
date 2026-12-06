@@ -473,7 +473,7 @@ class WaitingChangeScreensTest {
         assertTrue(sc.row().changeWaiting)
         val drawn = waitingLines(w)
         assertTrue(drawn.any { it.shown() == UiText.of(w.line).shown() }, "the shared code's line, as handed")
-        val own = drawn.filterIsInstance<UiText.Ph>().filter { it.placeholder != Placeholder.AWAITING_OWNER }.map { it.placeholder }
+        val own = drawn.filterIsInstance<UiText.Ph>().map { it.placeholder }
         assertEquals(listOf(Placeholder.WAITING_KIND_REMOVE), own, "only which change it is, for which the shared code hands no line")
         for (r in WaitingResult.entries) {
             r.sentence?.let { assertEquals(UiText.of(it).shown(), waitingResultWords(r, 0)?.shown(), r.name) }

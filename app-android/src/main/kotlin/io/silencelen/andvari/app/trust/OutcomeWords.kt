@@ -2,31 +2,27 @@ package io.silencelen.andvari.app.trust
 
 import io.silencelen.andvari.core.app.ComparisonResult
 import io.silencelen.andvari.core.app.CopyKey
-import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DeletionResult
 import io.silencelen.andvari.core.app.DeviceLinkScanResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.IntentResult
-import io.silencelen.andvari.core.app.KitRecoverResult
 import io.silencelen.andvari.core.app.KitScanResult
 import io.silencelen.andvari.core.app.LinkDeviceEnd
 import io.silencelen.andvari.core.app.LinkPasswordResult
 import io.silencelen.andvari.core.app.MoveResult
-import io.silencelen.andvari.core.app.OperatorResult
 import io.silencelen.andvari.core.app.QuickEnrolResult
 import io.silencelen.andvari.core.app.QuickUnlockResult
 import io.silencelen.andvari.core.app.ServerResult
 import io.silencelen.andvari.core.app.SignInAnswer
-import io.silencelen.andvari.core.app.SignUpStartResult
 import io.silencelen.andvari.core.app.Trouble
 import io.silencelen.andvari.core.app.VaultActionResult
 import io.silencelen.andvari.core.app.VaultLogState
 
 /**
  * What the app says for a result, a trouble or a state that the shared code gives no sentence for. A person never
- * reads a type's name: each outcome without words has a placeholder of its own here, whose gloss says what happened
- * (it is not proposed wording). `OutcomeWordsTest` walks every result type of the shared code, so a new result fails
- * until it has an entry.
+ * reads a type's name: an outcome is said in the wording page's words, drawn as nothing, or said in the one refusal
+ * line. `OutcomeWordsTest` walks every result type of the shared code, so a new result fails until it has words or
+ * says nothing.
  */
 internal object OutcomeWords {
 
@@ -41,12 +37,11 @@ internal object OutcomeWords {
     }
 
     /**
-     * An intent's own refusal with no sentence of the design's: the wording page's words ([OutcomePageWords]), else its
-     * placeholder, or null when neither table has it.
+     * An intent's own refusal with no sentence of the design's: the wording page's words ([OutcomePageWords]), or null
+     * where it has none, so that [UiText.forResult] says the one refusal line. A refusal of another account kept is said
+     * by its own line before the result is ([keptAccountWords]); the operator's results are never asked on a phone.
      */
-    fun refusal(r: IntentResult): UiText? = (r as? Enum<*>)?.let { e ->
-        OutcomePageWords.words[e]?.let { UiText.Plain(it) } ?: refusals[e]?.let { UiText.outcome(it) }
-    }
+    fun refusal(r: IntentResult): UiText? = (r as? Enum<*>)?.let { e -> OutcomePageWords.words[e]?.let { UiText.Plain(it) } }
 
     /**
      * Outcomes that are drawn as nothing in place: nothing draws a cancelled prompt; the others move the person to a
@@ -98,57 +93,47 @@ internal object OutcomeWords {
         else -> counted(((seconds.toLong() + 3599) / 3600), Placeholder.WAIT_HOURS, Placeholder.WAIT_ONE_HOUR)
     }
 
-    fun linkDeviceEnd(e: LinkDeviceEnd, retryAfterSeconds: Int = 0): UiText = tooManyLine(e.sentence, e == LinkDeviceEnd.TOO_MANY, retryAfterSeconds)
-        ?: OutcomePageWords.words[e]?.let { UiText.Plain(it) }
-        ?: UiText.outcome("the link ended; nothing was linked; start again from your other device")
+    /**
+     * How a link of this device to another ended: the design's sentence, or the wording page's words of an end that has
+     * none. Every end is named here, so a new one does not compile until it has its line.
+     */
+    fun linkDeviceEnd(e: LinkDeviceEnd, retryAfterSeconds: Int = 0): UiText = when (e) {
+        LinkDeviceEnd.EXPIRED,
+        LinkDeviceEnd.ALREADY_CLAIMED,
+        LinkDeviceEnd.DID_NOT_CHECK_OUT,
+        LinkDeviceEnd.NO_ANSWER,
+        -> OutcomePageWords.words[e]?.let { UiText.Plain(it) } ?: UiText.ph(Placeholder.REFUSAL)
+        LinkDeviceEnd.CANCELLED,
+        LinkDeviceEnd.WRONG_SERVER,
+        LinkDeviceEnd.SERVER_KEYS_NOT_KNOWN_HERE,
+        LinkDeviceEnd.ANOTHER_SESSION_KEPT,
+        LinkDeviceEnd.IDENTITY_FAULT,
+        LinkDeviceEnd.IDENTITY_FAULT_CANNOT_TELL,
+        LinkDeviceEnd.OPERATOR_ACCOUNT_HELD,
+        LinkDeviceEnd.KEPT_COPY_DAMAGED,
+        LinkDeviceEnd.REFUSED_AFTER_CODE,
+        LinkDeviceEnd.TOO_MANY,
+        -> tooManyLine(e.sentence, e == LinkDeviceEnd.TOO_MANY, retryAfterSeconds) ?: UiText.ph(Placeholder.REFUSAL)
+    }
 
     /**
-     * A shared vault's history state: the design's sentence, the approved words, or its own placeholder. The
-     * row's own lines ([logStateLine]) come first where the row carries more (who removed, who to confirm).
+     * A shared vault's history state: the design's sentence, or the approved words of a state that has none. The row's
+     * own lines ([logStateLine]) come first where the row carries more (who removed, who to confirm). Every state is
+     * named here, so a new one does not compile until it has its line.
      */
-    fun vaultLogState(s: VaultLogState): UiText? = s.sentence?.let { UiText.of(it) } ?: when (s) {
+    fun vaultLogState(s: VaultLogState): UiText? = when (s) {
         VaultLogState.VERIFIED -> null
         VaultLogState.FROZEN -> UiText.Plain(Approved.VAULT_HISTORY_FORKED)
         VaultLogState.KEY_MISSING -> UiText.Plain(Approved.VAULT_KEY_MISSING)
         VaultLogState.REMOVED -> UiText.ph(Placeholder.VAULT_REMOVED_UNVERIFIED)
-        else -> OutcomePageWords.words[s]?.let { UiText.Plain(it) } ?: UiText.outcome("this vault's history is in a state this build has no words for")
+        VaultLogState.NOT_CHECKED_YET,
+        VaultLogState.CONNECT_FIRST,
+        VaultLogState.CONFIRM_FIRST,
+        -> OutcomePageWords.words[s]?.let { UiText.Plain(it) } ?: UiText.ph(Placeholder.REFUSAL)
+        VaultLogState.FAILED,
+        VaultLogState.WITHHELD,
+        VaultLogState.PURGED,
+        VaultLogState.KEY_REFUSED,
+        -> s.sentence?.let { UiText.of(it) } ?: UiText.ph(Placeholder.REFUSAL)
     }
-
-    /**
-     * The refusals that keep their own placeholder: the operator's (never met on the phone), and those whose words
-     * name the account or the server's addresses, which the result alone does not carry (where they are known, the
-     * screen says the words with them: [keptAccountWords]).
-     */
-    val refusals: Map<Enum<*>, String> = mapOf(
-        SignUpStartResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first; nothing was sent",
-        CreateAccountResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first; no account was made",
-        SignInAnswer.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first",
-        LinkPasswordResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first",
-        KitRecoverResult.ANOTHER_ACCOUNT_KEPT to "this phone keeps another account that its server signed out: sign out of it first; nothing was changed",
-
-        // ---- the operator's panel (the desktop app and the command-line tool; never a phone screen) ----
-        OperatorResult.WRONG_PASSWORD to "the master password is wrong",
-        OperatorResult.NOT_THE_OPERATOR to "this account is not the server's operator",
-        OperatorResult.NO_SUCH_ACCOUNT to "there is no such account",
-        OperatorResult.CANNOT_TARGET_SELF to "the operator cannot do this to their own account",
-        OperatorResult.NOT_DISABLED_LONG_ENOUGH to "only an account disabled for 30 days can be deleted",
-        OperatorResult.BLOCKED_BY_SHARED_VAULT to "the account owns a shared vault that others hold",
-        OperatorResult.NO_SUCH_DEVICE to "there is no such device",
-        OperatorResult.NOT_TIGHTER to "sign-up can only be made stricter here",
-        OperatorResult.BAD_POLICY to "these settings are below what the server allows",
-        OperatorResult.NO_ESCROW to "this account did not choose recovery by the operator",
-        OperatorResult.REQUEST_NOT_READY to "this request is still waiting, was cancelled, or is gone",
-        OperatorResult.ANSWER_EMPTY to "there is no answer in what was pasted",
-        OperatorResult.ANSWER_IS_THE_COPY to "this is the recovery copy, not the answer the tool wrote",
-        OperatorResult.ANSWER_NOT_AN_ANSWER to "this is not an answer from the recovery tool",
-        OperatorResult.ANSWER_BARE to "only part of the answer was pasted: the whole last line is needed",
-        OperatorResult.ANSWER_OTHER_REQUEST to "this answer was made for another request",
-        OperatorResult.ANSWER_OTHER_REQUEST_KEY to "this answer was made for another request",
-        OperatorResult.ANSWER_CUT_SHORT to "part of the answer is missing",
-        OperatorResult.ANSWER_TOO_LONG to "the answer is longer than it can be",
-        OperatorResult.CARD_MOVED_ON to "another device changed the server's identity card meanwhile: look again and retry",
-        OperatorResult.CARD_REFUSED to "the server refused the identity card",
-        OperatorResult.ROTATION_REFUSED to "the change of the recovery key did not check out",
-        OperatorResult.SETUP_ALREADY_DONE to "there is nothing to finish: the server is set up",
-    )
 }

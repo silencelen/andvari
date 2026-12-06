@@ -74,12 +74,7 @@ class SharedCodeLinesTest {
     }
 
     @Test
-    fun theSharedCodesNewKeysThatAwaitTheOwnerShowAsPlaceholders() {
-        for (key in CopyKey.entries.filter { it.awaitingOwner }) {
-            val ph = assertIs<UiText.Ph>(UiText.of(key), "$key")
-            assertEquals(Placeholder.AWAITING_OWNER, ph.placeholder)
-            assertTrue(ph.shown().startsWith("⟦") && ph.shown().endsWith("⟧"), ph.shown())
-            assertFalse(ph.shown().contains("⟦⟦"), "the shared code's own brackets are not doubled: ${ph.shown()}")
-        }
+    fun everyKeyOfTheSharedCodeShowsItsOwnSentence() {
+        for (key in CopyKey.entries) assertEquals(key.english, assertIs<UiText.Plain>(UiText.of(key), "$key").text)
     }
 }

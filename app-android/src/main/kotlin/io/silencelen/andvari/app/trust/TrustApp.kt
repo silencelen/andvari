@@ -184,13 +184,13 @@ internal fun EntryRouter(model: TrustModel, s: AppSnapshot, screen: EntryScreen)
     EntryScreens(model, s, screen)
 }
 
-/** A screen whose slice has not landed yet: says so visibly, and offers the way back. */
+/** The server setup screen, which a phone never reaches: says where a server is set up, and offers the way back. */
 @Composable
-internal fun NotBuilt(model: TrustModel, s: AppSnapshot, what: String) {
+internal fun NotBuilt(model: TrustModel, s: AppSnapshot) {
     AuthColumn {
         Sigil()
         Gap()
-        Say(Placeholder.NOT_BUILT_YET, what)
+        Say(Placeholder.NOT_BUILT_YET)
         SaidHere(model, s)
         Gap()
         Quieter(UiText.ph(Placeholder.BACK), enabled = !s.busy) { model.act { entry.back() } }

@@ -16,6 +16,7 @@ class AttestedCredentialData(aaguid: ByteArray, credentialId: ByteArray, coseKey
         require(aaguid.size == 16) { "an AAGUID is 16 bytes" }
         require(credentialId.size in 1..MAX_CREDENTIAL_ID) { "a credential id is 1 to $MAX_CREDENTIAL_ID bytes" }
         require(coseKey.isNotEmpty()) { "the credential public key is missing" }
+        require(CoseKey.decodeEs256(coseKey) != null) { "the credential public key is not a canonical ES256 COSE key" }
     }
 
     companion object {

@@ -146,7 +146,7 @@ class IphoneProposedWordsTest {
             assertNull(entry(name).words, name)
             assertFalse(name in names, "$name: not in a fixture")
         }
-        for (gone in listOf("SIGN_IN_BUTTON", "HEALTH_VERDICT", "RESERVED_COPY", "TROUBLE", "GALLERY")) {
+        for (gone in listOf("SIGN_IN_BUTTON", "HEALTH_VERDICT", "RESERVED_COPY", "TROUBLE", "GALLERY", "AWAITING_OWNER", "OUTCOME")) {
             assertTrue(IphonePlaceholder.entries.none { it.name == gone }, "$gone: not an entry")
             assertFalse(gone in names, "$gone: not in the fixture")
         }
@@ -717,7 +717,7 @@ class IphoneProposedWordsTest {
         const val WORDS_BEFORE = 531
 
         /** The lines of [IphonePlaceholder] that keep no words. */
-        val KEEP_NO_WORDS = setOf("AWAITING_OWNER", "OUTCOME")
+        val KEEP_NO_WORDS = emptySet<String>()
 
         const val FIXTURE_4 = "/iphone-proposed-words-4.tsv"
 

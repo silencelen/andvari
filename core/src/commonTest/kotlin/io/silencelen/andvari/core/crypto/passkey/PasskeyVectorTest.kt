@@ -102,6 +102,42 @@ class PasskeyVectorTest {
     }
 
     @Test
+    fun attestedCredentialDataTakesOnlyACoseKeyThatDecodes() {
+        for (c in list("coseKeyRefused")) {
+            assertFailsWith<IllegalArgumentException>(c.text("why")) {
+                AttestedCredentialData(ByteArray(16), ByteArray(16), c.b64("coseB64"))
+            }
+        }
+        assertFailsWith<IllegalArgumentException> { AttestedCredentialData(ByteArray(16), ByteArray(16), byteArrayOf(1)) }
+        for (c in list("coseKey")) AttestedCredentialData(ByteArray(16), ByteArray(16), c.b64("coseB64"))
+    }
+
+    @Test
+    fun aWellFormedKeyWithAnotherOnCurvePointIsRefused() {
+        for (c in list("pkcs8PairRefused")) {
+            val parts = assertNotNull(P256Pkcs8.decode(c.b64("pkcs8B64")), c.text("why"))
+            assertContentEquals(c.b64("xB64"), parts.x, c.text("why"))
+            assertContentEquals(c.b64("yB64"), parts.y, c.text("why"))
+            parts.d.fill(0)
+            assertNull(P256.fromPkcs8(c.b64("pkcs8B64")), c.text("why"))
+        }
+    }
+
+    @Test
+    fun aPlatformSignatureIsPassedOnOnlyWhenItIsStrictDer() {
+        for (c in list("derRaw")) {
+            val der = c.b64("derB64")
+            assertContentEquals(der, P256.checkedSignature(der), c.text("name"))
+        }
+        for (c in list("derRefused")) {
+            assertFailsWith<IllegalStateException>(c.text("why")) { P256.checkedSignature(c.b64("derB64")) }
+        }
+        for (c in list("derRaw")) {
+            assertFailsWith<IllegalStateException>(c.text("name")) { P256.checkedSignature(c.b64("rawB64")) }
+        }
+    }
+
+    @Test
     fun clientDataHashAndSignedBytes() {
         val c = v.getValue("clientData").jsonObject
         val hash = ClientData.hash(c.b64("clientDataJsonB64"))

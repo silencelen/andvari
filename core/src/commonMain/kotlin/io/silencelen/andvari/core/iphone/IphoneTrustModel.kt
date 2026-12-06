@@ -9767,7 +9767,42 @@ class IphoneTrustModel(
      */
     fun autofillProviderIs(on: Boolean) {
         if (closed) return
+        // Switched on, or first known to be on: the system's list is handed again, as it was taken while off.
+        val round = providerAndRoundFlow.value.second + (if (on && autofillProviderFlow.value != true) 1 else 0)
+        systemLoginsFailing = false
         autofillProviderFlow.value = on
+        providerAndRoundFlow.value = Pair(on, round)
+    }
+
+    /**
+     * Whether andvari is the phone's AutoFill provider ([autofillProvider]) together with the round of the system's list
+     * of logins ([IphoneSystemLogins.Hold.round]): what the screens' watcher follows as
+     * [IphoneScreenPart.AUTOFILL_PROVIDER], so that a grown round makes the phone look again as a change of the provider
+     * does.
+     */
+    private val providerAndRoundFlow = MutableStateFlow<Pair<Boolean?, Int>>(Pair(null, 0))
+
+    internal val autofillProviderAndRound: StateFlow<Pair<Boolean?, Int>> get() = providerAndRoundFlow
+
+    /** A write of the system's list was not taken, and nothing was taken nor the provider told since. */
+    private var systemLoginsFailing = false
+
+    /**
+     * The phone says whether the system took its last write of the list of logins ([taken]), while andvari was the
+     * provider. A write not taken grows the round once per streak of such writes, so that a store that keeps failing is
+     * asked once more, not for ever; while the provider is known to be off it grows nothing (the switch-on does). A write
+     * taken ends a streak. Like [autofillProviderIs] it throws nothing in any state, and a closed model takes nothing.
+     */
+    fun systemLoginsWritten(taken: Boolean) {
+        if (closed) return
+        if (taken) {
+            systemLoginsFailing = false
+            return
+        }
+        if (autofillProviderFlow.value == false || systemLoginsFailing) return
+        systemLoginsFailing = true
+        val (on, round) = providerAndRoundFlow.value
+        providerAndRoundFlow.value = Pair(on, round + 1)
     }
 
     private val autofillSettingsAskFlow = MutableStateFlow(false)
@@ -10944,7 +10979,11 @@ class IphoneTrustModel(
                 else -> {
                     val shown = contentFlow.value as? GuardedContent
                     if (shown == null || shown.retired || shown.inner !== api.content) IphoneSystemLogins.Leave
-                    else IphoneSystemLogins.Hold(shown.inner.credentialIdentities())
+                    else IphoneSystemLogins.Hold(
+                        shown.inner.credentialIdentities(),
+                        shown.inner.offerablePasskeys(null).mapNotNull { iphonePasskeyIdentity(it) },
+                        providerAndRoundFlow.value.second,
+                    )
                 }
             }
         } catch (t: Throwable) {

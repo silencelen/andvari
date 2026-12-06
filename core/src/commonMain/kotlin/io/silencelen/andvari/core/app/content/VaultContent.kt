@@ -511,6 +511,32 @@ interface VaultContent {
      */
     fun credentialIdentities(): List<io.silencelen.andvari.core.app.CredentialIdentity>
 
+    // ---- passkeys (spec 08) ----
+
+    /**
+     * The passkeys the signer may offer now, newest record first: the typed records (`login.passkey`) of the logins of
+     * the personal vault, told by the vault's kind, never by its name (spec 08 §6), outside the trash and of a vault that
+     * is filled from; ES256 (`alg` -7) only. One per credential id: the record created last, then the item changed last,
+     * then the smaller item id (spec 08 §8). With [rpId], only the records whose `rpId` equals it exactly (the caller has
+     * judged the request's site). Empty before this unlock's first read and once closed. Nothing is written.
+     */
+    fun offerablePasskeys(rpId: String?): List<io.silencelen.andvari.core.app.PasskeyOffer>
+
+    /**
+     * The whole record to sign with, for one offer of [offerablePasskeys] as it would answer now; null for anything it
+     * would not offer (a shared vault's record, the one left out of two that share [credentialId], another algorithm).
+     * Nothing is written, and no use is recorded (spec 08 §2: using a passkey never writes the item).
+     */
+    fun passkeyForSigning(itemId: String, credentialId: String): io.silencelen.andvari.core.client.PasskeyRecord?
+
+    /**
+     * Save the login once without its passkey record, through the editors' save path, in any vault this account may
+     * change (refused as an edit is where it may not). A login with no record is not written and the answer is
+     * [ActionResult.Ok]; a kept value that is no record is left as it is. Nothing else of the login changes, and the
+     * version before stays in the item's history.
+     */
+    suspend fun removePasskey(itemId: String): ActionResult
+
     /**
      * Read the extensions' save queue now (the return to the foreground; it is read after every sync too): publish the
      * key they seal to, list what was captured ([ContentState.pendingSaves]) and save by itself what may be

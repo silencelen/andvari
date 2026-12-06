@@ -74,7 +74,7 @@ internal fun EntryScreens(model: TrustModel, s: AppSnapshot, screen: EntryScreen
             is EntryScreen.OperatorHelp -> OperatorHelpScreen(model, s, screen)
             is EntryScreen.CheckAccount -> CheckAccountScreen(model, s, screen)
             // Desktop and CLI only (§9.5): a phone never reaches a server's setup.
-            is EntryScreen.ServerSetup -> NotBuilt(model, s, "ServerSetup")
+            is EntryScreen.ServerSetup -> NotBuilt(model, s)
         }
     }
 }

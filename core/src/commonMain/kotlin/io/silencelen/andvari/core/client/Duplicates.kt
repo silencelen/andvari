@@ -92,6 +92,12 @@ object Duplicates {
     private const val REFUSAL_KEEP_ATTACHMENTS = "A copy being removed has attachments — merge by hand."
     private const val REFUSAL_DISMISS_READER =
         "These copies are in a vault you can only view — ask the vault's owner."
+    internal const val REFUSAL_PASSKEYS = "These logins have different passkeys, so they can't be merged without losing one. Keep both, or mark them as not duplicates."
+
+    /** The distinct typed passkeys among [docs] (equal records count once). A value under
+     *  `passkey` that is no typed record is not counted here; it stays where it is. */
+    private fun passkeysOf(docs: List<ItemDoc>): List<PasskeyRecord> =
+        docs.mapNotNull { it.login?.passkey }.distinct()
 
     /** The dismissal token: the cluster's sorted member ids. Any membership change — a new copy
      *  minted, one merged away — changes the signature, so an old acknowledgment stops matching
@@ -177,6 +183,9 @@ object Duplicates {
         if (notes.size > 1) return null to REFUSAL_NOTES
         val withAttachments = members.filter { it.doc.attachments.isNotEmpty() }
         if (withAttachments.size > 1) return null to REFUSAL_ATTACHMENTS_MANY
+        // A passkey only a loser holds would go to the Trash with it: carry it onto the
+        // survivor, and refuse when the members hold different ones (one would be lost).
+        val passkeys = passkeysOf(docs)
 
         // Candidates: newest-first members that carry every distinct datum found above.
         val sorted = members.sortedByDescending { it.updatedAt }
@@ -187,11 +196,15 @@ object Duplicates {
             true
         }
         val survivor = candidates.firstOrNull() ?: return null to REFUSAL_SPLIT
+        if (passkeys.size > 1) return null to REFUSAL_PASSKEYS
 
         val losers = sorted.filter { it.itemId != survivor.itemId }
         val uris = unionUris(survivor.doc, losers)
         val favorite = docs.any { it.favorite }
-        var doc = survivor.doc.copy(login = (survivor.doc.login ?: LoginData()).copy(uris = uris))
+        val survivorLogin = survivor.doc.login ?: LoginData()
+        var doc = survivor.doc.copy(
+            login = survivorLogin.copy(uris = uris, passkey = passkeys.firstOrNull() ?: survivorLogin.passkey),
+        )
         if (favorite) doc = doc.copy(favorite = true)
         return MergePlan(survivor.itemId, losers.map { it.itemId }, doc) to null
     }
@@ -252,6 +265,16 @@ object Duplicates {
             return KeepPlan(keepRefusal = REFUSAL_NOTES)
         }
         if (losers.any { it.doc.attachments.isNotEmpty() }) return KeepPlan(keepRefusal = REFUSAL_KEEP_ATTACHMENTS)
+        // The kept login's own passkey is never replaced. Without one, the passkey of a copy
+        // being removed rides onto it; when those copies hold different ones, refuse.
+        val ownPasskey = survivor.doc.login?.passkey
+        val carriedPasskey = if (ownPasskey != null) {
+            ownPasskey
+        } else {
+            val others = passkeysOf(losers.map { it.doc })
+            if (others.size > 1) return KeepPlan(keepRefusal = REFUSAL_PASSKEYS)
+            others.firstOrNull()
+        }
 
         val have = HashSet<String>()
         have.add(survivor.doc.login?.password ?: "")
@@ -265,6 +288,7 @@ object Duplicates {
             login = (survivor.doc.login ?: LoginData()).copy(
                 uris = unionUris(survivor.doc, losers),
                 passwordHistory = (survivor.doc.login?.passwordHistory ?: emptyList()) + retired,
+                passkey = carriedPasskey,
             ),
         )
         if (members.any { it.doc.favorite }) doc = doc.copy(favorite = true)

@@ -409,14 +409,22 @@ extension UITestCase {
 
     /// Open a page and focus one of its fields until Safari offers andvari's login for it. The system's store of
     /// suggestions is written off the app's main thread, so the first page after an unlock can come too early.
+    /// A first tap can also bring a keyboard without the offer; only the offer counts, so each try taps the
+    /// field a second time, by way of the heading, before Safari is started again.
     func openUntilFillOffered(_ url: String, heading: String, field label: String) -> Bool {
-        for _ in 1...3 {
+        for attempt in 1...3 {
             openInSafari(url, heading: heading)
             let field = webField(label)
             require(field, "the page's \(label) field")
             focus(field, heading: heading)
-            if waitUntil(6, { self.fillOfferButton.exists }) { return true }
-            Thread.sleep(forTimeInterval: 5)
+            if waitUntil(3, { self.fillOfferButton.exists }) { return true }
+            safari.webViews.staticTexts[heading].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1)
+            field.tap()
+            if waitUntil(5, { self.fillOfferButton.exists }) { return true }
+            // What the keyboard's bar holds now: andvari's login, another provider's, or nothing.
+            dumpEverything("no-offer-try-\(attempt)")
+            Thread.sleep(forTimeInterval: 2)
         }
         return false
     }

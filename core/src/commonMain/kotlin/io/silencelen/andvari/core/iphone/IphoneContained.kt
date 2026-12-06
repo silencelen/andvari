@@ -353,6 +353,10 @@ internal class GuardedContent(
     override fun recordFillPicked(itemId: String): Boolean = quiet(null, false) { inner.recordFillPicked(itemId) }
     override fun recordFillPickedAt(itemId: String, pickedAtMs: Long): Boolean = quiet(null, false) { inner.recordFillPickedAt(itemId, pickedAtMs) }
     override fun credentialIdentities(): List<CredentialIdentity> = quiet(null, emptyList()) { inner.credentialIdentities() }
+    override fun offerablePasskeys(rpId: String?): List<io.silencelen.andvari.core.app.PasskeyOffer> = quiet(null, emptyList()) { inner.offerablePasskeys(rpId) }
+    override fun passkeyForSigning(itemId: String, credentialId: String): io.silencelen.andvari.core.client.PasskeyRecord? =
+        quiet(null, null) { inner.passkeyForSigning(itemId, credentialId) }
+    override suspend fun removePasskey(itemId: String): ActionResult = act { inner.removePasskey(itemId) }
     override suspend fun readSaveQueue(): ActionResult = act { inner.readSaveQueue() }
     override fun pendingSavePassword(id: String): String? = quiet(null, null) { inner.pendingSavePassword(id) }
     override suspend fun confirmPendingSave(id: String): ActionResult = act { inner.confirmPendingSave(id) }

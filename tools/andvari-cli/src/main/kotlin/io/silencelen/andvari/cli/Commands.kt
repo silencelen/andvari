@@ -1289,6 +1289,8 @@ class Commands(private val c: Ctx) {
                 val text = a.opt("file")?.let { File(it).readText() } ?: generateSequence(c.stdin).joinToString("\n")
                 val doc = runCatching { itemJson.parseToJsonElement(text).jsonObject }.getOrElse { throw CliError("the item is not a JSON object") }
                 if ((doc["type"] as? JsonPrimitive)?.content !in setOf("login", "note", "card")) throw CliError("the item needs a type: login, note or card")
+                // A passkey stays in the personal vault: refused into any other vault before anything is stored.
+                if (v != s.personalVaultId && PasskeyBoundary.holdsPasskey(doc)) throw CliError(PasskeyBoundary.PUT_REFUSED)
                 val (saved, err) = s.putItem(v, JsonObject(doc - "logHead"), a.opt("id"))
                 if (err != null) throw CliError(refusal("not stored", err))
                 say("stored ${saved!!.itemId} (${saved.outcome.name.lowercase()})")

@@ -43,6 +43,7 @@ import {
 import type { ClientStateStore } from "./accountstatesync";
 import { type Roster, type SharedLogSession, vaultNameUnder } from "./sharedlogs";
 import { itemLogHead, stampLogHead } from "./itemhead";
+import { docAcrossVaults } from "./passkey-boundary";
 import type { AppendOpts, AppendOutcome, HeldChange, HeldKnown, LogAction, LogStatus, MoveRecord, ResendOutcome, WatchFinding } from "./logstore";
 import { VAULT_META_MOVE_OF } from "./logstore";
 import type { VaultState } from "../crypto/trust/vaultlog";
@@ -5637,7 +5638,7 @@ export class VaultStore {
       const gKey = `${vaultId}|${w.itemId}|${w.rev}|${personal}`;
       const g = this.heldGestures.get(gKey) ?? { newItemId: crypto.randomUUID(), gestureId: crypto.randomUUID() };
       this.heldGestures.set(gKey, g);
-      attachmentsLeftOut += await this.putHeldCopy(doc, g, personal, 0);
+      attachmentsLeftOut += await this.putHeldCopy(doc, g, vaultId, personal, 0);
       onCopied?.(w); // the server took the copy
       copied++;
       onProgress?.(copied + unreadable, items.length);
@@ -5751,9 +5752,10 @@ export class VaultStore {
    * earlier copy at its revision). Each attachment is fetched, re-sealed under a fresh key and uploaded; one the server
    * no longer serves is left out, and the count of those is returned. A stop (no connection, no space) throws.
    */
-  private async putHeldCopy(doc: ItemDoc, g: { newItemId: string; gestureId: string }, target: string, baseItemRev: number): Promise<number> {
+  private async putHeldCopy(doc: ItemDoc, g: { newItemId: string; gestureId: string }, from: string, target: string, baseItemRev: number): Promise<number> {
     let leftOut = 0;
-    const newDoc: ItemDoc = structuredClone(doc);
+    // A passkey stays in the personal vault (as on a move or copy): asked before any file goes to the target.
+    const newDoc: ItemDoc = structuredClone(docAcrossVaults(doc, from, target, this.account.personalVaultId || null, false));
     const refs: AttachmentRef[] = [];
     for (const ref of doc.attachments ?? []) {
       try {
@@ -6043,13 +6045,16 @@ export class VaultStore {
     if (!src) throw new Error("The item to move is no longer here — it may have changed or been removed.");
     // INV-HOME (A1b; core twin): the gesture was minted for the source in its vault; never run against another's copy.
     if (src.vaultId !== g.sourceVaultId) throw new ItemChangedVaultsError();
+    // A passkey stays in the personal vault: a login holding one is not moved or copied out of it (refused here, before
+    // anything is written), and one copied into it from another vault is written without it.
+    const carried = docAcrossVaults(src.doc, src.vaultId, g.targetVaultId, this.account.personalVaultId || null, g.del);
     // Nothing is moved into a vault whose move's deletion waits, and nothing is moved out of it (a move deletes the
     // source); a copy out of it is allowed (§3.6, T2-R-k: items may be copied out of a vault in any state).
     this.refuseIfMoveWaiting(g.targetVaultId);
     if (g.del) this.refuseIfMoveWaiting(g.sourceVaultId);
 
     // --- COPY LEG ---
-    const newDoc: ItemDoc = structuredClone(src.doc);
+    const newDoc: ItemDoc = structuredClone(carried);
     if (g.attachments.length) {
       const newRefs: AttachmentRef[] = [];
       let done = 0;
@@ -6652,7 +6657,7 @@ export class VaultStore {
         const gKey = `${vaultId}|${w.itemId}|${w.rev}|${target}`;
         const g = this.heldGestures.get(gKey) ?? { newItemId: over ? earlier.copyId : crypto.randomUUID(), gestureId: crypto.randomUUID() };
         this.heldGestures.set(gKey, g);
-        attachmentsLeftOut += await this.putHeldCopy(doc, g, target, over && g.newItemId === earlier.copyId ? copyNow.rev : 0);
+        attachmentsLeftOut += await this.putHeldCopy(doc, g, vaultId, target, over && g.newItemId === earlier.copyId ? copyNow.rev : 0);
         copiedMap.set(w.itemId, { rev: w.rev, copyId: g.newItemId, copyRev: null });
         save();
         this.heldGestures.delete(gKey);

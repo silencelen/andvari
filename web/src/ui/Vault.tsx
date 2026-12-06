@@ -63,6 +63,8 @@ import { quotaShortText } from "./quotatext";
 import { heldNoticeText } from "./heldtext";
 import { fill, RESEND_DELETE_ASK, RESEND_DELETE_ASK_KEEP, RESEND_DELETE_ASK_NOW, RESEND_DELETE_ASK_UNNAMED, RESEND_DELETE_MADE, RESEND_DELETE_MADE_UNNAMED, MOVE_STORED_COPIED, MOVE_STORED_COPY,MOVE_STORED_LATE, MOVE_STORED_NOTHING_LATE, MOVE_DELETED_OUTSIDE, MOVE_STORED_UNSEEN, MOVE_UNNAMED_OLD, MOVE_UNNAMED_VAULT, MOVE_WAITING_READ_ONLY, MOVE_WAITING_REFUSED, IMPORT_TOTP_DIFFERS, IMPORT_TOTP_DIFFERS_PREVIEW, IMPORT_DONE_SOME_REFUSED, IMPORT_DONE_SOME_REFUSED_ONE, IMPORT_DONE_NONE_ADDED, IMPORT_REFUSED_ROWS, IMPORT_REFUSED_ROWS_ONE, IMPORT_REFUSED_BUCKET, MOVE_DISCARD_KEPT, ITEM_BROUGHT_BACK, ITEM_BROUGHT_BACK_MANY, ITEM_BROUGHT_BACK_UNNAMED, RESEND_DELETE_MADE_NO_DAY, RESEND_DELETE_MADE_UNNAMED_NO_DAY, ITEM_CLOSED, ITEM_CLOSED_EDITING, ITEM_CLOSED_EDITING_NOT_KEPT, ITEM_CLOSED_EDITING_SENT, EDITOR_VAULT_GONE } from "./copy";
 import { DELETED_PARKED_ONE } from "./copy";
+import { PASSKEY_STAYS_COPY, PASSKEY_STAYS_MOVE } from "./copy";
+import { PasskeyStaysPersonalError } from "../vault/passkey-boundary";
 import {
   ITEMS_SET_ASIDE_FROZEN_NOTICE,
   ITEMS_SET_ASIDE_OTHER_NOTICE,
@@ -2048,6 +2050,9 @@ function MoveCopyControl({ item, store, targets, onMoved, copyOnly = false }: { 
   const [target, setTarget] = useState(targets[0]?.vaultId ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // A refusal that pressing again cannot change (a login with a passkey stays in the personal vault): a line that stays
+  // until Cancel, and the button keeps its own name, never Retry.
+  const [refusal, setRefusal] = useState("");
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const gestureRef = useRef<MoveGesture | null>(null);
 
@@ -2057,6 +2062,7 @@ function MoveCopyControl({ item, store, targets, onMoved, copyOnly = false }: { 
     if (!mode || !target) return;
     setBusy(true);
     setErr("");
+    setRefusal("");
     setProgress(null);
     try {
       const g = gestureRef.current ?? store.newMoveGesture(item.itemId, target, mode === "move");
@@ -2065,7 +2071,10 @@ function MoveCopyControl({ item, store, targets, onMoved, copyOnly = false }: { 
       resetGesture();
       onMoved();
     } catch (e) {
-      if (e instanceof CopyDeniedError) {
+      if (e instanceof PasskeyStaysPersonalError) {
+        resetGesture();
+        setRefusal(e.move ? PASSKEY_STAYS_MOVE : PASSKEY_STAYS_COPY);
+      } else if (e instanceof CopyDeniedError) {
         resetGesture();
         setErr("You don’t have permission to add items to that vault — nothing was moved.");
       } else if (e instanceof ItemChangedError) {
@@ -2101,6 +2110,7 @@ function MoveCopyControl({ item, store, targets, onMoved, copyOnly = false }: { 
     <div className="field" style={{ marginTop: 12 }}>
       <label>{mode === "move" ? "Move to another vault" : "Copy to another vault"}</label>
       {err && <Msg kind="err">{err}</Msg>}
+      {refusal && <Msg kind="err">{refusal}</Msg>}
       {mode === "move" && (
         <p className="muted" style={{ marginTop: 0 }}>
           Members of “{store.vaults().find((v) => v.vaultId === item.vaultId)?.name ?? "this vault"}” may still have copies from before the move.
@@ -2115,7 +2125,7 @@ function MoveCopyControl({ item, store, targets, onMoved, copyOnly = false }: { 
         <button type="button" className="primary" disabled={busy || !target} onClick={run}>
           {busy ? (progress && progress.total > 0 ? `Copying… ${progress.done}/${progress.total}` : "Working…") : err ? "Retry" : mode === "move" ? "Move" : "Copy"}
         </button>
-        <button type="button" className="ghost" disabled={busy} onClick={() => { setMode(null); setErr(""); resetGesture(); }}>Cancel</button>
+        <button type="button" className="ghost" disabled={busy} onClick={() => { setMode(null); setErr(""); setRefusal(""); resetGesture(); }}>Cancel</button>
       </div>
     </div>
   );

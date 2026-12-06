@@ -170,9 +170,8 @@ private fun textLines(owner: SemanticsOwner, heightPx: Float): List<TextLine> =
 internal fun placeholderKeys(text: String): List<String> {
     if ("⟦" !in text) return emptyList()
     val out = ArrayList<String>()
-    val generic = setOf(Placeholder.AWAITING_OWNER)
     for (p in Placeholder.entries) {
-        if (p.words != null || p in generic) continue
+        if (p.words != null) continue
         if ("⟦${p.gloss}⟧" in text || "⟦${p.gloss}: " in text) out += "Placeholder.${p.name}"
     }
     val bare = text.replace("⟦", "").replace("⟧", "")

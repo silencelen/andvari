@@ -56,6 +56,18 @@ object ContentCopy {
     /** A copy of a vault's items into the personal vault that did not finish: the same press again reuses the plan of the copy not confirmed. */
     const val MOVE_RETRY_COPY_TO_PERSONAL = "That didn't finish. Press Copy its items to your personal vault again: it won't make a duplicate."
 
+    /**
+     * NEW, draft words until approved ones replace them: a move of a login with a passkey out of the personal vault,
+     * refused before anything was written (spec 08 §10, [ItemRefusal.PASSKEY_STAYS_MOVE]).
+     */
+    const val PASSKEY_STAYS_MOVE = "This login has a passkey, and passkeys stay in your personal vault, so it can't be moved to another vault. Keep it where it is, or add a new login for the same site in the other vault."
+
+    /**
+     * NEW, draft words until approved ones replace them: the same for a copy, and for a copy out of a held vault
+     * ([ItemRefusal.PASSKEY_STAYS_COPY]).
+     */
+    const val PASSKEY_STAYS_COPY = "This login has a passkey, and passkeys stay in your personal vault, so it can't be copied to another vault. You can add a new login for the same site in the other vault."
+
     /** The line for a copy or move of one item that did not finish, naming the press: a move when [move], else a copy. */
     fun moveRetry(move: Boolean): String = if (move) MOVE_RETRY_MOVE else MOVE_RETRY_COPY
     const val TRASH_RESTORED = "Item restored."
@@ -550,6 +562,8 @@ object ContentCopy {
         ItemRefusal.SOURCE_DELETE_DENIED -> SOURCE_KEPT
         ItemRefusal.BAD_ID -> SOMETHING_WENT_WRONG
         ItemRefusal.VAULT_CLOSED_FOR_WRITING -> closedForWriting(VaultClosedReason.DELETION_WAITING)
+        ItemRefusal.PASSKEY_STAYS_MOVE -> PASSKEY_STAYS_MOVE
+        ItemRefusal.PASSKEY_STAYS_COPY -> PASSKEY_STAYS_COPY
     }
 
     /** A change refused because the app interface closed the vault for writing on this device, for [reason]. */

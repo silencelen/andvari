@@ -21,6 +21,7 @@ import io.silencelen.andvari.core.client.items.ItemNotice
 import io.silencelen.andvari.core.client.items.ItemRefusal
 import io.silencelen.andvari.core.client.items.ItemResult
 import io.silencelen.andvari.core.client.items.NewAttachment
+import io.silencelen.andvari.core.client.items.PasskeyBorder
 import io.silencelen.andvari.core.client.items.SavedItem
 import io.silencelen.andvari.core.client.items.SyncReport
 import io.silencelen.andvari.core.client.items.VaultAccess
@@ -721,8 +722,14 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
 
     override fun planMove(itemId: String, targetVaultId: String, deleteSource: Boolean): ItemResult<MovePlan> {
         val src = live[itemId] ?: return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.ITEM_GONE))
+        // As the engine (spec 08 §10): a typed passkey never leaves the personal vault, and no plan is made for it.
+        if (passkeyBorder(src, targetVaultId) == PasskeyBorder.REFUSE) return ItemResult.Failed(ItemFailure.NotAllowed(PasskeyBorder.refusal(deleteSource)))
         return ItemResult.Ok(planFor(src, targetVaultId, deleteSource))
     }
+
+    /** As the engine: each vault told by its kind, never its name. */
+    private fun passkeyBorder(src: VaultItem, targetVaultId: String): PasskeyBorder =
+        PasskeyBorder.of(src.doc, vaults[src.vaultId]?.personal == true, vaults[targetVaultId]?.personal == true)
 
     private fun planFor(src: VaultItem, targetVaultId: String, deleteSource: Boolean) = MovePlan(
         freshId(), src.itemId, src.vaultId, src.rev, targetVaultId, freshId(), deleteSource,
@@ -732,6 +739,8 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
     /** The copy leg: the item and its files under the plan's ids and keys; idempotent per plan. Answers files left out. */
     private fun copyLeg(src: VaultItem, plan: MovePlan): Int {
         var leftOut = 0
+        // Never reached for a refused crossing: [runMove] and [bringHeldInto] refuse it before this leg.
+        val crossed = PasskeyBorder.crossed(src.doc, passkeyBorder(src, plan.targetVaultId)) ?: return 0
         if (live[plan.targetItemId] == null) {
             val refs = plan.attachments.mapNotNull { a ->
                 val old = src.doc.attachments.first { it.id == a.oldId }
@@ -744,7 +753,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
                 blobs[a.newId] = plan.targetVaultId to (enc.header + enc.ciphertext)
                 AttachmentRef(a.newId, a.name, a.size, a.newFileKey)
             }
-            live[plan.targetItemId] = VaultItem(plan.targetItemId, plan.targetVaultId, ++rev, nowMs, src.doc.copy(attachments = refs))
+            live[plan.targetItemId] = VaultItem(plan.targetItemId, plan.targetVaultId, ++rev, nowMs, crossed.copy(attachments = refs))
         }
         return leftOut
     }
@@ -755,6 +764,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         if (src.vaultId != plan.sourceVaultId) return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.ITEM_CHANGED_VAULTS))
         refusal(plan.targetVaultId)?.let { return ItemResult.Failed(ItemFailure.NotAllowed(it)) }
         if (plan.deleteSource) refusal(plan.sourceVaultId)?.let { return ItemResult.Failed(ItemFailure.NotAllowed(it)) }
+        if (passkeyBorder(src, plan.targetVaultId) == PasskeyBorder.REFUSE) return ItemResult.Failed(ItemFailure.NotAllowed(PasskeyBorder.refusal(plan.deleteSource)))
         copyLeg(src, plan)
         if (plan.deleteSource) {
             if (src.rev != plan.sourceRev) return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.ITEM_CHANGED))
@@ -853,6 +863,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
             val src = sources[p.itemId] ?: return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.ITEM_GONE))
             val earlier = p.replaces?.let { live[it] }
             if (earlier != null && earlier.vaultId != targetVaultId) return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.ITEM_CHANGED_VAULTS))
+            if (src.itemId !in waitingDeleted(fromVaultId) && passkeyBorder(src, targetVaultId) == PasskeyBorder.REFUSE) return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.PASSKEY_STAYS_COPY))
             p to src
         }
         val made = ArrayList<io.silencelen.andvari.core.client.items.HeldCopied>()

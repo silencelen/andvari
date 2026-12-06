@@ -37,7 +37,10 @@ class OutcomePageWordsTest {
         else -> UiText.forResult(e as IntentResult, 30)
     }
 
-    /** Outcomes whose page words name what the result alone does not carry; they keep their own placeholder. */
+    /**
+     * Outcomes whose page words name what the result alone does not carry: said by their own line before the result is
+     * ([keptAccountWords]), so the result itself falls to the one refusal line.
+     */
     private val held = setOf(
         "SignInAnswer.ANOTHER_ACCOUNT_KEPT",
         "SignUpStartResult.ANOTHER_ACCOUNT_KEPT",
@@ -65,15 +68,13 @@ class OutcomePageWordsTest {
     }
 
     @Test
-    fun onlyTheOperatorsOutcomesAndTheHeldOnesKeepTheirPlaceholders() {
-        val kept = OutcomeWords.refusals.keys.map { it.javaClass.simpleName + "." + it.name }.toSet()
-        assertEquals(23, kept.count { it.startsWith("OperatorResult.") }, "the operator's outcomes stay as they are")
-        assertEquals(held, kept.filter { !it.startsWith("OperatorResult.") }.toSet())
-        println("outcomes still drawn as the outcome placeholder: ${kept.size}")
+    fun theHeldOutcomesAreSaidByTheirOwnLineFirstAndHaveNoRow() {
+        val names = rows.map { it.first }.toSet()
         for (name in held) {
+            assertNotNull(keptRefusal(value(name) as IntentResult), "$name: its own line comes first")
             val shown = assertNotNull(UiText.forResult(value(name) as IntentResult, 30), name)
-            assertTrue(shown is UiText.Ph && shown.placeholder == Placeholder.OUTCOME, name)
+            assertTrue(shown is UiText.Ph && shown.placeholder == Placeholder.REFUSAL, name)
+            assertFalse(name in names, "$name: no row")
         }
-        for ((name, _) in rows) assertFalse(name in kept, "$name has words or no line, and no placeholder")
     }
 }
