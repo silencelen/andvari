@@ -53,6 +53,10 @@ declare const __ANDVARI_CARDFILL__: boolean;
 /** The test server's origin in a person's test build (build.mjs TESTBUILD=1), null in every other build (folded away by
  *  esbuild there); undefined where the source runs unbundled. Read as the define itself, like the one above. */
 declare const __ANDVARI_TEST_SERVER__: string | null | undefined;
+/** Passkeys for sites in this build (passkeyflag.ts): false in every build build.mjs makes, undefined unbundled. Read as
+ *  the define itself, like the ones above, so that a build without it bundles no passkey registration at all. */
+declare const __ANDVARI_PASSKEYS_ENABLED__: boolean | undefined;
+import { passkeyScripts, PASSKEY_PAGE_SCRIPT_ID, PASSKEY_RELAY_SCRIPT_ID } from "./passkeyflag";
 import { cardFillPlan, choicesSpanForms, chosenCardFrames, frameOriginOf, framesWithChoices, kindsOfferedTwice, mayReceiveCard, mayRedeem, pageCardFormsOnly, providerCardFrames, sameFrames, supersededChoices, type CardFrameRecord, type CardGrant } from "./cardrelease";
 import type {
   CardFillFields,
@@ -289,6 +293,7 @@ const PASSIVE_MSGS = new Set<Req["type"]>([
   "status",
   "cardFormInfo",
   "cardChipOffer",
+  "passkeyRequest", // any page script can call navigator.credentials: page-driveable
   "matches",
   "pendingSave",
   "capturedCredential",
@@ -1376,6 +1381,36 @@ async function reconcileAutofillScripts(): Promise<void> {
     // origin — that would inject content.js into the new vault's own UI (content.ts has no self-guard).
     // Drop to "no autofill anywhere"; the next SW-start / permissions.onAdded reconcile retries.
     await unregisterAutofillScripts();
+    return;
+  }
+  // Passkeys (passkeyflag.ts): with the build's switch off, as in every build build.mjs makes, this is not even
+  // bundled and nothing is registered. On, the relay and the page script follow autofill: the same hosts, the same
+  // excluded vault origins, and gone wherever autofill is gone.
+  if (typeof __ANDVARI_PASSKEYS_ENABLED__ === "boolean" && __ANDVARI_PASSKEYS_ENABLED__) await reconcilePasskeyScripts(desired.matches ?? [], excludeMatches);
+}
+
+/** Both passkey scripts registered with autofill's bounds, or neither (a page script without its relay would only wait
+ *  out its timer on every call). */
+async function reconcilePasskeyScripts(matches: string[], excludeMatches: string[]): Promise<void> {
+  const ids = [PASSKEY_RELAY_SCRIPT_ID, PASSKEY_PAGE_SCRIPT_ID];
+  try {
+    const existing = await chrome.scripting.getRegisteredContentScripts({ ids });
+    if (existing.length === ids.length && existing.every((s) => sameStringSet(s.excludeMatches ?? [], excludeMatches))) return;
+    if (existing.length > 0) await chrome.scripting.unregisterContentScripts({ ids: existing.map((s) => s.id) });
+    await chrome.scripting.registerContentScripts(passkeyScripts(matches, excludeMatches));
+  } catch {
+    await unregisterPasskeyScripts();
+  }
+}
+
+async function unregisterPasskeyScripts(): Promise<void> {
+  // One id at a time: an unknown id fails the whole call, and either one may be the one left.
+  for (const id of [PASSKEY_RELAY_SCRIPT_ID, PASSKEY_PAGE_SCRIPT_ID]) {
+    try {
+      await chrome.scripting.unregisterContentScripts({ ids: [id] });
+    } catch {
+      /* not registered */
+    }
   }
 }
 
@@ -1385,6 +1420,7 @@ async function unregisterAutofillScripts(): Promise<void> {
   } catch {
     /* not registered */
   }
+  if (typeof __ANDVARI_PASSKEYS_ENABLED__ === "boolean" && __ANDVARI_PASSKEYS_ENABLED__) await unregisterPasskeyScripts();
 }
 
 function sameStringSet(a: string[], b: string[]): boolean {
@@ -3855,6 +3891,10 @@ async function dispatch(msg: Req, sender: chrome.runtime.MessageSender): Promise
     // In-page card fill, per build (cardfillflag.ts). Each entry point of the card path is
     // gated on the build's define itself, so a build without card fill answers the fixed refusal and does not even
     // bundle the handler: nothing records a card choice, offers a chip, mints a card grant or releases a card's fields.
+    case "passkeyRequest":
+      // A page's publicKey call, through the passkey relay (passkeyflag.ts; registered only with passkeys switched
+      // on). No passkey is kept or made in this build: the page script calls the browser's own function. Passive.
+      return { outcome: "notMine" } satisfies Res<"passkeyRequest">;
     case "cardFormInfo":
       return __ANDVARI_CARDFILL__ ? cardFormInfo(msg, sender) : ({ ok: false } satisfies Res<"cardFormInfo">);
     case "cardChipOffer":

@@ -1848,6 +1848,23 @@ not trusted. Settings lists trusted browsers and remembered apps, each with a re
 for which the browser reports no scheme is matched as before. Browsers that run in the platform's compatibility mode
 report one domain for the whole page, so a third-party frame on a sign-in page is filled with the page's login.
 
+## Passkeys
+
+The record and the signer's rules are spec 02 §3.3 and spec 08.
+
+- **Where the key lies.** A passkey's private key lies only inside sealed data, like a password:
+  the item, its archived versions (spec 02 §7) and a sealed export (spec 07).
+- **What the server learns.** Nothing new, except a size step of a few hundred bytes in the
+  sealed item when a login gains a passkey. A login without one seals as before.
+- **One item opens the account.** A passkey is password and second factor in one: whoever opens
+  the vault can sign in to the site, so the strength of quick unlock gates it.
+- **The counter is given up.** The signature counter is always 0, so a site cannot detect a
+  copied passkey. This is true of every synced passkey.
+- **Shared vaults.** A passkey in a shared vault is never used. Otherwise a member could plant one
+  for a site under another member's name, and that member would sign in to the planter's account.
+- **No device is identified.** Attestation is `none` and one AAGUID names the product, never a
+  device.
+
 ## Non-goals
 Nation-state adversaries; side-channel resistance beyond libsodium's own; protection
 of an unlocked session from its own OS; multi-org tenancy; plausible deniability.

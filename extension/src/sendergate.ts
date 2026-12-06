@@ -28,8 +28,8 @@ type ReqType = Req["type"];
 export type SenderClass = "content" | "extension";
 
 /**
- * Every message type, classified. "content" = content.ts (the only content-side module that sends;
- * sendergate.test.ts re-derives the set from its import closure) sends it. "extension" = only our
+ * Every message type, classified. "content" = content.ts or passkey-relay.ts (the only content-side modules that
+ * send; sendergate.test.ts re-derives the set from their import closures) sends it. "extension" = only our
  * own pages may. `satisfies Record<ReqType, …>` makes `tsc` refuse a new Req type that is not
  * listed here, and the test refuses one at `npm test` time too.
  */
@@ -52,6 +52,7 @@ export const SENDER_CLASS = {
   captureCard: "content",
   resolvePendingCardSave: "content",
   revealCardForFill: "content",
+  passkeyRequest: "content", // passkey-relay.ts, not content.ts (a build with passkeys switched on registers it)
   // ---- our extension pages only ----
   status: "extension",
   // Design 2026-11-15 §4.4, §12.2: the server choice and its card pin, from our own pages only.

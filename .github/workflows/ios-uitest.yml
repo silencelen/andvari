@@ -310,3 +310,102 @@ jobs:
           path: out
           if-no-files-found: warn
           retention-days: 14
+
+  # The app's pictures for its product page: the new screens drawn over the made-up demo vault (DemoPicturesTests), on
+  # a large phone, dark, with the status bar at 9:41. A Debug build that links the debug Kotlin framework, whose bridge
+  # hands out the demo; no server, no test site and no cache of any kind. A red run of this job never turns the run red,
+  # and its pictures and logs are kept either way. A manual run that names its tests skips it.
+  pictures:
+    name: Pictures of the app over the demo vault
+    if: ${{ !inputs.only }}
+    runs-on: macos-26
+    continue-on-error: true
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Select Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] && sudo xcode-select -s "$X"
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Java
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # libsodium, the Safari files and the Kotlin framework as prepare.sh makes them, but the DEBUG framework: the
+      # release one hands out no demo, and the test then fails at its first check.
+      - name: Kotlin debug framework and Safari files
+        run: KOTLIN_FRAMEWORK=debug app-ios/scripts/prepare.sh iosSimulatorArm64
+
+      # No certificate: no test site is served. Only a large phone will do; the script stops where none is supported.
+      - name: Boot a large simulator, dark, at 9:41
+        run: |
+          mkdir -p out
+          UITEST_DEVICE_ENDINGS="iPhone-17-Pro-Max iPhone-16-Pro-Max" app-ios/uitest/boot-simulator.sh > out/boot-simulator.txt
+          UDID="$(tail -1 out/boot-simulator.txt)"
+          echo "UITEST_UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          xcrun simctl list devices booted
+
+      - name: Build the app and the tests
+        run: |
+          brew install xcodegen
+          (cd app-ios && xcodegen generate)
+          # xcodebuild's own list of simulators can lag behind simctl: wait until it lists this one.
+          app-ios/uitest/wait-destination.sh "$UITEST_UDID" out/destinations.txt
+          set +e
+          # Signed ad hoc, as the UI-test jobs build it, against the debug framework prepare.sh linked.
+          xcodebuild build-for-testing -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
+            -destination "id=$UITEST_UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            KOTLIN_FRAMEWORK_DIR=debugFramework \
+            > out/xcodebuild-build.log 2>&1
+          status=$?
+          grep -E ': error: ' out/xcodebuild-build.log | sort -u | head -100
+          tail -40 out/xcodebuild-build.log
+          exit "$status"
+
+      - name: Take the pictures
+        run: |
+          set +e
+          # TEST_RUNNER_X reaches the test runner as X: the pictures are written straight into out/screenshots.
+          env TEST_RUNNER_UITEST_OUT_DIR="$PWD/out" \
+            xcodebuild test-without-building -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
+              -destination "id=$UITEST_UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+              -parallel-testing-enabled NO \
+              -only-testing:AndvariUITests/DemoPicturesTests \
+              > out/xcodebuild-test.log 2>&1
+          status=$?
+          grep -E "^Test Case .* (passed|failed|skipped)|error:" out/xcodebuild-test.log | head -200
+          tail -15 out/xcodebuild-test.log
+          exit "$status"
+
+      - name: The size of each picture
+        if: ${{ always() }}
+        run: |
+          for f in out/screenshots/*.png; do
+            [ -e "$f" ] || { echo "no picture was taken"; break; }
+            sips -g pixelWidth -g pixelHeight "$f"
+          done
+
+      - name: Keep the pictures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ios-demo-pictures
+          path: |
+            out/screenshots
+            out/xcodebuild-test.log
+            out/xcodebuild-build.log
+          if-no-files-found: warn
+          retention-days: 14

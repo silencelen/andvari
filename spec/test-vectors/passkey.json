@@ -1,0 +1,412 @@
+{
+    "note": "Passkey (WebAuthn, ES256) encodings: COSE_Key of an EC2 P-256 key, authenticatorData, the bytes an assertion signs, ECDSA signatures in DER and raw r||s, P-256 PKCS#8, base64url without padding, and ES256 verify. Built from fixed inputs by an independent implementation (Python: hashlib, hand-laid CBOR and authenticatorData, the cryptography package for EC, PKCS#8 and DER). The key and the two signatures of the RFC cases are RFC 6979 appendix A.2.5 (P-256, SHA-256, messages 'sample' and 'test'). ECDSA signing is randomised, so signatures are pinned by verifying them, never by signing. Binary values are base64url without padding, except bytesHex in the base64url cases. AAGUIDs, flags and counts here are inputs, not choices.",
+    "pkcs8": [
+        {
+            "name": "RFC 6979 A.2.5 key",
+            "dB64": "ya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyE",
+            "xB64": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+            "yB64": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "pkcs8B64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyGhRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        }
+    ],
+    "pkcs8Refused": [
+        {
+            "why": "no public key inside",
+            "pkcs8B64": "MEECAQAwEwYHKoZIzj0CAQYIKoZIzj0DAQcEJzAlAgEBBCDJr6nYRbp1FmtcIVdnsdaTTlDD2zbomxJ7imIrEg9nIQ"
+        },
+        {
+            "why": "cut short",
+            "pkcs8B64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyGhRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiI"
+        },
+        {
+            "why": "a byte too many",
+            "pkcs8B64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyGhRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZAA"
+        },
+        {
+            "why": "another curve's object id",
+            "pkcs8B64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEIBG0wawIBAQQgya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyGhRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        },
+        {
+            "why": "version 1",
+            "pkcs8B64": "MIGHAgEBMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyGhRANCAARg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftnkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        }
+    ],
+    "coseKey": [
+        {
+            "name": "RFC 6979 A.2.5 public key",
+            "xB64": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+            "yB64": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "coseB64": "pQECAyYgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk"
+        },
+        {
+            "name": "fixed pattern",
+            "xB64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+            "yB64": "4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8",
+            "coseB64": "pQECAyYgASFYIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fIlgg4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8"
+        }
+    ],
+    "coseKeyRefused": [
+        {
+            "why": "kty 3",
+            "coseB64": "pQEDAyYgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk"
+        },
+        {
+            "why": "alg -8",
+            "coseB64": "pQECAycgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk"
+        },
+        {
+            "why": "crv 2",
+            "coseB64": "pQECAyYgAiFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk"
+        },
+        {
+            "why": "x of 31 bytes",
+            "coseB64": "pQECAyYgASFYH_7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ"
+        },
+        {
+            "why": "y missing",
+            "coseB64": "pAECAyYgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2"
+        },
+        {
+            "why": "a sixth key",
+            "coseB64": "pgECAyYgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpkjAA"
+        },
+        {
+            "why": "keys out of canonical order",
+            "coseB64": "pQMmAQIgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk"
+        },
+        {
+            "why": "a key twice",
+            "coseB64": "pQECAQIgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk"
+        },
+        {
+            "why": "map of indefinite length",
+            "coseB64": "vwECAyYgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpn_"
+        },
+        {
+            "why": "one byte after the map",
+            "coseB64": "pQECAyYgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpkA"
+        },
+        {
+            "why": "cut short",
+            "coseB64": "pQECAyYgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIg"
+        },
+        {
+            "why": "kty as a two-byte integer",
+            "coseB64": "pQEYAgMmIAEhWCBg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftiJYIHkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        },
+        {
+            "why": "x as a text string",
+            "coseB64": "pQECAyYgASF4IGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk"
+        },
+        {
+            "why": "x with a non-minimal length",
+            "coseB64": "pQECAyYgASFZACBg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftiJYIHkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        },
+        {
+            "why": "a tag before the map",
+            "coseB64": "wKUBAgMmIAEhWCBg_tS6JVqdMclh63TGNW1owEm4kjth-mzmaWIuYPKftiJYIHkD_hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZ"
+        },
+        {
+            "why": "an array, not a map",
+            "coseB64": "hQECJgFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2"
+        },
+        {
+            "why": "empty",
+            "coseB64": ""
+        }
+    ],
+    "authenticatorData": [
+        {
+            "name": "create: UP UV BE BS AT, count 0",
+            "rpId": "example.com",
+            "rpIdHashB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUc",
+            "flags": 93,
+            "signCount": 0,
+            "aaguidB64": "bX0qZgO1RRqN8lSM7y80Kg",
+            "credentialIdB64": "oKGio6SlpqeoqaqrrK2urw",
+            "coseKeyB64": "pQECAyYgASFYIGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2IlggeQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUddAAAAAG19KmYDtUUajfJUjO8vNCoAEKChoqOkpaanqKmqq6ytrq-lAQIDJiABIVggYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7YiWCB5A_4QCLi8maQa6elWKLxk8vGyDC1-n1F3o8KU1EYimQ"
+        },
+        {
+            "name": "create: UP BE BS AT, 300-byte credential id",
+            "rpId": "example.com",
+            "rpIdHashB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUc",
+            "flags": 89,
+            "signCount": 0,
+            "aaguidB64": "bX0qZgO1RRqN8lSM7y80Kg",
+            "credentialIdB64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn-AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbKztLW2t7i5uru8vb6_wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t_g4eLj5OXm5-jp6uvs7e7v8PHy8_T19vf4-fr7_P3-_wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSor",
+            "coseKeyB64": "pQECAyYgASFYIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fIlgg4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8",
+            "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUdZAAAAAG19KmYDtUUajfJUjO8vNCoBLAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp-goaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2-v8DBwsPExcbHyMnKy8zNzs_Q0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8AAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqK6UBAgMmIAEhWCAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyJYIODh4uPk5ebn6Onq6-zt7u_w8fLz9PX29_j5-vv8_f7_"
+        },
+        {
+            "name": "get: UP UV BE BS, count 0",
+            "rpId": "example.com",
+            "rpIdHashB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUc",
+            "flags": 29,
+            "signCount": 0,
+            "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcdAAAAAA"
+        },
+        {
+            "name": "get: UP BE BS, count 0x01020304 (byte order)",
+            "rpId": "example.com",
+            "rpIdHashB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUc",
+            "flags": 25,
+            "signCount": 16909060,
+            "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcZAQIDBA"
+        },
+        {
+            "name": "get: UP BE BS, largest count",
+            "rpId": "example.com",
+            "rpIdHashB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUc",
+            "flags": 25,
+            "signCount": 4294967295,
+            "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcZ_____w"
+        }
+    ],
+    "authenticatorDataRefused": [
+        {
+            "why": "AT without attested data",
+            "flags": 65,
+            "signCount": 0,
+            "attested": false
+        },
+        {
+            "why": "attested data without AT",
+            "flags": 1,
+            "signCount": 0,
+            "attested": true
+        },
+        {
+            "why": "BS without BE",
+            "flags": 17,
+            "signCount": 0,
+            "attested": false
+        },
+        {
+            "why": "reserved bit 1",
+            "flags": 3,
+            "signCount": 0,
+            "attested": false
+        },
+        {
+            "why": "reserved bit 5",
+            "flags": 33,
+            "signCount": 0,
+            "attested": false
+        },
+        {
+            "why": "ED: no extensions are written",
+            "flags": 129,
+            "signCount": 0,
+            "attested": false
+        },
+        {
+            "why": "count below 0",
+            "flags": 1,
+            "signCount": -1,
+            "attested": false
+        },
+        {
+            "why": "count above 32 bits",
+            "flags": 1,
+            "signCount": 4294967296,
+            "attested": false
+        },
+        {
+            "why": "flags above one byte",
+            "flags": 257,
+            "signCount": 0,
+            "attested": false
+        }
+    ],
+    "clientData": {
+        "clientDataJsonB64": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+        "clientDataHashB64": "pDibnIBczykv6QLlT-9H1s7iAjNziKZyJGsWq8Qkxlk",
+        "authenticatorDataB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcdAAAAAA",
+        "signedBytesB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcdAAAAAKQ4m5yAXM8pL-kC5U_vR9bO4gIzc4imciRrFqvEJMZZ"
+    },
+    "derRaw": [
+        {
+            "name": "RFC 6979 sample: r and s high bit set",
+            "rawB64": "79SLKqy2qP0RQN2c1F6B1p0sh3tWqvmRw00OqE6vNxb3yxyULWV8QdQ2x6G24p9l8-kA27mv9AZNxKsvhDrNqA",
+            "derB64": "MEYCIQDv1IsqrLao_RFA3ZzUXoHWnSyHe1aq-ZHDTQ6oTq83FgIhAPfLHJQtZXxB1DbHobbin2Xz6QDbua_0Bk3Eqy-EOs2o"
+        },
+        {
+            "name": "RFC 6979 test: s begins 0x01",
+            "rawB64": "8auwI1GDUc1x2IFWex6mY-0-_PbFEys1TyjTsLfTg2cBn0ETdCorFL0lkmtJxkkVXyZ-YNOBS0wMyEJQ5G8Agw",
+            "derB64": "MEUCIQDxq7AjUYNRzXHYgVZ7HqZj7T789sUTKzVPKNOwt9ODZwIgAZ9BE3QqKxS9JZJrScZJFV8mfmDTgUtMDMhCUORvAIM"
+        },
+        {
+            "name": "r with a leading zero byte, s with two (then high bit)",
+            "rawB64": "AH8REREREREREREREREREREREREREREREREREREREREAAIAiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIg",
+            "derB64": "MEICH38RERERERERERERERERERERERERERERERERERERERECHwCAIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI"
+        },
+        {
+            "name": "r = 1, s = n - 1",
+            "rawB64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH_____AAAAAP__________vOb6racXnoTzucrC_GMlUA",
+            "derB64": "MCYCAQECIQD_____AAAAAP__________vOb6racXnoTzucrC_GMlUA"
+        }
+    ],
+    "derRefused": [
+        {
+            "why": "s with a needless leading zero",
+            "derB64": "MEYCIQDxq7AjUYNRzXHYgVZ7HqZj7T789sUTKzVPKNOwt9ODZwIhAAGfQRN0KisUvSWSa0nGSRVfJn5g04FLTAzIQlDkbwCD"
+        },
+        {
+            "why": "r negative (high bit, no zero)",
+            "derB64": "MEQCIPGrsCNRg1HNcdiBVnsepmPtPvz2xRMrNU8o07C304NnAiABn0ETdCorFL0lkmtJxkkVXyZ-YNOBS0wMyEJQ5G8Agw"
+        },
+        {
+            "why": "r of 33 bytes not led by zero",
+            "derB64": "MEUCIQHxq7AjUYNRzXHYgVZ7HqZj7T789sUTKzVPKNOwt9ODZwIgAZ9BE3QqKxS9JZJrScZJFV8mfmDTgUtMDMhCUORvAIM"
+        },
+        {
+            "why": "r zero",
+            "derB64": "MCUCAQACIAGfQRN0KisUvSWSa0nGSRVfJn5g04FLTAzIQlDkbwCD"
+        },
+        {
+            "why": "r of length 0",
+            "derB64": "MCQCAAIgAZ9BE3QqKxS9JZJrScZJFV8mfmDTgUtMDMhCUORvAIM"
+        },
+        {
+            "why": "a byte after the sequence",
+            "derB64": "MEUCIQDxq7AjUYNRzXHYgVZ7HqZj7T789sUTKzVPKNOwt9ODZwIgAZ9BE3QqKxS9JZJrScZJFV8mfmDTgUtMDMhCUORvAIMA"
+        },
+        {
+            "why": "sequence length one short",
+            "derB64": "MEQCIQDxq7AjUYNRzXHYgVZ7HqZj7T789sUTKzVPKNOwt9ODZwIgAZ9BE3QqKxS9JZJrScZJFV8mfmDTgUtMDMhCUORvAIM"
+        },
+        {
+            "why": "long-form length under 128",
+            "derB64": "MIFFAiEA8auwI1GDUc1x2IFWex6mY-0-_PbFEys1TyjTsLfTg2cCIAGfQRN0KisUvSWSa0nGSRVfJn5g04FLTAzIQlDkbwCD"
+        },
+        {
+            "why": "not a sequence",
+            "derB64": "MUUCIQDxq7AjUYNRzXHYgVZ7HqZj7T789sUTKzVPKNOwt9ODZwIgAZ9BE3QqKxS9JZJrScZJFV8mfmDTgUtMDMhCUORvAIM"
+        },
+        {
+            "why": "a third integer",
+            "derB64": "MEgCIQDxq7AjUYNRzXHYgVZ7HqZj7T789sUTKzVPKNOwt9ODZwIgAZ9BE3QqKxS9JZJrScZJFV8mfmDTgUtMDMhCUORvAIMCAQE"
+        },
+        {
+            "why": "cut short",
+            "derB64": "MEUCIQDxq7AjUYNRzXHYgVZ7HqZj7T789sUTKzVPKNOwt9ODZwIgAZ9BE3QqKxS9JZJrScZJFV8mfmDTgUtMDMhCUORvAA"
+        },
+        {
+            "why": "empty",
+            "derB64": ""
+        }
+    ],
+    "rawRefused": [
+        {
+            "why": "63 bytes",
+            "rawB64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        {
+            "why": "r zero",
+            "rawB64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ"
+        },
+        {
+            "why": "s zero",
+            "rawB64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+    ],
+    "es256Verify": [
+        {
+            "name": "RFC 6979 A.2.5 SHA-256, message 'sample'",
+            "xB64": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+            "yB64": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "messageB64": "c2FtcGxl",
+            "signatureDerB64": "MEYCIQDv1IsqrLao_RFA3ZzUXoHWnSyHe1aq-ZHDTQ6oTq83FgIhAPfLHJQtZXxB1DbHobbin2Xz6QDbua_0Bk3Eqy-EOs2o",
+            "valid": true
+        },
+        {
+            "name": "RFC 6979 A.2.5 SHA-256, message 'test'",
+            "xB64": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+            "yB64": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "messageB64": "dGVzdA",
+            "signatureDerB64": "MEUCIQDxq7AjUYNRzXHYgVZ7HqZj7T789sUTKzVPKNOwt9ODZwIgAZ9BE3QqKxS9JZJrScZJFV8mfmDTgUtMDMhCUORvAIM",
+            "valid": true
+        },
+        {
+            "name": "RFC 6979 sample with s replaced by n - s (still a valid ECDSA signature)",
+            "xB64": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+            "yB64": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "messageB64": "c2FtcGxl",
+            "signatureDerB64": "MEUCIQDv1IsqrLao_RFA3ZzUXoHWnSyHe1aq-ZHDTQ6oTq83FgIgCDTjatKag78ryTheSR1gmcj9-dHtZ6p-pfUfk3goV6k",
+            "valid": true
+        },
+        {
+            "name": "a WebAuthn assertion: authenticatorData then SHA-256(clientDataJSON)",
+            "xB64": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+            "yB64": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "messageB64": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcdAAAAAKQ4m5yAXM8pL-kC5U_vR9bO4gIzc4imciRrFqvEJMZZ",
+            "signatureDerB64": "MEUCIGvEkBsYpU3UYlmjUH7UsAjaiU6UNWjBr-uOj8Dq7nSjAiEAqA4xPOgn6ItGLEwRCUitv77Pil9HjmjItV1nm_ZsJEE",
+            "valid": true
+        },
+        {
+            "name": "one message byte changed",
+            "xB64": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+            "yB64": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "messageB64": "c2FtcGxm",
+            "signatureDerB64": "MEYCIQDv1IsqrLao_RFA3ZzUXoHWnSyHe1aq-ZHDTQ6oTq83FgIhAPfLHJQtZXxB1DbHobbin2Xz6QDbua_0Bk3Eqy-EOs2o",
+            "valid": false
+        },
+        {
+            "name": "another key",
+            "xB64": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "yB64": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+            "messageB64": "c2FtcGxl",
+            "signatureDerB64": "MEYCIQDv1IsqrLao_RFA3ZzUXoHWnSyHe1aq-ZHDTQ6oTq83FgIhAPfLHJQtZXxB1DbHobbin2Xz6QDbua_0Bk3Eqy-EOs2o",
+            "valid": false
+        },
+        {
+            "name": "the raw r||s form instead of DER",
+            "xB64": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+            "yB64": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+            "messageB64": "c2FtcGxl",
+            "signatureDerB64": "79SLKqy2qP0RQN2c1F6B1p0sh3tWqvmRw00OqE6vNxb3yxyULWV8QdQ2x6G24p9l8-kA27mv9AZNxKsvhDrNqA",
+            "valid": false
+        }
+    ],
+    "base64url": [
+        {
+            "bytesHex": "",
+            "text": ""
+        },
+        {
+            "bytesHex": "00",
+            "text": "AA"
+        },
+        {
+            "bytesHex": "0000",
+            "text": "AAA"
+        },
+        {
+            "bytesHex": "000102",
+            "text": "AAEC"
+        },
+        {
+            "bytesHex": "fbff",
+            "text": "-_8"
+        },
+        {
+            "bytesHex": "fbffbf",
+            "text": "-_-_"
+        },
+        {
+            "bytesHex": "ffffffff",
+            "text": "_____w"
+        }
+    ],
+    "base64urlRefused": [
+        "AA==",
+        "AA=",
+        "A",
+        "+/8",
+        "AB",
+        "AAA=",
+        " AA",
+        "AA\n"
+    ]
+}

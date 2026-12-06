@@ -72,6 +72,7 @@ fun TrustApp(model: TrustModel?, cryptoUnavailable: String?, diagnosticLogPath: 
             KeepOffQuestion(model, s)
             KeptUnopenableNotice(model, s)
             if (old != null && old.tellNow) OldDataNotice(model, old)
+            OldQueueKeptNotice(model)
             Box(Modifier.weight(1f).escapeGoesBack(model, s)) {
                 when (s.phase) {
                     AppPhase.STARTING -> Centered {
@@ -308,6 +309,32 @@ private fun OldDataNotice(model: TrustModel, notice: OldDataLeft) {
         Say(UiText.approved("OLD_DATA_NOT_REMOVED.body"))
         Quieter(UiText.approved("OLD_DATA_NOT_REMOVED.button0")) { model.api.retryOldDataRemoval(notice) }
         Quieter(UiText.approved("OLD_DATA_NOT_REMOVED.button1")) { model.api.acknowledgeOldData(notice) }
+    }
+}
+
+/**
+ * The earlier version's offline copy was kept, not deleted ([TrustModel.oldQueueKept]). Told once, over the screen on
+ * show: the title, the line for the count (or for a count that could not be told) with the kept folder, and "Continue".
+ * Nothing is retried, and no Settings line follows.
+ */
+@Composable
+private fun OldQueueKeptNotice(model: TrustModel) {
+    val kept by model.oldQueueKept.collectAsState()
+    val k = kept ?: return
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Say(Placeholder.OLD_QUEUE_KEPT_TITLE, style = MaterialTheme.typography.titleSmall)
+        Say(oldQueueKeptLine(k))
+        Quieter(UiText.approved("OLD_DATA_NOT_REMOVED.button1")) { model.acknowledgeOldQueue() }
+    }
+}
+
+/** The notice's line for [k]: one change, more than one, or a count that could not be told; each names the folder. */
+internal fun oldQueueKeptLine(k: OldQueueKept): UiText {
+    val folder = k.folder.absolutePath
+    return when (val n = k.unsent) {
+        null -> UiText.ph(Placeholder.OLD_QUEUE_KEPT_UNKNOWN, "", folder)
+        1 -> UiText.ph(Placeholder.OLD_QUEUE_KEPT_ONE, "1", folder)
+        else -> UiText.ph(Placeholder.OLD_QUEUE_KEPT_MANY, n.toString(), folder)
     }
 }
 

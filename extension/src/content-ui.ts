@@ -15,7 +15,7 @@
  * drawn as SVG geometry (sigilSpan), never a runic codepoint that tofus on font-poor hosts.
  */
 import type { MatchItem, PendingCardSave, PendingSave } from "./messages";
-import { saveOfferCopy, slotParts } from "./saveoffer";
+import { saveOfferCopy, slotParts, type OfferPart } from "./saveoffer";
 import * as T from "./copy";
 import { runeSvg } from "./brand";
 import { fillApproved } from "./errors";
@@ -642,6 +642,24 @@ function span(className: string, text: string): HTMLSpanElement {
   return s;
 }
 
+/** Draws a line's parts into [el], as text only. A highlighted slot holds text another person may have written, so its
+ *  value (already cleaned and cut by saveoffer.ts slotText) is drawn inside a bdi: an isolate, so the value cannot
+ *  turn the words around it, whatever its direction. The quotation marks stay outside the isolate. */
+function appendParts(el: HTMLElement, parts: readonly OfferPart[]): void {
+  for (const p of parts) {
+    if (!p.hl) {
+      el.append(p.text);
+      continue;
+    }
+    const hl = span("hl", "");
+    const s = p.slot ?? { open: "", value: p.text, close: "" };
+    const iso = document.createElement("bdi");
+    iso.textContent = s.value;
+    hl.append(s.open, iso, s.close);
+    el.append(hl);
+  }
+}
+
 /** The ᛅ brand mark as a span-wrapped inline SVG (brand.ts, assets/brand/andvari-rune.svg): the raw
  *  runic codepoint renders as tofu wherever no installed font covers the Runic block — fatal
  *  for a header whose whole job is anti-spoof attribution on arbitrary sites. It fills in
@@ -847,6 +865,14 @@ let bannerDecline: (() => void) | null = null;
  *  post-verdict closes, and the Escape/focus contract — is identical across the three offers and
  *  lives in offerBanner. It used to be three ~95%-identical copies, so every a11y fix had to be
  *  made (and remembered) three times; a11y-webext--0 is exactly the fix that was not. */
+/** A banner press's verdict line: its text, and its parts where the line holds a slot (drawn as appendParts draws
+ *  one); `text` is what is spoken. */
+export interface BannerResult {
+  ok: boolean;
+  text: string;
+  parts?: OfferPart[];
+}
+
 interface BannerSpec {
   /** Composes the message node: each offer builds its own `hl` runs, and the assembled
    *  `textContent` is what the live region speaks. */
@@ -859,7 +885,7 @@ interface BannerSpec {
   /** Post-verdict closes; a failure line is left up roughly twice as long as a success one. */
   okMs: number;
   errMs: number;
-  run(): Promise<{ ok: boolean; text: string }>;
+  run(): Promise<BannerResult>;
   onDismiss?: () => void;
 }
 
@@ -900,7 +926,9 @@ function offerBanner(spec: BannerSpec): void {
     ghost.disabled = true;
     void spec.run().then((r) => {
       actions.remove();
-      body.appendChild(span(r.ok ? "result ok" : "result err", r.text));
+      const line = span(r.ok ? "result ok" : "result err", "");
+      appendParts(line, r.parts ?? [{ text: r.text, hl: false }]);
+      body.appendChild(line);
       // a11y-webext--0: actions.remove() just deleted the element the user was focused on, which
       // drops focus to <body> — mid-page for a keyboard user. Park it on the labelled group that
       // now holds the verdict instead; the page's own tab order is untouched (tabindex -1).
@@ -919,16 +947,14 @@ function offerBanner(spec: BannerSpec): void {
  *  in the SW's pending slot). onSave resolves to the honest result line to display. */
 export function showSaveBanner(
   pending: PendingSave,
-  onSave: () => Promise<{ ok: boolean; text: string }>,
+  onSave: () => Promise<BannerResult>,
   onDismiss: () => void,
 ): void {
   // Security review 2026-10, branch A11 (q14): the words come from saveOfferCopy, which names the destination vault
   // and says explicitly when an Update lands in a vault other than the personal one.
   const copy = saveOfferCopy(pending);
   offerBanner({
-    buildMsg: (msg) => {
-      for (const p of copy.parts) msg.append(p.hl ? span("hl", p.text) : p.text);
-    },
+    buildMsg: (msg) => appendParts(msg, copy.parts),
     primaryLabel: copy.primary,
     ghostLabel: T.NOT_NOW,
     idleMs: 30_000,
@@ -944,16 +970,17 @@ export function showSaveBanner(
  *  Mirrors showSaveBanner's structure; onSave resolves to the honest result line. */
 export function showCardSaveBanner(
   pending: PendingCardSave,
-  onSave: () => Promise<{ ok: boolean; text: string }>,
+  onSave: () => Promise<BannerResult>,
   onDismiss: () => void,
 ): void {
   offerBanner({
-    buildMsg: (msg) => {
-      const parts = pending.updatesItemId
-        ? slotParts(T.UPDATE_CARD_OFFER, pending.updatesItemName ?? pending.cardSubtitle, pending.cardSubtitle)
-        : slotParts(T.SAVE_CARD_OFFER, pending.cardSubtitle);
-      for (const p of parts) msg.append(p.hl ? span("hl", p.text) : p.text);
-    },
+    buildMsg: (msg) =>
+      appendParts(
+        msg,
+        pending.updatesItemId
+          ? slotParts(T.UPDATE_CARD_OFFER, pending.updatesItemName ?? pending.cardSubtitle, pending.cardSubtitle)
+          : slotParts(T.SAVE_CARD_OFFER, pending.cardSubtitle),
+      ),
     primaryLabel: pending.updatesItemId ? T.UPDATE : T.SAVE,
     ghostLabel: T.NOT_NOW,
     idleMs: 30_000,
@@ -964,12 +991,17 @@ export function showCardSaveBanner(
   });
 }
 
-export function showToast(text: string, assertive = false): void {
+/** A toast of one line: plain text, or parts whose slots are drawn as the banner draws them (appendParts). */
+export function showToast(line: string | readonly OfferPart[], assertive = false): void {
   const root = ui();
   toastEl?.remove();
   const t = document.createElement("div");
   t.className = "toast";
-  t.append(sigilSpan(12), document.createTextNode(text));
+  const words = document.createElement("span");
+  const parts = typeof line === "string" ? [{ text: line, hl: false }] : line;
+  appendParts(words, parts);
+  const text = parts.map((p) => p.text).join("");
+  t.append(sigilSpan(12), words);
   root.appendChild(t);
   toastEl = t;
   // a11y 6d (AM-7): mirror the text into the PERSISTENT region so it is spoken (the fresh toast

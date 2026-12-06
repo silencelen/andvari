@@ -572,18 +572,29 @@ class DesktopTrustPrefs(private val file: OwnerOnlyFile) : PlainMigration, Bindi
  * §12.4 on desktop: the first launch of a new build removes the old design's stores from `~/.andvari-desktop/`
  * It deletes named files only and never enters [DesktopHome.NEW_DIR].
  *
+ * - The offline copy (`vault-*.db` and the files beside it) is deleted only where its queue is counted and holds no
+ *   change the server never took. Otherwise it is moved whole into [OldQueue.KEPT_DIR] ([kept] says so, for the notice),
+ *   and a move that fails leaves every file where it was and the store left, as a file that could not be deleted.
  * - `prefs.json` is cut down to the theme, the last-backup time and the update rollback floor; the old server address
  *   and every per-origin record go with [PreCutoverStore.SAVED_SESSIONS].
  * - A file that cannot be deleted (Windows holds it open) makes its store answer false: core then reports the store
  *   as left ([io.silencelen.andvari.core.app.OldDataLeft]) and the app starts nothing new beside it.
  */
-class DesktopOldStores(private val root: File) : PreCutoverStores {
+class DesktopOldStores(
+    private val root: File,
+    private val log: (String) -> Unit = {},
+    private val move: OldFileMove = OldQueue.renameOrCopy,
+) : PreCutoverStores {
     private val ns = File(root, "ns")
+
+    /** The offline copy this run moved aside, or null; set once, by the pass whose move worked. */
+    @Volatile
+    var kept: OldQueueKept? = null
+        private set
 
     override fun wipe(store: PreCutoverStore): Boolean = runCatching {
         when (store) {
-            PreCutoverStore.OFFLINE_CACHE ->
-                deleteAll(namespaced { it.name.startsWith("vault-") && it.name.contains(".db") } + rootFiles { it.name.startsWith("vault-") && it.name.contains(".db") })
+            PreCutoverStore.OFFLINE_CACHE -> offlineCache()
             PreCutoverStore.SAVED_SESSIONS ->
                 deleteAll(listOf(File(root, "session.json"), File(root, "pending-server.json"), File(root, "account-keys.json")) + namespaced { it.name == "account-keys.json" }) &&
                     cutDownPrefs()
@@ -595,6 +606,26 @@ class DesktopOldStores(private val root: File) : PreCutoverStores {
             PreCutoverStore.QUICK_UNLOCK_KEYS, PreCutoverStore.APP_GROUP_SNAPSHOT_AND_SAVE_QUEUE -> true
         }
     }.getOrDefault(false)
+
+    private fun oldCopy(): List<File> =
+        namespaced { it.name.startsWith("vault-") && it.name.contains(".db") } + rootFiles { it.name.startsWith("vault-") && it.name.contains(".db") }
+
+    /**
+     * Deleted where every old database is counted and none holds a change the server never took; otherwise moved whole
+     * into [OldQueue.KEPT_DIR], never deleted. A database part of whose family already lies there cannot be counted.
+     * The files are listed again after the count, so whatever the read left beside a database goes with it.
+     */
+    private fun offlineCache(): Boolean {
+        if (oldCopy().isEmpty()) return true
+        val folder = File(root, OldQueue.KEPT_DIR)
+        val unsent = OldQueue.unsentIn(oldCopy(), root, folder)
+        val files = oldCopy()
+        if (unsent == 0) return deleteAll(files)
+        if (!OldQueue.keep(files, root, folder, move)) return false
+        kept = OldQueueKept(unsent, folder)
+        runCatching { log("first start: the earlier version's offline copy was kept, not deleted (unsent changes: ${unsent ?: "could not be counted"}): ${folder.absolutePath}") }
+        return true
+    }
 
     // Note N1: every listing below enters plain directories only and every delete goes through [SafeDelete], so a link
     // or a Windows junction planted in `ns/` is removed as itself and nothing is deleted through it.

@@ -1,0 +1,69 @@
+# andvari spec 08 — passkeys
+
+A login may hold one WebAuthn credential, the record `login.passkey` (spec 02 §3.3). This file is
+normative for every platform's signer: what it does with the record when a site asks to create a
+passkey or to sign in with one. The threats are in spec 05 (Passkeys).
+
+## 1. Algorithm
+
+ES256 (COSE `-7`) only. A creation request whose offered algorithms do not include `-7` is
+declined. A record whose `alg` is not `-7` is kept and never used by a 1.0.0 client.
+
+## 2. Authenticator data
+
+- **UP** (user present) is always set.
+- **UV** (user verified) is set only when the person was verified for THIS request: a biometric,
+  the device's code, the quick-unlock PIN, or the master password given for this request. An open
+  vault alone is presence, not verification.
+- **BE** (backup eligible) and **BS** (backed up) are always set.
+- **AT** (attested credential data) is set at creation only.
+- The signature counter is always 0. Using a passkey never writes the item (spec 02 §3.3).
+
+## 3. Attestation
+
+Format `none`, with an empty statement. The AAGUID is the same on every platform:
+`6d7d2a66-03b5-451a-8df2-548cef2f342a`. It names the product, never a device. Only discoverable
+credentials are made.
+
+## 4. Site binding
+
+A signature is made only for a request whose rpId equals the record's `rpId` exactly. Who vouches
+for the request's rpId and origin differs by platform and is written per platform below.
+
+### 4.1 iPhone
+
+Written with the iPhone's passkey piece.
+
+### 4.2 Android
+
+Written with Android's passkey piece.
+
+### 4.3 Browser extension
+
+Written with the browser extension's passkey piece.
+
+## 5. Presence
+
+No signature is made without a press on andvari's own prompt, made for that request.
+
+## 6. Personal vault only (1.0.0)
+
+A passkey is created only in the personal vault, and only a passkey in the personal vault is
+offered or used. The personal vault is told by the vault's kind, never by its name. A login with a
+passkey that lies in a shared vault keeps its record untouched, and that passkey is not offered.
+
+## 7. Replacing
+
+A creation for an rpId and user handle that a login of the personal vault already holds replaces
+that login's record; the earlier record stays in the item's versions (spec 02 §7). A request's
+exclude list is honoured.
+
+## 8. Duplicates
+
+When two items hold the same `credentialId` (a copy, a conflict copy), the lookup takes the one with
+the newest `createdAt`, then the item changed last, and offers one.
+
+## 9. Export
+
+The sealed export carries the record with its item (spec 07 §2). The CSV export does not carry it
+(spec 07 §1).

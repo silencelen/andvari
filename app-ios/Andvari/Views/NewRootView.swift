@@ -13,6 +13,32 @@ enum NewEngineSwitch {
         ProcessInfo.processInfo.arguments.contains(argument)
     }
 }
+
+/// Whether a Debug build draws the new engine's screens over a made-up app interface in place of the real one, for the
+/// app's pictures: started with `-AndvariDemoVault`, over the demo vault, signed in and open; started with
+/// `-AndvariDemoFirstRun`, over the made-up first run, signed out. Where the bridge hands out no interface (the release
+/// framework, which every build that leaves the project links), nothing changes and the app starts as it always does.
+/// The choice is made once, before the screen model is built, and holds for the whole process. A Release build compiles
+/// none of this.
+enum DemoSwitch {
+    static let vaultArgument = "-AndvariDemoVault"
+    static let firstRunArgument = "-AndvariDemoFirstRun"
+
+    /// Tell the shared code to build the screen model over the interface the launch asks for, where the bridge hands one.
+    @MainActor
+    static func apply() {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains(firstRunArgument) {
+            if let app = AndvariBridge.shared.fakeApp(scene: FakeScene.firstRun) {
+                _ = IphoneApp.shared.drawOver(app: app)
+            }
+        } else if arguments.contains(vaultArgument) {
+            if let app = AndvariBridge.shared.demoApp(samShares: true) {
+                _ = IphoneApp.shared.drawOver(app: app)
+            }
+        }
+    }
+}
 #endif
 
 /// The new engine's root: what the iPhone's screen model in the shared code hands, drawn as it is. On every screen it

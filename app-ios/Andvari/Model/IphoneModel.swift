@@ -75,6 +75,9 @@ final class IphoneModel: ObservableObject {
         // device is unlocked, and whatever an export left when the app was stopped during it goes.
         TemporaryFiles.protect()
         TemporaryFiles.clear()
+        #if DEBUG
+        DemoSwitch.apply()
+        #endif
         watchPaths()
         connect()
     }

@@ -60,7 +60,8 @@ async function changed(w: any, user = "neo") {
 
 for (const [label, name] of [
   ["a Cyrillic letter", LOOKALIKE],
-  ["a zero-width space", HIDDEN_MARK],
+  // A mark the banner keeps (it is not a format character): the name does not read as the personal row's.
+  ["a combining grapheme joiner", T.VAULT_ROW_PERSONAL + String.fromCharCode(0x034f)],
 ] as const) {
   test(`an update in a shared vault renamed Personal with ${label} says the shared vault and its name`, async () => {
     const { w } = await worldWithLogin({ name });
@@ -73,6 +74,8 @@ for (const [label, name] of [
 for (const [label, name] of [
   ["exactly Personal", T.VAULT_ROW_PERSONAL],
   ["only spaces", "   "],
+  // Drawn without its unseen characters, this name reads as the personal row's.
+  ["Personal with a zero-width space", HIDDEN_MARK],
 ] as const) {
   test(`an update in a shared vault named ${label} says a shared vault, with no name`, async () => {
     const { w } = await worldWithLogin({ name });

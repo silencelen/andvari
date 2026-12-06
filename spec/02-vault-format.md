@@ -169,10 +169,12 @@ floor binds writers, not readers, and such an item re-floors to ≥ 2 on its nex
 `card` is CLAIMED (fv2), as are `dupeAck` (2026-08-18) and `check` (2026-08-22) — both
 additive within fv1-2 with no version bump; future top-level fields MUST pick unclaimed keys
 and stay additive within fv2 unless they change the meaning of existing fields.
+Under `login`, `passkey` is CLAIMED (§3.3), additive within fv1-2 with no version bump.
 
 Unknown fields MUST be preserved on rewrite (forward compatibility within a
 formatVersion), at every level of the document: the top-level object, `login`, each
-`login.passwordHistory[]` entry, and each `attachments[]` entry. Preservation rules:
+`login.passwordHistory[]` entry, each `attachments[]` entry, and `login.passkey` (§3.3).
+Preservation rules:
 
 - **Typed fields win.** If a field is known to this client version, its typed value is
   authoritative on encode; a stale unknown-field copy of the same name MUST NOT shadow it.
@@ -357,6 +359,47 @@ The rule (one implementation per engine, graded by `spec/test-vectors/itemdoc-va
 
 A vault metaBlob's `name` (§4) is displayed only when it is a JSON string; any other value falls
 back to the client's generic vault label.
+
+### 3.3 login.passkey — the passkey record (1.0.0)
+
+A login MAY hold one WebAuthn credential in the optional object `login.passkey`. What a
+platform's signer does with it is spec 08.
+
+| Key | Type | Holds |
+|---|---|---|
+| `credentialId` | string | 16 random bytes, base64url without padding; made by andvari at creation |
+| `rpId` | string | the relying party id as given at creation; compared exactly at every use |
+| `rpName` | string, optional | the site's own name for itself; shown, never trusted |
+| `userHandle` | string | the site's id for the account, base64url without padding, 1 to 64 bytes |
+| `userName` | string | as the site gave it |
+| `userDisplayName` | string, optional | as the site gave it |
+| `alg` | integer | the COSE algorithm; `-7` (ES256) is the only one a 1.0.0 client creates or signs with |
+| `privateKey` | string | the P-256 private key as PKCS#8 DER, base64url without padding |
+| `createdAt` | integer | epoch milliseconds, client clock, advisory (as the document's other times) |
+
+- **Additive within formatVersions 1–2.** No formatVersion bump, no wire change, nothing
+  new that the server sees but the item's size. Unknown keys are kept on rewrite at every
+  level (§3), so a client that predates the record keeps it as an unknown key of `login`; and
+  the server refuses only a lower formatVersion, so a login that gains a passkey re-seals at the version it already had.
+- **One more level.** The `passkey` object is a level at which unknown keys MUST be kept on
+  rewrite (§3).
+- **Using a passkey never writes the item.** The record holds no signature counter and no
+  last-used time, by rule; the counter a platform reports is always 0 (spec 08 §2).
+- **A value that is no record is no passkey.** A client reads a passkey from `login.passkey` only
+  when it is an object whose listed keys have the listed JSON types (`rpName` and
+  `userDisplayName` may be absent or null). Any other value, null aside, is NOT a passkey: the
+  client reads none from it, keeps it on rewrite exactly as it keeps an unknown key, and the item
+  stays valid; the shape check (§3.2) does not look at `login.passkey`. On encode a typed
+  passkey wins and is written once; with none, a kept value is written back as it was read. Until
+  every client knows the key, a writer of a shared vault could otherwise hide a login from one
+  kind of client only; and a backup (spec 07) that carries such an item must still open.
+- **Values are not judged.** An `alg` the client does not know, a `credentialId` of another
+  length, or a `privateKey` it cannot parse still give a passkey, unusable on that client. A
+  newer client may write another algorithm inside formatVersion 2, and a login must never be
+  hidden for it.
+- **`createdAt`** stays below 2^53 (the numbers rule of §3).
+
+Vectors: `spec/test-vectors/itemdoc-passkey.json`.
 
 ## 4. Vaults
 

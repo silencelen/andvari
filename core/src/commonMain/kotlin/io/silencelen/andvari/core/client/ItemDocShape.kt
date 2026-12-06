@@ -77,6 +77,20 @@ object ItemDocShape {
                 if (!isString(eo["password"]) || !isInteger(eo["retiredAt"])) return "passwordHistory"
             }
         }
+        // `passkey` is not checked here (spec 02 §3.3): a value that is no well-typed record is
+        // no passkey, and the login decoder keeps it as it keeps an unknown key.
+        return null
+    }
+
+    /** Whether a `login.passkey` value (spec 02 §3.3) is a well-typed record, by JSON type only:
+     *  null when it is, else the first key that is not. Values are never judged, so an unknown
+     *  `alg` or a key this client cannot parse still reads as a passkey, an unusable one. Used by
+     *  the login decoder to tell a passkey from a value it keeps unread. */
+    internal fun passkeyProblem(e: JsonElement): String? {
+        val o = e as? JsonObject ?: return "not an object"
+        for (k in listOf("credentialId", "rpId", "userHandle", "userName", "privateKey")) if (!isString(o[k])) return k
+        for (k in listOf("alg", "createdAt")) if (!isInteger(o[k])) return k
+        for (k in listOf("rpName", "userDisplayName")) optString(o, k)?.let { return it }
         return null
     }
 

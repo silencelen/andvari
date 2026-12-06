@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Passkey look</title>
+<!-- A page that calls the browser's passkey API once per press, so that a UI test can record what the system shows. -->
+<style>
+body { font: 18px -apple-system, sans-serif; margin: 24px; }
+p { word-break: break-all; }
+button { font: inherit; display: block; margin-top: 20px; padding: 12px 20px; }
+</style>
+</head>
+<body>
+<h1>Passkey look</h1>
+<p id="facts"></p>
+<button id="create" type="button">Create a passkey</button>
+<button id="get" type="button">Sign in with a passkey</button>
+<p id="result"></p>
+<p><a href="index.html">All test pages</a></p>
+<script>
+(function () {
+  function bytes(length, first) {
+    var out = new Uint8Array(length);
+    for (var i = 0; i < length; i++) out[i] = (first + i) % 256;
+    return out;
+  }
+  var challenge = bytes(32, 1);
+  var userId = bytes(16, 101);
+  var facts = document.getElementById("facts");
+  var result = document.getElementById("result");
+  var api = window.PublicKeyCredential;
+
+  // One answer of the API, or what went wrong, within three seconds: the line is written even when a call never ends.
+  function settle(call) {
+    var answered = Promise.resolve().then(call).then(
+      function (value) { return value; },
+      function (e) { return "error " + (e && e.name ? e.name : String(e)); }
+    );
+    var late = new Promise(function (done) { setTimeout(function () { done("no answer within 3 s"); }, 3000); });
+    return Promise.race([answered, late]);
+  }
+
+  function writeFacts(available, capabilities) {
+    facts.textContent = "facts: " + JSON.stringify({
+      PublicKeyCredential: !!api,
+      isUserVerifyingPlatformAuthenticatorAvailable: available,
+      getClientCapabilities: capabilities
+    });
+  }
+
+  if (!api) {
+    writeFacts("absent", "absent");
+  } else {
+    Promise.all([
+      settle(function () { return api.isUserVerifyingPlatformAuthenticatorAvailable(); }),
+      typeof api.getClientCapabilities === "function" ? settle(function () { return api.getClientCapabilities(); }) : "absent"
+    ]).then(function (answers) { writeFacts(answers[0], answers[1]); });
+  }
+
+  // Called straight from the press, so the call carries the press's user activation.
+  function run(kind, call) {
+    result.textContent = "";
+    var pending;
+    try {
+      pending = Promise.resolve(call());
+    } catch (e) {
+      pending = Promise.reject(e);
+    }
+    pending.then(function (answer) {
+      result.textContent = kind + ": ok " + JSON.stringify({
+        idLength: answer && answer.id ? answer.id.length : 0,
+        authenticatorAttachment: answer ? answer.authenticatorAttachment : null
+      });
+    }, function (e) {
+      result.textContent = kind + ": error " + (e && e.name ? e.name : "Error") + ": " + (e && e.message ? e.message : String(e));
+    });
+  }
+
+  document.getElementById("create").addEventListener("click", function () {
+    run("create", function () {
+      return navigator.credentials.create({
+        publicKey: {
+          rp: { id: location.hostname, name: "UITest Site" },
+          user: { id: userId, name: "uitest@example.com", displayName: "UI Test" },
+          challenge: challenge,
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+          attestation: "none"
+        }
+      });
+    });
+  });
+
+  document.getElementById("get").addEventListener("click", function () {
+    run("get", function () {
+      return navigator.credentials.get({
+        publicKey: { challenge: challenge, rpId: location.hostname, userVerification: "preferred" }
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

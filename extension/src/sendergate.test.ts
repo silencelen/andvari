@@ -206,10 +206,10 @@ test("every message type in messages.ts is classified as content-sent or extensi
   for (const t of classified) assert.ok(declared.has(t), `sendergate.ts classifies "${t}", which messages.ts no longer declares`);
 });
 
-test("the content-sent set is exactly what content.ts and the modules it imports send", () => {
-  // The content bundle's import closure, read from source (type-only imports included: harmless).
+test("the content-sent set is exactly what content.ts, passkey-relay.ts and the modules they import send", () => {
+  // The content bundles' import closures, read from source (type-only imports included: harmless).
   const seen = new Set<string>();
-  const queue = ["content.ts"];
+  const queue = ["content.ts", "passkey-relay.ts"];
   while (queue.length > 0) {
     const f = queue.pop()!;
     if (seen.has(f)) continue;

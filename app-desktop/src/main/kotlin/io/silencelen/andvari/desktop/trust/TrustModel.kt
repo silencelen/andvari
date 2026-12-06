@@ -53,6 +53,7 @@ class TrustModel(
     private val wallMs: () -> Long = monotonicMs,
     private val faultLog: (String) -> Unit = io.silencelen.andvari.desktop.DesktopDiagnostics::log,
     private val clearClipboard: () -> Unit = { io.silencelen.andvari.desktop.clearVaultClipboard() },
+    private val oldQueueKeptNow: () -> OldQueueKept? = { null },
 ) {
     val snapshots: StateFlow<AppSnapshot> get() = api.snapshots
 
@@ -87,6 +88,7 @@ class TrustModel(
         quietly { keepUnknownLineFlow.value = keepUnknownLineFor(s) }
         quietly { keepOffFollows() }
         quietly { keepRefresh() }
+        quietly { if (!oldQueueTold) oldQueueFlow.value = oldQueueKeptNow() }
         quietly { devicesFollowTheLink(s) }
         quietly { operator.onSnapshot(s) }
         quietly { kitResultFollows(s) }
@@ -1480,6 +1482,21 @@ class TrustModel(
      * is kept).
      */
     val keptUnopenable: StateFlow<Boolean> get() = unopenableFlow
+
+    private val oldQueueFlow = MutableStateFlow<OldQueueKept?>(null)
+    private var oldQueueTold = false
+
+    /**
+     * The earlier version's offline copy that this start moved aside instead of deleting ([DesktopOldStores.kept]):
+     * told once, over whatever is on show, until [acknowledgeOldQueue].
+     */
+    val oldQueueKept: StateFlow<OldQueueKept?> get() = oldQueueFlow
+
+    /** The person has read the notice ("Continue"): not shown again in this run; the next start moves nothing. */
+    fun acknowledgeOldQueue() {
+        oldQueueTold = true
+        oldQueueFlow.value = null
+    }
 
     /** The person's answer to [noKeyStoreQuestion]: keep the sign-in in a file only their account can read, or not keep it. */
     fun answerNoKeyStore(keepInFile: Boolean): Job? {

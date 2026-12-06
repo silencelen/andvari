@@ -1,6 +1,9 @@
 import * as T from "./copy.ts";
+import { slotText } from "./slottext.ts";
 
-const fold = (s: string): string => s.normalize("NFKC").trim().toLowerCase();
+/** Read as it is drawn: without the unseen characters the banner takes out (slottext.ts), so a name that is drawn
+ *  as the personal row's is read as the personal row's. */
+const fold = (s: string): string => slotText(s).normalize("NFKC").trim().toLowerCase();
 
 /**
  * A vault's name as andvari shows it: the personal vault always by the name andvari writes, never read from its data;

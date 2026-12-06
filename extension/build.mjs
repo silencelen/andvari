@@ -46,6 +46,14 @@ const CARD_PATH_MARKERS = ["card fill wrote nothing", "no card grant"];
 // redemption (content.ts gates each on the define, so a build without card fill bundles none of them).
 const CONTENT_CARD_MARKERS = ["cardFormInfo", "cardChipOffer", "Fill card with andvari", "revealCardForFill"];
 
+// Passkeys for sites (src/passkeyflag.ts): switched OFF in every build. With it off the worker registers no passkey
+// script (background.ts gates the registration on the define, so esbuild drops it) and passkey-page.js and
+// passkey-relay.js are not built; the check at the end fails a build that has either. The Safari build never has it:
+// the iPhone's passkeys go through the andvari app.
+const PASSKEYS_ENABLED = false;
+const passkeys = PASSKEYS_ENABLED && target !== "safari";
+const PASSKEY_FILES = ["passkey-page.js", "passkey-relay.js"];
+
 // The pages the Safari build does not ship: the server is chosen in the andvari app (no Options page), quick unlock is
 // the app's Face ID (no WebAuthn connector window), and Chrome's offscreen clipboard document has no use there. The
 // worker refuses their messages in that build too; the check at the end fails the build if any is left in dist/.
@@ -104,6 +112,7 @@ await esbuild.build({
           offscreen: "src/offscreen.ts", // Chrome clipboard-clear backstop document (E1-4); inert on Firefox
         }),
     "kdf-worker": "src/kdf-worker.ts",
+    ...(passkeys ? { "passkey-page": "src/passkey-page.ts", "passkey-relay": "src/passkey-relay.ts" } : {}),
   },
   bundle: true,
   // Safari on iOS did not load the ES-module background page (2026-11), so that build is classic scripts throughout:
@@ -135,6 +144,7 @@ await esbuild.build({
     __ANDVARI_CARDFILL__: JSON.stringify(cardFill),
     __ANDVARI_TEST_SERVER__: testBuild ? JSON.stringify(TEST_SERVER_ORIGIN) : "null",
     __ANDVARI_CHROME_STORE__: JSON.stringify(chromeStore),
+    __ANDVARI_PASSKEYS_ENABLED__: JSON.stringify(passkeys),
   },
 });
 
@@ -211,6 +221,14 @@ if (!debug && !uitest) {
   const inPage = CONTENT_CARD_MARKERS.filter((m) => content.includes(m));
   if (!cardFill && inPage.length > 0) throw new Error(`a build without card fill must not bundle the content script's card fill, but dist/content.js holds: ${inPage.join(", ")}`);
   if (cardFill && inPage.length !== CONTENT_CARD_MARKERS.length) throw new Error("a build with card fill lost its content-side card markers: build.mjs and content.ts disagree");
+}
+{
+  // Passkeys: a build without them has neither passkey file and a worker that registers neither (passkeyflag.ts).
+  const passkeyFiles = PASSKEY_FILES.filter((f) => distFiles().includes(join("dist", f)));
+  const worker = readFileSync("dist/background.js", "utf8");
+  if (!passkeys && passkeyFiles.length > 0) throw new Error(`a build without passkeys must not ship ${passkeyFiles.join(", ")}`);
+  if (!passkeys && PASSKEY_FILES.some((f) => worker.includes(f))) throw new Error("a build without passkeys must not register a passkey script, but dist/background.js names one");
+  if (passkeys && (passkeyFiles.length !== PASSKEY_FILES.length || !PASSKEY_FILES.every((f) => worker.includes(f)))) throw new Error("a build with passkeys lost a passkey file or its registration");
 }
 {
   // The test build never names the live server; no other build names the test server. A build that does is removed.

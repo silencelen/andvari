@@ -37,6 +37,8 @@ Writer rules (both impls, byte-identical output — vector-pinned):
 - Login items only, in vault order then `updatedAt` order (pinned so output is
   deterministic). `url` = `login.uris[0]` (may be empty), `note` = `notes`,
   `totp` = `login.totp` verbatim (otpauth URI or bare base32).
+- A login's passkey (`login.passkey`, spec 02 §3.3) is never written; the `.andvari` backup
+  (§2) carries it with its item (spec 08 §9).
 - **No formula-injection mangling** (leading `=+-@` written verbatim — mangling would
   corrupt real secrets; Chrome/Bitwarden/KeePass behave the same). Warn instead — and the
   warning covers **every written cell, password and totp included** (2026-10, security

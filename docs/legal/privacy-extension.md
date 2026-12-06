@@ -1,12 +1,10 @@
 # andvari browser extension — Privacy Policy
 
-_Last updated: 2026-08-31_
+_Last updated: 2026-12-05_
 
 The andvari browser extension is the companion client to the andvari password manager — an
 end-to-end-encrypted vault you or someone you trust runs. The extension talks to **one** andvari
-server: the one configured in its Options page. That is your own self-hosted instance if you run
-one, or the reference instance the shipped build defaults to
-(`https://andvari.monahanhosting.com`). This policy describes what the extension does and does not
+server: the one you choose. It picks none by itself: its first screen offers the public andvari server (`https://vault.andvaripass.com`) or a server of your own, with neither chosen for you, and a server of your own can also be set in its Options page. This policy describes what the extension does and does not
 do with your data.
 
 ## What the extension accesses
@@ -34,9 +32,7 @@ Everything below goes to the single server you configured, over HTTPS, and nowhe
   nowhere else;
 - a header naming the client and its version, so the server can refuse an incompatible build.
 
-One exception, and it is narrow: when — and only when — the configured server is the shipped
-default, the extension fetches that server's signed update manifest to notice a new version. If
-you point the extension at any other origin, it makes no such request at all.
+One exception, and it is narrow: the extension checks for a new version only when the server you chose is the public andvari server (`https://vault.andvaripass.com`), and then it fetches that server's signed update list. The Chrome Web Store build makes no such request, because the Chrome Web Store updates it, and neither does the build inside the iPhone app, which the App Store updates. With any other server, the extension makes no such request at all. Separately, Firefox itself asks the public server whether there is a new version of the add-on, whichever server you chose; that request carries nothing about your account or your vault.
 
 ## What the extension does NOT do
 
@@ -45,7 +41,7 @@ you point the extension at any other origin, it makes no such request at all.
   end-to-end-encrypted last-used record described above — can be read only by you, on your own
   devices.
 - It does **not** send anything to the extension's authors, to any third party, or to any server
-  other than the one you configured.
+  other than the one you configured, apart from Firefox's own update check above.
 - Your server never receives your master password, your keys, or any plaintext. It stores
   ciphertext it cannot read.
 - It writes **no** vault secrets to disk. Unlocked vault data lives in memory-backed session

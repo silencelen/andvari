@@ -1,5 +1,7 @@
 package io.silencelen.andvari.core.bridge
 
+import io.silencelen.andvari.core.app.AppPlatform
+import io.silencelen.andvari.core.app.fake.DemoVault
 import io.silencelen.andvari.core.app.fake.FakeAppApi
 import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
@@ -34,4 +36,13 @@ object AndvariBridge {
      */
     @OptIn(ExperimentalNativeApi::class)
     fun fakeApp(scene: FakeScene): FakeAppApi? = if (Platform.isDebugBinary) FakeScenes.at(scene) else null
+
+    /**
+     * A fresh fake app on this phone's platform holding [DemoVault], signed in and open; [samShares] as in
+     * [DemoVault.build]. Nil outside a debug binary, as [fakeApp] is: the fake accepts scripted passwords and verifies
+     * nothing, so no release build may hand one to a screen.
+     */
+    @OptIn(ExperimentalNativeApi::class)
+    fun demoApp(samShares: Boolean = true): FakeAppApi? =
+        if (Platform.isDebugBinary) FakeAppApi(AppPlatform.IOS, null).also { DemoVault.build(it, samShares) } else null
 }

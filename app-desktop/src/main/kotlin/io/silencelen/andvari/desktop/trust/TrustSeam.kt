@@ -26,6 +26,8 @@ object TrustSeam {
         val platform = desktopPlatform()
         val state = JsonDeviceState(home.stateFile())
         val faults = BackgroundFaults()
+        // The kept folder's path goes to the technical log once, as the other local paths there do.
+        val oldStores = DesktopOldStores(home.root, log = { line -> io.silencelen.andvari.desktop.DesktopDiagnostics.log(line) })
         val api = EngineDesktopAppApi(
             AppEngine(
                 platform = platform,
@@ -42,7 +44,7 @@ object TrustSeam {
                 baked = bakedInstance(),
                 // Not a store build. The desktop follows a move or a kind change with the design's prompts.
                 storeBuild = false,
-                stores = DesktopOldStores(home.root),
+                stores = oldStores,
                 // Not Dispatchers.Main: this app has no module that provides it (see SwingMain). With the desktop's
                 // handler: the engine's own scope is built over this context, and what
                 // escapes there is said as "something went wrong", never an error nobody handles.
@@ -59,7 +61,7 @@ object TrustSeam {
         home.consentWithdrawn = api::atRestConsentChanged
         val scope = CoroutineScope(SupervisorJob() + SwingMain + faults.handler)
         // Both clocks: nanoTime stops while a Linux computer sleeps, the wall clock does not.
-        return TrustModel(api, scope, { System.nanoTime() / 1_000_000 }, HomeSignInKeeping(home), wallMs = { System.currentTimeMillis() })
+        return TrustModel(api, scope, { System.nanoTime() / 1_000_000 }, HomeSignInKeeping(home), wallMs = { System.currentTimeMillis() }, oldQueueKeptNow = { oldStores.kept })
             .also { faults.model = it }
     }
 

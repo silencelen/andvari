@@ -141,8 +141,10 @@ class ApprovedCopyTest {
         val notice = app.substringAfter("private fun OldDataNotice(").substringBefore("\n}\n")
         assertTrue(notice.contains("OLD_DATA_NOT_REMOVED.button0") && notice.contains("acknowledgeOldData"))
         assertTrue(source("AccountScreens.kt").contains("OldDataSettingsLine(model, s)"))
-        // The wipe deletes named files and reads nothing of them; the one file it reads is prefs.json, to keep the theme.
+        // The wipe deletes or moves named files and reads nothing of them itself; the one file it reads is prefs.json, to
+        // keep the theme. The old queue is counted through a read-only connection, in OldQueue, and nothing else.
         val wipe = source("DesktopStores.kt").substringAfter("class DesktopOldStores(").substringBefore("\n}\n")
+        assertTrue(wipe.contains("OldQueue.unsentIn("))
         val reads = Regex("readText\\(|readBytes\\(|inputStream\\(|bufferedReader\\(").findAll(wipe).count()
         assertEquals(1, reads)
         assertTrue(wipe.substringAfter("private fun cutDownPrefs(").contains("f.readText()"))

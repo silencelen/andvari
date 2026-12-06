@@ -50,7 +50,9 @@ async function caughtAndSaved(w: any, vaultId: string) {
 
 for (const [label, name] of [
   ["a Cyrillic letter", LOOKALIKE],
-  ["a zero-width space", HIDDEN_MARK],
+  // A mark the banner keeps (it is not a format character): the name does not read as the personal row's. The
+  // zero-width space is taken out before drawing, so that name reads as the personal row's (the loop below).
+  ["a combining grapheme joiner", T.VAULT_ROW_PERSONAL + String.fromCharCode(0x034f)],
 ] as const) {
   test(`a shared vault named Personal with ${label} is named as the shared vault it is, in the banner and the toast`, async () => {
     const { w, v } = await namedWorld(name);
@@ -63,6 +65,8 @@ for (const [label, name] of [
 for (const [label, name] of [
   ["exactly Personal", T.VAULT_ROW_PERSONAL],
   ["only spaces", "   "],
+  // Drawn without its unseen characters, this name reads as the personal row's.
+  ["Personal with a zero-width space", HIDDEN_MARK],
 ] as const) {
   test(`a shared vault whose name is ${label} is the shared vault you chose, in the banner and the toast`, async () => {
     const { w, v } = await namedWorld(name);

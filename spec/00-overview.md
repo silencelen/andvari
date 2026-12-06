@@ -20,6 +20,7 @@ green all three suites off the same vectors.
 | 05-threat-model | Assets, adversaries, goals, guarantees, accepted risks, non-goals |
 | 06-import-formats | Browser + password-manager CSV import column maps |
 | 07-export | CSV export dialect + encrypted `.andvari` backup container, restore rules, the cut-over |
+| 08-passkeys | The passkey signer's rules on every platform: algorithm, authenticator data, attestation, site binding, presence, personal vault only, replacing, duplicates, export |
 
 `spec/public-instance.json` holds the store-build constants of the public instance
 (`PUBLIC_INSTANCE`, the join base, the association hosts); every app's build reads it, and a store

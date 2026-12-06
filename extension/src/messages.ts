@@ -606,6 +606,10 @@ export type Req =
    *  the frame's card forms went away and its record is cleared. [U14]: this REPLACED Tier 1's
    *  `fields: CardFieldKind[]` — a design-authorized breach of the additive rule; the SW
    *  discards any persisted pre-update `{fields}` record on read (fail-closed, rescan restores). */
+  /** Content (passkey-relay.ts, only in a build with passkeys switched on): a page called navigator.credentials
+   *  create or get with a publicKey request. The site is the browser-set `sender.origin`; the options stay in the page.
+   *  Answered "not mine" in this build, so the page script calls the browser's own function. */
+  | { type: "passkeyRequest"; kind: "create" | "get" }
   | {
       type: "cardFormInfo";
       forms: CardFieldKind[][];
@@ -867,6 +871,8 @@ export type Res<T extends Req["type"]> = T extends "status"
                                       }
                                     : T extends "scheduleClipboardClear"
                                       ? { ok: boolean; clearSeconds: number }
+                                      : T extends "passkeyRequest"
+                                        ? { outcome: "notMine" }
                                       : T extends "cardFormInfo"
                                         ? { ok: boolean }
                                         : T extends "clearCardChoices"

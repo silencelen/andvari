@@ -1,5 +1,6 @@
 import * as T from "./copy.ts";
 import type { PendingSave } from "./messages";
+import { SLOT_MAX, slotText } from "./slottext.ts";
 import { shownVaultName } from "./vaultname.ts";
 
 /**
@@ -11,7 +12,12 @@ import { shownVaultName } from "./vaultname.ts";
 export interface OfferPart {
   text: string;
   hl: boolean;
+  /** A highlighted slot's value apart from the quotation marks around it, for the page to draw the value inside an
+   *  isolate (content-ui.ts appendParts); `text` is open + value + close. */
+  slot?: { open: string; value: string; close: string };
 }
+
+export { SLOT_MAX, slotText };
 
 /** Design 2026-11-15 §12.2 rule 4: the extension writes only to the personal vault, so a changed password for a
  *  login in a shared vault is not an Update offer: it is this notice, and its one button only closes the banner. */
@@ -22,7 +28,7 @@ export function sharedLoginNotice(p: PendingSave): boolean {
 /**
  * [template]'s words as parts, each `{n}` slot a highlighted part holding `values[n]` (as text, never markup). A slot
  * with quotation marks around it in the template ("“{1}”") takes them into the highlight. Empty text parts are left
- * out, so a line's parts read exactly as the line.
+ * out, so a line's parts read exactly as the line. Every value passes through slotText.
  */
 export function slotParts(template: string, ...values: string[]): OfferPart[] {
   const parts: OfferPart[] = [];
@@ -31,10 +37,10 @@ export function slotParts(template: string, ...values: string[]): OfferPart[] {
   for (const m of template.matchAll(re)) {
     const i = m.index ?? 0;
     if (i > at) parts.push({ text: template.slice(at, i), hl: false });
-    const v = values[Number(m[1])] ?? m[0];
+    const v = slotText(values[Number(m[1])] ?? m[0]);
     const open = m[0].startsWith("“") ? "“" : "";
     const close = m[0].endsWith("”") ? "”" : "";
-    parts.push({ text: `${open}${v}${close}`, hl: true });
+    parts.push({ text: `${open}${v}${close}`, hl: true, slot: { open, value: v, close } });
     at = i + m[0].length;
   }
   if (at < template.length) parts.push({ text: template.slice(at), hl: false });
@@ -105,23 +111,30 @@ export interface SavedWhere {
   alsoMaybeIn?: { shared: boolean; name?: string };
 }
 
-const filled = (template: string, ...values: string[]): string => slotParts(template, ...values).map((x) => x.text).join("");
+const plain = (text: string): OfferPart[] => [{ text, hl: false }];
 
-/** The toast after a save: the line for the vault the login landed in, by its kind, and after it the line for another
- *  vault an earlier try may also have saved it in. */
-export function savedToast(r: SavedWhere): string {
-  let line: string;
+/** The toast after a save, as parts: the line for the vault the login landed in, by its kind, and after it the line for
+ *  another vault an earlier try may also have saved it in. A vault's name is a slot, drawn as the banner draws one. */
+export function savedToastParts(r: SavedWhere): OfferPart[] {
+  let line: OfferPart[];
   if (r.savedShared === true) {
     const name = typeof r.savedIn === "string" ? shownVaultName(r.savedIn, false) : null;
-    line = name !== null ? filled(T.SAVED_IN_SHARED, name) : T.SAVED_IN_SHARED_UNNAMED;
+    line = name !== null ? slotParts(T.SAVED_IN_SHARED, name) : plain(T.SAVED_IN_SHARED_UNNAMED);
   } else if (r.savedShared === false) {
-    line = filled(T.SAVED_IN, T.VAULT_ROW_PERSONAL);
+    line = slotParts(T.SAVED_IN, T.VAULT_ROW_PERSONAL);
   } else {
-    line = T.SAVED_TO_HOARD;
+    line = plain(T.SAVED_TO_HOARD);
   }
   const also = r.alsoMaybeIn;
   if (also === undefined || r.savedShared === undefined) return line;
-  if (!also.shared) return `${line} ${T.SAVED_ALSO_MAYBE_IN_PERSONAL}`;
+  if (!also.shared) return [...line, ...plain(` ${T.SAVED_ALSO_MAYBE_IN_PERSONAL}`)];
   const earlier = typeof also.name === "string" ? shownVaultName(also.name, false) : null;
-  return `${line} ${earlier !== null ? filled(T.SAVED_ALSO_MAYBE_IN_SHARED, earlier) : T.SAVED_ALSO_MAYBE_IN_SHARED_UNNAMED}`;
+  return [...line, ...plain(" "), ...(earlier !== null ? slotParts(T.SAVED_ALSO_MAYBE_IN_SHARED, earlier) : plain(T.SAVED_ALSO_MAYBE_IN_SHARED_UNNAMED))];
+}
+
+/** The toast after a save as one line of text: savedToastParts read in order. */
+export function savedToast(r: SavedWhere): string {
+  return savedToastParts(r)
+    .map((x) => x.text)
+    .join("");
 }

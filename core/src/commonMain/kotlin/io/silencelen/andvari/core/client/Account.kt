@@ -39,6 +39,7 @@ import io.silencelen.andvari.core.model.WireGrant
 import io.silencelen.andvari.core.model.WireItem
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.KeepGeneratedSerializer
@@ -51,6 +52,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -105,8 +107,49 @@ data class LoginData(
     val uris: List<String> = emptyList(),
     val totp: String? = null,
     val passwordHistory: List<PasswordHistoryEntry> = emptyList(),
+    // The passkey of this login (spec 02 §3.3, spec 08). APPENDED LAST WITH A NULL DEFAULT, the
+    // `dupeAck` precedent on [ItemDoc], so every positional and copy() writer stays as it was.
+    // Never written while null: a login without a passkey seals to the same bytes as before the
+    // field existed, so the server sees no size change until a login gains one.
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val passkey: PasskeyRecord? = null,
     @kotlinx.serialization.Transient val extras: Map<String, JsonElement> = emptyMap(),
 )
+
+/**
+ * A WebAuthn credential held by a login (`login.passkey`, spec 02 §3.3). Typed so that an edit
+ * of the login carries it, and with its own [extras] so unknown keys inside it survive a rewrite.
+ * Read only from a value whose keys have the right JSON types ([ItemDocShape.passkeyProblem]);
+ * any other value is no passkey and is kept unread ([LoginDataSerializer]). Values are not judged
+ * here, so an [alg] or a [privateKey] this client cannot use leaves the passkey unusable.
+ * [toString] leaves [privateKey] out so the key never reaches a log.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@kotlinx.serialization.Serializable(with = PasskeyRecordSerializer::class)
+@KeepGeneratedSerializer
+data class PasskeyRecord(
+    /** 16 random bytes, base64url without padding. */
+    val credentialId: String,
+    /** The relying party id as given at creation; compared exactly at every use. */
+    val rpId: String,
+    /** The site's own name for itself: shown, never trusted. */
+    val rpName: String? = null,
+    /** The site's id for the account, base64url without padding. */
+    val userHandle: String,
+    val userName: String,
+    val userDisplayName: String? = null,
+    /** The COSE algorithm; -7 (ES256) is the only one this client creates or signs with. */
+    val alg: Long,
+    /** The P-256 private key as PKCS#8 DER, base64url without padding. */
+    val privateKey: String,
+    /** Epoch ms, client clock, advisory. */
+    val createdAt: Long,
+    @kotlinx.serialization.Transient val extras: Map<String, JsonElement> = emptyMap(),
+) {
+    // The unknown keys are printed by name only: a later writer may put key material in one.
+    override fun toString(): String =
+        "PasskeyRecord(credentialId=$credentialId, rpId=$rpId, rpName=$rpName, userHandle=$userHandle, " +
+            "userName=$userName, userDisplayName=$userDisplayName, alg=$alg, createdAt=$createdAt, extras=${extras.keys})"
+}
 
 @OptIn(ExperimentalSerializationApi::class)
 @kotlinx.serialization.Serializable(with = PasswordHistoryEntrySerializer::class)
@@ -213,7 +256,45 @@ data class ItemDoc(
 )
 
 @OptIn(ExperimentalSerializationApi::class)
-internal object LoginDataSerializer : ExtrasOverlaySerializer<LoginData>(LoginData.generatedSerializer(), LoginData::extras, { v, e -> v.copy(extras = e) })
+private object LoginDataOverlay : ExtrasOverlaySerializer<LoginData>(LoginData.generatedSerializer(), LoginData::extras, { v, e -> v.copy(extras = e) })
+
+/**
+ * The login's overlay plus the reading of `login.passkey` (spec 02 §3.3). A value there that is
+ * not a well-typed record ([ItemDocShape.passkeyProblem]) is no passkey: the typed decoder never
+ * sees it, so it can never throw on it, and it is kept in [LoginData.extras] under `passkey`.
+ * JSON null is no passkey and is not kept. On encode a typed passkey wins and is written once;
+ * with none, a kept value that is still no well-typed record is written back as it was read. No
+ * other entry of [LoginData.extras] with a known name is ever written, and neither is a
+ * well-typed record found there, so a removed passkey cannot come back from a stale copy.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+internal object LoginDataSerializer : KSerializer<LoginData> {
+    private const val PASSKEY = "passkey"
+    override val descriptor: SerialDescriptor get() = LoginDataOverlay.descriptor
+
+    private fun isKeptValue(e: JsonElement?): Boolean =
+        e != null && e !is JsonNull && ItemDocShape.passkeyProblem(e) != null
+
+    override fun deserialize(decoder: Decoder): LoginData {
+        val jd = decoder as? JsonDecoder ?: throw SerializationException("item documents are JSON-only")
+        val obj = jd.decodeJsonElement().jsonObject
+        val value = obj[PASSKEY]
+        if (!isKeptValue(value)) return jd.json.decodeFromJsonElement(LoginDataOverlay, obj)
+        val typed = jd.json.decodeFromJsonElement(LoginDataOverlay, JsonObject(obj - PASSKEY))
+        return typed.copy(extras = typed.extras + (PASSKEY to value!!))
+    }
+
+    override fun serialize(encoder: Encoder, value: LoginData) {
+        val je = encoder as? JsonEncoder ?: throw SerializationException("item documents are JSON-only")
+        val emitted = je.json.encodeToJsonElement(LoginDataOverlay, value).jsonObject
+        val kept = value.extras[PASSKEY]
+        val out = if (value.passkey == null && isKeptValue(kept)) JsonObject(emitted + (PASSKEY to kept!!)) else emitted
+        je.encodeJsonElement(out)
+    }
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+internal object PasskeyRecordSerializer : ExtrasOverlaySerializer<PasskeyRecord>(PasskeyRecord.generatedSerializer(), PasskeyRecord::extras, { v, e -> v.copy(extras = e) })
 
 @OptIn(ExperimentalSerializationApi::class)
 internal object PasswordHistoryEntrySerializer : ExtrasOverlaySerializer<PasswordHistoryEntry>(PasswordHistoryEntry.generatedSerializer(), PasswordHistoryEntry::extras, { v, e -> v.copy(extras = e) })
