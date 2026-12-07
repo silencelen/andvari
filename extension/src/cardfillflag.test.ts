@@ -114,7 +114,8 @@ test("every entry point of the card path is gated on the build's define itself",
 test("without card fill the content script chooses nothing and reports nothing, and the popup copies with one line", () => {
   const content = read("./content.ts");
   assert.match(content, /const cardBox = __ANDVARI_CARDFILL__ && isCardEntryDocument\(location\.origin, location\.pathname\);/);
-  assert.match(content, /function reportCardForm\(\): void \{[\s\S]{0,200}?if \(!__ANDVARI_CARDFILL__\) return;/);
+  assert.match(content, /function reportCardForm\(again = false\): void \{[\s\S]{0,200}?if \(!__ANDVARI_CARDFILL__\) return;/);
+  assert.match(content, /const choiceReport = __ANDVARI_CARDFILL__ \? new ChoiceReport\(/, "a build without card fill makes no report of a choice");
   // Each entry of the content script's card fill is gated on the define itself, as the worker's are: a sync function
   // returns first, the async chip runs its body in a block (esbuild drops an async function's code after a folded
   // return only after bundling what it reaches), and the listeners and messages only it uses are registered under it.

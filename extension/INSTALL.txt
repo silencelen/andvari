@@ -3,10 +3,10 @@ andvari browser extension — manual install (sideload)
 
 Most people should NOT use this file. There are two easier, auto-updating
 ways to install andvari, both linked from your andvari server's web vault
-under Settings > Devices:
+under Settings > "Get andvari on your other devices" (when your server
+offers them):
 
-  * Chrome / Edge / Brave — the Chrome Web Store listing (unlisted, so it
-    is install-by-link; the Devices page has the link).
+  * Chrome / Edge / Brave — andvari's listing on the Chrome Web Store.
   * Firefox — a Mozilla-signed .xpi. Click it and Firefox installs it, and
     it updates itself from then on.
 

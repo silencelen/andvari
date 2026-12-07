@@ -59,7 +59,7 @@ struct TreasuryBackground: View {
 
 // MARK: - The mark
 
-/// The andvari sigil: a stave and a crossing stroke, on the web Sigil's 24-point grid.
+/// The andvari sigil: a filled falling stroke and a filled stave, flat, on a 24-point grid.
 struct SigilShape: Shape {
     func path(in rect: CGRect) -> Path {
         let unit = min(rect.width, rect.height) / 24
@@ -69,10 +69,16 @@ struct SigilShape: Shape {
             CGPoint(x: originX + x * unit, y: originY + y * unit)
         }
         var path = Path()
-        path.move(to: point(12, 3))
-        path.addLine(to: point(12, 21))
-        path.move(to: point(5.5, 8.5))
-        path.addLine(to: point(18.5, 14.5))
+        path.move(to: point(4.85, 6.768))
+        path.addLine(to: point(19.15, 13.368))
+        path.addLine(to: point(19.15, 16.232))
+        path.addLine(to: point(4.85, 9.632))
+        path.addLine(to: point(4.85, 6.768))
+        path.move(to: point(10.7, 2.35))
+        path.addLine(to: point(13.3, 3.55))
+        path.addLine(to: point(13.3, 21.25))
+        path.addLine(to: point(10.7, 20.05))
+        path.addLine(to: point(10.7, 2.35))
         return path
     }
 }
@@ -82,7 +88,7 @@ struct Sigil: View {
 
     var body: some View {
         SigilShape()
-            .stroke(Palette.gold, style: StrokeStyle(lineWidth: size * 1.8 / 24, lineCap: .round))
+            .fill(Palette.gold)
             .frame(width: size, height: size)
             .shadow(color: Palette.gold.opacity(0.35), radius: size / 4)
             .accessibilityHidden(true)

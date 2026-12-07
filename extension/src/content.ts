@@ -25,6 +25,7 @@ import { digitsOnly, luhnValid, padMonth, yearTo4 } from "./card";
 import { bumpLabelGeneration, chooseEnteredCapture, demoteCsc, fieldWrapperOf, findCardForms, findLoginForms, isSubmitLike, labelSourcesOf, MIN_OPACITY, probeVisibility, proxiedAtFill, visibilityOf, type CardFieldKind, type CardForm, type CardFormFieldRef, type FillableControl, type LoginForm } from "./detect";
 import { isCardEntryDocument, isCardProviderOrigin, providerAccountOf } from "./cardproviders";
 import { frameCounts } from "./cardrelease";
+import { ChoiceReport, choiceTaken, fieldHolds, fieldViewOf, type FieldView } from "./choicereport";
 import { savedToast, savedToastParts, saveOfferCopy, sharedLoginNotice } from "./saveoffer";
 import * as T from "./copy";
 /**
@@ -468,8 +469,9 @@ let lastCardSig: string | null = null;
 
 /** Re-scan and report ALL of this frame's card forms to the SW (metadata only, document order
  *  across [document, …shadowRoots] — §2 [U13]). Empty ⇒ every form went away and the SW clears
- *  our record. Idempotent: a stable structure never re-sends. */
-function reportCardForm(): void {
+ *  our record. Idempotent: a stable structure never re-sends, except [again]: the report that
+ *  tells a choice the worker has not yet answered ok to ([choiceReport]). */
+function reportCardForm(again = false): void {
   // A build without in-page card fill (cardfillflag.ts) reports no card form: the worker records no card choice.
   if (!__ANDVARI_CARDFILL__) return;
   const all = providerNonCardDocument ? [] : allCardForms();
@@ -479,24 +481,29 @@ function reportCardForm(): void {
   const field = chosenField();
   const at = field === null ? -1 : all.findIndex((f) => f.fields.some((x) => x.input === field));
   const anchor = at >= 0 ? at : null;
-  // L7: a new choice (even of the same field) is told, so the worker stamps when this frame chose last.
-  const choseNow = chosenSeq !== reportedChoice;
   const providerOrigins = providerOriginsShown();
   const sig = JSON.stringify(forms) + "|" + JSON.stringify([anchor, chosenSeq, providerOrigins, frameShown]);
-  if (sig === lastCardSig) return;
+  if (sig === lastCardSig && !again) return;
   lastCardSig = sig;
-  reportedChoice = chosenSeq;
+  // A new choice (even of the same field) is told, so the worker stamps when this frame chose last. It counts as
+  // told only once the worker answered ok; until then a report tells it again (choicereport.ts, bounded).
+  const choseNow = anchor !== null && choiceReport !== null && choiceReport.carry(chosenSeq, chosenAt);
   chipOffer = null; // [K13] the registry the gate answers about just changed — never replay across it
-  void safeSend({
+  const sent = safeSend({
     type: "cardFormInfo", forms, anchor, choseNow, ancestors: ancestorChain,
     ...(parentFrameId !== null ? { parentFrameId } : {}), ...(providerAccount !== null ? { account: providerAccount } : {}),
     ...(isTop ? { providerOrigins } : {}), ...(cardBox && frameShown !== null ? { shown: frameShown } : {}),
   });
+  if (choseNow) {
+    const seq = chosenSeq;
+    void sent.then((r) => choiceReport?.answered(seq, r));
+  }
 }
 
 /** Bumped by every choice of a card field, so a report tells the worker a new choice was made ([reportCardForm]). */
 let chosenSeq = 0;
-let reportedChoice = 0;
+/** Whether a report tells the choice as new, and when one is sent again (choicereport.ts). */
+const choiceReport = __ANDVARI_CARDFILL__ ? new ChoiceReport({ now: () => performance.now(), later: (fn, ms) => setTimeout(fn, ms), resend: () => reportCardForm(true) }) : null;
 
 /** The live control → the metadata surface cardfill.ts derives against (§4). The caller-side DOM
  *  mappings the pure leaf must never see: `maxLength === -1` is the DOM's "undeclared" → null;
@@ -573,30 +580,52 @@ function setCardFocus(next: FillableControl | null): void {
  * answer in time is a no.
  */
 function shownInTopViewport(el: Element): Promise<boolean> {
+  return viewInTopViewport(el).then((v) => v === "shown");
+}
+
+/** The top-level viewport's answer about [el], as [shownInTopViewport] asks it, telling covered (IntersectionObserver
+ *  v2 only) from out of view (choicereport.ts fieldViewOf). No answer in time is "unknown". */
+function viewInTopViewport(el: Element): Promise<FieldView> {
   return new Promise((resolve) => {
     const v2 = typeof IntersectionObserverEntry !== "undefined" && "isVisible" in IntersectionObserverEntry.prototype;
     const options = (v2 ? { threshold: [0, 0.5, 1], trackVisibility: true, delay: 100 } : { threshold: [0, 0.5, 1] }) as IntersectionObserverInit;
     let settled = false;
-    const finish = (shown: boolean): void => {
+    const finish = (view: FieldView): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       io.disconnect();
-      resolve(shown);
+      resolve(view);
     };
     const io = new IntersectionObserver((entries) => {
       const e = entries[entries.length - 1];
       if (e === undefined) return;
-      const inView = e.isIntersecting && e.intersectionRatio >= 0.5;
-      finish(inView && (!v2 || (e as IntersectionObserverEntry & { isVisible?: boolean }).isVisible === true));
+      finish(fieldViewOf(e, v2));
     }, options);
-    const timer = setTimeout(() => finish(false), SHOWN_TIMEOUT_MS);
+    const timer = setTimeout(() => finish("unknown"), SHOWN_TIMEOUT_MS);
     io.observe(el);
   });
 }
 
 /** How long the top-level viewport may take to answer ([shownInTopViewport]). */
 const SHOWN_TIMEOUT_MS = 1500;
+
+/** Watches [el] in the top-level viewport as [viewInTopViewport] asks it, the same observer kept open: [heard] gets
+ *  each answer, the first included, until the returned function disconnects it. From inside a frame of another site
+ *  this observer is the one thing that hears the on-screen keyboard and the top page's scroll move the field. */
+function watchInTopViewport(el: Element, heard: (view: FieldView) => void): () => void {
+  const v2 = typeof IntersectionObserverEntry !== "undefined" && "isVisible" in IntersectionObserverEntry.prototype;
+  const options = (v2 ? { threshold: [0, 0.5, 1], trackVisibility: true, delay: 100 } : { threshold: [0, 0.5, 1] }) as IntersectionObserverInit;
+  const io = new IntersectionObserver((entries) => {
+    const e = entries[entries.length - 1];
+    if (e !== undefined) heard(fieldViewOf(e, v2));
+  }, options);
+  io.observe(el);
+  return () => io.disconnect();
+}
+
+/** The timers a choice's look runs on (choicereport.ts choiceTaken). */
+const choiceTimers = { later: (fn: () => void, ms: number) => setTimeout(fn, ms), cancel: (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
 /** Whether [t] passes the full fill rules on its own now: what a choice and a fill both require of the chosen field. */
 function chosenFieldSeen(t: FillableControl): boolean {
@@ -651,8 +680,12 @@ function chooseIfFits(t: FillableControl): void {
   if (cardFormForInput(t) === null) return;
   // The choice is held to the same rules as the fill (review H1): a field that cannot be seen is not chosen.
   if (!chosenFieldSeen(t)) return;
-  void shownInTopViewport(t).then((shown) => {
-    if (!shown || filling || !t.isConnected || deepActiveElement() !== t) return;
+  // A field the on-screen keyboard or the page's scroll kept out of the viewport at the first look stays watched until
+  // the viewport shows it, for a bounded time, and every rule is asked again then; a field covered at the first look
+  // is not (choicereport.ts choiceTaken). This frame must still have focus: a tap in another frame ends the choice here.
+  const still = (): boolean => fieldHolds({ filling, connected: t.isConnected, frameFocused: document.hasFocus(), focused: deepActiveElement() === t });
+  void choiceTaken(userActivated(), { seen: () => chosenFieldSeen(t), observe: (heard) => watchInTopViewport(t, heard), still }, choiceTimers).then((taken) => {
+    if (!taken || !still()) return;
     setCardFocus(t);
   });
 }

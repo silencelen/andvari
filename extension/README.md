@@ -71,7 +71,7 @@ engines' suites; that is the gate for every ship.
 
 `npm run package` produces both zips, then `scripts/publish-extension.sh` uploads them:
 
-- **Chrome Web Store**, *unlisted* — installable by link, absent from search/browse. Updates
+- **Chrome Web Store**, *public* from 1.0.0 (unlisted before it). Updates
   auto-install like any store extension. The store gets its own package,
   `andvari-extension-chrome-store-<version>.<n>.zip` (`CHROMESTORE` in `build.mjs`): the Chrome
   build without the self-update banner and its download link, and without `INSTALL.txt`. Its

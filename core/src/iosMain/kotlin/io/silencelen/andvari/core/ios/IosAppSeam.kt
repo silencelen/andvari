@@ -95,7 +95,8 @@ class IosAppLayout internal constructor(
     /**
      * Beside [saveQueueDir], never inside it (its reader removes what it cannot read): the passkeys the AutoFill extension
      * made, waiting for the app to add them to a vault ([io.silencelen.andvari.core.app.PasskeyQueue]), entries `q-<id>.json`
-     * and no key.
+     * and no key. Unlike the two queues beside it, this folder is part of the phone's backup: its entries are the only
+     * copy of a passkey the site already holds.
      */
     internal val passkeyQueueDir: String? get() = groupDir?.let { "$it/passkeys" }
 
@@ -317,6 +318,8 @@ class IosAppSeam internal constructor(
                         layout.fillSnapshotPath?.let { FileFillSnapshots(it, FileClasses.OPEN_OR_NEW) } ?: FillSnapshotStore.None,
                         // The uses the AutoFill extension queued, beside the save queue and under its store's rules.
                         layout.useQueueDir?.let(::FileSaveQueue) ?: SaveQueueStore.None,
+                        // The passkeys the AutoFill extension made, in a store whose listing never removes anything.
+                        layout.passkeyQueueDir?.let { FileSaveQueue(it, keepsAll = true, inBackup = true) } ?: SaveQueueStore.None,
                     ),
                     // The iPhone takes what the server holds after a restore of the server (the host's choice).
                     afterRestore = IosHostChoices.afterRestore,

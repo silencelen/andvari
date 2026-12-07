@@ -69,4 +69,24 @@ class GuardedContentPasskeyTest {
         assertEquals(cred, assertNotNull(o.fake.serverDoc(o.withKey)).login?.passkey?.credentialId)
         assertNotNull(o.fake.serverDoc(o.plain))
     }
+
+    @Test
+    fun theCreateSide_worksBeforeRetiring_andAfterwardsAnswersNothingAndWritesNothing() = runBlocking<Unit> {
+        val o = opened()
+        val fresh = record().copy(credentialId = "bmV3LWNyZWQtc2l4dGVlbg", userHandle = "b3RoZXI")
+        assertEquals(listOf(cred), o.guarded.passkeyExcludes("example.com"))
+        assertEquals(ActionResult.Ok, o.guarded.savePasskey(fresh, null))
+        assertEquals(3, o.fake.state.items.size)
+
+        val p = opened()
+        p.guarded.retire()
+        assertEquals(listOf(cred), p.fake.passkeyExcludes("example.com"))
+        assertEquals(emptyList(), p.guarded.passkeyExcludes("example.com"))
+        val deleted = p.guarded.deleteItem(p.plain)
+        assertIs<ActionResult.NotDone>(deleted)
+        assertEquals(deleted, p.guarded.savePasskey(fresh, null))
+        assertEquals(deleted, p.guarded.savePasskey(record().copy(credentialId = "bmV3LWNyZWQtc2l4dGVlbg"), null))
+        assertEquals(2, p.fake.state.items.size)
+        assertEquals(cred, assertNotNull(p.fake.serverDoc(p.withKey)).login?.passkey?.credentialId)
+    }
 }

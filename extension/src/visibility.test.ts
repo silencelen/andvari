@@ -249,8 +249,9 @@ test("only the person chooses the card field, only in a provider's card document
   const fits = content.slice(content.indexOf("function chooseIfFits("), content.indexOf("/** The innermost element focus is on"));
   assert.match(fits, /if \(filling \|\| !cardBox \|\| !userActivated\(\)\) return;/);
   assert.match(fits, /if \(!chosenFieldSeen\(t\)\) return;/, "a field that cannot be seen is not chosen");
-  // Nor one that does not show in the top-level viewport (asked of the browser, from inside this frame).
-  assert.match(fits, /void shownInTopViewport\(t\)\.then\(\(shown\) => \{\s*if \(!shown \|\| filling \|\| !t\.isConnected \|\| deepActiveElement\(\) !== t\) return;\s*setCardFocus\(t\);/);
+  // Nor one that does not show in the top-level viewport (asked of the browser, from inside this frame), at once or
+  // once the viewport shows it within a bounded wait when it was out of view at the first look (choicereport.test.ts).
+  assert.match(fits, /void choiceTaken\(userActivated\(\), \{ seen: \(\) => chosenFieldSeen\(t\), observe: \(heard\) => watchInTopViewport\(t, heard\), still \}, choiceTimers\)\.then\(\(taken\) => \{\s*if \(!taken \|\| !still\(\)\) return;\s*setCardFocus\(t\);/);
   assert.ok(!/cardFocus = t/.test(choose + fits), "a focus alone never sets it");
   assert.match(content, /return ua\?\.isActive === true;/, "no activation API, no choice");
   assert.match(content, /for \(const type of \["pointerdown", "touchstart", "mousedown", "click"\]\) document\.addEventListener\(type, notePress, \{ capture: true, passive: true \}\);/);
@@ -289,12 +290,13 @@ test("a card fill: only in a provider's card document, only where the person cho
   assert.match(content, /async function fieldsShown\(fields: ReadonlySet<FillableControl>\): Promise<Set<FillableControl>> \{\s*const list = \[\.\.\.fields\];\s*const shown = await Promise\.all\(list\.map\(\(f\) => shownInTopViewport\(f\)\)\);/);
   // The top-level viewport is asked with the implicit root (no `root`), at least half the field in it, and Chrome's
   // IntersectionObserver v2 visibility where the engine has it; no answer in time is a no.
-  const shown = content.slice(content.indexOf("function shownInTopViewport("), content.indexOf("/** How long the top-level viewport may take to answer"));
+  // Shown means: in view, at least half of it, and visible where the engine tells (choicereport.ts fieldViewOf).
+  const shown = content.slice(content.indexOf("function viewInTopViewport("), content.indexOf("/** How long the top-level viewport may take to answer"));
   assert.ok(!/\broot\s*:/.test(shown), "the implicit root: the top-level viewport");
-  assert.match(shown, /const inView = e\.isIntersecting && e\.intersectionRatio >= 0\.5;/);
-  assert.match(shown, /finish\(inView && \(!v2 \|\| \(e as IntersectionObserverEntry & \{ isVisible\?: boolean \}\)\.isVisible === true\)\);/);
+  assert.match(shown, /finish\(fieldViewOf\(e, v2\)\);/);
+  assert.match(content, /function shownInTopViewport\(el: Element\): Promise<boolean> \{\s*return viewInTopViewport\(el\)\.then\(\(v\) => v === "shown"\);/);
   assert.match(shown, /trackVisibility: true, delay: 100/);
-  assert.match(shown, /const timer = setTimeout\(\(\) => finish\(false\), SHOWN_TIMEOUT_MS\);/);
+  assert.match(shown, /const timer = setTimeout\(\(\) => finish\("unknown"\), SHOWN_TIMEOUT_MS\);/);
   const seen = content.slice(content.indexOf("function cardFieldsSeen("), content.indexOf("/** Whether every card form this frame found"));
   assert.match(seen, /if \(anchor !== null && \(!live\.some\(\(f\) => f\.input === anchor\) \|\| !chosenFieldSeen\(anchor\)\)\) return null;/, "the chosen field, full rules");
   assert.match(seen, /visibilityOf\(probeVisibility\(f\.input, \{ onScreen: true, hitTest: true, fill: true, ignore: isOwnUiHost \}\), proxiedAtFill\(f\.input, f\.kind\), MIN_OPACITY\) === "ok"/, "every other field: on screen, hit-tested, full rules but the proxy's");
@@ -338,6 +340,9 @@ test("the worker: a card only to a provider's card document, by the origin the b
   const clear = background.slice(background.indexOf("async function clearCardChoices("), background.indexOf("/**", background.indexOf("async function clearCardChoices(")));
   assert.match(clear, /if \(sender\.tab !== undefined\) return \{ ok: false \};/);
   assert.match(clear, /for \(const frameId of framesWithChoices\(reg\)\) letChoiceGo\(tab\.id, reg, frameId\);/);
+  // ...and tells every frame of the tab, not only those whose choice the worker holds, so a frame still sending its
+  // choice again lets it go; with no record of the tab too.
+  assert.match(clear, /const drop: TabMsg = \{ type: "dropCardChoice" \};\s*void chrome\.tabs\.sendMessage\(tab\.id, drop\)\.catch\(\(\) => \{\}\);\s*return \{ ok: true \};\s*\}\s*$/);
   // The top frame's word about the provider frames it shows is a hint for the popup's line, kept apart from the records
   // a fill reads; the frames' ancestor origins are each frame's own report of what the browser lists for it.
   assert.match(info, /if \(frameId === 0\) \{\s*heard\.top = true;[\s\S]*?heard\.hints = /);

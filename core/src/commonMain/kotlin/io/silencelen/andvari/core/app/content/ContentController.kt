@@ -47,6 +47,7 @@ import io.silencelen.andvari.core.client.autofill.CardNormalize
 import io.silencelen.andvari.core.client.net.NoAnswerKind
 import io.silencelen.andvari.core.client.autofill.SavedUri
 import io.silencelen.andvari.core.client.autofill.UriMatch
+import io.silencelen.andvari.core.client.passkey.isPlainSiteId
 import io.silencelen.andvari.core.app.CredentialIdentity
 import io.silencelen.andvari.core.app.FillCard
 import io.silencelen.andvari.core.app.FillCredential
@@ -54,6 +55,7 @@ import io.silencelen.andvari.core.app.FillLogin
 import io.silencelen.andvari.core.client.items.CopySize
 import io.silencelen.andvari.core.client.items.HeldCopied
 import io.silencelen.andvari.core.client.items.HeldPick
+import io.silencelen.andvari.core.client.items.ItemCodec
 import io.silencelen.andvari.core.client.items.ItemFailure
 import io.silencelen.andvari.core.client.items.QuotaCheck
 import io.silencelen.andvari.core.client.items.SavedItem
@@ -159,6 +161,37 @@ internal class ContentController(
     /** The uses the iPhone's AutoFill extension queued; null on a host with no such queue or no storage. */
     private val uses: ContentUses? =
         if (keeping != null && records != null && keeping.uses !== io.silencelen.andvari.core.app.SaveQueueStore.None) ContentUses(keeping.uses, records, crypto) else null
+
+    /** The passkeys the iPhone's AutoFill extension made; null on a host with no such store or no storage. */
+    private val passkeys: ContentPasskeys? =
+        if (keeping != null && records != null && keeping.passkeys !== io.silencelen.andvari.core.app.SaveQueueStore.None) ContentPasskeys(keeping.passkeys, records) else null
+
+    /**
+     * Where the personal vault stands for the passkey [waiting]: held by one of its logins as the server took it,
+     * held with a change still waiting on this device, or not held. A change that waits may live only in this process's
+     * memory (a policy that forbids keeping data here), so only the server's copy lets a waiting passkey's entry go.
+     * A login holds it only when it shows the same credential id with the same private key.
+     */
+    private fun passkeyHeld(waiting: PasskeyRecord): ContentPasskeys.Held {
+        val personal = source.vaults().firstOrNull { it.type == "personal" }?.vaultId ?: return ContentPasskeys.Held.NO
+        val holders = source.items().filter { it.vaultId == personal && samePasskey(shownPasskey(it.doc), waiting) }
+        if (holders.isEmpty()) return ContentPasskeys.Held.NO
+        val waiting = source.pendingSyncItemIds()
+        return if (holders.any { it.itemId !in waiting }) ContentPasskeys.Held.TAKEN else ContentPasskeys.Held.WAITING
+    }
+
+    /** [shown] is [waiting]'s credential id with the same private key, the keys compared in constant time. */
+    private fun samePasskey(shown: PasskeyRecord?, waiting: PasskeyRecord): Boolean {
+        if (shown == null || shown.credentialId != waiting.credentialId) return false
+        val a = shown.privateKey.encodeToByteArray()
+        val b = waiting.privateKey.encodeToByteArray()
+        return try {
+            Bytes.ctEquals(a, b)
+        } finally {
+            a.fill(0)
+            b.fill(0)
+        }
+    }
 
     /** The write path of a save from the queue: the editors' rules (a stopped server writes nothing), the engine's save. */
     private suspend fun queueWrite(itemId: String?, doc: ItemDoc, vaultId: String, newItemId: String?): ItemResult<io.silencelen.andvari.core.client.items.SavedItem> {
@@ -757,13 +790,14 @@ internal class ContentController(
      * The one save path of the editors. A new item goes to [vaultId] (a writable vault) or the personal vault; never to
      * a guessed one. An edit is sealed under the vault its editor opened on (INV-EDIT, spec 02 §7.2): [vaultId] when
      * the editor names it, else the vault the item is in now; an item that moved meanwhile is refused, never re-targeted.
+     * A save that comes from no editor ([fromEditor] false: a passkey's) takes no open editor's files with it.
      */
-    private suspend fun write(itemId: String?, existing: VaultItem?, doc: ItemDoc, vaultId: String?): ActionResult {
+    private suspend fun write(itemId: String?, existing: VaultItem?, doc: ItemDoc, vaultId: String?, fromEditor: Boolean = true): ActionResult {
         if (source.halted) return ActionResult.Failed(stoppedLine)
         if (existing == null) newHomeRefusal(vaultId)?.let { return it }
-        val key = itemId ?: NEW_ITEM
+        val key = itemId ?: if (fromEditor) NEW_ITEM else NEW_PASSKEY_LOGIN
         if (!saving.add(key)) return ActionResult.NotDone(null) // this editor's save runs already
-        val d = draft?.takeIf { it.itemId == itemId }
+        val d = if (fromEditor) draft?.takeIf { it.itemId == itemId } else null
         try {
             val target = if (existing != null) vaultId ?: existing.vaultId else vaultId
             d?.saving = true
@@ -1822,6 +1856,62 @@ internal class ContentController(
         write(itemId, existing, existing.doc.copy(login = login.copy(passkey = null)), null)
     }
 
+    override fun passkeyExcludes(rpId: String): List<String> = offerablePasskeys(rpId).map { it.credentialId }
+
+    override suspend fun savePasskey(record: PasskeyRecord, siteUrl: String?): ActionResult =
+        // A locked content answers NotDone ([action]); nothing is written.
+        action {
+            if (source.halted) return@action ActionResult.Failed(stoppedLine)
+            // Not yet read since the unlock: which login holds this account cannot be told, so nothing is written.
+            if (!opened) return@action ActionResult.NotDone(null)
+            // The personal vault by its kind (spec 08 §6), never a shared vault by its name.
+            val personal = source.vaults().firstOrNull { it.type == "personal" }?.vaultId
+                ?: return@action ActionResult.Failed(ContentCopy.NO_PERSONAL_VAULT)
+            if (!writable(personal)) return@action ActionResult.Failed(readOnlyLine(personal))
+            // Only a plain host name: a site id that could name one site and point at another is never written.
+            if (!isPlainSiteId(record.rpId)) return@action ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG)
+            // A login of the personal vault that holds this account at this site already: the one the lookup puts first.
+            val held = workingSet()
+                .filter { it.vaultId == personal }
+                .filter { shownPasskey(it.doc)?.let { pk -> pk.rpId == record.rpId && pk.userHandle == record.userHandle } == true }
+                .sortedWith(PASSKEY_ORDER)
+                .firstOrNull()
+            val doc = if (held != null) {
+                held.doc.copy(login = held.doc.login!!.copy(passkey = record))
+            } else {
+                ItemDoc(
+                    type = "login", name = record.rpId,
+                    login = LoginData(username = record.userName, uris = listOf(passkeyAddress(record.rpId, siteUrl)), passkey = record),
+                )
+            }
+            // Only a record the format reads back as given is written (a text UTF-8 cannot carry, a time past the integer rule).
+            if (ItemCodec.readBack(doc)?.login?.passkey != record) return@action ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG)
+            if (held != null) write(held.itemId, held, doc, null, fromEditor = false) else write(null, null, doc, personal, fromEditor = false)
+        }
+
+    /**
+     * The address a new passkey login is saved with: [siteUrl] when it is `https://`, holds no white space, control
+     * character or backslash, its authority is only ASCII letters, digits, dots and hyphens with at most one port of
+     * one to five digits, and that host is [rpId] or a subdomain of it; otherwise `https://` and [rpId]. The host is
+     * compared on the authority checked here, so no other parser's reading of the address decides it.
+     */
+    private fun passkeyAddress(rpId: String, siteUrl: String?): String {
+        val fallback = "https://$rpId"
+        val url = siteUrl ?: return fallback
+        if (!url.startsWith("https://")) return fallback
+        if (url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return fallback
+        val rest = url.substring("https://".length)
+        val authority = rest.substring(0, rest.indexOfFirst { it == '/' || it == '?' || it == '#' }.let { if (it < 0) rest.length else it })
+        val colon = authority.indexOf(':')
+        val hostPart = if (colon < 0) authority else authority.substring(0, colon)
+        if (hostPart.isEmpty() || !hostPart.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '.' || it == '-' }) return fallback
+        if (colon >= 0 && authority.substring(colon + 1).let { p -> p.length !in 1..5 || !p.all { it in '0'..'9' } || p.toInt() > 65535 }) return fallback
+        // A second reading that can only refuse (a host too long to be real, among others); it never takes an address.
+        if (UriMatch.normalizeHost(url) == null) return fallback
+        val host = hostPart.lowercase()
+        return if (host == rpId || host.endsWith(".$rpId")) url else fallback
+    }
+
     /** Read the queue (after a sync, or when asked): what may be saved by itself is, through the write path above. */
     private suspend fun readQueue(): ContentSaves.QueueRead {
         val s = saves ?: return ContentSaves.QueueRead.NOT_DONE
@@ -1833,6 +1923,10 @@ internal class ContentController(
         // The uses the AutoFill extension queued, on the road a fill picked on the device takes: never after now, one use
         // within the window, nothing for an item outside the working set.
         if (!closed && !source.halted) uses?.read(host.origin(), wallMs(), { !closed }) { itemId, at -> recordFillPickedAt(itemId, at) }
+        // The passkeys the AutoFill extension made go into the personal vault, only once this unlock's copy has been read.
+        if (!closed && !source.halted && opened) {
+            passkeys?.read(host.origin(), { !closed && !source.halted }, { passkeyHeld(it) }) { record, site -> savePasskey(record, site) }
+        }
         if (!closed) {
             when (r) {
                 ContentSaves.QueueRead.ENTRIES_REMOVED -> say(ContentSaves.removedLines(s.removedUnread, s.removedOld), ContentNoticeKind.RECORDS)
@@ -2700,6 +2794,9 @@ internal class ContentController(
             compareByDescending<VaultItem> { it.doc.login?.passkey?.createdAt ?: Long.MIN_VALUE }.thenByDescending { it.updatedAt }.thenBy { it.itemId }
         const val CARD_NUMBER_MAX_DIGITS = 19
         const val NEW_ITEM = "new"
+
+        /** The [saving] key of a new login a passkey's save writes: never an editor's, so neither waits on the other. */
+        const val NEW_PASSKEY_LOGIN = "new passkey login"
 
         /** What [observe] answers once closed: nothing was registered, so closing it does nothing. */
         private val NO_SUBSCRIPTION: Subscription = object : Subscription {

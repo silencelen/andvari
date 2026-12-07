@@ -18,6 +18,7 @@ final class Recorder: NSObject, XCTestObservation {
     private var failures: [String: [String]] = [:]
     private var skips: [String: String] = [:]
     private var shots: [String: [String]] = [:]
+    private var starts: [String: Int] = [:]
     private var registered = false
 
     /// The directory on the Mac that runs the simulator. A simulator process can write there.
@@ -37,6 +38,14 @@ final class Recorder: NSObject, XCTestObservation {
         test.name
             .trimmingCharacters(in: CharacterSet(charactersIn: "-[]"))
             .replacingOccurrences(of: " ", with: ".")
+    }
+
+    /// How many times this process has started [test], this start included. The recorder lives as long as the test
+    /// runner's process, so this counts the tries of a case only where the tries share one process.
+    func noteStart(of test: XCTestCase) -> Int {
+        let name = Recorder.name(of: test)
+        starts[name, default: 0] += 1
+        return starts[name] ?? 1
     }
 
     func noteScreenshot(_ file: String, for test: XCTestCase) {

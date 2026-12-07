@@ -292,7 +292,7 @@ class IosExtensionFill internal constructor(private val fill: ExtensionFill) {
                     wrap = IosAppSeam.extensionFaceIdKeyWrap(layout, crypto, IosHostChoices::faceIdWords),
                     clocks = IosClocks,
                     uses = FileSaveQueue(uses),
-                    passkeys = FileSaveQueue(passkeys),
+                    passkeys = FileSaveQueue(passkeys, keepsAll = true, inBackup = true),
                 ),
             )
         }

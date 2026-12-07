@@ -105,8 +105,8 @@ Privacy policy: https://monahanhosting.com/andvari/privacy/
 - **Screenshots (≥1 required, up to 5, 1280×800 PNG):** use the generated set in
   `extension/store-assets/` (popup vault + in-page fill dropdown + save banner). Must show the item
   in actual use — no pure marketing frames.
-- **Small promo tile (440×280, optional):** `extension/store-assets/promo-tile-440x280.png` if
-  present; safe to skip for an unlisted item.
+- **Small promo tile (440×280):** the dashboard asks for it; use the 440×280 file under
+  `assets/brand/` (none yet in the 1.0.0 kit).
 - **Additional fields:** Homepage URL `https://andvaripass.com` · Support URL `https://andvaripass.com/help/` ·
   Official URL `andvaripass.com`, after verifying it in Google Search Console with the developer account · Mature content: **No**
   · no Google Analytics ID.

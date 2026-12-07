@@ -56,6 +56,12 @@ class UITestCase: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: UITestCase.bundleID)
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private var stepNumber = 0
+    /// How many times this process has started this case, this try included.
+    private var startNumber = 1
+    /// What every file of this try carries before its extension, decided at the try's first write: nothing for a
+    /// first try, `__try2`, `__try3` and on for a case run again, so a later try never writes over an earlier one's
+    /// pictures and dumps.
+    private var tryMark: String?
 
     override class func setUp() {
         super.setUp()
@@ -68,12 +74,19 @@ class UITestCase: XCTestCase {
         super.setUp()
         continueAfterFailure = false
         stepNumber = 0
+        tryMark = nil
+        startNumber = Recorder.shared.noteStart(of: self)
     }
 
     override func tearDown() {
         // Whatever is on screen when the test ends, pass or fail.
         shot("end")
         dismissLeftoverSystemSheets()
+        // A failed case keeps what its class can say about the page beside its tree dumps; last, so that a failing
+        // read cannot cut the picture or the cleanup.
+        if (testRun?.totalFailureCount ?? 0) > 0, let events = pageEventsAtFailure() {
+            keepText(events, as: "page-events")
+        }
         super.tearDown()
     }
 
@@ -114,7 +127,7 @@ class UITestCase: XCTestCase {
     func shot(_ name: String) {
         stepNumber += 1
         let safe = name.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" }
-        let file = String(format: "%@__%02d_%@.png", Recorder.name(of: self), stepNumber, String(safe))
+        let file = String(format: "%@__%02d_%@%@.png", Recorder.name(of: self), stepNumber, String(safe), markOfThisTry())
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = file
@@ -138,17 +151,53 @@ class UITestCase: XCTestCase {
 
     /// The UI tree of an app, as text, in the result bundle and beside the screenshots: what a failed query saw.
     func dumpTree(_ application: XCUIApplication, as name: String) {
-        let text = application.debugDescription
+        keepText(application.debugDescription, as: name)
+    }
+
+    /// [text] in the result bundle and in the folder `trees`, as `<Class>.<test>__<name>.txt` with this try's mark.
+    /// A failure to write it never fails the test.
+    func keepText(_ text: String, as name: String) {
+        let mark = markOfThisTry()
         let attachment = XCTAttachment(string: text)
-        attachment.name = name + ".txt"
+        attachment.name = name + mark + ".txt"
         attachment.lifetime = .keepAlways
         add(attachment)
         if let directory = Recorder.outDirectory {
             let folder = directory.appendingPathComponent("trees", isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let file = Recorder.name(of: self) + "__" + name + ".txt"
+            let file = Recorder.name(of: self) + "__" + name + mark + ".txt"
             try? text.write(to: folder.appendingPathComponent(file), atomically: true, encoding: .utf8)
         }
+    }
+
+    /// What a class adds to a failed case's evidence beside its tree dumps (a test page's own event log), or nil.
+    func pageEventsAtFailure() -> String? {
+        nil
+    }
+
+    /// This try's mark, decided once at its first write: the highest try whose files the folders `screenshots` and
+    /// `trees` already hold for this case, plus one, or the number of this process's starts of the case if higher.
+    /// A first try writes the names it always wrote.
+    private func markOfThisTry() -> String {
+        if let mark = tryMark { return mark }
+        let name = Recorder.name(of: self)
+        var number = startNumber
+        if let directory = Recorder.outDirectory {
+            var highest = 0
+            for folder in ["screenshots", "trees"] {
+                let path = directory.appendingPathComponent(folder, isDirectory: true).path
+                let files = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
+                for file in files where file.hasPrefix(name + "__") {
+                    let stem = URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
+                    let parts = stem.components(separatedBy: "__try")
+                    highest = max(highest, parts.count > 1 ? Int(parts[parts.count - 1]) ?? 1 : 1)
+                }
+            }
+            number = max(number, highest + 1)
+        }
+        let mark = number > 1 ? "__try\(number)" : ""
+        tryMark = mark
+        return mark
     }
 
     // MARK: - Finding and waiting

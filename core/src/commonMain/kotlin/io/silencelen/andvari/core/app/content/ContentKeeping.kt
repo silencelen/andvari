@@ -48,6 +48,13 @@ class ContentKeeping(
      * where it reads [queue] ([ContentUses]), and they go with [queue].
      */
     val uses: SaveQueueStore = SaveQueueStore.None,
+    /**
+     * The passkeys the iPhone's AutoFill extension made and sealed for the app ([io.silencelen.andvari.core.app.PasskeyQueue]);
+     * [SaveQueueStore.None] on a host with no such extension. The content adds each one of this account to the personal
+     * vault where it reads [queue] ([ContentPasskeys]) and removes an entry only once the vault holds it. Nothing else
+     * here ever empties it: a site holds the other half of each passkey.
+     */
+    val passkeys: SaveQueueStore = SaveQueueStore.None,
 ) {
     /**
      * The person's own act ([why]: sign-out, "Forget this server", account deletion, a policy that forbids an offline

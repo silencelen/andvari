@@ -336,12 +336,25 @@ final class N9aCardFillTests: UITestCase {
         return lines.isEmpty ? "nothing about the fill" : lines.joined(separator: " | ")
     }
 
-    /// The event logs of the page and its frames (served with ?uitest-events).
+    /// The event logs of the page and its frames (served with ?uitest-events), read from one snapshot of Safari: a log
+    /// gone in the meantime is not there to fail a query, and the walk is bounded.
     private func pageEvents() -> String {
-        let logs = safari.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'events:'"))
         var out: [String] = []
-        for index in 0..<min(logs.count, 6) { out.append(logs.element(boundBy: index).label) }
+        guard let root = try? safari.snapshot() else { return "no event log" }
+        var pending: [XCUIElementSnapshot] = [root]
+        var visited = 0
+        while let next = pending.popLast(), visited < 4000, out.count < 6 {
+            visited += 1
+            if next.elementType == .staticText, next.label.hasPrefix("events:") { out.append(next.label) }
+            pending.append(contentsOf: next.children)
+        }
         return out.isEmpty ? "no event log" : out.joined(separator: " || ")
+    }
+
+    /// A failed case keeps what the page and its frames saw, beside its tree dumps; nothing is read once Safari is gone.
+    override func pageEventsAtFailure() -> String? {
+        guard safari.state == .runningForeground else { return "no event log: Safari is not in front" }
+        return pageEvents()
     }
 
     /// Type [digits] into a page field, as a person types something else there: pressed until it has the keyboard.

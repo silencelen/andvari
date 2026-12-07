@@ -250,9 +250,9 @@ function fakeChrome(world, life) {
         if (!t) throw new Error(`no tab ${id}`);
         return t;
       },
-      sendMessage: async (tabId, msg) => {
-        world.tabMessages.push({ tabId, msg });
-        return world.tabAnswer?.(tabId, msg);
+      sendMessage: async (tabId, msg, opts) => {
+        world.tabMessages.push({ tabId, msg, frameId: opts?.frameId });
+        return world.tabAnswer?.(tabId, msg, opts);
       },
       create: async () => ({}),
       onUpdated: slot(),
@@ -522,7 +522,7 @@ export class World {
     this.alarms = new Map(); // name → create info, of every alarm set and not cleared
     this.alarmAsks = []; // every alarm name a create was asked for, refused or not
     this.alarmRefusal = null; // (name) => boolean: the browser refuses that alarm
-    this.tabAnswer = null; // (tabId, msg) => the content script's answer
+    this.tabAnswer = null; // (tabId, msg, opts) => the content script's answer (no opts.frameId: every frame)
     // Safari mode: a test file sets `globalThis.__ANDVARI_TARGET__ = "safari"` before its first start() (buildtarget.ts
     // reads it once), and answers the andvari app's native handler here.
     this.native = null; // (msg) => the app handler's answer (a promise may hold it back)

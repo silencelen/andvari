@@ -164,6 +164,29 @@ class ItemCodec(private val crypto: CryptoProvider) {
 
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+        /**
+         * [doc] as a reader finds it after [seal] and [open] (the envelope aside): encoded to UTF-8 bytes as [seal] does,
+         * then decoded, shape-checked and read as [open] does; null where [open] would refuse it. A text UTF-8 cannot
+         * carry (a lone surrogate) comes back changed, a number past the integer rule (spec 02 §3) not at all.
+         */
+        fun readBack(doc: ItemDoc): ItemDoc? {
+            val plain = try {
+                json.encodeToString(ItemDoc.serializer(), doc).encodeToByteArray()
+            } catch (e: IllegalArgumentException) {
+                return null
+            }
+            return try {
+                val tree = json.parseToJsonElement(plain.decodeToString())
+                if (ItemDocShape.problem(tree) != null) null else json.decodeFromJsonElement(ItemDoc.serializer(), tree)
+            } catch (e: IllegalArgumentException) {
+                null
+            } catch (e: MalformedItemException) {
+                null
+            } finally {
+                plain.fill(0)
+            }
+        }
+
         /** The lowest formatVersion [doc] may be sealed at: cards need 2. */
         fun docFloor(doc: ItemDoc): Int = if (doc.card != null || doc.type == "card") 2 else 1
 

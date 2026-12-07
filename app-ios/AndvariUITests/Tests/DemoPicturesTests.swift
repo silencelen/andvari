@@ -123,15 +123,44 @@ final class DemoPicturesTests: UITestCase {
         }
     }
 
-    /// The members of the shared vault.
+    /// The members of the shared vault. The picture waits until the page has come to rest: the vault row's Members
+    /// press, drawn while the page still moves, lands over a line of text otherwise.
     func test05_SharedVaultMembers() {
         guard launchOverDemoVault() else { return }
-        step("5-home-members") {
+        var root: String?
+        XCTContext.runActivity(named: "5-open-home-members") { _ in
             openNewSharing()
-            if openNewMembersPage(ofVaultNamed: Self.demoSharedVault) == nil {
+            root = openNewMembersPage(ofVaultNamed: Self.demoSharedVault)
+            if root == nil {
                 XCTFail("the members page of the demo's shared vault did not open; on show: \(newScreenOnShow())")
             }
         }
+        guard let root = root else { return }
+        let rested = waitUntilAtRest(element(root + ".members"), element(newMembersTitleId))
+        step(rested ? "5-home-members" : "5-home-members-not-at-rest") {}
+    }
+
+    /// Whether [press] and [title] both stand still within the rig's usual bound: each frame within a point of itself
+    /// at two looks one poll apart. An element missing at a look does not stand.
+    private func waitUntilAtRest(_ press: XCUIElement, _ title: XCUIElement) -> Bool {
+        var seenPress: CGRect?
+        var seenTitle: CGRect?
+        return waitUntil(20) {
+            let pressFrame = (try? press.snapshot())?.frame
+            let titleFrame = (try? title.snapshot())?.frame
+            let beforePress = seenPress
+            let beforeTitle = seenTitle
+            seenPress = pressFrame
+            seenTitle = titleFrame
+            guard let pressFrame, let titleFrame, let beforePress, let beforeTitle else { return false }
+            return self.sameWithinAPoint(beforePress, pressFrame) && self.sameWithinAPoint(beforeTitle, titleFrame)
+        }
+    }
+
+    /// Two frames are the same where every edge differs by less than a point (the rig's own rest measure).
+    private func sameWithinAPoint(_ a: CGRect, _ b: CGRect) -> Bool {
+        let edges: [(CGFloat, CGFloat)] = [(a.minX, b.minX), (a.maxX, b.maxX), (a.minY, b.minY), (a.maxY, b.maxY)]
+        return edges.allSatisfy { abs($0.0 - $0.1) < 1 }
     }
 
     /// The page that makes a backup file, opened by Settings' backup press.

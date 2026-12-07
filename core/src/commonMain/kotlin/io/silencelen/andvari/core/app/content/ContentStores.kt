@@ -122,6 +122,8 @@ class ContentStores(
      */
     private val fillSnapshots: FillSnapshotStore = FillSnapshotStore.None,
     private val uses: SaveQueueStore = SaveQueueStore.None,
+    /** The passkeys the iPhone's AutoFill extension made, for [ContentKeeping.passkeys]; never emptied here. */
+    private val passkeys: SaveQueueStore = SaveQueueStore.None,
 ) {
     /**
      * An account's records in this process's memory. [beside]: made by an opening in memory while [disk] may hold the
@@ -213,14 +215,14 @@ class ContentStores(
         if (offlineCacheAllowed && disk != null && held == null) {
             return ContentKeeping(
                 account, movesOf(disk, prefix, account), savesOf(disk, prefix, account), disk.blobs("$prefix$FILES"),
-                disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost, uses,
+                disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost, uses, passkeys,
             )
         }
         // Nothing is removed before it is counted: what [disk] holds for the account stays where
         // it is, unread by this opening, until the policy's own run counts and removes it ([drop]) or a policy that allows
         // a copy brings it back into use. This opening keeps its records in memory.
         val h = held ?: Held(beside = disk != null).also { memory[prefix] = it }
-        return ContentKeeping(account, h.moves, h.keptSaves, h.files, h.applied, queue, fillSnapshots, lost, uses)
+        return ContentKeeping(account, h.moves, h.keptSaves, h.files, h.applied, queue, fillSnapshots, lost, uses, passkeys)
     }
 
     /**

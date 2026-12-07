@@ -200,6 +200,9 @@ internal class GuardedContent(
     override fun passkeyForSigning(itemId: String, credentialId: String): io.silencelen.andvari.core.client.PasskeyRecord? =
         quiet(null, null) { inner.passkeyForSigning(itemId, credentialId) }
     override suspend fun removePasskey(itemId: String): ActionResult = act { inner.removePasskey(itemId) }
+    override fun passkeyExcludes(rpId: String): List<String> = quiet(null, emptyList()) { inner.passkeyExcludes(rpId) }
+    override suspend fun savePasskey(record: io.silencelen.andvari.core.client.PasskeyRecord, siteUrl: String?): ActionResult =
+        act { inner.savePasskey(record, siteUrl) }
     override suspend fun readSaveQueue(): ActionResult = act { inner.readSaveQueue() }
     override fun pendingSavePassword(id: String): String? = quiet(null, null) { inner.pendingSavePassword(id) }
     override suspend fun confirmPendingSave(id: String): ActionResult = act { inner.confirmPendingSave(id) }

@@ -185,6 +185,15 @@ class EngineStoppedCopyAsksNothingTest {
         w("VaultContent.generatePassword/1") { c().generatePassword(GeneratorSettings(20, true, true, true, true, false)) }
         w("VaultContent.saveLogin/3") { c().saveLogin(null, RestoredStopRig.login("Walked"), null) }
         w("VaultContent.removePasskey/1") { c().removePasskey(bank()) }
+        w("VaultContent.savePasskey/2") {
+            c().savePasskey(
+                io.silencelen.andvari.core.client.PasskeyRecord(
+                    credentialId = "Y3JlZGVudGlhbA", rpId = "bank.test", userHandle = "dXNlcg", userName = "walker",
+                    alg = -7, privateKey = "S0VZ", createdAt = now,
+                ),
+                "https://bank.test/",
+            )
+        }
         w("VaultContent.saveCard/3") { c().saveCard(null, any(), null) }
         w("VaultContent.cardNumberWarning/1") { c().cardNumberWarning("4111111111111111") }
         w("VaultContent.saveNote/3") { c().saveNote(null, any(), null) }
@@ -267,6 +276,7 @@ class EngineStoppedCopyAsksNothingTest {
         w("VaultContent.credentialIdentities/0") { c().credentialIdentities() }
         w("VaultContent.offerablePasskeys/1") { c().offerablePasskeys(null) }
         w("VaultContent.passkeyIdentities/0") { c().passkeyIdentities() }
+        w("VaultContent.passkeyExcludes/1") { c().passkeyExcludes("bank.test") }
         w("VaultContent.readSaveQueue/0") { c().readSaveQueue() }
         w("VaultContent.pendingSavePassword/1") { c().pendingSavePassword("x") }
         w("VaultContent.confirmPendingSave/1") { c().confirmPendingSave("x") }

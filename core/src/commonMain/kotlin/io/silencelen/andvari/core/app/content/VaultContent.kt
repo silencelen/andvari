@@ -545,6 +545,36 @@ interface VaultContent {
     suspend fun removePasskey(itemId: String): ActionResult
 
     /**
+     * The credential ids (base64url) a creation for [rpId] must not be answered over (spec 08 §7, the request's exclude
+     * list is checked against these): the records [offerablePasskeys] would offer for [rpId], one per id, without their
+     * keys. Empty before this unlock's first read and once closed. Nothing is written.
+     */
+    fun passkeyExcludes(rpId: String): List<String>
+
+    /**
+     * Save a NEW passkey [record] into the personal vault (spec 08 §6, §7), and nowhere else. Where a login of the
+     * personal vault already holds a record with the same `rpId` and `userHandle`, that login's record is replaced in one
+     * write through the editors' save path, nothing else of the login changes, and the replaced record stays in the
+     * item's versions; of several such logins exactly one is replaced, the one [offerablePasskeys]' order puts first
+     * (record created last, then item changed last, then the smaller item id). Otherwise a new login is written: its name
+     * is the record's `rpId` (never the site's own name for itself), its username the record's `userName`, its one
+     * address [siteUrl] when that is `https://` on the `rpId` or a subdomain of it, else `https://` and the `rpId`.
+     *
+     * Only a record the item format reads back exactly as given is written; any other is refused and nothing is written.
+     * A site id that is not a plain host name is refused too, and nothing is written.
+     * Refused, with nothing written, where the personal vault cannot be written here: a stopped copy, a vault closed for
+     * writing or read-only, a closed (locked) content or one not yet read since the unlock, no personal vault.
+     *
+     * The order every caller owes the site: create the credential, call this, and answer the site only after
+     * [ActionResult.Ok]. On any other answer the site gets an error and no credential, so a site never holds a passkey
+     * the vault does not. The one caller that cannot write to the vault is the iPhone's AutoFill extension: it answers
+     * the site after it sealed the passkey into its store of waiting passkeys and that file was synced to disk, and the
+     * app calls this later, so the same holds there: the site never holds a passkey that neither the vault nor that
+     * store holds.
+     */
+    suspend fun savePasskey(record: io.silencelen.andvari.core.client.PasskeyRecord, siteUrl: String?): ActionResult
+
+    /**
      * Read the extensions' save queue now (the return to the foreground; it is read after every sync too): publish the
      * key they seal to, list what was captured ([ContentState.pendingSaves]) and save by itself what may be
      * ([ContentState.appliedSaves]). A save only ever goes to the personal vault, and only while it is writable here.

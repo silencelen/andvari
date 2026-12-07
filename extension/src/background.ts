@@ -6154,10 +6154,16 @@ async function clearCardChoices(sender: chrome.runtime.MessageSender): Promise<R
   if (tab?.id === undefined) return { ok: false };
   const st = tabs.get(tab.id);
   const reg = st?.cardForms;
-  if (st === undefined || reg === undefined) return { ok: true };
-  for (const frameId of framesWithChoices(reg)) letChoiceGo(tab.id, reg, frameId);
-  tabs.set(tab.id, st);
-  persistTabs();
+  if (st !== undefined && reg !== undefined) {
+    for (const frameId of framesWithChoices(reg)) letChoiceGo(tab.id, reg, frameId);
+    tabs.set(tab.id, st);
+    persistTabs();
+  }
+  // Every frame of the tab is told too (no frameId: all of them), not only those whose choice this worker holds: a
+  // frame whose report of a choice has not arrived yet, and is still being sent again, lets it go and stops sending it.
+  // A frame with no choice does nothing. A report already on its way may still arrive after this.
+  const drop: TabMsg = { type: "dropCardChoice" };
+  void chrome.tabs.sendMessage(tab.id, drop).catch(() => {});
   return { ok: true };
 }
 

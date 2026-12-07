@@ -137,12 +137,21 @@ object PasskeyQueue {
         val here = OriginCanon.canonicalOrigin(origin)
         if (entry.userId != userId || entry.origin != here) return null
         val plain = opener(Bytes.fromB64(entry.sealed))
-        val waiting = try {
-            json.decodeFromString(WaitingPasskey.serializer(), plain.decodeToString())
+        try {
+            inside(plain, here, userId)
         } finally {
             plain.fill(0)
         }
-        waiting.takeIf { it.magic == MAGIC && it.userId == userId && it.origin == here && readsBack(it.passkey, null, null, null) }
+    }.getOrNull()
+
+    /**
+     * What an opened entry holds, read as the account [userId] at [here] (a canonical origin): null for anything that is
+     * not a waiting passkey of that account there, or a passkey that does not read back in the vault's format. The
+     * caller zeroes [plain].
+     */
+    internal fun inside(plain: ByteArray, here: String, userId: String): WaitingPasskey? = runCatching {
+        json.decodeFromString(WaitingPasskey.serializer(), plain.decodeToString())
+            .takeIf { it.magic == MAGIC && it.userId == userId && it.origin == here && readsBack(it.passkey, null, null, null) }
     }.getOrNull()
 
     /** [open] as [account], whose identity key opens the entry ([Account.openQueuedSave]). */

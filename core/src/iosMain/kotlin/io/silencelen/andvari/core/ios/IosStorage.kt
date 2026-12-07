@@ -412,15 +412,24 @@ internal class FileBlobStore(private val dir: String) : BlobStore, StrictBlobSto
  * `q-<id>.json`. The Safari extension's native handler writes entries in this same layout
  * (SafariWebExtensionHandler.swift). Every write is a rename into place; entries are ciphertext. An entry is never
  * replaced: it goes into place with RENAME_EXCL, which fails when the name is taken, here and in the handler alike.
+ * [keepsAll]: a listing never removes anything (the store of waiting passkeys, whose entries a site already relies
+ * on); a file it does not take stays where it is, unread.
+ * [inBackup]: the folder is part of the phone's backup; only for a store whose entries are the only copy of something
+ * and are sealed to the account. Every other queue stays out of the backup.
  */
-internal class FileSaveQueue(private val dir: String) : SaveQueueStore, StrictSaveQueueStore {
+internal class FileSaveQueue(private val dir: String, private val keepsAll: Boolean = false, private val inBackup: Boolean = false) : SaveQueueStore, StrictSaveQueueStore {
     private val fm get() = NSFileManager.defaultManager
     private val attributes get() = mapOf<Any?, Any?>(NSFileProtectionKey to FileClasses.OPEN_OR_NEW)
+
+    /** The folder's backup mark as this store wants it; a failure is ignored. */
+    private fun markBackup() {
+        NSURL.fileURLWithPath(dir).setResourceValue(!inBackup, forKey = NSURLIsExcludedFromBackupKey, error = null)
+    }
 
     /** [bytes] to [path] whole, through a temporary file of its own; [exclusive]: never over an existing [path]. */
     private fun writeWhole(path: String, bytes: ByteArray, exclusive: Boolean = false): Boolean = runCatching {
         fm.createDirectoryAtPath(dir, withIntermediateDirectories = true, attributes = attributes, error = null)
-        NSURL.fileURLWithPath(dir).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
+        markBackup()
         val tmp = "$path.${NSUUID().UUIDString}.tmp"
         if (!fm.createFileAtPath(tmp, contents = bytes.toNSData(), attributes = attributes)) return@runCatching false
         if (exclusive) {
@@ -489,6 +498,7 @@ internal class FileSaveQueue(private val dir: String) : SaveQueueStore, StrictSa
 
     private fun collect(names: List<String>, strict: Boolean): Map<String, ByteArray> {
         val out = LinkedHashMap<String, ByteArray>()
+        if (inBackup && fm.fileExistsAtPath(dir)) runCatching { markBackup() }
         for (name in names.sorted()) {
             if (name == KEY_FILE) continue
             val path = "$dir/$name"
@@ -500,6 +510,7 @@ internal class FileSaveQueue(private val dir: String) : SaveQueueStore, StrictSa
                 sizeOf(path)
             }
             if (!listed || size == null || size > SaveQueue.MAX_ENTRY_BYTES || out.size >= SaveQueue.MAX_STORED) {
+                if (keepsAll) continue
                 // A temporary file of a write in flight is left to its writer; one left behind by a writer that died
                 // (older than a minute) goes with everything else.
                 if (!name.endsWith(".tmp") || staleTmp(path)) runCatching { fm.removeItemAtPath(path, error = null) }
