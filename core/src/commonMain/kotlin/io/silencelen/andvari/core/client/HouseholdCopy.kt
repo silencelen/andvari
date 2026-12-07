@@ -395,7 +395,7 @@ object HouseholdCopy {
      * TWIN of web Vault.tsx noticeBody, byte-equal.
      */
     fun transferNotOfferedNotice(vaultName: String): String =
-        "The server says “$vaultName” has a new owner, from an offer you didn't make or had cancelled. Your devices keep their record that you own it. " +
+        "The server says “$vaultName” has a new owner, from an offer you didn't make or had canceled. Your devices keep their record that you own it. " +
             "If you didn't hand it over, tell your admin — the server, or a member of the vault, may be misbehaving."
 
     /**

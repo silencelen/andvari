@@ -109,9 +109,11 @@ class IphoneSharingVaultEndsTest {
     }
 
     private class Bed(scene: FakeScene = FakeScene.VAULTS) {
+        /** The model's clock, which only the case moves. */
+        var now = 0L
         val crashes = Crashes()
         val api = Api(fake(scene))
-        val m = model(api, crashes)
+        val m = model(api, crashes, { now })
         val screens = IphoneScreens(m, crashes.scope, {})
 
         init {
@@ -132,6 +134,23 @@ class IphoneSharingVaultEndsTest {
         fun tap(id: String) {
             press(id).tap.press(emptyMap())
             seen()
+        }
+
+        /**
+         * Leave [vaultId] as the page lets a person leave: the press opens the question before leaving, its hold passes
+         * and its yes asks the leave.
+         */
+        fun leaveByYes(vaultId: String) {
+            tap(leave(vaultId))
+            now += HOLD
+            assertIs<IphoneRow.Ask>(all().single { it.id == leaveAsk(vaultId) }, leaveAsk(vaultId)).yes.tap.press(emptyMap())
+            seen()
+        }
+
+        /** Both calls of a leave made directly, as no press of the page makes them: the question's opening and its yes. */
+        fun leaveDirectly(vaultId: String) {
+            screens.actions.leaveVault(vaultId)
+            screens.actions.confirmLeaveVault(vaultId) {}
         }
 
         fun create(typed: String) {
@@ -207,11 +226,13 @@ class IphoneSharingVaultEndsTest {
         const val VAULT_A = "vault-a"
         const val VAULT_B = "vault-b"
         const val VAULT_C = "vault-c"
+        const val HOLD = IphoneTrustModel.SIGN_OUT_SECOND_YES_HOLD_MS
 
         fun name(vaultId: String) = "vault.sharing.vault.$vaultId.name"
         fun restore(vaultId: String) = IphoneSharingRows.vaultRowId(vaultId, RESTORED)
         fun delete(vaultId: String) = IphoneSharingRows.vaultRowId(vaultId, DELETED)
         fun leave(vaultId: String) = IphoneSharingRows.vaultRowId(vaultId, LEFT)
+        fun leaveAsk(vaultId: String) = IphoneSharingRows.vaultRowId(vaultId, "leaveAsk")
 
         fun vault(
             vaultId: String,
@@ -340,7 +361,8 @@ class IphoneSharingVaultEndsTest {
         b.api.contactsReached = 0
         b.tap(delete(VAULT_A))
         b.tap(restore(VAULT_B))
-        b.tap(leave(VAULT_C))
+        // Leave asks its question first; its yes asks the leave.
+        b.leaveByYes(VAULT_C)
         assertEquals(listOf(DELETED, RESTORED, LEFT), b.api.ended.map { it.first })
         assertSame(a, b.api.ended[0].second)
         assertSame(bb, b.api.ended[1].second)
@@ -412,13 +434,16 @@ class IphoneSharingVaultEndsTest {
         b.stand(vault(VAULT_A, RoleInVault.OWNER))
         keptLeaveA.press(emptyMap())
         b.seen()
-        b.screens.actions.leaveVault(VAULT_A) {}
+        b.leaveDirectly(VAULT_A)
         b.stand(vault(VAULT_A, RoleInVault.READER, VaultLogState.REMOVED))
         keptLeaveA.press(emptyMap())
         b.seen()
         b.stand(vault(VAULT_A, null))
-        b.screens.actions.leaveVault(VAULT_A) {}
+        b.leaveDirectly(VAULT_A)
+        b.now += HOLD * 2
+        b.leaveDirectly(VAULT_A)
         assertEquals(1, b.api.ended.size, "the role changed")
+        assertTrue(b.ids().none { it.startsWith(leaveAsk(VAULT_A)) }, "no question opened")
 
         // Not writable any more: no delete.
         b.stand(vault(VAULT_A, RoleInVault.OWNER))
@@ -456,9 +481,10 @@ class IphoneSharingVaultEndsTest {
         b.screens.actions.restoreVault(VAULT_B) { answered = it }
         assertNull(answered, "nothing asked: null")
         b.screens.actions.deleteVault(VAULT_A) {}
-        b.screens.actions.leaveVault(VAULT_C) {}
+        b.leaveDirectly(VAULT_C)
         b.seen()
         assertEquals(1, b.api.ended.size, "one at a time")
+        assertTrue(b.ids().none { it.startsWith(leaveAsk(VAULT_C)) }, "no question opened while awaited")
         assertEquals(emptyList(), b.api.created, "no create meanwhile")
         val drawn = b.drawn()
         for (id in ends) assertFalse(b.press(id, drawn).enabled, "disabled while awaited: $id")
@@ -476,7 +502,7 @@ class IphoneSharingVaultEndsTest {
         b.seen()
         assertTrue(b.press(leave(VAULT_C), b.drawn()).enabled, "after a fault")
         gate = b.api.hold()
-        b.tap(leave(VAULT_C))
+        b.leaveByYes(VAULT_C)
         assertEquals(3, b.api.ended.size, "after a fault")
 
         // A lock, while the ask is still awaited.
@@ -542,13 +568,13 @@ class IphoneSharingVaultEndsTest {
         for (r in results) {
             for (id in ends) {
                 b.api.answer = r
-                b.tap(id)
+                if (id == leave(VAULT_C)) b.leaveByYes(VAULT_C) else b.tap(id)
                 b.saidAs(r)
             }
         }
         assertEquals(results.size * ends.size, b.api.ended.size)
         b.api.answer = VaultActionResult.DONE
-        b.tap(leave(VAULT_C))
+        b.leaveByYes(VAULT_C)
         assertNull(b.m.saidOn(b.api.snapshot), "done says nothing")
         var given: VaultActionResult? = null
         b.screens.actions.restoreVault(VAULT_B) { given = it }
@@ -560,12 +586,15 @@ class IphoneSharingVaultEndsTest {
         c.stand(vault(VAULT_A, RoleInVault.OWNER), vault(VAULT_B, RoleInVault.OWNER, deleted = true), vault(VAULT_C, RoleInVault.WRITER))
         c.screens.actions.deleteVault(VAULT_A) {}
         c.screens.actions.restoreVault(VAULT_B) {}
-        c.screens.actions.leaveVault(VAULT_C) {}
+        c.leaveDirectly(VAULT_C)
         c.open()
         c.back()
         c.screens.actions.deleteVault(VAULT_A) {}
         c.screens.actions.restoreVault(VAULT_B) {}
-        c.screens.actions.leaveVault(VAULT_C) {}
+        c.now += HOLD * 2
+        c.leaveDirectly(VAULT_C)
+        c.now += HOLD * 2
+        c.leaveDirectly(VAULT_C)
         assertEquals(emptyList(), c.api.ended, "the list")
 
         // The item's page over the Sharing page.
@@ -582,7 +611,9 @@ class IphoneSharingVaultEndsTest {
         e.api.vaultsReached = 0
         e.screens.actions.deleteVault(VAULT_A) {}
         e.screens.actions.restoreVault(VAULT_B) {}
-        e.screens.actions.leaveVault(VAULT_C) {}
+        e.leaveDirectly(VAULT_C)
+        e.now += HOLD * 2
+        e.leaveDirectly(VAULT_C)
         assertEquals(emptyList(), e.api.ended, "the item's page")
         assertEquals(0, e.api.vaultsReached)
 
@@ -611,7 +642,7 @@ class IphoneSharingVaultEndsTest {
         assertEquals(ids.size, ids.toSet().size, "none twice: $ids")
         b.tap(delete("v/a"))
         b.tap(delete("v.a"))
-        b.tap(leave("v_2e_a"))
+        b.leaveByYes("v_2e_a")
         assertEquals(3, b.api.ended.size)
         assertSame(second, b.api.ended[0].second)
         assertSame(first, b.api.ended[1].second)

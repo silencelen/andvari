@@ -37,34 +37,78 @@ test("a card row gives its text the row's width: the buttons stand under it and 
   for (const l of css.split("\n").filter((x) => x.startsWith(".item.card"))) assert.ok(!l.includes("#site-list") && !l.includes("#all-list"), l);
   assert.ok(popup.includes('r.className = "item";'), "login rows keep the plain item class");
   assert.ok(css.includes(".acts .fill-btn { min-width: 46px;"));
-  assert.ok(css.includes(".item:hover .acts, .item:focus-within .acts { opacity: 1; }"));
+  assert.ok(css.includes(".item:hover .acts, .item:focus-within .acts { display: flex; }"));
 });
 
 // Read from the style sheet's text: each rule is the selector list and its declarations up to the closing brace.
 const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length)).matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ at: m.index ?? 0, sel: m[1].trim(), body: m[2] }));
-const opacityOf = (body: string) => /(^|[;\s])opacity:\s*([^;]+?)\s*(;|$)/.exec(body)?.[2];
+const declOf = (body: string, prop: string) => new RegExp(`(^|[;\\s])${prop}:\\s*([^;]+?)\\s*(;|$)`).exec(body)?.[2];
+const opacityOf = (body: string) => declOf(body, "opacity");
+const displayOf = (body: string) => declOf(body, "display");
+const only = (sel: string) => {
+  const found = rules.filter((r) => r.sel === sel);
+  assert.equal(found.length, 1, sel);
+  return found[0].body;
+};
+const px = (v: string | undefined) => Number(/^(\d+(?:\.\d+)?)px$/.exec(v ?? "")?.[1] ?? NaN);
+// Where a login row's text starts: the tile's width and the row's gap beside it.
+const textStart = px(declOf(only(".item .glyph"), "width")) + px(declOf(rules.find((r) => r.sel === ".item")?.body ?? "", "gap"));
 
 test("a card row shows its buttons at rest, and no later rule takes that back", () => {
-  const cardActs = rules.filter((r) => r.sel === ".item.card .acts");
-  assert.equal(cardActs.length, 1);
-  assert.equal(opacityOf(cardActs[0].body), "1");
-  const after = rules.filter((r) => r.at > cardActs[0].at && /\.acts/.test(r.sel) && opacityOf(r.body) !== undefined);
+  const cardActs = only(".item.card .acts");
+  assert.equal(displayOf(cardActs), "flex");
+  const at = rules.find((r) => r.sel === ".item.card .acts")?.at ?? 0;
+  const after = rules.filter((r) => r.at > at && /\.acts/.test(r.sel) && displayOf(r.body) !== undefined && !/#site-list|#all-list|^\.detail/.test(r.sel));
   assert.deepEqual(after.map((r) => r.sel), []);
 });
 
-test("a login row keeps its buttons hidden at rest: only a card row's rule shows them", () => {
-  const base = rules.filter((r) => r.sel === ".item .acts");
-  assert.equal(base.length, 1);
-  assert.equal(opacityOf(base[0].body), "0");
-  for (const r of rules.filter((x) => opacityOf(x.body) === "1" && /\.acts/.test(x.sel) && !/:hover|:focus-within/.test(x.sel))) {
-    assert.equal(r.sel, ".item.card .acts");
+test("a login row's hidden buttons take no width: they are not laid out until the row is pointed at or holds the focus", () => {
+  assert.equal(displayOf(only(".item .acts")), "none");
+  // Hidden by not being drawn at all, never by a see-through or invisible box that still holds its room in the row.
+  for (const r of rules.filter((x) => /\.acts/.test(x.sel))) {
+    assert.equal(opacityOf(r.body), undefined, r.sel);
+    assert.equal(declOf(r.body, "visibility"), undefined, r.sel);
+  }
+  // Only the card row and the This site row show them at rest.
+  for (const r of rules.filter((x) => displayOf(x.body) !== undefined && displayOf(x.body) !== "none" && /\.acts\b/.test(x.sel) && !x.sel.startsWith(".detail") && !/:hover|:focus-within/.test(x.sel))) {
+    assert.ok([".item.card .acts", "#site-list .item .acts"].includes(r.sel), r.sel);
   }
 });
 
 test("the pointer or the focus on a row still shows its buttons, for every row", () => {
-  const reveal = rules.filter((r) => r.sel === ".item:hover .acts, .item:focus-within .acts");
-  assert.equal(reveal.length, 1);
-  assert.equal(opacityOf(reveal[0].body), "1");
+  assert.equal(displayOf(only(".item:hover .acts, .item:focus-within .acts")), "flex");
+  // Tab still reaches each of them in the order open, code, buttons, and each keeps its spoken name.
+  const rowSource = popup.slice(popup.indexOf("function row(it: MatchItem)"), popup.indexOf("// ---- item detail"));
+  assert.ok(rowSource.indexOf("r.append(glyph, body);") < rowSource.indexOf("r.append(totpChip(it.itemId));"));
+  assert.ok(rowSource.indexOf("r.append(totpChip(it.itemId));") < rowSource.indexOf("r.append(acts);"));
+  assert.ok(!/tabIndex = -1|inert/.test(rowSource));
+  assert.ok(popup.includes('b.setAttribute("aria-label", title);'));
+});
+
+test("a login row's name and username take the row's whole width beside the tile: the chips give way to a line below", () => {
+  assert.equal(textStart, 40);
+  const row = only("#site-list .item, #all-list .item");
+  assert.equal(declOf(row, "flex-wrap"), "wrap");
+  const body = only("#site-list .item .body, #all-list .item .body");
+  assert.equal(declOf(body, "flex"), `1 0 calc(100% - ${textStart}px)`, "the text never shrinks below the line beside the tile");
+  assert.equal(declOf(body, "min-width"), "0", "a long name or username still ends in an ellipsis inside the row");
+  // The first chip after the text, the code or the buttons, starts where the name starts.
+  assert.equal(declOf(only("#site-list .item .body + *, #all-list .item .body + .totp-chip"), "margin-left"), `${textStart}px`);
+});
+
+test("the This site row shows its code and buttons at all times, on their own line under the name", () => {
+  assert.equal(displayOf(only("#site-list .item .acts")), "flex");
+  assert.equal(displayOf(only("#site-list .item .acts:empty")), "none", "a row with nothing to copy has no empty line");
+});
+
+test("an All logins row's buttons sit over the right end of the row on its own background, so the row keeps its height", () => {
+  assert.equal(declOf(only("#all-list .item"), "position"), "relative");
+  const acts = only("#all-list .item .acts");
+  assert.equal(declOf(acts, "position"), "absolute", "out of the row's flow: showing them changes no height or width");
+  assert.equal(declOf(acts, "top"), "0");
+  assert.equal(declOf(acts, "bottom"), "0");
+  assert.equal(declOf(acts, "right"), declOf(rules.find((r) => r.sel === ".item")?.body ?? "", "padding")?.split(/\s+/)[1]);
+  assert.equal(declOf(acts, "background"), declOf(rules.find((r) => r.sel === ".item")?.body ?? "", "background"));
 });
 
 test("the password label is never uppercased: it names an email and an origin", () => {

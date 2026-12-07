@@ -6,7 +6,7 @@ visibility, a truncated Chrome cert pin, missing inline suggestions, and total s
 The screen it drives is now a permanent part of the app, so the file is kept as a general guide —
 what it says about the *product* is checked at each audit rather than frozen at the bring-up. Two
 claims that had rotted are corrected below and called out, because a stale sentence in a debugging
-guide sends the reader looking for the wrong bug (audit H118).
+guide sends the reader looking for the wrong bug.
 
 **Autofill both fills and saves.** An earlier version of this page opened "the autofill service is
 fill-only," which was true during the B2 bring-up and false since **0.25.0**: andvari offers to save
@@ -26,7 +26,7 @@ Three sections:
 
 - **1 · Service & vault** — is andvari the autofill service (red/green), signed-in, vault
   locked/unlocked, how many items carry web vs app URIs, the auto-lock window + idle time.
-  A **"Set as autofill service"** button is here if it's red.
+  A **"Use andvari for autofill"** button is here if it's red.
 - **2 · Last request** — the most recent fill request: which app asked, the **trust verdict**
   (and, on a mismatch, the browser's **observed cert digest**), each field we saw (kind, site host,
   why we classified it), how many items matched, and the **terminal reason** (a plain-English
@@ -41,7 +41,7 @@ Take a screenshot after each step marked ⇒; the sequence is what makes an unhe
 doesn't work" into something diagnosable.
 
 1. Open **Autofill status**. ⇒ **Screenshot Section 1.**
-   - If "andvari is your autofill service" is **red**, tap **Set as autofill service**, pick
+   - If "andvari is your autofill service" is **red**, tap **Use andvari for autofill**, pick
      andvari, come back. If the item count is 0, the fallback "Open andvari" row will still prove
      the service is being called.
 2. Turn on **Debug autofill (24h)** (Section 3).

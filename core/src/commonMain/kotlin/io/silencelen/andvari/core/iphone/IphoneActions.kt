@@ -1234,9 +1234,27 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun deleteVault(vaultId: String, answer: (VaultActionResult?) -> Unit) =
         answerOnce(answer) { after -> model.deleteVaultAnswering(vaultId, after) }
 
-    /** Leave, on the Sharing page, the shared vault [vaultId] ([IphoneTrustModel.leaveVaultAnswering]), as [restoreVault] restores one. */
-    fun leaveVault(vaultId: String, answer: (VaultActionResult?) -> Unit) =
-        answerOnce(answer) { after -> model.leaveVaultAnswering(vaultId, after) }
+    /**
+     * The press Leave this vault on the Sharing page ([IphoneTrustModel.leaveVault]): the question before leaving opens
+     * for the shared vault [vaultId], only while the row that stands for it now offers leaving, the page stands alone,
+     * nothing is busy and no ask of the page runs. Nothing is left yet; the engine is asked nothing.
+     */
+    fun leaveVault(vaultId: String) = model.leaveVault(vaultId)
+
+    /**
+     * The yes of the question before leaving ([IphoneTrustModel.confirmLeaveVaultAnswering]): [vaultId] is left once,
+     * with the row that stands for it now, only while the question stands open for that vault, its hold is over, that
+     * row still offers leaving, the page stands alone, nothing is busy and no ask of the page runs. [answer] gets the
+     * engine's answer while the page still stands as it was asked, or null where nothing was asked or the answer came late.
+     */
+    fun confirmLeaveVault(vaultId: String, answer: (VaultActionResult?) -> Unit) =
+        answerOnce(answer) { after -> model.confirmLeaveVaultAnswering(vaultId, after) }
+
+    /** The cancel of the question before leaving [vaultId]: it closes, and nothing is asked ([IphoneTrustModel.cancelLeaveVault]). */
+    fun cancelLeaveVault(vaultId: String) = model.cancelLeaveVault(vaultId)
+
+    /** The vault whose question before leaving stands on the Sharing page, or null ([IphoneTrustModel.leaveVaultAsked]). */
+    val leaveAsked: String? get() = model.leaveVaultAsked()
 
     /**
      * Become the owner, on the Sharing page, of the shared vault [vaultId] whose ownership is offered to this account

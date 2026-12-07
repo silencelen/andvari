@@ -389,7 +389,7 @@ export class LogActionError extends Error {
               ? "The server's record of this vault contradicts itself, so this browser no longer changes it."
               : "This vault's history could not be checked on this browser, so it can't be changed here right now."
             : outcome.kind === "head_moved"
-              ? "Someone else changed this vault at the same moment. Try again."
+              ? "Someone else changed this vault at the same time, so your change wasn't made. Try again."
               : outcome.kind === "not_made"
                 ? "The server's answer named no record of this change, and the vault as read from it now doesn't hold it: the change was not made."
               : outcome.kind === "items_moved"
@@ -881,7 +881,7 @@ interface PreEditSnapshot {
  * Approved wording: what a write on the read-only
  * copy says. The design gives §4.4's rule but no wording for the refusal; a copy pass is writing it.
  */
-export const READ_ONLY_COPY_REFUSED = "Not saved: this server's identity changed in a way andvari can't verify, so this copy is read-only. You can still read, copy and export it.";
+export const READ_ONLY_COPY_REFUSED = "Not saved: this server's identity changed and andvari can't verify it, so this copy is read-only. You can still read, copy and export it.";
 /**
  * Approved wording: what a write says on the copy of a session the server ended (design §4.4,
  * which gives the rule but no wording).

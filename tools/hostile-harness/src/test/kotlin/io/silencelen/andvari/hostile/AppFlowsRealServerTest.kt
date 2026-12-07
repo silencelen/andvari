@@ -47,7 +47,7 @@ class AppFlowsRealServerTest {
         val state = MemoryDeviceState()
         val engine = AppEngine(AppPlatform.LINUX, "Desk $tag", dialingTransport(state, server.httpFor(proxy.dial(tag)), AppPlatform.LINUX), state,
             MemoryDeviceState(), crypto, server::now, baked = null, storeBuild = false, stores = null, main = Dispatchers.Unconfined, work = Dispatchers.IO)
-        return EngineDesktopAppApi(engine).also {
+        return kept(EngineDesktopAppApi(engine)).also {
             it.linkPollMs = Long.MAX_VALUE
             it.start()
         }

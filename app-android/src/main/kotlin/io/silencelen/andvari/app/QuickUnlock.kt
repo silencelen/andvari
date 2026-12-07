@@ -184,7 +184,7 @@ object QuickUnlock {
         } catch (t: Throwable) {
             wipe(dir, originKey, userId); return Enroll.Failed(null)
         }
-        val outcome = authenticate(activity, cipher, title = "Enable quick unlock")
+        val outcome = authenticate(activity, cipher, title = "Turn on quick unlock")
         return when (outcome) {
             is Auth.Ok -> {
                 // A UVK copy egresses core ONLY here (spec 01 §8 enrollment accessor) — sealed

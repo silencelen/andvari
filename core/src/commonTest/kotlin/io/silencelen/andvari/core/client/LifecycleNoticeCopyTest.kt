@@ -30,7 +30,7 @@ class LifecycleNoticeCopyTest {
         val (text, warn) = LifecycleNoticeCopy.body(LifecycleNotice("n1", "v1", "Household", "transfer-anomaly", reason = SyncEngine.TRANSFER_NOT_OFFERED))
         assertTrue(warn)
         assertEquals(HouseholdCopy.transferNotOfferedNotice("Household"), text)
-        assertTrue(text.contains("an offer you didn't make or had cancelled"), text)
+        assertTrue(text.contains("an offer you didn't make or had canceled"), text)
     }
 
     @Test

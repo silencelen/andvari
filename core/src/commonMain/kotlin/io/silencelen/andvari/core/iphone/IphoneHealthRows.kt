@@ -72,8 +72,14 @@ internal object IphoneHealthRows {
     /** What stands between the parts of a login's line, as Android's Passwords tab joins them. */
     private const val MARK_PARTS = "  ·  "
 
-    /** One of the seven counts: its label, its value as text, its verdict (null: none) and what qualifies it. */
-    internal class Tile(val label: IphonePlaceholder, val value: String, val bad: Boolean?, val hint: String?)
+    /**
+     * One of the seven counts: its label, its value as the line says it, its tone, what qualifies it, and its value as
+     * its tile shows it ([tileValue], which differs only for a breached count not known yet).
+     */
+    internal class Tile(val label: IphonePlaceholder, val value: String, val tone: IphoneTileTone, val hint: String?, val tileValue: String = value)
+
+    /** What a count's tile shows while the count is not known yet: an em dash, which reads as "not yet" and not as a fault. */
+    private const val NOT_KNOWN = "—"
 
     fun rows(form: IphoneForm, state: ContentState, h: HealthView, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
@@ -91,7 +97,10 @@ internal object IphoneHealthRows {
         val writable = free && IphoneVaultRows.canAdd(state) && !actions.healthBreachesRuns
         rows += offerRows(form, h, writable, actions)
         h.run?.let { rows += runRows(form, it, free, writable, actions) }
-        tiles(h.tiles).forEachIndexed { n, t -> rows += IphoneRow.Line("$TILE.$n", IphoneText.Plain(tileText(t)), tileLook(t.bad)) }
+        tiles(h.tiles).forEachIndexed { n, t ->
+            val tile = IphoneTile(t.tileValue, IphoneSentences.placeholder(t.label), t.tone, t.hint)
+            rows += IphoneRow.Line("$TILE.$n", IphoneText.Plain(tileText(t)), tileLook(t.tone), tile)
+        }
         h.scan?.let { rows += IphoneRow.Line(SCAN, IphoneText.ph(IphonePlaceholder.HEALTH_CHECKING, it.done.toString(), it.total.toString()), IphoneLineLook.PLAIN) }
         val checkable = free && h.scan == null && !actions.healthBreachesRuns
         rows += form.press(CHECK_BREACHES, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_CHECK_BREACHES), null, IphonePressStyle.SECOND, checkable, false, emptyList()) { _, run ->
@@ -340,29 +349,33 @@ internal object IphoneHealthRows {
     ).joinToString(MARK_PARTS)
 
     /**
-     * The seven counts in Android's order. A count above nought is bad and nought is good; the logins have no verdict;
-     * the breached count has none while it is not known (shown as a question mark) or while the view qualifies a count
-     * of nought ([HealthTilesView.breachedHint]), and is bad above nought.
+     * The seven counts in Android's order. The logins are neutral at any count. Weak, reused, duplicates and not working
+     * are bad above nought and good at nought. The breached count is bad above nought and good at nought, neutral at
+     * nought while the view qualifies it ([HealthTilesView.breachedHint]), and unknown while it is not known (its line
+     * says a question mark, its tile an em dash). Not checked is unknown above nought, since a login not yet checked is
+     * not at fault, and good at nought.
      */
     internal fun tiles(t: HealthTilesView): List<Tile> {
-        fun n(label: IphonePlaceholder, v: Int, judged: Boolean = true) = Tile(label, v.toString(), if (judged) v > 0 else null, null)
+        fun judged(v: Int) = if (v > 0) IphoneTileTone.BAD else IphoneTileTone.GOOD
+        fun n(label: IphonePlaceholder, v: Int, tone: IphoneTileTone = judged(v)) = Tile(label, v.toString(), tone, null)
         val breached = t.breached
         return listOf(
-            n(IphonePlaceholder.HEALTH_TILE_LOGINS, t.logins, judged = false),
+            n(IphonePlaceholder.HEALTH_TILE_LOGINS, t.logins, IphoneTileTone.NEUTRAL),
             n(IphonePlaceholder.HEALTH_TILE_WEAK, t.weak),
             n(IphonePlaceholder.HEALTH_TILE_REUSED, t.reused),
             Tile(
                 IphonePlaceholder.HEALTH_TILE_BREACHED, breached?.toString() ?: "?",
                 when {
-                    breached == null -> null
-                    breached > 0 -> true
-                    t.breachedHint != null -> null
-                    else -> false
+                    breached == null -> IphoneTileTone.UNKNOWN
+                    breached > 0 -> IphoneTileTone.BAD
+                    t.breachedHint != null -> IphoneTileTone.NEUTRAL
+                    else -> IphoneTileTone.GOOD
                 },
                 t.breachedHint,
+                breached?.toString() ?: NOT_KNOWN,
             ),
             n(IphonePlaceholder.HEALTH_TILE_DUPLICATES, t.duplicates),
-            n(IphonePlaceholder.HEALTH_TILE_UNCHECKED, t.unchecked),
+            n(IphonePlaceholder.HEALTH_TILE_UNCHECKED, t.unchecked, if (t.unchecked > 0) IphoneTileTone.UNKNOWN else IphoneTileTone.GOOD),
             n(IphonePlaceholder.HEALTH_TILE_FAILING, t.failing),
         )
     }
@@ -371,10 +384,10 @@ internal object IphoneHealthRows {
     internal fun tileText(t: Tile): String =
         IphoneSentences.placeholder(t.label).shown() + ": " + t.value + (t.hint?.let { HINT_PARTS + it } ?: "")
 
-    /** The look of a count's verdict: bad in the error look, good plain, none quiet. */
-    internal fun tileLook(bad: Boolean?): IphoneLineLook = when (bad) {
-        null -> IphoneLineLook.QUIET
-        true -> IphoneLineLook.ERROR
-        false -> IphoneLineLook.PLAIN
+    /** The look of a count's line by its tone: bad in the error look, good plain, neutral and unknown (no verdict) quiet. */
+    internal fun tileLook(tone: IphoneTileTone): IphoneLineLook = when (tone) {
+        IphoneTileTone.BAD -> IphoneLineLook.ERROR
+        IphoneTileTone.GOOD -> IphoneLineLook.PLAIN
+        IphoneTileTone.NEUTRAL, IphoneTileTone.UNKNOWN -> IphoneLineLook.QUIET
     }
 }

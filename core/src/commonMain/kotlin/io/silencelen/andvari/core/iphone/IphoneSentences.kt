@@ -205,7 +205,7 @@ internal fun fillTemplate(template: String, values: List<String>): String {
 internal object IphoneApproved {
     /** The codes matched and this device recorded it, but the account could not be told ([ComparisonResult.NOT_SAVED]). */
     const val COMPARE_MATCHED_NOT_SAVED =
-        "The codes match, but your account couldn't be updated, so your other devices still show this person as not compared. Try again."
+        "The codes match, but andvari couldn't record it in your account, so your other devices don't know yet. Try again."
 
     /** Settings' note that old stores the first-launch wipe could not delete are still there ([io.silencelen.andvari.core.app.OldDataLeft]). */
     const val OLD_DATA_NOT_REMOVED_TITLE = "Some old andvari data is still on this device"
@@ -355,7 +355,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     WORKING("working", words = "Working…"),
 
     // ---- the model's own lines ----
-    RECOVERY_IDLE_DROPPED("the recovery was left unattended and was dropped", words = "This recovery was left unfinished for too long, so andvari dropped it and nothing was changed. Start again."),
+    RECOVERY_IDLE_DROPPED("the recovery was left unattended and was dropped", words = "This recovery took too long, so it was stopped. Nothing changed. Start again."),
     LOCK_OVERTOOK("not done: andvari locked before this finished; do it again once unlocked", words = "andvari locked before this was done. Do it again once you've unlocked."),
     SESSION_ENDED_OVERTOOK("not done: the server ended this phone's session before this finished; it cannot be done again in this session (the screen says what you can do now)", words = "This wasn't done: your server signed this phone out before it finished, so it can't be done again until you sign in. The screen shows what you can do now."),
     PERSON_ENDED_OVERTOOK("not done: this was still under way when you signed out, deleted the account, forgot the server or switched to another server here; nothing of it was done", words = "This wasn't done: you signed out, deleted the account, forgot the server or switched servers before it finished."),
@@ -443,7 +443,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     /** The press under [io.silencelen.andvari.core.app.SharedVaultRow.frozenMoveClose], the shared code's line of what it does. */
     MOVE_FROZEN_CLOSE_BUTTON("close this move", words = "Close this move"),
     RESUME_OPERATOR_HELP("resume the request for the operator's help", words = "Check on your request for help"),
-    NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "The server signed this device out. That happens when this device is removed from your account, when your master password is changed or reset on another device, or when the server's admin turns your account off. To use your account here, sign in again."),
+    NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "You were signed out on this device. This can happen when the device is removed from your account, when your master password is changed or reset on another device, when the server's admin turns your account off, or when the sign-in here has run out. Sign in again to carry on."),
     NOTICE_OPERATOR_NEEDS_COMPUTER("notice: this account now runs the server, so this phone signed it out; use the desktop app or the command-line tool", words = "This is the server's admin account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),
     RECOVERY_CHECK_STOPPED("notice: the recovery stopped because the account the operator restored is not the person's own; nothing was changed", words = "andvari stopped. No password was set and nothing was changed. Tell the operator that the account they restored wasn't yours."),
     FIRST_SIGNUP_CLOSED("the first screen's second button while sign-up is closed", words = "Sign-up is closed right now"),
@@ -479,7 +479,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     UNLOCK_BUTTON("unlock", words = "Unlock"),
     UNLOCKING("unlocking", words = "Unlocking…"),
     UNLOCK_STALE("the unlock did not run: another one was running, or the app locked meanwhile; try again", words = "That unlock didn't finish. Try again."),
-    SIGNED_OUT_BY_SERVER("the server signed this device out; the master password opens this device's copy, read-only", words = "The server signed this device out. Your master password still opens the copy on this device, to read only. Sign in again to sync and make changes."),
+    SIGNED_OUT_BY_SERVER("the server signed this device out; the master password opens this device's copy, read-only", words = "The server signed this device out. Your master password still opens the copy here, read-only. Sign in again to sync and make changes."),
     SIGN_IN_AGAIN("sign in again", words = "Sign in again"),
     LOCK_PREVIOUS_PASSWORD_OPENS("your master password was changed, but this device's copy still opens with the previous one", words = "Your master password was changed, but on this device andvari still opens with your previous one."),
     UNLOCK_WRONG_PASSWORD("the master password is wrong", words = "That master password isn't right."),
@@ -495,9 +495,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     SYNC_NOT_YET("showing this device's copy; not synced yet", words = "Showing the copy on this device. It hasn't synced yet."),
     SYNC_OFFLINE("offline; showing this device's copy; changes waiting", words = "Offline. Showing the copy on this device. Changes waiting to be sent: {0}"),
     SYNC_QUEUED("changes waiting to send", words = "Changes waiting to be sent: {0}"),
-    SYNC_ROLLBACK("the server sent an older vault; nothing of it was used", words = "The server sent an older version of your vault. andvari didn't use it, and kept what it has."),
-    SYNC_REFUSED("the server refused the sync", words = "The server refused to sync, so this is the copy on this device."),
-    SYNC_STOPPED("server stopped on this device: readable, nothing can be saved", words = "andvari has stopped using this server on this device. What's here stays readable, but nothing can be saved."),
+    SYNC_ROLLBACK("the server sent an older vault; nothing of it was used", words = "The server sent an older version of your vault, so andvari kept the one it has."),
+    SYNC_REFUSED("the server refused the sync", words = "The server refused to sync, so you're seeing the copy on this device."),
+    SYNC_STOPPED("server stopped on this device: readable, nothing can be saved", words = "andvari stopped using this server on this device. You can still read what's here, but nothing can be saved."),
     CLOSE("close", words = "Close"),
     LIST_SORT_NAME("sort: name", words = "Sort: name"),
     LIST_SORT_RECENT("sort: recently updated", words = "Sort: recently updated"),
@@ -545,6 +545,10 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     VAULT_RESTORE("restore", words = "Restore"),
     VAULT_DELETE("delete this vault", words = "Delete this vault"),
     VAULT_LEAVE("leave this vault", words = "Leave this vault"),
+    VAULT_LEAVE_QUESTION("the question before leaving a shared vault, naming it (vault)", words = "Leave “{0}”?"),
+    VAULT_LEAVE_QUESTION_UNNAMED("the question before leaving a shared vault whose name is not known", words = "Leave this vault?"),
+    VAULT_LEAVE_UNDER("under the question before leaving: access is lost on every device, changes not synced are lost, only the owner can add you back", words = "You'll lose access to it on all your devices, and changes to it that haven't synced are lost. Everyone else keeps it, and only its owner can add you back."),
+    VAULT_LEAVE_YES("the yes of the question before leaving a shared vault", words = "Leave vault"),
     VAULT_ACCEPT_OWNERSHIP("accept ownership", words = "Become the owner"),
     VAULT_CANCEL_OFFER("cancel the offer", words = "Cancel the offer"),
     VAULT_SAVE_ELSEWHERE("save its items in my own vault", words = "Copy its items to your personal vault"),
@@ -633,7 +637,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     DELETION_BLOCKER_SHARED_DO("first: delete that vault, or hand it over to one of its members, in its settings", words = "In that vault's settings, choose Delete this vault, or make one of its members the owner."),
     DELETION_BLOCKER_OPERATOR("blocker: this is the operator account", words = "This is the admin account. Hand the server over to another account first."),
     DELETION_BLOCKER_OPERATOR_DO("first: make another account the operator, from the desktop app or andvari-cli", words = "In the andvari desktop app or andvari-cli, make another account the server's admin."),
-    DELETION_BLOCKER_UNKNOWN("blocker this build cannot explain", words = "Something stops this account being deleted that this version of andvari can't explain. Update andvari and try again."),
+    DELETION_BLOCKER_UNKNOWN("blocker this build cannot explain", words = "Something is stopping this account from being deleted, and this version of andvari can't say what. Update andvari and try again."),
     DELETION_BLOCKER_UNKNOWN_DO("first: update andvari, or ask whoever runs your server", words = "Update andvari, or ask the server's admin."),
     DELETION_BLOCKER_SHARED_ONE("blocker: a shared vault one other person holds (vault)", words = "You own “{0}”, which 1 other person also has. Hand it over, or remove them, first."),
     DELETION_BLOCKER_SHARED_UNREADABLE_ONE("blocker: you own a shared vault whose name can't be read on this device, and one other person also has it", words = "You own a shared vault whose name can't be read on this device, and 1 other person also has it."),
@@ -664,7 +668,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     DEVICE_REQUIRE_LINK_BODY("what the setting does: a new device joins only by a link from one already used; a kit recovery still works and turns it off", words = "When this is on, a new device can join your account only by being linked from one you already use. Recovering with your recovery kit still works, and turns this off."),
     DEVICE_REQUIRE_LINK_ON("require new devices to be linked from one of mine", words = "Turn on"),
     DEVICE_REQUIRE_LINK_OFF("stop requiring new devices to be linked", words = "Turn off"),
-    DEVICE_REQUIRE_LINK_UNKNOWN("new devices must be linked from one of mine: not known on this device (the server does not say); choose on or off", words = "This device doesn't know whether it's on, because the server doesn't say. Choose on or off."),
+    DEVICE_REQUIRE_LINK_UNKNOWN("new devices must be linked from one of mine: not known on this device (the server does not say); choose on or off", words = "andvari can't tell whether this is on, because the server doesn't say. Choose on or off."),
     DEVICE_REQUIRE_LINK_IS_ON("new devices must be linked from one of mine: on", words = "It's on."),
     DEVICE_REQUIRE_LINK_IS_OFF("new devices must be linked from one of mine: off", words = "It's off."),
     DEVICE_ADD("add a device", words = "Add a device"),
@@ -674,11 +678,11 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     DEVICE_LINK_COPY("copy the link", words = "Copy"),
     DEVICE_LINK_DIGITS_DIFFERED("the digits typed here were not the ones the new device showed", words = "The digits typed here weren't the ones the new device showed."),
     DEVICE_LINK_EXPIRED("the link ran out of time; nothing was linked", words = "The link ran out of time, and nothing was linked. To add the device, start again."),
-    DEVICE_LINK_DID_NOT_CHECK_OUT("the new device's answers did not check out, so the link was stopped; nothing was linked", words = "The new device's answer didn't pass andvari's checks, so andvari stopped the link. Nothing was linked."),
+    DEVICE_LINK_DID_NOT_CHECK_OUT("the new device's answers did not check out, so the link was stopped; nothing was linked", words = "The new device's answer didn't check out, so andvari stopped the link. Nothing was linked."),
     DONE("done", words = "Done"),
     DEVICE_LINK_CLAIMED("a new device picked up the link (name, platform)", words = "A new device opened the link: {0} ({1})."),
     DEVICE_LINK_TIME_LEFT_ONE("one second left", words = "1 second left"),
-    DEVICE_LINK_WRONG_PASSWORD("the master password is wrong; nothing was approved", words = "That master password isn't right. Nothing was approved, and the new device is still waiting: try again."),
+    DEVICE_LINK_WRONG_PASSWORD("the master password is wrong; nothing was approved", words = "That master password isn't right. The new device is still waiting: try again."),
     DEVICE_LINK_CHANGED_ELSEWHERE("the master password was changed on another device meanwhile; nothing was approved", words = "Your master password was changed on another device meanwhile. Nothing was approved."),
     DEVICE_LINK_APPROVE("approve adding (name, platform)", words = "The digits matched. Add {0} ({1}) to your account? Enter your master password and press Add this device, or press Cancel and it isn't added."),
 
@@ -689,7 +693,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     DEVICE_LINK_APPROVED("approved, waiting for the new device's password", words = "Approved. Now enter your master password on {0}."),
     DEVICE_LINK_APPROVED_NEXT("the new device now asks for your master password; it shows in Your devices once it has signed in", words = "The new device shows in Your devices once it has signed in."),
     KIT_MAKING("making your recovery kit", words = "Making your recovery kit…"),
-    KIT_NOT_MADE("the recovery kit could not be saved", words = "andvari couldn't save your recovery kit to the server, so it doesn't work yet. Make it again."),
+    KIT_NOT_MADE("the recovery kit could not be saved", words = "andvari couldn't save your recovery kit to the server, so it won't work yet. Make it again."),
     KIT_REPLACED_ELSEWHERE("another device made a newer kit", words = "A newer recovery kit was made on another of your devices, so the one shown here doesn't work. Make a new one here, and throw away any copy of the old one."),
     KIT_RETRY("make the kit again", words = "Make the kit again"),
     KIT_SHOW_AGAIN("show the kit again", words = "Show the kit again"),
@@ -742,7 +746,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     ITEM_KEEP("keep", words = "Keep"),
     ITEM_PASSKEY("passkey", words = "Passkey"),
     ITEM_PASSKEY_REMOVE("remove passkey", words = "Remove passkey"),
-    ITEM_PASSKEY_REMOVE_CONFIRM("remove this passkey from the login?", words = "Remove this passkey from the login?"),
+    ITEM_PASSKEY_REMOVE_CONFIRM("remove this passkey from the login?", words = "Remove this passkey?"),
     ITEM_EDIT("edit", words = "Edit {0}"),
     ITEM_EDIT_BUTTON("edit", words = "Edit"),
     ITEM_NAME("name", words = "Name"),
@@ -821,7 +825,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     TWO_STEP_WAIT_ONE("too many tries: wait one second", words = "Too many tries. Wait 1 second, then try again."),
     TWO_STEP_TYPE_KEY("or type this key", words = "Or type this key:"),
     TWO_STEP_SCAN("scan this with your authenticator app", words = "Scan this with your authenticator app."),
-    TWO_STEP_KEY_GONE("the key's ten minutes are up: close and turn it on again for a new key", words = "This key has expired: it lasts 10 minutes. Close this, then turn two-step sign-in on again for a new key."),
+    TWO_STEP_KEY_GONE("the key's ten minutes are up: close and turn it on again for a new key", words = "This key expired after 10 minutes. Close this, then turn on two-step sign-in again for a new key."),
     TURN_ON("turn on", words = "Turn on"),
     TWO_STEP_NEW_KEY("get a new key for the authenticator app", words = "Get a new key for your authenticator app"),
     CHANGE_PASSWORD("change master password", words = "Change master password"),
@@ -832,7 +836,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     PASSWORD_CHANGE_NO_ANSWER("the server did not answer; try again", words = "The server didn't answer, so andvari can't tell whether your master password changed. Next time you sign in, try the new one: if it doesn't work, the old one still does."),
     PASSWORD_CHANGED("master password changed; your other devices were signed out", words = "Your master password is changed. Your other devices were signed out. They need the new master password to sign in again."),
     PASSWORD_CHANGED_NO_KIT("no new recovery kit: the one you have stays valid, and so does any operator recovery", words = "Your recovery kit, and admin recovery if you use it, still work. You don't need a new kit."),
-    PASSWORD_CHANGED_THIS_PHONE("this phone opens with the new master password from now on; the old one no longer opens it", words = "andvari on this device opens with the new master password from now on. The old one no longer opens it."),
+    PASSWORD_CHANGED_THIS_PHONE("this phone opens with the new master password from now on; the old one no longer opens it", words = "From now on, andvari on this device opens with the new master password, not the old one."),
     PASSWORD_CHANGED_PREVIOUS_OPENS_HERE("changed: the new password is in force for your account, but this phone's copy still opens with the previous one until it is wrapped again", words = "Your master password is changed, but andvari on this device couldn't switch to it. Here, your previous master password still opens andvari. Everywhere else, use the new one."),
     RECOVERY_SETTINGS("recovery", words = "Recovery"),
     RECOVERY_ME_OR_OPERATOR("you or the operator can recover this account", words = "You or the server's admin can recover this account."),
@@ -859,7 +863,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     NOT_NOW("not now", words = "Not now"),
     QUICK_UNLOCK_BUTTON("unlock with fingerprint or face", words = "Unlock with fingerprint or face"),
     QUICK_UNLOCK_USE_PASSWORD("enter your master password: quick unlock needs it this time", words = "Enter your master password. Quick unlock needs it this time."),
-    QUICK_UNLOCK_TURNED_OFF("quick unlock is off now; turn it on again in Settings", words = "Quick unlock is off, because the fingerprints or face on this device changed. You can turn it on again in Settings."),
+    QUICK_UNLOCK_TURNED_OFF("quick unlock is off now; turn it on again in Settings", words = "Quick unlock is off because the fingerprints or face on this device changed. You can turn it back on in Settings."),
     TIME_NOT_KNOWN("not known", words = "Not known"),
     HISTORY("earlier versions", words = "Earlier versions"),
     HISTORY_HIDE("hide the earlier versions", words = "Hide earlier versions"),
@@ -888,7 +892,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     VERIFY_CODE("verify", words = "Verify"),
     COMPARE_WAITING("waiting: no code exists yet", words = "Waiting for the code…"),
     COMPARE_OWN_CODE_REFUSED("that is your own code: type the one they read out", words = "That's your own code. Type the one they read to you."),
-    COMPARE_LINK_FAILED("the connection could not be checked", words = "The connection couldn't be checked, so andvari didn't use it. Connect again with a new link."),
+    COMPARE_LINK_FAILED("the connection could not be checked", words = "The connection didn't check out, so andvari didn't use it. Connect again with a new link."),
     COMPARE_MATCHED("the codes match", words = "The codes match."),
     PEOPLE("people", words = "People"),
     CONTACT_COMPARED("(person): codes compared", words = "{0} · codes compared"),
@@ -899,7 +903,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     OPERATOR_HELP_HOLDING("the request is waiting: your signed-in devices can cancel it until", words = "Your request is in its wait. Until it ends, your signed-in devices can cancel it."),
     OPERATOR_HELP_AWAITING_OPERATOR("the wait is over: the operator has yet to act", words = "The wait is over. The server's admin will contact you. Read them the code above."),
     OPERATOR_HELP_EXPIRED("the request expired", words = "This request has expired. You can ask again."),
-    OPERATOR_HELP_DID_NOT_CHECK_OUT("the operator's answer did not check out: nothing was applied", words = "The server's admin's answer didn't pass andvari's checks, so nothing was changed. Ask the server's admin what happened."),
+    OPERATOR_HELP_DID_NOT_CHECK_OUT("the operator's answer did not check out: nothing was applied", words = "The admin's answer didn't check out, so nothing changed. Ask the server's admin what happened."),
     TRY_AGAIN("try again", words = "Try again"),
 
     /** {0} the person whose link this account answered, {1} why the answer was not posted. */
@@ -949,7 +953,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- the address dialed served a card made for another address ----
     ADDRESS_MISMATCH_INVITE("the link cannot be used: ask the person who sent it for a new one", words = "You can't use this invite. Ask the person who sent it for a new one."),
     ADDRESS_MISMATCH_DEVICE_LINK("start again from your other device", words = "Nothing was linked. Start again on your other device."),
-    RECOVER_THERE("recover at the address the card names", words = "Recover at the address that checked out"),
+    RECOVER_THERE("recover at the address the card names", words = "Recover at the verified address"),
     ADDRESS_YOU_TYPED("the address you typed", words = "The address you typed"),
     ADDRESS_THE_LINK_NAMES("the address the link names", words = "The address in the link"),
     ADDRESS_DEVICE_LINK_NAMES("the address your other device's link names", words = "The address in your other device's link"),
@@ -961,10 +965,10 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     LINK_CODE_TYPE_THERE("type these digits on your other device", words = "Type these digits on your other device."),
 
     // ---- a shared vault's state ----
-    VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault. andvari couldn't confirm that its owner removed you."),
+    VAULT_REMOVED_UNVERIFIED("you no longer have this vault (not verified as the owner's act)", words = "You no longer have this vault, and andvari couldn't confirm that its owner removed you."),
 
     // ---- no internal name on a screen: each trouble its own line ----
-    TROUBLE_STALE("this screen was out of date, so nothing was done: look again and retry", words = "That screen changed before andvari could act on it, so nothing was done. Try again."),
+    TROUBLE_STALE("this screen was out of date, so nothing was done: look again and retry", words = "That screen changed before andvari could act. Try again."),
     TROUBLE_UNREACHABLE("the server did not answer: check the connection and try again", words = "The server didn't answer. Check your connection and try again."),
     TROUBLE_RATE_LIMITED("the server asks you to wait before trying again (seconds)", words = "The server asks you to wait {0} seconds before trying again."),
     TROUBLE_RATE_LIMITED_ONE("the server asks you to wait one second", words = "The server asks you to wait 1 second before trying again."),
@@ -988,7 +992,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     /** The notice above the lock screen and the open vault while the server needs a newer build. */
     UPDATE_REQUIRED(
         "update required: this build is too old for this server; update andvari. Until then this device's copy is read-only: you can read and fill from it, but not change it",
-        words = "This server needs a newer version of andvari, so update andvari to keep using it. Until then, you can read and fill from what's on this device, but not change it.",
+        words = "This server needs a newer version of andvari. Update to keep using it. Until then, you can read and fill from what's on this device, but not change it.",
     ),
 
     // ---- the rows of a screen ([IphoneRow]) ----
@@ -1135,7 +1139,7 @@ internal object IphoneOutcomeWords {
     val words: Map<Enum<*>, String> = mapOf(
         QuickEnrolResult.NOT_AVAILABLE to "This device has no fingerprint or face unlock that andvari can use. A screen lock code isn't enough.",
         QuickUnlockResult.USE_PASSWORD to "Enter your master password. Quick unlock needs it this time.",
-        QuickUnlockResult.TURNED_OFF to "Quick unlock is off, because the fingerprints or face on this device changed. You can turn it on again in Settings.",
+        QuickUnlockResult.TURNED_OFF to "Quick unlock is off because the fingerprints or face on this device changed. You can turn it back on in Settings.",
         QuickUnlockResult.SERVER_BLOCKED to "andvari can't use what this device has saved about this server, so it didn't open your vault. Nothing was sent.",
         QuickUnlockResult.IDENTITY_FAULT to "andvari couldn't confirm your account's security details, so it didn't open your vault and turned quick unlock off on this device. Unlock with your master password. If that fails the same way, the server may be misbehaving: ask the server's admin what changed.",
         VaultUnlockResult.WRONG_PASSWORD to "That master password isn't right.",

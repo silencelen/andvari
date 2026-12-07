@@ -162,6 +162,12 @@ internal object IphoneSharingRows {
     /** The question before a removal from this device, a part of a row id; its yes and cancel end as the copy's do. */
     const val REMOVE_ASK = "removeAsk"
 
+    /** The question before leaving a vault, a part of a row id; its yes and cancel end as the copy's do, its line [LEAVE_UNDER]. */
+    const val LEAVE_ASK = "leaveAsk"
+
+    /** The last part of the id of the line under the question before leaving, after the question's own id. */
+    const val LEAVE_UNDER = "under"
+
     /** The press that opens a vault's members, the last part of its vault's row id. */
     const val MEMBERS = "members"
 
@@ -704,10 +710,11 @@ internal object IphoneSharingRows {
 
     /**
      * The presses that end or bring back this account's membership of [v], after its state lines, each only under
-     * Android's condition and in Android's quieter look: Restore, Delete this vault, Leave this vault. No question comes
-     * first, as on Android. A press acts on the row that stands then for the same vault, and only while its condition
-     * still holds there ([IphoneActions.restoreVault], [IphoneActions.deleteVault], [IphoneActions.leaveVault]); each
-     * is enabled while nothing is busy and no ask of the page runs.
+     * Android's condition and in Android's quieter look: Restore, Delete this vault, Leave this vault. Restore and Delete
+     * act at once, as on Android: each acts on the row that stands then for the same vault, and only while its condition
+     * still holds there ([IphoneActions.restoreVault], [IphoneActions.deleteVault]). Leave opens its question first
+     * ([leaveRows]): leaving takes this account out of the vault on the server at once, and only the
+     * vault's owner can add it back. Each press is enabled while nothing is busy and no ask of the page runs.
      */
     private fun endRows(form: IphoneForm, v: SharedVaultRow, actions: IphoneActions): List<IphoneRow> {
         val vaultId = v.vaultId
@@ -721,8 +728,48 @@ internal object IphoneSharingRows {
         if (restoreOffered(v)) end(RESTORE, IphonePlaceholder.VAULT_RESTORE, actions::restoreVault)
         rows += keepRows(form, v, actions)
         if (deleteOffered(v)) end(DELETE, IphonePlaceholder.VAULT_DELETE, actions::deleteVault)
-        if (leaveOffered(v)) end(LEAVE, IphonePlaceholder.VAULT_LEAVE, actions::leaveVault)
+        if (leaveOffered(v)) rows += leaveRows(form, v, actions)
         return rows
+    }
+
+    /**
+     * Leave this vault, for [v] that offers leaving, in the end presses' quieter look: the press opens the question
+     * before leaving ([IphoneActions.leaveVault]) and asks the engine nothing. Where that question stands for [v]
+     * ([IphoneActions.leaveAsked]), it stands in the press's place, drawn in place: the question that names the vault
+     * ([leaveQuestion]), one quiet line under it, its yes in the danger look ([IphoneActions.confirmLeaveVault]),
+     * enabled as the page's other presses are, and its cancel ([IphoneActions.cancelLeaveVault]), always enabled.
+     */
+    private fun leaveRows(form: IphoneForm, v: SharedVaultRow, actions: IphoneActions): List<IphoneRow> {
+        val vaultId = v.vaultId
+        val free = actions.sharingCreateFree
+        if (actions.leaveAsked != vaultId) {
+            return listOf(
+                form.press(vaultRowId(vaultId, LEAVE), IphoneSentences.placeholder(IphonePlaceholder.VAULT_LEAVE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
+                    actions.leaveVault(vaultId)
+                    run.done()
+                },
+            )
+        }
+        val at = vaultRowId(vaultId, LEAVE_ASK)
+        val yes = form.press("$at.$COPY_YES", IphoneSentences.placeholder(IphonePlaceholder.VAULT_LEAVE_YES), null, IphonePressStyle.DANGER, free, false, emptyList()) { _, run ->
+            actions.confirmLeaveVault(vaultId) { run.done() }
+        }
+        val no = form.press("$at.$COPY_NO", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+            actions.cancelLeaveVault(vaultId)
+            run.done()
+        }
+        val under = IphoneRow.Line("$at.$LEAVE_UNDER", IphoneSentences.placeholder(IphonePlaceholder.VAULT_LEAVE_UNDER), IphoneLineLook.QUIET)
+        return listOf(IphoneRow.Ask(at, leaveQuestion(v), listOf(under), yes, no, false))
+    }
+
+    /**
+     * The question before leaving [v]: the one that names the vault where its row has a name, quoted once by the
+     * sentence; else the one without a name.
+     */
+    internal fun leaveQuestion(v: SharedVaultRow): IphoneText {
+        val name = v.name?.let { label(it) }
+        if (name.isNullOrBlank()) return IphoneSentences.placeholder(IphonePlaceholder.VAULT_LEAVE_QUESTION_UNNAMED)
+        return IphoneText.phNamed(IphonePlaceholder.VAULT_LEAVE_QUESTION, NameSlot.of(name, IphoneText.ph(IphonePlaceholder.VAULT_LEAVE_QUESTION_UNNAMED)))
     }
 
     /**

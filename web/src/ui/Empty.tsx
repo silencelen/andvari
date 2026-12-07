@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { EmptySigil } from "./Sigil";
 
 /**
- * H132: the ONE empty-state affordance, the sibling of {@link Busy} for the other half of the
+ * The ONE empty-state affordance, the sibling of {@link Busy} for the other half of the
  * same problem — a view with nothing in it yet.
  *
  * Before this, three views hand-rolled `<div className="empty"><div className="sigil">…` and
@@ -16,7 +16,7 @@ import { EmptySigil } from "./Sigil";
  * House rules the callers must keep, because the component cannot enforce them:
  *  - ONE sentence, sentence case, with terminal punctuation — an empty state is prose, not a label;
  *  - it says what the user would see here AND (where there is one) the next move, the way
- *    "Your hoard is empty. Add your first secret." does;
+ *    "Nothing here yet." does;
  *  - controls that must survive the empty state (Staleness's "Show snoozed") are children too —
  *    unmounting them left snoozed logins unreachable for 30 days once already.
  */

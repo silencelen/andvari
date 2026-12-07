@@ -18,6 +18,17 @@ enum class IphoneLineLook {
     ERROR,
 }
 
+/** What an [IphoneTile]'s count says of the vault: good, bad, neither, or not known yet. */
+enum class IphoneTileTone {
+    GOOD,
+    BAD,
+    NEUTRAL,
+    UNKNOWN,
+}
+
+/** A count drawn as a tile: its [value] as text, its [words], its [tone] and what qualifies it ([hint]), where something does. */
+class IphoneTile internal constructor(val value: String, val words: IphoneText, val tone: IphoneTileTone, val hint: String?)
+
 /** The tone of a [IphoneRow.Notice]'s frame. */
 enum class IphoneTone {
     PLAIN,
@@ -106,8 +117,11 @@ sealed class IphoneRow(val id: String) {
     /** A heading; a screen reader hears it as one. */
     class Title internal constructor(id: String, val text: IphoneText, val small: Boolean, val shrinkAtLargeType: Boolean) : IphoneRow(id)
 
-    /** Words. */
-    class Line internal constructor(id: String, val text: IphoneText, val look: IphoneLineLook) : IphoneRow(id)
+    /**
+     * Words. A line that is also a count carries its [tile]; a view that draws tiles draws the tile and gives a screen
+     * reader the line's [text].
+     */
+    class Line internal constructor(id: String, val text: IphoneText, val look: IphoneLineLook, val tile: IphoneTile? = null) : IphoneRow(id)
 
     /** A moment in time, written after [label] in the phone's own way of writing dates; [atMs] is since the epoch. */
     class Moment internal constructor(id: String, val label: IphoneText, val atMs: Long) : IphoneRow(id)

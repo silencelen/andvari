@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../api/client";
 import { memoryStorage } from "../api/devicesecret";
@@ -16,7 +16,7 @@ import { signIn } from "../vault/onboardflow";
 import type { PinStore } from "../vault/pinstore";
 import { boundAccountAt, recordSelfIdentityPub } from "../vault/selfidentity";
 import { GATE_CANCEL, IDENTITY_FAULT, REMADE_ACCOUNT_CONFIRM_FORGET, REMADE_ACCOUNT_CONFIRM_TITLE, REMADE_ACCOUNT_FORGET, REMADE_ACCOUNT_FORGOTTEN, REMADE_ACCOUNT_TITLE, SIGN_IN } from "./copy";
-import { buttonNamed, buttonsNamed, click, closePage, draw, type Drawn, focused, openPage, pressEnter, settle, type } from "./dom.testkit";
+import { buttonNamed, buttonsNamed, click, closePage, draw, type Drawn, focused, openPage, pressEnter, type } from "./dom.testkit";
 import { EarlierAccountOffer } from "./ForgetEarlier";
 import { browserStorages, ORIGIN, pinnedStore } from "./forget-earlier.testkit";
 import { FreshStart } from "./Welcome";
@@ -97,10 +97,12 @@ describe("the offer to forget the earlier account, drawn", () => {
     expect(onDone).not.toHaveBeenCalled();
     expect(boundAccountAt(EMAIL)).toBe(A);
     expect((await readWaiting(A)).kind).toBe("read");
-    // The person's click forgets.
+    // The person's click forgets. The forgetting reads the copy, wipes it and reads it again, each a database request that
+    // takes its own turns of the event loop; on a loaded machine a turn outlasts a timer's tick, so no fixed number of ticks
+    // is enough: wait for its answer itself.
     await click(buttonNamed(page, REMADE_ACCOUNT_CONFIRM_FORGET));
-    await settle();
-    expect(onDone).toHaveBeenCalledWith(REMADE_ACCOUNT_FORGOTTEN.replace("{0}", EMAIL));
+    await act(() => vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(REMADE_ACCOUNT_FORGOTTEN.replace("{0}", EMAIL)), { timeout: 10_000, interval: 10 }));
+    expect(onDone).toHaveBeenCalledTimes(1);
     expect(boundAccountAt(EMAIL)).toBeNull();
   });
 

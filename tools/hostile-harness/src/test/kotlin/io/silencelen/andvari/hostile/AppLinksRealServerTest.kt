@@ -60,7 +60,7 @@ class AppLinksRealServerTest {
         val state = MemoryDeviceState()
         val engine = AppEngine(AppPlatform.LINUX, "Desk $tag", dialingTransport(state, http, AppPlatform.LINUX), state, MemoryDeviceState(),
             crypto, server::now, baked = null, storeBuild = false, stores = null, main = Dispatchers.Unconfined, work = Dispatchers.IO)
-        return EngineDesktopAppApi(engine).also { it.start() }
+        return kept(EngineDesktopAppApi(engine)).also { it.start() }
     }
 
     /** A device's network that reaches two servers, each origin through its own world's proxy as [tag] (and nothing else). */

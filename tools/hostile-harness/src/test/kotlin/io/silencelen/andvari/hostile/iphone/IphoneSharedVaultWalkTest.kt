@@ -49,7 +49,7 @@ class IphoneSharedVaultWalkTest {
         val state = MemoryDeviceState()
         val engine = AppEngine(AppPlatform.LINUX, "Desk $tag", dialingTransport(state, server.httpFor(proxy.dial(tag)), AppPlatform.LINUX), state, MemoryDeviceState(),
             crypto, server::now, baked = null, storeBuild = false, stores = null, main = Dispatchers.Unconfined, work = Dispatchers.IO)
-        return EngineDesktopAppApi(engine).also { it.start() }
+        return kept(EngineDesktopAppApi(engine)).also { it.start() }
     }
 
     private suspend fun World.signedInDesktop(tag: String, email: String): EngineDesktopAppApi {

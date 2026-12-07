@@ -1010,7 +1010,7 @@ class AppApiEntryTest {
         cancelled.script.otherDeviceCancels()
         val ended = cancelled.on<EntryScreen.LinkDeviceEnded>()
         assertEquals(LinkDeviceEnd.CANCELLED, ended.outcome)
-        assertEquals("Linking was cancelled", ended.outcome.sentence?.english)
+        assertEquals("Linking was canceled", ended.outcome.sentence?.english)
         cancelled.entry.dismissLinkDevice(ended)
         cancelled.on<EntryScreen.LinkDeviceEntry>()
 

@@ -35,6 +35,12 @@ enum RowNames {
     static var toneCaution: IphoneTone { IphoneTone.caution }
     static var toneError: IphoneTone { IphoneTone.error }
 
+    /// The tones of a count drawn as a tile. Kotlin's `GOOD`, `BAD` and `UNKNOWN`; a `NEUTRAL` count is drawn as every
+    /// tone not named here, so it needs no accessor.
+    static var tileGood: IphoneTileTone { IphoneTileTone.good }
+    static var tileBad: IphoneTileTone { IphoneTileTone.bad }
+    static var tileUnknown: IphoneTileTone { IphoneTileTone.unknown }
+
     static var styleMain: IphonePressStyle { IphonePressStyle.main }
     static var styleSecond: IphonePressStyle { IphonePressStyle.second }
     static var styleQuiet: IphonePressStyle { IphonePressStyle.quiet }

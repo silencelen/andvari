@@ -231,7 +231,7 @@ class ImportCutShortTest {
     }
 
     private val refusedOne =
-        "The server didn't accept 1 row, so it wasn't added. Check it in the CSV file and add it by hand if you need it, then delete the file: it holds your passwords in plain text."
+        "The server didn't accept 1 row. Add it by hand from the CSV file if you need it, then delete the file: it holds your passwords in plain text."
 
     @Test
     fun aRowTheServerRefuses_isNotCountedAsAdded_isNamed_raisesNoOfflineChangeNotice_andIsKept() = runBlocking<Unit> {
@@ -239,7 +239,7 @@ class ImportCutShortTest {
         assertNull(view.error, view.error)
         assertEquals(2, r.server.itemRows.size, "the server took two")
         assertEquals("Added 2 items to “${view.vaultName}”. $refusedOne", view.done)
-        val bucket = view.buckets.single { it.title == "Not accepted by the server, so not imported" }
+        val bucket = view.buckets.single { it.title == "Not imported" }
         assertEquals(1, bucket.count)
         assertEquals(listOf("Site 2"), bucket.names)
         assertTrue(r.engine.notices().none { it.kind == io.silencelen.andvari.core.client.items.ItemNotice.WRITE_REJECTED }, "the import's own line tells it")
@@ -252,10 +252,10 @@ class ImportCutShortTest {
         val (r, _, view) = threeRows(refuse = setOf("Site 1", "Site 2", "Site 3"))
         assertEquals(0, r.server.itemRows.size)
         assertEquals(
-            "No items were added to “${view.vaultName}”. The server didn't accept 3 rows, so they weren't added. Check them in the CSV file and add what you need by hand, then delete the file: it holds your passwords in plain text.",
+            "No items were added to “${view.vaultName}”. The server didn't accept 3 rows. Add them by hand from the CSV file if you need them, then delete the file: it holds your passwords in plain text.",
             view.done,
         )
-        assertEquals(listOf("Site 1", "Site 2", "Site 3"), view.buckets.single { it.title == "Not accepted by the server, so not imported" }.names)
+        assertEquals(listOf("Site 1", "Site 2", "Site 3"), view.buckets.single { it.title == "Not imported" }.names)
         assertEquals(3, r.cache.stagedDenied().size, "every refused row is kept on this device")
     }
 
@@ -265,7 +265,7 @@ class ImportCutShortTest {
         assertNull(view.error, view.error)
         assertEquals(2, r.server.itemRows.size)
         assertEquals("Added 2 items to “${view.vaultName}”. $refusedOne", view.done)
-        assertEquals(listOf("Site 3"), view.buckets.single { it.title == "Not accepted by the server, so not imported" }.names)
+        assertEquals(listOf("Site 3"), view.buckets.single { it.title == "Not imported" }.names)
         assertTrue(r.engine.notices().none { it.kind == io.silencelen.andvari.core.client.items.ItemNotice.WRITE_DENIED }, "the import's own line tells it")
     }
 

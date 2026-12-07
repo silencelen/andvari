@@ -138,6 +138,8 @@ private enum RowPressIds {
         RowPressIdPattern(head: "firstRun.heldOperator.remove."),
         RowPressIdPattern(head: "vault.held.", tail: ".remove"),
         RowPressIdPattern(head: "vault.sharing.vault.", tail: ".removeFromDevice"),
+        RowPressIdPattern(head: "vault.sharing.vault.", tail: ".delete"),
+        RowPressIdPattern(head: "vault.sharing.vault.", tail: ".leave"),
     ]
 
     static func isLink(_ id: String) -> Bool {

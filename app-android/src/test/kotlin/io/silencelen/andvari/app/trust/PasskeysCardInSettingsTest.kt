@@ -145,13 +145,13 @@ class PasskeysCardInSettingsTest {
             Placeholder.ITEM_PASSKEY to "Passkey",
             Placeholder.ITEM_PASSKEY_CREATED to "Created {0}",
             Placeholder.ITEM_PASSKEY_REMOVE to "Remove passkey",
-            Placeholder.ITEM_PASSKEY_REMOVE_CONFIRM to "Remove this passkey from the login?",
+            Placeholder.ITEM_PASSKEY_REMOVE_CONFIRM to "Remove this passkey?",
             Placeholder.PASSKEYS_TITLE to "Passkeys",
-            Placeholder.PASSKEYS_LINE to "On Android 14 and later, andvari can create passkeys in your personal vault and sign you in with them on this device. If you haven't yet, choose andvari for passkeys in Android's settings.",
+            Placeholder.PASSKEYS_LINE to "andvari can save passkeys in your personal vault and sign you in with them. If you haven't yet, choose andvari for passkeys in Android's settings.",
             Placeholder.PASSKEYS_OPEN to "Use andvari for passkeys",
-            Placeholder.PASSKEYS_NO_SETTING to "This device didn't open its setting for passkeys. Open Android's settings and choose andvari for passkeys.",
-            Placeholder.PASSKEYS_BELOW_14 to "Passkeys you made on other devices show on their logins here, and you can remove them. andvari can't sign you in with a passkey or create one on this device: that needs Android 14 or later.",
-            Placeholder.ITEM_PASSKEY_NOT_USABLE to "andvari keeps this passkey here, but can't sign you in with it.",
+            Placeholder.PASSKEYS_NO_SETTING to "Couldn't open the setting. Open Android's settings and choose andvari for passkeys.",
+            Placeholder.PASSKEYS_BELOW_14 to "Passkeys you saved on other devices show on their logins here, and you can remove them. To sign in with a passkey from andvari, this phone needs Android 14 or later.",
+            Placeholder.ITEM_PASSKEY_NOT_USABLE to "You can't sign in with this passkey.",
             Placeholder.PASSKEYS_TESTING to "Passkeys: on for testing",
         )
         for ((p, words) in approved) assertEquals(words, p.words, p.name)

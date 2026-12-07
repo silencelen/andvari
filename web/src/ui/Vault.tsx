@@ -1123,7 +1123,7 @@ function useStillShown(): boolean {
 }
 
 /** The import's destination is no longer one the person holds (it went while the panel was open, or the pick raced it). */
-const DESTINATION_GONE = "That vault isn't available any more — it may have been removed. Pick another destination.";
+const DESTINATION_GONE = "That vault isn't available anymore — it may have been removed. Pick another destination.";
 
 /** Whether two reads of the list hand out the same items, in the same order (the store keeps an unchanged item's object). */
 function sameItems(a: readonly VaultItem[], b: readonly VaultItem[]): boolean {

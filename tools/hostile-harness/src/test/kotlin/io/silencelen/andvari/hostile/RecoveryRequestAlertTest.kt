@@ -42,7 +42,7 @@ class RecoveryRequestAlertTest {
         val state = MemoryDeviceState()
         val engine = AppEngine(AppPlatform.ANDROID, "Phone", dialingTransport(state, server.httpFor(proxy.dial(tag)), AppPlatform.ANDROID), state, MemoryDeviceState(),
             crypto, server::now, baked = null, storeBuild = false, stores = null, main = Dispatchers.Unconfined, work = Dispatchers.IO)
-        return EngineAppApi(engine).also {
+        return kept(EngineAppApi(engine)).also {
             it.linksFlow.answersPollMs = Long.MAX_VALUE
             it.start()
         }

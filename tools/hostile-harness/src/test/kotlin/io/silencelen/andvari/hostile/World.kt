@@ -9,6 +9,7 @@ import io.silencelen.andvari.cli.e2e.accept
 import io.silencelen.andvari.cli.e2e.connect
 import io.silencelen.andvari.cli.e2e.ok
 import io.silencelen.andvari.cli.e2e.synced
+import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.client.items.ItemFailure
 import io.silencelen.andvari.core.client.items.ItemRefusal
 import io.silencelen.andvari.core.client.log.LogAction
@@ -144,6 +145,19 @@ class World(
         result
     }
 
+    private val stops = ArrayList<() -> Unit>()
+
+    /**
+     * Hands this world a client started for it that has work of its own (an app engine's scope with its polls and its
+     * bell, a model's thread): [stop] runs when the world closes, before its proxy and its server close.
+     */
+    fun onClose(stop: () -> Unit) {
+        synchronized(stops) { stops += stop }
+    }
+
+    /** [app], an engine started for this world, is closed when the world closes ([onClose]). Answers [app]. */
+    fun <T : AppApi> kept(app: T): T = app.also { onClose { it.close() } }
+
     private val others = ArrayList<World>()
 
     /**
@@ -158,7 +172,14 @@ class World(
     fun realAnswer(route: WireRoute, tag: String): io.silencelen.andvari.hostile.proxy.Resp =
         proxy.last(route, tag)?.upstream ?: error("$tag sent no $route that reached the real server")
 
+    /**
+     * The clients started for this world stop first ([onClose], the newest first), each by itself so that one that fails
+     * to stop keeps no other running; then the other instances, the proxy and the server. A client left running would go
+     * on dialing its listener's port after the world is gone, and the system can give that port to a listener of a later
+     * world, where its requests would be counted as that world's.
+     */
     override fun close() {
+        synchronized(stops) { stops.toList() }.asReversed().forEach { runCatching { it() } }
         synchronized(others) { others.toList() }.forEach { runCatching { it.close() } }
         proxy.close()
         server.close()

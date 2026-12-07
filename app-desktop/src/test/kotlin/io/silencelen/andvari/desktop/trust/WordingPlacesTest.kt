@@ -101,7 +101,7 @@ class WordingPlacesTest {
     // ---- comparing codes ----
 
     private val matched = "The codes match."
-    private val notSaved = "The codes match, but your account couldn't be updated, so your other devices still show this person as not compared. Try again."
+    private val notSaved = "The codes match, but andvari couldn't record it in your account, so your other devices don't know yet. Try again."
 
     /** What the comparison shows: its screen's line for a match, and what the last entry answered. */
     private fun compareShows(api: FakeDesktopAppApi, m: TrustModel): List<String> =
@@ -160,7 +160,7 @@ class WordingPlacesTest {
         assertEquals(Placeholder.PASSWORD_CHANGED, PASSWORD_CHANGED_LINES.first())
         // The approved two lines together, the change itself first, then what opens this computer's copy now.
         assertEquals(
-            "Your master password is changed. andvari on this device opens with the new master password from now on. The old one no longer opens it.",
+            "Your master password is changed. From now on, andvari on this device opens with the new master password, not the old one.",
             shown(Placeholder.PASSWORD_CHANGED),
         )
         for (p in PASSWORD_CHANGED_LINES) approved(p)

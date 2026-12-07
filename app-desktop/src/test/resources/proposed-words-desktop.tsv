@@ -9,7 +9,7 @@ CREATE_AS_OPERATOR	This account becomes the operator of {0}.
 KIT_PRINT_STOPPED_BY_LOCK	andvari locked while your kit was being printed, so the print was stopped: at most part of a page came out. Check the list of print jobs for a copy left behind.
 UPDATE_REQUIRED	This server needs a newer version of andvari. You have version {0}. Update andvari to keep using it. Until then, what's on this device stays readable: you can read it and fill from it, but not change it.
 MOVE_NOT_FINISHED_AGAIN	andvari tried again, but the data on this device still hasn't moved to the new address. Try again later.
-CONNECTION_NOT_MADE_SPENT	Your account was made, but the connection with {0} wasn't: their link can't be used any more. Ask {0} for a new one.
+CONNECTION_NOT_MADE_SPENT	Your account was made, but the connection with {0} wasn't: their link can't be used anymore. Ask {0} for a new one.
 ITEM_COPY_USERNAME	Copy username
 ITEM_REVEAL	Show
 ITEM_HIDE	Hide
@@ -65,12 +65,12 @@ OP_POLICY_KDF_MEM_NOT_KIB	The memory for the master password's hashing takes a m
 OP_ESCROW_NOT_SAVED	The recovery copy couldn't be saved there, and it can't be offered again. Download a new one: as with every download, the account is emailed.
 OP_AUDIT_REFRESH_GRACE	Sign-in used again within a minute
 OP_ROTATION_REFUSED_EITHER	The rotation statement doesn't check out against the current recovery key, or it leads to another key than the fingerprint you typed. Nothing was changed.
-OP_REMOVE_REQUESTS_STOP	Requests for help made before can't be answered any more: the person's device stops each one the next time it looks, during the 7-day wait too.
+OP_REMOVE_REQUESTS_STOP	Requests for help made before can't be answered anymore: the person's device stops each one the next time it looks, during the 7-day wait too.
 OP_DEVICE_LIVE	Signed in · added {0} · last seen {1} · andvari {2} · {3}
 OP_DEVICE_NOT_LIVE	Signed out · added {0} · last seen {1} · andvari {2} · {3}
 OP_FULFIL	Send the answer for {0}
 OP_FULFIL_AGAIN	Upload another answer for {0}. It replaces the one uploaded before.
-STRENGTH_TOO_WEAK	Too weak for a master password ({0}) — mix length with upper/lower case, digits, or symbols.
+STRENGTH_TOO_WEAK	Too weak for a master password ({0}). Make it longer, or mix upper- and lower-case letters, digits and symbols.
 STRENGTH_WEAKER_THAN_IT_LOOKS	strength: {0} — weaker than it looks
 STRENGTH_LABEL	strength: {0}
 STRENGTH_NON_ASCII	contains non-ASCII characters — fine here, but they can be hard to type on some devices; make sure you can reproduce it

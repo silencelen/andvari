@@ -1,7 +1,7 @@
 value	words
 QuickEnrolResult.NOT_AVAILABLE	This device has no fingerprint or face unlock that andvari can use. A screen lock code isn't enough.
 QuickUnlockResult.USE_PASSWORD	Enter your master password. Quick unlock needs it this time.
-QuickUnlockResult.TURNED_OFF	Quick unlock is off, because the fingerprints or face on this device changed. You can turn it on again in Settings.
+QuickUnlockResult.TURNED_OFF	Quick unlock is off because the fingerprints or face on this device changed. You can turn it back on in Settings.
 QuickUnlockResult.SERVER_BLOCKED	andvari can't use what this device has saved about this server, so it didn't open your vault. Nothing was sent.
 QuickUnlockResult.IDENTITY_FAULT	andvari couldn't confirm your account's security details, so it didn't open your vault and turned quick unlock off on this device. Unlock with your master password. If that fails the same way, the server may be misbehaving: ask the server's admin what changed.
 VaultUnlockResult.WRONG_PASSWORD	That master password isn't right.

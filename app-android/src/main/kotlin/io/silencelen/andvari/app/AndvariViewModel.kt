@@ -2515,7 +2515,7 @@ class AndvariViewModel(
         // held vaults, but a sync-time removal can race the tap — never re-plan against
         // a vault we no longer hold (it would plan as if the vault were empty).
         if (eng.vaultInfos().none { it.vaultId == vaultId }) {
-            importReject("That vault isn’t available any more — sync and try the import again.")
+            importReject("That vault isn’t available anymore — sync and try the import again.")
             return
         }
         _ui.value = _ui.value.copy(importBusy = true, importError = null)

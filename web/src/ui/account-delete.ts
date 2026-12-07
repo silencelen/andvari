@@ -229,7 +229,7 @@ export const SESSION_ENDED_OUTCOME_UNKNOWN =
  *  offline copy, its settings here) but keeps which account the address is and that account's key, so that the account,
  *  if it still exists, is known again at a sign-in; or sign in to check. */
 export const DELETION_MOST_LIKELY_DONE =
-  "Your session ended while your account was being deleted, and the server's answer never came, so the deletion most likely went through. This browser can forget the account here: its sign-in, its offline copy and its settings. It keeps only which account this address belongs to, and how to recognise that account, so that if it still exists, andvari knows it again when you sign in. Or sign in to check: if your account still exists, you can.";
+  "Your session ended while your account was being deleted, and the server's answer never came, so the deletion most likely went through. This browser can forget the account here: its sign-in, its offline copy and its settings. It keeps only which account this address belongs to, and how to recognize that account, so that if it still exists, andvari knows it again when you sign in. Or sign in to check: if your account still exists, you can.";
 
 export type DeletionOutcome =
   | { kind: "deleted"; deletedAt: number }

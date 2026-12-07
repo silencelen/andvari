@@ -130,7 +130,7 @@ internal object IphoneDeletionRows {
      * Android's confirmation, in its order: the line that asks for the account's address, with that address as the page
      * draws it; the address field; the master password field, of the hidden kind; the code field while [codeDrawn]
      * (the plan needs the code, or an answer asked for it); while the deletion is under way the quiet line that it runs,
-     * or that it is retrying by itself; the answer said in the deletion's section; and the delete press in Android's main
+     * or that it is retrying by itself; the answer said in the deletion's section; and the delete press, in the danger
      * look. The press sends the fields it names and the form draws it off while one of them is empty. Its run ends when
      * the work of the press ends, whatever the end: the password field forgets its text every time, the code field after
      * an answer, the address stays. The model decides at the press whether anything is asked
@@ -160,7 +160,7 @@ internal object IphoneDeletionRows {
         said?.let { rows += IphoneRow.Line(SAID, it, IphoneLineLook.ERROR) }
         val sent = if (codeDrawn) listOf(ADDRESS, MASTER, CODE) else listOf(ADDRESS, MASTER)
         val enabled = !appBusy && !contentBusy && !underWay && !screen.retrying
-        rows += form.press(DELETE, IphoneSentences.placeholder(IphonePlaceholder.DELETE_ACCOUNT), null, IphonePressStyle.MAIN, enabled, underWay, sent) { texts, run ->
+        rows += form.press(DELETE, IphoneSentences.placeholder(IphonePlaceholder.DELETE_ACCOUNT), null, IphonePressStyle.DANGER, enabled, underWay, sent) { texts, run ->
             val code = if (codeDrawn) texts[CODE].orEmpty() else null
             actions.deleteAccount(texts[ADDRESS].orEmpty(), texts[MASTER].orEmpty(), code) { answer ->
                 run.end(if (answer != null) listOf(MASTER, CODE) else listOf(MASTER), false)

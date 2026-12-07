@@ -9,14 +9,14 @@ OP_DELETE_WHY_30_DAYS	It has been disabled for at least 30 days.
 OP_DELETE_WHY_UNDER_AGE	The person is under the minimum age.
 OP_DELETE_UNDER_AGE_DETAIL	This lifts the 30-day wait and nothing else: the account must already be disabled.
 OP_CARD_MOVE	Move {0} to a new address
-TROUBLE_STALE	That screen changed before andvari could act on it, so nothing was done. Try again.
+TROUBLE_STALE	That screen changed before andvari could act. Try again.
 TROUBLE_FAILED	That didn't work. Try again later.
 OPERATOR_HELP_CODE_NEEDED	If your account uses admin recovery, an email with a 6-digit code is on its way. Enter it here.
 OPERATOR_HELP_HOLDING	Your request is in its wait. Until it ends, your signed-in devices can cancel it.
 OPERATOR_HELP_AWAITING_OPERATOR	The wait is over. The server's admin will contact you. Read them the code above.
 OPERATOR_HELP_EXPIRED	This request has expired. You can ask again.
-OPERATOR_HELP_DID_NOT_CHECK_OUT	The server's admin's answer didn't pass andvari's checks, so nothing was changed. Ask the server's admin what happened.
-SIGNED_OUT_BY_SERVER	The server signed this device out. Your master password still opens the copy on this device, to read only. Sign in again to sync and make changes.
+OPERATOR_HELP_DID_NOT_CHECK_OUT	The admin's answer didn't check out, so nothing changed. Ask the server's admin what happened.
+SIGNED_OUT_BY_SERVER	The server signed this device out. Your master password still opens the copy here, read-only. Sign in again to sync and make changes.
 SIGNED_OUT_BY_SERVER_OPEN	The server signed this device out. You're reading the copy on this device: nothing is sent, and nothing can be changed. Sign in again to sync and make changes.
 VAULT_OFFER_TO_YOU	You've been asked to become this vault's owner. As its owner you would manage its members, and only you could rename it, hand it over or delete it.
 KEEP_NO_KEY_STORE	This computer has no key store andvari can use to protect your kept sign-in.

@@ -2,7 +2,7 @@ OPERATOR_HELD_REMOVE_LOSES	This deletes this phone's copy of {0}. {1} changes on
 MOVE_STOPPED	The move didn't finish: {2} of {3} items are copied into “{0}”, and everything is still in “{1}”. Move everything again to carry on.
 MOVE_UNFINISHED	The move out of “{0}” into “{1}” didn't finish, and everything is still in “{0}”. Move everything again to carry on.
 MOVE_DISCARD_UNCONFIRMED	The move didn't finish: the new vault an earlier try made holds only copies and the server hasn't confirmed its deletion, but everything is still in “{1}”. Move everything again to carry on.
-MOVE_KEPT_SOURCE_STAYS	andvari can't confirm what's in the old vault is genuine, so it stays as it is. Remove it from this device when you're done.
+MOVE_KEPT_SOURCE_STAYS	andvari can't verify what's in the old vault, so it stays as it is. Remove it from this device when you're done.
 MOVE_KEPT_NOT_ADDED	Some people can't be added to the new vault from this device, so the old vault is kept, and they can still open it. Connect with them here first.
 LOCK_CUT_COPY	andvari locked while copying the items of “{0}” into “{1}”. At least {2} of {3} were copied, and maybe a few more. Copy them again for the rest: andvari copies only what isn't there yet. An item that changed after it was copied may end up twice, the newer version beside the older.
 LOCK_CUT_MOVE	andvari locked while “{0}” was being moved into “{1}”, so the move may not have finished. Check both vaults, and move it again if it's still where it was.
@@ -48,8 +48,8 @@ RECOVERY_COMMITTED_ANOTHER_ACCOUNT_KEPT	Your new master password is set, and you
 DEVICE_LINK_CODE_REFUSED_LINK_STAYS	That two-step code didn't work, and the link is still open. Enter your master password and the current code again.
 LINK_PROOF_REFUSED_TYPE_CURRENT	The server didn't take this master password, although it opens this device's copy: the password may have been changed on another device since this device last opened the account. The link is still open, so enter the account's current master password, and if it hasn't been changed, tell the server's admin.
 KIT_REGISTERED_OPERATOR_ACCOUNT_HELD	Your account was made: save this recovery kit now. This device holds its server's admin account, so the new account opens here only once that account is removed from this device. Signing it out isn't enough.
-IMPORT_DONE_LISTED_LATER	Added {0} items to “{1}”. Don't import the file again before they show after the next sync, or they're added twice. Then delete the CSV file: it holds your passwords in plain text.
-IMPORT_DONE_LISTED_LATER_ONE	Added 1 item to “{0}”. Don't import the file again before it shows after the next sync, or it's added twice. Then delete the CSV file: it holds your passwords in plain text.
+IMPORT_DONE_LISTED_LATER	Added {0} items to “{1}”. They show after the next sync, so don't import the file again before then. Then delete the CSV file: it holds your passwords in plain text.
+IMPORT_DONE_LISTED_LATER_ONE	Added 1 item to “{0}”. It shows after the next sync, so don't import the file again before then. Then delete the CSV file: it holds your passwords in plain text.
 RECOVERY_COMMITTED_NOT_OPENED	Your new master password is set, and your old recovery kit no longer works. The server's answer didn't open the account on this device, so this device keeps nothing of it and no new kit could be shown: sign in with the new master password, and andvari then shows you a new kit to save.
 KIT_IDLE_WARNING	In 30 seconds andvari locks and hides this kit. Tap, click or press a key to keep it here.
 KEPT_SAVE_LATER_SIGN_IN	“{0}” hasn't been saved with its files yet. andvari will try again after you sign in.
@@ -81,7 +81,7 @@ POLICY_COPY_REMOVED_NOTHING_LOST	{1} doesn't allow a saved copy of your vault on
 POLICY_COPY_REMOVED_NONE_KNOWN_LOST	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. No change that hadn't synced is known to be lost.
 VAULT_CLOSED_DELETION_MAY_BE_WAITING	A change to this vault is waiting for the server, and andvari can't tell whether it's the vault's deletion. Until its move is finished, nothing can be added or changed in it here. You can still copy items out.
 TRASH_LIST_INCOMPLETE	andvari couldn't load the whole trash from the server, so it isn't shown. Try again later, and tell the server's admin if it keeps happening.
-PEOPLE_BODY_OPERATOR_UNKNOWN	You signed in without linking from another device, so andvari can't yet tell whether this list is current. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Anyone who can act as your account could: a page from a dishonest server while you used andvari on the web, or the server's admin, if you chose admin recovery. Untick anyone you don't recognise.
+PEOPLE_BODY_OPERATOR_UNKNOWN	You signed in without linking from another device, so andvari can't yet confirm this list. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Someone acting as your account could: a dishonest server's page while you used andvari on the web, or the server's admin, if you chose admin recovery. Untick anyone you don't recognize.
 DELETION_UNKNOWN_FORGET_UNSENT	{0} changes on this device haven't synced yet. If you continue, they're lost.
 DELETION_UNKNOWN_FORGET_ONE_UNSENT	1 change on this device hasn't synced yet. If you continue, it's lost.
 DELETION_UNKNOWN_FORGET_UNSENT_CANNOT_TELL	andvari can't tell whether changes on this device have synced. If you continue, any that haven't are lost.
@@ -109,7 +109,7 @@ REMADE_ACCOUNT_CONFIRM_SHARED_UNSENT	{1} changes to shared vaults made on this d
 REMADE_ACCOUNT_CONFIRM_SHARED_ONE_UNSENT	1 change to a shared vault made on this device under the old account never synced. Forgetting deletes it, and it's lost.
 REMADE_ACCOUNT_CONFIRM_SHARED_CANNOT_TELL	Forgetting deletes the changes to shared vaults made on this device under the old account. andvari can't tell whether they synced: any that didn't are lost.
 MOVE_HALF_MADE_FROZEN	andvari found a problem with “{0}”, the new vault an earlier try of this move made, so it's read-only on this device. andvari didn't delete it and sends nothing of it from here. It stays a vault of its own, with everyone who has it, and this move made a new one.
-VAULT_DELETED_NO_DAY	Deleted. Its owner can restore it for a while: their list of deleted vaults shows until when.
+VAULT_DELETED_NO_DAY	Deleted. Its owner can restore it for a while.
 MOVE_OLD_VAULT_FROZEN	The move didn't finish: andvari found a problem with “{1}”, so it's read-only on this device and andvari won't delete it. The {2} items copied into “{0}” stay there.
 MOVE_OTHER_CHANGE_WAITING	The move didn't finish: a change you made on this device to “{1}” or to the new vault an earlier try made is waiting to be sent (if it's your deletion of that vault, it waits for your answer). Everything is still in “{1}”. Once that's settled, move everything again to carry on.
 REMADE_ACCOUNT_FORGET_ADDRESS_NOW_SERVED	Nothing was forgotten. There's no old account to forget. Try again to go on.
@@ -117,8 +117,8 @@ RECOVERY_REQUEST_DETAILS	Asked on {0}, from a device the server says is {1}. The
 RECOVERY_REQUEST_ANSWERED	The server's admin has already answered this request, so whoever made it can set a new master password now. If it wasn't you, cancel it now.
 RECOVERY_REQUEST_HOLD_CUT_SHORT	The server says this request's wait ends sooner than the 7 days every request must wait. If it wasn't you, cancel it and tell your admin.
 RECOVERY_REQUEST_UNREADABLE	The server says someone asked its admin to reset this account, but this device couldn't read the request. Open Settings → Recovery to see it and cancel it, and tell the server's admin.
-RECOVERY_REQUESTS_NOT_READ	This device couldn't read the requests asking the server's admin to reset this account, so an empty list here doesn't mean nobody asked. Try again.
-RECOVERY_REQUEST_CANCEL_NOT_TAKEN	The server said this request was cancelled, but it still lists it. Try again, and tell the server's admin.
+RECOVERY_REQUESTS_NOT_READ	This device couldn't load the reset requests for this account, so an empty list doesn't mean nobody asked. Try again.
+RECOVERY_REQUEST_CANCEL_NOT_TAKEN	The server said this request was canceled, but it still lists it. Try again, and tell the server's admin.
 ASSIST_ANSWER_REPLACED	The answer on the server isn't the one this device opened. The server's admin needs to upload it again. This request is kept, so you don't need to start again.
 WAITING_DELETE_ASK	Delete {0} now, or keep it? Deleting it removes the vault for everyone in it, with anything saved in it since. Keeping it withdraws the deletion.
 WAITING_KEPT_NOT_DELETED	You kept the vault. The deletion is withdrawn, and it won't be made.
@@ -165,15 +165,15 @@ OPERATOR_HELD_REMOVE_UNKNOWN	This deletes this phone's copy of {0}. This phone c
 MOVE_DELETE_WAITING	The move out of “{0}” into “{1}” didn't finish. “{0}” can't be changed until it does, and its deletion, which is waiting for the server, can't be taken back. Choose Finish the move to carry on.
 MOVE_DELETE_UNCONFIRMED	The move didn't finish: {2} items are in “{0}” and its members are added, but the server hasn't confirmed the deletion of “{1}”, which can't be changed now or taken back. Choose Finish the move to carry on.
 MOVE_STORED_OUTSIDE_NOTHING_LATE	The move into “{1}” didn't finish because the server deleted “{0}” first. Everything this device had of “{0}” is already in “{1}”, but anything another member added that this device never received can't be saved here.
-ASSIST_REQUEST_CANCELLED	This request was cancelled because your master password or recovery setting changed, the account was recovered, or the server's admin ended it. If you still need help, ask again.
+ASSIST_REQUEST_CANCELLED	This request was canceled because your master password or recovery setting changed, the account was recovered, or the server's admin ended it. If you still need help, ask again.
 KIT_WIPED_AFTER_RECOVERY	Your recovery kit was hidden to keep it safe, and your old kit no longer works. Sign in with your new master password and andvari will make you a new one.
 KIT_WIPED_AFTER_REGISTRATION	Your account was made, but your recovery kit was hidden to keep it safe. Sign in and andvari will offer you a new one.
 KIT_WIPED_AFTER_RECOVERY_NOT_HERE	Your recovery kit was hidden to keep it safe, and your old kit no longer works. The next time you sign in with your new master password, andvari will make you a new one. This device can't sign in to it now: the line below says why.
 ASSIST_ANOTHER_ACCOUNT_KEPT	andvari can't use the admin's answer while this device keeps another account. Nothing was changed, and your request is kept. Sign out of it first (it says how many changes haven't synced, and they're lost), then look again.
 RECOVERY_COMMITTED_OPERATOR_ACCOUNT_HELD	Your new master password is set, and your old recovery kit no longer works: save this kit now. This device holds the server's admin account, so it didn't open this account. Remove the admin account from this device first, then sign in with the new password.
-SIGN_IN_REFUSED_AFTER_CODE	The server didn't take the two-step code: most likely it was wrong or already used, though the server answers a wrong master password the same way. Try again with a new code.
+SIGN_IN_REFUSED_AFTER_CODE	That two-step code didn't work. It was probably wrong or already used. Try again with a new code.
 IDENTITY_FAULT_ADDRESS_KNOWN	andvari couldn't confirm your account's security details with this server, so nothing was changed on this device. Ask the server's admin what changed.
-SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE	andvari couldn't confirm your account's security details with this server, so nothing on this device was changed. Ask the server's admin what changed. If you're sure the server is right, remove this device's copy: removing it says first how many changes haven't synced, and they're lost.
+SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE	This server's security details for your account don't match what this device knows, so nothing was opened or changed. Ask the server's admin what changed. If you're sure the server is right, sign out here and sign in again. Sign-out shows first how many unsent changes would be lost.
 KEPT_SAVE_GIVEN_UP_EDIT	Your changes to “{0}” and the {2} added with them couldn't be saved. {1} Make them again if you still need them.
 KIT_WIPED_UNSEEN_AFTER_RECOVERY	Your new master password is set, and your old recovery kit no longer works, but the new kit was hidden before you saw it. Sign in with your new master password and andvari shows you a new kit.
 REMADE_ACCOUNT_FORGET_ACCOUNT_OPEN	Nothing was forgotten: this device still keeps the old account, or holds it as its server's admin account. Sign out of it first, or remove it from this device if it's the admin account, then try again.
@@ -193,17 +193,17 @@ WAITING_DELETE_REFUSED_CANNOT_TELL	The server didn't accept the deletion this ti
 MOVE_FROZEN_CLOSE	The move didn't finish: “{1}” can't be changed on this device. Closing it leaves both vaults as they are: the {2} items copied are in “{0}”, “{1}” keeps what it held, and nothing more is moved or deleted.
 RESTORED_EXPORT_NOTE	andvari stopped using this server on this device, so this export is this device's copy as it is now, with changes the server may no longer have. Attached files it would have to fetch from the server aren't included.
 WAITING_SENT_PLACE_READ_FIRST	Your change to this vault couldn't be saved yet: an earlier change may already have gone through, and andvari has to check first. Make this one again later.
-ASSIST_REQUEST_ENDED	This request was ended: one of the account's signed-in devices cancelled it, its master password or recovery setting changed, or the server's admin ended it. If that wasn't you, tell the server's admin. You can ask again.
+ASSIST_REQUEST_ENDED	This request was ended: one of the account's signed-in devices canceled it, its master password or recovery setting changed, or the server's admin ended it. If that wasn't you, tell the server's admin. You can ask again.
 WAITING_SENDING	Syncing…
 WAITING_OTHER_CHANGE_FIRST	Your change to this vault couldn't be saved: an earlier change you made on this device is still waiting to sync. Make it again once that has synced or been withdrawn.
 SPACE_SHORT_ITEMS_ONE_OVER_LIMIT_ONE	This didn't start: it would go 1 item over your account's limit of 1 item on this server. Delete items you no longer need, or ask the server's admin to raise the limit.
 SPACE_SHORT_ITEMS_LIMIT_ONE	This didn't start: it would go {1} items over your account's limit of 1 item on this server. Delete items you no longer need, or ask the server's admin to raise the limit.
 CARD_NOT_SERVED	andvari can't confirm this server is genuine right now, so it isn't sending it anything. Your copy on this device still opens: you can read it and back it up, and changes you make here wait on this device until andvari can confirm the server. andvari will try again by itself. If you won't use this server again, Forget this server is in Settings, under Server: it tells you first about changes that haven't synced.
 MOVE_STORED_OUTSIDE	The server deleted “{0}” before its move into “{1}” was finished. This device still has its copy, with changes that aren't in “{1}” yet: {2} added and {3} changed after the copy. Copy them now. Anything another member added that this device never received can't be saved here.
-DEVICES_REVOKE_DOES_NOT_WIPE	Signing out a device stops it syncing but doesn't wipe it. Once it's online again, it asks for your master password to open what's on it. Changes it hasn't sent stay there and go out only if it signs in again; a device that doesn't keep a copy between uses can lose them.
+DEVICES_REVOKE_DOES_NOT_WIPE	Signing out a device stops it syncing, but doesn't wipe it. Next time it's online, it needs your master password to open what's on it. Changes it hasn't sent stay there and go out only if it signs in again. A device that doesn't keep a copy between uses can lose them.
 SIGN_UP_CODE_LINE	If {0} can be used for a new account, a 6-digit code is on its way there. If you already have an account with it, you'll get an email that says so instead, at most one a day.
 KIT_RECOVER_SETS_PASSWORD	This sets a new master password for that account, signs it out on its other devices and turns off two-step sign-in. You'll save a new recovery kit afterwards.
-RESTORED_NOT_ASKED	andvari stopped using this server on this device before this was finished. After you sign out and sign in again, check whether it was done, and do it again if it wasn't.
+RESTORED_NOT_ASKED	andvari stopped using this server here before this was finished. Sign out and sign in again, then check whether it was done, and do it again if it wasn't.
 ContentCopy.PASSKEY_STAYS_MOVE	This login has a passkey, and passkeys stay in your personal vault, so it can't be moved to another vault. Keep it where it is, or add a new login for the same site in the other vault.
 ContentCopy.PASSKEY_STAYS_COPY	This login has a passkey, and passkeys stay in your personal vault, so it can't be copied to another vault. You can add a new login for the same site in the other vault.
 Duplicates.REFUSAL_PASSKEYS	These logins have different passkeys, so they can't be merged without losing one. Keep both, or mark them as not duplicates.

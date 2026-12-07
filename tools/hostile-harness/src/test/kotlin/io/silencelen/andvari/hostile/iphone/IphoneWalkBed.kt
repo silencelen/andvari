@@ -54,6 +54,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.lang.reflect.Modifier
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -198,7 +199,11 @@ class IphoneWalk(
 
     val m: IphoneTrustModel
 
+    private val closed = AtomicBoolean()
+
     init {
+        // A walk the test does not close (a failure before its `use` began) still ends with its world.
+        world.onClose { close() }
         engineApi.linksFlow.answersPollMs = Long.MAX_VALUE
         m = runBlocking(main) {
             engineApi.start()
@@ -364,8 +369,9 @@ class IphoneWalk(
         assertEquals(AppPhase.UNLOCKED, snapshot().phase)
     }
 
-    /** The model, the engine and the main thread end. */
+    /** The model, the engine and the main thread end; once, whether the test or the world closes the walk first. */
     override fun close() {
+        if (!closed.compareAndSet(false, true)) return
         runCatching { runBlocking(main) { m.close() } }
         runCatching { runBlocking(main) { engineApi.close() } }
         scope.cancel()

@@ -126,7 +126,7 @@ export const RECOVERY_REQUEST_HOLD_CUT_SHORT = "The server says this request's w
  * The shared code's `CopyKey.RECOVERY_REQUEST_CANCEL_NOT_TAKEN`, word for word: the phone's words as they stand, not yet put
  * to the owner for the browser. Under a request the server said it cancelled and still lists.
  */
-export const RECOVERY_REQUEST_CANCEL_NOT_TAKEN = "The server said this request was cancelled, but it still lists it. Try again, and tell the operator.";
+export const RECOVERY_REQUEST_CANCEL_NOT_TAKEN = "The server said this request was canceled, but it still lists it. Try again, and tell the server's admin.";
 /**
  * The shared code's `CopyKey.RECOVERY_REQUEST_WAS_ME`, word for word: the phone's words as they stand, not yet put to the
  * owner for the browser. The alert's second button, kept in this browser only.
@@ -149,19 +149,19 @@ export const RECOVERY_REQUESTS_NOT_READ = "The server says someone asked the ope
  * the server says it doesn't know this request, so nothing was cancelled; if it is still shown here, ask the operator
  * to stop it.
  */
-export const RECOVERY_CANCEL_REQUEST_UNKNOWN = "The server says it doesn't know this request, so nothing was cancelled. If it's still shown here, ask the operator to stop it.";
+export const RECOVERY_CANCEL_REQUEST_UNKNOWN = "The server says it doesn't know this request, so nothing was canceled. If it's still shown here, ask your admin to stop it.";
 /**
  * Approved wording: under the alert, after a Cancel refused as `bad_statement` (the server's 400 for the
  * signed statement, or this browser's own failure to sign it). Must say: this device's cancel was refused, so the request
  * wasn't cancelled; ask the operator to stop it.
  */
-export const RECOVERY_CANCEL_REFUSED = "andvari couldn't cancel this request from this browser, so it wasn't cancelled. Ask the operator to stop it.";
+export const RECOVERY_CANCEL_REFUSED = "andvari couldn't cancel this request from this browser, so it wasn't canceled. Ask the operator to stop it.";
 /**
  * Approved wording: under the alert, after a Cancel the server answered 426. Must say: this version of
  * andvari is too old for this server, so the request wasn't cancelled; load the page again to update andvari, then
  * cancel it.
  */
-export const RECOVERY_CANCEL_UPDATE_REQUIRED = "This version of andvari is too old for this server, so the request wasn't cancelled. Load this page again to update andvari, then cancel it.";
+export const RECOVERY_CANCEL_UPDATE_REQUIRED = "This version of andvari is too old for this server, so the request wasn't canceled. Load this page again to update andvari, then cancel it.";
 /**
  * CARD_RECORD_DAMAGED, title and body: this browser's pin record of the origin does not decode, and
  * (as core's engine shows its orphan) a kept session whose origin holds no pin record. {0} the origin. Two paragraphs,
@@ -187,7 +187,7 @@ export const GATE_KIND_NOT_NOW = "Not now";
 /** Core's CARD_MOVED_UPDATE: CARD_OTHER_ADDRESS says the baked public instance shows this in its place. */
 export const CARD_MOVED_UPDATE = "This server says it moved. Update andvari.";
 /** Approved wording: §4.4, the unlock card of a session the server ended, with the offline copy kept. */
-export const SESSION_ENDED_HELD = "The server signed this browser out. Your master password still opens the copy in this browser, to read only. Sign in again to sync and make changes.";
+export const SESSION_ENDED_HELD = "The server signed this browser out. Your master password still opens the copy in this browser, read-only. Sign in again to sync and make changes.";
 /**
  * Approved wording: a session this browser could not confirm (a refresh whose answer never came had no try left, spec 03 §2),
  * said where the session ends and on the card the person lands on. No server ended it, so it is never said as ended by
@@ -302,14 +302,14 @@ export const FORGET_KEEP = "Keep this server";
  * to it (open the copy in this browser with the button above, then export); the file holds the items, not their
  * attached files; forgetting this server then removes the copy from this browser; nothing is sent to the server.
  */
-export const FORGET_STOPPED_EXPORT_FIRST = "This browser's copy may hold saves the server no longer has. To keep them, make a backup file before you forget this server: open the copy in this browser with the button above, then export it. The file holds your items, but not their attached files. Forgetting this server then removes the copy from this browser. Nothing is sent to the server.";
+export const FORGET_STOPPED_EXPORT_FIRST = "This browser's copy may hold changes the server doesn't have. To keep them, open the copy above and export a backup before you forget this server. The backup doesn't include attached files. Forgetting then removes the copy from this browser.";
 /**
  * The first click of "Forget this server" on the fork card, where this browser keeps a session whose copy is NOT
  * stopped after a jump of the server's counter, and changes made here were not sent (or this browser can't tell). The
  * copy can be opened here read-only with the button above it. Followed by the count line. A stopped copy keeps
  * {@link FORGET_STOPPED_EXPORT_FIRST}.
  */
-export const FORGET_FORK_EXPORT_FIRST = "To keep your items as this browser has them, with most of the changes that haven't synced, open the copy with the button above and export a backup file before you forget this server. The file doesn't hold their attached files or edits to a vault you were removed from. Forgetting then removes the copy from this browser, and nothing is sent to the server.";
+export const FORGET_FORK_EXPORT_FIRST = "To keep most of the changes that haven't synced, open the copy above and export a backup first. It won't include attached files. Forgetting then removes the copy from this browser.";
 /**
  * Approved wording: the first click of "Forget this server" under a damaged record of the server, or a
  * kept session with no record of it, where this browser keeps a session whose copy stopped after a jump of the server's
@@ -435,7 +435,7 @@ export const KIT_RECOVER_SETS_PASSWORD = "This sets a new master password for th
 /** The field for a typed or pasted kit on the web (the web has no scanner). */
 export const KIT_PASTE_LABEL = "Your kit's text";
 /** The three tries are used up: the kit is shown again. */
-export const KIT_SHOWN_AGAIN = "Those groups don't match your kit, so here it is again. Check what you saved, then type the groups again.";
+export const KIT_SHOWN_AGAIN = "Those groups don't match your kit. Here it is again: check what you saved, then type the groups again.";
 /** A kit made for another server or another identity card than this one. */
 export const KIT_WRONG_SERVER = "This kit was made for a different server.";
 /** The kit was replaced (409 recovery_piece_stale). */
@@ -609,7 +609,7 @@ export const SAVE_COPY_REMOVAL_BLOCKED =
  * says what became of it.
  */
 export const SAVE_COPY_REMOVAL_HELD =
-  "This change wasn't made: this server's rules say this browser can't keep an offline copy, but andvari couldn't confirm this server is genuine, so the copy stays here, closed for changes. You can still read and copy what's here; once the server's confirmed, if its rules still say so, andvari sends what's waiting, removes the copy and tells you what happened to changes that hadn't synced.";
+  "This change wasn't made. Your server doesn't allow a copy in this browser, but andvari couldn't verify the server, so the copy stays here, read-only. Once the server checks out, and if its rules still say so, andvari sends what's waiting, removes the copy and tells you what happened.";
 
 /**
  * PLACEHOLDER: an answer whose size grows with the vault or a file (a sync, a file's upload or
@@ -617,7 +617,7 @@ export const SAVE_COPY_REMOVAL_HELD =
  * answering in the middle; what it was doing may or may not have been done; try again (it is not the person's password).
  */
 export const ANSWER_STALLED =
-  "The server stopped answering: nothing came from it for 30 seconds, so andvari stopped waiting. What was under way may or may not have been done. Try again in a moment.";
+  "The server stopped answering, so andvari can't tell whether this was done. Try again in a moment.";
 /**
  * PLACEHOLDER: an answer that is small by its nature took longer than its limit of one minute.
  * Must say: this took too long, so andvari stopped waiting; it may or may not have been done; try again.
@@ -651,7 +651,7 @@ export const DEVICES_TITLE = "Your devices";
 export const DEVICES_CURRENT = "This browser";
 export const DEVICES_REVOKE = "Sign this device out";
 /** PLACEHOLDER: {0} is the device's name as plain text (filled with the common `fill`). */
-export const DEVICES_REVOKE_CONFIRM = "Enter your master password to remove “{0}”. It will have to sign in again, and it will count as a new device.";
+export const DEVICES_REVOKE_CONFIRM = "Enter your master password to sign out “{0}”. It stops syncing and needs to sign in again as a new device. If it keeps a copy, changes it hasn't sent stay on it until then.";
 export const DEVICES_REVOKED = "The device was signed out.";
 /** PLACEHOLDER: the mark on a device that was removed (no longer live); it stays listed. */
 export const DEVICES_REMOVED_TAG = "Removed";
@@ -684,7 +684,7 @@ export const DEVICES_LAST_SEEN = "Last seen {0}";
 export const DEVICES_WRONG_PASSWORD = "That master password isn't right. Nothing was changed.";
 /** No clear answer to the revoke. */
 export const DEVICES_UNKNOWN = "andvari couldn't tell whether the device was signed out. Check the list again in a moment.";
-export const DEVICES_UNAVAILABLE = "Your devices couldn't be loaded or changed right now. Nothing changed.";
+export const DEVICES_UNAVAILABLE = "Your devices couldn't be loaded or changed right now.";
 /** PLACEHOLDER: after a revoke the server confirmed, the list could not be loaded again (the device WAS signed out). */
 export const DEVICES_RELOAD_FAILED = "The list couldn't be loaded again just now.";
 
@@ -698,7 +698,7 @@ export const ONE_TAP_TITLE = "People you've connected with";
  * on the web yet, so that clause is still to be wired.
  */
 export const ONE_TAP_BODY =
-  "You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web. Untick anyone you don't recognise.";
+  "You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web. Untick anyone you don't recognize.";
 export const ONE_TAP_CONFIRM = "Use these on this device";
 export const ONE_TAP_LATER = "Later";
 /** PLACEHOLDER: a contact made on another device, waiting for one tap here. `{name}` is plain text. §6.9 words it
@@ -720,7 +720,7 @@ export const SHARE_ASK_WAITING_ONE = "1 change you made in “{0}” before you 
 export const SHARE_ACCEPT = "Accept";
 export const SHARE_DECLINE = "Decline";
 /** An answer the account state could not record: nothing changed. */
-export const SHARE_NOT_RECORDED = "Your answer wasn't saved. Nothing changed. Try again.";
+export const SHARE_NOT_RECORDED = "Your answer wasn't saved. Try again.";
 /**
  * PLACEHOLDER: an answer to an incoming share whose write to the account state got no answer, an answer cut off, a 5xx
  * or an answer that is not the server's: it may be saved, and then the vault is adopted at the next sync. Must say what
@@ -866,7 +866,7 @@ export const POSTURE_TITLE = "Who can recover your account";
 /** The choice was saved (account state, mirror and escrow). */
 export const POSTURE_SAVED = "Saved.";
 /** The offer could not be made now (the card chain did not verify, the key did not match, or no answer). */
-export const POSTURE_UNAVAILABLE = "This server's recovery setting can't be checked right now, so it can't be changed here. Nothing changed.";
+export const POSTURE_UNAVAILABLE = "This server's recovery setting can't be checked right now, so it can't be changed here.";
 
 /**
  * The sign-in back-off's own sentence (Welcome's `rate_limited`, a placeholder there since sign-up), also for every action
@@ -952,7 +952,7 @@ export const LOG_LEAVE_FROZEN_REFUSED = "The server refused your leave. This vau
  * browser can no longer check this vault's history. Never that it is sent again, never "nothing changed".
  */
 export const LOG_LEAVE_FROZEN_UNKNOWN = "andvari can't tell whether the server took your leave. This browser can no longer check this vault's history.";
-export const LOG_HEAD_MOVED = "Someone else changed this vault at the same moment. Nothing changed. Try again.";
+export const LOG_HEAD_MOVED = "Someone else changed this vault at the same time, so your change wasn't made. Try again.";
 /** §3.3, the design's words: a vault change refused because this device's clock is ahead of the server's. */
 export const LOG_CLOCK_AHEAD ="Your device's clock is ahead. Set the correct time and try again.";
 /** A change still waiting to reach the server is held; nothing new is signed until it does. */
@@ -960,7 +960,7 @@ export const LOG_APPEND_PENDING = "An earlier change to this vault hasn't reache
 /** This change was signed but the server never answered: it is held and sent again, and is not shown as made. */
 export const LOG_NOT_STORED = "The server didn't confirm this change, so it isn't made yet. andvari sends it again the next time you unlock.";
 /** Any other refusal; {0} is the reason code. */
-export const LOG_NOT_TAKEN = "This change wasn't made ({0}). Nothing changed.";
+export const LOG_NOT_TAKEN = "This change wasn't made ({0}).";
 /**
  * PLACEHOLDER: a signed change to a shared vault whose outcome cannot be told (no answer, an answer cut off, a 5xx, an
  * answer that is not the server's). Must say: andvari can't tell whether the server stored it; it is sent again the next
@@ -1170,13 +1170,13 @@ export const ESCROW_SAVED = "Saved.";
 /** The Settings card that rotates the kit (spec 03 §12; §10 names the action, not the card). */
 export const KIT_ROTATE_TITLE = "Recovery kit";
 /** What rotating does. */
-export const KIT_ROTATE_BODY = "Make a new recovery kit if yours is lost or someone else may have seen it. Your current kit stops working as soon as the new one is made.";
+export const KIT_ROTATE_BODY = "Lost your kit, or think someone saw it? Make a new one. Your current kit stops working as soon as you do.";
 /** Approved wording: the master password typed to make a new kit is wrong (nothing was rotated). */
 export const KIT_ROTATE_WRONG_PASSWORD = "That master password isn't right. Nothing was changed.";
 /** Approved wording: the session ended before the new kit was made (nothing was rotated). */
 export const KIT_ROTATE_SESSION_ENDED = "You were signed out before the new kit was made. Sign in again, then make a new kit. Your current kit still works.";
 /** Approved wording: the rotation's outcome is not known (no answer, or a 5xx). */
-export const KIT_ROTATE_UNKNOWN = "The server didn't answer, so your old kit may already have stopped working. Make a new kit again, so you have one that works.";
+export const KIT_ROTATE_UNKNOWN = "The server didn't answer, so your old kit may already have stopped working. Make a new kit to be sure you have one that works.";
 /** The new kit was confirmed. */
 export const KIT_ROTATE_DONE = "Your new recovery kit is saved. The old one no longer works.";
 
@@ -1226,11 +1226,11 @@ export const IMPORT_DONE_SOME_REFUSED_ONE = "Added 1 item to {0}.";
 /** As IMPORT_DONE_SOME_REFUSED when the server took no row: {0} where they were to go. */
 export const IMPORT_DONE_NONE_ADDED = "No items were added to {0}.";
 /** Follows one of the three lines above: {0} the rows the server did not take (2 or more), {1} the file's name or "the CSV file". */
-export const IMPORT_REFUSED_ROWS = "The server didn't accept {0} rows, so they weren't added. Check them in {1} and add what you need by hand, then delete {1} and empty your trash.";
+export const IMPORT_REFUSED_ROWS = "The server didn't accept {0} rows. Add them by hand from {1} if you need them, then delete {1} and empty your trash.";
 /** As IMPORT_REFUSED_ROWS for exactly 1 row: {0} the file's name or "the CSV file". */
-export const IMPORT_REFUSED_ROWS_ONE = "The server didn't accept 1 row, so it wasn't added. Check it in {0} and add it by hand if you need it, then delete {0} and empty your trash.";
+export const IMPORT_REFUSED_ROWS_ONE = "The server didn't accept 1 row. Add it by hand from {0} if you need it, then delete {0} and empty your trash.";
 /** The intro over the names of the rows the server did not take, on the finished screen only. */
-export const IMPORT_REFUSED_BUCKET = "Not accepted by the server, so not imported:";
+export const IMPORT_REFUSED_BUCKET = "Not imported:";
 /** The session ended before two-factor sign-in was turned off (nothing changed). */
 export const TOTP_OFF_SESSION_ENDED = "Your session ended, so two-step sign-in is still on. Sign in again, then turn it off.";
 /** The two-factor card, when the session ended as two-step sign-in was being set up. */
@@ -1255,7 +1255,7 @@ export const ROSTER_MAY_BE_INCOMPLETE = "This list may be incomplete. An item me
 /** This browser holds no verified history for the vault yet, so it shows no members. */
 export const ROSTER_NONE = "andvari hasn't checked this vault's history yet, so it can't show who is in it.";
 /** The log does not verify now; the list is the last one this browser verified. */
-export const ROSTER_STALE = "This shared vault's history doesn't check out right now. These are the members andvari last checked.";
+export const ROSTER_STALE = "andvari can't verify this shared vault right now. These are the members it last verified.";
 /**
  * The status line of the members panel of a shared vault that is frozen in this browser because the server's record of it
  * contradicts itself; it shows in place of ROSTER_STALE and tells the person that andvari has stopped for good.
@@ -1366,7 +1366,7 @@ export const SAVE_OFFLINE_NO_COPY = "This wasn't saved. The server can't be reac
 /** The server can't be reached and the browser has not granted lasting storage, so a waiting change could be lost. */
 export const SAVE_OFFLINE_NOT_PERSISTENT = "This wasn't saved. The server can't be reached, and this browser hasn't allowed andvari to keep data for good, so a change waiting here could be lost. Try again once you're back online.";
 /** Files go up only while the server answers. */
-export const SAVE_OFFLINE_ATTACHMENTS = "This wasn't saved. Attachments can be added only while the server can be reached. Try again once you're back online, or save without the new attachment for now.";
+export const SAVE_OFFLINE_ATTACHMENTS = "This wasn't saved: attachments need a connection to the server. Try again when you're online, or save without the attachment for now.";
 /** After an anomaly the personal vault is named but its key isn't held here. */
 export const SAVE_VAULT_NOT_OPEN = "This wasn't saved. This browser can't open your personal vault right now. Choose a shared vault for this item, or lock and unlock to try again.";
 
@@ -1440,7 +1440,7 @@ export const CHECK_WHAT_YOU_COPY = "Items in this vault may have been changed by
 /** What the move does, on a vault in good standing. {0} the old vault's name. */
 export const MOVE_INTRO = "andvari makes a new vault with a new key, copies every item into it, adds the people below to it with the same role, and then deletes “{0}”. Each of them is asked to accept the new vault. Until the move ends, everything stays in “{0}” as well.";
 /** What the move does on a frozen or failed vault (§3.13, FS-R3). {0} the old vault's name. */
-export const MOVE_INTRO_STAYS = "andvari makes a new vault with a new key and copies every item into it. “{0}” stays as it is. This browser can't be sure its list of members is current, and it could include someone who was removed, so nobody is added unless you tick them.";
+export const MOVE_INTRO_STAYS = "andvari makes a new vault and copies every item into it. “{0}” stays as it is. This browser can't be sure who's still a member, so only the people you tick are added.";
 /** What does not move, on a vault in good standing. {0} the old vault's name. */
 export const MOVE_NOT_MOVED = "Only the items move. Items in the trash and earlier versions of items stay with “{0}”, and go when it is erased for good.";
 /** What does not move, on a frozen or failed vault, which stays. {0} the old vault's name. */
@@ -1458,7 +1458,7 @@ export const MOVE_KEEPS_OLD = "Because not everyone can be added from this brows
 /** The old vault kept because someone holds the new vault's key who isn't in the move. {0} the old vault's name. */
 export const MOVE_KEPT_MEMBERS_DIFFER = "Someone who isn't part of this move can open the new vault, so “{0}” won't be deleted.";
 /** Items changed in the old vault while the move ran. {0} the count ("1 item"), {1} the old vault's name. */
-export const MOVE_CHANGED_MEANWHILE = "{0} in “{1}” changed after it was copied, so “{1}” won't be deleted. Check the new vault against it, then delete “{1}” yourself.";
+export const MOVE_CHANGED_MEANWHILE = "{0} in “{1}” changed after being copied, so “{1}” wasn't deleted. Check the new vault, then delete “{1}” when you no longer need it.";
 /**
  * PLACEHOLDER: every check passed but the old vault's history moved on before its deletion was signed (a member left,
  * another change): nothing was signed, and no item count is said. {1} the old vault's name ({0} unused).
@@ -1592,7 +1592,7 @@ export const MOVE_DISCARD_UNREAD = "The new vault an earlier, stopped move made,
  * reads the vault again first and asks again only while it still holds nothing but those copies (otherwise it keeps it
  * and says so). {0} that vault's name. Must not say it asks again unconditionally.
  */
-export const MOVE_DISCARD_WAITING = "The new vault an earlier, stopped move made, “{0}”, holds only copies and someone who isn't part of this move can open it. andvari asked the server to delete it and has no confirmation yet. The next time you unlock, andvari checks it again and asks again only if it still holds nothing but that move's copies.";
+export const MOVE_DISCARD_WAITING = "andvari asked the server to delete “{0}”, a leftover from an earlier move that someone outside this move can open, and has no answer yet. At your next unlock it asks again, but only if the vault still holds nothing but copies.";
 /**
  * PLACEHOLDER (design §3.13): said after MOVE_DISCARD_KEPT, MOVE_DISCARD_UNREAD,
  * MOVE_DISCARD_WAITING or MOVE_DISCARD_FAILED when a move that leaves people out dealt with the half-made vault of an
@@ -1795,17 +1795,17 @@ export const MOVE_DONE_ALONE_BANNER = withoutLastSentence(MOVE_DONE_BANNER);
  * name, {1} the old name. Must point to the list of deleted vaults (the trash icon above); must not name a day. Its last
  * sentence is the one about the people added, as MOVE_DONE's.
  */
-export const MOVE_DONE_NO_DAY = "Everything is in “{0}” now. “{1}” is deleted, and you can restore it from your deleted vaults (the trash icon above), which show until when. The people you added are asked to accept “{0}”.";
+export const MOVE_DONE_NO_DAY = "Everything is in “{0}” now. “{1}” is deleted, and you can restore it from the trash icon above for a while. The people you added are asked to accept “{0}”.";
 /** PLACEHOLDER: MOVE_DONE_NO_DAY when the move added nobody: less its last sentence. Same slots. */
 export const MOVE_DONE_ALONE_NO_DAY = withoutLastSentence(MOVE_DONE_NO_DAY);
 /** PLACEHOLDER: MOVE_DONE_NO_DAY in the banner above every view: the restore place is named as Sharing's. Same slots. */
-export const MOVE_DONE_BANNER_NO_DAY = "Everything is in “{0}” now. “{1}” is deleted, and you can restore it from your deleted vaults in Sharing (the trash icon at its top), which show until when. The people you added are asked to accept “{0}”.";
+export const MOVE_DONE_BANNER_NO_DAY = "Everything is in “{0}” now. “{1}” is deleted, and you can restore it from Sharing (the trash icon) for a while. The people you added are asked to accept “{0}”.";
 /** PLACEHOLDER: MOVE_DONE_BANNER_NO_DAY when the move added nobody: less its last sentence. Same slots. */
 export const MOVE_DONE_ALONE_BANNER_NO_DAY = withoutLastSentence(MOVE_DONE_BANNER_NO_DAY);
 /** Done, the old vault kept. {0} the new name, {1} the old name. Followed by why. */
 export const MOVE_DONE_KEPT = "Everything this browser could copy is in “{0}” now. “{1}” is still there.";
 /** Why it was kept, for a frozen or failed vault. */
-export const MOVE_KEPT_STAYS = "Its history doesn't check out, so andvari leaves it as it is.";
+export const MOVE_KEPT_STAYS = "andvari can't verify what's in it, so it leaves it as it is.";
 
 /**
  * Approved wording: the server refused a recovery copy as a form it no longer stores (`escrow_wrong_form`), at sign-up, at the
@@ -1927,7 +1927,7 @@ export const CHANGE_NOT_STORED_UNDATED = "A master password change made in this 
  * account here first; a wrong password is found here and sends nothing), while this browser does not know the server's
  * keys to be other than its own. Never said as a wrong password, on every action that asks for the password again.
  */
-export const SERVER_REFUSED_PROOF = "The server didn't accept your master password, although it opened your account in this browser. That isn't a wrong password. Nothing changed. If it keeps happening, sign in again.";
+export const SERVER_REFUSED_PROOF = "The server didn't accept your master password, even though it opens your account in this browser. Your password is right. If this keeps happening, sign in again.";
 /**
  * PLACEHOLDER: an action that asks for the master password again, while a change of the master password made in this
  * browser has no answer and the server's keys could not be read to find out which password it holds: nothing was sent.
@@ -1942,7 +1942,7 @@ export const PASSWORD_CHANGE_NOT_CONFIRMED = "A change of your master password w
  * says the way out: ask whoever runs the server; and, if the person is sure, sign out of this
  * browser's copy (its Sign out, on the same card, says first how many changes were not sent) and sign in again.
  */
-export const SIGN_IN_KEYS_NOT_THIS_ACCOUNT = "The server's keys for this account aren't this account's keys as this browser knows them, so nothing was opened or changed here, and this browser's copy stays as it was. Ask the person who runs this server what changed. If you're sure the server is right, sign out of this browser's copy, then sign in again: Sign out first says how many changes made here weren't sent, and those are lost with the copy.";
+export const SIGN_IN_KEYS_NOT_THIS_ACCOUNT = "This server's security details for your account don't match what this browser knows, so nothing was opened or changed. Ask the server's admin what changed. If you're sure the server is right, sign out here and sign in again. Sign-out shows first how many unsent changes would be lost.";
 /**
  * The one line above every view after a sign-in over a copy of the same account (the same account key) that
  * the typed master password does not open: the copy now follows the server's keys. It goes at the next lock.

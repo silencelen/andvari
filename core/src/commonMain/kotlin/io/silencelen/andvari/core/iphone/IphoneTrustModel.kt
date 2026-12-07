@@ -218,6 +218,7 @@ class IphoneTrustModel(
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoLeaveAsk()
         letGoRoleAsk()
         memberNumbers.clear()
         // The numbers of the Links page's waiting shares were given in an opening of the content that goes.
@@ -2897,6 +2898,7 @@ class IphoneTrustModel(
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoLeaveAsk()
         letGoRoleAsk()
         // An ask of the page still awaited is answered to a page that is gone: its answer says nothing and empties nothing.
         sharingAsk?.left = true
@@ -4760,9 +4762,10 @@ class IphoneTrustModel(
 
     /**
      * Leave, on the Sharing page, the shared vault [vaultId] ([SharedVaultsApi.leaveVault]), as [vaultEndAnswering] asks
-     * it, only while that vault's row offers it ([IphoneSharingRows.leaveOffered]).
+     * it, only while that vault's row offers it ([IphoneSharingRows.leaveOffered]). Only the yes of the question before
+     * leaving asks it ([confirmLeaveVaultAnswering]): the press opens that question first ([leaveVault]).
      */
-    internal fun leaveVaultAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? =
+    private fun leaveVaultAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? =
         vaultEndAnswering(vaultId, IphoneSharingRows::leaveOffered, after) { vaults.leaveVault(it) }
 
     /**
@@ -4828,6 +4831,7 @@ class IphoneTrustModel(
             saveElsewhereAskFor = vaultId
             removeAskFor = null
             removeAskShownAtMs = null
+            letGoLeaveAsk()
             letGoRoleAsk()
             return null
         }
@@ -5054,7 +5058,7 @@ class IphoneTrustModel(
     /**
      * The press Remove from this device on the Sharing page: the engine is asked nothing. Only where the page stands alone
      * and nothing is busy ([sharingAlone]), no ask of the page runs, a row stands for [vaultId] and it offers the removal,
-     * the question before the removal opens for that vault, in place of any question before a copy, and its hold starts
+     * the question before the removal opens for that vault, in place of any question before a copy or before leaving, and its hold starts
      * anew ([removeAskHoldOver]). The copy goes only at the question's yes ([confirmRemoveFromThisDevice]): the copy this
      * device keeps can be the only one left, so one tap never drops it.
      */
@@ -5064,6 +5068,7 @@ class IphoneTrustModel(
         val row = sharingRowNow(vaultId) ?: return
         if (!row.canRemoveFromDevice) return
         saveElsewhereAskFor = null
+        letGoLeaveAsk()
         letGoRoleAsk()
         removeAskFor = vaultId
         removeAskShownAtMs = signOutHoldNow()
@@ -5156,6 +5161,92 @@ class IphoneTrustModel(
         removeAskShownAtMs = null
     }
 
+    /** The vault whose question before leaving it stands on the Sharing page, one at a time; null while none stands. */
+    private var leaveAskFor: String? = null
+
+    /** The model's clock as it read when [leaveAskFor]'s question was opened (lowered where the clock went back since). */
+    private var leaveAskShownAtMs: Long? = null
+
+    /**
+     * The press Leave this vault on the Sharing page: the engine is asked nothing. Only where the page stands alone and
+     * nothing is busy ([sharingAlone]), no ask of the page runs, a row stands for [vaultId] and it offers leaving
+     * ([IphoneSharingRows.leaveOffered]), the question before leaving opens for that vault, in place of any question
+     * before a copy or a removal, and its hold starts anew ([leaveAskHoldOver]). The leave is asked only at the
+     * question's yes ([confirmLeaveVaultAnswering]): leaving takes this account out of the vault on the server at once,
+     * and only the vault's owner can add it back, so one tap never leaves.
+     */
+    internal fun leaveVault(vaultId: String) {
+        if (sharingAsking()) return
+        sharingAlone() ?: return
+        val row = sharingRowNow(vaultId) ?: return
+        if (!IphoneSharingRows.leaveOffered(row)) return
+        saveElsewhereAskFor = null
+        removeAskFor = null
+        removeAskShownAtMs = null
+        letGoRoleAsk()
+        leaveAskFor = vaultId
+        leaveAskShownAtMs = signOutHoldNow()
+    }
+
+    /**
+     * The vault whose question before leaving stands, while it may: the Sharing page stands with no other page over it
+     * and the row that stands for that vault still offers leaving. Otherwise the question closes here, and null is
+     * answered.
+     */
+    internal fun leaveVaultAsked(): String? {
+        val vaultId = leaveAskFor ?: return null
+        val covered = itemFlow.value != null || adding != null || trashOpening != null || settingsFor != null || healthFor != null || importSourceIn() != null
+        val row = if (covered || !sharingOnShow()) null else sharingRowNow(vaultId)
+        if (row != null && IphoneSharingRows.leaveOffered(row)) return vaultId
+        letGoLeaveAsk()
+        return null
+    }
+
+    /**
+     * The question before leaving has been on show for at least [SIGN_OUT_SECOND_YES_HOLD_MS], counted from its opening,
+     * as [removeAskHoldOver] counts it, so the second touch of a double tap on the press never says yes. A clock that
+     * reads less than the note is not over, and the hold counts again from the lower reading.
+     */
+    private fun leaveAskHoldOver(): Boolean {
+        val since = leaveAskShownAtMs ?: return false
+        val t = signOutHoldNow()
+        if (t < since) {
+            leaveAskShownAtMs = t
+            return false
+        }
+        return t - since >= SIGN_OUT_SECOND_YES_HOLD_MS
+    }
+
+    /**
+     * The question's yes: [vaultId] is left as the press left it before the question came ([leaveVaultAnswering], with
+     * the row that stands in the snapshot now, once, by the road of every account's action), and the question closes as
+     * the leave is handed to the engine, so a second tap of the same yes asks nothing. Only while the question stands
+     * open for that vault ([leaveVaultAsked]), the page stands alone and nothing is busy ([sharingAlone]), no ask of the
+     * page runs, the row still offers leaving and the hold is over ([leaveAskHoldOver]); a yes inside the hold does
+     * nothing and leaves the question open. Null is answered wherever nothing is launched.
+     */
+    internal fun confirmLeaveVaultAnswering(vaultId: String, after: (VaultActionResult) -> Unit): Job? {
+        if (leaveVaultAsked() != vaultId) return null
+        if (sharingAsking()) return null
+        sharingAlone() ?: return null
+        val row = sharingRowNow(vaultId) ?: return null
+        if (!IphoneSharingRows.leaveOffered(row)) return null
+        if (!leaveAskHoldOver()) return null
+        letGoLeaveAsk()
+        return leaveVaultAnswering(vaultId, after)
+    }
+
+    /** The question's cancel: the question before leaving [vaultId] closes, and nothing is asked. */
+    internal fun cancelLeaveVault(vaultId: String) {
+        if (leaveAskFor == vaultId) letGoLeaveAsk()
+    }
+
+    /** The question before leaving closes, whichever vault it stood for, and its hold with it. */
+    private fun letGoLeaveAsk() {
+        leaveAskFor = null
+        leaveAskShownAtMs = null
+    }
+
     /**
      * A removal's yes may act on a row that would lose [standing] changes with its copy: no more than [said], the count
      * its question showed when the yes was drawn. A count of 0 or less is none, on either side.
@@ -5164,11 +5255,13 @@ class IphoneTrustModel(
 
     /**
      * Another page comes to stand over the Sharing page: the question before a removal closes, whichever vault it stood
-     * for, and its hold with it, so that no hold runs out unseen under that page. Nothing else changes.
+     * for, and its hold with it, so that no hold runs out unseen under that page; so does the question before leaving.
+     * Nothing else changes.
      */
     private fun closeRemoveAskUnderCover() {
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoLeaveAsk()
         letGoRoleAsk()
     }
 
@@ -5739,6 +5832,7 @@ class IphoneTrustModel(
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoLeaveAsk()
         letGoMemberRemoveAsk()
         roleAskFor = number
         roleAskNext = if (m.role == RoleInVault.READER) MemberRole.WRITER else MemberRole.READER
@@ -5842,6 +5936,7 @@ class IphoneTrustModel(
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoLeaveAsk()
         letGoRoleAsk()
         memberRemoveAskFor = number
         memberRemoveAskShownAtMs = signOutHoldNow()
@@ -6025,6 +6120,7 @@ class IphoneTrustModel(
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoLeaveAsk()
         letGoRoleAsk()
         offerAskFor = number
         offerAskShownAtMs = signOutHoldNow()
@@ -7419,7 +7515,8 @@ class IphoneTrustModel(
      * snapshot now for [vaultId], that very object, once, by the road of every account's action ([sharingRun]). Only
      * where the page stands alone and nothing is busy ([sharingAlone]), no ask of the page runs for this content, such a
      * row stands and [offered] still holds on it; where the vault went, or the role or the state changed so that the
-     * press is no longer offered, nothing is launched and null is answered. No question comes first, as on Android.
+     * press is no longer offered, nothing is launched and null is answered. No question comes first here, as on Android;
+     * a leave comes here only from the yes of its own question ([confirmLeaveVaultAnswering]).
      */
     private fun vaultEndAnswering(
         vaultId: String,
@@ -12053,6 +12150,7 @@ class IphoneTrustModel(
         saveElsewhereAskFor = null
         removeAskFor = null
         removeAskShownAtMs = null
+        letGoLeaveAsk()
         letGoRoleAsk()
         memberNumbers.clear()
         // The numbers of the Links page's waiting shares were given in an opening of the content that goes.
@@ -13484,6 +13582,7 @@ class IphoneTrustModel(
         contained { followCheckAccountOnShow(s) }
         contained { followSaveElsewhereAsk() }
         contained { removeFromThisDeviceAsked() }
+        contained { leaveVaultAsked() }
         contained { roleChangeAsked() }
         contained { memberRemoveAsked() }
         contained { renameOpen() }

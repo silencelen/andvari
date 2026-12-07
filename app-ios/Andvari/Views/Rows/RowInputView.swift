@@ -131,7 +131,8 @@ struct RowInputView: View {
     }
 
     /// The field of the input: for an input of many lines, the app's field for a secret of several lines, which lets
-    /// the keyboard learn nothing and whose return key makes a new line.
+    /// the keyboard learn nothing and whose return key makes a new line. A field of one line draws nothing inside
+    /// while it is empty and carries the row's label for VoiceOver only.
     @ViewBuilder
     private func field(id: String, hidden: Bool) -> some View {
         let keys = RowKeys(row.kind)
@@ -141,15 +142,13 @@ struct RowInputView: View {
             SecretTextEditor(text: text, monospaced: row.mono, identifier: id, label: RowNames.words(row.label))
                 .frame(minHeight: 96)
         } else if hidden {
-            SecureField(text: text, prompt: nil) {
-                words
-            }
-            .modifier(RowFieldLook(id: id, row: row, keys: keys, ctx: ctx, desk: desk))
+            SecureField("", text: text)
+                .accessibilityLabel(words)
+                .modifier(RowFieldLook(id: id, row: row, keys: keys, ctx: ctx, desk: desk))
         } else {
-            TextField(text: text, prompt: nil) {
-                words
-            }
-            .modifier(RowFieldLook(id: id, row: row, keys: keys, ctx: ctx, desk: desk))
+            TextField("", text: text)
+                .accessibilityLabel(words)
+                .modifier(RowFieldLook(id: id, row: row, keys: keys, ctx: ctx, desk: desk))
         }
     }
 

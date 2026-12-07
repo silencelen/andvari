@@ -43,10 +43,10 @@ class EnginePolicyWipeWaitLineTest {
     private val noAnswer = WireResult.NoAnswer(NoAnswerKind.TRANSPORT)
 
     private val heldLine =
-        "Your server's rules say this device can't keep a copy of your vault, but andvari couldn't confirm this server is genuine, so it hasn't removed the copy. You can read and copy what's here but can't change it; once the server's confirmed, if its rules still say so, andvari sends what's waiting here, removes the copy and tells you what happened to changes that hadn't synced."
+        "Your server doesn't allow a copy of your vault on devices, but andvari couldn't verify the server, so the copy stays here, read-only. Once the server checks out, and if its rules still say so, andvari sends what's waiting, removes the copy and tells you what happened."
 
     private val uncheckedLine =
-        "Your server's rules say this device can't keep a copy of your vault, but andvari couldn't finish checking with the server, so it hasn't removed the copy yet. You can read and copy what's here but can't change it, and andvari tries again the next time you open your vault."
+        "Your server doesn't allow a copy of your vault on devices, but andvari couldn't finish checking with the server, so the copy stays for now, read-only. andvari tries again next time you open your vault."
 
     private val heldRefusal =
         "This change wasn't made: your server's rules say this device can't keep a copy of your vault, but andvari couldn't confirm this server is genuine, so the copy stays here, closed for changes. You can still read and copy what's here."

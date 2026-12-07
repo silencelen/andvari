@@ -1,12 +1,12 @@
-NOTICE_SIGNED_OUT_BY_SERVER	The server signed this device out. That happens when this device is removed from your account, when your master password is changed or reset on another device, or when the server's admin turns your account off. To use your account here, sign in again.
+NOTICE_SIGNED_OUT_BY_SERVER	You were signed out on this device. This can happen when the device is removed from your account, when your master password is changed or reset on another device, when the server's admin turns your account off, or when the sign-in here has run out. Sign in again to carry on.
 NOTICE_OPERATOR_NEEDS_COMPUTER	This is the server's admin account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone.
 OPERATOR_ACCOUNT_REFUSED	This is the server's admin account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone.
-RECOVER_THERE	Recover at the address that checked out
+RECOVER_THERE	Recover at the verified address
 OPERATOR_KEY	Admin key
 SIGN_IN_KEYS_WAY_OUT	Ask the server's admin what changed. If you're sure the server is right, sign out and sign in again: signing out first says how many changes haven't synced, and they're lost.
 OPERATOR_HELP_CODE_NEEDED	If your account uses admin recovery, an email with a 6-digit code is on its way. Enter it here.
 OPERATOR_HELP_AWAITING_OPERATOR	The wait is over. The server's admin will contact you. Read them the code above.
-OPERATOR_HELP_DID_NOT_CHECK_OUT	The server's admin's answer didn't pass andvari's checks, so nothing was changed. Ask the server's admin what happened.
+OPERATOR_HELP_DID_NOT_CHECK_OUT	The admin's answer didn't check out, so nothing changed. Ask the server's admin what happened.
 SIGN_OUT_ALL_THE_SAME	Sign out anyway
 SWITCH_ALL_THE_SAME	Switch anyway
 ACCOUNT_ID_LINE	The same ID is on your recovery kit and in andvari's emails about this account, except the emails about a request for the admin's help.

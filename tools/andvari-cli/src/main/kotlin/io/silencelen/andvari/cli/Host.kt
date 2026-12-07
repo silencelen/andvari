@@ -1319,9 +1319,7 @@ fun linkWaitsLine(origin: String, r: Answered.Refusal): String = fill(LINK_WAITS
  * the first two sentences of [WRONG_CODE_AT_LINK], and what comes next. Draft text; final wording to come.
  * `{0}` is the server's address.
  */
-const val WRONG_CODE_LINK_STAYS = "The server at {0} didn't take the two-step code. It gives the same answer for a wrong code as " +
-    "for a wrong master password, but it had just asked for a code after this password, so most likely the code was wrong or " +
-    "already used. The link is still open: give the master password and the current code again."
+const val WRONG_CODE_LINK_STAYS = "The server at {0} didn't take the two-step code. It was probably wrong or already used. The link is still open: give the master password and the current code again."
 
 /**
  * A device link whose pickup the server refused for a master password that opens this device's copy of the account (the
@@ -1487,14 +1485,10 @@ fun fill(template: String, vararg args: Any): String =
  * know which it was; it knows only that the server had asked for a code after it was given this password, so it says what
  * that makes most likely and claims no more. `{0}` is the server's address.
  */
-const val WRONG_CODE_AT_LINK = "The server at {0} didn't take the two-step code. It gives the same answer for a wrong code as " +
-    "for a wrong master password, but it had just asked for a code after this password, so most likely the code was wrong or " +
-    "already used. Nothing was linked: start again with a new link from your other device and the current code."
+const val WRONG_CODE_AT_LINK = "The server at {0} didn't take the two-step code. It was probably wrong or already used. Nothing was linked: start again with a new link from your other device and the current code."
 
 /** The same at a sign-in ([WRONG_CODE_AT_LINK]). `{0}` is the server's address. */
-const val WRONG_CODE_AT_SIGN_IN = "The server at {0} didn't take the two-step code. It gives the same answer for a wrong code as " +
-    "for a wrong master password, but it had just asked for a code after this password, so most likely the code was wrong or " +
-    "already used. Not signed in: run the command again with the current code."
+const val WRONG_CODE_AT_SIGN_IN = "The server at {0} didn't take the two-step code. It was probably wrong or already used. You're not signed in: run the command again with the current code."
 
 /**
  * The device link's first exchange was answered, but with nothing this device could use (a body that is not the

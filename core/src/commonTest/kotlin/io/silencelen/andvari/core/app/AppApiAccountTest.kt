@@ -1460,7 +1460,7 @@ class AppApiAccountTest {
         assertEquals(DigitsResult.MISMATCH, typed)
         val ended = assertIs<DeviceLinkHost.Ended>(wrong.account.deviceLink)
         assertEquals(DeviceLinkHostEnd.CODE_MISMATCH, ended.outcome)
-        assertEquals("Linking was cancelled", ended.outcome.sentence?.english)
+        assertEquals("Linking was canceled", ended.outcome.sentence?.english)
         assertEquals(0L, wrong.devices.deviceLinkTimeLeftMs())
 
         val cancelled = FakeScenes.at(FakeScene.HOST_LINK_CLAIMED)

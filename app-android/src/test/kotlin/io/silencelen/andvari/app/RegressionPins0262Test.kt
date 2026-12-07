@@ -97,7 +97,7 @@ class RegressionPins0262Test {
         )
     }
 
-    // ---- G64: 'Set as autofill service' is an armed excursion, disarmed if the launch fails ----
+    // ---- 'Use andvari for autofill' is an armed excursion, disarmed if the launch fails ----
 
     @Test
     fun g64_theAutofillPickerLaunchArmsTheExcursionAndDisarmsOnFailure() {

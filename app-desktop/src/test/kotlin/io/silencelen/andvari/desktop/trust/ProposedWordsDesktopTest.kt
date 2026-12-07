@@ -79,7 +79,7 @@ class ProposedWordsDesktopTest {
     @Test
     fun theStrengthLinesAreDrawnThroughTheirEntriesAndReadAsBefore() {
         assertEquals(
-            "Too weak for a master password (fair) — mix length with upper/lower case, digits, or symbols.",
+            "Too weak for a master password (fair). Make it longer, or mix upper- and lower-case letters, digits and symbols.",
             UiText.ph(Placeholder.entries.single { it.name == "STRENGTH_TOO_WEAK" }, "fair").shown(),
         )
         assertEquals("strength: good — weaker than it looks", UiText.ph(Placeholder.entries.single { it.name == "STRENGTH_WEAKER_THAN_IT_LOOKS" }, "good").shown())

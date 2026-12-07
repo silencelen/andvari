@@ -363,7 +363,7 @@ internal object OperatorDesignWords {
         "The operator contacts the person through a channel they trust independently of the server and the inbox.",
         "They ask for the request code, and if possible the account ID.",
         "The panel and andvari-cli operator never display the request code.",
-        "The server refuses before the hold has passed or after a veto.",
+        "The server refuses your answer before the 7-day wait is over, or once the person has canceled the request.",
     )
 
     /** §9.3 steps 4 and 5, their opening sentences: what follows for the person. */

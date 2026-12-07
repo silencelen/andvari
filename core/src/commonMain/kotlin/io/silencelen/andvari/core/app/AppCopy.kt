@@ -61,7 +61,7 @@ enum class CopyKey(
      * day: the device's own estimate is shown nowhere, since how long a server keeps a deleted vault is its operator's
      * setting. No values.
      */
-    VAULT_DELETED_NO_DAY("Deleted. Its owner can restore it for a while: their list of deleted vaults shows until when."),
+    VAULT_DELETED_NO_DAY("Deleted. Its owner can restore it for a while."),
 
     /** §3.9: the log does not verify. */
     VAULT_HISTORY_FAILED("This shared vault's history doesn't check out — the server may be misbehaving."),
@@ -299,14 +299,14 @@ enum class CopyKey(
 
     /** §8.2 step 8: the bundle disagreed with the pin made before the claim. The device signed out. */
     DEVICE_LINK_WRONG_SERVER("This isn't the server your other device uses. Nothing was linked."),
-    DEVICE_LINK_CANCELLED("Linking was cancelled"),
+    DEVICE_LINK_CANCELLED("Linking was canceled"),
 
     /** §8.5: the one-tap list on a device that signed in with only the password. */
     PEOPLE_TITLE("People you've connected with"),
-    PEOPLE_BODY("You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web. Untick anyone you don't recognise."),
+    PEOPLE_BODY("You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web. Untick anyone you don't recognize."),
 
     /** §8.5: the same, for an account whose recovery record says operator. */
-    PEOPLE_BODY_OPERATOR("You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web, or the operator, because you chose operator recovery. Untick anyone you don't recognise."),
+    PEOPLE_BODY_OPERATOR("You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web, or the operator, because you chose operator recovery. Untick anyone you don't recognize."),
     PEOPLE_USE("Use these on this device"),
     PEOPLE_LATER("Later"),
 
@@ -414,7 +414,7 @@ enum class CopyKey(
      * [DevicesScreen.revokeLine], always on the Devices screen (§4.4): revoking a lost device stops it syncing and does
      * not wipe it; its copy stays encrypted under the master password.
      */
-    DEVICES_REVOKE_DOES_NOT_WIPE("Signing out a device stops it syncing but doesn't wipe it. Once it's online again, it asks for your master password to open what's on it. Changes it hasn't sent stay there and go out only if it signs in again; a device that doesn't keep a copy between uses can lose them."),
+    DEVICES_REVOKE_DOES_NOT_WIPE("Signing out a device stops it syncing, but doesn't wipe it. Next time it's online, it needs your master password to open what's on it. Changes it hasn't sent stay there and go out only if it signs in again. A device that doesn't keep a copy between uses can lose them."),
 
     /**
      * [EntryScreen.SignUpCode.codeLine], above the code field on phone and desktop. {0} the address as typed. It must
@@ -481,7 +481,7 @@ enum class CopyKey(
      * the kit they hold stops working the moment the new one is made, and until the new one is
      * confirmed every unlock asks for a kit again.
      */
-    PEOPLE_BODY_OPERATOR_UNKNOWN("You signed in without linking from another device, so andvari can't yet tell whether this list is current. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Anyone who can act as your account could: a page from a dishonest server while you used andvari on the web, or the server's admin, if you chose admin recovery. Untick anyone you don't recognise."),
+    PEOPLE_BODY_OPERATOR_UNKNOWN("You signed in without linking from another device, so andvari can't yet confirm this list. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Someone acting as your account could: a dishonest server's page while you used andvari on the web, or the server's admin, if you chose admin recovery. Untick anyone you don't recognize."),
     KIT_NEW_VOIDS_OLD("Your current kit stops working as soon as the new one is made. Until you've finished checking the new one, andvari shows it to you again each time you unlock."),
 
     /**
@@ -695,7 +695,7 @@ enum class CopyKey(
     RECOVERY_REQUESTS_SOME_UNREADABLE("This list may be incomplete: {0} more requests can't be shown here. Tell your admin."),
 
     /** [AppSnapshot.containedFaultLine]. */
-    CONTAINED_FAULT("Something went wrong in the background, but andvari stopped it and nothing was lost. If it keeps happening, restart andvari."),
+    CONTAINED_FAULT("Something went wrong in the background. andvari stopped it, and nothing was lost. If it keeps happening, restart andvari."),
 
     /**
      * The `KEYS_NOT_KNOWN_HERE` value of every result of an action that proves the master password: the server refused
@@ -804,7 +804,7 @@ enum class CopyKey(
      * would delete changes not sent (or cannot tell) and the kept account's vault is open there, so a backup file can be
      * made first with the button drawn under it.
      */
-    FORGET_UNSENT_KEEP_BACKUP("To keep most of your changes that haven't synced, export a backup file first with the button below. It holds your items as this device has them, with the files you added here, but not changes to sharing, moves that didn't finish, edits to a vault you can no longer open, or files andvari can't fetch from the server now. Forgetting this server then deletes what this device keeps for it."),
+    FORGET_UNSENT_KEEP_BACKUP("To keep most of the changes that haven't synced, export a backup first with the button below. Forgetting this server then deletes everything this device keeps for it."),
 
     /**
      * [ForgetUnknownDeletion.restoredLine]: what to do before an account is forgotten on this device after a deletion whose
@@ -817,7 +817,7 @@ enum class CopyKey(
      * counter. For an ask that writes more than once, an earlier write may already have reached the server, and the
      * device cannot tell; so the line claims neither.
      */
-    RESTORED_NOT_ASKED("andvari stopped using this server on this device before this was finished. After you sign out and sign in again, check whether it was done, and do it again if it wasn't."),
+    RESTORED_NOT_ASKED("andvari stopped using this server here before this was finished. Sign out and sign in again, then check whether it was done, and do it again if it wasn't."),
 
     /**
      * [io.silencelen.andvari.core.app.ExportView.offlineNote] on the backup screen of a copy stopped at a jump of the
@@ -833,7 +833,7 @@ enum class CopyKey(
      * too, and the device is told the same state then, so the sentence must be true of that cause as well. It names no
      * restore. No values.
      */
-    ASSIST_REQUEST_CANCELLED("This request was cancelled because your master password or recovery setting changed, the account was recovered, or the server's admin ended it. If you still need help, ask again."),
+    ASSIST_REQUEST_CANCELLED("This request was canceled because your master password or recovery setting changed, the account was recovered, or the server's admin ended it. If you still need help, ask again."),
 
     /**
      * [EntryScreen.OperatorHelp.endedLine], at [OperatorHelpStage.VETOED]: the server answers "vetoed" for a request a
@@ -841,7 +841,7 @@ enum class CopyKey(
      * setting changed, and for one ended by whoever runs the server; the device cannot tell which, so the line is true of
      * every cause. It names no restore. No values.
      */
-    ASSIST_REQUEST_ENDED("This request was ended: one of the account's signed-in devices cancelled it, its master password or recovery setting changed, or the server's admin ended it. If that wasn't you, tell the server's admin. You can ask again."),
+    ASSIST_REQUEST_ENDED("This request was ended: one of the account's signed-in devices canceled it, its master password or recovery setting changed, or the server's admin ended it. If that wasn't you, tell the server's admin. You can ask again."),
 
     /**
      * [ReplacePasswordResult.REQUEST_ENDED]: the commit of a new master password after the operator's answer was opened
@@ -857,7 +857,7 @@ enum class CopyKey(
     TWO_STEP_TOO_MANY_TRIES("Too many wrong master passwords or codes. Wait a while, then try again."),
 
     /** [RecoveryScreen.notReadLine]. */
-    RECOVERY_REQUESTS_NOT_READ("This device couldn't read the requests asking the server's admin to reset this account, so an empty list here doesn't mean nobody asked. Try again."),
+    RECOVERY_REQUESTS_NOT_READ("This device couldn't load the reset requests for this account, so an empty list doesn't mean nobody asked. Try again."),
 
     /**
      * [EntryScreen.CheckAccount.compareLine]: in the command-line tool's sense. It replaces
@@ -878,7 +878,7 @@ enum class CopyKey(
     RECOVERY_REQUEST_HOLD_CUT_SHORT("The server says this request's wait ends sooner than the 7 days every request must wait. If it wasn't you, cancel it and tell your admin."),
 
     /** [RecoveryRequestRow.cancelNotTaken]. */
-    RECOVERY_REQUEST_CANCEL_NOT_TAKEN("The server said this request was cancelled, but it still lists it. Try again, and tell the server's admin."),
+    RECOVERY_REQUEST_CANCEL_NOT_TAKEN("The server said this request was canceled, but it still lists it. Try again, and tell the server's admin."),
 
     /** [AccountPrompt.RecoveryRequest.unreadable]. */
     RECOVERY_REQUEST_UNREADABLE("The server says someone asked its admin to reset this account, but this device couldn't read the request. Open Settings → Recovery to see it and cancel it, and tell the server's admin."),
@@ -964,7 +964,7 @@ enum class CopyKey(
     MOVE_STORED_DELETED_THERE_ONE("1 item was deleted in “{1}” after its copy was made, so it wasn't copied again."),
 
     /** [MoveEverythingScreen.oldVaultKept] and [MoveFinished.line] for [MoveKept.SOURCE_STAYS]. */
-    MOVE_KEPT_SOURCE_STAYS("andvari can't confirm what's in the old vault is genuine, so it stays as it is. Remove it from this device when you're done."),
+    MOVE_KEPT_SOURCE_STAYS("andvari can't verify what's in the old vault, so it stays as it is. Remove it from this device when you're done."),
 
     /** The same for [MoveKept.MEMBER_CANNOT_BE_ADDED]: the members named are those with [MoveMemberRow.canBeAdded] false. */
     MOVE_KEPT_NOT_ADDED("Some people can't be added to the new vault from this device, so the old vault is kept, and they can still open it. Connect with them here first."),
@@ -1070,10 +1070,10 @@ enum class CopyKey(
      * After an action that proves the master password: the server refused the proof, although the password opened this
      * account on this device, and this session does not know that the server's keys differ. Never a wrong password.
      */
-    SERVER_REFUSED_PROOF("The server didn't accept your master password, although it opened your account on this device. That isn't a wrong password. Nothing changed. If it keeps happening, sign in again."),
+    SERVER_REFUSED_PROOF("The server didn't accept your master password, even though it opens your account on this device. Your password is right. If this keeps happening, sign in again."),
 
     /** Spec 01 §7: a sign-in on a device that keeps this account, where the key the server's copy opened is not that account's. */
-    SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE("andvari couldn't confirm your account's security details with this server, so nothing on this device was changed. Ask the server's admin what changed. If you're sure the server is right, remove this device's copy: removing it says first how many changes haven't synced, and they're lost."),
+    SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE("This server's security details for your account don't match what this device knows, so nothing was opened or changed. Ask the server's admin what changed. If you're sure the server is right, sign out here and sign in again. Sign-out shows first how many unsent changes would be lost."),
 
     /** Spec 01 §7: after a sign-in over a copy this device kept sealed under another master password than the one typed. */
     SIGNED_IN_COPY_FOLLOWS_SERVER("This device's copy was locked with a different master password. It now uses your current one, the one you just typed."),
@@ -1353,7 +1353,7 @@ enum class CopyKey(
      * for changes. Once the card verifies, the rules are read again, and only rules that still forbid the copy make the
      * try, the removal and the notice.
      */
-    POLICY_COPY_REMOVAL_HELD("Your server's rules say this device can't keep a copy of your vault, but andvari couldn't confirm this server is genuine, so it hasn't removed the copy. You can read and copy what's here but can't change it; once the server's confirmed, if its rules still say so, andvari sends what's waiting here, removes the copy and tells you what happened to changes that hadn't synced."),
+    POLICY_COPY_REMOVAL_HELD("Your server doesn't allow a copy of your vault on devices, but andvari couldn't verify the server, so the copy stays here, read-only. Once the server checks out, and if its rules still say so, andvari sends what's waiting, removes the copy and tells you what happened."),
 
     /**
      * [io.silencelen.andvari.core.app.content.ContentState.removingLine] while the removal waits because its run could
@@ -1361,7 +1361,7 @@ enum class CopyKey(
      * jump of the server's counter could not be told): nothing is sent, counted or removed; it is tried again at the next
      * opening, start, or read of the rules.
      */
-    POLICY_COPY_REMOVAL_UNCHECKED("Your server's rules say this device can't keep a copy of your vault, but andvari couldn't finish checking with the server, so it hasn't removed the copy yet. You can read and copy what's here but can't change it, and andvari tries again the next time you open your vault."),
+    POLICY_COPY_REMOVAL_UNCHECKED("Your server doesn't allow a copy of your vault on devices, but andvari couldn't finish checking with the server, so the copy stays for now, read-only. andvari tries again next time you open your vault."),
 
     /** A change the person makes while the removal waits for the server's card ([POLICY_COPY_REMOVAL_HELD]): not made. */
     SAVE_COPY_REMOVAL_HELD("This change wasn't made: your server's rules say this device can't keep a copy of your vault, but andvari couldn't confirm this server is genuine, so the copy stays here, closed for changes. You can still read and copy what's here."),
@@ -1530,7 +1530,7 @@ enum class CopyKey(
     DEVICE_LINK_CODE_REFUSED_LINK_STAYS("That two-step code didn't work, and the link is still open. Enter your master password and the current code again."),
 
     /** A sign-in refused after the two-step code ([SignInAnswer.REFUSED_AFTER_CODE]). */
-    SIGN_IN_REFUSED_AFTER_CODE("The server didn't take the two-step code: most likely it was wrong or already used, though the server answers a wrong master password the same way. Try again with a new code."),
+    SIGN_IN_REFUSED_AFTER_CODE("That two-step code didn't work. It was probably wrong or already used. Try again with a new code."),
 
     /** A device link that stopped after the two-step code ([LinkDeviceEnd.REFUSED_AFTER_CODE]). */
     DEVICE_LINK_REFUSED_AFTER_CODE("That two-step code didn't work, so nothing was linked. Start again with a new link from your other device."),
@@ -1810,19 +1810,19 @@ enum class CopyKey(
      * answer did not come): {0} how many were added, {1} the vault. The line must say that they show after the next sync,
      * that importing the file again before then adds them twice, and (as the done line does) to delete the CSV file.
      */
-    IMPORT_DONE_LISTED_LATER("Added {0} items to “{1}”. Don't import the file again before they show after the next sync, or they're added twice. Then delete the CSV file: it holds your passwords in plain text."),
+    IMPORT_DONE_LISTED_LATER("Added {0} items to “{1}”. They show after the next sync, so don't import the file again before then. Then delete the CSV file: it holds your passwords in plain text."),
 
     /** [IMPORT_DONE_LISTED_LATER] for one item: {0} the vault. */
-    IMPORT_DONE_LISTED_LATER_ONE("Added 1 item to “{0}”. Don't import the file again before it shows after the next sync, or it's added twice. Then delete the CSV file: it holds your passwords in plain text."),
+    IMPORT_DONE_LISTED_LATER_ONE("Added 1 item to “{0}”. It shows after the next sync, so don't import the file again before then. Then delete the CSV file: it holds your passwords in plain text."),
 
     /**
      * [IMPORT_DONE_LISTED_LATER] for an import the server took only part of: {0} how many it took (2 or more), {1} the
      * vault. The line of the rows it didn't accept follows, with the advice to delete the file.
      */
-    IMPORT_DONE_LISTED_LATER_SOME_REFUSED("Added {0} items to “{1}”. Don't import the file again before they show after the next sync, or they're added twice."),
+    IMPORT_DONE_LISTED_LATER_SOME_REFUSED("Added {0} items to “{1}”. They show after the next sync, so don't import the file again before then."),
 
     /** [IMPORT_DONE_LISTED_LATER_SOME_REFUSED] for one item taken: {0} the vault. */
-    IMPORT_DONE_LISTED_LATER_SOME_REFUSED_ONE("Added 1 item to “{0}”. Don't import the file again before it shows after the next sync, or it's added twice."),
+    IMPORT_DONE_LISTED_LATER_SOME_REFUSED_ONE("Added 1 item to “{0}”. It shows after the next sync, so don't import the file again before then."),
 
     /** An import cut short on a copy kept at rest because the server ended the session: one item kept here, sent at the next sign-in. */
     IMPORT_KEPT_UNTIL_SIGN_IN_ONE("1 imported item is kept on this device. The server ended this session, so it's sent when you sign in again."),
@@ -1950,7 +1950,7 @@ enum class CopyKey(
     WAITING_SERVER_HAS_IT("The server says it already has this change, so it can't be withdrawn. To undo it, change it back once it shows."),
 
     /** [WaitingResult.NOTHING_WAITING]. No values. */
-    WAITING_NOTHING_WAITS("Nothing waits for this vault any more. What became of the change shows in the vault, or in a notice of its own."),
+    WAITING_NOTHING_WAITS("Nothing waits for this vault anymore. What became of the change shows in the vault, or in a notice of its own."),
 
     /** [WaitingResult.NOT_OFFERED]. No values. */
     WAITING_NOT_OFFERED("This change can't be withdrawn or sent from here. Nothing was done."),

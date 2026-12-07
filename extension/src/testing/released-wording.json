@@ -31,11 +31,11 @@
     },
     "BIO_SETUP_CANCELLED": {
       "file": "errors.ts",
-      "text": "Setup was cancelled — try again when you're ready."
+      "text": "Setup was canceled — try again when you're ready."
     },
     "BIO_UNLOCK_CANCELLED": {
       "file": "errors.ts",
-      "text": "Device unlock was cancelled — try again, or use your master password."
+      "text": "Device unlock was canceled — try again, or use your master password."
     },
     "BIO_UNLOCK_FAILED": {
       "file": "errors.ts",
@@ -59,11 +59,11 @@
     },
     "BTN_EXP": {
       "file": "copy.ts",
-      "text": "exp"
+      "text": "Expiry"
     },
     "BTN_FILL": {
       "file": "copy.ts",
-      "text": "fill"
+      "text": "Fill"
     },
     "BTN_HIDE": {
       "file": "copy.ts",
@@ -71,15 +71,15 @@
     },
     "BTN_NAME": {
       "file": "copy.ts",
-      "text": "name"
+      "text": "Name"
     },
     "BTN_NUM": {
       "file": "copy.ts",
-      "text": "num"
+      "text": "Number"
     },
     "BTN_PASS": {
       "file": "copy.ts",
-      "text": "pass"
+      "text": "Password"
     },
     "BTN_SHOW": {
       "file": "copy.ts",
@@ -87,7 +87,7 @@
     },
     "BTN_USER": {
       "file": "copy.ts",
-      "text": "user"
+      "text": "Username"
     },
     "CANCEL": {
       "file": "copy.ts",
@@ -259,7 +259,7 @@
     },
     "CONNECTOR_CANCELLED": {
       "file": "copy.ts",
-      "text": "Cancelled — you can close this window and try again."
+      "text": "Canceled — you can close this window and try again."
     },
     "CONNECTOR_DONE": {
       "file": "copy.ts",
@@ -339,7 +339,7 @@
     },
     "COPY_CARD_NUMBER": {
       "file": "copy.ts",
-      "text": "Copy card number"
+      "text": "Copy number"
     },
     "COPY_CODE_CHIP": {
       "file": "copy.ts",

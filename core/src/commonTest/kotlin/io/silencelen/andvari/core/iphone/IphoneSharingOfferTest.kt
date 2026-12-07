@@ -452,7 +452,8 @@ class IphoneSharingOfferTest {
         b.stand(vault(VAULT_A, RoleInVault.WRITER, offer(true, DAY)), vault(VAULT_B, RoleInVault.OWNER, offer(false, DAY)), vault(VAULT_C, RoleInVault.READER))
         val presses = listOf(become(VAULT_A, DAY), cancel(VAULT_B, DAY))
         var gate = b.api.hold()
-        b.tap(leave(VAULT_C))
+        // The first ask awaited: Become the owner (Leave asks its own question first and sends nothing at its press).
+        b.tap(become(VAULT_A, DAY))
         for (id in presses) b.tap(id)
         var answered: VaultActionResult? = VaultActionResult.DONE
         b.screens.actions.acceptOwnership(VAULT_A, DAY) { answered = it }

@@ -428,15 +428,29 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
 .item .fill-btn:hover { color: var(--btn-ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); border-color: transparent; }
 
 /* Copy affordances reveal on row hover (and keyboard focus); fixed min-width so the
-   "✓" copied flash doesn't reflow the row. */
-.item .acts { display: flex; gap: 4px; flex: none; opacity: 0; transition: opacity 0.14s; }
-.item:hover .acts, .item:focus-within .acts { opacity: 1; }
+   "✓" copied flash doesn't reflow the row. A hidden row's buttons are not laid out at all, so they hold no room in it
+   and the username beside them shows whole. */
+.item .acts { display: none; gap: 4px; flex: none; }
+.item:hover .acts, .item:focus-within .acts { display: flex; }
 .acts .fill-btn { min-width: 46px; text-align: center; }
+/* A login row: the name and username take the whole line beside the tile and never give their width to a chip. The
+   code (and, on the This site row, the buttons) stand on a line of their own under them, starting where the name
+   starts (the tile's 30px and the row's 10px gap). */
+#site-list .item, #all-list .item { flex-wrap: wrap; row-gap: 6px; }
+#site-list .item .body, #all-list .item .body { flex: 1 0 calc(100% - 40px); min-width: 0; }
+#site-list .item .body + *, #all-list .item .body + .totp-chip { margin-left: 40px; }
+/* The This site row is the one a person is about to use: its buttons show at all times, on the code's line. */
+#site-list .item .acts { display: flex; }
+#site-list .item .acts:empty { display: none; }
+/* An All logins row: the buttons the pointer or the focus shows sit over the right end of the row, on the row's own
+   background, out of the row's flow, so the row keeps its height as the pointer moves down the list. */
+#all-list .item { position: relative; }
+#all-list .item .acts { position: absolute; top: 0; bottom: 0; right: 10px; align-items: center; padding-left: 8px; background: var(--bg-raised); }
 /* A card row: the text (name, masked number, where a fill would go) gets the row's width beside the glyph, and the
    buttons stand on a line of their own under it. The destination line wraps, and breaks inside an address that has no
    break, so it is never cut off. The name and the masked number stay one line each. */
 .item.card { flex-wrap: wrap; row-gap: 6px; }
-.item.card .acts { flex: 1 0 100%; opacity: 1; }
+.item.card .acts { flex: 1 0 100%; display: flex; }
 .item.card .card-fill-dest { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .item .fill-btn.did, .item .fill-btn.did:hover { color: var(--ok); border-color: var(--ok); background: transparent; }
 

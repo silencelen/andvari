@@ -1,4 +1,4 @@
-VAULT_DELETED_NO_DAY	Deleted. Its owner can restore it for a while: their list of deleted vaults shows until when.
+VAULT_DELETED_NO_DAY	Deleted. Its owner can restore it for a while.
 ACCOUNT_DELETED_SERVER_FORGOTTEN	{0} on {1} ({2}) was deleted. Everything only that account held is gone from the server, and nothing of it is left on this device. This device has also forgotten {1}: to use it again, connect to it by its address, as on a new device.
 DELETION_UNKNOWN_FORGET_UNSENT	{0} changes on this device haven't synced yet. If you continue, they're lost.
 DELETION_UNKNOWN_FORGET_ONE_UNSENT	1 change on this device hasn't synced yet. If you continue, it's lost.
@@ -13,8 +13,8 @@ LINK_PROOF_REFUSED_TYPE_CURRENT	The server didn't take this master password, alt
 DELETION_UNKNOWN_FORGET_OFFER	Forget this account on this device
 DELETION_UNKNOWN_FORGET_CONFIRM	Forget {0} on {1} ({2}) on this device? This device's copy of the account is deleted, and changes on this device that haven't synced yet are lost. This device still knows {1}. If the account wasn't deleted, it is still on the server, and you can sign in to it again. andvari asks the server to sign this device out there.
 RESTORED_EXPORT_NOTE	andvari stopped using this server on this device, so this export is this device's copy as it is now, with changes the server may no longer have. Attached files it would have to fetch from the server aren't included.
-ASSIST_REQUEST_CANCELLED	This request was cancelled because your master password or recovery setting changed, the account was recovered, or the server's admin ended it. If you still need help, ask again.
-ASSIST_REQUEST_ENDED	This request was ended: one of the account's signed-in devices cancelled it, its master password or recovery setting changed, or the server's admin ended it. If that wasn't you, tell the server's admin. You can ask again.
+ASSIST_REQUEST_CANCELLED	This request was canceled because your master password or recovery setting changed, the account was recovered, or the server's admin ended it. If you still need help, ask again.
+ASSIST_REQUEST_ENDED	This request was ended: one of the account's signed-in devices canceled it, its master password or recovery setting changed, or the server's admin ended it. If that wasn't you, tell the server's admin. You can ask again.
 ASSIST_ANSWERED_REQUEST_ENDED	This request can no longer be finished, so nothing was changed. Start again with a new request.
 MOVE_DISCARD_UNREAD	The move didn't finish: andvari couldn't read the new vault an earlier try made, so it didn't delete it and can't say what's in it. Everything is still in “{1}”. Move everything again to carry on.
 MOVE_OTHER_CHANGE_WAITING	The move didn't finish: a change you made on this device to “{1}” or to the new vault an earlier try made is waiting to be sent (if it's your deletion of that vault, it waits for your answer). Everything is still in “{1}”. Once that's settled, move everything again to carry on.
@@ -127,7 +127,7 @@ DEVICE_LINK_HOST_TOO_MANY	The server refused this link's requests as too many fo
 DEVICE_LINK_TOO_MANY_WAIT_OVER	The server refused this link's requests as too many for now, so the link stopped and nothing was linked. The wait it asked for is over: start again with a new link from your other device.
 DEVICE_LINK_HOST_TOO_MANY_WAIT_OVER	The server refused this link's requests as too many for now, so the link stopped and nothing was linked. The wait it asked for is over: show a new link.
 DEVICE_LINK_CODE_REFUSED_LINK_STAYS	That two-step code didn't work, and the link is still open. Enter your master password and the current code again.
-SIGN_IN_REFUSED_AFTER_CODE	The server didn't take the two-step code: most likely it was wrong or already used, though the server answers a wrong master password the same way. Try again with a new code.
+SIGN_IN_REFUSED_AFTER_CODE	That two-step code didn't work. It was probably wrong or already used. Try again with a new code.
 DEVICE_LINK_REFUSED_AFTER_CODE	That two-step code didn't work, so nothing was linked. Start again with a new link from your other device.
 DEVICE_LINK_IDENTITY_CANNOT_TELL	andvari stopped this link, so nothing was linked. It couldn't confirm your account's security details with this server. Sign in on this device with your email and master password instead.
 ASSIST_NOT_THE_KEPT_ACCOUNT	The admin's answer names a different account from the one this device keeps for this address, so nothing was changed and the request stays as it is. Tell the server's admin.
@@ -161,8 +161,8 @@ IMPORT_STOPPED_SAVED_MANY_NOT_MANY	The import stopped before it finished: {0} it
 IMPORT_RETRY_THE_REST	Press Try again for the rest: that makes no duplicates.
 IMPORT_KEPT_ONE	1 imported item is kept on this device and sent when the server answers again.
 IMPORT_KEPT_MANY	{0} imported items are kept on this device and sent when the server answers again.
-IMPORT_DONE_LISTED_LATER	Added {0} items to “{1}”. Don't import the file again before they show after the next sync, or they're added twice. Then delete the CSV file: it holds your passwords in plain text.
-IMPORT_DONE_LISTED_LATER_ONE	Added 1 item to “{0}”. Don't import the file again before it shows after the next sync, or it's added twice. Then delete the CSV file: it holds your passwords in plain text.
+IMPORT_DONE_LISTED_LATER	Added {0} items to “{1}”. They show after the next sync, so don't import the file again before then. Then delete the CSV file: it holds your passwords in plain text.
+IMPORT_DONE_LISTED_LATER_ONE	Added 1 item to “{0}”. It shows after the next sync, so don't import the file again before then. Then delete the CSV file: it holds your passwords in plain text.
 IMPORT_KEPT_UNTIL_SIGN_IN_ONE	1 imported item is kept on this device. The server ended this session, so it's sent when you sign in again.
 IMPORT_KEPT_UNTIL_SIGN_IN_MANY	{0} imported items are kept on this device. The server ended this session, so they're sent when you sign in again.
 WAITING_DELETE	andvari couldn't confirm that this vault was deleted.
@@ -185,7 +185,7 @@ WAITING_DELETE_REFUSED	The server didn't accept the deletion, so the vault wasn'
 WAITING_DELETE_GIVEN_UP	Your deletion couldn't be sent: a day went by since you deleted the vault. If you still want it deleted, delete it again.
 WAITING_STILL_SENDING	This change is still being sent. Try again once that has finished.
 WAITING_SERVER_HAS_IT	The server says it already has this change, so it can't be withdrawn. To undo it, change it back once it shows.
-WAITING_NOTHING_WAITS	Nothing waits for this vault any more. What became of the change shows in the vault, or in a notice of its own.
+WAITING_NOTHING_WAITS	Nothing waits for this vault anymore. What became of the change shows in the vault, or in a notice of its own.
 WAITING_NOT_OFFERED	This change can't be withdrawn or sent from here. Nothing was done.
 WAITING_RECORD_UNREADABLE	andvari can't read what this device kept about the change right now. Nothing was done.
 WAITING_VAULT_FROZEN	andvari found a problem with this vault, so it has stopped changing it on this device for good and sends nothing more for it.

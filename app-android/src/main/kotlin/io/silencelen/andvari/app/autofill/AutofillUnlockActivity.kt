@@ -351,7 +351,7 @@ class AutofillUnlockActivity : FragmentActivity() {
             runCatching {
                 android.widget.Toast.makeText(
                     applicationContext,
-                    "Unlocked — no saved login matches this app or site",
+                    "No login matches this app or site.",
                     android.widget.Toast.LENGTH_SHORT,
                 ).show()
             }

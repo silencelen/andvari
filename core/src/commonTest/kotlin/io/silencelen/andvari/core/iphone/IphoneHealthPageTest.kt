@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The open vault's Password health: the press on the list, its page with its counts, and every road that lets it go. */
@@ -298,7 +299,7 @@ class IphoneHealthPageTest {
             ),
             Triple(
                 "every count 3", tiles(3, 3, 3, 3, 3, 3, 3),
-                texts("3", "3", "3", "3", "3", "3", "3").zip(listOf(q, e, e, e, e, e, e)),
+                texts("3", "3", "3", "3", "3", "3", "3").zip(listOf(q, e, e, e, e, q, e)),
             ),
             Triple(
                 "in Android's order", tiles(1, 2, 0, 4, 5, 0, 7),
@@ -306,11 +307,11 @@ class IphoneHealthPageTest {
             ),
             Triple(
                 "breached not known", tiles(3, 0, 3, null, 0, 3, 0),
-                texts("3", "0", "3", "?", "0", "3", "0").zip(listOf(q, g, e, q, g, e, g)),
+                texts("3", "0", "3", "?", "0", "3", "0").zip(listOf(q, g, e, q, g, q, g)),
             ),
             Triple(
                 "breached not known, a hint", tiles(3, 0, 3, null, 0, 3, 0, HINT),
-                texts("3", "0", "3", "? · $HINT", "0", "3", "0").zip(listOf(q, g, e, q, g, e, g)),
+                texts("3", "0", "3", "? · $HINT", "0", "3", "0").zip(listOf(q, g, e, q, g, q, g)),
             ),
             Triple(
                 "breached 0, a hint", tiles(0, 0, 0, 0, 0, 0, 0, HINT),
@@ -329,6 +330,124 @@ class IphoneHealthPageTest {
             assertEquals(expected, drawnTiles(b), name)
             b.crashes.none()
         }
+    }
+
+    /** The page opened on a view with these counts. */
+    private fun opened(t: HealthTilesView): Bed {
+        val b = Bed()
+        b.api.view = view(t)
+        b.open()
+        return b
+    }
+
+    /** The tiles the seven lines carry, in order; a line without one fails. */
+    private fun cards(b: Bed): List<IphoneTile> = TILES.map { assertNotNull(b.line(it).tile, "a tile on $it") }
+
+    /** The em dash a count not known yet shows, as one character. */
+    private fun assertDash(value: String, what: String) {
+        assertEquals(1, value.length, "$what: one character: $value")
+        assertEquals(0x2014, value.single().code, "$what: the em dash: $value")
+    }
+
+    /** Attack: a nought shown as a fault or with no verdict, or the logins given one. */
+    @Test
+    fun everyCountAtNoughtIsGoodAndTheLoginsAreNeutral() {
+        val b = opened(tiles(0, 0, 0, 0, 0, 0, 0))
+        val c = cards(b)
+        val good = IphoneTileTone.GOOD
+        assertEquals(listOf(IphoneTileTone.NEUTRAL, good, good, good, good, good, good), c.map { it.tone })
+        assertEquals(List(7) { "0" }, c.map { it.value })
+        assertEquals(List(7) { null }, c.map { it.hint })
+        b.crashes.none()
+    }
+
+    /** Attack: a count above nought shown as good, the logins judged, or a login not yet checked shown as a fault. */
+    @Test
+    fun everyCountAboveNoughtIsBadButTheLoginsAndNotCheckedAreNot() {
+        val b = opened(tiles(3, 3, 3, 3, 3, 3, 3))
+        val bad = IphoneTileTone.BAD
+        assertEquals(listOf(IphoneTileTone.NEUTRAL, bad, bad, bad, bad, IphoneTileTone.UNKNOWN, bad), cards(b).map { it.tone })
+        b.crashes.none()
+    }
+
+    /** Attack: a breached count not known yet shown as a question mark or a hyphen in its tile, given a verdict, losing its hint, or the line losing its words. */
+    @Test
+    fun aBreachedCountNotKnownIsADashOfUnknownToneWhileItsLineKeepsItsWords() {
+        val label = shown(IphonePlaceholder.HEALTH_TILE_BREACHED)
+        for (hint in listOf(null, HINT)) {
+            val b = opened(tiles(3, 0, 3, null, 0, 3, 0, hint))
+            val c = cards(b)[3]
+            assertDash(c.value, "hint $hint")
+            assertEquals(IphoneTileTone.UNKNOWN, c.tone, "hint $hint")
+            assertEquals(hint, c.hint)
+            val line = b.line(TILES[3])
+            assertEquals(label + ": ?" + (hint?.let { " · $it" } ?: ""), assertIs<IphoneText.Plain>(line.text).text, "hint $hint")
+            assertEquals(IphoneLineLook.QUIET, line.look, "hint $hint")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: a hint that qualifies a nought dropped or the nought still called good, a breach hidden by its hint, or a hint made up. */
+    @Test
+    fun aBreachedCountIsNeutralAtNoughtWithItsHintBadAboveAndGoodWithout() {
+        val shapes = listOf(
+            Triple(tiles(0, 0, 0, 0, 0, 0, 0, HINT), IphoneTileTone.NEUTRAL, HINT),
+            Triple(tiles(0, 0, 0, 3, 0, 0, 0, HINT), IphoneTileTone.BAD, HINT),
+            Triple(tiles(0, 0, 0, 0, 0, 0, 0), IphoneTileTone.GOOD, null),
+        )
+        for ((t, tone, hint) in shapes) {
+            val b = opened(t)
+            val c = cards(b)[3]
+            assertEquals(tone, c.tone, "breached ${t.breached}, hint $hint")
+            assertEquals(hint, c.hint, "breached ${t.breached}")
+            assertEquals(t.breached.toString(), c.value)
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: a login not yet checked drawn in the error look, or its nought not good. */
+    @Test
+    fun notCheckedIsNeverInTheErrorLook() {
+        val some = opened(tiles(0, 0, 0, 0, 0, 3, 0))
+        val line = some.line(TILES[5])
+        assertEquals(IphoneLineLook.QUIET, line.look)
+        assertEquals(IphoneTileTone.UNKNOWN, assertNotNull(line.tile).tone)
+        some.crashes.none()
+        val none = opened(tiles(0, 0, 0, 0, 0, 0, 0))
+        val zero = none.line(TILES[5])
+        assertEquals(IphoneLineLook.PLAIN, zero.look)
+        assertEquals(IphoneTileTone.GOOD, assertNotNull(zero.tile).tone)
+        none.crashes.none()
+    }
+
+    /** Attack: a tile with words of its own or another count's, a value other than the count, or the lines moved or reworded. */
+    @Test
+    fun eachTileHoldsItsLabelsWordsAndItsCountAndTheLinesStandAsBefore() {
+        val b = opened(tiles(1, 2, 3, 4, 5, 6, 7, HINT))
+        val c = cards(b)
+        for ((i, p) in LABELS.withIndex()) {
+            assertEquals(p, ph(c[i].words, "words $i").placeholder, "words $i")
+            assertEquals(shown(p), c[i].words.shown(), "words $i")
+            assertEquals((i + 1).toString(), c[i].value, "value $i")
+        }
+        val ids = page(b)
+        val at = ids.indexOf(TILES[0])
+        assertEquals(TILES, ids.subList(at, at + 7), "$ids")
+        val texts = LABELS.mapIndexed { i, p -> shown(p) + ": " + (i + 1) + (if (i == 3) " · $HINT" else "") }
+        assertEquals(texts, drawnTiles(b).map { it.first })
+        b.crashes.none()
+    }
+
+    /** Attack: a tile on a row that is not one of the seven counts. */
+    @Test
+    fun onlyTheSevenCountsCarryATile() {
+        val b = Bed()
+        b.api.view = view(tiles(1, 2, 3, null, 5, 6, 7, HINT), "k9-message")
+        b.open()
+        val carrying = b.all().filter { it is IphoneRow.Line && it.tile != null }.map { it.id }
+        assertEquals(TILES, carrying)
+        for (row in b.all()) if (row is IphoneRow.Line && row.id !in TILES) assertNull(row.tile, row.id)
+        b.crashes.none()
     }
 
     /** Attack: the message drawn where the view has none, its press missing, or the engine asked twice. */

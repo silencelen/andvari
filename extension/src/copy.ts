@@ -62,11 +62,11 @@ export const CHOOSE_YOUR_SERVER = "Choose your server";
 /** Approved wording: the public server's line in the server choice. */
 export const PUBLIC_SERVER_LEAD = "Free · best effort · US only · 13+";
 /** Approved wording: the line under the public server, about choosing one's own. */
-export const OWN_SERVER_BODY = "Or use your own andvari server: andvari checks its identity card before you connect.";
+export const OWN_SERVER_BODY = "Or use your own andvari server. andvari checks that it's genuine before you connect.";
 /** Approved wording: the button that opens the options page to choose one's own server. */
 export const YOUR_OWN_SERVER = "Your own server";
 /** Approved wording: a signed move of the server; {0} its name, {1} the old address, {2} the new one. */
-export const SERVER_MOVED_NOTICE = "{0} ({1}) has moved to {2}. Its operator signed the move.";
+export const SERVER_MOVED_NOTICE = "{0} ({1}) has moved to {2}. andvari verified that its admin made the move.";
 /** Approved wording: the button that follows a signed move; {0} the new address. */
 export const MOVE_TO = "Move to {0}";
 /** Approved wording (the design's own words, §12.3): the kind-change gate's body; {0} the server's name, {1} its address,
@@ -102,9 +102,9 @@ export const VIEW_DETAILS = "View details";
 /** Approved wording (the released extension's own words): a row's second line when the login has no username. */
 export const NO_USERNAME = "no username";
 /** Approved wording (the released extension's own words): a row's terse button text, copy the username (its tooltip says it in full). */
-export const BTN_USER = "user";
+export const BTN_USER = "Username";
 /** Approved wording (the released extension's own words): a row's terse button text, copy the password. */
-export const BTN_PASS = "pass";
+export const BTN_PASS = "Password";
 /** Approved wording (the released extension's own words): the detail's terse button text, copy. */
 export const BTN_COPY = "copy";
 /** Approved wording (the released extension's own words): the detail's terse button text, show the password. */
@@ -114,17 +114,17 @@ export const BTN_HIDE = "hide";
 /** Approved wording (the released extension's own words): the detail's terse button text, add a one-time code. */
 export const BTN_ADD = "add";
 /** Approved wording (the released extension's own words): a card row's terse button text, fill the card into the page. */
-export const BTN_FILL = "fill";
+export const BTN_FILL = "Fill";
 /** Approved wording (the released extension's own words): a card detail's short name in a partial fill's line: the number. */
 export const CARD_KIND_NUMBER = "number";
 /** Approved wording (the released extension's own words): a card detail's short name in a partial fill's line: the expiry. */
 export const CARD_KIND_EXPIRY = "expiry";
 /** Approved wording (the released extension's own words): a card row's terse button text, copy the number. */
-export const BTN_NUM = "num";
+export const BTN_NUM = "Number";
 /** Approved wording (the released extension's own words): a card row's terse button text, copy the expiry. */
-export const BTN_EXP = "exp";
+export const BTN_EXP = "Expiry";
 /** Approved wording (the released extension's own words): a card row's terse button text, copy the name on the card. */
-export const BTN_NAME = "name";
+export const BTN_NAME = "Name";
 /** Approved wording (the released extension's own words): a card row's terse button text, copy the security code. */
 export const BTN_CVV = "cvv";
 /** Approved wording (the released extension's own words): the one-time-code chip's text for a moment after a copy. */
@@ -219,7 +219,7 @@ export const FILL_DESTINATION = "Fill → {0}";
 /** Approved wording (the released extension's own words): the place a card goes when no provider is known. */
 export const THE_PAGE = "the page";
 /** Approved wording (the released extension's own words): the button that copies the card number. */
-export const COPY_CARD_NUMBER = "Copy card number";
+export const COPY_CARD_NUMBER = "Copy number";
 /** Approved wording (the released extension's own words): the button that copies the expiry. */
 export const COPY_CARD_EXPIRY = "Copy expiry (MM/YY)";
 /** Approved wording (the released extension's own words): the button that copies the name on the card. */
@@ -403,7 +403,7 @@ export const CONNECTOR_UNLOCK = "Confirm it’s you to unlock andvari.";
 /** Approved wording (the released extension's own words): the line while the device's prompt is up. */
 export const CONNECTOR_FOLLOW_PROMPT = "Follow your device’s prompt…";
 /** Approved wording (the released extension's own words): the prompt was cancelled. */
-export const CONNECTOR_CANCELLED = "Cancelled — you can close this window and try again.";
+export const CONNECTOR_CANCELLED = "Canceled — you can close this window and try again.";
 /** Approved wording (the released extension's own words): the device has no biometric quick unlock. */
 export const CONNECTOR_NO_BIO = "This device can’t do biometric quick unlock. Use a PIN instead.";
 /** Approved wording (the released extension's own words): the line while setup finishes. */
@@ -555,15 +555,15 @@ export const VAULT_ROW_WRITER = "Shared vault · you can change its items";
 /** Approved wording: a greyed shared row's second line, role reader. */
 export const VAULT_ROW_READER = "Shared vault · you can only view its items";
 /** Approved wording: a greyed shared row's second line, the vault not checked yet. */
-export const VAULT_ROW_CHECKING = "Shared vault · andvari is still checking it";
+export const VAULT_ROW_CHECKING = "Shared vault · checking…";
 /** Approved wording: a greyed shared row's second line, the vault's history withheld. */
 export const VAULT_ROW_WITHHELD = "Shared vault · read-only right now: the server is showing an older version of it";
 /** Approved wording: a greyed shared row's second line, the vault's history not checked in this browser. */
 export const VAULT_ROW_FAILED = "Shared vault · read-only right now: andvari can't check it in this browser";
 /** Approved wording: a greyed shared row's second line, the vault frozen for good. */
-export const VAULT_ROW_FROZEN = "Shared vault · read-only for good: andvari found a problem with it";
+export const VAULT_ROW_FROZEN = "Shared vault · read-only for good";
 /** Approved wording: a greyed shared row's second line, the vault's delete waiting. */
-export const VAULT_ROW_DELETED = "Shared vault · deleted: its owner can restore it for a while";
+export const VAULT_ROW_DELETED = "Shared vault · deleted (its owner can restore it)";
 /** Approved wording (the released extension's own words): a typed password used for one other login. */
 export const REUSED_ONE = "The password you just typed on this page is already used for another login — a unique one is safer.";
 /** Approved wording (the released extension's own words): a typed password used for {0} other logins. */

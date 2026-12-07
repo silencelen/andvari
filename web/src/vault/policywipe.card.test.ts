@@ -311,7 +311,7 @@ describe("a try held back by the card check never left: the wipe waits for the c
 
 describe("a change refused while the wipe waits for the card says that it waits, not 'in a moment'", () => {
   const HELD =
-    "This change wasn't made: this server's rules say this browser can't keep an offline copy, but andvari couldn't confirm this server is genuine, so the copy stays here, closed for changes. You can still read and copy what's here; once the server's confirmed, if its rules still say so, andvari sends what's waiting, removes the copy and tells you what happened to changes that hadn't synced.";
+    "This change wasn't made. Your server doesn't allow a copy in this browser, but andvari couldn't verify the server, so the copy stays here, read-only. Once the server checks out, and if its rules still say so, andvari sends what's waiting, removes the copy and tells you what happened.";
 
   it("the held refusal carries its words byte for byte", () => {
     expect(SAVE_COPY_REMOVAL_HELD).toBe(HELD);

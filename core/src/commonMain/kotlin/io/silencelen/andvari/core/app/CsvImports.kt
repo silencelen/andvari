@@ -129,7 +129,7 @@ internal object ImportCopy {
     const val NAMES_SHOWN = 20
     const val ERRORS_SHOWN = 20
     const val NO_VAULT = "Couldn't check your vault for items you already have. Sync, then import the file again."
-    const val VAULT_GONE = "That vault isn't here any more. Sync, then import the file again."
+    const val VAULT_GONE = "That vault isn't here anymore. Sync, then import the file again."
     const val TOO_LARGE = "That file is larger than 10 MiB, far bigger than any real password export."
     const val TOO_MANY_ROWS = "That file has more than 10,000 rows. Split it into smaller files and import each."
     const val UNRECOGNIZED =
@@ -188,14 +188,14 @@ internal object ImportCopy {
 
     /** After the done line: {0} the rows the server didn't accept (2 or more); their names are listed under [REFUSED]. */
     const val REFUSED_ROWS =
-        "The server didn't accept {0} rows, so they weren't added. Check them in the CSV file and add what you need by hand, then delete the file: it holds your passwords in plain text."
+        "The server didn't accept {0} rows. Add them by hand from the CSV file if you need them, then delete the file: it holds your passwords in plain text."
 
     /** [REFUSED_ROWS] for exactly 1 row. */
     const val REFUSED_ROWS_ONE =
-        "The server didn't accept 1 row, so it wasn't added. Check it in the CSV file and add it by hand if you need it, then delete the file: it holds your passwords in plain text."
+        "The server didn't accept 1 row. Add it by hand from the CSV file if you need it, then delete the file: it holds your passwords in plain text."
 
     /** The title over the names of the rows the server didn't accept, on the done screen only. */
-    const val REFUSED = "Not accepted by the server, so not imported"
+    const val REFUSED = "Not imported"
 
     fun doneSomeRefused(taken: Int, vault: String): String = when (taken) {
         0 -> filled(DONE_NONE_ADDED, vault)

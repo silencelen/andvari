@@ -61,7 +61,7 @@ describe("the approved words of the alert", () => {
     expect(RECOVERY_REQUEST_DETAILS).toBe("Asked on {0}, from a device the server says is {1}. The wait ends on {2}. After that, the operator will be asked to help whoever made this request set a new master password for this account.");
     expect(RECOVERY_REQUEST_ANSWERED).toBe("The operator has already answered this request, so whoever made it can set a new master password now. If it wasn't you, cancel it now.");
     expect(RECOVERY_REQUEST_HOLD_CUT_SHORT).toBe("The server says this request's wait ends sooner than the 7 days every request must wait. This device can't stop that. If it wasn't you, cancel it and tell the operator.");
-    expect(RECOVERY_REQUEST_CANCEL_NOT_TAKEN).toBe("The server said this request was cancelled, but it still lists it. Try again, and tell the operator.");
+    expect(RECOVERY_REQUEST_CANCEL_NOT_TAKEN).toBe("The server said this request was canceled, but it still lists it. Try again, and tell the server's admin.");
     expect(RECOVERY_REQUEST_WAS_ME).toBe("This was me");
   });
 

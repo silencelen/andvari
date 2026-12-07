@@ -135,10 +135,10 @@ fun AutofillStatusScreen(vm: AndvariViewModel, ui: UiState) {
                                 noPicker = !ok
                             },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Set as autofill service") }
+                        ) { Text("Use andvari for autofill") }
                         if (noPicker) {
                             Text(
-                                "This device offers no picker — enable it under System settings → Passwords & accounts → Autofill service.",
+                                "Couldn't open the setting. Open your device's autofill settings and choose andvari.",
                                 // a11y (Cut B review): `error` on the filled-card tone is 4.38:1 in light;
                                 // onErrorContainer keeps the danger tint AND clears AA in both themes.
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,

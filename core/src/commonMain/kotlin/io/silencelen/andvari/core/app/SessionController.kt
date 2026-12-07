@@ -4798,7 +4798,7 @@ internal object MembersCopy {
     const val DISABLED_CANNOT_OWN = "Their account is disabled, so they can't take the vault over."
     const val OFFER_PENDING = "An offer to hand this vault over is already waiting. Cancel it first."
     const val OFFER_CANCELLED =
-        "Offer cancelled. Should the server complete it anyway, your devices warn you and keep their record that you own the vault."
+        "Offer canceled. Should the server complete it anyway, your devices warn you and keep their record that you own the vault."
     const val VERIFY_BEFORE_HANDOVER =
         "Verify them on this device first, by comparing codes with them in person or on a call you trust: only someone you verified can be made the owner."
     const val OFFER_GONE = "That offer is no longer waiting."

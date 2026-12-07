@@ -118,7 +118,7 @@ describe("an import the server took only part of", () => {
     expect(outcome.refused).toEqual([items[1]!.itemId]);
     expect(who.store.notices().some((n) => n.kind === "write-rejected")).toBe(false);
     expect(importFinishedText(outcome.taken.length, outcome.refused.length, "your personal vault", "notes.csv")).toBe(
-      "Added 2 items to your personal vault. The server didn't accept 1 row, so it wasn't added. Check it in notes.csv and add it by hand if you need it, then delete notes.csv and empty your trash.",
+      "Added 2 items to your personal vault. The server didn't accept 1 row. Add it by hand from notes.csv if you need it, then delete notes.csv and empty your trash.",
     );
   });
 
@@ -128,10 +128,10 @@ describe("an import the server took only part of", () => {
     expect(outcome.taken).toEqual([]);
     expect(outcome.refused.length).toBe(3);
     expect(importFinishedText(0, 3, "“Family” (shared)", "the CSV file")).toBe(
-      "No items were added to “Family” (shared). The server didn't accept 3 rows, so they weren't added. Check them in the CSV file and add what you need by hand, then delete the CSV file and empty your trash.",
+      "No items were added to “Family” (shared). The server didn't accept 3 rows. Add them by hand from the CSV file if you need them, then delete the CSV file and empty your trash.",
     );
     expect(importFinishedText(1, 2, "your personal vault", "the CSV file")).toBe(
-      "Added 1 item to your personal vault. The server didn't accept 2 rows, so they weren't added. Check them in the CSV file and add what you need by hand, then delete the CSV file and empty your trash.",
+      "Added 1 item to your personal vault. The server didn't accept 2 rows. Add them by hand from the CSV file if you need them, then delete the CSV file and empty your trash.",
     );
   });
 
@@ -144,7 +144,7 @@ describe("an import the server took only part of", () => {
 
   it("the finished screen counts only the rows the server took and lists the refused ones there alone", () => {
     const vaultTsx = readFileSync(here("./Vault.tsx"), "utf8");
-    expect(IMPORT_REFUSED_BUCKET).toBe("Not accepted by the server, so not imported:");
+    expect(IMPORT_REFUSED_BUCKET).toBe("Not imported:");
     const finished = vaultTsx.slice(vaultTsx.indexOf("finished && report ? ("), vaultTsx.indexOf(") : planned && report ? ("));
     expect(finished).toContain("<ReportTiles report={report} done taken={taken}");
     expect(finished).toContain("refused={refusedNames}");

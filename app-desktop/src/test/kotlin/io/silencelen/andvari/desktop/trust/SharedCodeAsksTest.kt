@@ -230,6 +230,6 @@ class SharedCodeAsksTest {
         for (alarm in listOf("compromis", "attack", "stolen", "hack", "suspicious", "someone", "breach", "unsafe", "danger")) {
             assertFalse(words.contains(alarm), "\"$alarm\" in: $words")
         }
-        assertTrue(words.contains("read only") && words.contains("sign in again"))
+        assertTrue(words.contains("read-only") && words.contains("sign in again"))
     }
 }

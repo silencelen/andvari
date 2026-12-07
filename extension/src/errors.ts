@@ -202,7 +202,7 @@ export const FORGET_EARLIER_OFFER = "Forget the earlier account on this device";
  *  signs in next; it cannot be undone; the server's identity stays checked as before; and if the account was NOT deleted
  *  and made again, forgetting means trusting whatever account the server serves under this address from now on. */
 export const FORGET_EARLIER_CONFIRM =
-  "This device forgets the earlier account under {0}. It forgets which account this address belongs to and what this extension keeps of that account: where its items are kept, its keys, what it remembers of the account, this browser's place among the account's devices, and quick unlock if it's set up for that account. No change of that account waits here to be sent: each save is sent at once. A login you asked to save while the extension was locked is saved in the account that signs in next. andvari still checks the server as before. This can't be undone. If the account wasn't deleted and made again, forgetting means this device trusts whatever account the server gives it under this address from now on.";
+  "This browser forgets the earlier account under {0}: its items, keys and quick unlock here. Nothing waits to be sent: each save was sent at once. A login you asked to save while the extension was locked goes to the next account that signs in. andvari still checks the server as before. This can't be undone, and from now on this browser trusts whatever account the server gives for this address.";
 /** Approved wording: the button that carries out FORGET_EARLIER_CONFIRM. Must say: forget it (the earlier account). */
 export const FORGET_EARLIER_CONFIRM_BUTTON = "Forget it";
 /** Approved wording: said where a click on FORGET_EARLIER_CONFIRM_BUTTON came within a second of the confirmation appearing
@@ -351,7 +351,7 @@ export const SERVER_CHAIN_TOO_LONG = "This server's identity card has a longer h
 /** Approved wording: choosing a server refused, `withheld`: the server shows no identity card yet. */
 export const SERVER_NO_CARD_YET = "This server isn't set up yet, so andvari can't connect to it. Ask the person who runs it.";
 /** Approved wording: choosing a server refused, `origin_mismatch` without the two addresses. */
-export const SERVER_CARD_OTHER_ADDRESS = "This server's identity card names a different address than the one you entered, so andvari didn't connect. Check the address with the person who runs the server.";
+export const SERVER_CARD_OTHER_ADDRESS = "What this server showed is genuine, but it's for a different address than the one you entered, so andvari didn't connect. Check the address with the server's admin.";
 /** Approved wording: choosing a server refused, `card0_mismatch` or `instance_mismatch`: not the public server this version
  *  knows. */
 export const SERVER_NOT_THE_KNOWN_ONE = "That server isn't the andvari server this version knows, so andvari won't use it. Update andvari, or check the address.";
@@ -572,7 +572,7 @@ export const SAVE_REJECTED_ATTACHMENT = "The server refused this save — an att
  * can't tell whether it was saved; saving again into the same vault sends the same item, so it is never saved twice there.
  * Never "could not save".
  */
-export const SAVE_CANNOT_TELL = "andvari can't tell whether this was saved: the server's answer didn't arrive. Save again: if it goes to the same vault, andvari sends the same item, so it is never saved twice there.";
+export const SAVE_CANNOT_TELL = "andvari can't tell whether this was saved. Save again: it won't be saved twice in the same vault.";
 /**
  * PLACEHOLDER: a save the server refused as `rejected` because the account is full (`quota_exceeded`). Must say: the
  * server refused it because the account has no room left; saving again won't help until space is freed (or the
@@ -1005,13 +1005,13 @@ export function enrollErrorCopy(code: EnrollCode | undefined, reason?: PinWeakRe
 }
 
 /** Approved wording (the released extension's own words): device unlock, `bio_cancelled`: the system's prompt was dismissed, timed out, or its passkey is gone. */
-export const BIO_UNLOCK_CANCELLED = "Device unlock was cancelled — try again, or use your master password.";
+export const BIO_UNLOCK_CANCELLED = "Device unlock was canceled — try again, or use your master password.";
 /** Approved wording (the released extension's own words): device unlock that failed for a benign reason (not armed, aborted, no code). */
 export const BIO_UNLOCK_FAILED = "Couldn't unlock with your device — unlock with your master password.";
 /** Approved wording (the released extension's own words): setting up device unlock, `bio_unsupported`: no platform authenticator with PRF here. */
 export const BIO_UNSUPPORTED = "This device can't do biometric quick unlock — set up a PIN instead.";
 /** Approved wording (the released extension's own words): setting up device unlock, `bio_cancelled`: the setup prompt was dismissed (nothing written). */
-export const BIO_SETUP_CANCELLED = "Setup was cancelled — try again when you're ready.";
+export const BIO_SETUP_CANCELLED = "Setup was canceled — try again when you're ready.";
 /** Approved wording (the released extension's own words): setting up device unlock failed for any other reason. */
 export const ENROLL_BIO_FAILED = "Couldn't turn on device quick unlock — try again.";
 

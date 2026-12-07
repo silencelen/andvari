@@ -2,7 +2,8 @@ import AndvariCore
 import SwiftUI
 
 // A page of rows cut into sections: rows that read as content stand together on one raised, rounded background with a
-// hairline between two rows, and the other rows stand alone between them.
+// hairline between two rows, and the other rows stand alone between them. Lines that carry a tile and stand one after
+// another are drawn as one grid of their tiles.
 
 /// The measures of a page of rows that the sections add.
 extension RowLook {
@@ -40,6 +41,8 @@ enum RowSections {
         case alone
         /// The space between two sections.
         case gap
+        /// A tile of the grid that is open: a line that carries one.
+        case tile
         /// Drawn elsewhere, in the bar or over the screen: not in the page.
         case elsewhere
     }
@@ -50,7 +53,9 @@ enum RowSections {
             return r.small ? .header : .alone
         case is IphoneRow.Gap:
             return .gap
-        case is IphoneRow.Line, is IphoneRow.Moment, is IphoneRow.Pick, is IphoneRow.Tick, is IphoneRow.Input,
+        case let r as IphoneRow.Line:
+            return r.tile != nil ? .tile : .inSection
+        case is IphoneRow.Moment, is IphoneRow.Pick, is IphoneRow.Tick, is IphoneRow.Input,
              is IphoneRow.Code, is IphoneRow.Many, is IphoneRow.Field:
             return .inSection
         case let r as IphoneRow.Press:
@@ -80,13 +85,22 @@ enum RowSections {
     /// The rows of a page cut into blocks, top to bottom. A gap row and a title row start a new section: a small title is
     /// the header above the section's rows, a large one stands alone as a heading. A row that stands alone ends the
     /// section before it, so the rows after it start another. A danger press is a section of its own, under the header
-    /// that opened it where no row came between. The title the bar shows is left out of the page, but the section before
-    /// it still ends where it stood. Each block knows the space above it.
+    /// that opened it where no row came between. Lines that carry a tile and stand one after another are one grid of
+    /// their tiles: the first ends the section before it, as a row that stands alone does, and the grid ends at the first
+    /// row that is not one. The title the bar shows is left out of the page, but the section or the grid before it still
+    /// ends where it stood. Each block knows the space above it.
     static func blocks(_ rows: [IphoneRow], shape: RowShape) -> [RowBlock] {
         let inBar = RowBar.title(rows, shape: shape)
         var made: [RowBlock] = []
         var header: RowItem?
         var open: [RowItem] = []
+        var grid: [RowItem] = []
+        func closeGrid() {
+            if !grid.isEmpty {
+                made.append(RowBlock(id: "tiles." + grid[0].id, kind: .tiles(grid)))
+            }
+            grid = []
+        }
         func close() {
             if header != nil || !open.isEmpty {
                 let rowsOfSection = open.enumerated().map { index, item in
@@ -100,10 +114,15 @@ enum RowSections {
         }
         for item in RowItem.of(rows) {
             if let inBar, item.row === inBar {
+                closeGrid()
                 close()
                 continue
             }
-            switch place(item.row, shape: shape) {
+            let placed = place(item.row, shape: shape)
+            if placed != .tile {
+                closeGrid()
+            }
+            switch placed {
             case .elsewhere:
                 break
             case .inSection:
@@ -123,8 +142,12 @@ enum RowSections {
             case .gap:
                 close()
                 made.append(RowBlock(id: "gap." + item.id, kind: .gap(item)))
+            case .tile:
+                close()
+                grid.append(item)
             }
         }
+        closeGrid()
         close()
         var index = 1
         while index < made.count {
@@ -134,8 +157,9 @@ enum RowSections {
         return made
     }
 
-    /// The space between two blocks: none beside a gap, which is the space itself; a section's gap between two sections;
-    /// a header's gap under a header with no rows of its own; and the space of a row that stands alone otherwise.
+    /// The space between two blocks: none beside a gap, which is the space itself; a section's gap between two sections,
+    /// where a grid of tiles counts as a section; a header's gap under a header with no rows of its own; and the space of
+    /// a row that stands alone otherwise.
     static func space(after previous: RowBlock, before next: RowBlock) -> CGFloat {
         if previous.isGap || next.isGap {
             return 0
@@ -167,6 +191,8 @@ struct RowBlock: Identifiable {
         case alone(RowItem)
         /// The space a gap row opens between two sections.
         case gap(RowItem)
+        /// Lines that carry a tile, drawn as one grid of their tiles with only the page's side margin.
+        case tiles([RowItem])
     }
 
     let id: String
@@ -180,8 +206,12 @@ struct RowBlock: Identifiable {
         return false
     }
 
+    /// A section, or a grid of tiles, which has the space of a section above and under it.
     var isSection: Bool {
         if case .section = kind {
+            return true
+        }
+        if case .tiles = kind {
             return true
         }
         return false
@@ -207,8 +237,9 @@ struct RowSectionRow: Identifiable {
     }
 }
 
-/// One block of a page: a section, a row that stands alone, or the space of a gap. A text link that stands alone is
-/// centred in the width of the page; the link itself keeps the width of its words, so its tap area does not grow.
+/// One block of a page: a section, a row that stands alone, the space of a gap, or a grid of tiles. A text link that
+/// stands alone is centred in the width of the page; the link itself keeps the width of its words, so its tap area does
+/// not grow.
 struct RowBlockView: View {
     let block: RowBlock
     let ctx: RowContext
@@ -231,6 +262,8 @@ struct RowBlockView: View {
             RowView(row: item.row, ctx: ctx, desk: desk)
                 .frame(height: RowLook.sectionGap)
                 .id(item.id)
+        case .tiles(let items):
+            RowTileGrid(items: items)
         }
     }
 }
