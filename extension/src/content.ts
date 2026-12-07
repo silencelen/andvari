@@ -25,7 +25,7 @@ import { digitsOnly, luhnValid, padMonth, yearTo4 } from "./card";
 import { bumpLabelGeneration, chooseEnteredCapture, demoteCsc, fieldWrapperOf, findCardForms, findLoginForms, isSubmitLike, labelSourcesOf, MIN_OPACITY, probeVisibility, proxiedAtFill, visibilityOf, type CardFieldKind, type CardForm, type CardFormFieldRef, type FillableControl, type LoginForm } from "./detect";
 import { isCardEntryDocument, isCardProviderOrigin, providerAccountOf } from "./cardproviders";
 import { frameCounts } from "./cardrelease";
-import { ChoiceReport, choiceTaken, fieldHolds, fieldViewOf, type FieldView } from "./choicereport";
+import { ChoiceReport, choiceTaken, fieldHolds, fieldViewOf, noteTake, noteTakeWith, type FieldView } from "./choicereport";
 import { savedToast, savedToastParts, saveOfferCopy, sharedLoginNotice } from "./saveoffer";
 import * as T from "./copy";
 /**
@@ -505,6 +505,13 @@ let chosenSeq = 0;
 /** Whether a report tells the choice as new, and when one is sent again (choicereport.ts). */
 const choiceReport = __ANDVARI_CARDFILL__ ? new ChoiceReport({ now: () => performance.now(), later: (fn, ms) => setTimeout(fn, ms), resend: () => reportCardForm(true) }) : null;
 
+/** The UI-test build's stand-in provider (build.mjs UITEST=1); empty in every other build. */
+declare const __ANDVARI_UITEST_PROVIDER__: string;
+// The UI-test build alone writes, on this frame's root element, the word for the step a choice reached
+// (choicereport.ts TAKE_WORDS), so a UI test can tell why a tap did or did not choose a field; the last word stands.
+// The word only, never anything of the page or the field. Every other build folds this line away, writer and all.
+if (__ANDVARI_UITEST_PROVIDER__ !== "") noteTakeWith((word) => document.documentElement.setAttribute("data-andvari-take", word));
+
 /** The live control → the metadata surface cardfill.ts derives against (§4). The caller-side DOM
  *  mappings the pure leaf must never see: `maxLength === -1` is the DOM's "undeclared" → null;
  *  select options read `opt.value` (its native attr-absent→text fallback is wanted — [T8]: it
@@ -676,9 +683,11 @@ function chooseIfPersonPut(t: EventTarget | null, focus: FocusEvent | undefined)
  * still be the one focused).
  */
 function chooseIfFits(t: FillableControl): void {
+  if (__ANDVARI_UITEST_PROVIDER__ !== "" && !filling && cardBox && !userActivated()) noteTake("noactivation");
   if (filling || !cardBox || !userActivated()) return;
   if (cardFormForInput(t) === null) return;
   // The choice is held to the same rules as the fill (review H1): a field that cannot be seen is not chosen.
+  if (__ANDVARI_UITEST_PROVIDER__ !== "" && !chosenFieldSeen(t)) noteTake("unseen");
   if (!chosenFieldSeen(t)) return;
   // A field the on-screen keyboard or the page's scroll kept out of the viewport at the first look stays watched until
   // the viewport shows it, for a bounded time, and every rule is asked again then; a field covered at the first look
@@ -687,6 +696,7 @@ function chooseIfFits(t: FillableControl): void {
   void choiceTaken(userActivated(), { seen: () => chosenFieldSeen(t), observe: (heard) => watchInTopViewport(t, heard), still }, choiceTimers).then((taken) => {
     if (!taken || !still()) return;
     setCardFocus(t);
+    if (__ANDVARI_UITEST_PROVIDER__ !== "") noteTake("chosen");
   });
 }
 

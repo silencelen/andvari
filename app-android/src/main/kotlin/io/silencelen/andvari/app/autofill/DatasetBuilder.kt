@@ -20,6 +20,8 @@ import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import com.silencelen.andvari.R
 import io.silencelen.andvari.app.MainActivity
+import io.silencelen.andvari.app.passkey.RequestCodes
+import java.security.SecureRandom
 import io.silencelen.andvari.core.client.VaultItem
 import io.silencelen.andvari.app.browserLabel
 import io.silencelen.andvari.core.client.autofill.AppFillGate
@@ -645,7 +647,10 @@ object DatasetBuilder {
             // MUTABLE so the platform can add the inline-suggestions request to the launch intent (as
             // for openAppDataset) — after trusting, the activity re-runs the fill from the BAKED form
             // and returns it, so the dropdown updates in place instead of waiting for a page reload.
-            // Per-pkg request code so concurrent browsers don't share one PendingIntent's extras.
+            // A request code of its own for every row ([trustRowCodes]): a later fill request in the same browser
+            // builds a new PendingIntent and leaves the row shown earlier live, bound to its own form. CANCEL_CURRENT
+            // then only acts on a code met again after the process restarted: the older row is cancelled rather
+            // than having its baked form rewritten under it.
             val flags = if (Build.VERSION.SDK_INT >= 31) {
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_CANCEL_CURRENT
             } else {
@@ -659,7 +664,7 @@ object DatasetBuilder {
             // translucent card returns the refreshed rows and finishing it leaves the person in the browser.
             val launch = FillBinding.bake(Intent(context, TrustBrowserActivity::class.java), form)
                 .putExtra(TrustBrowserActivity.EXTRA_PKG, form.appPackage)
-            val pi = PendingIntent.getActivity(context, form.appPackage.hashCode(), launch, flags)
+            val pi = PendingIntent.getActivity(context, trustRowCodes.next(), launch, flags)
             val b = if (Build.VERSION.SDK_INT >= 33) {
                 val pres = Presentations.Builder().setMenuPresentation(menu)
                 if (inline != null) pres.setInlinePresentation(inline)
@@ -677,6 +682,9 @@ object DatasetBuilder {
             b.setAuthentication(pi.intentSender)
             b.build()
         }.getOrNull()
+
+    /** Trust rows' request codes: counted on from a random base drawn once per process, one per built row. */
+    private val trustRowCodes = RequestCodes(SecureRandom())
 
     // ---- locked-path presentations ----
 

@@ -138,6 +138,15 @@ class AutofillUnlockActivity : FragmentActivity() {
     /** Per-launch diagnostic trace (see AutofillDebugLog) — terminal events only, no values. */
     private val trace = AutofillDebugLog.FillTrace(origin = "unlock")
 
+    /** Whether this window's end has had its line in the system log ([FillLog]); the first end found is the one said. */
+    private var exitLogged = false
+
+    private fun logExit(result: FillLog.UnlockResult) {
+        if (exitLogged) return
+        exitLogged = true
+        FillLog.unlock(result)
+    }
+
     private val model: TrustModel by lazy { TrustSeam.model(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -156,6 +165,7 @@ class AutofillUnlockActivity : FragmentActivity() {
         val form = FillBinding.resolve(intent)
         if (form == null) {
             trace.finish(applicationContext, AutofillDebugLog.FillReason.BINDING_REFUSED)
+            logExit(FillLog.UnlockResult.BINDING_REFUSED)
             finish(); return
         }
         // A sender that already delivered a result (or one this process never minted) shows nothing and
@@ -163,6 +173,7 @@ class AutofillUnlockActivity : FragmentActivity() {
         nonce = UnlockNonces.of(intent)
         if (!UnlockNonces.tokens.isLive(nonce)) {
             trace.finish(applicationContext, AutofillDebugLog.FillReason.BINDING_REFUSED)
+            logExit(FillLog.UnlockResult.NONCE_SPENT)
             finish(); return
         }
         val inlineRequest = intent.inlineRequest()
@@ -177,6 +188,8 @@ class AutofillUnlockActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        // Back, a dismissal or the window being taken away ends it with no result: that is a cancel too.
+        if (isFinishing) logExit(FillLog.UnlockResult.CANCELED)
         runCatching { TrustSeam.keyWrap(applicationContext).detach(this) }
         super.onDestroy()
     }
@@ -198,6 +211,7 @@ class AutofillUnlockActivity : FragmentActivity() {
             }
             ContentFillSession.Access.SignedOut -> {
                 trace.finish(applicationContext, AutofillDebugLog.FillReason.SIGNED_OUT)
+                logExit(FillLog.UnlockResult.SIGNED_OUT)
                 finish(); return
             }
             ContentFillSession.Access.Locked -> Unit
@@ -205,6 +219,7 @@ class AutofillUnlockActivity : FragmentActivity() {
         val locked = model.api.snapshot.locked
         if (locked == null) { // still starting after the wait, or signed out meanwhile
             trace.finish(applicationContext, AutofillDebugLog.FillReason.SIGNED_OUT)
+            logExit(FillLog.UnlockResult.SIGNED_OUT)
             finish(); return
         }
 
@@ -221,7 +236,7 @@ class AutofillUnlockActivity : FragmentActivity() {
                     offerBiometricHint = false,
                     notice = fillUnlockNoticeText(locked),
                     onUnlock = { pw -> unlockAndFinish(locked, pw, form, inlineRequest) },
-                    onCancel = { finish() },
+                    onCancel = { logExit(FillLog.UnlockResult.CANCELED); finish() },
                 )
             }
         }
@@ -291,6 +306,7 @@ class AutofillUnlockActivity : FragmentActivity() {
             // DONE but no open vault to fill from (the unlock for filling opens one even where the kit was never
             // confirmed; this stays for an app interface without it): nothing is offered.
             trace.finish(applicationContext, AutofillDebugLog.FillReason.SIGNED_OUT)
+            logExit(FillLog.UnlockResult.SIGNED_OUT)
             finishWithResponse(null)
             return
         }
@@ -309,7 +325,7 @@ class AutofillUnlockActivity : FragmentActivity() {
             } else {
                 DatasetBuilder.responseForUnlocked(this, form, ContentFill.offersFor(content, form, trusted), inlineRequest, trace) { id -> ContentFill.release(content, id) }
             }
-        }.onFailure { recordException(it) }.getOrNull())
+        }.onFailure { recordException(it); logExit(FillLog.UnlockResult.FAULT) }.getOrNull())
     }
 
     /** Terminal EXCEPTION event for a throw while (re)building datasets; trace records
@@ -347,13 +363,16 @@ class AutofillUnlockActivity : FragmentActivity() {
         // The sender is used up by its first result. Retired before anything is set, and only the call that
         // retires it may deliver: a second launch racing this one gets nothing.
         if (!UnlockNonces.tokens.retire(nonce)) {
+            logExit(FillLog.UnlockResult.NONCE_SPENT)
             setResult(RESULT_CANCELED)
             finish()
             return
         }
         if (response != null) {
+            logExit(FillLog.UnlockResult.OK)
             setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response))
         } else {
+            logExit(FillLog.UnlockResult.NO_MATCH)
             setResult(RESULT_CANCELED) // unlocked, but nothing matched this form
         }
         finish()

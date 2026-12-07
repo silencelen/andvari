@@ -38,6 +38,28 @@ export const FIRST_VIEW_LIMIT_MS = 1500;
 /** How long a field out of the viewport at the first answer is watched for an answer that it shows. */
 export const SECOND_VIEW_LIMIT_MS = 3000;
 
+/**
+ * The words for the step a choice reached, as it reaches each one: the person's activation was missing; the field
+ * no longer held focus in a focused frame; the viewport gave no first answer in time; it answered covered, out of
+ * view, or shown; the fill's rules did not see the field; the field was chosen; the worker answered ok to the report
+ * that told it; or the report went unanswered. Only the UI-test build writes them anywhere (content.ts); every other
+ * build sets no writer, and noting a word then does nothing.
+ */
+export const TAKE_WORDS = ["noactivation", "nofocus", "unknown", "covered", "away", "shown", "unseen", "chosen", "reported", "unanswered"] as const;
+export type TakeWord = (typeof TAKE_WORDS)[number];
+
+let takeWriter: ((word: TakeWord) => void) | null = null;
+
+/** Sets where the words go ([TAKE_WORDS]), or none. */
+export function noteTakeWith(writer: ((word: TakeWord) => void) | null): void {
+  takeWriter = writer;
+}
+
+/** Notes the step a choice reached, when a writer is set. */
+export function noteTake(word: TakeWord): void {
+  takeWriter?.(word);
+}
+
 export interface Timers {
   later(fn: () => void, ms: number): unknown;
   cancel(handle: unknown): void;
@@ -106,10 +128,12 @@ export class ChoiceReport {
     if (answer?.ok === true) {
       this.inFlight = false;
       this.told = seq;
+      noteTake("reported");
       return;
     }
     if (!this.inFlight) return;
     this.inFlight = false;
+    noteTake("unanswered");
     if (this.tries >= CHOICE_REPORT_TRIES || !this.young()) {
       this.given = Math.max(this.given, seq);
       return;
@@ -158,7 +182,9 @@ export function fieldViewOf(e: ViewEntry, v2: boolean): FieldView {
 /** Whether the field the person put focus in still holds: no fill running, in the document, the focused element of its
  *  frame, and the frame itself has focus (a tap in another frame takes it, though the field stays this frame's focus). */
 export function fieldHolds(s: { filling: boolean; connected: boolean; frameFocused: boolean; focused: boolean }): boolean {
-  return !s.filling && s.connected && s.frameFocused && s.focused;
+  const holds = !s.filling && s.connected && s.frameFocused && s.focused;
+  if (!holds) noteTake("nofocus");
+  return holds;
 }
 
 /** How a frame looks at the field the person put focus in. */
@@ -180,7 +206,16 @@ export interface FieldLook {
  * is watched, nor one that does not show in time. One watch serves the whole take, and it is stopped however it ends.
  */
 export function choiceTaken(activated: boolean, look: FieldLook, timers: Timers): Promise<boolean> {
-  if (!activated || !look.seen()) return Promise.resolve(false);
+  if (!activated) {
+    noteTake("noactivation");
+    return Promise.resolve(false);
+  }
+  const seen = (): boolean => {
+    const ok = look.seen();
+    if (!ok) noteTake("unseen");
+    return ok;
+  };
+  if (!seen()) return Promise.resolve(false);
   return new Promise((resolve) => {
     let phase: "first" | "away" | "done" = "first";
     let stop: (() => void) | null = null;
@@ -194,6 +229,7 @@ export function choiceTaken(activated: boolean, look: FieldLook, timers: Timers)
       resolve(taken);
     };
     const heard = (view: FieldView): void => {
+      if (phase !== "done") noteTake(view);
       if (phase === "first") {
         if (view === "shown") return end(look.still());
         if (view !== "away" || !look.still()) return end(false);
@@ -205,9 +241,12 @@ export function choiceTaken(activated: boolean, look: FieldLook, timers: Timers)
       if (phase !== "away") return;
       if (view === "covered") return end(false);
       if (view !== "shown") return;
-      end(look.still() && look.seen() && look.still());
+      end(look.still() && seen() && look.still());
     };
-    timer = timers.later(() => end(false), FIRST_VIEW_LIMIT_MS);
+    timer = timers.later(() => {
+      noteTake("unknown");
+      end(false);
+    }, FIRST_VIEW_LIMIT_MS);
     const close = look.observe(heard);
     if (ended()) close(); // it ended while the watch was starting
     else stop = close;

@@ -279,7 +279,8 @@ object AutofillDebugLog {
      * throw-proof; [finish] records exactly once (later calls are ignored) so an
      * exception handler can't double-log a request that already terminated cleanly.
      */
-    class FillTrace(private val origin: String = "service") {
+    class FillTrace(private val origin: String = "service", private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
+        private val startedMs: Long = runCatching { clock() }.getOrDefault(0L)
         var pkg: String? = null
         var inline: Boolean = false
         var formFieldCount: Int = -1 // classified fillable fields, login + card (-1 = form never parsed)
@@ -327,6 +328,10 @@ object AutofillDebugLog {
             runCatching {
                 if (done) return
                 done = true
+                FillLog.answer(
+                    origin, reason, pkg, trust, formFieldCount, datasetCount,
+                    runCatching { clock() - startedMs }.getOrDefault(-1L),
+                )
                 record(
                     context,
                     FillEvent(

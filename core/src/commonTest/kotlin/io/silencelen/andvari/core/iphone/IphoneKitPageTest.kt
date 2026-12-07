@@ -145,9 +145,9 @@ private class PageBed(scene: FakeScene) {
     fun holdsNoTypedGroup(): Boolean = (0 until 11).all { i -> m.kitHold.typed(i)?.all { it == 0.toChar() } ?: true }
 }
 
-/** The ids of the confirm under [p] for [kit], in Android's order. */
+/** The ids of the confirm under [p] for [kit], in their order. */
 private fun confirmIds(p: String, kit: KitScreen): List<String> =
-    listOf(p + "title") + listOfNotNull((p + "tries").takeIf { kit.failedTries > 0 }) + List(kit.groupsToType.size) { p + "group" + it } + listOf(p + "confirm", p + "again")
+    listOf(p + "title") + listOfNotNull((p + "tries").takeIf { kit.failedTries > 0 }) + listOf(p + "again") + List(kit.groupsToType.size) { p + "group" + it } + listOf(p + "confirm")
 
 /** Every text a row carries, and its id. */
 private fun textsOf(r: IphoneRow): List<String> = when (r) {
@@ -666,7 +666,7 @@ class IphoneKitPageTest {
             assertEquals(b.fields(p), confirm.sends, "$p: it sends every field")
             assertTrue(confirm.enabled, p)
             val again = b.row<IphoneRow.Press>(p + "again")
-            assertEquals(IphonePressStyle.QUIET, again.style, p)
+            assertEquals(IphonePressStyle.SECOND, again.style, p)
             assertEquals(IphoneText.ph(IphonePlaceholder.KIT_SHOW_AGAIN).shown(), again.label.shown(), p)
             assertTrue(again.enabled, p)
             b.crashes.none()

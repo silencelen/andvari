@@ -25,6 +25,7 @@ struct RowListView: View {
     var body: some View {
         let shape = RowShape(list)
         let ctx = RowContext(shape: shape, screens: screens, focus: $focused)
+        let barTitle = RowBar.title(list.rows, shape: shape)
         NavigationStack {
             GeometryReader { geometry in
                 ScrollViewReader { scroller in
@@ -89,8 +90,16 @@ struct RowListView: View {
                         RowBackView(row: back)
                     }
                 }
+                // A page reached by Back shows its title here, in the bar's middle, and not in the page.
+                ToolbarItem(placement: .principal) {
+                    if let barTitle {
+                        RowBarTitleView(row: barTitle)
+                    }
+                }
             }
+            .toolbarBackground(Palette.background, for: .navigationBar)
         }
+        .tint(Palette.goldText)
         .interactiveDismissDisabled(list.backRefused)
         .alert(
             Text(verbatim: shape.over.map { RowNames.words($0.question) } ?? ""),

@@ -96,8 +96,9 @@ struct RowInputView: View {
             .padding(.horizontal, 12)
             .background(Palette.input, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
+                // The border goes round the field and its eye, gold while the page's focus is on this input.
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Palette.edge, lineWidth: 1)
+                    .strokeBorder(ctx.focus.wrappedValue == id ? Palette.goldText : Palette.inputEdge, lineWidth: 1)
             )
             if row.strength {
                 // The shared code judges the typed text on every change; the text itself stays in the desk.
@@ -115,6 +116,7 @@ struct RowInputView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The ink of a strength line in its tone: the error tone as a line of the error look, a caution in gold.

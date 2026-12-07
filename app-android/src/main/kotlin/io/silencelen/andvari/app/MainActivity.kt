@@ -155,10 +155,12 @@ class MainActivity : FragmentActivity() {
     /**
      * The Back-button hole in lock-on-background (leaving by Back could leave the vault open), kept for the new path: a FINISHING activity
      * can be destroyed inside ProcessLifecycleOwner's 700 ms ON_STOP delay, so the composition's observer never hears
-     * the stop. Locking here closes that hole. Never on the crash-screen path, where the app was never started.
+     * the stop. Locking here closes that hole. A kit step kept at the stop is not locked here, so the hard lock is armed
+     * beside it, as at the process stop: a task swiped away at once, with the process living on, never keeps the kit past
+     * its own limit. Never on the crash-screen path, where the app was never started.
      */
     override fun onDestroy() {
-        if (isFinishing && !crashScreenShown) model.backgrounded()
+        if (isFinishing && !crashScreenShown) model.backgrounded().also { io.silencelen.andvari.app.autofill.ContentFillSession.HardLock.arm(applicationContext) }
         if (!crashScreenShown) io.silencelen.andvari.app.trust.TrustSeam.keyWrap(applicationContext).detach(this)
         super.onDestroy()
     }

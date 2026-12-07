@@ -44,7 +44,13 @@ enum RowScanCamera {
     }
 }
 
-/// The scan row's press: a symbol that opens the camera in a sheet. It is drawn off while the row is off, while the
+extension RowLook {
+    /// The frame of the camera's place on a page: its corner radius and the width of its gold border.
+    static let scanFrameRadius: CGFloat = 12
+    static let scanFrameBorder: CGFloat = 2
+}
+
+/// The scan row's press: a symbol in a gold frame that opens the camera in a sheet. It is drawn off while the row is off, while the
 /// system's question about the camera is up, and wherever the camera may not be opened. The first QR code the camera
 /// reads in one opening is handed once to [read], on the main thread, and the sheet closes; a code read after that, a
 /// code read once the sheet has closed or once the row is off, reaches nobody. Closing the sheet hands nothing. What is
@@ -74,8 +80,15 @@ struct RowScanPress: View {
                     .font(.title2)
                     .foregroundStyle(Palette.ink)
                     .frame(maxWidth: .infinity, minHeight: 32)
+                    .padding(12)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: RowLook.scanFrameRadius, style: .continuous)
+                            .strokeBorder(Palette.gold, lineWidth: RowLook.scanFrameBorder)
+                    )
+                    .contentShape(Rectangle())
+                    .opacity(canOpen ? 1 : 0.5)
             }
-            .buttonStyle(RowPressLook(style: RowNames.styleSecond))
+            .buttonStyle(.plain)
             .disabled(!canOpen)
             .accessibilityLabel(label)
             .sheet(isPresented: $open) {

@@ -61,6 +61,15 @@ class TrustBrowserActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val arm = Runnable { armed.value = true }
 
+    /** Whether this window's end has had its line in the system log ([FillLog]); the first end found is the one said. */
+    private var exitLogged = false
+
+    private fun logExit(result: FillLog.TrustResult) {
+        if (exitLogged) return
+        exitLogged = true
+        FillLog.trust(result)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED) // back / dismiss = trusted nothing, no fill
@@ -68,9 +77,10 @@ class TrustBrowserActivity : ComponentActivity() {
         window.decorView.filterTouchesWhenObscured = true
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         val pkg = intent.getStringExtra(EXTRA_PKG)
-        if (pkg == null) { finish(); return }
+        if (pkg == null) { logExit(FillLog.TrustResult.NO_PACKAGE); finish(); return }
         val digest = TrustedBrowsers.observedCertDigest(applicationContext, pkg)
         if (digest == null) {
+            logExit(FillLog.TrustResult.NO_DIGEST)
             Toast.makeText(applicationContext, "Couldn't read that browser's identity — try again.", Toast.LENGTH_SHORT).show()
             finish(); return
         }
@@ -86,7 +96,7 @@ class TrustBrowserActivity : ComponentActivity() {
                     offer = offer,
                     armed = armed.value,
                     onTrust = { approveAndRefill(pkg, digest) },
-                    onCancel = { finish() },
+                    onCancel = { logExit(FillLog.TrustResult.CANCELED); finish() },
                 )
             }
         }
@@ -96,6 +106,7 @@ class TrustBrowserActivity : ComponentActivity() {
         if (!armed.value) return // the state layer refuses an unarmed tap, not only the disabled button
         // The signer at the TAP: what is approved is what is installed now.
         if (TrustedBrowsers.observedCertDigest(applicationContext, pkg) != digest || !ApprovedBrowsers.approve(applicationContext, pkg, digest)) {
+            logExit(FillLog.TrustResult.SIGNER_CHANGED)
             Toast.makeText(applicationContext, "That browser changed while this was open — nothing was trusted.", Toast.LENGTH_SHORT).show()
             finish(); return
         }
@@ -115,9 +126,11 @@ class TrustBrowserActivity : ComponentActivity() {
             null
         }
         if (response != null) {
+            logExit(FillLog.TrustResult.TRUSTED_FILLED)
             setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response))
             Toast.makeText(applicationContext, "${browserLabel(pkg)} trusted.", Toast.LENGTH_SHORT).show()
         } else {
+            logExit(FillLog.TrustResult.TRUSTED_NO_FILL)
             Toast.makeText(applicationContext, "${browserLabel(pkg)} trusted — tap the login field again.", Toast.LENGTH_SHORT).show()
         }
         finish()
@@ -130,6 +143,8 @@ class TrustBrowserActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // Back, a dismissal or the window being taken away ends it with nothing trusted: that is a cancel too.
+        if (isFinishing) logExit(FillLog.TrustResult.CANCELED)
         handler.removeCallbacks(arm)
         super.onDestroy()
     }

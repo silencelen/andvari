@@ -39,8 +39,24 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class AndvariAutofillService : AutofillService() {
 
+    override fun onConnected() {
+        FillLog.connected()
+    }
+
+    override fun onDisconnected() {
+        FillLog.disconnected()
+    }
+
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
         val trace = AutofillDebugLog.FillTrace(origin = "service")
+        // The system log's line for this request: who asks, the request's flags, whether inline rows were asked for.
+        runCatching {
+            FillLog.ask(
+                request.fillContexts.lastOrNull()?.structure?.activityComponent?.packageName,
+                request.flags,
+                Build.VERSION.SDK_INT >= 30 && request.inlineSuggestionsRequest != null,
+            )
+        }
         val response = runCatching { handleFill(request, trace) }
             .onFailure { t ->
                 // CLASS name only — exception messages routinely echo their input

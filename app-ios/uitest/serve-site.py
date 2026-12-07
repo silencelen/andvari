@@ -26,7 +26,9 @@ import threading
 import time
 import urllib.parse
 
-# Listens only (capture, passive) and writes into its own line after the page's content, never over it.
+# Listens only (capture, passive) and writes into its own line after the page's content, never over it. The
+# probe lines after the events say how a focused input looks to the page (an intersection observer's view of it)
+# and which verdict the extension wrote on the frame's root element.
 EVENTS = """<pre id="uitest-events" style="font: 12px/1.3 monospace; white-space: pre-wrap; margin: 24px 0 0">events:</pre>
 <script>
 (function () {
@@ -37,20 +39,71 @@ EVENTS = """<pre id="uitest-events" style="font: 12px/1.3 monospace; white-space
   function log(s) {
     lines.push(Math.round(performance.now() - t0) + " " + s);
     if (lines.length > 16) lines.shift();
-    out.textContent = "events: " + lines.join("; ");
+    render();
   }
+  var probe = [];
+  function render() {
+    out.textContent = "events: " + lines.join("; ") + (probe.length ? " | probe: " + probe.join("; ") : "");
+  }
+  function plog(s) {
+    probe.push(Math.round(performance.now() - t0) + " " + s);
+    if (probe.length > 24) probe.shift();
+    render();
+  }
+  var io = null;
+  var ioTimer = 0;
+  function ioStop(why) {
+    if (!io) return;
+    io.disconnect();
+    io = null;
+    clearTimeout(ioTimer);
+    plog("io-end " + why);
+  }
+  function ioWatch(target) {
+    ioStop("next");
+    if (typeof IntersectionObserver !== "function") { plog("io none"); return; }
+    var mine = null;
+    function seen(entries) {
+      if (io !== mine) return;
+      entries.forEach(function (en) {
+        plog("io intersecting=" + en.isIntersecting + " ratio=" + en.intersectionRatio.toFixed(2) +
+          " v2=" + ("isVisible" in IntersectionObserverEntry.prototype) +
+          " visible=" + (en.isVisible === undefined ? "na" : en.isVisible) +
+          " hasFocus=" + document.hasFocus() + " active=" + name(document.activeElement));
+      });
+    }
+    try {
+      try {
+        mine = new IntersectionObserver(seen, { threshold: [0, 0.5, 1], trackVisibility: true, delay: 100 });
+      } catch (e) {
+        mine = new IntersectionObserver(seen, { threshold: [0, 0.5, 1] });
+      }
+    } catch (e) { plog("io none"); return; }
+    io = mine;
+    mine.observe(target);
+    ioTimer = setTimeout(function () { if (io === mine) ioStop("time"); }, 5000);
+  }
+  function takeSeen() {
+    var v = document.documentElement.getAttribute("data-andvari-take");
+    if (v === null) return;
+    var known = ["noactivation", "nofocus", "unknown", "covered", "away", "shown", "unseen", "chosen", "reported", "unanswered"];
+    plog("take " + (known.indexOf(v) >= 0 ? v : "other"));
+  }
+  takeSeen();
+  new MutationObserver(takeSeen).observe(document.documentElement, { attributes: true, attributeFilter: ["data-andvari-take"] });
   ["touchstart", "pointerdown", "mousedown", "click"].forEach(function (type) {
     document.addEventListener(type, function (e) { log(type + " " + name(e.composedPath()[0])); }, { capture: true, passive: true });
   });
   document.addEventListener("focusin", function (e) {
     var ua = navigator.userActivation;
     log("focusin " + name(e.target) + " activation=" + (ua ? ua.isActive : "none") + " hasFocus=" + document.hasFocus());
+    if (e.target && e.target.tagName && e.target.tagName.toLowerCase() === "input") ioWatch(e.target);
   }, true);
   document.addEventListener("focusout", function (e) {
     var t = name(e.target);
     setTimeout(function () { log("focusout " + t + " hasFocus=" + document.hasFocus() + " now=" + name(document.activeElement)); }, 0);
   }, true);
-  window.addEventListener("blur", function () { log("window-blur"); });
+  window.addEventListener("blur", function () { log("window-blur"); ioStop("blur"); });
   window.addEventListener("focus", function () { log("window-focus"); });
 })();
 </script>

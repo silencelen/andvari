@@ -11,6 +11,7 @@ enum Palette {
     static let input = dynamic(light: 0xFFFFFF, dark: 0x262119)
     static let edge = dynamic(light: 0xE0D8C5, dark: 0x38311F)
     static let edgeStrong = dynamic(light: 0xC9BFA2, dark: 0x4A3F28)
+    static let inputEdge = dynamic(light: 0x857857, dark: 0x80714F)
     static let ink = dynamic(light: 0x2C2517, dark: 0xEDE4D0)
     static let inkDim = dynamic(light: 0x6B6047, dark: 0xA79C85)
     static let inkFaint = dynamic(light: 0x786C50, dark: 0x8D8370)

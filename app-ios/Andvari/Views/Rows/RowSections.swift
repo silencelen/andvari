@@ -80,8 +80,10 @@ enum RowSections {
     /// The rows of a page cut into blocks, top to bottom. A gap row and a title row start a new section: a small title is
     /// the header above the section's rows, a large one stands alone as a heading. A row that stands alone ends the
     /// section before it, so the rows after it start another. A danger press is a section of its own, under the header
-    /// that opened it where no row came between. Each block knows the space above it.
+    /// that opened it where no row came between. The title the bar shows is left out of the page, but the section before
+    /// it still ends where it stood. Each block knows the space above it.
     static func blocks(_ rows: [IphoneRow], shape: RowShape) -> [RowBlock] {
+        let inBar = RowBar.title(rows, shape: shape)
         var made: [RowBlock] = []
         var header: RowItem?
         var open: [RowItem] = []
@@ -97,6 +99,10 @@ enum RowSections {
             open = []
         }
         for item in RowItem.of(rows) {
+            if let inBar, item.row === inBar {
+                close()
+                continue
+            }
             switch place(item.row, shape: shape) {
             case .elsewhere:
                 break
@@ -271,10 +277,10 @@ struct RowInSectionView: View {
             .id(row.id)
     }
 
-    /// A list of entries pads its own entries, and a press pads itself so that a tap anywhere on its row reaches it;
-    /// every other row gets the row's padding and least height here.
+    /// A list of entries pads its own entries, and a press, a choice and a tick pad themselves so that a tap anywhere on
+    /// their row reaches them; every other row gets the row's padding and least height here.
     @ViewBuilder private var content: some View {
-        if row.item.row is IphoneRow.Many || row.item.row is IphoneRow.Press {
+        if row.item.row is IphoneRow.Many || row.item.row is IphoneRow.Press || row.item.row is IphoneRow.Pick || row.item.row is IphoneRow.Tick {
             RowView(row: row.item.row, ctx: ctx, desk: desk)
         } else {
             RowView(row: row.item.row, ctx: ctx, desk: desk)

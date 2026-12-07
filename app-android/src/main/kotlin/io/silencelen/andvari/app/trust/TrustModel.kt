@@ -936,6 +936,7 @@ class TrustModel(
             if (locksNow(s) && idleLockDueInMs(s) == 0L) lockNow()
         }
         away = false
+        kitKeptAway = false
         // A notice still drawn counts again from zero.
         if (drawnNoticeToken != null) drawnNoticeSinceMs = monotonicMs()
         contained { api.returnedToForeground() }
@@ -1336,7 +1337,8 @@ class TrustModel(
         contained { api.wentAway() }
         val s = api.snapshot
         if (s.entry is EntryScreen.Kit) cover()
-        if (locksNow(s) && !kitKeptAtStop(s)) lockNow()
+        kitKeptAway = kitKeptAtStop(s)
+        if (locksNow(s) && !kitKeptAway) lockNow()
         // As the old app's lock-on-background did for its recovery wizard: a verified recovery does not wait in the background.
         if (s.entry is EntryScreen.ReplacePassword) api.entry.startOver()
         refreshKeepScreenOn(api.snapshot)
@@ -1376,6 +1378,12 @@ class TrustModel(
     private var kitStepWasOnShow = false
 
     /**
+     * The kit step was kept at the stop ([kitKeptAtStop]) and the app has not come back since: set by [backgrounded],
+     * cleared by [returnedToForeground] and once the step kept is gone.
+     */
+    private var kitKeptAway = false
+
+    /**
      * The model's own subscription to the shared code's snapshots, whatever the app's lifecycle state (the composition
      * stops collecting below STARTED, and so does the timer): when a kit came on show is recorded here, as
      * the shared code publishes it. A kit that comes on show while the app is away is locked at once, the ordinary one
@@ -1391,6 +1399,11 @@ class TrustModel(
         // locked at once, so the vault is never open behind the app and the return shows the unlock screen.
         val openedFromKit = s.phase == AppPhase.UNLOCKED && kitStepWasOnShow
         kitStepWasOnShow = s.entry is EntryScreen.Kit
+        // The step kept at the stop became another while away (a confirm answered that the kit is void, and the step now
+        // waits for the master password): no kit is left to keep, so the keys it held are locked at once below, not at
+        // the kit's limit.
+        val keptStepLeft = kitKeptAway && away && !kitKeptAtStop(s)
+        if (keptStepLeft) kitKeptAway = false
         followKitOnShow(s)
         followPersonEnd(s)
         if (!onShow) KitHolds.dropAll()
@@ -1401,6 +1414,10 @@ class TrustModel(
             if (!kitOnShow(api.snapshot)) KitHolds.dropAll()
         }
         if (openedFromKit && away) {
+            lockNow()
+            KitHolds.dropAll()
+        }
+        if (keptStepLeft && locksNow(api.snapshot)) {
             lockNow()
             KitHolds.dropAll()
         }

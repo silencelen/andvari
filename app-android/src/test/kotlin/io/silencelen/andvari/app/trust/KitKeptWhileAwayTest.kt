@@ -182,6 +182,43 @@ class KitKeptWhileAwayTest {
         assertNull(api.snapshot.account, "never the vault list")
     }
 
+    @Test
+    fun aConfirmAnsweredWhileAwayThatVoidsTheKitLocksAtOnceAndKeepsNoKeysToTheLimit() {
+        now = 0L
+        val (fake, api, m) = at(FakeScene.KIT_CONFIRM)
+        val confirm = assertIs<EntryScreen.Kit>(api.snapshot.entry).kit
+        // Confirm is pressed; the server will say the kit was replaced elsewhere, and the person leaves before it answers.
+        fake.script.kitReplacedElsewhere = true
+        fake.script.holdNext()
+        var result: KitConfirmResult? = null
+        m.run({ kit.confirmKit(confirm, confirm.groupsToType.map { "grp-$it" }) }) { result = it }
+        assertTrue(fake.script.holding, "the answer has not come yet")
+        leave(m)
+        assertEquals(0, api.locks, "the confirm step is kept at the stop")
+        fake.script.releaseHold()
+        assertEquals(KitConfirmResult.REPLACED, result, "the kit was void, answered while the app was away")
+        assertEquals(1, api.locks, "no kit is left to keep: locked at once, not at the kit's limit")
+        assertFalse(api.snapshot.entry is EntryScreen.Kit, "nothing of the step is left to draw")
+        assertFalse(m.kitOnShow(api.snapshot))
+        assertNull(m.idleLockDueInMs(), "nothing waits under the clock while away")
+        now += 1_000
+        m.returnedToForeground()
+        m.onSnapshot(api.snapshot)
+        assertFalse(api.snapshot.entry is EntryScreen.Kit, "the return shows no kit step")
+        assertFalse(api.snapshot.phase == AppPhase.UNLOCKED)
+    }
+
+    @Test
+    fun aKeptKitStepThatStaysWhileAwayIsNotLockedByLaterSnapshots() {
+        now = 0L
+        val (_, api, m) = at(FakeScene.KIT_REVEAL)
+        leave(m)
+        // Whatever the shared code publishes while away, the same step kept at the stop is not locked by it.
+        m.onSnapshot(api.snapshot)
+        assertEquals(0, api.locks)
+        assertEquals(KitStep.REVEAL, assertIs<EntryScreen.Kit>(api.snapshot.entry).kit.step)
+    }
+
     /** At [scene], made as [make] makes it, the step on show is [step]: the stop locks it, as before the kit was kept. */
     private fun locksAtTheStop(scene: FakeScene, step: KitStep, make: (FakeAppApi, EngineLike, TrustModel) -> Unit = { _, _, _ -> }): EntryScreen.Kit {
         now = 0L
@@ -266,6 +303,18 @@ class KitKeptWhileAwayTest {
         val app = main("trust/TrustApp.kt").lines().joinToString("\n") { it.substringBefore("//") }
         val lockBranch = app.substringAfter("ProcessStop.LOCK -> ").lineSequence().first()
         assertTrue("model.backgrounded()" in lockBranch && "ContentFillSession.HardLock.arm(appContext)" in lockBranch, lockBranch)
+    }
+
+    @Test
+    fun aTaskSwipedAwayRightAfterLeavingArmsTheHardLockBesideTheStop() {
+        // A finishing activity can be destroyed before the process stop is heard; that road calls backgrounded(), which
+        // keeps the kit step, so it arms the hard lock too and the kit never outlives its own limit in a living process.
+        val activity = main("MainActivity.kt").lines().joinToString("\n") { it.substringBefore("//") }
+        val onDestroy = activity.substringAfter("override fun onDestroy()").substringBefore("super.onDestroy()")
+        val finishing = onDestroy.lines().filter { "isFinishing" in it }
+        assertEquals(1, finishing.size, onDestroy)
+        assertTrue("model.backgrounded()" in finishing[0], finishing[0])
+        assertTrue("ContentFillSession.HardLock.arm(applicationContext)" in finishing[0], finishing[0])
     }
 
     // ---- the verify step: "Show the kit again" above the fields ----

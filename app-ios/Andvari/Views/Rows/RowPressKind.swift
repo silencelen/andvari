@@ -118,6 +118,7 @@ private enum RowPressIds {
         RowPressIdPattern(head: "vault.settings.recovery.cancel."),
         RowPressIdPattern(head: "vault.sharing.warning.cancel."),
         RowPressIdPattern(head: "frame.wentWrong.dismiss."),
+        RowPressIdPattern(head: "vault.sharing.vault.", tail: ".frozenMove.close"),
     ]
 
     /// Quiet presses that lose or give up something the person keeps: their words are drawn in the danger colour.
@@ -135,6 +136,8 @@ private enum RowPressIds {
         RowPressIdPattern(head: "vault.links.link.", tail: ".revoke"),
         RowPressIdPattern(head: "vault.saves.pending.", tail: ".discard"),
         RowPressIdPattern(head: "firstRun.heldOperator.remove."),
+        RowPressIdPattern(head: "vault.held.", tail: ".remove"),
+        RowPressIdPattern(head: "vault.sharing.vault.", tail: ".removeFromDevice"),
     ]
 
     static func isLink(_ id: String) -> Bool {

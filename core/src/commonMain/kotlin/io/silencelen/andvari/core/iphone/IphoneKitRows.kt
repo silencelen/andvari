@@ -86,18 +86,23 @@ internal object IphoneKitRows {
     }
 
     /**
-     * The confirm step of [kit], in Android's order: the title that names the groups to type; the tries line, quiet, only
-     * after a wrong entry; one field per group to type, labelled with the group's number, shown as typed but never
-     * learned or suggested, in a fixed-width face; the main press, which hands every field to
-     * [IphoneActions.confirmKit] for [kit], the kit at the tap, exactly as typed and in the order of the groups to type;
-     * the quiet press back to the reveal ([IphoneActions.showKitAgain]). Each press lets every field go at the tap,
-     * whatever follows; a field with nothing but spaces asks nothing.
+     * The confirm step of [kit]: the title that names the groups to type; the tries line, quiet, only after a wrong
+     * entry; the second press back to the reveal ([IphoneActions.showKitAgain]), full width under the title and above
+     * the fields, so a person who needs the kit again finds it before typing; one field per group to type, labelled
+     * with the group's number, shown as typed but never learned or suggested, in a fixed-width face; last, the main
+     * press, which hands every field to [IphoneActions.confirmKit] for [kit], the kit at the tap, exactly as typed and
+     * in the order of the groups to type. Each press lets every field go at the tap, whatever follows; a field with
+     * nothing but spaces asks nothing.
      */
     private fun confirm(form: IphoneForm, p: String, s: AppSnapshot, kit: KitScreen, actions: IphoneActions): List<IphoneRow> {
         val fields = List(kit.groupsToType.size) { p + "group" + it }
         val rows = ArrayList<IphoneRow>()
         kit.confirmLine?.let { rows += IphoneRow.Title(p + "title", IphoneSentences.line(it), false, false) }
         if (kit.failedTries > 0) rows += IphoneRow.Line(p + "tries", IphoneText.ph(IphonePlaceholder.KIT_FAILED_TRIES, kit.failedTries.toString()), IphoneLineLook.QUIET)
+        rows += form.press(p + "again", IphoneText.ph(IphonePlaceholder.KIT_SHOW_AGAIN), null, IphonePressStyle.SECOND, !s.busy, false, emptyList()) { _, run ->
+            run.answered(fields)
+            actions.showKitAgain(kit)
+        }
         kit.groupsToType.forEachIndexed { i, n ->
             rows += form.input(fields[i], IphoneText.ph(IphonePlaceholder.KIT_GROUP_FIELD, n.toString()), IphoneInputKind.NO_LEARN, true, false, false, false, null)
         }
@@ -105,10 +110,6 @@ internal object IphoneKitRows {
             val groups = fields.map { texts[it].orEmpty() }
             run.answered(fields)
             if (groups.none { it.isBlank() }) actions.confirmKit(kit, groups)
-        }
-        rows += form.press(p + "again", IphoneText.ph(IphonePlaceholder.KIT_SHOW_AGAIN), null, IphonePressStyle.QUIET, !s.busy, false, emptyList()) { _, run ->
-            run.answered(fields)
-            actions.showKitAgain(kit)
         }
         return rows
     }
