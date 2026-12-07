@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.ConnectResult
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EntryScreen
+import io.silencelen.andvari.core.app.KitStep
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.LinkCreateResult
@@ -1309,9 +1310,23 @@ class TrustModel(
         (s.entry as? EntryScreen.Kit)?.kit ?: s.account?.kit?.takeIf { s.phase == AppPhase.UNLOCKED }
 
     /**
+     * The kit itself is on show in [s] before the vault opens, its words or its confirm step, with no refusal: the one
+     * step a stop keeps ([backgrounded]). A kit being made, one that was not made (its field for the master password), and
+     * a kit shown with a refusal lock at the stop.
+     */
+    internal fun kitKeptAtStop(s: AppSnapshot): Boolean = (s.entry as? EntryScreen.Kit)?.kit?.let {
+        (it.step == KitStep.REVEAL || it.step == KitStep.CONFIRM) && it.notKeptLine == null
+    } == true
+
+    /**
      * The app went to the background: an open vault locks (the old app's lock-on-background, design 2026-08-23 §7),
-     * and so does the kit step: core's `lock()` acts there now, wiping the kit and the keys; the next unlock makes a
-     * fresh kit. The kit is also covered, so a kit step lock() leaves in place (none with keys open) is not shown.
+     * a kit made in Settings with it. The kit itself on show before the vault opens ([kitKeptAtStop]) does not lock
+     * here: the person may have left to look at the copy they just saved (a PDF in the Files app), and a lock would wipe the kit that copy holds, so the next
+     * unlock would make a new one. It is treated as the system's print screen is: the kit is covered at once (nothing of
+     * it in the Recents picture or at the return), its own idle limit keeps running while the app is away (the app's
+     * lifecycle arms the hard lock, [idleLockDueInMs]), and a return past that limit locks before anything is drawn
+     * ([returnedToForeground]). Decided on 6 December 2026. Nothing of the kit is written to the device for it: a process
+     * the phone ends still loses the kit, and the next unlock makes a new one that says the earlier no longer works.
      */
     fun backgrounded() = contained { backgroundedNow() }
 
@@ -1321,7 +1336,7 @@ class TrustModel(
         contained { api.wentAway() }
         val s = api.snapshot
         if (s.entry is EntryScreen.Kit) cover()
-        if (locksNow(s)) lockNow()
+        if (locksNow(s) && !kitKeptAtStop(s)) lockNow()
         // As the old app's lock-on-background did for its recovery wizard: a verified recovery does not wait in the background.
         if (s.entry is EntryScreen.ReplacePassword) api.entry.startOver()
         refreshKeepScreenOn(api.snapshot)
@@ -1357,6 +1372,9 @@ class TrustModel(
     /** How many kits came on show while the app was away and were locked away at once. */
     private var kitsLockedAway = 0
 
+    /** Whether the last snapshot [followSnapshots] saw was the journey's kit step. */
+    private var kitStepWasOnShow = false
+
     /**
      * The model's own subscription to the shared code's snapshots, whatever the app's lifecycle state (the composition
      * stops collecting below STARTED, and so does the timer): when a kit came on show is recorded here, as
@@ -1369,6 +1387,10 @@ class TrustModel(
         val onShow = kitOnShow(s)
         val arrived = onShow && !kitWasOnShow
         kitWasOnShow = onShow
+        // The kit step kept while away turned into an open vault (a confirm answered after the person left): it is
+        // locked at once, so the vault is never open behind the app and the return shows the unlock screen.
+        val openedFromKit = s.phase == AppPhase.UNLOCKED && kitStepWasOnShow
+        kitStepWasOnShow = s.entry is EntryScreen.Kit
         followKitOnShow(s)
         followPersonEnd(s)
         if (!onShow) KitHolds.dropAll()
@@ -1377,6 +1399,10 @@ class TrustModel(
             kitsLockedAway++
             lockNow()
             if (!kitOnShow(api.snapshot)) KitHolds.dropAll()
+        }
+        if (openedFromKit && away) {
+            lockNow()
+            KitHolds.dropAll()
         }
         refreshKeepScreenOn(api.snapshot)
     }

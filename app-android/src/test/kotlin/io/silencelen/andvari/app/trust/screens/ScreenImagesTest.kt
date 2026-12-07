@@ -81,11 +81,14 @@ class ScreenImagesTest : ScreenDrawing(fullResolution = false) {
 }
 
 /**
- * Every shot once more as the whole page: the small phone's width, light, normal font, on a screen 2800 dp tall, so a
- * long page (Settings, Sharing) shows what lies below the first screenful. Kept at full resolution (2 pixels a dp).
+ * Every shot once more as the whole page: the small phone's width, normal font, on a screen 2800 dp tall, so a long
+ * page (Settings, Sharing) shows what lies below the first screenful, light and dark. Kept at full resolution (2 pixels
+ * a dp).
  */
 class ScreenImagesWholePageTest : ScreenDrawing(fullResolution = true) {
     @Test fun wholePage() = drawAll("whole-light")
+
+    @Test fun wholePageDark() = drawAll("whole-dark")
 }
 
 /** What both drawing classes share: the image writer, the Paparazzi rule and the loop over every shot. */
@@ -151,12 +154,12 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
                 for ((size, base, width) in listOf(Triple("small", SMALL, 360), Triple("large", LARGE, 412))) {
                     for (font in listOf(1f, 2f)) for (dark in listOf(false, true)) add(v(size, base, width, dark, font))
                 }
-                add(
+                for (dark in listOf(false, true)) add(
                     Variant(
-                        "whole-light",
+                        "whole-${if (dark) "dark" else "light"}",
                         SMALL.copy(
                             screenWidth = 720, screenHeight = 5600, xdpi = 320, ydpi = 320, density = Density.XHIGH,
-                            nightMode = NightMode.NOTNIGHT, fontScale = 1f,
+                            nightMode = if (dark) NightMode.NIGHT else NightMode.NOTNIGHT, fontScale = 1f,
                         ),
                         360,
                     ),
@@ -176,8 +179,10 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
         for (shot in Shots.all) {
             if (only != null && shot.name !in only) continue
             try {
-                val (m, page, view, sharingVault, ask, window) = shot.make()
-                paparazzi.snapshot(name = shot.name) {
+                val drawn = shot.make()
+                val (m, page, view, sharingVault, ask, window) = drawn
+                val forced = Forced.set(paparazzi.context, drawn)
+                try { paparazzi.snapshot(name = shot.name) {
                     CompositionLocalProvider(
                         LocalDrawnAsk provides ask,
                         LocalFirstPage provides page,
@@ -190,10 +195,11 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
                                 androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) { window() }
                             } else {
                                 TrustApp(m)
+                                drawn.over?.invoke()
                             }
                         }
                     }
-                }
+                } } finally { forced.putBack() }
             } catch (t: Throwable) {
                 failed += "${variant.id}\t${shot.name}\t${t.javaClass.name}: ${t.message?.lineSequence()?.firstOrNull()}"
             }
@@ -220,7 +226,74 @@ internal data class Drawn(
     val ask: SignOutAsk? = null,
     /** A window of its own (the autofill windows), drawn in place of the app. */
     val window: (@androidx.compose.runtime.Composable () -> Unit)? = null,
+    /** Drawn over the app, after it: a question the app holds open in its own state, which a drawing cannot press. */
+    val over: (@androidx.compose.runtime.Composable () -> Unit)? = null,
+    /** The build's passkey switch read as on for this drawing only ([Forced]); the build itself keeps it off. */
+    val passkeySwitchOn: Boolean = false,
+    /** Android's version read as this for this drawing only ([Forced]); null keeps the renderer's. */
+    val sdk: Int? = null,
 )
+
+/**
+ * What a drawing reads differently from the build, set just before it and put back just after. The switch is the value
+ * the renderer holds for `@bool/passkeys_switch`; the version is `Build.VERSION.SDK_INT`. Each is checked after it is
+ * set and after it is put back, so a drawing never shows a state that was not reached and never leaks into the next.
+ */
+internal class Forced private constructor(private val undo: List<() -> Unit>) {
+    fun putBack() = undo.asReversed().forEach { it() }
+
+    companion object {
+        private val SWITCH = com.silencelen.andvari.R.bool.passkeys_switch
+
+        fun set(context: android.content.Context, drawn: Drawn): Forced {
+            val undo = mutableListOf<() -> Unit>()
+            try {
+                if (drawn.passkeySwitchOn) undo += switchOn(context.resources)
+                drawn.sdk?.let { undo += sdkAt(it) }
+            } catch (t: Throwable) {
+                Forced(undo).putBack()
+                throw t
+            }
+            return Forced(undo)
+        }
+
+        private fun switchOn(res: android.content.res.Resources): () -> Unit {
+            val delegate = Class.forName("android.content.res.Resources_Delegate")
+            val read = delegate.getDeclaredMethod("getResourceValue", android.content.res.Resources::class.java, Int::class.javaPrimitiveType)
+            read.isAccessible = true
+            val value = requireNotNull((read.invoke(null, res, SWITCH) as android.util.Pair<*, *>).second) { "no value for the switch" }
+            // The renderer's resource item keeps its text in a field named value (no setter), on its class or a parent.
+            val field = generateSequence<Class<*>>(value.javaClass) { it.superclass }
+                .firstNotNullOf { c -> c.declaredFields.firstOrNull { it.name == "value" && it.type == String::class.java } }
+            field.isAccessible = true
+            val before = field.get(value) as String?
+            field.set(value, "true")
+            check(res.getBoolean(SWITCH)) { "the switch did not read as on" }
+            return {
+                field.set(value, before)
+                check(res.getBoolean(SWITCH).toString() == before) { "the switch was not put back" }
+            }
+        }
+
+        private fun sdkAt(sdk: Int): () -> Unit {
+            val field = android.os.Build.VERSION::class.java.getDeclaredField("SDK_INT")
+            val unsafeField = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe")
+            unsafeField.isAccessible = true
+            val unsafe = unsafeField.get(null)
+            val u = unsafe.javaClass
+            val base = u.getMethod("staticFieldBase", java.lang.reflect.Field::class.java).invoke(unsafe, field)
+            val offset = u.getMethod("staticFieldOffset", java.lang.reflect.Field::class.java).invoke(unsafe, field) as Long
+            val put = u.getMethod("putInt", Any::class.java, Long::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            val before = android.os.Build.VERSION.SDK_INT
+            put.invoke(unsafe, base, offset, sdk)
+            check(android.os.Build.VERSION.SDK_INT == sdk) { "the version did not read as $sdk" }
+            return {
+                put.invoke(unsafe, base, offset, before)
+                check(android.os.Build.VERSION.SDK_INT == before) { "the version was not put back" }
+            }
+        }
+    }
+}
 
 /** One screen in one state: its group (as the app groups its screens), its file name, and a one-line caption. */
 internal class Shot(val group: String, val name: String, val caption: String, val make: () -> Drawn)
@@ -351,6 +424,55 @@ internal object Shots {
         Drawn(m, SignedInPage.VAULT, view(m))
     }
 
+    private val TEAM = "00000000-0000-4000-8000-00000000c0de"
+
+    /** A passkey record as a sign-in on example.com saves it (sample bytes only). */
+    private fun passkey(id: String) = io.silencelen.andvari.core.client.PasskeyRecord(
+        credentialId = id, rpId = "example.com", userHandle = "dXNlci1oYW5kbGU", userName = "ada@example.com",
+        alg = -7, privateKey = "S0VZLUJZVEVT", createdAt = 1_780_000_000_000L,
+    )
+
+    private fun exampleLogin(record: io.silencelen.andvari.core.client.PasskeyRecord?) = io.silencelen.andvari.core.client.ItemDoc(
+        type = "login", name = "Example",
+        login = io.silencelen.andvari.core.client.LoginData(username = "ada", password = "pw-a1", uris = listOf("https://example.com"), passkey = record),
+    )
+
+    /**
+     * The filled vault with the login "Example" opened: in the personal vault, or in a shared vault this account writes
+     * to ([shared]), with a passkey record or without ([record]). The vault is read once after, as after an unlock.
+     */
+    private fun exampleOpen(
+        shared: Boolean, record: Boolean,
+        over: ((TrustModel) -> (@androidx.compose.runtime.Composable () -> Unit))? = null,
+    ): () -> Drawn = {
+        val api = api(FakeScene.VAULTS)
+        val m = model(api)
+        fill(content(m))
+        val fake = requireNotNull(api.fakeContent)
+        val vault = if (shared) TEAM.also { fake.addSharedVault(it, "Team", "writer", io.silencelen.andvari.core.client.items.VaultStanding.VERIFIED) } else personal(content(m))
+        fake.seed(vault, exampleLogin(if (record) passkey(if (shared) "Y3JlZC10d28" else "Y3JlZC1vbmU") else null))
+        check(runBlocking { kotlinx.coroutines.withTimeout(10_000) { content(m).syncQuietly() } } == ActionResult.Ok) { "the vault was not read" }
+        m.onSnapshot(api.snapshot)
+        Drawn(m, SignedInPage.VAULT, FirstVaultView(open = itemNamed(m, "Example")), over = over?.invoke(m))
+    }
+
+    /**
+     * The Remove question over the item screen, as the row's Remove opens it: the same Material dialog with the same
+     * title, line and answers ([io.silencelen.andvari.app.trust.passkeyQuestion]); a drawing cannot press Remove.
+     */
+    private fun removeQuestion(m: TrustModel): @androidx.compose.runtime.Composable () -> Unit {
+        val q = io.silencelen.andvari.app.trust.passkeyQuestion(requireNotNull(content(m).itemDetail(itemNamed(m, "Example"))))
+        return {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {},
+                title = { androidx.compose.material3.Text(q.title) },
+                text = { io.silencelen.andvari.app.trust.Say(q.line) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = {}) { androidx.compose.material3.Text(q.yes.shown()) } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = {}) { androidx.compose.material3.Text(q.no.shown()) } },
+            )
+        }
+    }
+
     val all: List<Shot> = buildList {
         fun s(group: String, name: String, caption: String, make: () -> Drawn) = add(Shot(group, name, caption, make))
         fun e(group: String, scene: FakeScene, caption: String) = s(group, scene.name.lowercase().replace('_', '-'), caption, at(scene))
@@ -407,6 +529,14 @@ internal object Shots {
         e(signUp, FakeScene.RECOVERY_WARNING, "The warning when nobody else can recover the account.")
         e(signUp, FakeScene.KIT_REVEAL, "The recovery kit: its groups and QR code, print or save, no Copy.")
         e(signUp, FakeScene.KIT_CONFIRM, "The recovery kit: type three groups back.")
+        s(signUp, "kit-confirm-wrong-entry", "The same after one wrong entry: the tries line above the fields.", at(FakeScene.KIT_CONFIRM) { api, m ->
+            val confirm = requireNotNull(api.snapshot.entry as? io.silencelen.andvari.core.app.EntryScreen.Kit).kit
+            m.run({ kit.confirmKit(confirm, confirm.groupsToType.map { "zzzz" }) })
+        })
+        s(signUp, "kit-confirm-covered-on-return", "The verify step after the app was left and opened again in time: the cover and its one press.", at(FakeScene.KIT_CONFIRM) { _, m ->
+            m.backgrounded()
+            m.returnedToForeground()
+        })
         e(signUp, FakeScene.KIT_MAKING, "The recovery kit being made.")
         e(signUp, FakeScene.KIT_NOT_MADE, "The recovery kit could not be made.")
         s(signUp, "kit-registered-not-kept", "An account the server made while this phone refused its session (another account kept meanwhile): its first kit, with its line and how long the kit holds.", at(FakeScene.CREATE_ACCOUNT) { api, m ->
@@ -797,6 +927,10 @@ internal object Shots {
         s(vault, "vault-list-shared", "The list with a shared vault this account only reads: each of its rows carries the vault's name, and the vault filter appears.", sharedList(null))
         s(vault, "vault-list-sorted-filtered", "The list sorted by the last change and cut to logins, as the current app's row of three offers.", sharedList(ListControls(recent = true, type = "login")))
         s(vault, "item-view-only", "An item of a vault this account only reads: \"view only\", and no Edit.", sharedView({ m -> FirstVaultView(open = itemNamed(m, "Family router")) }))
+        s(vault, "item-login-no-passkey", "A personal login with no passkey: no passkey row.", exampleOpen(shared = false, record = false))
+        s(vault, "item-login-passkey", "A personal login with a passkey: after the web address, the passkey row (the site, the user name, when it was made) and Remove.", exampleOpen(shared = false, record = true))
+        s(vault, "item-login-passkey-remove-ask", "Remove on a login's passkey asks first: the login's name, the line, Remove and Keep.", exampleOpen(shared = false, record = true, over = { removeQuestion(it) }))
+        s(vault, "item-login-passkey-not-usable", "A shared vault's login with a passkey andvari can't sign in with: the row with its line under the date.", exampleOpen(shared = true, record = true))
         s(vault, "trash-not-read", "The trash with a row this device has not read yet (it still offers Restore) and a row of a vault this account only reads.", sharedView({ null }) { api, c ->
             val fake = requireNotNull(api.fakeContent)
             fake.seedDeleted(personal(c), "Old bank", "ana", 3, notReadYet = true)
@@ -974,6 +1108,12 @@ internal object Shots {
         val settings = "8 Settings"
         fun se(scene: FakeScene, caption: String) = s(settings, scene.name.lowercase().replace('_', '-'), caption, at(scene, SignedInPage.SETTINGS))
         s(settings, "settings", "Settings: the account, quick unlock, two-step, devices, recovery, password, autofill, deletion.", at(FakeScene.VAULTS, SignedInPage.SETTINGS))
+        s(settings, "settings-passkeys", "Settings with the build's passkey switch on (drawn so; builds have it off), Android 14 and later: the passkeys card after the autofill card, its line and the press that opens Android's setting.", {
+            at(FakeScene.VAULTS, SignedInPage.SETTINGS)().copy(passkeySwitchOn = true)
+        })
+        s(settings, "settings-passkeys-below-14", "Settings with the build's passkey switch on (drawn so), Android 10 to 13 (drawn as 13): the passkeys card's line for those versions, and no press.", {
+            at(FakeScene.VAULTS, SignedInPage.SETTINGS)().copy(passkeySwitchOn = true, sdk = 33)
+        })
         // What opens from Sign out (the rule on changes not sent), drawn open at each step.
         val settingsSignOut = { prep: (FakeAppApi) -> Unit, walk: (SignOutAsk) -> Unit ->
             asking(FakeScene.VAULTS, SignedInPage.SETTINGS, prep) { _, m -> m.signOutAsk().also { it.open(); walk(it) } }

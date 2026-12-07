@@ -651,8 +651,10 @@ private fun TrashView(c: VaultContent, state: ContentState, rows: List<TrashItem
     answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
     if (rows.isEmpty()) Say(Placeholder.VAULT_EMPTY)
     rows.forEach { t ->
-        // The current app's trash row: the name (or what stands in for it) over one quiet line, the actions at its end.
+        // The trash row: the item's tile, the name (or what stands in for it) over one quiet line, the actions at its end.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            ItemTile(tileMark(t.type, t.name))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 val name = trashRowName(t)
                 if (name.isPlaceholder) Say(name, style = MaterialTheme.typography.bodyLarge) else Text(name.shown(), style = MaterialTheme.typography.bodyLarge)
@@ -1006,6 +1008,8 @@ private fun ItemDetailView(model: TrustModel, c: VaultContent, state: ContentSta
     if (d.hasPassword) SecretRow(Placeholder.ITEM_PASSWORD, SecretField.PASSWORD, c, d, shown, clearSeconds, ::copy)
     if (d.hasTotp) OneTimeCodeRow(c, d.itemId, clearSeconds, ::copy)
     d.uris.forEach { LabelledValue(Placeholder.ITEM_ADDRESS, it) }
+    // A login's passkey record, in whichever vault it is: after the web addresses, data only (never the key or the handle).
+    passkeyRow(d, state)?.let { PasskeyRow(c, d, it, removable = passkeyRemoveOffered(d, state)) }
     d.card?.let { card ->
         card.cardholder?.let { h -> PlainCopyRow(Placeholder.ITEM_CARDHOLDER, h, clearSeconds) { copy("cardholder", h) } }
         if (card.hasNumber) SecretRow(Placeholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, c, d, shown, clearSeconds, ::copy)
@@ -1171,6 +1175,93 @@ internal const val COPIED_LINE_MS = 3500L
 /** Delete is offered only on an item this account may change, while something can be saved at all. */
 internal fun canDelete(d: ItemDetail, state: ContentState): Boolean =
     d.editable && !state.serverStopped && state.sync != VaultSyncState.STOPPED
+
+/**
+ * What a login's passkey row shows: its label, the site id and the user name under it, the date the record says it was
+ * created (the creating device's clock), and, where andvari can't sign in with the record, one more line saying so.
+ */
+internal class PasskeyRowView(val label: UiText, val site: String, val user: String, val created: UiText, val notUsable: UiText?)
+
+/**
+ * The passkey row of [d], or null where the login holds no record. The line that andvari can't sign in with it is drawn
+ * only once the vault was read since the unlock ([vaultReadSinceUnlock]): before that the shared code offers nothing
+ * yet, so every record reads as not usable and the line would show for a moment on a record that can sign in.
+ */
+internal fun passkeyRow(d: ItemDetail, state: ContentState): PasskeyRowView? {
+    val pk = d.passkey ?: return null
+    return PasskeyRowView(
+        label = UiText.ph(Placeholder.ITEM_PASSKEY),
+        site = pk.rpId,
+        user = pk.userName,
+        created = UiText.ph(Placeholder.ITEM_PASSKEY_CREATED, Dates.date(pk.createdAt)),
+        notUsable = UiText.ph(Placeholder.ITEM_PASSKEY_NOT_USABLE).takeIf { !pk.usable && vaultReadSinceUnlock(state) },
+    )
+}
+
+/** A sync of this unlock has ended, so what the shared code says of a record's use is no longer the closed vault's empty answer. */
+internal fun vaultReadSinceUnlock(state: ContentState): Boolean = state.sync != VaultSyncState.NOT_YET
+
+/** Remove is offered on a login with a record exactly where Delete is offered ([canDelete]). */
+internal fun passkeyRemoveOffered(d: ItemDetail, state: ContentState): Boolean = d.passkey != null && canDelete(d, state)
+
+/** The question after Remove: the item's name as its title, one line, Remove to go on, Keep to leave it as it is. */
+internal class PasskeyQuestion(val title: String, val line: UiText, val yes: UiText, val no: UiText)
+
+internal fun passkeyQuestion(d: ItemDetail): PasskeyQuestion = PasskeyQuestion(
+    title = d.name,
+    line = UiText.ph(Placeholder.ITEM_PASSKEY_REMOVE_CONFIRM),
+    yes = UiText.ph(Placeholder.ITEM_PASSKEY_REMOVE),
+    no = UiText.ph(Placeholder.ITEM_KEEP),
+)
+
+/** The answer to the question: only Yes asks the vault anything ([VaultContent.removePasskey]); No writes nothing. */
+internal suspend fun answerPasskeyQuestion(c: VaultContent, itemId: String, yes: Boolean): ActionResult? =
+    if (yes) c.removePasskey(itemId) else null
+
+/**
+ * A login's passkey as a labelled field: the label above, the site and the user name, the created date quiet under
+ * them, the line that andvari can't sign in with it where that holds, and Remove in the error tone where [removable].
+ * Remove asks first; a refusal is said under the press, as Delete's is.
+ */
+@Composable
+private fun PasskeyRow(c: VaultContent, d: ItemDetail, row: PasskeyRowView, removable: Boolean) {
+    val scope = rememberCoroutineScope()
+    var asking by remember(c, d.itemId) { mutableStateOf(false) }
+    var answer by remember(c, d.itemId) { mutableStateOf<String?>(null) }
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Say(row.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(row.site)
+        Text(row.user)
+        Say(row.created, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        row.notUsable?.let { Say(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (removable) {
+            OutlinedButton(onClick = { asking = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Text(UiText.ph(Placeholder.ITEM_PASSKEY_REMOVE).shown())
+            }
+        }
+        answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+    }
+    if (!asking || !removable) return
+    val q = passkeyQuestion(d)
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text(q.title) },
+        text = { Say(q.line) },
+        confirmButton = {
+            TextButton(enabled = !c.state.busy, onClick = {
+                scope.launchOvertakable {
+                    answer = when (val r = answerPasskeyQuestion(c, d.itemId, yes = true)) {
+                        is ActionResult.Failed -> r.message
+                        is ActionResult.NotDone -> r.message
+                        else -> null
+                    }
+                    asking = false
+                }
+            }) { Text(q.yes.shown()) }
+        },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text(q.no.shown()) } },
+    )
+}
 
 @Composable
 private fun DeleteItem(c: VaultContent, d: ItemDetail, onGone: () -> Unit) {

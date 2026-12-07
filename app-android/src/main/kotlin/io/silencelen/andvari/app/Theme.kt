@@ -10,7 +10,10 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -135,6 +138,31 @@ private val AndvariLight = lightColorScheme(
     surfaceContainerHighest = Color(0xFFE9E1CF), // secondary #7D5E14 on this = 4.63:1 — do not darken
 )
 
+/**
+ * The item tile's colors, the web's --glyph-hi, --glyph-lo, --edge-strong and --gold-bright: the plate's gradient from
+ * [glyphHi] to [glyphLo], its border, and the letter or symbol on it. Kept in lockstep with web/src/ui/styles.css by
+ * web/src/ui/token-lockstep.test.ts, like the schemes above.
+ */
+@Immutable
+class TileColors(val glyphHi: Color, val glyphLo: Color, val edgeStrong: Color, val goldBright: Color)
+
+internal val DarkTileColors = TileColors(
+    glyphHi = Color(0xFF8A6D28),
+    glyphLo = Color(0xFF2A2110),
+    edgeStrong = Color(0xFF4A3F28),
+    goldBright = Color(0xFFE8C66A),
+)
+
+internal val LightTileColors = TileColors(
+    glyphHi = Color(0xFFE9D9A6),
+    glyphLo = Color(0xFFD8BD7A),
+    edgeStrong = Color(0xFFC9BFA2),
+    goldBright = Color(0xFF7D5E14),
+)
+
+/** The tile colors of the theme in use; [AndvariTheme] provides the light or the dark ones with its scheme. */
+val LocalTileColors = staticCompositionLocalOf { DarkTileColors }
+
 private val serif = FontFamily.Serif
 private val AndvariType = Typography(
     headlineMedium = TextStyle(fontFamily = serif, fontWeight = FontWeight.SemiBold, fontSize = 26.sp),
@@ -256,9 +284,11 @@ fun AndvariTheme(content: @Composable () -> Unit) {
         ThemeMode.Dark -> true
         ThemeMode.Auto -> isSystemInDarkTheme()
     }
-    MaterialTheme(
-        colorScheme = if (dark) AndvariDark else AndvariLight,
-        typography = AndvariType,
-        content = content,
-    )
+    CompositionLocalProvider(LocalTileColors provides if (dark) DarkTileColors else LightTileColors) {
+        MaterialTheme(
+            colorScheme = if (dark) AndvariDark else AndvariLight,
+            typography = AndvariType,
+            content = content,
+        )
+    }
 }

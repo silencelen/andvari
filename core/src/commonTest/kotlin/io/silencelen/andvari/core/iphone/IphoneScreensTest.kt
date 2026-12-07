@@ -75,6 +75,7 @@ class IphoneScreensTest {
             IphoneScreenPart.FORGET_SERVER_ASK to m.forgetServerAsked,
             IphoneScreenPart.FORGET_OTHER_SERVER_ASK to m.forgetOtherServerAsked,
             IphoneScreenPart.LINKS_BEAT to m.linksBeat,
+            IphoneScreenPart.LOCK_QUICK to m.lockQuickRunning,
         )
         assertEquals(modelParts, screens.watched.map { it.first }, "every part, once, in order")
         expected.forEachIndexed { i, (part, flow) -> assertSame(flow, screens.watched[i].second, "$part is its own flow") }
@@ -184,6 +185,8 @@ class IphoneScreensTest {
         val scope = CoroutineScope(q + SupervisorJob() + CoroutineExceptionHandler { _, t -> crashes += t })
         val api = CountingSnapshots(fake(FakeScene.LOCKED))
         val m = IphoneTrustModel(api, scope, JOIN_BASE, { 0L })
+        // The vault is opened by the master password here, not by a quick unlock the model asks for by itself.
+        m.asksQuickByItself = false
         val calls = ArrayList<IphoneScreenPart>()
         IphoneScreens(m, scope, { calls += it })
         q.drain()
@@ -280,6 +283,8 @@ class IphoneScreensTest {
         val scope = CoroutineScope(q + SupervisorJob() + CoroutineExceptionHandler { _, t -> crashes += t })
         val api = fake(FakeScene.LOCKED)
         val m = IphoneTrustModel(api, scope, JOIN_BASE, { 0L })
+        // The vault is opened by the master password here, not by a quick unlock the model asks for by itself.
+        m.asksQuickByItself = false
         val seen = ArrayList<Pair<AppPhase, Boolean>>()
         IphoneScreens(m, scope, { part -> if (part == IphoneScreenPart.SNAPSHOT) seen += m.snapshots.value.phase to (m.content.value != null) })
         q.drain()

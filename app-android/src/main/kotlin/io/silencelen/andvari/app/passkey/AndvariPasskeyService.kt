@@ -15,8 +15,9 @@ import androidx.credentials.provider.ProviderClearCredentialStateRequest
 
 /**
  * andvari as a passkey provider for Android's Credential Manager, which exists for apps other than Google's from
- * Android 14 (API 34) on. For now it offers nothing and creates nothing: every request is answered at once with an
- * empty response, so the system lists no andvari entry. Signing in and creating come later.
+ * Android 14 (API 34) on. A sign-in request is answered with an unlock row while the vault is locked and with the
+ * personal vault's passkeys for the request's rpId while it is open ([PasskeyEntries]); the press on an entry is
+ * handled by [PasskeyGetActivity]. Creating comes later: a creation request is answered with an empty response.
  *
  * The manifest takes the service's `android:enabled` from `@bool/passkeys_enabled`: false below Android 14 (where the
  * class could not even load), and from Android 14 on the build's PASSKEYS_ENABLED switch, which is off. With it off
@@ -30,7 +31,10 @@ class AndvariPasskeyService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>,
     ) {
-        callback.onResult(BeginGetCredentialResponse())
+        // Fast, with no screen and no network: the caller is checked only after the person picks an entry.
+        val response = runCatching { PasskeyEntries.answer(this, request, PasskeySeams.access(applicationContext)) }
+            .getOrElse { BeginGetCredentialResponse() }
+        callback.onResult(response)
     }
 
     override fun onBeginCreateCredentialRequest(

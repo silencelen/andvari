@@ -495,6 +495,7 @@ internal fun SettingsSections(model: TrustModel, s: AppSnapshot, account: Accoun
     VaultBackupSection(model)
     StorageSection(model)
     SettingsCard { AutofillTrustSection() }
+    PasskeysCard()
     SettingsCard { QuickUnlockSection(model, s, account.quickUnlock) }
     askingSectionsLeftOutNote(account)?.let { Say(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     if (askingSectionsOffered(account)) SettingsCard { TwoStepSection(model, s, account.twoStep) }
@@ -571,6 +572,64 @@ internal fun AutofillTrustSection() {
             }
             version++
         }
+    }
+}
+
+/** What Settings' passkeys card shows: its title, its line, the press (Android 14 and later) and the line when it failed. */
+internal class PasskeysCardView(val title: UiText, val line: UiText, val press: UiText?, val noSetting: UiText?)
+
+/**
+ * The passkeys card on Android [sdk], or null for no card: none while the build's passkey switch is off, since its
+ * lines speak of a passkey provider that such a build does not have. From Android 14 on, the line and the press that
+ * opens Android's own setting (the app can't read whether andvari is chosen there, so the press is always offered);
+ * below 14 no provider can run, so the line for those versions and no press.
+ */
+internal fun passkeysCard(sdk: Int, switchOn: Boolean, openFailed: Boolean): PasskeysCardView? = when {
+    !switchOn -> null
+    sdk >= 34 -> PasskeysCardView(
+        UiText.ph(Placeholder.PASSKEYS_TITLE), UiText.ph(Placeholder.PASSKEYS_LINE), UiText.ph(Placeholder.PASSKEYS_OPEN),
+        UiText.ph(Placeholder.PASSKEYS_NO_SETTING).takeIf { openFailed },
+    )
+    else -> PasskeysCardView(UiText.ph(Placeholder.PASSKEYS_TITLE), UiText.ph(Placeholder.PASSKEYS_BELOW_14), null, null)
+}
+
+/**
+ * The build's passkey switch (`passkeys_switch`, the same on every Android version). Not `passkeys_enabled`, which is
+ * that switch from Android 14 on but always false below it, where the card still has its line once the switch is on.
+ */
+internal fun passkeysSwitchOn(context: android.content.Context): Boolean =
+    context.resources.getBoolean(com.silencelen.andvari.R.bool.passkeys_switch)
+
+/**
+ * Opens Android's setting for passkey providers, for this app. The way back is armed first so leaving for it does not
+ * lock the vault, and dropped again when the phone refuses the screen (some makers have none). True when it opened.
+ */
+internal fun openPasskeySetting(context: android.content.Context): Boolean {
+    io.silencelen.andvari.app.ExternalExcursion.begin()
+    val ok = runCatching {
+        context.startActivity(
+            android.content.Intent(PASSKEY_SETTING_ACTION).setData(android.net.Uri.parse("package:" + context.packageName)),
+        )
+    }.isSuccess
+    if (!ok) io.silencelen.andvari.app.ExternalExcursion.clear()
+    return ok
+}
+
+/** `Settings.ACTION_CREDENTIAL_PROVIDER` (Android 14), written out so the press compiles against every version's SDK. */
+internal const val PASSKEY_SETTING_ACTION = "android.settings.CREDENTIAL_PROVIDER"
+
+/** Settings' passkeys card, a card of its own after the autofill card; nothing at all where [passkeysCard] is null. */
+@Composable
+internal fun PasskeysCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var failed by remember { mutableStateOf(false) }
+    val card = passkeysCard(android.os.Build.VERSION.SDK_INT, passkeysSwitchOn(context), failed) ?: return
+    SettingsCard {
+        SectionDivider()
+        Say(card.title, style = sectionTitleStyle())
+        Say(card.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        card.press?.let { Quieter(it) { failed = !openPasskeySetting(context) } }
+        card.noSetting?.let { Say(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }
 

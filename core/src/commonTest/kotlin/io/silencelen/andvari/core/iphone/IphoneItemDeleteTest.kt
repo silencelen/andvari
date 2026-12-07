@@ -343,7 +343,11 @@ class IphoneItemDeleteTest {
             b.actions.deleteItem(b.first, opening) { answers += it }
             assertEquals(listOf<ActionResult?>(null), answers, "$what: nothing launched")
             assertTrue(b.api.deletes.isEmpty(), "$what: the engine is not asked")
-            if (b.api.snapshot.phase == AppPhase.LOCKED) b.unlock()
+            if (b.api.snapshot.phase == AppPhase.LOCKED) {
+                // Back in front first: a vault opened in the background is locked at once.
+                b.m.returnedToForeground()
+                b.unlock()
+            }
             b.stillThere(b.first, what)
             b.stillThere(b.second, what)
             b.crashes.none()

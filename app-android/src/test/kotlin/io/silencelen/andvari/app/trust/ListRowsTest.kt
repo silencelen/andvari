@@ -78,10 +78,15 @@ class ListRowsTest {
         assertEquals("router.example", rowSecondLine(rows.getValue(s.wifi)))
         // A card: its brand and its last four digits, never more of the number.
         assertEquals("Visa ••4242", rowSecondLine(rows.getValue(s.visa)))
-        assertFalse(rowSecondLine(rows.getValue(s.visa)).contains("424242"))
-        // A card with no number is its kind; a note is its kind.
-        assertEquals(kindWords("card").shown(), rowSecondLine(rows.getValue(s.bare)))
-        assertEquals(kindWords("note").shown(), rowSecondLine(rows.getValue(s.diary)))
+        assertFalse(rowSecondLine(rows.getValue(s.visa))?.contains("424242") == true)
+        // A card with no number and a note have no second line: their tile shows the kind, and no row says it in words.
+        assertNull(rowSecondLine(rows.getValue(s.bare)))
+        assertNull(rowSecondLine(rows.getValue(s.diary)))
+        val kinds = listOf("login", "card", "note").map { kindWords(it).shown().lowercase() }
+        for (row in rows.values) {
+            val line = rowSecondLine(row)?.lowercase() ?: continue
+            assertTrue(kinds.none { it in line }, "no kind word in $line")
+        }
         // The shared vault's mark names the vault; the personal vault's rows carry none.
         assertEquals("Family", sharedVaultMark(rows.getValue(s.wifi)))
         assertNull(sharedVaultMark(rows.getValue(s.bank)))

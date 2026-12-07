@@ -70,6 +70,12 @@ enum class IphoneScreenPart {
     LINKS_BEAT,
 
     /**
+     * Whether the lock screen's quick unlock is awaited ([IphoneTrustModel.lockQuickRunning]): its start and its end
+     * redraw the press it draws off, also for an ask the model made by itself, which no press of the form ends.
+     */
+    LOCK_QUICK,
+
+    /**
      * The form of the list on show changed (a tick, a pick, an echoed text, a reset number, a press that became busy or
      * free, a line the form says): the list is read again, and the model's snapshot is as it was. It names no flow of
      * the model's.
@@ -104,6 +110,7 @@ internal fun watchedOf(model: IphoneTrustModel): List<Pair<IphoneScreenPart, Sta
     IphoneScreenPart.FORGET_SERVER_ASK to model.forgetServerAsked,
     IphoneScreenPart.FORGET_OTHER_SERVER_ASK to model.forgetOtherServerAsked,
     IphoneScreenPart.LINKS_BEAT to model.linksBeat,
+    IphoneScreenPart.LOCK_QUICK to model.lockQuickRunning,
 )
 
 /**

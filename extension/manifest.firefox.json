@@ -8,7 +8,7 @@
       "id": "andvari@monahanhosting.com",
       "strict_min_version": "140.0",
       "update_url": "https://vault.andvaripass.com/downloads/firefox-updates.json",
-      "data_collection_permissions": { "required": ["authenticationInfo", "personallyIdentifyingInfo"] }
+      "data_collection_permissions": { "required": ["authenticationInfo", "personallyIdentifyingInfo", "financialAndPaymentInfo", "websiteContent"] }
     }
   },
   "permissions": ["storage", "activeTab", "scripting", "alarms", "clipboardWrite", "contextMenus"],

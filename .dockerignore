@@ -17,5 +17,4 @@ local.properties
 deploy/data
 deploy/andvari.env
 deploy/.env
-extension/store-assets
 audit-*

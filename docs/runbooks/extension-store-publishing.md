@@ -1,8 +1,8 @@
 # Extension store publishing (H2, item 1) — submission package
 
 Goal: get **genuine store-signed auto-updates** for the browser extension (the real H2 fix for the
-extension — self-hosted zips have no integrity). Keep it **out of public search** via *unlisted*
-(Chrome) / *self-distribution* (Firefox). Safe for andvari because it's zero-knowledge: no secrets in
+extension — self-hosted zips have no integrity). Chrome: *unlisted* before 1.0.0, *public* from 1.0.0's
+release day; Firefox: *self-distribution*. Safe for andvari because it's zero-knowledge: no secrets in
 the code, the only host permission is the andvari server URL the user configures, and it
 collects/transmits nothing to anyone but that server.
 
@@ -45,7 +45,7 @@ Self-distribution signs your XPI **without any public listing**.
 
 ---
 
-## B. Chrome — Web Store, **Unlisted** ($5 one-time) — COMPLETE FIELD KIT (2026-07-14)
+## B. Chrome — Web Store ($5 one-time; unlisted before 1.0.0, public from 1.0.0) — FIELD KIT (2026-07-14)
 
 Account is registered + fee paid; the 0.14.0 chrome zip is uploaded as the draft package. The
 dashboard has four tabs to complete before **Submit for review**: **Package · Store listing ·
@@ -102,11 +102,10 @@ Privacy policy: https://monahanhosting.com/andvari/privacy/
   used to describe; a maintainer who uploads what the doc *says* rather than the file it names
   puts a different mark on the store listing than the one in the browser toolbar — audit H120.
   Look at the PNG before you upload it; the path is the authority, not this sentence.)
-- **Screenshots (≥1 required, up to 5, 1280×800 PNG):** use the generated set in
-  `extension/store-assets/` (popup vault + in-page fill dropdown + save banner). Must show the item
+- **Screenshots (≥1 required, up to 5, 1280×800 PNG):** use the three from the store
+  submission kit (kept outside this repository; see section D). Must show the item
   in actual use — no pure marketing frames.
-- **Small promo tile (440×280):** the dashboard asks for it; use the 440×280 file under
-  `assets/brand/` (none yet in the 1.0.0 kit).
+- **Small promo tile (440×280) and marquee (1400×560):** from the same submission kit.
 - **Additional fields:** Homepage URL `https://andvaripass.com` · Support URL `https://andvaripass.com/help/` ·
   Official URL `andvaripass.com`, after verifying it in Google Search Console with the developer account · Mature content: **No**
   · no Google Analytics ID.
@@ -165,7 +164,8 @@ The listing screenshots show the unlocked experience.
 
 ### Distribution tab
 - **Payments:** Free of charge.
-- **Visibility:** **Unlisted** (installable by link, absent from search/browse).
+- **Visibility:** **Public** from the 1.0.0 submission (before it: **Unlisted**, installable by link, absent from
+  search/browse).
 - **Regions:** **United States only** (household use; also sidesteps the EU-DSA trader-labeling
   surface entirely). All-regions would also be fine as a declared non-trader.
 
@@ -187,11 +187,12 @@ on monahanhosting.com (served from the maintainer's web host at `/var/www/monaha
 mirrored in the deployment's own tooling). Verified 200
 through Cloudflare. If the markdown policy changes, re-render + redeploy both copies.
 
-## D. Store assets (generated 2026-07-14 — `extension/store-assets/`)
+## D. Store assets (outside this repository)
 
-3× 1280×800 screenshots (real popup UI driven by a chrome-API shim + fixture data, headless
-capture) + optional 440×280 promo tile, all in `extension/store-assets/`. The owner-facing submission
-kit, with every field paste-ready, is kept outside the repository.
+The store pictures (3× 1280×800 screenshots, the 440×280 promo tile and the 1400×560 marquee) are upload
+material for the store dashboards, not part of the extension: they are kept with the store submission kit outside
+this repository, which is their one source, and are uploaded from there. The kit, with every field paste-ready,
+is kept there too.
 
 ---
 
@@ -199,6 +200,7 @@ kit, with every field paste-ready, is kept outside the repository.
 - Point the extension's update surface at the store/signed artifact (Chrome auto-updates from CWS; Firefox installs the AMO-signed XPI). The self-hosted `/downloads` zip then becomes a fallback only.
 - Record the CWS item id + the AMO listing in this runbook for future releases.
   - **CWS item id:** `ndhkgfgkbnfieehncjgegcjhfdbhmmbn` (unlisted) — https://chromewebstore.google.com/detail/andvari/ndhkgfgkbnfieehncjgegcjhfdbhmmbn
+  - **CWS visibility:** unlisted before 1.0.0, public from the 1.0.0 submission.
   - **AMO addon id:** `andvari@monahanhosting.com` (self-distribution / unlisted)
 
 ---

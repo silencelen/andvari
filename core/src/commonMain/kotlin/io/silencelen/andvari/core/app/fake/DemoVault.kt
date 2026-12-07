@@ -8,8 +8,11 @@ import io.silencelen.andvari.core.app.content.FakeVaultContent
 import io.silencelen.andvari.core.client.ItemCheck
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
+import io.silencelen.andvari.core.client.PasskeyRecord
 import io.silencelen.andvari.core.client.items.VaultAccess
 import io.silencelen.andvari.core.client.items.VaultStanding
+import io.silencelen.andvari.core.crypto.Bytes
+import io.silencelen.andvari.core.crypto.P256
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -50,12 +53,12 @@ object DemoVault {
         val personal = FakeVaultContent.PERSONAL_VAULT_ID
         val now = 1_800_000_000_000L
 
-        fun login(vault: String, name: String, user: String, password: String, uri: String, changedDaysAgo: Int, checkedDaysAgo: Int?, totp: String? = null, favorite: Boolean = false) {
+        fun login(vault: String, name: String, user: String, password: String, uri: String, changedDaysAgo: Int, checkedDaysAgo: Int?, totp: String? = null, favorite: Boolean = false, passkey: PasskeyRecord? = null) {
             val check = checkedDaysAgo?.let { ItemCheck(at = now - it * DAY, result = "ok", okAt = now - it * DAY) }
-            val id = c.seed(vault, ItemDoc(type = "login", name = name, favorite = favorite, login = LoginData(username = user, password = password, uris = listOf(uri), totp = totp), check = check))
+            val id = c.seed(vault, ItemDoc(type = "login", name = name, favorite = favorite, login = LoginData(username = user, password = password, uris = listOf(uri), totp = totp, passkey = passkey), check = check))
             c.setUpdatedAt(id, now - changedDaysAgo * DAY)
         }
-        login(personal, "Google", EMAIL, "Demo-Google-Lantern-Quartz-58", "https://accounts.google.com", 210, 14, favorite = true)
+        login(personal, "Google", EMAIL, "Demo-Google-Lantern-Quartz-58", "https://accounts.google.com", 210, 14, favorite = true, passkey = googlePasskey(now - 210 * DAY))
         login(personal, "Amazon", EMAIL, SHARED, "https://www.amazon.com", 720, 430)
         login(personal, "Spotify", EMAIL, SHARED, "https://accounts.spotify.com", 500, 250)
         login(personal, "GitHub", "jordan-example", "Demo-GitHub-Copper-Meadow-71", "https://github.com", 95, 21, totp = "DEMODEMODEMODEMO")
@@ -75,5 +78,28 @@ object DemoVault {
         // Synced once in the background, as the app does after the vault opens: no "not synced yet" line above the list.
         ok(runBlocking { c.syncQuietly() })
         return built
+    }
+
+    /**
+     * The passkey of the demo's favourite login, made [createdAt]. Its credential id and user handle are fixed made-up
+     * values (16 bytes each), so every build shows the same record; its key is a new P-256 key drawn at each build and
+     * encoded as a passkey the app makes is, so the record is one the app can sign with and no key stands in the source.
+     */
+    private fun googlePasskey(createdAt: Long): PasskeyRecord {
+        val key = P256.generate()
+        val pkcs8 = try {
+            key.pkcs8()
+        } finally {
+            key.wipe()
+        }
+        try {
+            return PasskeyRecord(
+                credentialId = "DemoPasskeyIdGoogleAAA", rpId = "google.com", rpName = "Google", userHandle = "DemoUserHandleJordanAA",
+                userName = EMAIL, userDisplayName = "Jordan", alg = -7, privateKey = Bytes.toB64(pkcs8),
+                createdAt = createdAt,
+            )
+        } finally {
+            pkcs8.fill(0)
+        }
     }
 }

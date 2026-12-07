@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "andvari",
   "version": "0.30.0",
-  "description": "Zero-knowledge password manager — fill and save logins. Uses the server you choose in the andvari app.",
+  "description": "Fill and save passwords from your andvari vault. Free and open source, with our server or your own.",
   "permissions": [
     "storage",
     "activeTab",

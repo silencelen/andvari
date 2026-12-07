@@ -19,12 +19,16 @@ final class DemoPicturesTests: UITestCase {
     private static let demoCard = "Everyday Visa"
     /// The demo's login that carries a one-time code.
     private static let demoCodeLogin = "GitHub"
+    /// The demo's login that carries a passkey.
+    private static let demoPasskeyLogin = "Google"
     /// The demo's shared vault.
     private static let demoSharedVault = "Home"
     /// The personal vault's id in the made-up vault content.
     private static let demoPersonalVaultId = "00000000-0000-4000-8000-000000000001"
     /// The one-time code's value on an item's page.
     private static let codeValueId = "vault.item.code.value"
+    /// The passkey's row on an item's page.
+    private static let passkeyRowId = "vault.item.passkey"
     /// The backup press of Settings' section Vault backup, and the title of the export page it opens.
     private static let backupPressId = "vault.settings.backup.backup"
     private static let exportTitleId = "vault.export.title"
@@ -161,6 +165,23 @@ final class DemoPicturesTests: UITestCase {
     private func sameWithinAPoint(_ a: CGRect, _ b: CGRect) -> Bool {
         let edges: [(CGFloat, CGFloat)] = [(a.minX, b.minX), (a.maxX, b.maxX), (a.minY, b.minY), (a.maxY, b.maxY)]
         return edges.allSatisfy { abs($0.0 - $0.1) < 1 }
+    }
+
+    /// The page of the login with a passkey, its passkey's row on show.
+    func test06_LoginPasskey() {
+        guard launchOverDemoVault() else { return }
+        step("6-google-passkey") {
+            guard openNewEntry(named: Self.demoPasskeyLogin) != nil else {
+                XCTFail("the page of the demo's login with a passkey did not open; on show: \(newScreenOnShow())")
+                return
+            }
+            let passkey = element(Self.passkeyRowId)
+            reachNewRow(passkey)
+            if !waitUntil(30, { passkey.exists }) {
+                dumpTree(app, as: "demo-no-passkey")
+                XCTFail("the login's page shows no passkey within 30 s of its opening; on show: \(newScreenOnShow())")
+            }
+        }
     }
 
     /// The page that makes a backup file, opened by Settings' backup press.

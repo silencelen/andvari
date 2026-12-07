@@ -339,7 +339,8 @@ describe("a sign-in from the first screen of an account whose copy here is stopp
     for (const l of [UNSENT_SEND_FIRST_SIGN_IN, UNSENT_SEND_FIRST_UNLOCK]) expect(card.page.textContent).not.toContain(l);
     expect(forgot).toBe(0);
     await click(buttonsNamed(card.page, SIGN_OUT_ARMED_LABEL)[0]!);
-    expect(forgot).toBe(1);
+    // The second press runs the same probe before it signs out: wait for the sign-out itself, not for time.
+    await vi.waitFor(() => expect(forgot).toBe(1), { timeout: 10_000, interval: 10 });
     // App.signOut's own steps for the stop take the account from this record.
     expect(endRestoreStopAtSignOut(loadSession()?.userId ?? null, "user")).toBe(true);
     expect(restoreStopped(userId)).toBe(false);

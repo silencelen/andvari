@@ -52,7 +52,9 @@ fun TrustApp(model: TrustModel) {
                     // arrives (backgrounded() says the same for the stop that locks).
                     if (stop != ProcessStop.LOCK) model.wentAway()
                     when (stop) {
-                        ProcessStop.LOCK -> model.backgrounded()
+                        // The kit itself on show before the vault opens is covered, not locked, at this stop: the hard
+                        // lock keeps its own limit while the app is away, as behind the print screen (nothing waits otherwise).
+                        ProcessStop.LOCK -> model.backgrounded().also { ContentFillSession.HardLock.arm(appContext) }
                         // An autofill window closing is not leaving the app: the unlock it made holds for the idle window,
                         // and the hard lock closes it then, the same as when the app was not open at all.
                         ProcessStop.HOLD_UNTIL_IDLE -> ContentFillSession.HardLock.arm(appContext)
@@ -143,7 +145,8 @@ internal enum class ProcessStop { LOCK, HOLD_UNTIL_IDLE, EXCURSION }
  * so the vault holds for the policy's idle window and the hard lock closes it ([ProcessStop.HOLD_UNTIL_IDLE]). That is
  * what already happens when the app's own screen was never open (no observer exists then). A consumed excursion (a
  * share sheet, a file picker) is not leaving either, but it arms the same hard lock, so a vault left open
- * behind an excursion nobody returns from still locks after the idle window. Anything else locks.
+ * behind an excursion nobody returns from still locks after the idle window. Anything else locks an open vault; the kit
+ * itself on show before the vault opens is covered and kept under the same hard lock ([TrustModel.kitKeptAtStop]).
  */
 internal fun processStop(excursionConsumed: Boolean, lastStopWasFillWindow: Boolean): ProcessStop = when {
     lastStopWasFillWindow -> ProcessStop.HOLD_UNTIL_IDLE

@@ -40,6 +40,8 @@ import io.silencelen.andvari.core.model.RegisterRequest
 import io.silencelen.andvari.core.model.SessionResponse
 import io.silencelen.andvari.core.model.WireItem
 import io.silencelen.andvari.core.model.WireVault
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -121,6 +123,8 @@ open class SessionControllerTest {
         val namespaces = FakeNamespaces()
         val quickKeys = FakeQuickKeys()
         val calls = mutableListOf<String>()
+        /** The mock answers on the engine's own threads, several at once (a sign-out's logout beside a landing's lookups): every record into [calls] holds this lock. */
+        val callsLock = SynchronizedObject()
         val seen = mutableListOf<AppState>()
         val shared = mutableListOf<String?>()
         val snapshots = InMemoryFillSnapshots()
@@ -141,7 +145,7 @@ open class SessionControllerTest {
             override fun create() = HttpClient(
                 MockEngine { request ->
                     val path = request.url.encodedPath
-                    calls += path
+                    synchronized(callsLock) { calls += path }
                     val route = routes.entries.firstOrNull { path.endsWith(it.key) }?.value
                         ?: prefixRoutes.entries.firstOrNull { path.startsWith(it.key) }?.value
                     route?.invoke(this, request) ?: respond("""{"error":"not_found","message":"no"}""", HttpStatusCode.NotFound, headers)

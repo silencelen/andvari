@@ -923,4 +923,16 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     // ---- an account a hand-over made the operator, on a phone ----
     OPERATOR_HELD_REMOVE("remove this account from this phone", words = "Remove this account from this phone"),
     OPERATOR_HELD_REMOVE_CONFIRM("remove it from this phone", words = "Remove it from this phone"),
+
+    // ---- a login's passkey on its item screen, and Settings' passkeys card ----
+    ITEM_PASSKEY("passkey", words = "Passkey"),
+    ITEM_PASSKEY_CREATED("created on (date)", words = "Created {0}"),
+    ITEM_PASSKEY_REMOVE("remove the passkey", words = "Remove passkey"),
+    ITEM_PASSKEY_REMOVE_CONFIRM("remove the passkey from the login?", words = "Remove this passkey from the login?"),
+    ITEM_PASSKEY_NOT_USABLE("kept, but no sign-in with it", words = "andvari keeps this passkey here, but can't sign you in with it."),
+    PASSKEYS_TITLE("passkeys", words = "Passkeys"),
+    PASSKEYS_LINE("passkeys on Android 14 and later", words = "On Android 14 and later, andvari can create passkeys in your personal vault and sign you in with them on this device. If you haven't yet, choose andvari for passkeys in Android's settings."),
+    PASSKEYS_OPEN("open the passkey setting", words = "Use andvari for passkeys"),
+    PASSKEYS_NO_SETTING("the passkey setting did not open", words = "This device didn't open its setting for passkeys. Open Android's settings and choose andvari for passkeys."),
+    PASSKEYS_BELOW_14("passkeys on Android 10 to 13", words = "Passkeys you made on other devices show on their logins here, and you can remove them. andvari can't sign you in with a passkey or create one on this device: that needs Android 14 or later."),
 }

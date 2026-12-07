@@ -46,8 +46,12 @@ class FollowsCurrentAppTest {
         assertEquals(5, Regex("""IconButton\(""").findAll(bar).count(), "import, health, sharing, trash, settings")
         assertTrue("DropdownMenu" !in bar && "MoreVert" !in bar, "no menu in the vault's bar")
         assertTrue("title = { Wordmark(" in bar && "Text(\"andvari\"" !in bar, "the name is one drawing, which is never broken over lines")
-        val order = listOf("Icons.Default.FileUpload", "Icons.Default.Favorite", "Icons.Default.Group", "Icons.Default.Delete", "Icons.Default.Settings")
+        val order = listOf("Icons.Default.FileUpload", "Icons.Default.VerifiedUser", "Icons.Default.Group", "Icons.Default.Delete", "Icons.Default.Settings")
+        assertTrue(order.all { it in bar }, "each of the five icons is drawn")
         assertEquals(order, order.sortedBy { bar.indexOf(it) }, "in the current app's order")
+        // Health is a shield with a check, as in every app; its spoken name stays the health page's.
+        assertTrue("Icons.Default.Favorite" !in bar, "no heart for health")
+        assertTrue("Icon(Icons.Default.VerifiedUser, UiText.ph(Placeholder.HEALTH).shown())" in bar)
     }
 
     /** vault-backup, export-backup, deleted-vaults: the backups in Settings, the deleted shared vaults in Sharing. */

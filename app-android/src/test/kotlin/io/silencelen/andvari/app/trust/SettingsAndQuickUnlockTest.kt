@@ -529,17 +529,22 @@ class SettingsAndQuickUnlockTest {
     // ---- the kit before the vault opens, on background (item 6) ----
 
     @Test
-    fun theKitBeforeTheVaultOpensLocksWhenTheAppGoesToTheBackground() {
+    fun theKitBeforeTheVaultOpensIsCoveredInTheBackgroundAndLocksAtItsOwnLimit() {
         val (api, m) = at(FakeScene.KIT_REVEAL)
-        assertIs<EntryScreen.Kit>(api.snapshot.entry)
+        val limit = assertNotNull(assertIs<EntryScreen.Kit>(api.snapshot.entry).kit.idleLockAfterMs)
         m.backgrounded()
-        // lock() acts on the kit step now: the kit and the keys go, the lock screen comes up.
-        assertEquals(AppPhase.LOCKED, api.snapshot.phase, "the kit's keys do not wait in the background")
+        // The kit step waits in the background up to the kit's own limit, covered: the person may be looking at the copy
+        // they saved. The clock keeps running.
+        assertIs<EntryScreen.Kit>(api.snapshot.entry, "not locked at the stop")
+        m.onSnapshot(api.snapshot)
+        assertTrue(m.kitCovered.value, "covered")
+        assertTrue(m.locksNow(api.snapshot), "still under the lock clock")
+        now += limit
+        m.returnedToForeground()
+        assertEquals(AppPhase.LOCKED, api.snapshot.phase, "past its limit the kit's keys go at the return")
         assertNull(api.snapshot.entry)
         m.onSnapshot(api.snapshot)
         assertFalse(m.kitCovered.value, "the cover goes with the kit")
-        // The idle window acts there too (as on the desktop).
-        assertTrue(m.locksNow(api.snapshot).not())
         assertTrue(src("KitScreens.kt").contains("if (covered && (kit.step == KitStep.REVEAL || kit.step == KitStep.CONFIRM))"))
     }
 

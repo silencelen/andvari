@@ -101,6 +101,6 @@ class ThreeSmallLinesTest {
         for (row in assertNotNull(api.snapshot.account).vaults.filter { !it.name.isNullOrBlank() }) {
             assertEquals(row.name!!.trim().first().uppercase(), vaultRowMark(row))
         }
-        assertTrue(File("src/main/kotlin/io/silencelen/andvari/app/trust/VaultScreens.kt").readText().contains("vaultRowMark(v), color = MaterialTheme.colorScheme.primary"))
+        assertTrue(File("src/main/kotlin/io/silencelen/andvari/app/trust/VaultScreens.kt").readText().contains("ItemTile(TileMark.Letter(vaultRowMark(v)))"))
     }
 }

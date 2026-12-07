@@ -81,6 +81,7 @@ const READS: Record<string, string> = Object.fromEntries(
       ["attachPinRefresh", "setup"],
       ["noteRev", "local"],
       ["lastSyncAt", "read"],
+      ["readSinceUnlock", "read"],
       ["recoveryRequestsCounted", "read"],
       ["cacheDurable", "read"],
       ["cacheDemoted", "read"],

@@ -18,4 +18,18 @@ class DemoVaultSourceTest {
         val offenders = lines.mapIndexedNotNull { i, line -> if (named.containsMatchIn(line)) "${i + 1}: ${line.trim()}" else null }
         assertEquals(emptyList(), offenders)
     }
+
+    /** Attack: the passkey's private key is written into the source instead of drawn by the generator at each build. */
+    @Test
+    fun thePasskeysPrivateKeyIsACallNeverAQuotedText() {
+        val file = File(repo, "core/src/commonMain/kotlin/io/silencelen/andvari/core/app/fake/DemoVault.kt")
+        val lines = file.readLines()
+        assertTrue(lines.size > 20, "the file was read")
+        val given = lines.filter { Regex("\\bprivateKey\\s*=").containsMatchIn(it) }
+        assertEquals(1, given.size, "the record's key is given once: $given")
+        assertTrue(Regex("\\bprivateKey\\s*=\\s*[\\w.]+\\(").containsMatchIn(given.single()), "a call: ${given.single().trim()}")
+        assertTrue(lines.none { Regex("\\bprivateKey\\s*=\\s*\"").containsMatchIn(it) }, "no quoted key")
+        val long = Regex("\"[A-Za-z0-9_-]{40,}\"")
+        assertEquals(emptyList(), lines.filter { long.containsMatchIn(it) }.map { it.trim() }, "no quoted text the length of a key")
+    }
 }

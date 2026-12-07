@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,11 +21,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,8 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.silencelen.andvari.app.EmptySigil
@@ -129,7 +126,7 @@ internal fun VaultTopBar(a: VaultBarActions, working: Boolean) {
             title = { Wordmark(MaterialTheme.typography.titleLarge.fontSize) },
             actions = {
                 a.importCsv?.let { IconButton(onClick = it, enabled = a.enabled) { Icon(Icons.Default.FileUpload, UiText.ph(Placeholder.IMPORT_CSV).shown()) } }
-                IconButton(onClick = a.health, enabled = a.enabled) { Icon(Icons.Default.Favorite, UiText.ph(Placeholder.HEALTH).shown()) }
+                IconButton(onClick = a.health, enabled = a.enabled) { Icon(Icons.Default.VerifiedUser, UiText.ph(Placeholder.HEALTH).shown()) }
                 IconButton(onClick = a.sharing) { Icon(Icons.Default.Group, UiText.ph(Placeholder.SHARING).shown()) }
                 IconButton(onClick = a.trash, enabled = a.enabled) { Icon(Icons.Default.Delete, UiText.ph(Placeholder.TRASH).shown()) }
                 IconButton(onClick = a.settings) { Icon(Icons.Default.Settings, UiText.ph(Placeholder.SETTINGS).shown()) }
@@ -347,42 +344,39 @@ private fun ListControlsRow(state: ContentState, controls: ListControls, onContr
 }
 
 /**
- * A row's second line, as the current app's: a login's user name (else its address, else its kind), a card's brand and
- * last four digits ("Visa ••4242"; an unknown brand is the kind's word; a card with no number is its kind), and a
- * note's kind. No more of a card's number than the last four.
+ * A row's second line: a login's user name (else its address), a card's brand and last four digits ("Visa ••4242";
+ * only the digits for an unknown brand). None where only the item's kind could be said: the tile shows the kind. No
+ * more of a card's number than the last four.
  */
-internal fun rowSecondLine(item: ItemSummary): String = when (item.type) {
-    "login" -> item.username?.takeIf { it.isNotBlank() } ?: item.host?.takeIf { it.isNotBlank() } ?: kindWords("login").shown()
-    "card" -> item.cardLastFour?.takeIf { it.isNotEmpty() }?.let { last -> (item.cardBrand ?: kindWords("card").shown()) + " ••" + last }
-        ?: kindWords("card").shown()
-    else -> kindWords(item.type).shown()
+internal fun rowSecondLine(item: ItemSummary): String? = when (item.type) {
+    "login" -> item.username?.takeIf { it.isNotBlank() } ?: item.host?.takeIf { it.isNotBlank() }
+    "card" -> item.cardLastFour?.takeIf { it.isNotEmpty() }?.let { last -> listOfNotNull(item.cardBrand, "••$last").joinToString(" ") }
+    else -> null
 }
 
 /** The row's shared-vault mark: the shared vault's name (a placeholder where this device holds no name); none for the personal vault. */
 internal fun sharedVaultMark(item: ItemSummary): String? =
     if (!item.sharedVault) null else item.vaultName?.takeIf { it.isNotBlank() } ?: UiText.ph(Placeholder.LIST_SHARED_VAULT).shown()
 
-/** One item, as the current app's row: a card with the name's first letter, the name, a second line, and its kind. */
+/**
+ * One item, as the current app's row: the item's tile (its kind is drawn there, never said in words on the row), the
+ * name, a second line where there is one, and the shared vault's name.
+ */
 @Composable
 internal fun ItemCard(item: ItemSummary, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                // Decoration: the name's first letter is read with the name itself.
-                Text(
-                    (item.name.firstOrNull() ?: '?').uppercase(),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontFamily = FontFamily.Serif,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
-            }
+            // Decoration: screen readers read the name itself.
+            ItemTile(tileMark(item.type, item.name))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    rowSecondLine(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                rowSecondLine(item)?.let {
+                    Text(
+                        it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (item.pendingSync) {
                 Text(UiText.ph(Placeholder.ITEM_WAITING).shown(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
@@ -396,7 +390,6 @@ internal fun ItemCard(item: ItemSummary, onClick: () -> Unit) {
                 )
                 Spacer(Modifier.width(8.dp))
             }
-            Text(kindWords(item.type).shown(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -247,18 +246,15 @@ private fun VaultAnswers(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
 }
 
 /**
- * A shared vault's line as the current app's vault row: the name's first letter, the name, then "shared vault · role",
+ * A shared vault's line as the current app's vault row: the tile with the name's first letter, the name, then "shared vault · role",
  * and the settings button that opens the vault's page.
  */
 @Composable
 private fun SharedVaultRowHead(v: SharedVaultRow, onOpenSettings: () -> Unit) {
     val name = vaultRowName(v)
     androidx.compose.foundation.layout.Row(Modifier.padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(
-            vaultRowMark(v), color = MaterialTheme.colorScheme.primary,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-            modifier = Modifier.clearAndSetSemantics {},
-        )
+        // The item's tile with the name's first letter; screen readers read the name itself.
+        ItemTile(TileMark.Letter(vaultRowMark(v)))
         androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

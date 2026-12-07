@@ -58,7 +58,7 @@ const overlay = { dark: anvMap(overlayTs.slice(0, anvLightAt)), light: anvMap(ov
  * Kotlin colorScheme parser: resolves `private val X = Color(0xFF…)` constants, then maps
  * each `role = <Color(0xFF…)|ConstName|Color.White>` inside the named scheme call.
  */
-function kotlinScheme(src: string, fn: "darkColorScheme" | "lightColorScheme"): Record<string, string> {
+function kotlinScheme(src: string, fn: string): Record<string, string> {
   const consts: Record<string, string> = {};
   for (const m of src.matchAll(/val\s+(\w+)\s*=\s*Color\(0xFF([0-9a-fA-F]{6})\)/g)) consts[m[1]!] = "#" + m[2]!.toLowerCase();
   const start = src.indexOf(fn + "(");
@@ -161,6 +161,18 @@ describe("token lockstep — one palette, five sources", () => {
       for (const scheme of ["dark", "light"] as const) {
         for (const role of REQUIRED) expect(native[scheme][role], `${role} (${scheme})`).toMatch(/^#[0-9a-f]{6}$/);
       }
+    });
+  }
+
+  // The item tile's four tokens: Android holds them beside its schemes, in one TileColors per scheme.
+  for (const theme of ["dark", "light"] as const) {
+    it(`android Theme.kt ${theme} item tile tokens match styles.css`, () => {
+      const tile = kotlinScheme(themeKt, theme === "dark" ? "DarkTileColors = TileColors" : "LightTileColors = TileColors");
+      const w = web[theme];
+      expect(tile.glyphHi).toBe(w["--glyph-hi"]);
+      expect(tile.glyphLo).toBe(w["--glyph-lo"]);
+      expect(tile.edgeStrong).toBe(w["--edge-strong"]);
+      expect(tile.goldBright).toBe(w["--gold-bright"]);
     });
   }
 

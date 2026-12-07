@@ -86,6 +86,8 @@ type View = "vault" | "sharing" | "health" | "settings" | "admin" | "trash";
  *  "andvari" for every view (so neither the heading tree nor the tab said where you were).
  *  The names match the visible ViewHeader titles / nav buttons; Vault's switch mounts one. */
 const MAIN_ID = "main-content";
+/** The connection's line after a sync that failed; the list says it too while a failed read left it nothing to show. */
+const SYNC_FAILED_LINE = "Last sync failed — will retry";
 const VIEW_TITLES: Record<View, string> = {
   vault: "Vault",
   sharing: "Sharing",
@@ -301,6 +303,9 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
   const [syncOk, setSyncOk] = useState(true);
   // The sentence for a last sync that one of the client's limits ended (errors.ts answerLimitText), else null.
   const [syncLimit, setSyncLimit] = useState<string | null>(null);
+  // Whether the last sync failed while this session had not yet read the vault from the server: the list then says the
+  // sync failed instead of waiting on, and never that the vault is empty (nothing has been read that could say so).
+  const [firstReadFailed, setFirstReadFailed] = useState(false);
   // Opened from the offline copy: the line stays, and what needs the server is not offered, until a sync has landed.
   const [fromCopy, setFromCopy] = useState(openedFromCopy);
   const copySyncedAt = useRef(store.lastSyncAt);
@@ -318,7 +323,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
     : syncLimit !== null
       ? syncLimit
       : wsUp
-      ? "Last sync failed — will retry"
+      ? SYNC_FAILED_LINE
       : "Live updates down — checking for changes every 60 s";
   // The alert of a recovery request (RecoveryAlert): the syncs completed, the count the last one was served with, and
   // whether it may ask the server at all: not over the copy of a session the server ended (no pair), nor under a fork.
@@ -446,8 +451,10 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
       // unarrived grant) keeps its cross-device usage instead of being pruned away.
       void usage.flush(new Set([...store.list().map((it) => it.itemId), ...store.undecryptable().map((it) => it.itemId)]));
       setSyncLimit(null);
+      setFirstReadFailed(false);
     } catch (e) {
       setSyncOk(false);
+      setFirstReadFailed(!store.readSinceUnlock);
       // A sync the client's limit ended (the server stopped sending, or took too long) is said in a line of its own; the
       // poll below tries again, never without that word.
       setSyncLimit(answerLimitText(e));
@@ -486,6 +493,16 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
     );
     return close;
   }, [client, store, syncNow, onRevoked, readOnlyCopy]);
+
+  // The unlock starts the session's first read without waiting for it, and the screen is drawn at once. Until that read
+  // lands the list waits; this follows it to its end (a sync joins the pull already in flight, so nothing more is asked
+  // of the server), whether or not the events socket opens.
+  useEffect(() => {
+    if (readOnlyCopy || store.readSinceUnlock) return;
+    void syncNow();
+    // At the mount only: later reads come through the bell, the poll and Sync now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // F29: with the socket down (WS-stripping proxy, blocked ticket mint) the bell can't
   // ring — and a bell-pull that FAILED with the socket healthy would otherwise never
@@ -1056,7 +1073,15 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
                 )}
               </div>
             )}
-            {filtered.length === 0 ? (
+            {/* The empty line only after a read that found nothing: before the session's first read the list waits, and
+                a failed first read says that the sync failed. A read-only copy is read already: it is all there is. */}
+            {items.length === 0 && !readOnlyCopy && !store.readSinceUnlock ? (
+              firstReadFailed ? (
+                <p className="muted">{syncLimit ?? SYNC_FAILED_LINE}</p>
+              ) : (
+                <div className="muted"><Busy>Loading…</Busy></div>
+              )
+            ) : filtered.length === 0 ? (
               <Empty>
                 <p>{items.length === 0 ? "Your hoard is empty. Add your first secret." : query.trim() ? "Nothing matches that search." : "Nothing matches these filters."}</p>
               </Empty>

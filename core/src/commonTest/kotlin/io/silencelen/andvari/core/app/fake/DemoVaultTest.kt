@@ -115,13 +115,17 @@ class DemoVaultTest {
         assertFalse(sam.compared)
     }
 
+    /** A passkey's private key is drawn anew at each build, so it is left out of the comparison; all else is compared. */
     @Test
     fun twoBuildsGiveTheSameItemsInTheSameOrder() {
         val first = built()
         val second = built()
         fun rows(b: DemoVault.Built) = b.content.state.items.map { s ->
             val home = if (s.vaultId == b.homeId) "home" else s.vaultId
-            listOf(s.copy(itemId = "", vaultId = home), b.content.serverDoc(s.itemId))
+            val doc = b.content.serverDoc(s.itemId)
+            val passkey = doc?.login?.passkey
+            val keyless = if (doc == null || passkey == null) doc else doc.copy(login = doc.login?.copy(passkey = passkey.copy(privateKey = "")))
+            listOf(s.copy(itemId = "", vaultId = home), keyless)
         }
         val a = rows(first)
         assertEquals(10, a.size)

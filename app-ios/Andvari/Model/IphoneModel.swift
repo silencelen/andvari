@@ -26,7 +26,8 @@ final class IphoneModel: ObservableObject {
     @Published private(set) var entryScreen: EntryScreen?
     /// The first screen's first line, from the shared code's sentences; nil unless the entry's screen is the first screen.
     @Published private(set) var firstRunTitle: String?
-    /// A kit on show was covered when the app went away: the model's answer, drawn over everything in the same pass.
+    /// A kit on show was covered when the app went away: the model's answer, drawn over everything in the same pass, so
+    /// that the system's picture of the app never shows the kit. It goes when the scene is active again.
     @Published private(set) var kitCovered = false
     /// The shared code's one line for a screen model that could not be built (the entry handed none yet, or it threw);
     /// nil while there is a model. It never holds the fault's own text.
@@ -83,8 +84,8 @@ final class IphoneModel: ObservableObject {
     }
 
     /// The scene changed its phase. Leaving the front tells the model at once, and its answer (a kit on show is
-    /// covered) is drawn in the same pass; coming back tells it once, and a model that could not be built yet is asked
-    /// for again.
+    /// covered) is drawn over everything in the same pass; coming back tells it once, a model that could not be built
+    /// yet is asked for again, and the cover over everything goes.
     func sceneChanged(from old: ScenePhase, to new: ScenePhase) {
         switch new {
         case .active:
@@ -99,6 +100,9 @@ final class IphoneModel: ObservableObject {
             } else {
                 startTicking()
             }
+            // Back in front, the kit's own rows are its cover: the shared model keeps the kit covered until the person
+            // presses to show it again, so the cover over everything goes on every return, and that press can be reached.
+            kitCovered = false
         case .inactive:
             // Inactive on the way back from the background is the way in, not a leaving.
             if old == .active {

@@ -165,6 +165,8 @@ class IphoneTrustModel(
 
     private fun refreshContent(s: AppSnapshot) {
         if (s.phase != AppPhase.LOCKED) lockLeaves++
+        // The vault open in front: a lock from here on is made in front of the person, and asks nothing by itself.
+        if (s.phase == AppPhase.UNLOCKED && !away) quickMayAskByItself = false
         val now = if (!lockFailed(s) && s.phase == AppPhase.UNLOCKED) api.content else null
         val old = contentFlow.value as? GuardedContent
         // Every content [contentNow] handed over another than the open vault's is retired, as the flow's one is below.
@@ -9940,8 +9942,20 @@ class IphoneTrustModel(
         contained { keepAppearance(choice.kept) }
     }
 
-    /** The one mark of the lock screen's quick unlock, while it is awaited; null otherwise. */
+    /** The one mark of the lock screen's quick unlock, while it is awaited; null otherwise. Each change is drawn ([lockQuickRunning]). */
     private var lockQuickAsking: Any? = null
+        set(v) {
+            field = v
+            lockQuickRunningFlow.value = v != null
+        }
+
+    private val lockQuickRunningFlow = MutableStateFlow(false)
+
+    /**
+     * Whether the lock screen's quick unlock is awaited, as a flow: its start and its end draw the lock screen again, so
+     * that its press is off while one is awaited and on again at the end, also for an ask the model made by itself.
+     */
+    internal val lockQuickRunning: StateFlow<Boolean> get() = lockQuickRunningFlow
 
     /**
      * Goes up at every snapshot the model reads in another phase than [AppPhase.LOCKED]: a lock screen read after it
@@ -9971,6 +9985,9 @@ class IphoneTrustModel(
         val mark = Any()
         val leaves = lockLeaves
         lockQuickAsking = mark
+        // Any ask, pressed or not, spends the model's own: a prompt that ended is never followed by one the person did
+        // not ask for, until the app comes back from the background.
+        quickMayAskByItself = false
         val job = try {
             runSaying({ quickUnlock(screen) }, { r ->
                 val onTheSameLock = lockQuickAsking === mark && lockLeaves == leaves && snapshotOrNull()?.phase == AppPhase.LOCKED
@@ -9982,6 +9999,38 @@ class IphoneTrustModel(
         }
         job.invokeOnCompletion { if (lockQuickAsking === mark) lockQuickAsking = null }
         return job
+    }
+
+    /**
+     * The model may still ask for quick unlock by itself ([quickUnlockByItself]). It stands from the model's start and
+     * again only at [backgrounded]; any quick unlock launched from the lock screen spends it, whatever its end, and so
+     * does the vault seen open while the app is in front ([refreshContent]), and so does every lock the model makes in
+     * front ([lockNow]), even over a vault that opened while away: a lock made in front of the person (the Lock press,
+     * the idle limit) is never met by a prompt. Leaving without going to the background ([wentAway]), as the
+     * system's own prompt makes the app do, never sets it, and neither does a new lock screen object for the same lock.
+     */
+    private var quickMayAskByItself = true
+
+    /**
+     * Whether the model asks for quick unlock by itself at all ([quickUnlockByItself]); on for the app. Turned off only
+     * where the screen model is tested for something else, so that a lock screen stays as it was drawn there.
+     */
+    internal var asksQuickByItself = true
+
+    /**
+     * Quick unlock asked for without a press, as the app comes to the front locked: the first time the lock screen [s]
+     * that offers it is drawn in front, or at the return from the background, once per mark ([quickMayAskByItself]).
+     * Never while the app is away or the engine busy, while one is awaited, over another screen than that lock screen
+     * or without the offer, nor under an ask the model holds open over it ([askKind]: a sign-out's confirmation, or the
+     * question before forgetting a damaged server): then nothing is asked and the mark stays for the next drawing or
+     * return. The ask is [quickUnlockFromLock]'s: said there as a pressed one is, its press off while it is awaited and
+     * drawn again at its end ([lockQuickRunning]).
+     */
+    private fun quickUnlockByItself(s: AppSnapshot) {
+        if (!asksQuickByItself || closed || away || !quickMayAskByItself || askKind != null) return
+        val locked = s.locked ?: return
+        if (s.phase != AppPhase.LOCKED || !locked.quickUnlock || s.busy) return
+        quickUnlockFromLock(locked) {}
     }
 
     /** What the lock screen's quick unlock says: nothing for a done or a cancelled prompt, else as any answer is said. */
@@ -11060,6 +11109,8 @@ class IphoneTrustModel(
         if (closed) return null
         // A lock that fell due is made before any content is handed; one that failed hands nothing.
         kitContained { lockIfDue(api.snapshot) }
+        // And so is a vault that came open in the background.
+        kitContained { lockIfOpenedInBackground(api.snapshot) }
         if (lockFailed(snapshotOrNull() ?: return null)) return null
         val raw = try {
             api.content
@@ -11096,6 +11147,8 @@ class IphoneTrustModel(
                 s.phase != AppPhase.UNLOCKED -> IphoneSystemLogins.Leave
                 // A lock that is due or that failed: nothing of the vault is read, and the lock is not made here.
                 lockFailedOver != null || idleLockDueInMs(s) == 0L -> IphoneSystemLogins.Leave
+                // A vault open while the app is in the background is one to lock: nothing of it is read here either.
+                inBackground -> IphoneSystemLogins.Leave
                 else -> {
                     val shown = contentFlow.value as? GuardedContent
                     if (shown == null || shown.retired || shown.inner !== api.content) IphoneSystemLogins.Leave
@@ -11127,16 +11180,27 @@ class IphoneTrustModel(
      * After that an item's page is brought to now as a tick would ([followItemOnShow]), contained as a tick is, so that
      * the screen shows no code that ran out nor a copy's sign whose time is over until the next tick. A call to the phone's
      * AutoFill settings that has not been answered by now is let go, so that its press asks again.
+     *
+     * A kit kept through a trip to the background ([backgrounded]) is held against its own idle limit here: a suspended
+     * app runs no timer, so this check at the return is the bound on the trip. Neither the trip nor the return moves
+     * the limit; only the person's touch does.
      */
     fun returnedToForeground() {
         autofillSettingsOpening = false
         kitContained { lockIfDue(api.snapshot) }
+        // A vault that came open during the trip and was not locked yet is locked before the app is back.
+        kitContained { lockIfOpenedInBackground(api.snapshot) }
+        inBackground = false
         away = false
+        // A vault open in front at the return counts as seen in front: no lock after it asks by itself.
+        if (snapshotOrNull()?.phase == AppPhase.UNLOCKED) quickMayAskByItself = false
         contained { api.returnedToForeground() }
         kitContained { followItemOnShow(api.snapshot) }
         kitContained { beatDeviceLink(api.snapshot) }
         kitContained { beatLinks(api.snapshot) }
         kitContained { refreshKeepScreenOn() }
+        // Back from the background on a lock that offers quick unlock: asked once without a press.
+        contained { quickUnlockByItself(api.snapshot) }
     }
 
     /** The platform says a network is back: live updates alone are told ([AppApi.networkReturned]). Contained. */
@@ -11195,6 +11259,22 @@ class IphoneTrustModel(
     /** Nothing of the app is on show: set by [backgrounded] and [wentAway], cleared by [returnedToForeground]. */
     private var away = false
 
+    /**
+     * The app is in the background ([backgrounded]), not merely away ([wentAway]): set by [backgrounded], cleared by
+     * [returnedToForeground] and [close]. A vault seen open while it stands is locked at once ([lockIfOpenedInBackground]).
+     */
+    private var inBackground = false
+
+    /**
+     * The vault in [s] is open while the app is in the background (an unlock that ended during the trip): it is locked
+     * now, before anything of it is handed or drawn; true when it was.
+     */
+    private fun lockIfOpenedInBackground(s: AppSnapshot): Boolean {
+        if (!inBackground || s.phase != AppPhase.UNLOCKED) return false
+        lockNow()
+        return true
+    }
+
     /** The model ended ([close]): nothing of a kit is read or held from then on. */
     private var closed = false
 
@@ -11252,6 +11332,10 @@ class IphoneTrustModel(
 
     /** A recovery kit is on show in [s]: the journey's kit step, or a kit made in Settings over the open vault. */
     internal fun kitOnShow(s: AppSnapshot): Boolean = kitUnderClock(s) != null
+
+    /** The journey's kit step in [s] shows the kit itself (its groups, or the groups typed back): kept through a trip. */
+    private fun entryKitShown(s: AppSnapshot): Boolean =
+        (s.entry as? EntryScreen.Kit)?.kit?.step.let { it == KitStep.REVEAL || it == KitStep.CONFIRM }
 
     /** The kit on show in [s] whose own limit and warning the idle clock runs from: the journey's, or the Settings one. */
     private fun kitUnderClock(s: AppSnapshot): KitScreen? =
@@ -11350,13 +11434,29 @@ class IphoneTrustModel(
     }
 
     /**
-     * The app went to the background: an open vault locks, and so does the kit step (the lock wipes the kit and its
-     * keys; the next unlock makes a fresh one). A kit on show is covered first, whichever screen shows it. Answers
-     * whether the kit is covered, in this same call, so that the screen draws the cover before the system takes the
-     * picture of the app for its app switcher.
+     * The app went to the background. A kit on show is covered first, whichever screen shows it. Answers whether the
+     * kit is covered, in this same call, so that the screen draws the cover before the system takes the picture of the
+     * app for its app switcher.
+     *
+     * The kit step before the vault opens (the sign-up kit, a kit made at an unlock, a kit after a recovery), while it
+     * shows the kit itself (the kit on screen, or its confirm step), is taken as [wentAway] takes a leaving: covered, and
+     * nothing locks now, so that the person may leave to read the kit they saved and come back to confirm it; a lock
+     * already due is made. The kit's own idle limit keeps running while the app is away, and [returnedToForeground]
+     * locks before anything is drawn when it ran out; a return in time shows the same kit behind the cover. The app
+     * closes the print panel on every trip, so a print the person had not yet sent is started again from the kit, which
+     * is still there.
+     *
+     * Every other trip locks at once: the kit step while its kit is still being made or was not made (nothing of the
+     * person's is lost there, and neither the master password typed into it nor a kit nobody has seen waits in the
+     * background), an open vault (a kit made in Settings with it), and a verified recovery's new-password step starts
+     * over. The rule also holds for an unlock that ends during the trip: the vault it opens is
+     * locked as soon as the model sees it open, until [returnedToForeground].
      */
     fun backgrounded(): Boolean {
         var covered = false
+        // A real trip to the background: the return may ask for quick unlock by itself once more.
+        quickMayAskByItself = true
+        inBackground = true
         closeAsks()
         letGoHeldAsk()
         kitContained {
@@ -11365,9 +11465,13 @@ class IphoneTrustModel(
             contained { api.wentAway() }
             val s = snapshotOrNull()
             if (s == null || kitOnShow(s)) covered = cover()
-            if (s != null && locksNow(s)) lockNow()
-            // A verified recovery does not wait in the background.
-            if (s?.entry is EntryScreen.ReplacePassword) api.entry.startOver()
+            if (s != null && entryKitShown(s)) {
+                lockIfDue(s)
+            } else {
+                if (s != null && locksNow(s)) lockNow()
+                // A verified recovery does not wait in the background.
+                if (s?.entry is EntryScreen.ReplacePassword) api.entry.startOver()
+            }
             refreshKeepScreenOn()
         }
         return covered || kitCoverFlow.value
@@ -11457,6 +11561,8 @@ class IphoneTrustModel(
         // The question of the list of copies no longer shared goes with them.
         letGoHeldAsk()
         kitHold.wipe()
+        // A lock made in front of the person asks nothing by itself, whatever was read before.
+        if (!away) quickMayAskByItself = false
         // A refusal said under a notice of a move stored outside it goes with the list it was said on.
         moveStoredSaid.clear()
         // And so does a refusal said under a notice of a change that waited, and under a contact's changed key.
@@ -11730,6 +11836,7 @@ class IphoneTrustModel(
      */
     fun close() {
         closed = true
+        inBackground = false
         following?.cancel()
         closeAsks()
         kitHold.wipe()
@@ -13180,6 +13287,8 @@ class IphoneTrustModel(
         // A lock that fell due is made before anything of this snapshot is handed; the rest follows the snapshot after it.
         var s = shown
         kitContained { if (lockIfDue(shown)) s = api.snapshot }
+        // So is a vault that came open in the background: nothing of it is handed or drawn.
+        kitContained { if (lockIfOpenedInBackground(s)) s = api.snapshot }
         // The cover stays for as long as a kit is on show, until the person uncovers it.
         if (!kitOnShow(s)) {
             kitCoverFlow.value = false
@@ -13219,6 +13328,8 @@ class IphoneTrustModel(
         contained { followWaitingUndoAsk() }
         contained { refreshUnreadable(s) }
         contained { tryPendingLink(s) }
+        // A lock screen that offers quick unlock drawn in front: asked once without a press.
+        contained { quickUnlockByItself(s) }
     }
 
     private var linkRunning = false
@@ -13272,7 +13383,9 @@ class IphoneTrustModel(
      * the engine's notice or the next unlock then says what happened), and covered in case the lock leaves it in place.
      * Whatever the model holds of a kit no longer on show is wiped.
      */
-    private fun followSnapshots(s: AppSnapshot) {
+    private fun followSnapshots(published: AppSnapshot) {
+        // A vault that came open in the background is locked before anything of it is followed or handed.
+        val s = if (lockIfOpenedInBackground(published)) api.snapshot else published
         followOpening(s)
         // An ask whose subject the engine just ended closes as the engine publishes it, not at the next drawing.
         contained { followAsks(s, refresh = false) }
@@ -13306,6 +13419,7 @@ class IphoneTrustModel(
 
         /** How long an item's page says that a copy was made, as Android's page says it: 3.5 seconds. */
         internal const val COPIED_LINE_MS: Long = 3_500L
+
 
         /** The idle limit on a verified recovery left on its new-password screen: 300 seconds. */
         const val RECOVERY_IDLE_MS: Long = 300L * 1000

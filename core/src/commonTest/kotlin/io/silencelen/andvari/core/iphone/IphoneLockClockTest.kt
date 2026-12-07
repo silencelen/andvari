@@ -51,15 +51,16 @@ class IphoneLockClockTest {
         b.crashes.none()
     }
 
-    /** Attack: a link opens over the kit before the vault, or the kit stays in the background with its keys. */
+    /** Attack: a link opens over the kit before the vault, or the kit stays in the clear in the background. */
     @Test
-    fun theKitBeforeTheVaultOpensLocksInTheBackgroundAndIsNeverOpenedOver() {
+    fun theKitBeforeTheVaultOpensIsKeptCoveredInTheBackgroundAndIsNeverOpenedOver() {
         val b = KitBed(FakeScene.KIT_REVEAL)
         b.m.openLink(b.fake.script.connectInvite(b.fake.script.publicInstance, "Cy"))
         assertNotNull(b.m.heldLink, "a link never opens over the kit: kept for later")
         assertIs<EntryScreen.Kit>(b.api.snapshot.entry)
-        b.m.backgrounded()
-        assertEquals(AppPhase.LOCKED, b.api.snapshot.phase, "the background takes the kit and its keys away")
+        assertTrue(b.m.backgrounded(), "the background covers the kit")
+        assertIs<EntryScreen.Kit>(b.api.snapshot.entry, "the background keeps the kit, covered")
+        assertTrue(b.m.kitCovered.value, "covered")
     }
 
     /**
@@ -293,6 +294,8 @@ class IphoneLockClockTest {
             fail = false
             m.lock()
             assertEquals(AppPhase.LOCKED, api.snapshot.phase, "$road: the person's lock locks once the engine's lock works")
+            // Back in front first: a vault opened in the background is locked at once.
+            m.returnedToForeground()
             m.run({ unlock(assertNotNull(snapshot.locked), FakeScenes.PASSWORD) })
             m.onSnapshot(api.snapshot)
             assertEquals(AppPhase.UNLOCKED, api.snapshot.phase, "$road: the bed: unlocked again")

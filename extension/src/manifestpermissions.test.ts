@@ -72,10 +72,25 @@ test("the Firefox add-on declares the data it sends: what signs a person in, and
   assert.deepEqual(rest, {
     strict_min_version: "140.0",
     update_url: "https://vault.andvaripass.com/downloads/firefox-updates.json",
-    data_collection_permissions: { required: ["authenticationInfo", "personallyIdentifyingInfo"] },
+    data_collection_permissions: { required: ["authenticationInfo", "personallyIdentifyingInfo", "financialAndPaymentInfo", "websiteContent"] },
   });
   for (const file of ["manifest.json", "manifest.safari.json"]) {
     assert.ok(!JSON.stringify(manifest(file)).includes("data_collection_permissions"), `${file}: a Firefox key only`);
+  }
+});
+
+// The vault stores cards, so the add-on also declares payment information; it reads the pages it fills, so it declares
+// website content too (as the Chrome form does). The names come from the add-ons linter's own
+// schema (version 10.14.0), read from the installed package.
+test("the Firefox add-on declares exactly four required data kinds, each one the linter knows", () => {
+  const gecko = (manifest("manifest.firefox.json").browser_specific_settings as { gecko: { data_collection_permissions: { required: string[] } } }).gecko;
+  assert.deepEqual(gecko.data_collection_permissions.required, ["authenticationInfo", "personallyIdentifyingInfo", "financialAndPaymentInfo", "websiteContent"]);
+  const linter = readFileSync(new URL("../node_modules/addons-linter/dist/addons-linter.js", import.meta.url), "utf8");
+  const found = /"CommonDataCollectionPermission":\{"anyOf":\[\{"type":"string","enum":(\[[^\]]*\])/.exec(linter);
+  assert.ok(found, "the linter schema holds the data kinds");
+  const known = JSON.parse(found[1]) as string[];
+  for (const kind of gecko.data_collection_permissions.required) {
+    assert.ok(known.includes(kind), `${kind} is a data kind of the linter`);
   }
 });
 

@@ -2,44 +2,9 @@ import AndvariCore
 import SwiftUI
 import UIKit
 
-/// A text of the shared code, drawn as its words. Words that are not approved yet are drawn italic in the mark's gold,
-/// as the phone draws them, so they read as unfinished; the shared code has already bracketed them.
-struct RowWords: View {
-    let text: IphoneText
-    var font: Font = .body
-    var color: Color = Palette.ink
-
-    var body: some View {
-        if RowNames.isPlaceholder(text) {
-            Text(verbatim: RowNames.words(text))
-                .font(font)
-                .italic()
-                .foregroundStyle(Palette.goldText)
-        } else {
-            Text(verbatim: RowNames.words(text))
-                .font(font)
-                .foregroundStyle(color)
-        }
-    }
-}
-
-/// A control this build draws only as a stand-in: a dashed frame around a symbol, so that it is seen to be one.
-struct RowStandIn: View {
-    let symbol: String
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.title2)
-            .foregroundStyle(Palette.inkFaint)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Palette.goldText, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-            )
-    }
-}
-
-/// A heading, heard as one by a screen reader. At large type a title that may shrink keeps to two lines.
+/// A heading, heard as one by a screen reader. A large title is a section's heading in the serif face; a small one is
+/// a section's header, written in upper case as the system writes one and heard in its own words. At large type a
+/// title that may shrink keeps to two lines.
 struct RowTitleView: View {
     let row: IphoneRow.Title
 
@@ -54,10 +19,33 @@ struct RowTitleView: View {
     }
 
     private var title: some View {
-        RowWords(text: row.text, font: row.small ? .title3.weight(.semibold) : .title2.weight(.semibold))
+        words
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(RowNames.id(row))
+    }
+
+    @ViewBuilder private var words: some View {
+        if row.small {
+            header
+                .accessibilityLabel(RowNames.words(row.text))
+        } else {
+            RowWords(text: row.text, font: .system(.title3, design: .serif).weight(.semibold))
+        }
+    }
+
+    /// The header's words in upper case; words not approved yet keep the italic gold of every row.
+    @ViewBuilder private var header: some View {
+        if RowNames.isPlaceholder(row.text) {
+            Text(verbatim: RowNames.words(row.text).uppercased())
+                .font(.footnote.weight(.semibold))
+                .italic()
+                .foregroundStyle(Palette.goldText)
+        } else {
+            Text(verbatim: RowNames.words(row.text).uppercased())
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Palette.inkDim)
+        }
     }
 }
 
@@ -74,6 +62,9 @@ struct RowLineView: View {
     private var font: Font {
         if row.look == RowNames.lookQuiet {
             return .footnote
+        }
+        if row.look == RowNames.lookError {
+            return .footnote.weight(.medium)
         }
         if row.look == RowNames.lookMono {
             return .callout.monospaced()
@@ -92,7 +83,7 @@ struct RowLineView: View {
     }
 }
 
-/// A moment, written after its label in the phone's own way of writing dates.
+/// A moment as a value row: its label at the left, the time at the right in the phone's own way of writing dates.
 struct RowMomentView: View {
     let row: IphoneRow.Moment
 
@@ -100,6 +91,7 @@ struct RowMomentView: View {
         let moment = Date(timeIntervalSince1970: TimeInterval(row.atMs) / 1000)
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             RowWords(text: row.label, font: .subheadline, color: Palette.inkDim)
+            Spacer(minLength: 8)
             Text(moment, format: .dateTime.year().month().day().hour().minute())
                 .font(.subheadline)
                 .foregroundStyle(Palette.ink)
@@ -110,8 +102,10 @@ struct RowMomentView: View {
     }
 }
 
-/// Words set apart in a frame in the notice's tone, with its close and its own control inside the frame. A notice
-/// that announces itself is spoken by a screen reader when it appears and when its words change.
+/// Words set apart on a plate in the notice's tone, after the tone's symbol, with its close and its own control
+/// inside the plate. A notice that announces itself is spoken by a screen reader when it appears and when its words
+/// change. The plate is drawn here rather than by the shared `Plate`, which takes plain words, two tones and a close
+/// of its own, where a notice has words that may not be approved yet, three tones and presses of its own.
 struct RowNoticeView: View {
     let row: IphoneRow.Notice
     let ctx: RowContext
@@ -119,24 +113,37 @@ struct RowNoticeView: View {
 
     var body: some View {
         let words = RowNames.words(row.text)
-        VStack(alignment: .leading, spacing: 10) {
-            RowWords(text: row.text, font: .callout, color: ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if row.dismiss != nil || row.action != nil {
-                HStack(spacing: 16) {
-                    if let action = row.action {
-                        RowPressView(row: action, ctx: ctx, desk: desk)
-                    }
-                    if let dismiss = row.dismiss {
-                        RowPressView(row: dismiss, ctx: ctx, desk: desk)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.subheadline)
+                .foregroundStyle(tone)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                RowWords(text: row.text, font: .subheadline, color: ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if row.dismiss != nil || row.action != nil {
+                    HStack(spacing: 16) {
+                        if let action = row.action {
+                            RowPressView(row: action, ctx: ctx, desk: desk)
+                        }
+                        if let dismiss = row.dismiss {
+                            RowPressView(row: dismiss, ctx: ctx, desk: desk)
+                        }
                     }
                 }
             }
         }
-        .padding(14)
-        .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(RowLook.noticePad)
+        .background {
+            RoundedRectangle(cornerRadius: RowLook.noticeRadius, style: .continuous)
+                .fill(Palette.raised)
+                .overlay(
+                    RoundedRectangle(cornerRadius: RowLook.noticeRadius, style: .continuous)
+                        .fill(tint)
+                )
+        }
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: RowLook.noticeRadius, style: .continuous)
                 .strokeBorder(edge, lineWidth: 1)
         )
         .accessibilityElement(children: .contain)
@@ -159,22 +166,38 @@ struct RowNoticeView: View {
         row.tone == RowNames.toneError ? Palette.danger : Palette.ink
     }
 
-    private var fill: Color {
+    /// The tone's own colour: danger for an error, gold for a caution; a plain notice's symbol is dim ink.
+    private var tone: Color {
         if row.tone == RowNames.toneError {
-            return Palette.danger.opacity(0.10)
+            return Palette.danger
         }
         if row.tone == RowNames.toneCaution {
-            return Palette.gold.opacity(0.12)
+            return Palette.gold
         }
-        return Palette.raised
+        return Palette.inkDim
+    }
+
+    private var symbol: String {
+        if row.tone == RowNames.toneError {
+            return "xmark.octagon"
+        }
+        if row.tone == RowNames.toneCaution {
+            return "exclamationmark.triangle"
+        }
+        return "info.circle"
+    }
+
+    /// The tone laid over the raised plate; a plain notice keeps the plate as it is.
+    private var tint: Color {
+        if row.tone == RowNames.toneError || row.tone == RowNames.toneCaution {
+            return tone.opacity(RowLook.noticeTint)
+        }
+        return Color.clear
     }
 
     private var edge: Color {
-        if row.tone == RowNames.toneError {
-            return Palette.danger.opacity(0.6)
-        }
-        if row.tone == RowNames.toneCaution {
-            return Palette.gold.opacity(0.6)
+        if row.tone == RowNames.toneError || row.tone == RowNames.toneCaution {
+            return tone.opacity(RowLook.noticeEdge)
         }
         return Palette.edge
     }
@@ -193,6 +216,7 @@ struct RowWaitingView: View {
             } else if row.spinner {
                 HStack(spacing: 10) {
                     ProgressView()
+                        .tint(Palette.gold)
                     RowWords(text: row.text, font: .callout, color: Palette.inkDim)
                 }
             } else {
@@ -205,8 +229,8 @@ struct RowWaitingView: View {
     }
 }
 
-/// Groups of characters to read off or compare, in a fixed-width face, wrapped by the width, each with its number
-/// where the row says so.
+/// Groups of characters to read off or compare, in a fixed-width face, wrapped by the width, each in a small cell
+/// with its number above it where the row says so.
 struct RowCodeView: View {
     let row: IphoneRow.Code
 
@@ -219,24 +243,36 @@ struct RowCodeView: View {
                 spacing: 8
             ) {
                 ForEach(Array(row.groups.enumerated()), id: \.offset) { pair in
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
                         if row.numbered {
                             Text(verbatim: String(pair.offset + 1))
                                 .font(.caption2.monospacedDigit())
-                                .foregroundStyle(Palette.inkFaint)
+                                .foregroundStyle(Palette.inkDim)
                         }
                         Text(verbatim: pair.element)
-                            .font(row.large ? .title2.monospaced() : .body.monospaced())
+                            .font(groupFont)
+                            .monospacedDigit()
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, RowLook.codeCellPadV)
+                    .padding(.horizontal, RowLook.codeCellPadH)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: RowLook.codeCellRadius, style: .continuous)
+                            .strokeBorder(Palette.edgeStrong, lineWidth: 1)
+                    )
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(RowNames.id(row))
+    }
+
+    private var groupFont: Font {
+        row.large ? .largeTitle.monospaced().weight(.medium) : .title2.monospaced().weight(.medium)
     }
 }
 
@@ -250,13 +286,14 @@ struct RowMarkView: View {
     }
 }
 
-/// Space between two groups of rows.
+/// Where one group of rows ends and the next begins. The page puts the space between the two sections itself, so the
+/// gap keeps only its place and its id, with no height of its own.
 struct RowGapView: View {
     let row: IphoneRow.Gap
 
     var body: some View {
         Color.clear
-            .frame(height: 12)
+            .frame(height: 0)
             .accessibilityIdentifier(RowNames.id(row))
     }
 }

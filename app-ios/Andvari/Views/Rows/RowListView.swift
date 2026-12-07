@@ -3,7 +3,8 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Any list of rows of the shared code, drawn from top to bottom in a scroll view. The list decides everything: which
+/// Any list of rows of the shared code, drawn from top to bottom in a scroll view, cut into sections as `RowSections`
+/// tells. The list decides everything: which
 /// row shows, its words, whether a press is enabled. This view keeps only what a person types, the focus, and a file
 /// waiting to be saved, and obeys the list's own properties: centred rows on a first screen, a refused way back, and a
 /// screen that does not dim. A new screen key forgets every typed text and tells a screen reader that the screen
@@ -28,15 +29,17 @@ struct RowListView: View {
             GeometryReader { geometry in
                 ScrollViewReader { scroller in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            ForEach(RowItem.of(list.rows)) { item in
-                                // The row's own id, the same at every drawing: what the reader scrolls a row to by.
-                                RowView(row: item.row, ctx: ctx, desk: desk)
-                                    .id(item.id)
+                        VStack(alignment: .leading, spacing: 0) {
+                            // The rows cut into sections; each row keeps its own id, the same at every drawing: what the
+                            // reader scrolls a row to by.
+                            ForEach(RowSections.blocks(list.rows, shape: shape)) { block in
+                                RowBlockView(block: block, ctx: ctx, desk: desk)
+                                    .padding(.top, block.above)
                             }
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
+                        .padding(.horizontal, RowLook.sideMargin)
+                        .padding(.top, RowLook.pageTop)
+                        .padding(.bottom, RowLook.pageBottom)
                         .frame(
                             maxWidth: .infinity,
                             minHeight: list.centred ? geometry.size.height : 0,

@@ -28,7 +28,10 @@ internal class Crashes {
 /** The engine's fake on [scene], as the iPhone runs it. */
 internal fun fake(scene: FakeScene): FakeAppApi = FakeScenes.onPlatform(AppPlatform.IOS, scene)
 
-/** The iPhone's model over [api], told of the snapshot on show. */
+/**
+ * The iPhone's model over [api], told of the snapshot on show. It asks for quick unlock only at a press: the asks it
+ * makes by itself are tested on their own.
+ */
 internal fun model(
     api: AppApi,
     crashes: Crashes = Crashes(),
@@ -38,7 +41,10 @@ internal fun model(
     keptAppearance: () -> String? = { null },
     keepAppearance: (String) -> Unit = {},
 ): IphoneTrustModel =
-    IphoneTrustModel(api, crashes.scope, JOIN_BASE, clock, unreadable, replaced, keptAppearance, keepAppearance).also { it.onSnapshot(api.snapshot) }
+    IphoneTrustModel(api, crashes.scope, JOIN_BASE, clock, unreadable, replaced, keptAppearance, keepAppearance).also {
+        it.asksQuickByItself = false
+        it.onSnapshot(api.snapshot)
+    }
 
 /** Signed in on the iPhone's fake with the vault open, through the model. */
 internal fun openVault(crashes: Crashes = Crashes()): Pair<FakeAppApi, IphoneTrustModel> {

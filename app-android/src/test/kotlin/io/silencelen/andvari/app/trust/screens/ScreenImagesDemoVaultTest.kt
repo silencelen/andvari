@@ -32,6 +32,7 @@ import io.silencelen.andvari.app.trust.Placeholder
 import io.silencelen.andvari.app.trust.SignedInPage
 import io.silencelen.andvari.app.trust.TrustApp
 import io.silencelen.andvari.app.trust.TrustModel
+import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.ExportKind
@@ -248,5 +249,19 @@ internal object DemoShots {
             runBlocking { b.content.openExport(ExportKind.BACKUP) }
             DemoDrawn(m, SignedInPage.SETTINGS)
         }),
+        // Not for the store pages: the other screens that draw an item's tile, to look at it there.
+        // The trash with a login, a card and a note in it.
+        DemoShot("look-trash", demo { b, m ->
+            runBlocking {
+                for (name in listOf("PayPal", "Everyday Visa", "Alarm code")) {
+                    val r = b.content.deleteItem(b.itemId(name))
+                    check(r == ActionResult.Ok) { "the fake refused a deletion: $r" }
+                }
+                b.content.openTrash()
+            }
+            DemoDrawn(m, SignedInPage.VAULT)
+        }),
+        // Sharing with the shared vault's row.
+        DemoShot("look-sharing", demo { _, m -> DemoDrawn(m, SignedInPage.SHARING) }),
     )
 }

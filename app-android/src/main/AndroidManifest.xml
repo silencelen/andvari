@@ -137,6 +137,22 @@
                 android:name="android.credentials.provider"
                 android:resource="@xml/passkey_provider" />
         </service>
+        <!-- The passkey sheet's unlock row and the press on a passkey entry; switched off with the provider. -->
+        <activity
+            android:name="io.silencelen.andvari.app.passkey.PasskeyUnlockActivity"
+            android:enabled="@bool/passkeys_enabled"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Andvari.FillWindow" />
+        <activity
+            android:name="io.silencelen.andvari.app.passkey.PasskeyGetActivity"
+            android:enabled="@bool/passkeys_enabled"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Andvari.FillWindow" />
         <activity
             android:name="io.silencelen.andvari.app.autofill.AutofillUnlockActivity"
             android:exported="false"

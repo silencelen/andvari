@@ -1351,6 +1351,14 @@ export class VaultStore {
   }
 
   /**
+   * Whether this session (this store, made at the unlock) has read the vault from the server: a sync's pull landed. A
+   * copy hydrated from this browser's cache does not count. Until it is true, an empty list is not known to be empty.
+   */
+  get readSinceUnlock(): boolean {
+    return this.pulledOnce;
+  }
+
+  /**
    * The count of the account's live requests for the operator's help (spec 03 §4, `recoveryRequests`) that the last
    * pull this session applied was served with; -1 before one was applied. The vault's alert reads the account's list
    * again where it differs from what the last read of the list stands for (ui/recoveryalert.ts).

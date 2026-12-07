@@ -17,11 +17,18 @@ import android.print.pdf.PrintedPdfDocument
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -227,6 +234,8 @@ private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     val typed = hold.typed(kit, kit.groupsToType.size)
     kit.confirmLine?.let { Title(UiText.of(it)) }
     if (kit.failedTries > 0) Quiet(UiText.ph(Placeholder.KIT_FAILED_TRIES, kit.failedTries.toString()))
+    // Where a person looks before typing: the kit is right here, with no need to leave the app for a saved copy.
+    ShowKitAgain(enabled = !s.busy) { model.act { this.kit.showKitAgain(kit) } }
     // What is typed back cannot be copied out: no Copy and no Cut, from the text menu or from a keyboard.
     NoCopyOut {
         kit.groupsToType.forEachIndexed { i, n ->
@@ -242,7 +251,16 @@ private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
         val groups = hold.typed(kit, kit.groupsToType.size)
         model.run({ this.kit.confirmKit(kit, groups) })
     }
-    Quieter(UiText.ph(Placeholder.KIT_SHOW_AGAIN), enabled = !s.busy) { model.act { this.kit.showKitAgain(kit) } }
+}
+
+/** "Show the kit again" on the verify step: a full-width second button, an eye leading its words. */
+@Composable
+private fun ShowKitAgain(enabled: Boolean, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp)) {
+        Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Say(UiText.ph(Placeholder.KIT_SHOW_AGAIN))
+    }
 }
 
 /**

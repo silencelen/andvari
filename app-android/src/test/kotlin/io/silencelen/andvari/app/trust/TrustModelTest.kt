@@ -129,15 +129,18 @@ class TrustModelTest {
     }
 
     @Test
-    fun theKitBeforeTheVaultOpensLocksInTheBackgroundAndIsNeverOpenedOver() {
+    fun theKitBeforeTheVaultOpensIsCoveredInTheBackgroundAndIsNeverOpenedOver() {
         val api = FakeScenes.onPlatform(AppPlatform.ANDROID, FakeScene.KIT_REVEAL)
         val m = model(api)
         m.openLink(api.script.connectInvite(api.script.publicInstance, "Cy"))
         assertNotNull(m.heldLink, "a link never opens over the kit: kept for later")
         assertIs<EntryScreen.Kit>(api.snapshot.entry)
-        // lock() acts on the kit step now: the background takes the kit and its keys away.
+        // The background covers the kit step and keeps it for the kit's own limit (the person may be looking at the copy
+        // they saved); the link still waits.
         m.backgrounded()
-        assertEquals(AppPhase.LOCKED, api.snapshot.phase)
+        assertIs<EntryScreen.Kit>(api.snapshot.entry)
+        assertTrue(m.kitCovered.value)
+        assertNotNull(m.heldLink)
     }
 
     @Test
