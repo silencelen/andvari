@@ -212,7 +212,7 @@ internal object Approved {
         "andvari stopped. No password was set and nothing was changed. Tell the operator that the account they restored wasn't yours."
 
     // ---- 18, 19, 20, 21: people ----
-    const val PERSON_FROM_OTHER_DEVICE_HINT = "If you don't recognise them, choose Don't use."
+    const val PERSON_FROM_OTHER_DEVICE_HINT = "If you don't recognize them, choose Don't use."
     const val PERSON_USE_ON_THIS_DEVICE = "Use on this device"
     const val PERSON_DONT_USE = "Don't use"
     const val PEOPLE_NOT_REVIEWED = "You haven't said which of these people to use on this device. Vaults they share with you wait until you do."
@@ -658,6 +658,12 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     VAULT_RESTORE("restore", words = "Restore"),
     VAULT_DELETE("delete this vault", words = "Delete this vault"),
     VAULT_LEAVE("leave this vault", words = "Leave this vault"),
+    /** {0} the vault's name; the quotes are part of the line. */
+    VAULT_LEAVE_QUESTION("leave the named vault?", words = "Leave “{0}”?"),
+    /** Where the vault's name is not known: never the name's quotes around other words. */
+    VAULT_LEAVE_QUESTION_UNNAMED("leave this vault?", words = "Leave this vault?"),
+    VAULT_LEAVE_LINE("what leaving a vault does", words = "You'll lose access to it on all your devices, and changes to it that haven't synced are lost. Everyone else keeps it, and only its owner can add you back."),
+    VAULT_LEAVE_YES("leave the vault, in the danger look", words = "Leave vault"),
     VAULT_SAVE_ELSEWHERE("save its items in my own vault", words = "Copy its items to your personal vault"),
     VAULT_NAME_FIELD("vault name", words = "Vault name"),
     VAULT_CREATE("create a shared vault", words = "Create a shared vault"),

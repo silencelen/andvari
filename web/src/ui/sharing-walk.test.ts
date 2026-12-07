@@ -46,7 +46,8 @@ describe("removing a member (§3.13)", () => {
 describe("leaving a vault", () => {
   it("the confirmation's paragraph reads left to right, not right-aligned", () => {
     const src = read("./Sharing.tsx");
-    const at = src.indexOf("You'll lose access on all your devices");
+    const at = src.indexOf("{LEAVE_LINE}");
+    expect(at).toBeGreaterThan(0);
     expect(src.slice(src.lastIndexOf("<span", at), at)).not.toContain('textAlign: "right"');
   });
 });

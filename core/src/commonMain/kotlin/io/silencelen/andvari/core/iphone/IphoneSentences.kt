@@ -267,7 +267,7 @@ internal object IphoneApproved {
     const val RECOVERY_CHECK_ACCOUNT_NOT_NOW = "Not now"
 
     /** Under the line of a person another of the account's devices made, above its two presses. */
-    const val PERSON_FROM_OTHER_DEVICE_HINT = "If you don't recognise them, choose Don't use."
+    const val PERSON_FROM_OTHER_DEVICE_HINT = "If you don't recognize them, choose Don't use."
 
     /** The press that makes such a person current on this device. */
     const val PERSON_USE_ON_THIS_DEVICE = "Use on this device"

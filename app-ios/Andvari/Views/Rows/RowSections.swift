@@ -76,7 +76,7 @@ enum RowSections {
             if let drawn = shape.over, drawn === r {
                 return .elsewhere
             }
-            return .inSection
+            return .ownSection
         default:
             return .alone
         }
@@ -85,7 +85,7 @@ enum RowSections {
     /// The rows of a page cut into blocks, top to bottom. A gap row and a title row start a new section: a small title is
     /// the header above the section's rows, a large one stands alone as a heading. A row that stands alone ends the
     /// section before it, so the rows after it start another. A danger press is a section of its own, under the header
-    /// that opened it where no row came between. Lines that carry a tile and stand one after another are one grid of
+    /// that opened it where no row came between. A question drawn in place is a section of its own too, so the rows after it start another. Lines that carry a tile and stand one after another are one grid of
     /// their tiles: the first ends the section before it, as a row that stands alone does, and the grid ends at the first
     /// row that is not one. The title the bar shows is left out of the page, but the section or the grid before it still
     /// ends where it stood. Each block knows the space above it.

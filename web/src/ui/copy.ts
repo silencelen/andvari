@@ -852,6 +852,12 @@ export const RENAME_UNKNOWN = "andvari can't tell whether the server stored the 
 export const SHARE_CONNECT_FIRST = "{0} wants to share a vault with you. Connect with them first.";
 /** The same when the server reported no name for the sender. */
 export const SHARE_CONNECT_FIRST_UNNAMED = "Someone wants to share a vault with you. Connect with them first.";
+/** Approved wording, the same in every app: the question before a member leaves a shared vault. `{0}`: the vault's name, plain text. */
+export const LEAVE_QUESTION = "Leave “{0}”?";
+/** Approved wording: {@link LEAVE_QUESTION} where the vault's name can't be shown. */
+export const LEAVE_QUESTION_UNNAMED = "Leave this vault?";
+/** Approved wording: the line under the leave question. */
+export const LEAVE_LINE = "You'll lose access to it on all your devices, and changes to it that haven't synced are lost. Everyone else keeps it, and only its owner can add you back.";
 // ---- §3 ownership offer (OWNERSHIP_OFFER), word for word ----
 /** {0} the member's label, {1} the vault's name. */
 export const OWNERSHIP_OFFER_TITLE = "Make {0} the owner of “{1}”?";

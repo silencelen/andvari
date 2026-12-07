@@ -68,7 +68,7 @@ class ApprovedCopyTest {
             "andvari stopped. No password was set and nothing was changed. Tell the operator that the account they restored wasn't yours.",
             Approved.RECOVERY_CHECK_STOPPED,
         )
-        assertEquals("If you don't recognise them, choose Don't use.", Approved.PERSON_FROM_OTHER_DEVICE_HINT)
+        assertEquals("If you don't recognize them, choose Don't use.", Approved.PERSON_FROM_OTHER_DEVICE_HINT)
         assertEquals("Don't use", Approved.PERSON_DONT_USE)
         assertEquals("Review the list", Approved.PEOPLE_REVIEW_THE_LIST)
         assertEquals("{0} wants to share a vault with you. Confirm them on this device first.", Approved.INCOMING_CONFIRM_FIRST)

@@ -128,6 +128,85 @@ class DemoVaultPicturesTest {
         }
     }
 
+    /**
+     * Pictures of the Sharing page's shared vaults over the stand-in, light and dark: a writer's "Work" vault with its
+     * Leave press (`leave-press-<theme>.png`), then the question that press opens (`leave-asked-<theme>.png`), each with
+     * its `.lines.tsv`, under `leave/` beside the demo's.
+     */
+    @OptIn(InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test
+    fun theLeaveQuestionOverTheSharingPageLightAndDark() {
+        val dir = File(outDir.parentFile, "leave")
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            val api = io.silencelen.andvari.core.app.fake.FakeScenes.desktopAt(io.silencelen.andvari.core.app.fake.FakeScene.VAULTS)
+            val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }).also { it.onSnapshot(api.snapshot) }
+            val s = api.snapshot
+            val account = assertNotNull(s.account)
+            val owners = LinkedHashSet<SemanticsOwner>()
+            val platform = object : PlatformContext by PlatformContext.Empty {
+                // The window's size, so that a dialog is placed in its middle as in the app (the empty context's is zero).
+                override val windowInfo: androidx.compose.ui.platform.WindowInfo = object : androidx.compose.ui.platform.WindowInfo {
+                    override val isWindowFocused: Boolean = true
+
+                    @androidx.compose.ui.ExperimentalComposeUiApi
+                    override val containerSize: IntSize = IntSize(WIDTH, HEIGHT)
+                }
+
+                override val semanticsOwnerListener: PlatformContext.SemanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
+                    override fun onSemanticsOwnerAppended(semanticsOwner: SemanticsOwner) {
+                        owners += semanticsOwner
+                    }
+
+                    override fun onSemanticsOwnerRemoved(semanticsOwner: SemanticsOwner) {
+                        owners -= semanticsOwner
+                    }
+
+                    override fun onSemanticsChange(semanticsOwner: SemanticsOwner) {}
+
+                    override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {}
+                }
+            }
+            val scene = CanvasLayersComposeScene(
+                Density(1f), LayoutDirection.Ltr, IntSize(WIDTH, HEIGHT), Dispatchers.Unconfined,
+                object : ComposeSceneContext {
+                    override val platformContext: PlatformContext = platform
+                },
+                {},
+            )
+            scene.setContent { AndvariDesktopTheme(mode) { Surface { Column(Modifier.fillMaxSize()) { SharedVaultsSection(m, s, account) } } } }
+            val surface = SkiaSurface.makeRasterN32Premul(WIDTH, HEIGHT)
+            var t = 0L
+            fun nodes(): List<SemanticsNode> = owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+            fun draw(name: String): List<String> {
+                repeat(4) {
+                    t += 50_000_000L
+                    surface.canvas.clear(0)
+                    scene.render(surface.canvas.asComposeCanvas(), t)
+                }
+                dir.mkdirs()
+                File(dir, "$name.png").writeBytes(assertNotNull(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)).bytes)
+                val lines = nodes()
+                    .filter { it.boundsInRoot.let { b -> b.width > 0f && b.height > 0f && b.top < HEIGHT && b.bottom > 0f } }
+                    .mapNotNull { n -> textOf(n)?.let { n.boundsInRoot.top.toInt() to it } }
+                    .sortedBy { it.first }
+                File(dir, "$name.lines.tsv").writeText(lines.joinToString("") { (top, text) -> row(top, text) })
+                return lines.map { it.second }
+            }
+            val theme = mode.storeValue
+            try {
+                val leave = UiText.ph(Placeholder.VAULT_LEAVE).shown()
+                assertTrue(draw("leave-press-$theme").any { it == leave }, "the Leave press is drawn")
+                var n: SemanticsNode? = nodes().first { textOf(it) == leave }
+                while (n != null && n.config.getOrNull(SemanticsActions.OnClick) == null) n = n.parent
+                assertNotNull(assertNotNull(n).config[SemanticsActions.OnClick].action).invoke()
+                val asked = draw("leave-asked-$theme")
+                assertTrue(nodes().any { textOf(it) == leaveQuestion("Work").shown() }, "the question is drawn: $asked")
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
     private companion object {
         const val WIDTH = 1600
         const val HEIGHT = 1000

@@ -15,6 +15,7 @@ import { fmtDay } from "./format";
 import { madeWhen, storeVaultLabel, vaultLabel } from "./vaultlabel";
 import { RESEND_WITHDRAW, RESEND_WITHDRAWN, RESEND_WITHDRAWN_UNKNOWN, OFFLINE_SHARING_WAIT, ROLE_LOCKED_NOW, SAME_NAME_MADE_LINE, MOVE_OLD_FROZEN } from "./copy";
 import { ITEMS_SET_ASIDE_COPY, ITEMS_SET_ASIDE_INTRO, ITEMS_SET_ASIDE_LINE, ITEMS_SET_ASIDE_PERSONAL_NAME, ITEMS_SET_ASIDE_REMOVE_CONFIRM, ITEMS_SET_ASIDE_TITLE } from "./copy";
+import { LEAVE_LINE, LEAVE_QUESTION, LEAVE_QUESTION_UNNAMED } from "./copy";
 import type { HeldKnown } from "../vault/logstore";
 import { heldWaitingText } from "./heldtext";
 import { BackLink } from "./BackLink";
@@ -324,7 +325,7 @@ function NewVaultForm({ account, store, client, onCreated }: { account: Account;
 
 // ---- leave (self-removal, spec 03 §11) ----
 
-function LeaveControl({ vault, store, onChanged }: { vault: VaultInfo; store: VaultStore; onChanged: () => void }) {
+export function LeaveControl({ vault, store, onChanged }: { vault: VaultInfo; store: VaultStore; onChanged: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -352,11 +353,10 @@ function LeaveControl({ vault, store, onChanged }: { vault: VaultInfo; store: Va
     <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flex: 2, minWidth: 0 }}>
       {err && <Msg kind="err">{err}</Msg>}
       {/* The 2026-11-16 walk: on its own sheet a right-aligned paragraph read ragged on the left; a sentence reads left to right. */}
-      <span className="muted" style={{ alignSelf: "stretch" }}>
-        Leave “{vault.name}”? You'll lose access on all your devices, and any edits you haven't
-        synced will be discarded. The items stay with the owner and other members; only the owner
-        can add you back. (Leaving doesn't erase what this device already knew.)
+      <span style={{ alignSelf: "stretch" }}>
+        {!vault.unnamed && vault.name.trim() ? fill(LEAVE_QUESTION, vault.name) : LEAVE_QUESTION_UNNAMED}
       </span>
+      <span className="muted" style={{ alignSelf: "stretch" }}>{LEAVE_LINE}</span>
       <span style={{ display: "flex", gap: 8 }}>
         <button type="button" className="ghost" disabled={busy} onClick={() => { setConfirming(false); setErr(""); }}>Cancel</button>
         <button type="button" className="ghost" style={{ color: "var(--danger)" }} disabled={busy} onClick={leave}>{busy ? "Leaving…" : "Leave vault"}</button>

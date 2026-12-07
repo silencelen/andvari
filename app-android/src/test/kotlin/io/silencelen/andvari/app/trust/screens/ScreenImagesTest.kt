@@ -324,6 +324,17 @@ internal object Shots {
         Drawn(m, SignedInPage.SHARING, null, pick(requireNotNull(api.snapshot.account)))
     }
 
+    /**
+     * The leave question over a writer's vault page, as its Leave press opens it: the page's own dialog
+     * ([io.silencelen.andvari.app.trust.LeaveQuestionDialog]); a drawing cannot press Leave.
+     */
+    private fun leaveAsked(): () -> Drawn = {
+        val api = api(FakeScene.VAULTS)
+        val m = model(api)
+        val work = requireNotNull(api.snapshot.account).vaults.first { it.name == "Work" }
+        Drawn(m, SignedInPage.SHARING, null, work.vaultId, over = { io.silencelen.andvari.app.trust.LeaveQuestionDialog(work.name, false, onCancel = {}) {} })
+    }
+
     /** "Dana", a contact already, answers a connect link of this account under a new key: the creator's prompt. */
     private fun contactAnswersUnderANewKey(api: FakeAppApi): io.silencelen.andvari.core.app.AccountPrompt.KeyChanged {
         val dana = requireNotNull(api.script.unnamedDeviceAddsContact("Dana"))
@@ -1083,6 +1094,7 @@ internal object Shots {
         sh(FakeScene.MEMBERS_MAY_BE_INCOMPLETE, "Members, when the list may be incomplete.")
         s(sharing, "vault-settings-owner", "A shared vault's own page, opened from its row's settings button: the owner's (Rename beside the name, members, delete).", vaultPage(FakeScene.VAULTS) { a -> a.vaults.first { it.name == "Family" }.vaultId })
         s(sharing, "vault-settings-writer", "A shared vault's own page for a writer: the role, members, save its items elsewhere, leave.", vaultPage(FakeScene.VAULTS) { a -> a.vaults.first { it.name == "Work" }.vaultId })
+        s(sharing, "vault-settings-writer-leave-ask", "Leave on a writer's vault page asks first: the question naming the vault, the line under it, Cancel and Leave vault.", leaveAsked())
         s(sharing, "vault-settings-members", "The members, opened from the vault's own page.", vaultPage(FakeScene.MEMBERS) { a -> requireNotNull(a.members).vault.vaultId })
         s(sharing, "vault-settings-move-waiting", "A vault whose deletion by Move everything is signed and waiting: read-only on this device, said on its page.") {
             val api = api(FakeScene.VAULTS)

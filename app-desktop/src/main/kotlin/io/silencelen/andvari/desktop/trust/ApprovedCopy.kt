@@ -45,7 +45,7 @@ internal object ApprovedCopy {
         "RECOVERY_CHECK_ACCOUNT.button1" to "It's different",
         "RECOVERY_CHECK_ACCOUNT.button2" to "Not now",
         "RECOVERY_CHECK_STOPPED.body" to "andvari stopped. No password was set and nothing was changed. Tell the operator that the account they restored wasn't yours.",
-        "PERSON_FROM_OTHER_DEVICE_HINT.body" to "If you don't recognise them, choose Don't use.",
+        "PERSON_FROM_OTHER_DEVICE_HINT.body" to "If you don't recognize them, choose Don't use.",
         "PERSON_FROM_OTHER_DEVICE_HINT.button0" to "Use on this device",
         "PERSON_FROM_OTHER_DEVICE_HINT.button1" to "Don't use",
         "PEOPLE_NOT_REVIEWED.body" to "You haven't said which of these people to use on this device. Vaults they share with you wait until you do.",

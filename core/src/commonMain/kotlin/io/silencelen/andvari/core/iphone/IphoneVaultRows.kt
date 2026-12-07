@@ -51,6 +51,12 @@ internal object IphoneVaultRows {
     const val EMPTY = "vault.empty"
     const val LOCK = "vault.lock"
 
+    /** The system symbol that stands for the list's Settings in its top bar ([IphoneRow.Press.symbol]). */
+    const val SYMBOL_SETTINGS = "gearshape"
+
+    /** The system symbol that stands for the list's Lock in its top bar ([IphoneRow.Press.symbol]). */
+    const val SYMBOL_LOCK = "lock"
+
     /** The quick-unlock question in front of the list ([quickFrontRows]), its first row, and the ids of its parts. */
     const val QUICK_FRONT = "vault.quickFront"
     const val QUICK_FRONT_LATER = "$QUICK_FRONT.later"
@@ -455,8 +461,9 @@ internal object IphoneVaultRows {
         if (state != null) rows += syncNowPress(form, model, state, s, actions)
         if (state != null) rows += trashPress(form, model, s, actions)
         if (state != null) rows += sharingPress(form, model, state, s, actions)
-        if (state != null) rows += settingsPress(form, model, state, s, actions)
-        rows += lockPress(form, s, actions)
+        // The plain list's Settings and Lock stand in its top bar, Settings at the leading edge and Lock at the trailing one.
+        if (state != null) rows += settingsPress(form, model, state, s, actions, IphonePressPlace.BAR_LEADING)
+        rows += lockPress(form, s, actions, place = IphonePressPlace.BAR_TRAILING)
         return rows
     }
 
@@ -689,11 +696,19 @@ internal object IphoneVaultRows {
         return rows
     }
 
-    private fun lockPress(form: IphoneForm, s: AppSnapshot, actions: IphoneActions, id: String = LOCK): IphoneRow =
-        form.press(id, IphoneSentences.placeholder(IphonePlaceholder.LOCK), null, IphonePressStyle.SECOND, !s.busy, false, emptyList()) { _, run ->
+    /**
+     * The Lock, enabled only while the engine is not busy. It stands in the page's rows, or in its top bar where [place]
+     * says so, drawn there as [SYMBOL_LOCK].
+     */
+    private fun lockPress(form: IphoneForm, s: AppSnapshot, actions: IphoneActions, id: String = LOCK, place: IphonePressPlace = IphonePressPlace.LIST): IphoneRow {
+        val label = IphoneSentences.placeholder(IphonePlaceholder.LOCK)
+        val action: (Map<String, String>, IphoneRun) -> Unit = { _, run ->
             actions.lock()
             run.done()
         }
+        if (place != IphonePressPlace.LIST) return form.barPress(id, label, IphonePressStyle.SECOND, !s.busy, place, SYMBOL_LOCK, action)
+        return form.press(id, label, null, IphonePressStyle.SECOND, !s.busy, false, emptyList(), action)
+    }
 
     /**
      * Sharing, a quiet press on the list, enabled only while neither the engine nor the content is busy: its page of the
@@ -711,16 +726,29 @@ internal object IphoneVaultRows {
 
     /**
      * Settings, a quiet press on the list, enabled only while neither the engine nor the content is busy: its page stands
-     * in place of the list ([IphoneActions.openSettings]).
+     * in place of the list ([IphoneActions.openSettings]). It stands in the list's rows, or in its top bar where [place]
+     * says so, drawn there as [SYMBOL_SETTINGS].
      */
-    private fun settingsPress(form: IphoneForm, model: IphoneTrustModel, state: ContentState, s: AppSnapshot, actions: IphoneActions): IphoneRow =
-        form.press(SETTINGS, IphoneSentences.placeholder(IphonePlaceholder.SETTINGS), null, IphonePressStyle.QUIET, !s.busy && !state.busy, false, emptyList()) { _, run ->
+    private fun settingsPress(
+        form: IphoneForm,
+        model: IphoneTrustModel,
+        state: ContentState,
+        s: AppSnapshot,
+        actions: IphoneActions,
+        place: IphonePressPlace = IphonePressPlace.LIST,
+    ): IphoneRow {
+        val label = IphoneSentences.placeholder(IphonePlaceholder.SETTINGS)
+        val enabled = !s.busy && !state.busy
+        val action: (Map<String, String>, IphoneRun) -> Unit = { _, run ->
             model.trashSaidGoes()
             // The field's text is held by the engine's query while the page stands, as for an item's page.
             run.setFlag(SEARCH_HELD, true)
             actions.openSettings()
             run.done()
         }
+        if (place != IphonePressPlace.LIST) return form.barPress(SETTINGS, label, IphonePressStyle.QUIET, enabled, place, SYMBOL_SETTINGS, action)
+        return form.press(SETTINGS, label, null, IphonePressStyle.QUIET, enabled, false, emptyList(), action)
+    }
 
     /**
      * The Settings page, in Android's order: a way back to the list ([IphoneActions.closeSettings]) and its title; the
@@ -1212,7 +1240,7 @@ internal object IphoneVaultRows {
         val yes = form.press(QUICK_FRONT_YES, IphoneSentences.placeholder(IphonePlaceholder.TURN_ON), null, IphonePressStyle.MAIN, free, false, emptyList()) { _, run ->
             actions.turnOnQuickUnlockInFront { run.done() }
         }
-        val no = form.press(QUICK_FRONT_NO, IphoneSentences.placeholder(IphonePlaceholder.NOT_NOW), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+        val no = form.press(QUICK_FRONT_NO, IphoneSentences.placeholder(IphonePlaceholder.NOT_NOW), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
             actions.quickUnlockNotNowInFront()
             run.done()
         }

@@ -54,6 +54,22 @@ class PasskeysCardInSettingsTest {
         assertTrue(screens.substringAfter("internal fun PasskeysCard(").substringBefore("\n}\n").contains("passkeysCard(android.os.Build.VERSION.SDK_INT, passkeysSwitchOn(context), failed) ?: return"))
     }
 
+    /**
+     * Any value of the testing property other than none, false or true stops the build: the when-block has those two
+     * branches and an else that throws, and nothing after it, so a mistyped value never passes as off or as on.
+     */
+    @Test
+    fun anyOtherValueOfTheTestingPropertyStopsTheBuild() {
+        val gradle = File("build.gradle.kts").readText()
+        val start = "val PASSKEYS_ENABLED = when (passkeysForTestingGiven) {\n"
+        assertEquals(1, gradle.split(start).size - 1, "one when-block decides the switch")
+        val block = gradle.substringAfter(start).substringBefore("\n}\n").lines()
+        assertEquals(3, block.size, "two branches and the else: $block")
+        assertEquals("    \"\", \"false\" -> false", block[0])
+        assertEquals("    \"true\" -> true", block[1])
+        assertTrue(block[2].startsWith("    else -> throw GradleException(\"") && block[2].endsWith("\")"), "the else stops the build: ${block[2]}")
+    }
+
     @Test
     fun withTheSwitchOn_android14AndLaterShowTheTitleTheLineAndThePress() {
         for (sdk in listOf(34, 35, 36)) {

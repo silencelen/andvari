@@ -207,6 +207,8 @@ class IphoneQuickUnlockFrontTest {
         assertEquals(NO, ask.no.id)
         assertEquals(IphoneSentences.placeholder(IphonePlaceholder.NOT_NOW).shown(), ask.no.label.shown())
         assertTrue(ask.no.enabled)
+        assertEquals(IphonePressStyle.MAIN, ask.yes.style)
+        assertEquals(IphonePressStyle.QUIET, ask.no.style)
         assertSame(standing, b.asks.marks.single(), "marked once, with the standing setting")
         assertFalse(b.setting().askInFront, "the engine's flag went")
         for (n in 2..3) {

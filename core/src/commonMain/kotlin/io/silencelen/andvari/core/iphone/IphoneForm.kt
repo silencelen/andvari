@@ -507,6 +507,33 @@ internal class IphoneForm(
         )
     }
 
+    /**
+     * A press that stands in the page's top bar at the edge [place] says, drawn there as the system symbol [symbol]
+     * ([IphoneRow.Press.place], [IphoneRow.Press.symbol]); its [label] stays what a screen reader reads. It has no line
+     * under it and sends no input; it is drawn busy while its run is in flight, as [press] draws one. A place in the rows
+     * ([IphonePressPlace.LIST]) or an empty symbol is refused.
+     */
+    fun barPress(
+        id: String,
+        label: IphoneText,
+        style: IphonePressStyle,
+        enabled: Boolean,
+        place: IphonePressPlace,
+        symbol: String,
+        action: (Map<String, String>, IphoneRun) -> Unit,
+    ): IphoneRow.Press {
+        require(place != IphonePressPlace.LIST) { "a press for the bar stands in the bar" }
+        require(symbol.isNotEmpty()) { "a press in the bar has a symbol" }
+        val shownBusy = running(id)
+        return IphoneRow.Press(
+            id, label, null, style, enabled, shownBusy, emptyList(), emptyList(),
+            returnsFile = false, givesClip = false, printsPage = false, asksFile = false, opensAddress = false,
+            tap = tapOf(listOf("press", id), id, emptyList(), enabled && !shownBusy, action, null, mayBeEmpty = emptyList()),
+            place = place,
+            symbol = symbol,
+        )
+    }
+
     /** A press whose tap makes a file to save ([IphoneTap.file]); its [IphoneTap.press] does nothing. */
     fun filePress(id: String, label: IphoneText, style: IphonePressStyle, enabled: Boolean, sends: List<String>, file: (Map<String, String>) -> IphoneFile?): IphoneRow.Press =
         IphoneRow.Press(

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -172,6 +173,7 @@ internal fun deletedVaultLine(v: SharedVaultRow, date: DateFormat): UiText? = wh
 private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
     var confirmCopy by remember(v.vaultId) { mutableStateOf(false) }
     var confirmRemove by remember(v.vaultId) { mutableStateOf(false) }
+    val leaving = remember(v.vaultId) { LeaveAsk() }
     val owner = v.role == RoleInVault.OWNER
     Actions {
         if (v.role != null && v.log != VaultLogState.PURGED) {
@@ -184,8 +186,21 @@ private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
             Quieter(UiText.ph(Placeholder.VAULT_DELETE), enabled = !s.busy) { model.run({ vaults.deleteVault(v) }) }
             Quieter(UiText.of(CopyKey.MOVE_EVERYTHING), enabled = !s.busy) { model.run({ vaults.openMoveEverything(v) }) }
         } else if (v.role != null && !owner && v.log != VaultLogState.REMOVED && v.log != VaultLogState.PURGED) {
-            Quieter(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { model.run({ vaults.leaveVault(v) }) }
+            Quieter(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { leaving.press() }
         }
+    }
+    // Leaving is asked first, as other acts that cannot be undone here: only the question's yes leaves.
+    if (leaving.open) {
+        AlertDialog(
+            onDismissRequest = { leaving.cancel() },
+            title = { Say(leaveQuestion(v.name)) },
+            text = { Say(Placeholder.VAULT_LEAVE_LINE) },
+            // The way out comes first and is the dialog's dismiss.
+            dismissButton = { TextButton(onClick = { leaving.cancel() }) { Say(CopyKey.CANCEL) } },
+            confirmButton = {
+                TextButton(onClick = { leaving.yes { model.run({ vaults.leaveVault(v) }) } }, enabled = !s.busy, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Say(Placeholder.VAULT_LEAVE_YES) }
+            },
+        )
     }
     if (owner && !v.deleted && v.writable) RenameVaultControl(model, s, v)
     Actions {
@@ -216,6 +231,36 @@ private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
         )
     }
 }
+
+/**
+ * The question before leaving a shared vault: [press] only opens it; [cancel] (its Cancel, or a dismiss) closes it with
+ * nothing done; [yes] closes it and leaves, once, and only while it is open.
+ */
+internal class LeaveAsk {
+    var open by mutableStateOf(false)
+        private set
+
+    fun press() {
+        open = true
+    }
+
+    fun cancel() {
+        open = false
+    }
+
+    fun yes(leave: () -> Unit) {
+        if (!open) return
+        open = false
+        leave()
+    }
+}
+
+/**
+ * The leave question: it names the vault where it has a name, else (no name, or one that is empty or only spaces, as
+ * the vault rows treat it) asks about "this vault" with no quotes.
+ */
+internal fun leaveQuestion(name: String?): UiText =
+    if (name.isNullOrBlank()) UiText.ph(Placeholder.VAULT_LEAVE_QUESTION_UNNAMED) else UiText.ph(Placeholder.VAULT_LEAVE_QUESTION, name)
 
 /**
  * The question before "Remove from this device", on a shared vault's row and on a held copy's: with [lost] changes made

@@ -49,6 +49,18 @@ enum class IphonePressStyle {
     CHOICE,
 }
 
+/** Where a [IphoneRow.Press] stands on its page. */
+enum class IphonePressPlace {
+    /** In the page's rows, where the list puts it. */
+    LIST,
+
+    /** In the page's top bar, at its leading edge. */
+    BAR_LEADING,
+
+    /** In the page's top bar, at its trailing edge. */
+    BAR_TRAILING,
+}
+
 /**
  * What an [IphoneRow.Input] takes: it sets the keyboard, the autofill hint and what the keyboard may learn. A secret
  * kind is never echoed to the shared code ([IphoneRow.Input.echo]).
@@ -154,6 +166,9 @@ sealed class IphoneRow(val id: String) {
      * bytes it may read, and hands what came to [IphoneTap.fileChosen], [IphoneTap.fileTooLarge] or
      * [IphoneTap.fileNotRead]; a chooser the person cancelled calls nothing. [opensAddress]: Swift calls
      * [IphoneTap.address] in place of [IphoneTap.press] and opens the web address it gets, where it gets one.
+     * [place]: where the press stands, in the page's rows or in its top bar at one edge. [symbol]: the name of a system
+     * symbol that stands for the press where it is drawn without its words; its words stay its [label], and they are
+     * what a screen reader reads. A press whose place is in the bar always has a symbol and never an [under] line.
      */
     class Press internal constructor(
         id: String,
@@ -170,6 +185,8 @@ sealed class IphoneRow(val id: String) {
         val asksFile: Boolean,
         val opensAddress: Boolean,
         val tap: IphoneTap,
+        val place: IphonePressPlace = IphonePressPlace.LIST,
+        val symbol: String? = null,
     ) : IphoneRow(id)
 
     /** The screen's way back, drawn where the iPhone draws one. */

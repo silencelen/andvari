@@ -33,6 +33,13 @@ class IphoneRowsEveryKindTest {
      */
     private val notDrawnYet: Set<Class<*>> = emptySet()
 
+    /**
+     * Values of a row's enums the iPhone app cannot draw yet, so no gallery page shows them: a press in the top bar is
+     * drawn in the rows until the app learns the bar. A value leaves this set when its gallery row is added; while it is
+     * here, the gallery must not show it.
+     */
+    private val valuesNotDrawnYet: Set<Any> = setOf(IphonePressPlace.BAR_LEADING, IphonePressPlace.BAR_TRAILING)
+
     /** Attack: a kind of row, or a look, a style, a tone or a kind of input, that no gallery list holds. */
     @Test
     fun everyKindOfRowAndEveryValueOfItsEnumsIsInTheGallery() {
@@ -61,7 +68,16 @@ class IphoneRowsEveryKindTest {
             f.isAccessible = true
             for (r in rows) if (f.declaringClass.isInstance(r)) values += f.get(r)
         }
-        for (e in enums) for (v in e.enumConstants) assertTrue(v in values, "the gallery holds ${e.simpleName}.$v")
+        for (e in enums) {
+            for (v in e.enumConstants) {
+                if (v in valuesNotDrawnYet) {
+                    assertTrue(v !in values, "the gallery shows ${e.simpleName}.$v: take it out of the values not drawn yet")
+                } else {
+                    assertTrue(v in values, "the gallery holds ${e.simpleName}.$v")
+                }
+            }
+        }
+        assertTrue(IphonePressPlace::class.java in enums, "the place of a press is found: $enums")
     }
 
     /** Attack: an entry screen without its list, or with another screen's id or key. */

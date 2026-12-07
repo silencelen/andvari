@@ -87,6 +87,8 @@ export interface VaultInfo {
   role: string | null;
   /** When the server says the vault was made (shown only to tell apart two vaults of one name). */
   createdAt?: number;
+  /** Set when the vault has no readable name of its own (empty, or its meta does not open) and [name] is a stand-in. */
+  unnamed?: true;
 }
 
 /**
@@ -1672,12 +1674,14 @@ export class VaultStore {
       if (!this.account.keyWorks(v.vaultId)) continue; // a key whose `add` the verified log no longer names: not listed
       const name = this.account.decryptVaultName(v.vaultId, v.metaBlob);
       const personal = v.vaultId === this.account.personalVaultId;
+      const own = Boolean(name && name !== "(vault)");
       out.push({
         vaultId: v.vaultId,
         type: personal ? "personal" : "shared",
-        name: name && name !== "(vault)" ? name : personal ? "Personal" : "Shared",
+        name: own ? name : personal ? "Personal" : "Shared",
         role: this.account.roleFor(v.vaultId),
         createdAt: v.createdAt,
+        ...(own ? {} : { unnamed: true as const }),
       });
     }
     // Two vaults of one name sit side by side, the older first.

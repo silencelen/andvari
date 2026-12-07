@@ -94,6 +94,7 @@ private enum RowPressIds {
         "vault.import.cancel",
         "vault.export.cancel",
         "vault.deviceLink.cancel",
+        "vault.quickFront.no",
     ]
 
     static let linkPatterns = [
