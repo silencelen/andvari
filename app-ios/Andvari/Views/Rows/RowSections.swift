@@ -207,7 +207,8 @@ struct RowSectionRow: Identifiable {
     }
 }
 
-/// One block of a page: a section, a row that stands alone, or the space of a gap.
+/// One block of a page: a section, a row that stands alone, or the space of a gap. A text link that stands alone is
+/// centred in the width of the page; the link itself keeps the width of its words, so its tap area does not grow.
 struct RowBlockView: View {
     let block: RowBlock
     let ctx: RowContext
@@ -218,8 +219,14 @@ struct RowBlockView: View {
         case .section(let header, let rows):
             RowSectionView(header: header, rows: rows, ctx: ctx, desk: desk)
         case .alone(let item):
-            RowView(row: item.row, ctx: ctx, desk: desk)
-                .id(item.id)
+            if let r = item.row as? IphoneRow.Press, RowPressKind.of(r) == .quietLink {
+                RowView(row: item.row, ctx: ctx, desk: desk)
+                    .frame(maxWidth: .infinity, minHeight: RowLook.rowMinHeight)
+                    .id(item.id)
+            } else {
+                RowView(row: item.row, ctx: ctx, desk: desk)
+                    .id(item.id)
+            }
         case .gap(let item):
             RowView(row: item.row, ctx: ctx, desk: desk)
                 .frame(height: RowLook.sectionGap)

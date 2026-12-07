@@ -766,6 +766,8 @@ internal val faultRows: List<FaultRow> = listOf(
     FaultRow("actions.turnOnQuickUnlock", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b -> { _ -> b.actions.turnOnQuickUnlock {} } },
     move("actions.quickUnlockNotNow", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.quickUnlockNotNow() } },
     move("actions.turnOffQuickUnlock", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.turnOffQuickUnlock() } },
+    FaultRow("actions.turnOnQuickUnlockInFront", FakeScene.VAULTS) { b -> { _ -> b.actions.turnOnQuickUnlockInFront {} } },
+    move("actions.quickUnlockNotNowInFront", FakeScene.VAULTS) { b -> { b.actions.quickUnlockNotNowInFront() } },
     move("actions.openAutofillSettings", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.openAutofillSettings() } },
     move("actions.chooseAppearance", FakeScene.VAULTS, { b -> b.actions.openSettings() }) { b -> { b.actions.chooseAppearance(IphoneAppearance.LIGHT) } },
     FaultRow("actions.recoveryRequestNumber", FakeScene.VAULTS, setUp = { b -> b.actions.openSettings() }) { b ->

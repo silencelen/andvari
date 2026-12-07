@@ -39,10 +39,23 @@ object AndvariBridge {
 
     /**
      * A fresh fake app on this phone's platform holding [DemoVault], signed in and open; [samShares] as in
-     * [DemoVault.build]. Nil outside a debug binary, as [fakeApp] is: the fake accepts scripted passwords and verifies
-     * nothing, so no release build may hand one to a screen.
+     * [DemoVault.build]. With [quickAskInFront], quick unlock is off and the engine asks in front of the vault, as after
+     * the vault's first opening on a phone, so the quick-unlock question stands first on the vault's list. Nil outside a
+     * debug binary, as [fakeApp] is: the fake accepts scripted passwords and verifies nothing, so no release build may
+     * hand one to a screen.
      */
     @OptIn(ExperimentalNativeApi::class)
-    fun demoApp(samShares: Boolean = true): FakeAppApi? =
-        if (Platform.isDebugBinary) FakeAppApi(AppPlatform.IOS, null).also { DemoVault.build(it, samShares) } else null
+    fun demoApp(samShares: Boolean = true, quickAskInFront: Boolean = false): FakeAppApi? =
+        if (Platform.isDebugBinary) {
+            FakeAppApi(AppPlatform.IOS, null).also {
+                DemoVault.build(it, samShares)
+                if (quickAskInFront) {
+                    it.script.quickUnlock = false
+                    it.script.quickAskInFront = true
+                    it.script.changed()
+                }
+            }
+        } else {
+            null
+        }
 }

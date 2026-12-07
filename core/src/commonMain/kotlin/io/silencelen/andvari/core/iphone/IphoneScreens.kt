@@ -235,13 +235,21 @@ class IphoneScreens internal constructor(
     private val galleryPage: (Int) -> IphoneRowList = galleryOf(galleryForm)
 
     /**
-     * The screen on show, as rows. Reading it asks the engine nothing, and it never throws: a build that throws reads
-     * as one line ([drawFailed]).
+     * The screen on show, as rows. Reading it asks the engine nothing but once, when a list handed out holds the
+     * quick-unlock question in front of the vault for the first time: the model then marks it as shown
+     * ([IphoneTrustModel.quickFrontHanded]). It never throws: a build that throws reads as one line ([drawFailed]).
      */
     val rows: IphoneRowList get() {
         val s = model.snapshots.value
         val place = model.placeOf(s)
-        return drawn(form, { IphoneScreenRows.keyOf(form, place, s, model) }) { screenOf(form, model, place, s, actions) { model.snapshots.value } }
+        val list = drawn(form, { IphoneScreenRows.keyOf(form, place, s, model) }) { screenOf(form, model, place, s, actions) { model.snapshots.value } }
+        try {
+            model.quickFrontHanded(list.rows)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            model.fault(null)
+        }
+        return list
     }
 
     /** Each form with the key of the screen whose failed build was said, until a read of that form builds again. */

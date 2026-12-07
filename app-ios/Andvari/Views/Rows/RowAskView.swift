@@ -22,9 +22,9 @@ struct RowAskView: View {
                 RowView(row: item.row, ctx: ctx, desk: desk)
             }
             VStack(alignment: .leading, spacing: 8) {
-                RowPressView(row: row.no, ctx: ctx, desk: desk)
-                    .frame(maxWidth: .infinity, minHeight: RowLook.rowMinHeight)
                 RowPressView(row: row.yes, ctx: ctx, desk: desk)
+                    .frame(maxWidth: .infinity, minHeight: RowLook.rowMinHeight)
+                RowPressView(row: row.no, ctx: ctx, desk: desk)
                     .frame(maxWidth: .infinity, minHeight: RowLook.rowMinHeight)
             }
         }

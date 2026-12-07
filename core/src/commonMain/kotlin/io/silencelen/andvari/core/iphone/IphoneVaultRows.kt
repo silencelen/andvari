@@ -51,6 +51,15 @@ internal object IphoneVaultRows {
     const val EMPTY = "vault.empty"
     const val LOCK = "vault.lock"
 
+    /** The quick-unlock question in front of the list ([quickFrontRows]), its first row, and the ids of its parts. */
+    const val QUICK_FRONT = "vault.quickFront"
+    const val QUICK_FRONT_LATER = "$QUICK_FRONT.later"
+    const val QUICK_FRONT_YES = "$QUICK_FRONT.yes"
+    const val QUICK_FRONT_NO = "$QUICK_FRONT.no"
+
+    /** What the question's Turn on answered, said in the question's place once it went ([quickFrontRows]). */
+    const val QUICK_FRONT_SAID = "$QUICK_FRONT.said"
+
     /** The id the list's quiet line of what it did not draw had; the list now draws everything Android's does, and no row takes it. */
     const val MORE = "vault.more.notDrawn"
     const val CARD = "vault.card"
@@ -408,7 +417,10 @@ internal object IphoneVaultRows {
         val searched = state?.items.orEmpty()
         val vault = effectiveVault(model.listVault, state?.vaults.orEmpty())
         val items = listView(searched, model.listByRecent, model.listKind, vault)
-        rows += above(form, model, s, actions, CardPresses.ON, state, read)
+        val aboveRows = above(form, model, s, actions, CardPresses.ON, state, read)
+        // The quick-unlock question stands first, and comes only while nothing else stands above the list.
+        rows += quickFrontRows(form, model, s, aboveRows.isEmpty(), actions)
+        rows += aboveRows
         rows += openVaultLines(form, model, s, state, actions)
         if (state != null) rows += stateLines(form, model, state, rows.any { it.id == STOPPED }, s, actions)
         rows += form.input(SEARCH, IphoneSentences.placeholder(IphonePlaceholder.VAULT_SEARCH), IphoneInputKind.SEARCH, false, false, false, true, null)
@@ -1181,6 +1193,39 @@ internal object IphoneVaultRows {
     /** A login's host and, with a username, the username, both as labels, joined as Android joins them. */
     private fun loginName(host: String, username: String): String =
         ItemText.label(host) + (if (username.isEmpty()) "" else "  ·  " + ItemText.label(username))
+
+    /**
+     * The quick-unlock question in front of the list, as its first row, while the model holds it there
+     * ([IphoneTrustModel.quickFrontOnList], with [aboveFree] saying that nothing else stands above the list): one question
+     * drawn in place, naming the biometric the phone said ([quickFrontQuestion]), the quiet line that Settings changes it
+     * any time, Turn on ([IphoneActions.turnOnQuickUnlockInFront]) and Not now ([IphoneActions.quickUnlockNotNowInFront]),
+     * both drawn off while an ask of quick unlock is awaited or the engine or the content is busy
+     * ([IphoneTrustModel.quickFrontFree]). Once the question went, what its Turn on answered is said in its place, in the
+     * error look, until the next thing the person asks.
+     */
+    private fun quickFrontRows(form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, aboveFree: Boolean, actions: IphoneActions): List<IphoneRow> {
+        if (!model.quickFrontOnList(s, aboveFree)) {
+            val said = model.saidIn(s, SaidSection.QUICK_UNLOCK_FRONT)?.let { IphoneSentences.said(it) } ?: return emptyList()
+            return listOf(IphoneRow.Line(QUICK_FRONT_SAID, said, IphoneLineLook.ERROR))
+        }
+        val free = model.quickFrontFree()
+        val yes = form.press(QUICK_FRONT_YES, IphoneSentences.placeholder(IphonePlaceholder.TURN_ON), null, IphonePressStyle.MAIN, free, false, emptyList()) { _, run ->
+            actions.turnOnQuickUnlockInFront { run.done() }
+        }
+        val no = form.press(QUICK_FRONT_NO, IphoneSentences.placeholder(IphonePlaceholder.NOT_NOW), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+            actions.quickUnlockNotNowInFront()
+            run.done()
+        }
+        val body = listOf(IphoneRow.Line(QUICK_FRONT_LATER, IphoneSentences.placeholder(IphonePlaceholder.QUICK_UNLOCK_FRONT_LATER), IphoneLineLook.QUIET))
+        return listOf(IphoneRow.Ask(QUICK_FRONT, IphoneSentences.placeholder(quickFrontQuestion(model.quickUnlockKind)), body, yes, no, false))
+    }
+
+    /** The question in front of the list for the biometric [kind] the phone said; where it said none, the one naming no kind. */
+    private fun quickFrontQuestion(kind: IphoneBiometryKind): IphonePlaceholder = when (kind) {
+        IphoneBiometryKind.FACE_ID -> IphonePlaceholder.QUICK_UNLOCK_FRONT_FACE_ID
+        IphoneBiometryKind.TOUCH_ID -> IphonePlaceholder.QUICK_UNLOCK_FRONT_TOUCH_ID
+        IphoneBiometryKind.UNKNOWN -> IphonePlaceholder.QUICK_UNLOCK_OFFER
+    }
 
     /**
      * What needs the person above the search, in the phone's order: the server's card ([cardRows], its presses drawn as

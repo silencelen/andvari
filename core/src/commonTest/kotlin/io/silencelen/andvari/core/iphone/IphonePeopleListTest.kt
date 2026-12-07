@@ -282,6 +282,50 @@ class IphonePeopleListTest {
         b.crashes.none()
     }
 
+    /** Every person gone from the engine's contacts, the scene's own among them. */
+    private fun Bed.nobody() {
+        session.account.contacts.clear()
+        changed()
+        assertTrue(contacts().isEmpty(), "the bed: nobody")
+    }
+
+    @Test
+    fun withNobodyTheQuietLineStandsBetweenTheTitleAndClose() {
+        val b = Bed()
+        b.nobody()
+        assertEquals(listOf(IphonePeopleRows.TITLE, IphonePeopleRows.EMPTY, IphonePeopleRows.CLOSE), b.ids().filter { it.startsWith(IphonePeopleRows.ROOT) })
+        val line = b.line(IphonePeopleRows.EMPTY)
+        assertEquals(IphoneLineLook.QUIET, line.look)
+        assertEquals(IphoneSentences.placeholder(IphonePlaceholder.PEOPLE_EMPTY).shown(), line.text.shown())
+        b.crashes.none()
+    }
+
+    @Test
+    fun withAPersonTheQuietLineIsNotDrawn() {
+        val b = Bed()
+        assertFalse(IphonePeopleRows.EMPTY in b.ids(), "three people: ${b.ids()}")
+        b.nobody()
+        b.session.account.contacts += b.ann
+        b.changed()
+        assertTrue(b.at(b.ann, IphonePeopleRows.LINE) in b.ids(), "the bed: one person: ${b.ids()}")
+        assertFalse(IphonePeopleRows.EMPTY in b.ids(), "one person: ${b.ids()}")
+        b.crashes.none()
+    }
+
+    @Test
+    fun aPersonListedTwiceIsDrawnOnceAndTheQuietLineStaysAway() {
+        val b = Bed()
+        b.nobody()
+        b.session.account.contacts += b.ann
+        b.session.account.contacts += b.ann
+        b.changed()
+        assertEquals(2, b.contacts().count { it.userId == b.ann.userId }, "the bed: listed twice")
+        val ids = b.ids()
+        assertEquals(1, ids.count { it == b.at(b.ann, IphonePeopleRows.LINE) }, "drawn once: $ids")
+        assertFalse(IphonePeopleRows.EMPTY in ids, "no quiet line: $ids")
+        b.crashes.none()
+    }
+
     @Test
     fun whileAnAskRunsEveryPressIsOffAndATapAsksNothing() {
         val b = Bed()

@@ -212,9 +212,11 @@ final class IphoneModel: ObservableObject {
         #endif
     }
 
-    /// The model was just built, which happens once in the process: it is started, told that the app's own window is on
-    /// show, told where the app is if it is not in front, and handed a link that came before it.
+    /// The model was just built, which happens once in the process: it is told which biometric the phone has (taken in any
+    /// state but closed, so before the start and before the first read of its rows), started, told that the app's own
+    /// window is on show, told where the app is if it is not in front, and handed a link that came before it.
     private func begin(_ model: IphoneTrustModel) {
+        model.quickUnlockKindIs(kind: Self.biometryKind)
         model.start()
         model.openedAsTheApp()
         readAutofillProvider()
@@ -229,6 +231,15 @@ final class IphoneModel: ObservableObject {
         if let link = heldLink {
             heldLink = nil
             open(link, in: model)
+        }
+    }
+
+    /// The phone's biometric as the shared model names it; any other kind and none are its unknown value.
+    private static var biometryKind: IphoneBiometryKind {
+        switch Biometry.kind {
+        case .faceID: IphoneBiometryKind.faceId
+        case .touchID: IphoneBiometryKind.touchId
+        case .unknown: IphoneBiometryKind.unknown
         }
     }
 

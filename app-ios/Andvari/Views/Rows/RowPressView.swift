@@ -39,8 +39,8 @@ struct RowPressView: View {
     }
 
     /// A row, a quiet one or a choice, has its words at the left and, unless its words lose something, a chevron at
-    /// the right. Every other press has its words centred: a text link as wide as its words, the rest the width of
-    /// the list.
+    /// the right. Every other press has its words centred: a text link as wide as its words (a link that stands alone
+    /// is centred on the page by its block), the rest the width of the list.
     @ViewBuilder
     private func words(_ kind: RowPressKind) -> some View {
         if kind == .quietRow || kind == .quietRowDanger || kind == .choice {
@@ -87,7 +87,8 @@ struct RowPressView: View {
         }
     }
 
-    /// A text link is as wide as its words; every other centred press takes the width of the list.
+    /// A text link is as wide as its words, so its tap area is its words; every other centred press takes the width of
+    /// the list.
     private func width(_ kind: RowPressKind) -> CGFloat? {
         kind == .quietLink ? nil : CGFloat.infinity
     }

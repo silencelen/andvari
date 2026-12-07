@@ -49,23 +49,34 @@ enum ThirdPartyKeyboards {
 
 // MARK: - Device
 
-/// The device's biometric, for labels and symbols.
+/// Which biometric the device unlocks with, for the shared model: Face ID, Touch ID, or unknown for any other and for none.
+enum BiometryKind {
+    case faceID
+    case touchID
+    case unknown
+}
+
+/// The device's biometric, for labels and symbols, and which kind it is: all three from one read of the device.
 enum Biometry {
-    private static let kind: (name: String, symbol: String) = {
+    private static let read: (name: String, symbol: String, kind: BiometryKind) = {
         let context = LAContext()
         _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
         switch context.biometryType {
+        case .faceID:
+            return ("Face ID", "faceid", BiometryKind.faceID)
         case .touchID:
-            return ("Touch ID", "touchid")
+            return ("Touch ID", "touchid", BiometryKind.touchID)
         case .opticID:
-            return ("Optic ID", "opticid")
+            return ("Optic ID", "opticid", BiometryKind.unknown)
         default:
-            return ("Face ID", "faceid")
+            // No biometric, or a later type: the labels keep their earlier Face ID default, the kind is unknown.
+            return ("Face ID", "faceid", BiometryKind.unknown)
         }
     }()
 
-    static var name: String { kind.name }
-    static var symbol: String { kind.symbol }
+    static var name: String { read.name }
+    static var symbol: String { read.symbol }
+    static var kind: BiometryKind { read.kind }
 }
 
 /// A stored web address as something Safari can open: http and https only.

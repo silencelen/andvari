@@ -65,6 +65,19 @@ enum class SaidSection {
     RECOVERY,
     QUICK_UNLOCK,
     DELETION,
+
+    /** The quick-unlock question in front of the vault's list: what its Turn on answered is said where it stood. */
+    QUICK_UNLOCK_FRONT,
+}
+
+/**
+ * Which biometric the phone unlocks with, as the phone says it: the quick-unlock question in front of the vault names it.
+ * [UNKNOWN] while the phone said nothing, or has neither: the question then names no kind.
+ */
+enum class IphoneBiometryKind {
+    UNKNOWN,
+    FACE_ID,
+    TOUCH_ID,
 }
 
 /**

@@ -15,6 +15,8 @@ final class DemoPicturesTests: UITestCase {
     private static let demoVaultArgument = "-AndvariDemoVault"
     /// The launch argument of a Debug build that draws over the made-up first run, signed out.
     private static let demoFirstRunArgument = "-AndvariDemoFirstRun"
+    /// The launch argument that, beside the demo vault's, builds it with quick unlock off and its question asked in front.
+    private static let demoQuickQuestionArgument = "-AndvariDemoQuickQuestion"
     /// A card only the demo vault holds: its entry in the list proves the demo is on show.
     private static let demoCard = "Everyday Visa"
     /// The demo's login that carries a one-time code.
@@ -32,19 +34,25 @@ final class DemoPicturesTests: UITestCase {
     /// The backup press of Settings' section Vault backup, and the title of the export page it opens.
     private static let backupPressId = "vault.settings.backup.backup"
     private static let exportTitleId = "vault.export.title"
+    /// The two answers of the quick-unlock question in front of the vault's list.
+    private static let quickFrontYesId = "vault.quickFront.yes"
+    private static let quickFrontNoId = "vault.quickFront.no"
 
-    /// A new process of the app, on the new screens, over the demo that [demoArgument] names, in English.
-    private func launchDemo(_ demoArgument: String) {
+    /// A new process of the app, on the new screens, over the demo that [demoArgument] names, in English, with the
+    /// arguments [extra] after the others.
+    private func launchDemo(_ demoArgument: String, adding extra: [String] = []) {
         app.terminate()
-        app.launchArguments = [UITestCase.newScreensArgument, demoArgument, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        var arguments = [UITestCase.newScreensArgument, demoArgument, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        arguments.append(contentsOf: extra)
+        app.launchArguments = arguments
         app.launch()
     }
 
-    /// A new process over the demo vault, and the proof that it is the demo: the vault list stands and lists the demo's
-    /// card. Where the card is not built yet the list is dragged to it, then back to its top, a bounded number of times.
-    /// False, with the test failed, where the demo is not on show.
-    private func launchOverDemoVault(file: StaticString = #filePath, line: UInt = #line) -> Bool {
-        launchDemo(Self.demoVaultArgument)
+    /// A new process over the demo vault, with the arguments [extra] added, and the proof that it is the demo: the vault
+    /// list stands and lists the demo's card. Where the card is not built yet the list is dragged to it, then back to its
+    /// top, a bounded number of times. False, with the test failed, where the demo is not on show.
+    private func launchOverDemoVault(adding extra: [String] = [], file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        launchDemo(Self.demoVaultArgument, adding: extra)
         if !waitUntil(60, { self.currentNewScreen() == .vaultList }) {
             dumpTree(app, as: "demo-vault-no-list")
             XCTFail("the demo vault is not on show: no vault list came within 60 s of a launch with \(Self.demoVaultArgument), so this build does not draw over the demo (only a Debug build that links the debug framework does); on show: \(newScreenOnShow())", file: file, line: line)
@@ -196,6 +204,36 @@ final class DemoPicturesTests: UITestCase {
             if !waitUntil(30, { title.exists }) {
                 dumpTree(app, as: "demo-no-export")
                 XCTFail("the page that makes a backup file did not come within 30 s of the backup press of Settings; on show: \(newFeatureOnShow(title))")
+            }
+        }
+    }
+
+    /// The quick-unlock question in front of the vault's list, as after the vault's first opening on a phone, then the
+    /// list without it once Not now is pressed. No face is enrolled and Turn on is never pressed.
+    func test08_QuickUnlockQuestion() {
+        guard launchOverDemoVault(adding: [Self.demoQuickQuestionArgument]) else { return }
+        let yes = element(Self.quickFrontYesId)
+        let no = element(Self.quickFrontNoId)
+        step("8-quick-unlock-question") {
+            if !waitUntil(30, { yes.exists && no.exists }) {
+                dumpTree(app, as: "demo-no-quick-question")
+                XCTFail("the quick-unlock question does not stand in front of the list within 30 s of a launch with \(Self.demoQuickQuestionArgument); on show: \(newScreenOnShow())")
+            }
+        }
+        step("8-quick-unlock-question-not-now") {
+            pressNew(no, "Not now of the quick-unlock question")
+            if !waitUntil(30, { !yes.exists && !no.exists }) {
+                dumpTree(app, as: "demo-quick-question-stays")
+                XCTFail("the quick-unlock question still stands 30 s after its Not now was pressed; on show: \(newScreenOnShow())")
+                return
+            }
+            let card = newVaultEntry(named: Self.demoCard)
+            if !waitUntil(10, { card.exists }) {
+                _ = reachNewEntry(card)
+            }
+            if !card.exists {
+                dumpTree(app, as: "demo-quick-question-no-card")
+                XCTFail("the list no longer lists the demo's card after the quick-unlock question went; on show: \(newScreenOnShow())")
             }
         }
     }

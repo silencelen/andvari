@@ -16,13 +16,17 @@ enum NewEngineSwitch {
 
 /// Whether a Debug build draws the new engine's screens over a made-up app interface in place of the real one, for the
 /// app's pictures: started with `-AndvariDemoVault`, over the demo vault, signed in and open; started with
-/// `-AndvariDemoFirstRun`, over the made-up first run, signed out. Where the bridge hands out no interface (the release
-/// framework, which every build that leaves the project links), nothing changes and the app starts as it always does.
+/// `-AndvariDemoFirstRun`, over the made-up first run, signed out. Started with `-AndvariDemoQuickQuestion` beside
+/// `-AndvariDemoVault`, the demo vault is built with quick unlock off and the quick-unlock question asked in front of its
+/// list, as after the vault's first opening on a phone; without `-AndvariDemoVault` that argument does nothing. Where
+/// the bridge hands out no interface (the release framework, which every build that leaves the project links), nothing
+/// changes and the app starts as it always does.
 /// The choice is made once, before the screen model is built, and holds for the whole process. A Release build compiles
 /// none of this.
 enum DemoSwitch {
     static let vaultArgument = "-AndvariDemoVault"
     static let firstRunArgument = "-AndvariDemoFirstRun"
+    static let quickQuestionArgument = "-AndvariDemoQuickQuestion"
 
     /// Whether the launch asks for either demo: the root then leaves out its Debug marks (the engine's phase and the
     /// control that opens the gallery of rows), so the app's pictures show only what a Release build shows.
@@ -40,7 +44,8 @@ enum DemoSwitch {
                 _ = IphoneApp.shared.drawOver(app: app)
             }
         } else if arguments.contains(vaultArgument) {
-            if let app = AndvariBridge.shared.demoApp(samShares: true) {
+            let asked = arguments.contains(quickQuestionArgument)
+            if let app = AndvariBridge.shared.demoApp(samShares: true, quickAskInFront: asked) {
                 _ = IphoneApp.shared.drawOver(app: app)
             }
         }

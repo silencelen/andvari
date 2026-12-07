@@ -959,6 +959,22 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
     fun turnOffQuickUnlock() = model.turnOffQuickUnlock()
 
     /**
+     * Turn on on the quick-unlock question in front of the vault's list ([IphoneTrustModel.turnOnQuickUnlockInFrontAnswering]):
+     * the question goes and the engine turns quick unlock on with the setting standing now, once, only while it is off,
+     * the question stands and nothing is busy or awaited. [answer] gets the engine's answer, or null where nothing was
+     * asked of the engine or the work ended without one.
+     */
+    fun turnOnQuickUnlockInFront(answer: (io.silencelen.andvari.core.app.QuickEnrolResult?) -> Unit) =
+        answerOnce(answer) { after -> model.turnOnQuickUnlockInFrontAnswering(after) }
+
+    /**
+     * Not now on the quick-unlock question in front of the vault's list ([IphoneTrustModel.quickUnlockNotNowInFront]): the
+     * question goes and the engine puts the offer off for good, only while it is off, the question stands and nothing is
+     * busy or awaited.
+     */
+    fun quickUnlockNotNowInFront() = model.quickUnlockNotNowInFront()
+
+    /**
      * Open AutoFill settings on Settings' card AutoFill ([IphoneTrustModel.openAutofillSettings]): an ask of the phone, not
      * of the engine, which the phone takes from the model and answers ([IphoneTrustModel.takeAutofillSettingsAsk]).
      */

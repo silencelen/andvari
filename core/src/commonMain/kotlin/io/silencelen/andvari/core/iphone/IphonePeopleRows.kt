@@ -14,7 +14,8 @@ import io.silencelen.andvari.core.app.content.ItemText
  * Compare codes where the comparison can be opened and the codes were not compared, and Remove this person, which asks
  * no question first, as on Android; under them, where the screen says the people were not reviewed, the approved notice
  * and its press; last, Close, which brings the Sharing page back. A person's rows carry the person's own id made safe for
- * a row id ([IphoneSharingRows.idPart]), never a place, and a press acts only for that person as the screen lists them at
+ * a row id ([IphoneSharingRows.idPart]), never a place; with nobody to draw, one quiet line right under the title says so
+ * and how someone gets there, and a press acts only for that person as the screen lists them at
  * the tap; Compare codes carries the number the Sharing page gives it ([IphoneSharingRows.comparePress]). Every press is
  * enabled while nothing is busy and no ask of the page runs ([IphoneActions.peopleFree]); Compare codes also only while no
  * warning before a share stands.
@@ -26,6 +27,7 @@ internal object IphonePeopleRows {
     const val LINE = "line"
     const val CONFIRM = "confirm"
     const val REMOVE = "remove"
+    const val EMPTY = "$ROOT.empty"
     const val NOT_REVIEWED = "$ROOT.notReviewed"
     const val REVIEW = "$ROOT.review"
     const val CLOSE = "$ROOT.close"
@@ -74,6 +76,10 @@ internal object IphonePeopleRows {
             rows += form.press(personRowId(userId, REMOVE), IphoneSentences.placeholder(IphonePlaceholder.CONTACT_REMOVE), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
                 actions.removeContact(userId) { run.done() }
             }
+        }
+        // Nobody drew: the one quiet line stands right under the title, before the notice and Close.
+        if (seen.isEmpty()) {
+            rows.add(1, IphoneRow.Line(EMPTY, IphoneSentences.placeholder(IphonePlaceholder.PEOPLE_EMPTY), IphoneLineLook.QUIET))
         }
         if (screen.peopleNotReviewed) {
             rows += IphoneRow.Line(NOT_REVIEWED, IphoneText.Plain(IphoneApproved.PEOPLE_NOT_REVIEWED), IphoneLineLook.PLAIN)

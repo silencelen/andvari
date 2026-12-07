@@ -9802,10 +9802,184 @@ class IphoneTrustModel(
         act { settings.turnOffQuickUnlock(setting) }
     }
 
-    /** The marks of an awaited ask of Settings' card Quick unlock and of the lock screen's quick unlock go. */
+    /**
+     * The opening of the vault in which the quick-unlock question in front of the list was put on show and marked as shown
+     * ([quickFrontHanded]); null while none was. The question is never put on show twice in one opening.
+     */
+    private var quickFrontAskedIn: Any? = null
+
+    /**
+     * The question stands up on the list of the opening [quickFrontAskedIn], held in memory only: the engine stops asking
+     * in front as soon as the question is marked, so the list draws it from here. It goes at an answer, with the content
+     * (a lock, a sign-out, another account) and at [close]; another page of the open vault leaves it standing.
+     */
+    private var quickFrontUp = false
+
+    /**
+     * Whether the quick-unlock question stands in front of the vault's list built now from [s], with [aboveFree] saying
+     * that nothing else is drawn above that list: while the list is the page on show ([pendingListIn]) and the vault is
+     * open, the question held up for the content handed now stands while quick unlock is off and nothing stands above
+     * the list (one thing asks at a time: it stays held up meanwhile and stands again once that other thing is gone);
+     * else it is due where the engine asks in front ([io.silencelen.andvari.core.app.QuickUnlockSetting.askInFront]) with
+     * quick unlock off, nothing stands above the list, neither the engine nor the content is busy, and it was not put on
+     * show in this opening yet. It changes nothing: the list that holds it marks it when it is handed out
+     * ([quickFrontHanded]), and it is over once quick unlock is no longer off ([quickFrontEndsUnlessOff]).
+     */
+    internal fun quickFrontOnList(s: AppSnapshot, aboveFree: Boolean): Boolean {
+        if (s.phase != AppPhase.UNLOCKED) return false
+        val shown = pendingListIn() ?: return false
+        if (quickFrontAskedIn === shown.opening) {
+            return quickFrontUp && aboveFree && s.account?.quickUnlock?.state == io.silencelen.andvari.core.app.QuickUnlockState.OFF
+        }
+        if (!aboveFree || s.busy) return false
+        return quickFrontDue(s, shown) != null
+    }
+
+    /**
+     * The quick unlock setting of [s] while the engine asks in front of the vault and the question may come in [shown]: the
+     * vault is open, quick unlock is off, neither the engine nor the content is busy and the question was not put on show
+     * in that opening; null otherwise.
+     */
+    private fun quickFrontDue(s: AppSnapshot, shown: GuardedContent): io.silencelen.andvari.core.app.QuickUnlockSetting? {
+        if (s.phase != AppPhase.UNLOCKED || quickFrontAskedIn === shown.opening) return null
+        val setting = s.account?.quickUnlock ?: return null
+        if (!setting.askInFront || setting.state != io.silencelen.andvari.core.app.QuickUnlockState.OFF) return null
+        val busy = try {
+            shown.state.busy
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return null
+        }
+        if (busy || appBusy()) return null
+        return setting
+    }
+
+    /**
+     * A list was handed out to be drawn ([rows]): where it holds the quick-unlock question in front of the vault for the
+     * first time in this opening, the question is held up here from now on and the engine is told, once, that it was
+     * put on show ([io.silencelen.andvari.core.app.AccountSettingsApi.quickUnlockAskedInFront]) with the setting standing
+     * now, the one the list was built from. A later list holds it from [quickFrontUp] and tells the engine nothing more.
+     * Not the person's act: nothing said is cleared. A fault of the engine is contained and said above.
+     */
+    internal fun quickFrontHanded(rows: List<IphoneRow>) {
+        if (closed || rows.none { it.id == IphoneVaultRows.QUICK_FRONT }) return
+        contained {
+            val shown = pendingListIn() ?: return
+            val s = snapshotOrNull() ?: return
+            val setting = quickFrontDue(s, shown) ?: return
+            quickFrontAskedIn = shown.opening
+            quickFrontUp = true
+            try {
+                api.settings.quickUnlockAskedInFront(setting)
+            } catch (t: Throwable) {
+                if (!Overtaken.isLock(t)) throw t
+                lockOvertook()
+            }
+        }
+    }
+
+    /**
+     * The quick unlock setting standing now, while the question in front of the vault's list stands up for the content
+     * handed now, that list is the page on show, quick unlock is off, no ask of quick unlock is awaited and neither the
+     * engine nor the content is busy; null otherwise.
+     */
+    private fun quickFrontStanding(): io.silencelen.andvari.core.app.QuickUnlockSetting? {
+        if (!quickFrontUp || !quickFrontFree()) return null
+        val shown = pendingListIn() ?: return null
+        if (quickFrontAskedIn !== shown.opening) return null
+        val s = snapshotOrNull() ?: return null
+        if (s.phase != AppPhase.UNLOCKED) return null
+        val setting = s.account?.quickUnlock ?: return null
+        return setting.takeIf { it.state == io.silencelen.andvari.core.app.QuickUnlockState.OFF }
+    }
+
+    /**
+     * Whether the presses of the question in front of the vault's list are drawn on: no ask of quick unlock is awaited
+     * ([quickUnlockAwaited]), a content is handed and neither the engine nor that content is busy.
+     */
+    internal fun quickFrontFree(): Boolean {
+        if (quickUnlockAsking != null) return false
+        val shown = listedContent() ?: return false
+        val busy = try {
+            shown.state.busy
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            return false
+        }
+        return IphoneQuickUnlockRows.enabled(appBusy(), busy, false)
+    }
+
+    /**
+     * Turn on on the quick-unlock question in front of the vault's list: the question goes, and the engine turns quick
+     * unlock on ([io.silencelen.andvari.core.app.AccountSettingsApi.turnOnQuickUnlock]) with the setting that stands at the
+     * tap, once, by [runIn] with the question's own section, so that an answer is said on the list where the question
+     * stood; a done, a cancelled prompt and a device that cannot have it say nothing ([quickEnrolWords]). It runs under
+     * the mark of Settings' card ([quickUnlockAwaited]), so that the card asks nothing meanwhile. Only while
+     * [quickFrontStanding] reads a setting; otherwise nothing changes, nothing is launched and null is answered. The mark
+     * goes when the work ends, whatever its end, and at a lock, with a new content and at [close].
+     */
+    internal fun turnOnQuickUnlockInFrontAnswering(after: (io.silencelen.andvari.core.app.QuickEnrolResult) -> Unit): Job? {
+        val setting = quickFrontStanding() ?: return null
+        quickFrontUp = false
+        val mark = Any()
+        quickUnlockAsking = mark
+        val job = try {
+            runIn(SaidSection.QUICK_UNLOCK_FRONT, { settings.turnOnQuickUnlock(setting) }, words = ::quickEnrolWords, after = after)
+        } catch (t: Throwable) {
+            if (quickUnlockAsking === mark) quickUnlockAsking = null
+            throw t
+        }
+        job.invokeOnCompletion { if (quickUnlockAsking === mark) quickUnlockAsking = null }
+        return job
+    }
+
+    /**
+     * Not now on the quick-unlock question in front of the vault's list: the question goes, and the engine puts the offer
+     * off for good ([io.silencelen.andvari.core.app.AccountSettingsApi.quickUnlockNotNowInFront]) with the setting standing
+     * now, as a plain act with no answer, only while [quickFrontStanding] reads it; otherwise nothing is asked.
+     */
+    internal fun quickUnlockNotNowInFront() {
+        val setting = quickFrontStanding() ?: return
+        quickFrontUp = false
+        act { settings.quickUnlockNotNowInFront(setting) }
+    }
+
+    /**
+     * The marks of an awaited ask of Settings' card Quick unlock and of the lock screen's quick unlock go, and so does the
+     * question in front of the vault's list held up for the content that goes.
+     */
     private fun letGoQuickUnlock() {
         quickUnlockAsking = null
         lockQuickAsking = null
+        quickFrontUp = false
+        quickFrontAskedIn = null
+    }
+
+    /**
+     * The question in front of the vault's list held up is over for this opening once a snapshot [s] of the open vault
+     * says that quick unlock is no longer off (turned on, no longer allowed or no longer available): the person dealt with
+     * quick unlock otherwise, so the question does not come back when it is off again in the same opening. Nothing is
+     * told to the engine. A lock, a sign-out and another account end it through [letGoQuickUnlock].
+     */
+    private fun quickFrontEndsUnlessOff(s: AppSnapshot) {
+        if (!quickFrontUp || s.phase != AppPhase.UNLOCKED) return
+        if (s.account?.quickUnlock?.state != io.silencelen.andvari.core.app.QuickUnlockState.OFF) quickFrontUp = false
+    }
+
+    private val quickUnlockKindFlow = MutableStateFlow(IphoneBiometryKind.UNKNOWN)
+
+    /** Which biometric the phone unlocks with, as the phone last said it ([quickUnlockKindIs]); [IphoneBiometryKind.UNKNOWN] until then. */
+    internal val quickUnlockKind: IphoneBiometryKind get() = quickUnlockKindFlow.value
+
+    /**
+     * The phone says which biometric it unlocks with ([kind]): the quick-unlock question in front of the vault's list names
+     * it. Like [autofillProviderIs] it throws nothing in any state of the model: it reads no snapshot, asks the engine
+     * nothing and only sets a flow's value. A closed model takes nothing. A fact of the phone, not of an account: a lock,
+     * a sign-out and another account keep it.
+     */
+    fun quickUnlockKindIs(kind: IphoneBiometryKind) {
+        if (closed) return
+        quickUnlockKindFlow.value = kind
     }
 
     private val autofillProviderFlow = MutableStateFlow<Boolean?>(null)
@@ -13391,6 +13565,8 @@ class IphoneTrustModel(
         contained { followAsks(s, refresh = false) }
         // A content whose opening the engine just ended is retired as the engine publishes it, not at the next drawing.
         contained { refreshContent(s) }
+        // So is the question in front of the vault's list, once quick unlock is no longer off.
+        quickFrontEndsUnlessOff(s)
         val onShow = kitOnShow(s)
         val arrived = onShow && !kitWasOnShow
         kitWasOnShow = onShow

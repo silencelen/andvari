@@ -4,12 +4,19 @@ import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.ItemSummary
 import io.silencelen.andvari.core.app.PersonName
+import io.silencelen.andvari.core.app.QuickUnlockState
 import io.silencelen.andvari.core.app.RoleInVault
 import io.silencelen.andvari.core.app.content.FakeVaultContent
+import io.silencelen.andvari.core.iphone.Crashes
+import io.silencelen.andvari.core.iphone.IphoneRow
+import io.silencelen.andvari.core.iphone.IphoneScreens
+import io.silencelen.andvari.core.iphone.model
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -113,6 +120,35 @@ class DemoVaultTest {
         val sam = requireNotNull(requireNotNull(b.api.snapshot.account).contacts).contacts.single { it.label == "Sam" }
         assertTrue(sam.codesReady)
         assertFalse(sam.compared)
+    }
+
+    /**
+     * Attack: the demo as a Debug launch asks for the quick-unlock question (the script set as the iPhone's bridge sets it
+     * after the build) shows no question, or the plain demo shows one. The plain demo has quick unlock on and no question;
+     * with the script set, quick unlock is off, the engine asks in front and the iPhone's list opens on the question.
+     */
+    @Test
+    fun withTheQuickQuestionAskedTheIphoneListOpensOnIt() {
+        val b = built()
+        val crashes = Crashes()
+        val m = model(b.api, crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+        fun first(): IphoneRow = screens.rows.rows.first { !it.id.startsWith("frame.") }
+        m.onSnapshot(b.api.snapshot)
+        assertEquals(QuickUnlockState.ON, requireNotNull(b.api.snapshot.account).quickUnlock.state, "the plain demo")
+        assertNotEquals("vault.quickFront", first().id, "no question on the plain demo")
+        b.api.script.quickUnlock = false
+        b.api.script.quickAskInFront = true
+        b.api.script.changed()
+        val setting = requireNotNull(b.api.snapshot.account).quickUnlock
+        assertEquals(QuickUnlockState.OFF, setting.state)
+        assertTrue(setting.askInFront, "the engine asks in front")
+        m.onSnapshot(b.api.snapshot)
+        val ask = assertIs<IphoneRow.Ask>(first(), "the first row")
+        assertEquals("vault.quickFront", ask.id)
+        assertEquals("vault.quickFront.yes", ask.yes.id)
+        assertEquals("vault.quickFront.no", ask.no.id)
+        crashes.none()
     }
 
     /** A passkey's private key is drawn anew at each build, so it is left out of the comparison; all else is compared. */
